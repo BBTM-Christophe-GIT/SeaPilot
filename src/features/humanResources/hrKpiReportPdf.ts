@@ -32,6 +32,7 @@ type ChartSection = Exclude<HrKpiReportSection, MetricSection>;
 const MARGIN = 12;
 const GAP = 4;
 const INSET = 5;
+const REPORT_TITLE = 'Ressources Humaines';
 const COLORS = {
   ink: '#111827',
   muted: '#536276',
@@ -371,7 +372,7 @@ export async function buildHrKpiReportPdf(report: HrKpiReportData, logoBytes?: U
   const height = doc.internal.pageSize.getHeight();
   const contentWidth = width - 2 * MARGIN;
   const date = dateFormat.format(new Date(report.asOf + 'T00:00:00Z'));
-  doc.setProperties({ title: 'BBTM - Rapport KPI RH', subject: 'Indicateurs RH au ' + date, author: 'BBTM', creator: 'SeaPilot' });
+  doc.setProperties({ title: REPORT_TITLE, subject: 'Indicateurs RH au ' + date, author: 'BBTM', creator: 'SeaPilot' });
 
   const dimensions = doc.getImageProperties(logo);
   const logoScale = Math.min(23 / dimensions.width, 18 / dimensions.height);
@@ -382,7 +383,7 @@ export async function buildHrKpiReportPdf(report: HrKpiReportData, logoBytes?: U
   font(doc, 8, COLORS.blue, 'bold');
   doc.text('BBTM · RH / BREVETS', titleX, 11.4);
   font(doc, 22, COLORS.ink, 'bold');
-  doc.text('Rapport KPI RH', titleX, 21);
+  doc.text(REPORT_TITLE, titleX, 21);
   font(doc, 9, COLORS.muted);
   doc.text('Situation au ' + date, width - MARGIN, 21, { align: 'right' });
   doc.setDrawColor(COLORS.border);
@@ -417,7 +418,6 @@ export async function buildHrKpiReportPdf(report: HrKpiReportData, logoBytes?: U
   doc.setDrawColor(COLORS.border);
   doc.line(MARGIN, height - 12, width - MARGIN, height - 12);
   font(doc, 7.5, COLORS.muted);
-  doc.text('SeaPilot · RH / Brevets', MARGIN, height - 7);
   doc.text('1 / 1', width - MARGIN, height - 7, { align: 'right' });
   return doc.output('blob');
 }
