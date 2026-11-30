@@ -1,0 +1,49 @@
+.hr-kpi-export {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.hr-kpi-export .hr-kpi-export-button {
+  display: grid;
+  place-items: center;
+  inline-size: 30px;
+  block-size: 30px;
+  padding: 0;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-control-radius);
+  background: var(--sp-surface);
+  color: var(--sp-primary);
+  cursor: pointer;
+}
+
+.hr-kpi-export-button:hover:not(:disabled) { background: var(--sp-primary-soft); }
+.hr-kpi-export-button:focus-visible { outline: 2px solid var(--sp-focus); outline-offset: 2px; }
+.hr-kpi-export-button:disabled { opacity: .55; cursor: wait; }
+
+.hr-kpi-export-error {
+  position: absolute;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-end: 0;
+  z-index: 2;
+  inline-size: max-content;
+  max-inline-size: min(220px, 65vw);
+  padding: 7px 9px;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-control-radius);
+  background: var(--sp-surface);
+  color: var(--sp-danger);
+  box-shadow: var(--sp-shadow);
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: left;
+  text-transform: none;
+  white-space: normal;
+}
+
+[data-hr-kpi-exporting],
+[data-hr-kpi-exporting] * {
+  animation: none !important;
+  transition: none !important;
+}

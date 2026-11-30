@@ -54,6 +54,8 @@ import './hrDocumentActions.css';
 import './hrDashboard.css';
 import { EmploymentPeriodsPanel } from './EmploymentPeriodsPanel';
 import { HrActionPlanningPanel } from './HrActionPlanningPanel';
+import { HrAgePyramid } from './HrAgePyramid';
+import { HrKpiExportButton, saveHrBlob } from './HrKpiExportButton';
 import {
   buildStaffEvolution,
   buildMonthlyStaffEvolution,
@@ -608,18 +610,6 @@ function getRosterFilterSummary(population: HrRosterPopulation, filters: HrFilte
   return visibleLabels.join(' · ');
 }
 
-function saveBlob(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-}
-
 function uniqueFileName(fileName: string, usedNames: Map<string, number>): string {
   const count = usedNames.get(fileName) || 0;
   usedNames.set(fileName, count + 1);
@@ -952,14 +942,18 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
       }),
     [filters, isManager, normalizedSearchQuery, roleVisibleDocuments, visiblePeopleSearchMatches, visiblePersonIds],
   );
+  const analyticsToday = useMemo(() => getLocalDateKey(), []);
   const dashboard = useMemo(
-    () => buildHumanResourcesDashboard(visiblePeople, visibleDocuments),
-    [visibleDocuments, visiblePeople],
+    () => buildHumanResourcesDashboard(visiblePeople, visibleDocuments, analyticsToday),
+    [analyticsToday, visibleDocuments, visiblePeople],
+  );
+  const agePyramidPeople = useMemo(
+    () => isRestrictedHrView ? [] : visiblePeople.filter((person) => isPersonEmployedOn(person, analyticsToday)),
+    [analyticsToday, isRestrictedHrView, visiblePeople],
   );
   const rosterGroups = useMemo(() => buildHumanResourcesRosterGroups(dashboard.groups), [dashboard.groups]);
   const rosterFilterCount = 1 + Object.values(filters).filter(Boolean).length;
   const rosterFilterSummary = getRosterFilterSummary(rosterPopulation, filters);
-  const analyticsToday = useMemo(() => getLocalDateKey(), []);
   const analyticsCurrentYear = Number(analyticsToday.slice(0, 4));
   const staffEvolutionYears = useMemo(
     () => Array.from({ length: Math.max(1, analyticsCurrentYear - 2020 + 1) }, (_, index) => 2020 + index),
@@ -1151,7 +1145,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
       if (selectedDocuments.length === 1) {
         const documentToDownload = selectedDocuments[0];
         const blob = await downloadHrDocumentBlob(effectiveClient, documentToDownload);
-        saveBlob(blob, documentDownloadFileName(documentToDownload));
+        saveHrBlob(blob, documentDownloadFileName(documentToDownload));
       } else {
         const { default: JSZip } = await import('jszip');
         const zip = new JSZip();
@@ -1163,7 +1157,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
         }
 
         const zipBlob = await zip.generateAsync({ type: 'blob' });
-        saveBlob(zipBlob, `Documents RH - ${new Date().toISOString().slice(0, 10)}.zip`);
+        saveHrBlob(zipBlob, `Documents RH - ${new Date().toISOString().slice(0, 10)}.zip`);
       }
 
       setSelectedDocumentIds(new Set());
@@ -1476,6 +1470,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
 
       {!isRestrictedHrView ? <div className="hr-kpi-band" aria-label="Indicateurs RH">
         <MetricCluster
+          fileName="effectif-rh"
           icon={<Users aria-hidden="true" size={18} />}
           label="Effectif RH"
           visualization="population"
@@ -1487,6 +1482,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
           ]}
         />
         <MetricCluster
+          fileName="a-revalider"
           icon={<TrendingUp aria-hidden="true" size={18} />}
           label="À revalider"
           tone="warning"
@@ -1504,6 +1500,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
           ]}
         />
         <MetricCluster
+          fileName="urgent"
           icon={<AlertTriangle aria-hidden="true" size={18} />}
           label="Urgent"
           tone="danger"
@@ -1513,11 +1510,15 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
             { ariaLabel: 'Documents manquants', label: 'Documents manquants', value: dashboard.metrics.missing },
           ]}
         />
-        <div className="hr-strategic-stack">
+        <section aria-label="Indicateurs de suivi" className="hr-strategic-stack" data-hr-kpi-card>
+          <div className="hr-strategic-header">
+            <span className="hr-kpi-cluster-label">Indicateurs de suivi</span>
+            <HrKpiExportButton fileName="indicateurs-de-suivi" label="Indicateurs de suivi" />
+          </div>
           <StrategicMetric icon={<TrendingUp aria-hidden="true" size={17} />} label="Turnover CDI 12 mois" suffix="%" value={trailingWorkforceMetrics.permanentTurnover.rate} />
           <StrategicMetric icon={<BriefcaseBusiness aria-hidden="true" size={17} />} label="Ancienneté moyenne" suffix=" ans" value={dashboard.metrics.averageTenureYears} />
           <StrategicMetric label="Conformité médicale" suffix="%" tone="success" value={dashboard.metrics.medicalComplianceRate} />
-        </div>
+        </section>
       </div> : null}
 
       {!isRestrictedHrView ? <div className="hr-analytics-grid">
@@ -1532,6 +1533,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
           years={staffEvolutionYears}
         />
         <FunctionDistribution groups={dashboard.groups} />
+        <HrAgePyramid asOf={analyticsToday} people={agePyramidPeople} />
       </div> : null}
 
       {statusMessage || errorMessage ? (
@@ -1852,14 +1854,14 @@ function StaffEvolutionChart({
   const exitRateLabel = selectedYear === null ? 'Sorties tous contrats 12 mois' : `Sorties tous contrats ${selectedYear}`;
 
   return (
-    <section aria-label="Evolution des effectifs" className="hr-evolution-card">
+    <section aria-label="Evolution des effectifs" className="hr-evolution-card" data-hr-kpi-card>
       <div className="hr-analytics-title">
         <span>
           <BarChart3 aria-hidden="true" size={18} />
           Évolution des effectifs
         </span>
         <div className="hr-evolution-controls">
-          <label>
+          <label data-html2canvas-ignore="true">
             <span className="hr-visually-hidden">Période du graphe des effectifs</span>
             <select
               aria-label="Période du graphe des effectifs"
@@ -1872,6 +1874,7 @@ function StaffEvolutionChart({
           </label>
           <small>{periodLabel}</small>
         </div>
+        <HrKpiExportButton fileName="evolution-des-effectifs" label="Évolution des effectifs" />
       </div>
       <div className="hr-evolution-content">
         <div className="hr-evolution-plot">
@@ -2014,13 +2017,16 @@ function FunctionDistribution({ groups }: { groups: Array<{ label: string; peopl
   const maxCount = Math.max(1, ...distributionGroups.map((group) => group.people.length));
 
   return (
-    <section aria-label="Effectifs par fonction" className="hr-function-distribution">
+    <section aria-label="Effectifs par fonction" className="hr-function-distribution" data-hr-kpi-card>
       <div className="hr-analytics-title">
         <span>
           <Users aria-hidden="true" size={18} />
           Effectifs par fonction
         </span>
-        <small>{groups.reduce((total, group) => total + group.people.length, 0)} personnes</small>
+        <div className="hr-kpi-header-actions">
+          <small>{groups.reduce((total, group) => total + group.people.length, 0)} personnes</small>
+          <HrKpiExportButton fileName="effectifs-par-fonction" label="Effectifs par fonction" />
+        </div>
       </div>
       <div className="hr-function-bars">
         {distributionGroups.map((group) => (
@@ -2038,6 +2044,7 @@ function FunctionDistribution({ groups }: { groups: Array<{ label: string; peopl
 }
 
 function MetricCluster({
+  fileName,
   icon,
   items,
   label,
@@ -2045,6 +2052,7 @@ function MetricCluster({
   value,
   visualization = 'status',
 }: {
+  fileName: string;
   icon?: ReactNode;
   items: Array<{ ariaLabel?: string; label: string; value: number }>;
   label: string;
@@ -2060,13 +2068,16 @@ function MetricCluster({
     return { ...item, share: partsTotal > 0 ? (item.value / partsTotal) * 100 : 0, offset: partsTotal > 0 ? (offset / partsTotal) * 100 : 0 };
   });
   return (
-    <section aria-label={label} className={`hr-kpi-cluster hr-kpi-cluster-${tone} hr-kpi-cluster--${visualization}`}>
+    <section aria-label={label} className={`hr-kpi-cluster hr-kpi-cluster-${tone} hr-kpi-cluster--${visualization}`} data-hr-kpi-card>
       <div className="hr-kpi-cluster-total">
         <span className="hr-kpi-cluster-label">
           {icon}
           {label}
         </span>
-        {visualization === 'status' ? <strong>{value}</strong> : null}
+        <div className="hr-kpi-header-actions">
+          {visualization === 'status' ? <strong>{value}</strong> : null}
+          <HrKpiExportButton fileName={fileName} label={label} />
+        </div>
       </div>
       <div className="hr-kpi-cluster-body">
       {visualization === 'population' ? <div className="hr-population-donut">
