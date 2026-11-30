@@ -594,6 +594,8 @@ describe('HumanResourcesPage', () => {
       vi.mocked(buildCollaboratorSheetsExport).mockClear();
       render(<HumanResourcesPage client={client as never} currentPersonId={1} roles={['capitaine']} />);
       await screen.findByText(/Ma bordée/);
+      expect(screen.queryByRole('region', { name: /Pyramide des âges/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Exporter .+ en PNG$/ })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Afficher la fiche de Luc LEGRAND' })).not.toBeInTheDocument();
       await waitFor(() => {
         expect(client.from).toHaveBeenCalledWith('hr_action_plans');
@@ -627,6 +629,8 @@ describe('HumanResourcesPage', () => {
     render(<HumanResourcesPage client={createClient([activePerson], documents) as never} currentPersonId={1} roles={['marin']} />);
     await screen.findByRole('complementary', { name: 'Fiche RH de Jean MARTIN' });
     expect(screen.queryByRole('button', { name: 'Exporter les fiches' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /Pyramide des âges/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Exporter .+ en PNG$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Afficher la fiche de Jean MARTIN' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Autres actions' }));
     await user.click(screen.getByRole('menuitem', { name: 'Fiche Collaborateur' }));
@@ -642,6 +646,7 @@ describe('HumanResourcesPage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Ressources humaines' })).toBeInTheDocument();
     expect(screen.getByText('Évolution des effectifs')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Exporter .+ en PNG$/ })).toHaveLength(7);
     expect(screen.getByLabelText('Effectif RH')).toHaveTextContent('1');
     expect(screen.getByLabelText('À revalider')).toHaveTextContent('2');
     expect(screen.getByLabelText('Certificats a revalider')).toHaveTextContent('1');
@@ -661,6 +666,19 @@ describe('HumanResourcesPage', () => {
     expect(within(profile).getByRole('button', { name: 'Documents' })).toBeInTheDocument();
     expect(within(profile).getByText('Numéro de marin')).toBeInTheDocument();
     expect(within(profile).getAllByText('2009574').length).toBeGreaterThan(0);
+  });
+
+  it('updates the age pyramid with the roster search and omits former collaborators', async () => {
+    const user = userEvent.setup();
+    const woman = { ...yardManagerPerson, birth_date: '1990-11-22', sex: 'Femme' };
+    render(<HumanResourcesPage client={createClient([activePerson, woman, formerPerson], documents) as never} roles={['admin']} />);
+
+    const pyramid = await screen.findByRole('region', { name: /Pyramide des âges/ });
+    expect(within(pyramid).getByText('Sur 2 personnes')).toBeInTheDocument();
+    expect(within(pyramid).getAllByText(/50\s*%/)).toHaveLength(2);
+    await user.type(screen.getByRole('textbox', { name: 'Recherche RH' }), 'Jean MARTIN');
+    expect(within(pyramid).getByText('Sur 1 personne')).toBeInTheDocument();
+    expect(within(pyramid).getByText(/100\s*%/)).toBeInTheDocument();
   });
 
   it('exports only current non-trainee seafarers regardless of list filters', async () => {
