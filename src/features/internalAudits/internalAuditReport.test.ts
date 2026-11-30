@@ -162,6 +162,39 @@ describe('internal audit PDF export', () => {
       await saveQaReport('audit-all-sections-signatures.pdf', fullReport.blob);
     }
   });
+  it.each([false, true])('keeps the participant order and omits the auditor with grid function sorting set to %s', async (sortByHrFunction) => {
+    const auditor: AuditParticipant = {
+      personId: 110, firstName: 'Élodie', lastName: 'LE GOFF', functionLabel: 'QHSE',
+      source: 'contributor', signatureSnapshot: { storage_path: 'test/auditor.png' },
+    };
+    const crew: AuditParticipant[] = [
+      ['Ariane', 'ABBADIE', 'Matelot'],
+      ['Paul', 'DAVID', 'Maître Machine'],
+      ['Émile', 'RICHER', 'Capitaine'],
+      ['Nina', 'ZOLA', 'Chef mécanicien'],
+      ['Arthur', 'RICHER', '2nd Capitaine'],
+      ['Zoé', 'CLERC', 'Maître d’équipage'],
+      ['Anne', 'ROUX', 'Capitaine'],
+      ['Louis', 'BERNARD', 'Lieutenant'],
+    ].map(([firstName, lastName, functionLabel], index) => ({
+      personId: 120 + index, firstName, lastName, functionLabel, source: index === 0 ? 'contributor' : 'selected',
+      signatureSnapshot: firstName === 'Arthur' ? { storage_path: 'test/participant.png' } : {},
+    }));
+    const loadSignature = vi.fn(async () => png);
+    const report = await buildInternalAuditReport(input({
+      audit: { ...audit, auditorName: 'LE-GOFF, elodie', rows: [rows[0]], participants: [auditor, ...crew] },
+      sections: ['grid'], sortByHrFunction, loadSignature,
+    }));
+    const proof = await pdfProof(report.blob);
+    expect(pageContent(proof.document, 0)).toContain('LE-GOFF, elodie');
+    expect(proof.content).toContain('04 - Participants et signatures');
+    const participantSection = proof.content.slice(proof.content.indexOf('04 - Participants et signatures'));
+    expect(participantSection).not.toContain('(LE GOFF)');
+    expect(Array.from(participantSection.matchAll(/\((RICHER|Arthur|Émile|ROUX|ZOLA|BERNARD|CLERC|DAVID|ABBADIE)\)/g), (match) => match[1])).toEqual([
+      'RICHER', 'Arthur', 'RICHER', 'Émile', 'ROUX', 'ZOLA', 'BERNARD', 'CLERC', 'DAVID', 'ABBADIE',
+    ]);
+    expect(loadSignature).toHaveBeenCalledExactlyOnceWith(crew.find(({ firstName }) => firstName === 'Arthur'));
+  });
   it('downloads the blank persisted grid before the audit is completed', async () => {
     const link = { href: '', download: '', click: vi.fn(), remove: vi.fn() };
     const append = vi.fn();

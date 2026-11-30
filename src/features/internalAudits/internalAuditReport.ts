@@ -4,6 +4,7 @@ import {
   AUDIT_ANSWER_LABELS, AUDIT_STATUS_LABELS, FINDING_SEVERITY_LABELS, FINDING_STATUS_LABELS,
   blankAuditAnswers, compareAuditScores, formatAuditDate, getAuditFindingObservationPhotos, scoreAudit, scoreBySection, todayAuditParis,
 } from './internalAuditModel';
+import { listAuditParticipants } from './internalAuditParticipants';
 import { drawInternalAuditRadar, internalAuditScoreColor } from './internalAuditRadar';
 
 export interface InternalAuditReportInput {
@@ -253,7 +254,7 @@ async function buildAuditPdf(
   for (const { photo } of summaryEvidence) photoReferences.set(photo.storagePath || photo.id, photo);
   const loadedPhotos = new Map<string, string>();
   for (const [key, photo] of photoReferences) loadedPhotos.set(key, await resolveInternalAuditReportPhoto(input, photo));
-  const participants = templateMode ? [] : input.audit.participants || [];
+  const participants = templateMode ? [] : listAuditParticipants(input.audit.participants ?? [], input.audit.auditorName);
   const signatures = await Promise.all(participants.map((participant) => resolveInternalAuditReportSignature(input, participant)));
   const [{ jsPDF }, { autoTable }, logo, coverPhoto] = await Promise.all([
     import('jspdf'), import('jspdf-autotable'), loadReportLogo(),

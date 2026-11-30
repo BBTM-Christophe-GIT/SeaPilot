@@ -15,6 +15,7 @@ import {
   addAuditFindingTreatment, deleteAuditTemplate, fetchInternalAuditData, loadAuditParticipantSignature, saveAuditFinding, saveAuditSite, saveAuditTemplate,
   saveInternalAudit, type InternalAuditData,
 } from './internalAuditQueries';
+import { isAuditAuditor, listAuditParticipants } from './internalAuditParticipants';
 import { createInternalAuditPreviewData } from './internalAuditPreview';
 import { createDefaultAuditTemplate } from './internalAuditSeed';
 import { downloadAuditPhoto } from './internalAuditPhotos';
@@ -134,17 +135,26 @@ function QuestionEditor({ row, hrFunctions, onChange, onRemove, disabled = false
   </details>;
 }
 
-function AuditParticipantsEditor({ people, participants, selectedIds, disabled, onChange }: { people: InternalAuditData['people']; participants: AuditParticipant[]; selectedIds: number[]; disabled: boolean; onChange: (ids: number[]) => void }) {
-  const available = people.filter((person) => !selectedIds.includes(person.id));
-  const shown: AuditParticipant[] = [];
+function AuditParticipantsEditor({ auditorName, people, participants, selectedIds, disabled, onChange }: {
+  auditorName: string;
+  people: InternalAuditData['people'];
+  participants: AuditParticipant[];
+  selectedIds: number[];
+  disabled: boolean;
+  onChange: (ids: number[]) => void;
+}) {
+  const available = people.filter((person) => !selectedIds.includes(person.id)
+    && !isAuditAuditor(auditorName, person.firstName || '', person.lastName || person.name));
+  const merged: AuditParticipant[] = [];
   for (const participant of participants) {
-    const index = shown.findIndex((person) => participant.personId !== null ? person.personId === participant.personId : person.personId === null && Boolean(participant.userId) && person.userId === participant.userId);
-    if (index < 0) shown.push(participant); else if (participant.source === 'contributor') shown[index] = participant;
+    const index = merged.findIndex((person) => participant.personId !== null ? person.personId === participant.personId : person.personId === null && Boolean(participant.userId) && person.userId === participant.userId);
+    if (index < 0) merged.push(participant); else if (participant.source === 'contributor') merged[index] = participant;
   }
-  shown.push(...selectedIds.filter((id) => !shown.some((participant) => participant.personId === id)).flatMap((id): AuditParticipant[] => {
+  merged.push(...selectedIds.filter((id) => !merged.some((participant) => participant.personId === id)).flatMap((id): AuditParticipant[] => {
     const person = people.find((item) => item.id === id);
     return person ? [{ personId: id, firstName: person.firstName || '', lastName: person.lastName || person.name, functionLabel: person.functionLabel, signatureSnapshot: {}, source: 'selected' as const }] : [];
   }));
+  const shown = listAuditParticipants(merged, auditorName);
   return <fieldset className="ia-participants"><legend>Participants à l’audit</legend><p>Les noms, prénoms et signatures proviennent des profils RH. Les contributeurs à l’audit sont ajoutés automatiquement.</p>{shown.length ? <ul>{shown.map((participant, index) => {
     const name = `${participant.firstName} ${participant.lastName}`.trim();
     const person = people.find((item) => item.id === participant.personId);
@@ -601,7 +611,7 @@ export function InternalAuditsPage() {
     {tab === 'grid' ? draftAudit ? <section className="ia-panel">
       <header className="ia-audit-header"><div><h2>{currentSite?.name} · {draftAudit.year}</h2><p>{draftAudit.templateName} · Version {draftAudit.templateVersion}</p>{draftAudit.status === 'completed' ? <span className="ia-locked"><LockKeyhole size={14} />Réponses conservées · audit réalisé le {dateLabel(draftAudit.performedOn)}</span> : null}</div><div className="ia-score-summary"><strong>{percent(score.percentage)}</strong><span>{score.earnedPoints} / {score.maxPoints} points · {score.answeredCount} / {score.totalCount} réponses</span><div className="ia-progress-track"><span style={{ width: `${score.percentage || 0}%` }} /></div></div></header>
       <div className="ia-audit-metadata"><label>Date planifiée<input disabled={!canManage || draftAudit.status !== 'planned' || busy} onChange={(event) => editAudit({ plannedOn: event.target.value })} required type="date" value={draftAudit.plannedOn} /></label><label>Date de réalisation<input aria-label="Date de réalisation" disabled readOnly type="date" value={draftAudit.performedOn || ''} /><small>Renseignée automatiquement au début de l’audit.</small></label><label>Auditeur<input disabled={!editable || busy} onChange={(event) => editAudit({ auditorName: event.target.value })} value={draftAudit.auditorName} /></label></div>
-      <AuditParticipantsEditor people={data.people} participants={auditParticipants} selectedIds={selectedParticipantIds} disabled={!editable || busy} onChange={selectParticipants} />
+      <AuditParticipantsEditor auditorName={draftAudit.auditorName} people={data.people} participants={auditParticipants} selectedIds={selectedParticipantIds} disabled={!editable || busy} onChange={selectParticipants} />
       <div className="ia-grid-tools"><label><span>Chapitre</span><select onChange={(event) => setSection(event.target.value)} value={section}><option value="">Tous les chapitres</option>{sections.map((name) => <option key={name}>{name}</option>)}</select></label><label className="ia-search"><Search size={16} /><input aria-label="Rechercher une question" onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher une question…" value={search} /></label><span>{score.excludedCount} N/A · exclus du calcul</span></div>
       <div className="ia-rating-guide">Conforme = barème · Incomplet = moitié du barème · Non Conforme = 0 · N/A = hors calcul</div>
       <div className="ia-grid-scroll" tabIndex={0} aria-label="Grille d’audit, défilement horizontal disponible">

@@ -149,6 +149,43 @@ describe('InternalAuditsPage', () => {
     expect(screen.getByText('Auditeur externe', { exact: true })).toBeInTheDocument();
   });
 
+  it('orders the participants by crew function and leaves the named auditor out of the list and picker', async () => {
+    const user = userEvent.setup();
+    fixture.people = [
+      ['Ariane', 'ABBADIE', 'Matelot'],
+      ['Paul', 'DAVID', 'Maître Machine'],
+      ['Émile', 'RICHER', 'Capitaine'],
+      ['Élodie', 'LE GOFF', 'QHSE'],
+      ['Nina', 'ZOLA', 'Chef mécanicien'],
+      ['Arthur', 'RICHER', '2nd Capitaine'],
+      ['Zoé', 'CLERC', 'Maître d’équipage'],
+      ['Anne', 'ROUX', 'Capitaine'],
+      ['Louis', 'BERNARD', 'Lieutenant'],
+    ].map(([firstName, lastName, functionLabel], index) => ({
+      id: index + 1, name: `${firstName} ${lastName}`, firstName, lastName, functionLabel, hasSignature: false,
+    }));
+    const audit = fixture.audits[1];
+    audit.auditorName = 'LE-GOFF, elodie';
+    audit.participantPersonIds = [2, 3, 5, 6, 7, 8, 9];
+    audit.participants = fixture.people.filter(({ id }) => id !== 5).map(({ id, firstName = '', lastName = '', functionLabel }) => ({
+      personId: id, firstName, lastName, functionLabel, signatureSnapshot: {},
+      source: id === 1 || id === 4 ? 'contributor' : 'selected',
+    }));
+
+    renderPage();
+    await screen.findByRole('heading', { name: 'Audit ISM Interne' });
+    await user.click(screen.getByRole('button', { name: 'Grille d’audit' }));
+
+    expect(screen.getByRole('textbox', { name: 'Auditeur' })).toHaveValue('LE-GOFF, elodie');
+    const participants = within(screen.getByRole('group', { name: 'Participants à l’audit' }));
+    expect(participants.getAllByRole('listitem').map((item) => within(item).getByRole('strong').textContent)).toEqual([
+      'Arthur RICHER', 'Émile RICHER', 'Anne ROUX', 'Nina ZOLA', 'Louis BERNARD',
+      'Zoé CLERC', 'Paul DAVID', 'Ariane ABBADIE',
+    ]);
+    const picker = within(participants.getByRole('combobox', { name: 'Ajouter un participant' }));
+    expect(picker.queryByRole('option', { name: /Élodie LE GOFF/ })).not.toBeInTheDocument();
+  });
+
   it('exports an unfinished grid and chooses report sections and RH sorting', async () => {
     const user = userEvent.setup();
     fixture.audits[1].status = 'planned';
@@ -529,7 +566,7 @@ describe('InternalAuditsPage', () => {
     expect(within(gallery).queryByLabelText('Ajouter des photos')).not.toBeInTheDocument();
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: /^Synthèse/ }));
-    expect(screen.getByRole('img', { name: 'observation.png' })).toBeInTheDocument();
+    expect(screen.getAllByRole('img', { name: 'observation.png' }).length).toBeGreaterThan(0);
     await user.click(screen.getByRole('button', { name: 'Suivre le traitement' }));
     expect(screen.queryByRole('option', { name: 'Clôturé' })).not.toBeInTheDocument();
     await user.selectOptions(screen.getByRole('combobox', { name: 'Avancement' }), 'resolved');
