@@ -27,6 +27,7 @@ describe('buildHrKpiReportPdf', () => {
     const pdf = await PDFDocument.load(await blob.arrayBuffer());
     expect(pdf.getPageCount()).toBe(1);
     expect(pdf.getAuthor()).toBe('BBTM');
+    expect(pdf.getTitle()).toBe('Ressources Humaines');
     const page = pdf.getPage(0);
     expect(page.getWidth()).toBeCloseTo(841.89, 1);
     expect(page.getHeight()).toBeCloseTo(595.28, 1);
