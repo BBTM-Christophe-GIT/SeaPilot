@@ -14,7 +14,7 @@ import { LiftingControlForm, LiftingItemForm, LiftingStartForm } from './Lifting
 import { INSPECTOR, KIND_LABELS, blankItem, liftingDeadline, canManageLifting, canRemoveLiftingItem, entryComplete, entryUnsatisfactory, formatLiftingDate, type InspectionEntry, type ItemDraft, type LiftingInspection, type LiftingItem, type LiftingKind, type LiftingVessel } from './liftingModel';
 import { deleteLiftingInspectionDraft, downloadLiftingReport, fetchLiftingCanStart, replaceLiftingItem, fetchInspectionEntries, fetchLiftingRegister, fetchLiftingPaperInventory, fetchLiftingVessels, fetchLiftingVesselExpiryCounts, loadLiftingStamp, publishLiftingInspection, saveInspectionEntries, saveLiftingItem, setLiftingItemActive, startLiftingInspection, transferLiftingItem } from './liftingQueries';
 import { buildLiftingPdf, liftingReportFilename, saveLiftingBlob } from './liftingPdf';
-import { accessoryDefinition, groupByAccessory } from './liftingControls';
+import { accessoryDefinition, groupByAccessory, type ConfigurableAccessoryCode } from './liftingControls';
 import { LiftingFilters } from './LiftingFilters';
 import { LiftingSourceDetails } from './LiftingSourceDetails';
 import { LiftingDueBadge, LiftingReplaceForm, useLiftingToday } from './LiftingLifecycle';
@@ -27,6 +27,7 @@ import { LiftingVesselFilter } from './LiftingVesselFilter';
 import './liftingNavigation.css';
 import { LIFTING_SECTIONS, type LiftingSection } from './liftingSections';
 import { fleetAssetKind } from '../fleet/fleetDisplay';
+import { LiftingCategorySetup } from './LiftingCategorySetup';
 import { LiftingTransferDialog } from './LiftingTransferDialog';
 
 function messageOf(error: unknown) { return error && typeof error === 'object' && 'message' in error ? String(error.message) : 'Impossible de réaliser cette opération. Réessayez.'; }
@@ -57,6 +58,7 @@ export function LiftingPage({ client, roles, section = 'lifting' }: { client?: S
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [categorySetup, setCategorySetup] = useState<ConfigurableAccessoryCode | null>(null);
   const [editor, setEditor] = useState<{ id?: number; draft: ItemDraft } | null>(null);
   const [dirty, setDirty] = useState(false);
   const [formEpoch, setFormEpoch] = useState(0);
@@ -132,7 +134,7 @@ export function LiftingPage({ client, roles, section = 'lifting' }: { client?: S
     finally { if (id === requestId.current) setLoading(false); }
   }
   useEffect(() => {
-    setReport(null); setDirty(false); setEntries([]); setItems([]); setInspections([]); setError(''); setNotice(''); setQuery(''); setAccessoryType(''); setYear('');
+    setCategorySetup(null); setReport(null); setDirty(false); setEntries([]); setItems([]); setInspections([]); setError(''); setNotice(''); setQuery(''); setAccessoryType(''); setYear('');
     void reload();
     return () => { requestId.current += 1; };
   }, [db, vesselId, section]);
@@ -211,13 +213,26 @@ export function LiftingPage({ client, roles, section = 'lifting' }: { client?: S
       </> : <div className="lifting-content">
         <div className={`lifting-report-heading ${liftingDeadline(report.expires_on, today)}`}><button className="secondary-button" disabled={busy || dirty} onClick={() => { setReport(null); setView('reports'); void reload(); }}><ArrowLeft size={16} /> Rapports</button><div><h2>Contrôle annuel {report.inspection_year} · LEV-{report.id}</h2><p>{vessel?.name} · {formatLiftingDate(report.issued_on)} → {formatLiftingDate(report.expires_on)}</p></div><LiftingDueBadge date={report.expires_on} today={today} /><span className={`lifting-status ${report.status} ${liftingDeadline(report.expires_on, today)}`}>{report.status === 'draft' ? 'Brouillon' : 'Finalisé'}</span></div>
         <div className="lifting-progress">{report.source_label === 'PDF historique' && <p className="lifting-muted">Rapport historique importé. Les cases vides du document source restent non renseignées. Consultez le PDF original pour le contrôle signé.</p>}<div><strong>{report.source_label === 'PDF historique' ? `${entries.length} matériels dans le rapport source` : `${complete} / ${entries.length} matériels contrôlés`}</strong><span>{entries.filter(entryUnsatisfactory).length} résultats insatisfaisants</span></div><progress value={report.source_label === 'PDF historique' ? entries.length : complete} max={entries.length || 1} aria-label="Progression du contrôle" /></div>
-        {report.status === 'draft' ? <LiftingControlForm key={`${report.id}-${formEpoch}`} entries={entries} busy={busy} error={error} onDirtyChange={setDirty} onSave={saveControls} /> : <LiftingPublishedControls key={report.id} entries={entries} />}
+        {report.status === 'draft' ? <LiftingControlForm key={`${report.id}-${formEpoch}`} entries={entries} busy={busy} error={error} onDirtyChange={setDirty} onSave={saveControls} onDefineCategory={manager ? setCategorySetup : undefined} /> : <LiftingPublishedControls key={report.id} entries={entries} />}
         {dirty && <p className="lifting-muted lifting-footnote">Enregistrez vos modifications avant de télécharger ou de classer le rapport.</p>}
         <footer className="lifting-report-footer"><button className="secondary-button" disabled={busy || dirty} onClick={() => void exportReport(report)}><Download size={17} /> {report.status === 'draft' ? 'PDF brouillon' : 'Télécharger le PDF'}</button>{report.status === 'draft' && manager && <button className="primary-button" disabled={busy || dirty || !entries.length || complete !== entries.length} onClick={() => { setError(''); setPublishOpen(true); }}><FileCheck2 size={17} /> Finaliser et classer le rapport</button>}{report.status === 'published' && <Link className="primary-button" to="/modules/certificates">Voir dans Certificats flotte</Link>}</footer>
         {report.status === 'draft' && !manager && <p className="lifting-muted lifting-footnote">La Direction ou l’Armement finalisera le rapport après vérification.</p>}
       </div>}
     </>}
-    {editor && section !== 'crane' && <LiftingItemForm initial={editor.draft} kind={section} busy={busy} error={error} onClose={() => { setEditor(null); setError(''); }} onSave={(draft) => void act(async () => { const targetKind = accessoryDefinition(draft.material_type)?.code === 'TL' ? 'towing' : 'lifting'; await saveLiftingItem(db, vesselId, targetKind, draft, editor.id); setExpiryRevision((revision) => revision + 1); setEditor(null); if (targetKind !== section) { context?.setLiftingVesselId?.(vesselId); navigate(`/modules/lifting/${LIFTING_SECTIONS.find((item) => item.key === targetKind)!.path}`); return; } await reload(); setNotice('Matériel enregistré.'); })} />}
+    {categorySetup && report?.status === 'draft' && manager && <AppDialog title="Grille de contrôle de la catégorie"
+      onClose={() => setCategorySetup(null)}
+      footer={<button type="button" className="secondary-button" onClick={() => {
+        setCategorySetup(null);
+        void reloadCurrentReport();
+      }}>Fermer et actualiser le rapport</button>}>
+      <LiftingCategorySetup client={db} companyId={report.company_id} category={categorySetup} disabled={busy}
+        onSaved={() => {
+          setCategorySetup(null);
+          void reloadCurrentReport();
+        }} />
+    </AppDialog>}
+    {editor && section !== 'crane' && <LiftingItemForm initial={editor.draft} kind={section} busy={busy} error={error}
+      categoryClient={manager ? db : undefined} companyId={companyId} onClose={() => { setEditor(null); setError(''); }} onSave={(draft) => void act(async () => { const targetKind = accessoryDefinition(draft.material_type)?.code === 'TL' ? 'towing' : 'lifting'; await saveLiftingItem(db, vesselId, targetKind, draft, editor.id); setExpiryRevision((revision) => revision + 1); setEditor(null); if (targetKind !== section) { context?.setLiftingVesselId?.(vesselId); navigate(`/modules/lifting/${LIFTING_SECTIONS.find((item) => item.key === targetKind)!.path}`); return; } await reload(); setNotice('Matériel enregistré.'); })} />}
     {paperOpen && section !== 'crane' && <LiftingPaperForm vessels={vessels} initialVesselId={vesselId} initialKind={section} busy={busy} error={error} onClose={() => { setPaperOpen(false); setError(''); }} onDownload={(selectedVesselId, kind, includeNotice) => void act(async () => {
       const current = await fetchLiftingPaperInventory(db, selectedVesselId, kind);
       const pdf = await buildLiftingPaperPdf(current.vessel, kind, current.items, { includeNotice });

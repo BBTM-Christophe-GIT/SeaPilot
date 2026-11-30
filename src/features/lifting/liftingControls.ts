@@ -1,9 +1,12 @@
 // Transcribed from the user's inspection notice. Codes identify a different check for each accessory.
 export const CONTROL_CODES = ['EG', 'ID', 'NID', 'V1', 'V2', 'V3', 'V4', 'V5'] as const;
 export type ControlCode = typeof CONTROL_CODES[number];
+export const LIFTING_CATEGORY_CONTROL_CODES = ['EG', 'ID', 'V1', 'V2', 'V3', 'V4', 'V5'] as const satisfies readonly ControlCode[];
+export interface LiftingControlPoint { code: ControlCode; fr: string; en?: string }
+export type ConfigurableAccessoryCode = 'GP' | 'RO';
 export type AccessoryCode = 'SH' | 'HK' | 'SL' | 'CH' | 'WI' | 'RO' | 'PU' | 'HC' | 'TL' | 'AN' | 'PN' | 'GP';
 export type TowingType = 'chain_bridle' | 'textile_line' | 'towing_wire' | 'winch_wire' | 'textile_bridle';
-export interface AccessoryItem { material_type: string; towing_type?: TowingType | null; description?: string }
+export interface AccessoryItem { material_type: string; towing_type?: TowingType | null; description?: string; control_points?: LiftingControlPoint[] }
 export interface ControlText { fr: string; en: string }
 export interface AccessoryDefinition {
   code: AccessoryCode; fr: string; en: string; aliases: string[];
@@ -54,7 +57,7 @@ export const ACCESSORIES: AccessoryDefinition[] = [
     V2: point('Verrouillage initial fonctionnel, ni trop dur ni trop mou. Ressorts ni détendus, cassés, déformés ni corrodés. Contrôler l’usure et le jeu des axes selon le fabricant (exemple indiqué : 0,5 mm). Ouverture et mouvement libres ; lubrifier le mécanisme selon ses préconisations.', 'Initial locking operates correctly, neither too stiff nor too loose. Springs must not be slack, broken, deformed or corroded. Check pin wear and clearance against manufacturer limits (stated example: 0.5 mm). Free opening and movement; lubricate as instructed.'),
     V3: point('Poids et épaisseur de la tôle compatibles avec la capacité de la pince. Respecter la charge minimale de serrage prescrite par le fabricant, lorsqu’elle existe (exemple indiqué : 10 % de la CMU).', 'Plate weight and thickness compatible with clamp capacity. Observe the manufacturer’s minimum gripping load where specified (stated example: 10% of SWL).'),
   } },
-  // The workbook identifies grapples, but no inspection notice has been supplied yet.
+  // These categories can receive a company checklist when no standard points are supplied.
   { code: 'GP', fr: 'Grappins', en: 'Grapples', aliases: ['Grappin'], checks: {} },
   { code: 'RO', fr: 'Aussières textiles', en: 'Ropes', aliases: ['Aussière', 'Aussière textile'], checks: {} },
   { code: 'PU', fr: 'Moufles et poulies de retour', en: 'Blocks and return pulleys', aliases: ['Poulie', 'Poulies', 'Moufle'], checks: {
@@ -90,8 +93,18 @@ export function accessoryDefinition(materialType: string): AccessoryDefinition |
   const normalized = normalize(materialType);
   return ACCESSORIES.find((type) => [type.code, type.fr, ...type.aliases].some((alias) => normalize(alias) === normalized));
 }
+export function configurableAccessoryCode(materialType: string): ConfigurableAccessoryCode | undefined {
+  const code = accessoryDefinition(materialType)?.code;
+  return code === 'GP' || code === 'RO' ? code : undefined;
+}
 export function itemDefinition(item: AccessoryItem): AccessoryDefinition | undefined {
   const definition = accessoryDefinition(item.material_type);
+  if (definition && configurableAccessoryCode(definition.code) && item.control_points?.length) {
+    return {
+      ...definition,
+      checks: Object.fromEntries(item.control_points.map(({ code, fr, en }) => [code, { fr, en: en && en !== fr ? en : '' }])),
+    };
+  }
   if (definition?.code !== 'TL') return definition;
   const towing = TOWING_TYPES.find((type) => type.key === item.towing_type);
   return towing ? { ...definition, ...towing } : definition;

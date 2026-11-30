@@ -2,7 +2,26 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
 import { countVesselExpiries, type VesselExpiryCounts } from '../fleet/vesselExpiryAlerts';
 import type { InspectionEntry, ItemDraft, LiftingInspection, LiftingItem, LiftingKind, LiftingVessel } from './liftingModel';
+import { configurableAccessoryCode, type ConfigurableAccessoryCode, type LiftingControlPoint } from './liftingControls';
 import { uploadLiftingCertificate, validateLiftingCertificate, type UploadedLiftingCertificate } from './liftingCertificateQueries';
+
+interface LiftingCategoryControls {
+  accessory_code: ConfigurableAccessoryCode;
+  control_points: LiftingControlPoint[];
+}
+
+export async function fetchLiftingCategoryControls(client: SupabaseClient, companyId: number): Promise<LiftingCategoryControls[]> {
+  const { data, error } = await client.from('lifting_category_controls')
+    .select('accessory_code,control_points').eq('company_id', companyId);
+  if (error) throw error;
+  return data || [];
+}
+
+export async function saveLiftingCategoryControls(client: SupabaseClient, category: ConfigurableAccessoryCode, points: LiftingControlPoint[]): Promise<LiftingControlPoint[]> {
+  const { data, error } = await client.rpc('save_lifting_category_controls', { p_material_type: category, p_points: points });
+  if (error) throw error;
+  return data as LiftingControlPoint[];
+}
 
 export async function fetchLiftingCanStart(client: SupabaseClient): Promise<boolean> {
   const { data, error } = await client.rpc('lifting_can_start_inspection');
@@ -51,7 +70,14 @@ export async function fetchLiftingPaperInventory(client: SupabaseClient, vesselI
   if (!vessel) throw new Error('Ce navire ou site n’est plus accessible. Rechargez le registre.');
   const items = (result.data || []) as LiftingItem[];
   if (!items.length) throw new Error('Aucun matériel actif dans ce registre pour le navire ou site choisi.');
-  return { vessel, items };
+  if (!items.some((item) => configurableAccessoryCode(item.material_type))) return { vessel, items };
+  const categories = await fetchLiftingCategoryControls(client, vessel.company_id);
+  const controls = new Map(categories.map(({ accessory_code, control_points }) => [accessory_code, control_points]));
+  return { vessel, items: items.map((item) => {
+    const code = configurableAccessoryCode(item.material_type);
+    const points = code && controls.get(code);
+    return points ? { ...item, control_points: points } : item;
+  }) };
 }
 export async function fetchLiftingRegister(client: SupabaseClient, vesselId: number, kind: LiftingKind) {
   const [items, inspections] = await Promise.all([

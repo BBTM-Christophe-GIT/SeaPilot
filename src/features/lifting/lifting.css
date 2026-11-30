@@ -34,3 +34,15 @@
 .lifting-item.soon .lifting-id,.lifting-status.soon{background:#ffe4a8;color:#854700}.lifting-item.expired .lifting-id,.lifting-status.expired{background:#ffd5d0;color:#a52620}
 .lifting-certificates{font-size:11px;color:var(--lev-muted);max-width:100%;min-width:0}.lifting-certificates summary{cursor:pointer;min-height:24px;padding-top:2px}.lifting-certificates summary svg{vertical-align:middle}.lifting-certificates[open]{flex-basis:100%}.lifting-certificates [role=region]{padding:10px;border:1px solid var(--lev-border);border-radius:6px;background:#fff;margin:5px 0}.lifting-certificates ul{list-style:none;padding:0;margin:0 0 8px}.lifting-certificates li{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--lev-border)}.lifting-certificates li span{overflow-wrap:anywhere;min-width:0}.lifting-certificates input[type=file]{padding:7px;font-size:12px;max-width:100%}
 @media(max-width:680px){.lifting-item{padding:7px;gap:6px}.lifting-item-main{flex-basis:calc(100% - 44px)}.lifting-cmu{margin-left:38px}.lifting-item .lifting-row-actions{margin-left:auto}.lifting-item-details{gap:6px 12px!important}.lifting-report-heading .lifting-due{order:3;flex-basis:100%}}
+.lifting-category-setup { display: grid; gap: 12px; margin-top: 16px; }
+.lifting-category-setup h3, .lifting-category-setup p, .lifting-category-setup dl { margin: 0; }
+.lifting-category-setup dl { display: grid; gap: 8px; }
+.lifting-category-setup dl > div { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 8px; }
+.lifting-category-setup dt { font-weight: 700; }
+.lifting-category-setup dd { margin: 0; overflow-wrap: anywhere; }
+.lifting-category-setup dd span { display: block; color: var(--lev-muted); }
+.lifting-category-setup > button { justify-self: start; }
+.lifting-custom-checks { display: grid; gap: 10px; }
+.lifting-custom-checks label { display: grid; gap: 4px; }
+.lifting-custom-checks label span { overflow-wrap: anywhere; }
+.lifting-control-help > button { margin-top: 10px; }
