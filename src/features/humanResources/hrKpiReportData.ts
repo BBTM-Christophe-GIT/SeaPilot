@@ -14,7 +14,6 @@ export const HR_KPI_REPORT_CHOICES = [
   { id: 'urgent', label: 'Urgent' },
   { id: 'conformite', label: 'Conformité médicale' },
   { id: 'turnover', label: 'Turnover CDI' },
-  { id: 'sorties', label: 'Sorties tous contrats' },
   { id: 'anciennete', label: 'Ancienneté moyenne' },
   { id: 'evolution', label: 'Évolution des effectifs' },
   { id: 'fonctions', label: 'Effectifs par fonction' },
@@ -68,18 +67,17 @@ function reportCountItems(totalLabel: string, total: number, items: readonly Cou
   return [{ label: totalLabel, value: String(total) }, ...items.map(({ label, value }) => ({ label, value: String(value) }))];
 }
 
-function reportRateItem(label: string, metric: WorkforceTurnoverMetric, unit: 'départ CDI' | 'sortie') {
-  const pluralUnit = unit === 'départ CDI' ? 'départs CDI' : 'sorties';
+function reportTurnoverItem(label: string, metric: WorkforceTurnoverMetric) {
   return {
     label,
     value: `${formatHrMetric(metric.rate)} %`,
-    detail: `${metric.departures} ${metric.departures > 1 ? pluralUnit : unit} · Effectif moyen ${formatHrMetric(metric.averageHeadcount, 2)} · Périmètre RH`,
+    detail: `${metric.departures} départ${metric.departures > 1 ? 's' : ''} CDI · Effectif moyen ${formatHrMetric(metric.averageHeadcount, 2)}`,
   };
 }
 
 export function buildHrKpiReportSections({
   selectedIds, metrics, breakdowns, asOf, agePeople, distribution, evolution, evolutionPeriod, selectedYear,
-  trailingTurnover, periodTurnover, periodExits,
+  trailingTurnover, periodTurnover,
 }: {
   selectedIds: readonly string[];
   metrics: HumanResourcesDashboardMetrics;
@@ -92,15 +90,14 @@ export function buildHrKpiReportSections({
   selectedYear: number | null;
   trailingTurnover: WorkforceTurnoverMetric;
   periodTurnover: WorkforceTurnoverMetric;
-  periodExits: WorkforceTurnoverMetric;
 }): HrKpiReportSection[] {
   const sections: Record<(typeof HR_KPI_REPORT_CHOICES)[number]['id'], (title: string) => HrKpiReportSection> = {
     effectif: (title) => ({ title, kind: 'metrics', items: reportCountItems('Collaborateurs en poste', metrics.activePeople, breakdowns.population) }),
     revalidation: (title) => ({ title, kind: 'metrics', items: reportCountItems('Documents à revalider', metrics.renewalDue, breakdowns.renewal) }),
     urgent: (title) => ({ title, kind: 'metrics', items: reportCountItems('Documents urgents', metrics.urgent, breakdowns.urgent) }),
     turnover: (title) => ({ title, kind: 'metrics', items: [
-      reportRateItem('12 derniers mois', trailingTurnover, 'départ CDI'),
-      ...(selectedYear === null ? [] : [reportRateItem(String(selectedYear), periodTurnover, 'départ CDI')]),
+      reportTurnoverItem('12 derniers mois', trailingTurnover),
+      ...(selectedYear === null ? [] : [reportTurnoverItem(String(selectedYear), periodTurnover)]),
     ] }),
     anciennete: (title) => ({ title, kind: 'metrics', items: [
       { label: title, value: `${formatHrMetric(metrics.averageTenureYears)} ans`, detail: 'Périodes travaillées cumulées' },
@@ -109,7 +106,6 @@ export function buildHrKpiReportSections({
       { label: 'Dossiers à jour', value: `${formatHrMetric(metrics.medicalComplianceRate)} %` },
     ] }),
     evolution: (title) => ({ title, kind: 'trend', periodLabel: evolutionPeriod, points: evolution }),
-    sorties: (title) => ({ title, kind: 'metrics', items: [reportRateItem(selectedYear === null ? '12 derniers mois' : String(selectedYear), periodExits, 'sortie')] }),
     fonctions: (title) => ({ title, kind: 'functions', groups: distribution }),
     ages: (title) => ({ title, kind: 'age', model: buildHrAgePyramid(agePeople, asOf) }),
   };

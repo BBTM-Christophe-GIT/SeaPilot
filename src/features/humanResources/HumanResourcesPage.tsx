@@ -205,7 +205,7 @@ const HR_ROSTER_POPULATION_LABELS: Record<HrRosterPopulation, string> = {
 };
 
 const HR_REPORT_POPULATION_LABELS: Record<HrRosterPopulation, string> = {
-  current: 'Population en poste',
+  current: 'Collaborateurs en poste',
   former: 'Anciens collaborateurs',
   all: 'Tous les collaborateurs',
 };
@@ -1469,10 +1469,9 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
       selectedYear: selectedStaffEvolutionYear,
       trailingTurnover: trailingWorkforceMetrics.permanentTurnover,
       periodTurnover: workforcePeriodMetrics.permanentTurnover,
-      periodExits: workforcePeriodMetrics.exitRate,
     });
     const scope: string[] = [];
-    if (selectedIds.some((id) => id !== 'turnover' && id !== 'evolution' && id !== 'sorties')) {
+    if (selectedIds.some((id) => id !== 'turnover' && id !== 'evolution')) {
       const functionLabel = functionOptions.find((label) => getHrFunctionVisibilityKey(label) === filters.functionKey);
       const statusLabel = DOCUMENT_STATUS_OPTIONS.find((option) => option.value === filters.status)?.label;
       const dueLabel = DOCUMENT_DUE_OPTIONS.find((option) => option.value === filters.dueState)?.label;
