@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.126.2** rétablit l’enregistrement de la photo dans la fiche RH. La vérification consulte directement la miniature du collaborateur. Appliquer `20261123091407_fix_hr_portrait_blob_original.sql` puis `20261130110312_fix_hr_portrait_thumbnail_lookup.sql` avant le frontend.
+
 La version **3.126.1** fiabilise le téléchargement dans **Certificats flotte**. La notification permet de relancer l’enregistrement et les anciens fichiers dont le nom est numérique reprennent le navire, le titre du certificat et l’année d’émission lorsqu’elle est connue. Aucune migration requise.
 
 La version **3.126.0** centralise les catégories, les codes et leurs libellés bilingues dans la **Matrice d’inspection** du registre des apparaux. Appliquer `20261130101441_lifting_inspection_matrix.sql` avant le frontend. Voir [Module Levage](../lifting-register.md#matrice-dinspection).
