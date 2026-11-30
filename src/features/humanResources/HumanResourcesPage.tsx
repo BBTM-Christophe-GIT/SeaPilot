@@ -56,6 +56,14 @@ import { EmploymentPeriodsPanel } from './EmploymentPeriodsPanel';
 import { HrActionPlanningPanel } from './HrActionPlanningPanel';
 import { HrAgePyramid } from './HrAgePyramid';
 import { HrKpiExportButton, saveHrBlob } from './HrKpiExportButton';
+import { HrKpiReportDialog } from './HrKpiReportDialog';
+import {
+  buildHrKpiReportSections,
+  formatHrMetric as formatMetric,
+  getHrCountBreakdowns,
+  getHrFunctionDistribution,
+  HR_KPI_REPORT_CHOICES,
+} from './hrKpiReportData';
 import {
   buildStaffEvolution,
   buildMonthlyStaffEvolution,
@@ -83,7 +91,6 @@ import {
   getPersonEmploymentPeriods,
   HR_PRIMARY_FUNCTIONS,
   HR_DOCUMENT_CATEGORY_LABELS,
-  HR_SEDENTARY_FUNCTIONS,
   isHrDocumentRenewalDue,
   isPersonEmployedOn,
   isPersonFormerOn,
@@ -195,6 +202,12 @@ const HR_ROSTER_POPULATION_LABELS: Record<HrRosterPopulation, string> = {
   current: 'En poste',
   former: 'Anciens',
   all: 'Tous',
+};
+
+const HR_REPORT_POPULATION_LABELS: Record<HrRosterPopulation, string> = {
+  current: 'Population en poste',
+  former: 'Anciens collaborateurs',
+  all: 'Tous les collaborateurs',
 };
 
 const DEPARTURE_REASON_OPTIONS = [
@@ -777,6 +790,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
   const [salaryGridRefresh, setSalaryGridRefresh] = useState(0);
   const [profileSectionRequest, setProfileSectionRequest] = useState<{ personId: number; section: HrDetailsSectionKey; revision: number } | null>(null);
   const [isBulkSheetOpen, setIsBulkSheetOpen] = useState(false);
+  const [isKpiReportOpen, setIsKpiReportOpen] = useState(false);
   // undefined follows the connected person's default; null is an explicit close.
   const [selectedPersonId, setSelectedPersonId] = useState<number | null | undefined>(initialPersonId);
   const [documentCreationPersonId, setDocumentCreationPersonId] = useState<number | null>(null);
@@ -785,6 +799,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
   const [renewalDocumentId, setRenewalDocumentId] = useState<number | null>(null);
   const [documentAction, setDocumentAction] = useState<{ document: HrDocumentRecord; mode: 'edit' | 'delete' } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [hasLoadedHrData, setHasLoadedHrData] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isCreatingDocument, setIsCreatingDocument] = useState(false);
   const documentCreationPending = useRef(false);
@@ -800,6 +815,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
     let isMounted = true;
 
     setIsLoading(true);
+    setHasLoadedHrData(false);
     setErrorMessage(null);
 
     fetchHumanResourcesData(effectiveClient, { personId: isMarinView && ownPersonId !== undefined ? ownPersonId : undefined })
@@ -810,6 +826,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
           setDocuments(loadedData.documents);
           setDocumentTypes(loadedData.documentTypes);
           setVisibilityRules(loadedData.visibilityRules);
+          setHasLoadedHrData(true);
         }
       })
       .catch(() => {
@@ -947,6 +964,8 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
     () => buildHumanResourcesDashboard(visiblePeople, visibleDocuments, analyticsToday),
     [analyticsToday, visibleDocuments, visiblePeople],
   );
+  const countBreakdowns = getHrCountBreakdowns(dashboard.metrics);
+  const functionDistribution = getHrFunctionDistribution(dashboard.groups);
   const agePyramidPeople = useMemo(
     () => isRestrictedHrView ? [] : visiblePeople.filter((person) => isPersonEmployedOn(person, analyticsToday)),
     [analyticsToday, isRestrictedHrView, visiblePeople],
@@ -978,6 +997,9 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
           })),
     [analyticsToday, roleVisiblePeople, selectedStaffEvolutionYear, staffEvolutionYears],
   );
+  const staffEvolutionPeriod = selectedStaffEvolutionYear === null
+    ? `${staffEvolutionYears[0]} – ${staffEvolutionYears[staffEvolutionYears.length - 1]}`
+    : `Janvier – ${staffEvolution.at(-1)?.label || 'Décembre'} ${selectedStaffEvolutionYear}`;
   const trailingWorkforceMetrics = useMemo(
     () => ({
       exitBreakdown: buildWorkforceExitBreakdown(roleVisiblePeople, analyticsToday),
@@ -1432,6 +1454,43 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
     }
   }
 
+  async function handleKpiReport(selectedIds: string[]) {
+    if (!isManager || !hasLoadedHrData) throw new Error('Rapport KPI indisponible.');
+
+    const sections = buildHrKpiReportSections({
+      selectedIds,
+      metrics: dashboard.metrics,
+      breakdowns: countBreakdowns,
+      asOf: analyticsToday,
+      agePeople: agePyramidPeople,
+      distribution: functionDistribution,
+      evolution: staffEvolution,
+      evolutionPeriod: staffEvolutionPeriod,
+      selectedYear: selectedStaffEvolutionYear,
+      trailingTurnover: trailingWorkforceMetrics.permanentTurnover,
+      periodTurnover: workforcePeriodMetrics.permanentTurnover,
+      periodExits: workforcePeriodMetrics.exitRate,
+    });
+    const scope: string[] = [];
+    if (selectedIds.some((id) => id !== 'turnover' && id !== 'evolution' && id !== 'sorties')) {
+      const functionLabel = functionOptions.find((label) => getHrFunctionVisibilityKey(label) === filters.functionKey);
+      const statusLabel = DOCUMENT_STATUS_OPTIONS.find((option) => option.value === filters.status)?.label;
+      const dueLabel = DOCUMENT_DUE_OPTIONS.find((option) => option.value === filters.dueState)?.label;
+      scope.push(HR_REPORT_POPULATION_LABELS[rosterPopulation]);
+      if (functionLabel) scope.push(functionLabel);
+      if (filters.categoryKey) scope.push(getHrDocumentCategoryLabel(filters.categoryKey));
+      if (filters.status && statusLabel) scope.push(statusLabel);
+      if (filters.dueState && dueLabel) scope.push(dueLabel);
+      if (filters.collaboratorId) scope.push('Filtre collaborateur actif');
+      if (normalizedSearchQuery) scope.push('Recherche RH active');
+    }
+
+    const { buildHrKpiReportPdf } = await import('./hrKpiReportPdf');
+    const pdf = await buildHrKpiReportPdf({ asOf: analyticsToday, scope, sections });
+    saveHrBlob(pdf, `Rapport-KPI-RH-BBTM-${analyticsToday}.pdf`);
+    setStatusMessage('Rapport KPI téléchargé au format PDF.');
+  }
+
   if (isLoading) {
     return <div className="admin-state">Chargement du personnel RH...</div>;
   }
@@ -1466,6 +1525,10 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
             onFocus={revealHrRibbonCommand}
             onClick={() => setIsCreateOpen(true)} />
         </ModuleRibbonGroup>
+        <ModuleRibbonGroup label="Indicateurs">
+          <ModuleRibbonCommand icon={<FileText aria-hidden="true" size={22} />} label="Rapport KPI" disabled={!hasLoadedHrData}
+            onFocus={revealHrRibbonCommand} onClick={() => setIsKpiReportOpen(true)} />
+        </ModuleRibbonGroup>
       </ModuleRibbon> : null}
 
       {!isRestrictedHrView ? <div className="hr-kpi-band" aria-label="Indicateurs RH">
@@ -1475,11 +1538,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
           label="Effectif RH"
           visualization="population"
           value={dashboard.metrics.activePeople}
-          items={[
-            { label: 'Sédentaires', value: dashboard.metrics.sedentaryPeople },
-            { label: 'Navigants', value: dashboard.metrics.seafarerPeople },
-            { label: 'Stagiaires', value: dashboard.metrics.trainees },
-          ]}
+          items={countBreakdowns.population}
         />
         <MetricCluster
           fileName="a-revalider"
@@ -1487,17 +1546,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
           label="À revalider"
           tone="warning"
           value={dashboard.metrics.renewalDue}
-          items={[
-            { ariaLabel: 'Certificats a revalider', label: 'Certificats', value: dashboard.metrics.certificateRenewals },
-            {
-              ariaLabel: 'Visites medicales a revalider',
-              label: 'Visites médicales',
-              value: dashboard.metrics.medicalVisitRenewals,
-            },
-            ...(dashboard.metrics.otherRenewals > 0 ? [{
-              ariaLabel: 'Autres documents a revalider', label: 'Autres documents', value: dashboard.metrics.otherRenewals,
-            }] : []),
-          ]}
+          items={countBreakdowns.renewal}
         />
         <MetricCluster
           fileName="urgent"
@@ -1505,10 +1554,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
           label="Urgent"
           tone="danger"
           value={dashboard.metrics.urgent}
-          items={[
-            { ariaLabel: 'Documents echus', label: 'Documents échus', value: dashboard.metrics.expiredDocuments },
-            { ariaLabel: 'Documents manquants', label: 'Documents manquants', value: dashboard.metrics.missing },
-          ]}
+          items={countBreakdowns.urgent}
         />
         <section aria-label="Indicateurs de suivi" className="hr-strategic-stack" data-hr-kpi-card>
           <div className="hr-strategic-header">
@@ -1524,6 +1570,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
       {!isRestrictedHrView ? <div className="hr-analytics-grid">
         <StaffEvolutionChart
           onYearChange={setStaffEvolutionYear}
+          periodLabel={staffEvolutionPeriod}
           points={staffEvolution}
           selectedYear={selectedStaffEvolutionYear}
           exitBreakdown={workforcePeriodMetrics.exitBreakdown}
@@ -1532,7 +1579,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
           yearFilter={staffEvolutionYear}
           years={staffEvolutionYears}
         />
-        <FunctionDistribution groups={dashboard.groups} />
+        <FunctionDistribution groups={functionDistribution} />
         <HrAgePyramid asOf={analyticsToday} people={agePyramidPeople} />
       </div> : null}
 
@@ -1770,6 +1817,11 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
         />
       ) : null}
 
+      {isKpiReportOpen && isManager && hasLoadedHrData ? (
+        <HrKpiReportDialog cards={HR_KPI_REPORT_CHOICES}
+          onClose={() => setIsKpiReportOpen(false)} onGenerate={handleKpiReport} />
+      ) : null}
+
       {isCreateOpen ? (
         <CreatePersonDialog
           canManageContracts={canManageEmploymentContracts(effectiveRoles)}
@@ -1820,6 +1872,7 @@ function StaffEvolutionChart({
   exitBreakdown,
   exitRate,
   onYearChange,
+  periodLabel,
   permanentTurnover,
   points,
   selectedYear,
@@ -1829,6 +1882,7 @@ function StaffEvolutionChart({
   exitBreakdown: WorkforceExitBreakdown;
   exitRate: WorkforceTurnoverMetric;
   onYearChange: (year: StaffEvolutionYearFilter) => void;
+  periodLabel: string;
   permanentTurnover: WorkforceTurnoverMetric;
   points: StaffEvolutionChartPoint[];
   selectedYear: number | null;
@@ -1847,9 +1901,6 @@ function StaffEvolutionChart({
   const areaPath = chartPoints.length ? `M ${chartPoints[0].x},202 L ${chartPoints.map((point) => `${point.x},${point.y}`).join(' L ')} L ${chartPoints[chartPoints.length - 1].x},202 Z` : '';
   const latestCount = points[points.length - 1]?.count || 0;
   const difference = latestCount - (points[0]?.count || 0);
-  const periodLabel = selectedYear === null
-    ? `${years[0]} – ${years[years.length - 1]}`
-    : `Janvier – ${points[points.length - 1]?.label || 'Décembre'} ${selectedYear}`;
   const permanentTurnoverLabel = selectedYear === null ? 'Turnover CDI 12 mois' : `Turnover CDI ${selectedYear}`;
   const exitRateLabel = selectedYear === null ? 'Sorties tous contrats 12 mois' : `Sorties tous contrats ${selectedYear}`;
 
@@ -1963,12 +2014,6 @@ function TurnoverBreakdownList({
   );
 }
 
-function formatMetric(value: number, maximumFractionDigits = 1): string {
-  return Number.isInteger(value)
-    ? String(value)
-    : value.toLocaleString('fr-FR', { maximumFractionDigits });
-}
-
 function StrategicMetric({
   icon,
   label,
@@ -1999,22 +2044,8 @@ function StrategicMetric({
   );
 }
 
-function FunctionDistribution({ groups }: { groups: Array<{ label: string; people: PersonDashboardRecord[] }> }) {
-  const sedentaryFunctionLabels = new Set<string>(HR_SEDENTARY_FUNCTIONS);
-  const sedentaryPeople = groups.flatMap((group) =>
-    sedentaryFunctionLabels.has(group.label) ? group.people : [],
-  );
-  const firstSedentaryIndex = groups.findIndex((group) => sedentaryFunctionLabels.has(group.label));
-  const distributionGroups = groups.filter((group) => !sedentaryFunctionLabels.has(group.label));
-
-  if (sedentaryPeople.length > 0) {
-    distributionGroups.splice(firstSedentaryIndex, 0, {
-      label: 'Sédentaires',
-      people: sedentaryPeople,
-    });
-  }
-
-  const maxCount = Math.max(1, ...distributionGroups.map((group) => group.people.length));
+function FunctionDistribution({ groups }: { groups: ReturnType<typeof getHrFunctionDistribution> }) {
+  const maxCount = Math.max(1, ...groups.map(({ count }) => count));
 
   return (
     <section aria-label="Effectifs par fonction" className="hr-function-distribution" data-hr-kpi-card>
@@ -2024,18 +2055,18 @@ function FunctionDistribution({ groups }: { groups: Array<{ label: string; peopl
           Effectifs par fonction
         </span>
         <div className="hr-kpi-header-actions">
-          <small>{groups.reduce((total, group) => total + group.people.length, 0)} personnes</small>
+          <small>{groups.reduce((total, group) => total + group.count, 0)} personnes</small>
           <HrKpiExportButton fileName="effectifs-par-fonction" label="Effectifs par fonction" />
         </div>
       </div>
       <div className="hr-function-bars">
-        {distributionGroups.map((group) => (
+        {groups.map((group) => (
           <div className="hr-function-bar-row" key={group.label}>
             <span>{group.label}</span>
             <div aria-hidden="true" className="hr-function-bar-track">
-              <i style={{ width: `${Math.max(8, (group.people.length / maxCount) * 100)}%` }} />
+              <i style={{ width: `${Math.max(8, (group.count / maxCount) * 100)}%` }} />
             </div>
-            <strong>{group.people.length}</strong>
+            <strong>{group.count}</strong>
           </div>
         ))}
       </div>

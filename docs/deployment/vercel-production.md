@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.128.0** ajoute la commande **Rapport KPI** dans **RH / Brevets**. Le PDF tient sur une page A4 en paysage avec le logo BBTM. Il reprend les indicateurs sélectionnés, les filtres de la liste RH et la période du graphe d’évolution applicable. Les fonctions restantes sont regroupées en **Autres fonctions** si la liste dépasse l’espace disponible. Aucune migration requise.
+
 La version **3.127.0** ajoute le téléchargement PNG sur chaque carte KPI de **RH / Brevets**. La pyramide des âges reprend l’effectif en poste avec les filtres de l’écran et indique la répartition femmes-hommes ainsi que les données manquantes. Aucune migration requise.
 
 La version **3.126.2** rétablit l’enregistrement de la photo dans la fiche RH. La vérification consulte directement la miniature du collaborateur. Appliquer `20261123091407_fix_hr_portrait_blob_original.sql` puis `20261130110312_fix_hr_portrait_thumbnail_lookup.sql` avant le frontend.
