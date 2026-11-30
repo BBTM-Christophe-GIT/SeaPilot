@@ -1,0 +1,80 @@
+.hr-kpi-report-options {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.hr-kpi-report-toolbar,
+.hr-kpi-report-toolbar > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.hr-kpi-report-toolbar {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.hr-kpi-report-toolbar p,
+.hr-kpi-report-empty {
+  margin: 0;
+  color: var(--sp-muted);
+  font-size: 13px;
+}
+
+.hr-kpi-report-cards {
+  display: grid;
+  gap: 8px;
+}
+
+.hr-kpi-report-cards label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--sp-control-height);
+  padding: 8px 12px;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-control-radius);
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.hr-kpi-report-cards label:has(input:checked) {
+  background: var(--sp-primary-soft);
+  border-color: var(--sp-border-strong);
+}
+
+.hr-kpi-report-cards label:focus-within {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: 2px;
+}
+
+.hr-kpi-report-cards input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--sp-primary);
+}
+
+.hr-kpi-report-options:disabled .hr-kpi-report-cards label { cursor: wait; }
+
+.hr-kpi-report-error {
+  margin: 12px 0 0;
+  color: var(--sp-danger);
+  font-size: 13px;
+}
+
+@media (min-width: 560px) {
+  .hr-kpi-report-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (pointer: coarse) {
+  .hr-kpi-report-cards label { min-height: 44px; }
+}
