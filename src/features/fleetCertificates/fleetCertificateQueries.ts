@@ -463,21 +463,39 @@ export async function openFleetCertificateDocument(
   return data.signedUrl;
 }
 
-function triggerBlobDownload(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+function downloadNamePart(value: string): string {
+  return value.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/\.+$/, '').trimEnd();
 }
 
-export async function downloadFleetCertificateDocuments(
+function downloadExtension(fileName: string): string | undefined {
+  return /\.([a-z][a-z0-9]{1,7})$/i.exec(fileName)?.[1];
+}
+
+function fleetCertificateDownloadName(certificate: FleetCertificateRecord, blob: Blob): string {
+  const names = [certificate.fileName, certificate.originalFileName].map(downloadNamePart);
+  const descriptiveName = names.find((name) => {
+    const extension = downloadExtension(name);
+    const stem = extension ? name.slice(0, -extension.length - 1) : name;
+    return !/^[\d\s_.-]*$/.test(stem);
+  });
+  const mimeExtensions: Record<string, string> = {
+    'application/pdf': 'pdf',
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  };
+  const extension = downloadExtension(descriptiveName || '') || names.map(downloadExtension).find(Boolean)
+    || mimeExtensions[blob.type] || mimeExtensions[certificate.mimeType] || downloadExtension(certificate.storagePath) || 'pdf';
+  if (descriptiveName) return downloadExtension(descriptiveName) ? descriptiveName : `${descriptiveName}.${extension}`;
+  const year = /^\d{4}(?=-\d{2}-\d{2}$)/.exec(certificate.issuedOn)?.[0];
+  const label = [downloadNamePart(certificate.vesselName), downloadNamePart(certificate.documentTitle)].filter(Boolean).join(' - ');
+  return `${[label || 'Certificat', year].filter(Boolean).join(' - ')}.${extension}`;
+}
+
+export async function prepareFleetCertificateDownload(
   client: SupabaseClient,
   certificates: FleetCertificateRecord[],
-): Promise<void> {
+): Promise<{ blob: Blob; fileName: string }> {
   if (!certificates.length) throw new Error('Sélectionnez au moins un document.');
 
   const documents = await Promise.all(certificates.map(async (certificate) => {
@@ -485,20 +503,26 @@ export async function downloadFleetCertificateDocuments(
       throw new Error(`Le document « ${certificate.documentTitle} » est indisponible.`);
     }
     const { data, error } = await client.storage.from(certificate.storageBucket).download(certificate.storagePath);
-    if (error || !data) throw error || new Error(`Impossible de télécharger « ${certificate.documentTitle} ».`);
-    return { blob: data, fileName: certificate.fileName || certificate.originalFileName || `${certificate.documentTitle}.pdf` };
+    if (error || !data?.size) throw error || new Error(`Impossible de télécharger « ${certificate.documentTitle} ».`);
+    return { blob: data, fileName: fleetCertificateDownloadName(certificate, data) };
   }));
 
-  if (documents.length === 1) {
-    triggerBlobDownload(documents[0].blob, documents[0].fileName);
-    return;
-  }
+  if (documents.length === 1) return documents[0];
 
   const { default: JSZip } = await import('jszip');
   const archive = new JSZip();
-  documents.forEach(({ blob, fileName }) => archive.file(fileName, blob));
-  const generated = await archive.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
-  triggerBlobDownload(generated, `Certificats-flotte-${isoDate(new Date())}.zip`);
+  const usedNames = new Set<string>();
+  for (const { blob, fileName } of documents) {
+    const dot = fileName.lastIndexOf('.');
+    let entry = fileName;
+    for (let number = 2; usedNames.has(entry.toLowerCase()); number += 1) {
+      entry = `${fileName.slice(0, dot)} (${number})${fileName.slice(dot)}`;
+    }
+    usedNames.add(entry.toLowerCase());
+    archive.file(entry, blob);
+  }
+  const blob = await archive.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+  return { blob, fileName: `Certificats-flotte-${isoDate(new Date())}.zip` };
 }
 
 export async function createFleetCertificateDocument(

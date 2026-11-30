@@ -12,11 +12,11 @@ import type { RoleKey } from '../permissions/roles';
 import type { AppShellOutletContext } from '../shell/AppShell';
 import {
   buildFleetCertificateFileName, createFleetCertificateDocument, createFleetCertificateLine, deleteFleetCertificateDocuments,
-  downloadFleetCertificateDocuments, fetchFleetCertificateDocumentNames, fetchFleetCertificates, fetchFleetCertificateVersions,
+  fetchFleetCertificateDocumentNames, fetchFleetCertificates, fetchFleetCertificateVersions,
   FleetCertificateRenewalReceiptError,
   getDefaultFleetCertificateExpiryDate,
   getEffectiveFleetCertificateStatus, openFleetCertificateDocument, submitFleetCertificateRenewal,
-  normalizeFleetCertificateDocumentName, updateFleetCertificateDocumentMetadata,
+  normalizeFleetCertificateDocumentName, prepareFleetCertificateDownload, updateFleetCertificateDocumentMetadata,
   type CreateFleetCertificateDocumentInput, type FleetCertificateRecord, type FleetCertificateVersion,
   type UpdateFleetCertificateDocumentMetadataInput,
 } from './fleetCertificateQueries';
@@ -476,6 +476,17 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
   const [isLoading, setIsLoading] = useState(true);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [preparedDownload, setPreparedDownload] = useState<{ client: SupabaseClient; url: string; fileName: string } | null>(null);
+  const downloadUrl = useRef('');
+  const releaseDownloadUrl = useCallback(() => {
+    const url = downloadUrl.current;
+    if (!url) return;
+    downloadUrl.current = '';
+    // A browser may still be opening the blob when the retry link is dismissed.
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }, []);
+  useEffect(() => releaseDownloadUrl, [effectiveClient, releaseDownloadUrl]);
+  const retryDownload = preparedDownload?.client === effectiveClient ? preparedDownload : null;
   const [modal, setModal] = useState<'finding' | 'finding-edit' | 'document' | 'metadata' | 'categories' | 'renewal' | 'report' | 'visit-target' | 'visit-document' | 'visit' | null>(null);
   const [visitCertificateId, setVisitCertificateId] = useState<number | null>(null);
   const [visitVesselId, setVisitVesselId] = useState<number | null>(null);
@@ -747,8 +758,29 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
     });
   }
 
-  function downloadDocuments(documents: FleetCertificateRecord[]) {
-    void run(() => downloadFleetCertificateDocuments(effectiveClient, documents), documents.length > 1 ? 'Archive de documents préparée.' : 'Document téléchargé.', false);
+  async function downloadDocuments(documents: FleetCertificateRecord[]) {
+    setError('');
+    setMessage('');
+    setPreparedDownload(null);
+    releaseDownloadUrl();
+    const isCurrentClient = () => pageMounted.current && previewContext.current.client === effectiveClient;
+    try {
+      const { blob, fileName } = await prepareFleetCertificateDownload(effectiveClient, documents);
+      if (!isCurrentClient()) return;
+      const url = URL.createObjectURL(blob);
+      releaseDownloadUrl();
+      downloadUrl.current = url;
+      setPreparedDownload({ client: effectiveClient, url, fileName });
+
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      link.hidden = true;
+      document.body.append(link);
+      try { link.click(); } finally { link.remove(); }
+    } catch (caught) {
+      if (isCurrentClient()) setError(caught instanceof Error ? caught.message : 'Impossible de télécharger le document.');
+    }
   }
 
   function deleteCertificate(certificate: FleetCertificateRecord) {
@@ -906,7 +938,15 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
   if (isLoading) return <main className="fcx-page fcx-loading"><RefreshCw className="spin" /> Chargement du registre certificats…</main>;
 
   return <main className="fcx-page">
-    {(error || message) && <div className={`fcx-toast ${error ? 'is-error' : ''}`}><span>{error || message}</span><button onClick={() => { setError(''); setMessage(''); }}><X size={16} /></button></div>}
+    {(error || message || retryDownload) && <div className={`fcx-toast ${error ? 'is-error' : ''}`}>
+      <div>
+        <span role={error ? 'alert' : 'status'}>{error || message || 'Téléchargement demandé.'}</span>
+        {!error && !message && retryDownload && <a href={retryDownload.url} download={retryDownload.fileName}>Relancer le téléchargement</a>}
+      </div>
+      <button aria-label="Fermer la notification" onClick={() => {
+        setError(''); setMessage(''); setPreparedDownload(null); releaseDownloadUrl();
+      }} type="button"><X size={16} /></button>
+    </div>}
     <header className="fcx-hero fcx-compact-hero"><div><span className="fcx-eyebrow">CONFORMITÉ · FLOTTE</span><h1>Certificats flotte</h1><p>Bibliothèque, échéances, visites et traitement documentaire dans un espace unique.</p></div></header>
     <ModuleRibbon ariaLabel="Menu des certificats flotte" className="fcx-certificates-ribbon" singleRow>
       <ModuleRibbonGroup label="Gestion documentaire">
