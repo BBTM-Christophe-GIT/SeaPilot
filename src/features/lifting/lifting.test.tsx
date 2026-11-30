@@ -90,11 +90,15 @@ describe('lifting annual workflow', () => {
     await screen.findByText('0 / 5 matériels contrôlés');
     await user.click(screen.getByRole('button', { name: 'Enregistrer les matériels prêts' }));
     await screen.findByText('3 / 5 matériels contrôlés');
-    await user.click(screen.getByRole('button', { name: 'Définir les points · Grappins' }));
-    const dialog = screen.getByRole('dialog');
-    await user.click(await within(dialog).findByRole('button', { name: 'Ajouter un point de contrôle' }));
-    await user.type(within(dialog).getByLabelText('Libellé français du point EG'), 'Point confirmé pour la recette');
-    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer les points de la catégorie' }));
+    await user.click(screen.getByRole('button', { name: 'Matrice d’inspection' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Matrice d’inspection' }));
+    await dialog.findByLabelText('Libellé français du point EG');
+    await user.selectOptions(dialog.getByLabelText('Catégorie'), 'GP');
+    await user.type(dialog.getByLabelText('Libellé français du point EG'), 'Point confirmé pour la recette');
+    await user.type(dialog.getByLabelText('Libellé anglais du point EG'), 'Verified test point');
+    await user.click(dialog.getByRole('button', { name: 'Enregistrer la catégorie' }));
+    await dialog.findByText('Catégorie enregistrée.');
+    await user.click(dialog.getByText('Fermer', { selector: 'button' }));
 
     const first = within(await screen.findByRole('article', { name: 'Matériel 4' }));
     const second = within(screen.getByRole('article', { name: 'Matériel 5' }));

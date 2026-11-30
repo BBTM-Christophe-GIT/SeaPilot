@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.126.0** centralise les catégories, les codes et leurs libellés bilingues dans la **Matrice d’inspection** du registre des apparaux. Appliquer `20261130101441_lifting_inspection_matrix.sql` avant le frontend. Voir [Module Levage](../lifting-register.md#matrice-dinspection).
+
 La version **3.125.3** permet de définir les points de contrôle manquants d’une catégorie dans le registre de levage. Appliquer `20261130094934_lifting_category_checklists.sql` avant le frontend. Voir [Module Levage](../lifting-register.md#renseigner-une-catégorie-sans-grille).
 
 La version **3.125.1** étend la carte de l’inventaire Pharmacie à la hauteur de son contenu et resserre les lignes, avec une disposition adaptée aux écrans étroits. Voir [Inventaire Pharmacie](./pharmacy-inventory.md).

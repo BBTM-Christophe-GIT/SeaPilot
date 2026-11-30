@@ -1,34 +1,52 @@
-import { useMemo, useState } from 'react';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { useId, useMemo, useState } from 'react';
 import { CircleX } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
 import { CHECK_LABELS, CONDITION_LABELS, DECISIONS, annualExpiry, editableEntry, entryComplete, entryUnsatisfactory, todayLocal, type CheckValue, type InspectionEntry, type ItemCondition, type ItemDraft, type LiftingKind, type LiftingVessel } from './liftingModel';
-import { ACCESSORIES, TOWING_TYPES, accessoryDefinition, applicableCodes, configurableAccessoryCode, groupByAccessory, itemDefinition, type ConfigurableAccessoryCode, type ControlCode } from './liftingControls';
-import { LiftingCategorySetup } from './LiftingCategorySetup';
+import { TOWING_TYPES, accessoryDefinition, applicableCodes, groupByAccessory, inspectionCategories, isCustomLiftingCategory, itemDefinition, liftingCategoryCode, type ControlCode, type LiftingInspectionCategory } from './liftingControls';
 import { LiftingFilters } from './LiftingFilters';
 import { matchesLiftingItem } from './liftingSearch';
 
-export function LiftingItemForm({ initial, kind, busy, error, categoryClient, companyId, onClose, onSave }: {
-  initial: ItemDraft; kind: LiftingKind; busy: boolean; error: string; categoryClient?: SupabaseClient;
-  companyId?: number; onClose: () => void; onSave: (draft: ItemDraft) => void;
+const defaultCategories = inspectionCategories();
+
+export function LiftingItemForm({ initial, kind, busy, error, categories = defaultCategories, onClose, onSave }: {
+  initial: ItemDraft; kind: LiftingKind; busy: boolean; error: string; categories?: LiftingInspectionCategory[];
+  onClose: () => void; onSave: (draft: ItemDraft) => void;
 }) {
   const [draft, setDraft] = useState(initial);
-  const category = configurableAccessoryCode(draft.material_type);
+  const categoryHelpId = useId();
+  const category = categories.find((candidate) => candidate.accessory_code === liftingCategoryCode(draft));
+  const selectedCategory = category?.custom ? category.accessory_code : category?.name_fr
+    || accessoryDefinition(draft.material_type)?.fr || draft.material_type;
+
+  function selectCategory(value: string) {
+    const selected = categories.find((candidate) => (candidate.custom ? candidate.accessory_code : candidate.name_fr) === value);
+    setDraft((previous) => ({
+      ...previous,
+      material_type: selected?.name_fr || value,
+      accessory_code: selected?.custom ? selected.accessory_code : null,
+      towing_type: value === 'Remorque' ? previous.towing_type || 'textile_line' : null,
+    }));
+  }
   const change = (key: keyof ItemDraft, value: string | number | null) => setDraft((previous) => ({ ...previous, [key]: value }));
   return <AppDialog title="Fiche matériel" eyebrow={kind === 'towing' ? 'Remorque maritime' : 'Apparaux de levage'} onClose={onClose} isBusy={busy}
     onSubmit={(event) => { event.preventDefault(); onSave(draft); }}
     footer={<><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Annuler</button><button className="primary-button" disabled={busy}>Enregistrer le matériel</button></>}>
     <div className="lifting-form-grid">
       <label>Identifiant du matériel<input readOnly value={draft.reference} placeholder="Attribué automatiquement à l’enregistrement" /><small className="lifting-muted">Identifiant conservé du registre source ou attribué automatiquement par navire et registre.</small></label>
-      <label>Type d’accessoire<select required value={accessoryDefinition(draft.material_type)?.fr || draft.material_type} onChange={(e) => setDraft({ ...draft, material_type: e.target.value, towing_type: e.target.value === 'Remorque' ? draft.towing_type || 'textile_line' : null })}>
-        {ACCESSORIES.map((type) => <option key={type.code} value={type.fr}>{type.fr} ({type.code})</option>)}
-      </select></label>
+      <div>
+        <label>Type d’accessoire<select required disabled={busy} value={selectedCategory}
+          aria-describedby={category ? categoryHelpId : undefined} onChange={(e) => selectCategory(e.currentTarget.value)}>
+          {categories.map((entry) => <option key={entry.accessory_code} value={entry.custom ? entry.accessory_code : entry.name_fr}>
+            {entry.custom ? entry.name_fr : `${entry.name_fr} (${entry.accessory_code})`}
+          </option>)}
+          <option value="Remorque">Remorque (TL)</option>
+        </select></label>
+        {category && <small id={categoryHelpId} className="lifting-muted">{category.control_points.length
+          ? `Points de contrôle attribués · ${category.control_points.map((point) => point.code).join(', ')}`
+          : 'Points de contrôle à définir dans la matrice.'}</small>}
+      </div>
       {draft.material_type === 'Remorque' && <label className="lifting-span">Type de remorque<select required value={draft.towing_type || ''} onChange={(e) => change('towing_type', e.target.value)}><option disabled value="">Choisir le type de remorque</option>{TOWING_TYPES.map((type) => <option key={type.key} value={type.key}>{type.fr}</option>)}</select></label>}
       {draft.material_type === 'Remorque' && kind !== 'towing' && <p className="lifting-muted lifting-span">Ce matériel sera enregistré dans la section Remorques.</p>}
-      {category && categoryClient && companyId ? <div className="lifting-span">
-        <LiftingCategorySetup key={category} client={categoryClient} companyId={companyId}
-          category={category} disabled={busy} />
-      </div> : null}
       <label className="lifting-span">Description<textarea required maxLength={2000} value={draft.description} onChange={(e) => change('description', e.target.value)} /></label>
       <label>CMU (tonnes)<input type="number" min="0.001" step="any" inputMode="decimal" value={draft.swl_tonnes ?? ''} onChange={(e) => change('swl_tonnes', e.target.value ? Number(e.target.value) : null)} placeholder="Non renseignée" /></label>
       <label>Date de mise en service<input type="date" required readOnly={Boolean(initial.reference)} max={todayLocal()} value={draft.commissioned_on || todayLocal()} onChange={(e) => change('commissioned_on', e.target.value)} /></label>
@@ -60,9 +78,9 @@ export function LiftingStartForm({ vessels, initialVesselId, kind = 'lifting', b
   </AppDialog>;
 }
 
-export function LiftingControlForm({ entries, busy, error, onSave, onDirtyChange, onDefineCategory }: {
+export function LiftingControlForm({ entries, busy, error, onSave, onDirtyChange }: {
   entries: InspectionEntry[]; busy: boolean; error: string; onSave: (entries: InspectionEntry[]) => Promise<boolean>;
-  onDirtyChange: (dirty: boolean) => void; onDefineCategory?: (category: ConfigurableAccessoryCode) => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const [changes, setChanges] = useState<Record<number, InspectionEntry>>({});
   const [query, setQuery] = useState('');
@@ -86,25 +104,20 @@ export function LiftingControlForm({ entries, busy, error, onSave, onDirtyChange
     {!visible.length && <p className="lifting-empty">Aucun matériel ne correspond aux filtres.</p>}
     {hiddenChanges > 0 && <p className="lifting-control-instructions">{hiddenChanges} matériel(s) masqué(s) ont des modifications non enregistrées. Réinitialisez les filtres pour les retrouver.</p>}
     {groups.map((group) => {
-      const category = configurableAccessoryCode(group.label);
-      const needsPoints = Boolean(category && group.rows.some((entry) => !applicableCodes(entry.item_snapshot).length));
       const definition = group.rows.map((entry) => itemDefinition(entry.item_snapshot)).find((entry) => entry && Object.keys(entry.checks).length);
-      return <section className="lifting-accessory-group" key={group.label} aria-label={group.label}>
-      <header><div><h3>{group.label} <span>{group.definition?.code}</span></h3><i lang="en">{group.definition?.en}</i></div><strong>{group.rows.length} matériel{group.rows.length > 1 ? 's' : ''}</strong></header>
+      return <section className="lifting-accessory-group" key={group.key} aria-label={group.label}>
+      <header><div><h3>{group.label} <span>{!isCustomLiftingCategory(group.definition?.code) && group.definition?.code}</span></h3><i lang="en">{group.definition?.en}</i></div><strong>{group.rows.length} matériel{group.rows.length > 1 ? 's' : ''}</strong></header>
       <details className="lifting-control-help"><summary>Détail des points de contrôle</summary>
         {definition ? <dl>{Object.entries(definition.checks).map(([code, point]) => <div key={code}>
           <dt>{code}</dt><dd>{point.fr}{point.en && <i lang="en">{point.en}</i>}</dd>
-        </div>)}</dl> : <p>Les points de contrôle de cette catégorie sont à renseigner.</p>}
+        </div>)}</dl> : <p>Les points de contrôle de cette catégorie sont à définir dans la matrice d’inspection.</p>}
       </details>
-      {needsPoints && category && onDefineCategory && <div className="lifting-control-help">
-        <button className="secondary-button" type="button" disabled={busy || Object.keys(changes).length > 0}
-          onClick={() => onDefineCategory(category)}>Définir les points · {group.label}</button>
-      </div>}
       {group.rows.map((entry) => {
         const draft = changes[entry.id] || editableEntry(entry);
         const item = entry.item_snapshot;
         const codes = applicableCodes(item);
-        const customPoints = item.control_points?.length ? itemDefinition(item)?.checks : undefined;
+        const rowDefinition = itemDefinition(item);
+        const customPoints = item.control_points?.length ? rowDefinition?.checks : undefined;
         function setCheck(code: ControlCode, value: CheckValue) {
           update({ ...draft, checks: { ...draft.checks, [code]: value },
             condition: value === 'defect' && draft.condition === 'good' ? 'repair' : draft.condition });
@@ -123,7 +136,7 @@ export function LiftingControlForm({ entries, busy, error, onSave, onDirtyChange
                   <option value="defect">Non conforme</option>
                 </select>
               </label>)}</div> : <div className="lifting-code-checkboxes">{codes.map((code) => <label key={code}
-                title={definition?.checks[code]?.fr} className={draft.checks[code] === 'defect' ? 'is-defect' : ''}>
+                title={rowDefinition?.checks[code]?.fr} className={draft.checks[code] === 'defect' ? 'is-defect' : ''}>
                 <input type="checkbox" aria-label={code} checked={draft.checks[code] === 'ok'}
                   onChange={(e) => setCheck(code, e.target.checked ? 'ok' : 'defect')} />{code}
                 {draft.checks[code] === 'defect' && <CircleX size={16} aria-label={code + ' : insatisfaisant'} />}

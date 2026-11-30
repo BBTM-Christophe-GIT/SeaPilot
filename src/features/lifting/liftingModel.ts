@@ -36,11 +36,13 @@ export interface LiftingItem {
   assignment_version?: number;
   inspection_due_on?: string | null;
   towing_type?: TowingType | null;
+  accessory_code?: string | null;
+  accessory_name_en?: string | null;
   control_points?: LiftingControlPoint[];
   source_key?: string | null;
   source_data?: { source_id: string; commissioned_on?: string | null; last_inspected_on?: string | null; valid_until?: string | null; inspection_frequency?: string | null; action?: string | null; control_accredited?: boolean | null; emergency_towing?: boolean | null };
 }
-export type ItemDraft = Pick<LiftingItem, 'reference' | 'material_type' | 'description' | 'swl_tonnes' | 'serial_number' | 'location' | 'notes' | 'towing_type' | 'commissioned_on'>;
+export type ItemDraft = Pick<LiftingItem, 'reference' | 'material_type' | 'accessory_code' | 'description' | 'swl_tonnes' | 'serial_number' | 'location' | 'notes' | 'towing_type' | 'commissioned_on'>;
 export interface InspectionEntry {
   id: number; inspection_id: number; item_id: number; item_snapshot: LiftingItem;
   condition: ItemCondition; checks: Partial<Record<CheckKey, CheckValue>>; observations: string;

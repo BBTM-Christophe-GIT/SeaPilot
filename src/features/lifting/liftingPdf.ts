@@ -1,7 +1,7 @@
 import type { jsPDF as PdfDocument } from 'jspdf';
 import type { CellInput, UserOptions } from 'jspdf-autotable';
 import { CONDITION_LABELS, INSPECTOR, entryControlKeys, entryUnsatisfactory, formatLiftingDate, type InspectionEntry, type LiftingInspection, type LiftingItem, type LiftingKind } from './liftingModel';
-import { ACCESSORIES, TOWING_TYPES, CONTROL_CODES, groupByAccessory, type AccessoryDefinition, type ControlText, type LiftingControlPoint } from './liftingControls';
+import { ACCESSORIES, TOWING_TYPES, CONTROL_CODES, groupByAccessory, itemDefinition, type AccessoryDefinition, type ControlText, type LiftingControlPoint } from './liftingControls';
 
 const NAVY: [number, number, number] = [19, 51, 66];
 const RED: [number, number, number] = [185, 48, 42];
@@ -37,14 +37,15 @@ function appendRecordedLiftingNotice(pdf: PdfDocument, autoTable: (doc: PdfDocum
     for (const item of group.rows) {
       const points = item.control_points;
       if (!points?.length) continue;
-      const key = JSON.stringify([group.label, points.map(({ code, fr, en }) => [code, fr, en || ''])]);
+      const category = itemDefinition(item);
+      const label = category?.fr ?? item.material_type;
+      const english = category?.en && category.en !== label ? ` / ${category.en}` : '';
+      const codePrefix = category && ACCESSORIES.some((type) => type.code === category.code) ? `${category.code} - ` : '';
+      const title = `${codePrefix}${label}${english}`;
+      const key = JSON.stringify([category?.code, title, points.map(({ code, fr, en }) => [code, fr, en || ''])]);
       const current = notices.get(key);
       if (current) current.references.push(item.reference);
-      else notices.set(key, {
-        title: group.definition ? `${group.definition.code} - ${group.label}` : group.label,
-        references: [item.reference],
-        points,
-      });
+      else notices.set(key, { title, references: [item.reference], points });
     }
   }
   if (!notices.size) return false;
@@ -98,7 +99,11 @@ function appendLiftingNotice(pdf: PdfDocument, hasRecordedNotice: boolean) {
   if (Math.max(...columns.map((column) => column.height)) > 212) throw new Error('La notice dépasse la dernière page. Adaptez sa mise en page.');
   pdf.addPage('a3', 'landscape');
   pdf.setTextColor(...NAVY); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(15); pdf.text('NOTICE EXPLICATIVE DES CONTRÔLES', 14, 40);
-  pdf.setFont('helvetica', 'italic'); pdf.setFontSize(9); pdf.text('Inspection guide - control codes by accessory type', 14, 46);
+  pdf.setFont('helvetica', 'italic'); pdf.setFontSize(9);
+  pdf.text(hasRecordedNotice ? 'Points standard par catégorie / Standard checks by category' : 'Inspection guide - control codes by accessory type', 14, 46);
+  if (hasRecordedNotice) {
+    pdf.text('Suivre les points propres aux matériels listés dans la section précédente / Follow the equipment-specific checks in the previous section', 406, 46, { align: 'right' });
+  }
   columns.forEach((column, index) => {
     const x = 14 + index * 133; let y = 51;
     for (const block of column.blocks) {
@@ -184,7 +189,8 @@ export async function buildLiftingPdf(report: LiftingInspection, entries: Inspec
   const groups = groupByAccessory(entries, (entry) => entry.item_snapshot);
   const body: CellInput[][] = []; const rowEntries = new Map<number, InspectionEntry>();
   for (const group of groups) {
-    body.push([{ content: clean(`${group.label} / ${group.definition?.en || ''}`), colSpan: 11, styles: { fillColor: [225, 236, 241], fontStyle: 'bold', fontSize: 8.5 } }]);
+    const categoryLabel = group.definition?.en ? `${group.label} / ${group.definition.en}` : group.label;
+    body.push([{ content: clean(categoryLabel), colSpan: 11, styles: { fillColor: [225, 236, 241], fontStyle: 'bold', fontSize: 8.5 } }]);
     for (const entry of group.rows) {
       const item = entry.item_snapshot; const applicable = entryControlKeys(entry);
       rowEntries.set(body.length, entry);
