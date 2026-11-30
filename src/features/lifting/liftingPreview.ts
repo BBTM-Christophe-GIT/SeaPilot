@@ -1,7 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { RoleKey } from '../permissions/roles';
 import type { LiftingCertificate, UploadedLiftingCertificate } from './liftingCertificateQueries';
-import { accessoryDefinition, configurableAccessoryCode, LIFTING_CATEGORY_CONTROL_CODES, type ConfigurableAccessoryCode, type LiftingControlPoint } from './liftingControls';
+import {
+  accessoryDefinition, applicableCodes, applyLiftingCategory, inspectionCategories, isCustomLiftingCategory, liftingCategoryCode,
+  LIFTING_CATEGORY_CONTROL_CODES, normalizeLiftingCategoryName, type LiftingInspectionCategoryRow, type LiftingControlPoint,
+} from './liftingControls';
 import { BBTM_FLEET_PHOTOS, fleetCatalogThumbnailPath } from '../fleet/fleetPhotoCatalog';
 import { fleetAssetKind } from '../fleet/fleetDisplay';
 import { annualExpiry, canManageLifting, canRemoveLiftingItem, todayLocal, defaultChecks, INSPECTOR, type LiftingInspection, type LiftingItem, type LiftingVessel, type InspectionEntry } from './liftingModel';
@@ -51,7 +54,7 @@ export function createLiftingPreviewClient(options: { roles?: RoleKey[]; inspect
   items.forEach((item) => { const key = `${item.vessel_id}:${item.kind}`; counters[key] = Math.max(counters[key] || 0, Number(item.reference)); });
   const reports: LiftingInspection[] = [];
   const entries: InspectionEntry[] = [];
-  const categories: { company_id: number; accessory_code: ConfigurableAccessoryCode; control_points: LiftingControlPoint[] }[] = [];
+  const categories: (LiftingInspectionCategoryRow & { company_id: number })[] = [];
   let nextReportId = 1; let nextEntryId = 1;
   if (options.fleet) for (const vessel of vessels) for (const year of [2025, 2026]) {
     const report: LiftingInspection = {
@@ -89,38 +92,51 @@ export function createLiftingPreviewClient(options: { roles?: RoleKey[]; inspect
     rpc: async (name: string, args: Record<string, unknown> = {}) => {
       if (name === 'lifting_can_start_inspection') return { data: canStart, error: null };
       if (['delete_lifting_inspection_draft', 'replace_lifting_item'].includes(name) && !manager) return denied();
-      if (name === 'save_lifting_category_controls') {
+      if (name === 'save_lifting_matrix_category') {
         if (!manager) return denied();
-        const category = configurableAccessoryCode(String(args.p_material_type ?? ''));
+        const suppliedCode = typeof args.p_accessory_code === 'string' ? args.p_accessory_code : null;
+        const prior = categories.find((row) => row.accessory_code === suppliedCode);
+        const builtIn = suppliedCode ? accessoryDefinition(suppliedCode) : undefined;
+        if (suppliedCode && (!builtIn || builtIn.code === 'TL') && !prior) return denied();
+        if ((prior?.updated_at ?? null) !== (args.p_expected_updated_at ?? null)) {
+          return { data: null, error: { message: 'Cette catégorie a été modifiée. Rechargez la matrice.' } };
+        }
         const submitted = args.p_points as LiftingControlPoint[];
-        if (!category || !Array.isArray(submitted) || !submitted.length || submitted.some((point) => (
-          typeof point?.code !== 'string' || typeof point.fr !== 'string' || !point.fr.trim() ||
-          point.fr.trim().length > 500 || (point.en != null && (typeof point.en !== 'string' || point.en.trim().length > 500))
-        ))) {
-          return { data: null, error: { message: 'Les points de contrôle de la catégorie sont invalides.' } };
+        if (!Array.isArray(submitted) || !submitted.length || submitted.some((point) => !point.fr?.trim() || !point.en?.trim())) {
+          return { data: null, error: { message: 'Renseignez les libellés français et anglais des points de contrôle.' } };
         }
         const points = LIFTING_CATEGORY_CONTROL_CODES.flatMap((code) => {
-          const point = submitted.find((entry) => entry.code.trim().toUpperCase() === code);
-          return point ? [{ code, fr: point.fr.trim(), en: point.en?.trim() || point.fr.trim() }] : [];
+          const point = submitted.find((entry) => entry.code === code);
+          return point ? [{ code, fr: point.fr.trim(), en: point.en!.trim() }] : [];
         });
         if (points.length !== submitted.length) return { data: null, error: { message: 'Chaque point doit avoir un code distinct.' } };
-        if (categories.some((row) => row.accessory_code === category)) {
-          return { data: null, error: { message: 'Les points de contrôle de cette catégorie ont déjà été définis. Rechargez la page.' } };
+        const code = suppliedCode || `CUSTOM_${crypto.randomUUID().replaceAll('-', '')}`;
+        const french = typeof args.p_name_fr === 'string' ? args.p_name_fr.trim() : '';
+        const english = typeof args.p_name_en === 'string' ? args.p_name_en.trim() : '';
+        if (isCustomLiftingCategory(code) && (!french || accessoryDefinition(french) || categories.some((row) =>
+          row.accessory_code !== code && row.name_fr && normalizeLiftingCategoryName(row.name_fr) === normalizeLiftingCategoryName(french)))) {
+          return { data: null, error: { message: 'Ce nom de catégorie est indisponible.' } };
         }
-        categories.push({ company_id: demoVessel.company_id, accessory_code: category, control_points: points });
+        const saved = {
+          company_id: demoVessel.company_id, accessory_code: code, control_points: points, updated_at: nextUpdatedAt(),
+          name_fr: builtIn ? null : french, name_en: builtIn ? null : english || null,
+        };
+        if (prior) Object.assign(prior, saved);
+        else categories.push(saved);
+
         const draftIds = new Set(reports.filter((report) => report.status === 'draft' && report.kind === 'lifting').map((report) => report.id));
         const changed = new Set<number>();
         for (const entry of entries) {
           if (draftIds.has(entry.inspection_id) && entry.checklist_version === 2 && entry.condition === 'pending' &&
-            !entry.item_snapshot.control_points && configurableAccessoryCode(entry.item_snapshot.material_type) === category &&
-            Object.values(entry.checks).every((check) => check === 'na')) {
+            !entry.item_snapshot.control_points && liftingCategoryCode(entry.item_snapshot) === code &&
+            !applicableCodes(entry.item_snapshot).length && Object.values(entry.checks).every((check) => check === 'na')) {
             entry.item_snapshot.control_points = structuredClone(points);
             entry.checks = defaultChecks(entry.item_snapshot);
             changed.add(entry.inspection_id);
           }
         }
         for (const report of reports) if (changed.has(report.id)) report.revision += 1;
-        return { data: structuredClone(points), error: null };
+        return { data: structuredClone(saved), error: null };
       }
       if (name === 'transfer_lifting_item') {
         if (!manager) return denied();
@@ -163,6 +179,9 @@ export function createLiftingPreviewClient(options: { roles?: RoleKey[]; inspect
         const draft = args.p_item as Partial<LiftingItem>;
         const old = items.find((i) => i.id === args.p_id);
         const kind = String(args.p_kind);
+        const selected = categories.find((row) => row.accessory_code === draft.accessory_code);
+        if (isCustomLiftingCategory(draft.accessory_code) && (!selected?.name_fr || kind !== 'lifting')) return denied();
+        if (selected?.name_fr) draft.material_type = selected.name_fr;
         const counterKey = `${args.p_vessel_id}:${kind}`;
         const reference = old && old.kind === kind ? old.reference : String(counters[counterKey] = (counters[counterKey] || 0) + 1);
         if (old) Object.assign(old, draft, { reference, kind, updated_at: nextUpdatedAt() });
@@ -199,11 +218,9 @@ export function createLiftingPreviewClient(options: { roles?: RoleKey[]; inspect
           .forEach((item) => Object.assign(item, { commissioned_on: issuedOn, updated_at: new Date().toISOString() }));
         const report: LiftingInspection = { id: nextReportId++,company_id:1,vessel_id:vessel.id,kind:args.p_kind as LiftingInspection['kind'],inspection_year:year,issued_on:String(args.p_issued_on),expires_on:String(args.p_expires_on),inspector_name:INSPECTOR,status:'draft',revision:1,vessel_snapshot:vessel,notes:'Démonstration',certificate_id:null,storage_path:null,published_at:null };
         reports.push(report);
+        const categoryByCode = new Map(inspectionCategories(categories).map((category) => [category.accessory_code, category]));
         for (const item of items.filter((row) => row.vessel_id === report.vessel_id && row.kind === report.kind && row.active)) {
-          const snapshot = structuredClone(item);
-          const code = configurableAccessoryCode(item.material_type);
-          const points = categories.find((row) => row.company_id === item.company_id && row.accessory_code === code)?.control_points;
-          if (points) snapshot.control_points = structuredClone(points);
+          const snapshot = structuredClone(report.kind === 'lifting' ? applyLiftingCategory(item, categoryByCode) : item);
           entries.push({
             id: nextEntryId++, inspection_id: report.id, item_id: item.id, item_snapshot: snapshot,
             condition: 'pending', checks: defaultChecks(snapshot), checklist_version: 2, observations: '',

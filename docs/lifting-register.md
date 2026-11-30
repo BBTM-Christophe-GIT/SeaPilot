@@ -20,24 +20,22 @@ Le PDF final est automatiquement enregistré dans le compartiment privé `fleet-
 
 Les alertes d’échéance existantes des certificats s’appliquent. Le statut de validité documentaire ne remplace pas les réserves et décisions de chaque matériel dans le PDF.
 
-## Renseigner une catégorie sans grille
+## Matrice d’inspection
 
-Dans une fiche de matériel de la catégorie **Grappins** ou **Aussières textiles**,
-les profils Administration, Direction et Armement peuvent renseigner les points
-validés par le vérificateur et enregistrer la grille de la catégorie. Le libellé
-français est requis. L’anglais peut être ajouté. L’enregistrement de la grille
-et celui de la fiche matérialisent deux actions distinctes. Dans un brouillon,
-le bouton **Définir les points** ouvre la même saisie.
+Dans **Registre des Apparaux de levage**, ouvrir **Matrice d’inspection** dans
+le ruban. Les profils Administration, Direction et Armement peuvent ajouter
+une catégorie ou sélectionner une catégorie existante pour renseigner ses
+points. Les codes sont EG, ID et V1 à V5. Chaque code applicable reçoit un
+libellé en français et en anglais. Les deux champs restent vides pour les
+codes sans objet.
 
-La grille s’applique à la société, à tous les nouveaux contrôles de cette
-catégorie et aux lignes en attente d’une grille dans les brouillons existants.
-Chaque point ajouté doit recevoir explicitement un résultat. Les autres
-matériels peuvent être enregistrés pendant la préparation de la grille.
-Les PDF reprennent les libellés enregistrés dans le contrôle. La grille
-est créée une seule fois pour la catégorie et les rapports finalisés
-conservent leurs données d’origine.
+La catégorie sélectionnée dans la fiche matériel attribue automatiquement sa
+grille aux futurs contrôles et aux fiches papier. Une première grille complète
+aussi les lignes en attente de points dans les brouillons concernés.
+Les points enregistrés dans un contrôle restent associés à ce rapport.
+Les catégories créées par la société peuvent être renommées depuis la matrice.
 
-Appliquer la migration `20261130094934_lifting_category_checklists.sql` avant le frontend.
+Appliquer la migration `20261130101441_lifting_inspection_matrix.sql` avant le frontend.
 
 ## Transférer un matériel vers un autre navire — 3.77.13
 

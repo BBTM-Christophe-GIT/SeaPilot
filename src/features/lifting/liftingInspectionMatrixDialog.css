@@ -1,0 +1,82 @@
+.lifting-inspection-matrix__toolbar,
+.lifting-inspection-matrix__names {
+  align-items: end;
+  display: grid;
+  gap: var(--sp-space-3);
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.lifting-inspection-matrix__names {
+  border: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: var(--sp-space-5) 0;
+  min-inline-size: 0;
+  padding: 0;
+}
+
+.lifting-inspection-matrix__toolbar label,
+.lifting-inspection-matrix__names label {
+  color: var(--sp-text);
+  display: grid;
+  font-size: 13px;
+  font-weight: 600;
+  gap: var(--sp-space-1);
+  min-width: 0;
+}
+
+.lifting-inspection-matrix :is(input, select) {
+  background-color: var(--sp-surface);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-control-radius);
+  box-sizing: border-box;
+  color: var(--sp-text);
+  font: inherit;
+  min-height: var(--sp-control-height);
+  min-width: 0;
+  padding: 8px;
+  width: 100%;
+}
+
+.lifting-inspection-matrix input[readonly] {
+  background-color: var(--sp-surface-subtle);
+}
+
+.lifting-inspection-matrix :is(input, select):focus-visible {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: 2px;
+}
+
+.lifting-inspection-matrix__editor h3 {
+  color: var(--sp-heading);
+  font-size: 15px;
+  margin: 0 0 var(--sp-space-1);
+}
+
+.lifting-inspection-matrix__help {
+  color: var(--sp-muted);
+  font-size: 13px;
+  margin: 0 0 var(--sp-space-3);
+}
+
+.lifting-inspection-matrix__footer {
+  flex-wrap: wrap;
+}
+
+.lifting-inspection-matrix__status {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+@media (max-width: 600px) {
+  .lifting-inspection-matrix__toolbar,
+  .lifting-inspection-matrix__names {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (pointer: coarse) {
+  .lifting-inspection-matrix :is(input, select) {
+    font-size: 16px;
+    min-height: 44px;
+  }
+}
