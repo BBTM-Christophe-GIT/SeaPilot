@@ -64,7 +64,26 @@ begin
         from public.people where id = r.person_id returning id into d;
       insert into portrait_blob_documents values(r.person_id,d,scenario,thumbnail_path);
     end loop;
+
+    -- A retired Blob mapping must not revive the legacy object at the same path.
+    thumbnail_path := r.person_id || '/bb870000-0000-4000-8000-000000000004.jpg';
+    insert into storage.objects(bucket_id,name,metadata)
+    values('hr-portraits',thumbnail_path,'{"mimetype":"image/jpeg","size":128}');
+    insert into public.document_blob_files(source_bucket,source_path,blob_pathname,blob_url,file_name,mime_type,bytes,
+      sha256,source_sha256,verified_at,uploader_id,active)
+    values('hr-portraits',thumbnail_path,'documents/portrait-test/'||thumbnail_path,
+      'https://fixture.private.blob.vercel-storage.com/documents/portrait-test/'||thumbnail_path,
+      'thumbnail.jpg','image/jpeg',128,repeat('a',64),repeat('a',64),now(),r.actor,false);
+    insert into portrait_blob_documents values(r.person_id,r.document_id,'inactive-thumbnail',thumbnail_path);
   end loop;
+end $$;
+-- A portrait save must resolve its thumbnail by bucket and path. Invoking
+-- the shared set-returning adapter reads unrelated objects before filtering.
+-- Fail immediately on that call so this regression does not depend on timing.
+create or replace function document_blob_private.objects()
+returns setof storage.objects language plpgsql stable security invoker set search_path = '' as $$
+begin
+  raise exception 'Portrait validation scanned all document objects instead of looking up a single thumbnail';
 end $$;
 set local role authenticated;
 do $$
@@ -88,6 +107,10 @@ begin
           update public.people set photo_document_id=blob.document_id,photo_storage_path=blob.thumbnail_path where id=r.person_id;
           assert found,'Verified Blob portrait was not linked';
         else
+          if blob.scenario = 'inactive-thumbnail' then
+            assert exists(select 1 from storage.objects where bucket_id='hr-portraits' and name=blob.thumbnail_path),
+              'Legacy thumbnail must be visible to exercise shadowing by the inactive Blob mapping';
+          end if;
           begin
             update public.people set photo_document_id=blob.document_id,photo_storage_path=blob.thumbnail_path where id=r.person_id;
             raise exception 'Rejected Blob scenario was accepted: %',blob.scenario;

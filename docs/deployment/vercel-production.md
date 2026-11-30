@@ -1,8 +1,88 @@
 # SeaPilot Vercel Production Notes
 
-La version `3.116.1` rétablit le rattachement des nouvelles photos de profil
-dans le module RH. Appliquer `20261123091407_fix_hr_portrait_blob_original.sql`
-sur Supabase. Voir [Photos de profil](./organigramme.md#interface-et-photos).
+La version **3.126.2** rétablit l’enregistrement de la photo dans la fiche RH. La vérification consulte directement la miniature du collaborateur. Appliquer `20261123091407_fix_hr_portrait_blob_original.sql` puis `20261130110312_fix_hr_portrait_thumbnail_lookup.sql` avant le frontend.
+
+La version **3.126.1** fiabilise le téléchargement dans **Certificats flotte**. La notification permet de relancer l’enregistrement et les anciens fichiers dont le nom est numérique reprennent le navire, le titre du certificat et l’année d’émission lorsqu’elle est connue. Aucune migration requise.
+
+La version **3.126.0** centralise les catégories, les codes et leurs libellés bilingues dans la **Matrice d’inspection** du registre des apparaux. Appliquer `20261130101441_lifting_inspection_matrix.sql` avant le frontend. Voir [Module Levage](../lifting-register.md#matrice-dinspection).
+
+La version **3.125.3** permet de définir les points de contrôle manquants d’une catégorie dans le registre de levage. Appliquer `20261130094934_lifting_category_checklists.sql` avant le frontend. Voir [Module Levage](../lifting-register.md#renseigner-une-catégorie-sans-grille).
+
+La version **3.125.1** étend la carte de l’inventaire Pharmacie à la hauteur de son contenu et resserre les lignes, avec une disposition adaptée aux écrans étroits. Voir [Inventaire Pharmacie](./pharmacy-inventory.md).
+
+La version **3.125.0** ajoute les réponses communes à plusieurs références et la colonne **Photo** de la grille d’audit interne. Les photos de la grille apparaissent aussi dans les écarts liés et dans les exports. Appliquer `20261127133547_internal_audit_shared_responses_observation_photos.sql` avant le frontend. Voir [Audit ISM Interne](./internal-audits.md#réponses-communes-et-photos-de-la-grille).
+
+La version **3.124.1** ajoute la saisie de quantité dans la colonne **À bord** de l’inventaire Pharmacie. Le bon calcule les manques à partir des stocks renseignés. Appliquer `20261127140000_pharmacy_first_stock_count.sql` avant le frontend. Voir [Inventaire Pharmacie](./pharmacy-inventory.md).
+
+La version **3.124.0** ajoute les cinq dotations médicales et le Sac Médical d’Urgence dans Navires. L’inventaire affiche la référence Division 217 correspondante et le bon de commande PDF reprend la trame de la page 47. Appliquer les deux migrations décrites dans le [guide Inventaire Pharmacie](./pharmacy-inventory.md#dotations-division-217) avant le frontend.
+
+La version **3.123.0** (build `2026-11-27.001`) actualise l’export PDF
+des audits ISM internes. La couverture reprend la photo du navire, la date,
+le score global, le décompte des écarts par type et les chapitres répartis
+autour du radar. Les pages intérieures affichent le logo BBTM noir et
+l’année. La grille affiche le score et les écarts émis, suivis des barres
+de score par chapitre. La synthèse distingue la liste des écarts de leur
+suivi. Aucune migration requise.
+
+La version **3.122.1** affiche **ILE DE FRANCE** dans les listes
+**Ajouter un document** et **Programmer une visite**. Depuis le sélecteur
+de visite, un navire sans document propose l’ajout de sa première ligne
+avec le navire présélectionné, puis reprend la programmation. Le ruban
+utilise la disposition commune sur une rangée, avec les noms des groupes
+visibles sous les commandes.
+
+La version **3.122.0** propose **Gérer les catégories** dans le ruban de
+**Certificats flotte**. Les gestionnaires peuvent ajouter, renommer, archiver
+et réactiver les catégories des navires maritimes ou fluviaux. Une catégorie
+archivée reste visible sur les documents déjà classés. **Ajouter un document**
+propose les navires actifs dès leur première saisie, dont L’Île de France, et
+filtre les catégories actives selon leur type.
+
+Appliquer la migration `20261125142023_fleet_certificate_vessel_categories.sql` avant le déploiement
+du frontend. Elle reprend les catégories maritimes actuelles et initialise
+six catégories fluviales modifiables. La recette SQL
+`supabase/tests/fleet_certificate_vessel_categories_test.sql` vérifie les droits
+de gestion, les profils Capitaine et Marin et le parcours de publication des
+rapports de levage.
+
+La version **3.121.1** affiche les opérations **Hors Projet** en fuchsia
+dans les vues Flotte et Projet du Planning. Aucune migration requise.
+
+La version **3.121.0** ajoute les brochures BBTM françaises et anglaises, en A4
+multipage ou sur une feuille A4 pliée. La trame des catégories et des champs est
+partagée par société. Appliquer les deux migrations du
+[guide Navires](fleet-assets-v3-22-0.md) avant la mise en production.
+
+La version **3.120.1** exclut les opérations **HP** et les DPR hors projet des
+taux, des compteurs et des répartitions du bloc **Activité de la flotte**.
+Voir [KPI du portefeuille Projet](./project-kpis-personal-favorites.md#utilisation-et-types-dopérations).
+
+La version **3.120.0** ajoute **Hors Projet** dans le Planning. Les opérations
+prennent le nom saisi, le code **HP** et la couleur gris anthracite. Appliquer
+`20261124082944_planning_hors_projet.sql` avant le frontend.
+Voir [Hors Projet](./planning-quick-project.md#hors-projet).
+
+La version **3.118.1** ajoute **Devis** au ruban **Projets** pour Administration
+et Direction. Le début et la durée d’affrètement précèdent la description de
+la prestation. Le PDF exclut le récapitulatif du parcours par défaut.
+Voir [Devis et offres commerciales](./project-quotes.md).
+
+La version **3.118.0** ajoute **Opérations → Devis** pour créer une offre à partir
+du formulaire Projets. Le PDF calcule le total HT à partir de la durée, du loyer
+journalier et des frais, et peut intégrer la carte et les brochures des navires.
+Voir [Devis et offres commerciales](./project-quotes.md).
+
+La version `3.117.1` affiche une seule option par nom de navire dans le filtre
+et le formulaire du DPR. Le filtre inclut les rapports liés aux fiches de même
+nom, et chaque rapport conserve son identifiant de navire. Aucune migration
+requise.
+
+La version `3.117.0` permet de choisir les projets où chaque prestation BBTM
+est proposée par défaut. La sélection d’une plage de jours actualise les
+services refacturables, les totaux et les exports. Appliquer
+`20261123095303_project_service_catalog_project_defaults.sql` avant le frontend.
+Voir [Prestations BBTM](./billing-service-quantities.md) et
+[Services refacturables](./projects-expense-rebilling-month.md).
 
 La version `3.116.0` ajoute l’affichage des fins de contrat dans l’organigramme
 et le Planning pour Administration et Direction. Dans le Planning, l’interrupteur

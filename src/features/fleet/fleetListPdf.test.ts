@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import JSZip from 'jszip';
 import { PDFDocument } from 'pdf-lib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_FLEET_LIST_COLUMNS, FLEET_LIST_COLUMNS } from './fleetList';
+import { FLEET_LIST_COLUMNS } from './fleetList';
 import { buildFleetListPdf, downloadFleetListPdfs } from './fleetListPdf';
 import type { FleetVessel } from './fleetQueries';
 
@@ -12,7 +12,7 @@ const vessel: FleetVessel = {
   id: 1, companyId: 1, name: 'GOURY', acronym: 'GRY', assetKind: 'vessel', typeLabel: 'Navire de charge',
   unitTypeLabel: 'Navire', fleetExitOn: '', registrationNumber: '934968', imoNumber: '9213870',
   registrationPort: 'MARSEILLE', callSign: 'FLBU', mmsi: '361001000', grossTonnage: '293', maxPeople: 12,
-  crewMembers: '', medicalDotation: 'Dotation B', lengthOverall: '30.62 m', flagState: 'France', active: true,
+  crewMembers: '', medicalDotation: 'Dotation B', medicalEmergencyBag: false, lengthOverall: '30.62 m', flagState: 'France', active: true,
   sharePointListId: '', sharePointItemId: '', sourceModifiedAt: '', sourceGuid: '', sourceEtag: '', sourceActiveLabel: '',
   sourceFleetExitAt: '', photoUrl: '', photoStorageBucket: '', photoStoragePath: '', brochureSubtitle: '',
   brochureSummary: '', brochureOperations: [], builtYear: 2001, classificationLabel: 'DNV',
@@ -58,9 +58,10 @@ describe('fleet list PDF', () => {
       { ...vessel, id: 50, assetKind: 'office' as const, name: 'BUREAU BBTM' },
       { ...vessel, id: 51, active: false, name: 'NAVIRE ARCHIVE' },
     ];
+    const columns = ['typeLabel', 'flagState', 'registrationNumber', 'lengthOverall', 'maxSpeedKnots', 'maxPeople'] as const;
     const [french, english] = await Promise.all([
-      buildFleetListPdf(selection, DEFAULT_FLEET_LIST_COLUMNS, 'fr'),
-      buildFleetListPdf(selection, DEFAULT_FLEET_LIST_COLUMNS, 'en'),
+      buildFleetListPdf(selection, columns, 'fr'),
+      buildFleetListPdf(selection, columns, 'en'),
     ]);
     for (const [blob, title] of [[french, 'Flotte BBTM'], [english, 'BBTM Fleet']] as const) {
       const data = await blob.arrayBuffer();

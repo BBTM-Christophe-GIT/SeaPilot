@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClientEditor, ProjectEditor, ProjectPlanningEditor, projectToWriteInput } from './ProjectEditors';
 import { emptyProjectLocationPlan } from './projectLocation';
 import { localTodayIso } from './projectBareboatContract';
+import { DEFAULT_PROJECT_OWNER_IDENTITY } from './projectContractOptions';
+import { COMMERCIAL_QUOTE_DURATION_DAYS_KEY } from './projectCommercialOffer';
+import { QUOTE_FUEL_EXCLUDED, QUOTE_FUEL_INCLUDED } from './projectQuoteTerms';
 import type { ComponentProps } from 'react';
 import type { SeaOperationWaypointMapEditor } from '../seaOperations/SeaOperationWaypointMapEditor';
 
@@ -16,6 +19,10 @@ const mutationMocks = vi.hoisted(() => ({
   saveProjectTowedAsset: vi.fn(),
 }));
 const locationMapMock = vi.hoisted(() => vi.fn());
+const quoteExportMocks = vi.hoisted(() => ({
+  buildProjectQuoteExport: vi.fn(),
+  storeGeneratedProjectDocument: vi.fn(),
+}));
 vi.mock('../seaOperations/SeaOperationWaypointMapEditor', () => ({
   SeaOperationWaypointMapEditor: (props: ComponentProps<typeof SeaOperationWaypointMapEditor>) => {
     locationMapMock(props);
@@ -32,6 +39,22 @@ vi.mock('./projectMutations', async (importOriginal) => ({
   saveProjectContractHirePeriods: mutationMocks.saveProjectContractHirePeriods,
   saveProjectTowedAsset: mutationMocks.saveProjectTowedAsset,
 }));
+
+vi.mock('./projectQuoteExport', () => ({
+  buildProjectQuoteExport: quoteExportMocks.buildProjectQuoteExport,
+}));
+
+vi.mock('./projectDocumentStorage', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./projectDocumentStorage')>(),
+  storeGeneratedProjectDocument: quoteExportMocks.storeGeneratedProjectDocument,
+}));
+
+const quoteExportResult = {
+  offer: { blob: new Blob([], { type: 'application/pdf' }), fileName: 'OC-145.pdf', mimeType: 'application/pdf' },
+  pdfs: [],
+};
+quoteExportMocks.buildProjectQuoteExport.mockResolvedValue(quoteExportResult);
+quoteExportMocks.storeGeneratedProjectDocument.mockResolvedValue(undefined);
 
 mutationMocks.saveProjectContractDetails.mockResolvedValue(undefined);
 mutationMocks.saveProjectPlanningOccurrence.mockResolvedValue(901);
@@ -57,6 +80,153 @@ const vessels = [
   { id: 1, name: 'LE ROZEL', acronym: 'LRZ', active: true, fleetExitOn: '', sharePointItemId: '' },
   { id: 2, name: 'SUROIT', acronym: 'SRT', active: true, fleetExitOn: '', sharePointItemId: '' },
 ];
+
+describe('ProjectEditor devis', () => {
+  it('requires a principal vessel and saves the streamlined offer as a non-validated project', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    const savedProject = { id: 145, projectCode: 'P145', title: 'Offre portuaire', updatedAt: '2026-11-23T10:30:00Z' };
+    mutationMocks.saveProject.mockResolvedValue(savedProject);
+    render(<ProjectEditor
+      client={{ rpc: vi.fn().mockResolvedValue({ data: 'P145', error: null }) } as never}
+      clients={[]} contractTypes={[]} onClose={vi.fn()} onSaved={onSaved} statuses={[]}
+      towedAssets={[]} variant="quote" vessels={vessels}
+    />);
+
+    const dialog = within(screen.getByRole('dialog', { name: 'Créer un devis' }));
+    const steps = within(dialog.getByLabelText('Étapes de création du devis'));
+    expect(steps.getAllByRole('button').map((button) => button.getAttribute('aria-controls'))).toEqual([
+      'project-step-identification', 'project-step-location', 'project-step-offer', 'project-step-emission',
+    ]);
+    const identification = within(dialog.getByRole('group', { name: '1 Identification' }));
+    expect(identification.getByLabelText('Code projet')).toBeDisabled();
+    expect(identification.queryByLabelText('Statut')).not.toBeInTheDocument();
+    expect(dialog.queryByLabelText('Type de contrat')).not.toBeInTheDocument();
+    await user.type(identification.getByLabelText('Nom du projet *'), savedProject.title);
+    await user.click(dialog.getByRole('button', { name: 'Créer le devis' }));
+    expect(dialog.getByRole('alert')).toHaveTextContent('Sélectionnez le navire principal du devis.');
+    expect(mutationMocks.saveProject).not.toHaveBeenCalled();
+
+    const offer = within(dialog.getByRole('group', { name: '3 Offre Commerciale' }));
+    expect(offer.queryByRole('combobox', { name: 'Port de livraison' })).not.toBeInTheDocument();
+    expect(offer.queryByRole('combobox', { name: 'Port de restitution' })).not.toBeInTheDocument();
+    const charterStart = offer.getByLabelText('Début d’affrètement');
+    const duration = offer.getByLabelText('Durée de l’affrètement en jours');
+    const includedService = offer.getByLabelText('Description de la prestation incluse dans le loyer d’affrètement');
+    expect(charterStart.compareDocumentPosition(duration) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(duration.compareDocumentPosition(includedService) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const label of ['Identité armateur', 'Navire secondaire', 'Devise des frais']) {
+      expect(offer.queryByLabelText(label)).not.toBeInTheDocument();
+    }
+    await user.selectOptions(offer.getByLabelText('Navire principal *'), '1');
+    fireEvent.change(charterStart, { target: { value: '2026-11-25T09:00' } });
+    await user.type(duration, '0');
+    await user.click(dialog.getByRole('button', { name: 'Créer le devis' }));
+    expect(dialog.getByRole('alert')).toHaveTextContent('Saisissez une durée d’affrètement en jours entiers, supérieure à zéro.');
+    expect(mutationMocks.saveProject).not.toHaveBeenCalled();
+    await user.clear(duration);
+    await user.type(duration, '5');
+    await user.type(offer.getByLabelText('Frais de mobilisation'), '350');
+    expect(offer.getByLabelText('Fuel')).toHaveValue(QUOTE_FUEL_EXCLUDED);
+    await user.selectOptions(offer.getByLabelText('Fuel'), QUOTE_FUEL_INCLUDED);
+    await user.click(offer.getByRole('radio', { name: /Description libre et annexes/ }));
+    expect(offer.getByLabelText('Ajouter des pièces jointes aux conditions')).toBeVisible();
+    expect(charterStart).toBeVisible();
+    expect(duration).toHaveValue(5);
+    await user.click(offer.getByRole('radio', { name: /Conditions détaillées/ }));
+    expect(offer.getByLabelText('Frais de mobilisation')).toHaveValue(350);
+    await user.click(steps.getByRole('button', { name: /Localisation/ }));
+    const location = within(dialog.getByRole('group', { name: '2 Localisation' }));
+    expect(location.getByTestId('project-location-map')).toBeVisible();
+    expect(location.getByRole('combobox', { name: 'Port de livraison' })).toBeVisible();
+    expect(location.getByRole('combobox', { name: 'Port de restitution' })).toBeVisible();
+    expect(location.queryByLabelText('Récapitulatif du parcours dans le PDF')).not.toBeInTheDocument();
+    expect(location.queryByLabelText('ETD de la localisation')).not.toBeInTheDocument();
+    expect(location.queryByLabelText('Numéro des cartes marines')).not.toBeInTheDocument();
+    expect(locationMapMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      etd: '2026-11-25T09:00', showManualControls: false,
+    }));
+    expect(location.queryByLabelText('Joindre la localisation au PDF')).not.toBeInTheDocument();
+    await user.click(steps.getByRole('button', { name: /Émission du document/ }));
+    await user.click(dialog.getByRole('checkbox', { name: 'Joindre la localisation au PDF' }));
+    const voyageRecap = within(dialog.getByRole('radiogroup', { name: 'Récapitulatif du parcours dans le PDF' }));
+    expect(voyageRecap.queryByText('Récapitulatif du parcours dans le PDF')).not.toBeInTheDocument();
+    expect(voyageRecap.getByRole('radio', { name: 'Sans récapitulatif' })).toBeChecked();
+    await user.click(voyageRecap.getByRole('radio', { name: 'Distance, durée, carburant, coût et CO₂' }));
+    expect(dialog.queryByRole('complementary', { name: 'Complétude du document' })).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Créer le devis' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(savedProject));
+    expect(mutationMocks.saveProject).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      charterStartsAt: '2026-11-25T09:00',
+      contractType: 'Offre Commerciale',
+      locationPlan: expect.objectContaining({ etd: '2026-11-25T09:00', includeInPdf: true, includeVoyageEstimateInPdf: true }),
+      mobilisationFee: 350,
+      ownerIdentity: DEFAULT_PROJECT_OWNER_IDENTITY,
+      primaryVesselId: 1,
+      secondaryVesselId: null,
+      status: 'Non validé',
+      supplytimeData: expect.objectContaining({
+        box19_special_fuel: QUOTE_FUEL_INCLUDED,
+        [COMMERCIAL_QUOTE_DURATION_DAYS_KEY]: '5',
+      }),
+    }));
+    expect(mutationMocks.saveProjectPlanningOccurrence).not.toHaveBeenCalled();
+  });
+
+  it('keeps the server-assigned project code and updates the same project on subsequent exports', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const onSaved = vi.fn();
+    const first = { id: 145, projectCode: 'P145', title: 'Offre portuaire', updatedAt: '2026-11-23T10:30:00Z' };
+    const second = { ...first, updatedAt: '2026-11-23T10:31:00Z' };
+    let allowExportToFinish!: () => void;
+    const continueExport = new Promise<void>((resolve) => { allowExportToFinish = resolve; });
+    quoteExportMocks.buildProjectQuoteExport.mockImplementationOnce(async () => {
+      await continueExport;
+      return quoteExportResult;
+    });
+    mutationMocks.saveProject.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+    render(<ProjectEditor
+      client={{ rpc: vi.fn().mockResolvedValue({ data: 'P144', error: null }) } as never}
+      clients={[]} contractTypes={[]} onClose={onClose} onSaved={onSaved} statuses={[]}
+      towedAssets={[]} variant="quote" vessels={vessels}
+    />);
+    const dialog = within(screen.getByRole('dialog', { name: 'Créer un devis' }));
+    const steps = within(dialog.getByLabelText('Étapes de création du devis'));
+    await user.type(dialog.getByLabelText('Nom du projet *'), first.title);
+    await user.click(steps.getByRole('button', { name: /Offre Commerciale/ }));
+    await user.selectOptions(dialog.getByLabelText('Navire principal *'), '1');
+    await user.click(steps.getByRole('button', { name: /Émission du document/ }));
+    await user.click(dialog.getByRole('checkbox', { name: 'Joindre la localisation au PDF' }));
+    expect(dialog.getByRole('radio', { name: 'Sans récapitulatif' })).toBeChecked();
+    await user.click(dialog.getByRole('button', { name: 'Exporter l’offre commerciale' }));
+    await waitFor(() => expect(dialog.getByLabelText('Code projet')).toHaveValue(first.projectCode));
+    await waitFor(() => expect(quoteExportMocks.buildProjectQuoteExport).toHaveBeenCalledTimes(1));
+    expect(quoteExportMocks.buildProjectQuoteExport.mock.calls[0][1].offer.project.locationPlan).toEqual(
+      expect.objectContaining({ includeInPdf: true, includeVoyageEstimateInPdf: false }),
+    );
+    const closeButton = dialog.getByRole('button', { name: 'Fermer' });
+    expect(closeButton).toBeDisabled();
+    expect(dialog.getByRole('button', { name: 'Enregistrer le devis' })).toBeDisabled();
+    await act(async () => allowExportToFinish());
+    await waitFor(() => expect(closeButton).toBeEnabled());
+    await user.click(dialog.getByRole('radio', { name: 'Distance et durée' }));
+    await user.click(dialog.getByRole('button', { name: 'Exporter l’offre commerciale' }));
+    await waitFor(() => expect(mutationMocks.saveProject).toHaveBeenCalledTimes(2));
+    expect(mutationMocks.saveProject).toHaveBeenNthCalledWith(2, expect.anything(), expect.objectContaining({
+      expectedUpdatedAt: first.updatedAt,
+      projectId: first.id,
+    }));
+    await waitFor(() => expect(quoteExportMocks.buildProjectQuoteExport).toHaveBeenCalledTimes(2));
+    const navigationPlan = quoteExportMocks.buildProjectQuoteExport.mock.calls[1][1].offer.project.locationPlan;
+    expect(navigationPlan).toMatchObject({ includeInPdf: true });
+    expect(navigationPlan).not.toHaveProperty('includeVoyageEstimateInPdf');
+    expect(onSaved).not.toHaveBeenCalled();
+    await waitFor(() => expect(closeButton).toBeEnabled());
+    await user.click(closeButton);
+    expect(onClose).toHaveBeenCalledWith(second);
+  });
+});
 
 describe('ProjectEditor client contact presentation', () => {
   it('shows the selected client postal details for every contract and updates them without mutating or saving the client', async () => {

@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { decodePDFRawStream, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
+import { decodePDFRawStream, PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { describe, expect, it, vi } from 'vitest';
 import { BBTM_AUDIT_QUESTIONS } from './internalAuditSeed';
+import { formatAuditDate } from './internalAuditModel';
 import type { AuditAnswer, AuditFinding, AuditFindingEvent, AuditParticipant, AuditPhoto, AuditSite, AuditTemplate, InternalAudit } from './internalAuditModel';
 import {
   auditReportPercent, auditReportTimestampDay, buildInternalAuditGridReport, buildInternalAuditReport, buildInternalAuditTemplateReport,
@@ -56,6 +57,13 @@ async function pdfProof(blob: Blob) {
     .map((stream) => Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1')).join('\n');
   const images = streams.filter((stream) => stream.dict.get(PDFName.of('Subtype'))?.toString() === '/Image');
   return { document, content, images };
+}
+
+function pageContent(document: PDFDocument, index: number) {
+  const contents = document.getPage(index).node.Contents();
+  const streams = contents instanceof PDFArray ? contents.asArray().map((reference) => document.context.lookup(reference)) : [contents];
+  return streams.filter((stream): stream is PDFRawStream => stream instanceof PDFRawStream)
+    .map((stream) => Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1')).join('\n');
 }
 
 describe('internal audit report data', () => {
@@ -131,6 +139,10 @@ describe('internal audit PDF export', () => {
     expect(proof.content.includes('03 - Graphique')).toBe(sections.includes('chart'));
     expect(proof.content.includes('TRACE_SECTION_GRID')).toBe(sections.includes('grid'));
     expect(proof.content.includes('TRACE_SECTION_SUMMARY')).toBe(sections.includes('summary'));
+    const cover = pageContent(proof.document, 0);
+    expect(cover).toContain('Score global de');
+    expect(cover).toContain('LE ROZEL');
+    expect(cover).not.toContain('TRACE_SECTION_GRID');
     expect(loadPhoto).toHaveBeenCalledTimes(sections.includes('summary') ? 1 : 0);
     expect(loadSignature).toHaveBeenCalledOnce();
     expect(loadSignature).toHaveBeenCalledWith(participants[0]);
@@ -149,6 +161,39 @@ describe('internal audit PDF export', () => {
         rows: rows.map((row, index) => ({ ...row, hrFunction: index % 2 === 0 ? 'Capitaine' : 'Matelot' })) }, loadSignature, sortByHrFunction: true }));
       await saveQaReport('audit-all-sections-signatures.pdf', fullReport.blob);
     }
+  });
+  it.each([false, true])('keeps the participant order and omits the auditor with grid function sorting set to %s', async (sortByHrFunction) => {
+    const auditor: AuditParticipant = {
+      personId: 110, firstName: 'Élodie', lastName: 'LE GOFF', functionLabel: 'QHSE',
+      source: 'contributor', signatureSnapshot: { storage_path: 'test/auditor.png' },
+    };
+    const crew: AuditParticipant[] = [
+      ['Ariane', 'ABBADIE', 'Matelot'],
+      ['Paul', 'DAVID', 'Maître Machine'],
+      ['Émile', 'RICHER', 'Capitaine'],
+      ['Nina', 'ZOLA', 'Chef mécanicien'],
+      ['Arthur', 'RICHER', '2nd Capitaine'],
+      ['Zoé', 'CLERC', 'Maître d’équipage'],
+      ['Anne', 'ROUX', 'Capitaine'],
+      ['Louis', 'BERNARD', 'Lieutenant'],
+    ].map(([firstName, lastName, functionLabel], index) => ({
+      personId: 120 + index, firstName, lastName, functionLabel, source: index === 0 ? 'contributor' : 'selected',
+      signatureSnapshot: firstName === 'Arthur' ? { storage_path: 'test/participant.png' } : {},
+    }));
+    const loadSignature = vi.fn(async () => png);
+    const report = await buildInternalAuditReport(input({
+      audit: { ...audit, auditorName: 'LE-GOFF, elodie', rows: [rows[0]], participants: [auditor, ...crew] },
+      sections: ['grid'], sortByHrFunction, loadSignature,
+    }));
+    const proof = await pdfProof(report.blob);
+    expect(pageContent(proof.document, 0)).toContain('LE-GOFF, elodie');
+    expect(proof.content).toContain('04 - Participants et signatures');
+    const participantSection = proof.content.slice(proof.content.indexOf('04 - Participants et signatures'));
+    expect(participantSection).not.toContain('(LE GOFF)');
+    expect(Array.from(participantSection.matchAll(/\((RICHER|Arthur|Émile|ROUX|ZOLA|BERNARD|CLERC|DAVID|ABBADIE)\)/g), (match) => match[1])).toEqual([
+      'RICHER', 'Arthur', 'RICHER', 'Émile', 'ROUX', 'ZOLA', 'BERNARD', 'CLERC', 'DAVID', 'ABBADIE',
+    ]);
+    expect(loadSignature).toHaveBeenCalledExactlyOnceWith(crew.find(({ firstName }) => firstName === 'Arthur'));
   });
   it('downloads the blank persisted grid before the audit is completed', async () => {
     const link = { href: '', download: '', click: vi.fn(), remove: vi.fn() };
@@ -230,6 +275,8 @@ describe('internal audit PDF export', () => {
     expect(report.filename).toBe('Grille_Audit_ISM_Interne_LE_ROZEL_2026_Brouillon.pdf');
     expect(proof.content).toContain('TRACE_LAST_QUESTION');
     expect(proof.content).toContain('BROUILLON');
+    expect(proof.content).toContain('Écarts émis');
+    expect(proof.content).toContain('1 majeure, 0 mineure, 0 remarque');
     expect(proof.content).not.toContain('TRACE_TREATMENT');
     expect(proof.content).not.toContain('02 - Synth');
     expect(proof.content).not.toContain('03 - Graphique');
@@ -237,6 +284,33 @@ describe('internal audit PDF export', () => {
     expect(proof.images).toHaveLength(0);
     expect(report.pageCount).toBeGreaterThan(3);
     if (process.env.AUDIT_REPORT_QA_OUTPUT) await writeFile(join(process.env.AUDIT_REPORT_QA_OUTPUT, 'audit-grid-only.pdf'), new Uint8Array(await report.blob.arrayBuffer()));
+  });
+  it('embeds a shared observation photo once in the printable grid and includes it in a summary-only report', async () => {
+    const sharedPhoto = { ...photo, fileName: 'QA_PHOTO_COMMUNE.png' };
+    const unrelatedPhoto = { ...photo, id: 'unrelated', storagePath: '1/audit/other.png', fileName: 'QA_PHOTO_AUTRE.png' };
+    const linkedRows: AuditAnswer[] = [
+      ...rows.slice(0, 2).map((row) => ({ ...row, answer: 'incomplet' as const, observation: 'Observation commune',
+        responseGroupId: 'group', observationPhotos: [sharedPhoto] })),
+      { ...rows[2], observationPhotos: [unrelatedPhoto] },
+    ];
+    const loadPhoto = vi.fn(async () => png);
+    const reportInput = input({ audit: { ...audit, rows: linkedRows }, loadPhoto });
+    const generatedGrid = await buildInternalAuditGridReport(reportInput);
+    const grid = await pdfProof(generatedGrid.blob);
+    expect(grid.content).toContain('QA_PHOTO_COMMUNE.png');
+    expect(grid.content).toContain('Photos de la grille');
+    expect(grid.content.match(/\/I\d+ Do/g)).toHaveLength(2);
+    expect(loadPhoto.mock.calls).toEqual([[sharedPhoto], [unrelatedPhoto]]);
+    const data = internalAuditReportData(reportInput);
+    expect(data.questions[0].sharedReferences).toEqual(linkedRows.slice(0, 2).map((row) => row.reference));
+    expect(data.questions.slice(0, 2).map(({ earnedPoints }) => earnedPoints)).toEqual([1.5, 1.5]);
+    expect(data.observationEvidence[0].references).toEqual(new Set(linkedRows.slice(0, 2).map((row) => row.reference)));
+    loadPhoto.mockClear();
+    const summary = await pdfProof((await buildInternalAuditReport({ ...reportInput, sections: ['summary'] })).blob);
+    expect(summary.content).toContain('QA_PHOTO_COMMUNE.png');
+    expect(summary.content).not.toContain('QA_PHOTO_AUTRE.png');
+    expect(loadPhoto.mock.calls).toEqual([[sharedPhoto]]);
+    await saveQaReport('audit-grid-common-photo.pdf', generatedGrid.blob);
   });
   it('reserves a preview during the click and never invokes physical printing', async () => {
     const preview = { opener: {}, document: { title: '', body: { textContent: '' } }, location: { replace: vi.fn() }, close: vi.fn(), closed: false, print: vi.fn() };
@@ -270,10 +344,59 @@ describe('internal audit PDF export', () => {
     expect(proof.content).toContain('03 - Graphique');
     expect(proof.content).toContain('Aucun audit');
     expect(proof.content).toContain('2025');
-    const chapterBlocks = proof.content.split('BT').filter((block) => block.includes('(5. Responsabilit'));
-    expect(chapterBlocks.length).toBeGreaterThan(1);
-    // A page header must not change the following chart label to its 13-point bold font.
-    expect(chapterBlocks.every((block) => Number(block.match(/\/F\d+ ([\d.]+) Tf/)?.[1]) <= 8.5)).toBe(true);
+    expect(proof.content.match(/Score du chapitre - /g)).toHaveLength(new Set(rows.map((row) => row.section)).size);
+    const listIndex = proof.content.indexOf('02.1 - Liste');
+    const followUpIndex = proof.content.indexOf('02.2 - Suivi');
+    expect(listIndex).toBeGreaterThan(-1);
+    expect(followUpIndex).toBeGreaterThan(listIndex);
+    expect(proof.content.indexOf('TRACE_TREATMENT')).toBeGreaterThan(followUpIndex);
+    const chart = proof.document.getPages().map((_, index) => pageContent(proof.document, index))
+      .find((page) => page.includes('03 - Graphique') && page.includes('Score global'));
+    expect(chart).toContain('5. Responsabilit');
+    expect(chart).toContain('capitaine');
+  });
+  it('shows the dated vessel cover with a photo and findings counts, and puts the logo on interior pages', async () => {
+    const logo = await readFile('public/bbtm-report-logo.png');
+    const qaDirectory = process.env.AUDIT_REPORT_QA_OUTPUT;
+    const image = qaDirectory ? await readFile(join(qaDirectory, 'qa-photo-base64.txt'), 'utf8') : png;
+    const loadVesselPhoto = vi.fn(async () => image);
+    const fetchLogo = vi.fn(async () => new Response(new Uint8Array(logo)));
+    vi.stubGlobal('document', { baseURI: 'https://seapilot.test/' });
+    vi.stubGlobal('fetch', fetchLogo);
+    try {
+      const report = await buildInternalAuditReport(input({
+        loadVesselPhoto, sections: ['grid', 'summary', 'chart'],
+        findings: [finding, { ...finding, id: 'major-2' }, { ...finding, id: 'minor', severity: 'minor' },
+          { ...finding, id: 'remark', severity: 'remark' }],
+      }));
+      const proof = await pdfProof(report.blob);
+      const cover = pageContent(proof.document, 0);
+      expect(fetchLogo).toHaveBeenCalledWith('/bbtm-report-logo.png');
+      expect(loadVesselPhoto).toHaveBeenCalledOnce();
+      expect(cover.match(/\/I\d+ Do/g)).toHaveLength(1);
+      expect(cover).not.toContain('Année : 2026');
+      expect(cover).not.toContain('AUDIT RÉALISÉ');
+      const gridPage = pageContent(proof.document, 1);
+      expect(gridPage.match(/\/I\d+ Do/g)?.length).toBeGreaterThan(0);
+      expect(gridPage).toContain('Année : 2026');
+      expect(gridPage).not.toContain('Campagne');
+      expect(gridPage).toContain('Score de l');
+      expect(gridPage).toContain('Écarts émis');
+      expect(gridPage).not.toContain('Réponses conservées');
+      expect(cover).toContain('Score global de');
+      expect(cover).toContain('Écarts : 2 majeures, 1 mineure, 1 remarque');
+      expect(cover).toContain(formatAuditDate(audit.performedOn!));
+      expect(cover).toContain('capitaine');
+      expect(cover).not.toContain('Photo du navire indisponible');
+      await saveQaReport('audit-vessel-cover.pdf', report.blob);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it('builds a cover for a vessel whose fleet photo cannot be read', async () => {
+    const report = await buildInternalAuditReport(input({ sections: ['chart'], loadVesselPhoto: async () => 'data:image/png;base64,AA==' }));
+    const proof = await pdfProof(report.blob);
+    expect(pageContent(proof.document, 0)).toContain('Photo du navire indisponible');
   });
   it('embeds finding and treatment photos and handles very long user-entered text across pages', async () => {
     const qaDirectory = process.env.AUDIT_REPORT_QA_OUTPUT;

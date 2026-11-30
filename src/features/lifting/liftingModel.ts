@@ -1,6 +1,6 @@
 import type { RoleKey } from '../permissions/roles';
 import type { FleetAssetKind } from '../fleet/fleetDisplay';
-import { applicableCodes, CONTROL_CODES, type AccessoryItem, type TowingType } from './liftingControls';
+import { applicableCodes, CONTROL_CODES, type AccessoryItem, type LiftingControlPoint, type TowingType } from './liftingControls';
 
 export type LiftingKind = 'lifting' | 'towing';
 export type CheckValue = 'pending' | 'ok' | 'defect' | 'na';
@@ -36,10 +36,13 @@ export interface LiftingItem {
   assignment_version?: number;
   inspection_due_on?: string | null;
   towing_type?: TowingType | null;
+  accessory_code?: string | null;
+  accessory_name_en?: string | null;
+  control_points?: LiftingControlPoint[];
   source_key?: string | null;
   source_data?: { source_id: string; commissioned_on?: string | null; last_inspected_on?: string | null; valid_until?: string | null; inspection_frequency?: string | null; action?: string | null; control_accredited?: boolean | null; emergency_towing?: boolean | null };
 }
-export type ItemDraft = Pick<LiftingItem, 'reference' | 'material_type' | 'description' | 'swl_tonnes' | 'serial_number' | 'location' | 'notes' | 'towing_type' | 'commissioned_on'>;
+export type ItemDraft = Pick<LiftingItem, 'reference' | 'material_type' | 'accessory_code' | 'description' | 'swl_tonnes' | 'serial_number' | 'location' | 'notes' | 'towing_type' | 'commissioned_on'>;
 export interface InspectionEntry {
   id: number; inspection_id: number; item_id: number; item_snapshot: LiftingItem;
   condition: ItemCondition; checks: Partial<Record<CheckKey, CheckValue>>; observations: string;
@@ -63,7 +66,8 @@ export function emptyChecks(): Partial<Record<CheckKey, CheckValue>> {
 }
 export function defaultChecks(item: AccessoryItem): Partial<Record<CheckKey, CheckValue>> {
   const applicable = applicableCodes(item);
-  return Object.fromEntries(CHECK_KEYS.map((key) => [key, applicable.includes(key) ? 'ok' : 'na']));
+  const initialResult = item.control_points?.length ? 'pending' : 'ok';
+  return Object.fromEntries(CHECK_KEYS.map((key) => [key, applicable.includes(key) ? initialResult : 'na']));
 }
 export function entryControlKeys(entry: InspectionEntry): CheckKey[] {
   return entry.checklist_version === 1 || (!entry.checks.ID && entry.checks.NID)

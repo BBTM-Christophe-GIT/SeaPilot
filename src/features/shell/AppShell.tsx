@@ -51,7 +51,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useMatch } from 'react-router-dom';
 import { ReleaseNotes } from '../releaseNotes/ReleaseNotes';
 import { LIFTING_SECTIONS } from '../lifting/liftingSections';
 import './liftingNavigationLinks.css';
@@ -476,10 +476,14 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
   const isManualPage = location.pathname === '/manual' || location.pathname.startsWith('/manual/');
   const activeVisibleModules = visibleModules;
   const canOpenRegulatoryLibrary = activeVisibleModules.some((module) => module.key === 'regulatoryLibrary');
-  const isRequestedModuleDenied = requestedModule
-    ? !activeVisibleModules.some((module) => module.key === requestedModule.key)
+  const canCreateQuotes = roles.some((role) => role === 'admin' || role === 'direction');
+  const isQuoteRoute = useMatch('/modules/projects/devis') !== null;
+  const isRequestedModuleDenied = isQuoteRoute
+    ? !canCreateQuotes || !activeVisibleModules.some((module) => module.key === 'projects')
+    : Boolean(requestedModule && (
+      !activeVisibleModules.some((module) => module.key === requestedModule.key)
       || (requestedModule.family === 'Bibliothèque Réglementaire' && !canOpenRegulatoryLibrary)
-    : false;
+    ));
   const groupedModules = useMemo(
     () =>
       NAVIGATION_FAMILIES.map((family) => ({
@@ -685,9 +689,10 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
                         </NavLink>
                       ));
 
-                      return (
+                      const moduleLink = (
                         <NavLink
                           aria-label={module.label}
+                          end={module.key === 'projects'}
                           key={module.key}
                           title={module.label}
                           to={module.key === 'home' ? '/' : `/modules/${module.key}`}
@@ -696,6 +701,15 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
                           <span className="navigation-link-label">{module.label}</span>
                         </NavLink>
                       );
+                      if (module.key !== 'projects' || !canCreateQuotes) return moduleLink;
+
+                      return [
+                        moduleLink,
+                        <NavLink aria-label="Devis" end key="project-quote" title="Devis" to="/modules/projects/devis">
+                          <FileText aria-hidden="true" size={16} />
+                          <span className="navigation-link-label">Devis</span>
+                        </NavLink>,
+                      ];
                     })}
                   </div>
                 ) : null}

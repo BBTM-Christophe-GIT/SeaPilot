@@ -2,8 +2,10 @@ import type { AuditAnswer, AuditFinding, AuditFindingEvent, AuditParticipant, Au
 import type { CellHookData, RowInput } from 'jspdf-autotable';
 import {
   AUDIT_ANSWER_LABELS, AUDIT_STATUS_LABELS, FINDING_SEVERITY_LABELS, FINDING_STATUS_LABELS,
-  blankAuditAnswers, compareAuditScores, formatAuditDate, scoreAudit, todayAuditParis,
+  blankAuditAnswers, compareAuditScores, formatAuditDate, getAuditFindingObservationPhotos, scoreAudit, scoreBySection, todayAuditParis,
 } from './internalAuditModel';
+import { listAuditParticipants } from './internalAuditParticipants';
+import { drawInternalAuditRadar, internalAuditScoreColor } from './internalAuditRadar';
 
 export interface InternalAuditReportInput {
   audit: InternalAudit;
@@ -12,6 +14,7 @@ export interface InternalAuditReportInput {
   findings: readonly AuditFinding[];
   events: readonly AuditFindingEvent[];
   loadPhoto?: (photo: AuditPhoto) => Promise<string | null>;
+  loadVesselPhoto?: () => Promise<string | null>;
   generatedAt?: Date;
   sections?: readonly InternalAuditReportSection[];
   sortByHrFunction?: boolean;
@@ -34,12 +37,19 @@ export interface InternalAuditReportQuestion {
   answerLabel: string;
   earnedPoints: number | null;
   pointsLabel: string;
+  sharedReferences: string[];
 }
 
 export interface InternalAuditReportFinding {
   finding: AuditFinding;
   question: AuditAnswer | null;
+  observationPhotos: AuditPhoto[];
   events: AuditFindingEvent[];
+}
+
+interface ObservationEvidence {
+  photo: AuditPhoto;
+  references: Set<string>;
 }
 
 export interface InternalAuditReportData {
@@ -47,6 +57,7 @@ export interface InternalAuditReportData {
   draft: boolean;
   questions: InternalAuditReportQuestion[];
   findings: InternalAuditReportFinding[];
+  observationEvidence: ObservationEvidence[];
   score: ReturnType<typeof scoreAudit>;
   comparison: ReturnType<typeof compareAuditScores>;
 }
@@ -69,6 +80,21 @@ export function internalAuditReportFilename(audit: InternalAudit, site: AuditSit
   return `Audit_ISM_Interne_${slug || 'Site'}_${audit.year}${audit.status === 'completed' ? '' : '_Brouillon'}.pdf`;
 }
 
+function evidenceByReference() {
+  const evidence = new Map<string, ObservationEvidence>();
+  return {
+    add(photos: readonly AuditPhoto[], reference: string) {
+      for (const photo of photos) {
+        const key = photo.storagePath || photo.id;
+        const entry = evidence.get(key) ?? { photo, references: new Set<string>() };
+        entry.references.add(reference);
+        evidence.set(key, entry);
+      }
+    },
+    list() { return [...evidence.values()]; },
+  };
+}
+
 /** One mapping is shared by printable and spreadsheet exports. */
 export function internalAuditReportData(input: InternalAuditReportInput): InternalAuditReportData {
   if (input.site.id !== input.audit.siteId || input.site.companyId !== input.audit.companyId) {
@@ -76,6 +102,17 @@ export function internalAuditReportData(input: InternalAuditReportInput): Intern
   }
   internalAuditReportSections(input.sections);
   const findings = input.findings.filter((finding) => finding.auditId === input.audit.id && finding.companyId === input.audit.companyId);
+  const groupedReferences = new Map<string, Set<string>>();
+  const observationEvidence = evidenceByReference();
+  for (const [index, row] of input.audit.rows.entries()) {
+    const reference = row.reference.trim() || `Question ${index + 1}`;
+    observationEvidence.add(row.observationPhotos ?? [], reference);
+    if (row.responseGroupId) {
+      const references = groupedReferences.get(row.responseGroupId) ?? new Set<string>();
+      references.add(reference);
+      groupedReferences.set(row.responseGroupId, references);
+    }
+  }
   const questionRows = [...input.audit.rows];
   if (input.sortByHrFunction) questionRows.sort((left, right) => {
     const leftFunction = left.hrFunction?.trim() || '';
@@ -87,10 +124,11 @@ export function internalAuditReportData(input: InternalAuditReportInput): Intern
     draft: input.audit.status !== 'completed',
     score: scoreAudit(input.audit.rows),
     comparison: compareAuditScores(input.audit, input.audits),
+    observationEvidence: observationEvidence.list(),
     questions: questionRows.map((row) => {
       const earnedPoints = row.answer === 'conforme' ? row.maxPoints : row.answer === 'incomplet' ? row.maxPoints / 2 : row.answer === 'non_conforme' ? 0 : null;
       return {
-        row, earnedPoints,
+        row, earnedPoints, sharedReferences: [...(groupedReferences.get(row.responseGroupId ?? '') ?? [])],
         answerLabel: row.answer === null ? 'Non renseigné' : AUDIT_ANSWER_LABELS[row.answer],
         pointsLabel: row.answer === 'na' ? 'Hors calcul (N/A)' : row.answer === null ? `Barème : ${auditReportNumber(row.maxPoints)}`
           : `${auditReportNumber(earnedPoints ?? 0)} / ${auditReportNumber(row.maxPoints)} points`,
@@ -99,6 +137,7 @@ export function internalAuditReportData(input: InternalAuditReportInput): Intern
     findings: findings.map((finding) => ({
       finding,
       question: input.audit.rows.find((row) => row.id === finding.questionId) ?? null,
+      observationPhotos: getAuditFindingObservationPhotos(input.audit, finding.questionId),
       events: input.events.filter((event) => event.findingId === finding.id).sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id)),
     })),
   };
@@ -174,21 +213,53 @@ function cleanText(value: string): string {
 
 export interface InternalAuditGeneratedReport { blob: Blob; filename: string; pageCount: number }
 
-async function buildAuditPdf(input: InternalAuditReportInput, templateMode = false): Promise<InternalAuditGeneratedReport> {
+async function loadReportLogo(): Promise<Uint8Array | null> {
+  if (typeof document === 'undefined' || !document.baseURI) return null;
+  const response = await fetch('/bbtm-report-logo.png');
+  if (!response.ok) throw new Error('Le logo BBTM est indisponible. Réessayez.');
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+async function loadCoverPhoto(input: InternalAuditReportInput): Promise<string | null> {
+  try {
+    const image = await input.loadVesselPhoto?.();
+    if (!image) return null;
+    if (/^data:image\/webp[;,]/i.test(image)) return await convertWebpToPng(image, input.site.name);
+    return /^data:image\/(png|jpeg);base64,/i.test(image) ? image : null;
+  } catch {
+    return null;
+  }
+}
+
+async function buildAuditPdf(
+  input: InternalAuditReportInput, mode: 'report' | 'print' | 'template' = 'report',
+): Promise<InternalAuditGeneratedReport> {
   const data = internalAuditReportData(input);
   const sections = internalAuditReportSections(input.sections);
+  const templateMode = mode === 'template';
   const gridOnly = sections.length === 1 && sections[0] === 'grid';
+  const chapterScores = scoreBySection(input.audit.rows);
   const photoReferences = new Map<string, AuditPhoto>();
+  const summaryObservationEvidence = evidenceByReference();
+  if (sections.includes('grid')) {
+    for (const { photo } of data.observationEvidence) photoReferences.set(photo.storagePath || photo.id, photo);
+  }
   for (const entry of sections.includes('summary') ? data.findings : []) {
+    if (!sections.includes('grid')) summaryObservationEvidence.add(entry.observationPhotos, entry.finding.reference || 'Sans référence');
     for (const photo of [...(entry.finding.photos ?? []), ...entry.events.flatMap((event) => event.photos ?? [])]) {
       photoReferences.set(photo.storagePath || photo.id, photo);
     }
   }
+  const summaryEvidence = summaryObservationEvidence.list();
+  for (const { photo } of summaryEvidence) photoReferences.set(photo.storagePath || photo.id, photo);
   const loadedPhotos = new Map<string, string>();
   for (const [key, photo] of photoReferences) loadedPhotos.set(key, await resolveInternalAuditReportPhoto(input, photo));
-  const participants = templateMode ? [] : input.audit.participants || [];
+  const participants = templateMode ? [] : listAuditParticipants(input.audit.participants ?? [], input.audit.auditorName);
   const signatures = await Promise.all(participants.map((participant) => resolveInternalAuditReportSignature(input, participant)));
-  const [{ jsPDF }, { autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
+  const [{ jsPDF }, { autoTable }, logo, coverPhoto] = await Promise.all([
+    import('jspdf'), import('jspdf-autotable'), loadReportLogo(),
+    mode === 'report' && input.site.kind === 'vessel' ? loadCoverPhoto(input) : null,
+  ]);
   const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
   pdf.setProperties({ title: templateMode ? `Modèle de grille ISM - ${input.audit.templateName} - version ${input.audit.templateVersion}`
     : `${gridOnly ? 'Grille - ' : ''}Audit ISM Interne - ${input.site.name} - ${input.audit.year}`,
@@ -202,25 +273,40 @@ async function buildAuditPdf(input: InternalAuditReportInput, templateMode = fal
   const teal: [number, number, number] = [15, 123, 132];
   const muted: [number, number, number] = [82, 104, 114];
   const pale: [number, number, number] = [237, 245, 246];
+  const draftColor: [number, number, number] = [152, 81, 27];
+  const auditDate = input.audit.performedOn ? formatAuditDate(input.audit.performedOn) : 'Audit non débuté';
+  const findingCounts = { major: 0, minor: 0, remark: 0 };
+  for (const { finding } of data.findings) findingCounts[finding.severity] += 1;
+  const findingBreakdown = `${findingCounts.major} majeure${findingCounts.major > 1 ? 's' : ''}, `
+    + `${findingCounts.minor} mineure${findingCounts.minor > 1 ? 's' : ''}, `
+    + `${findingCounts.remark} remarque${findingCounts.remark > 1 ? 's' : ''}`;
   let currentSection = ({ grid: '01 - Grille d’audit', summary: '02 - Synthèse', chart: '03 - Graphique' })[sections[0]];
   let cursor = 41;
 
   function drawHeader() {
     pdf.setFillColor(...navy);
-    pdf.rect(0, 0, width, 24, 'F');
-    pdf.setTextColor(255, 255, 255);
+    pdf.rect(0, 0, width, 2, 'F');
+    if (logo) pdf.addImage(logo, 'PNG', margin, 7, 15, 15, 'bbtm-logo');
+    const titleX = logo ? margin + 21 : margin;
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(16);
-    pdf.text(templateMode ? 'Modèle de grille ISM Interne' : gridOnly ? 'Grille d’audit ISM Interne' : 'Audit ISM Interne', margin, 11);
+    pdf.setTextColor(...navy);
+    pdf.text(templateMode ? 'Modèle de grille ISM Interne'
+      : gridOnly ? 'Grille d’audit ISM Interne' : 'Audit ISM Interne', titleX, 13);
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(8);
+    pdf.setTextColor(...muted);
     pdf.text(cleanText(templateMode ? `BBTM - ${input.site.name} - Version ${input.audit.templateVersion}`
-      : `BBTM - ${input.site.name} - Campagne ${input.audit.year}`), margin, 18);
+      : `Année : ${input.audit.year}`), titleX, 19, { maxWidth: 165 });
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(9);
-    pdf.text(templateMode ? 'GRILLE VIERGE' : data.draft ? 'BROUILLON - REPONSES NON FINALISEES' : 'AUDIT REALISE', width - margin, 13, { align: 'right' });
-    pdf.setTextColor(...navy);
+    pdf.setTextColor(...(data.draft && !templateMode ? draftColor : navy));
+    pdf.text(templateMode ? 'GRILLE VIERGE' : data.draft ? 'BROUILLON - RÉPONSES NON FINALISÉES' : 'AUDIT RÉALISÉ', width - margin, 13, { align: 'right' });
+    pdf.setDrawColor(210, 223, 229);
+    pdf.setLineWidth(0.25);
+    pdf.line(margin, 26, width - margin, 26);
     pdf.setFontSize(13);
+    pdf.setTextColor(...navy);
     pdf.text(cleanText(currentSection), margin, 34);
     pdf.setDrawColor(...teal);
     pdf.setLineWidth(0.45);
@@ -247,16 +333,19 @@ async function buildAuditPdf(input: InternalAuditReportInput, templateMode = fal
     }
     cursor += 2.5;
   }
-  function table(body: RowInput[], head: string[], columnWidths: number[], startY = cursor, drawCell?: (cell: CellHookData) => void) {
+  function table(
+    body: RowInput[], head: string[], columnWidths: number[],
+    options: { cellPadding?: number; drawCell?: (cell: CellHookData) => void } = {},
+  ) {
     autoTable(pdf, {
-      startY, body, head: head.length ? [head] : undefined,
+      startY: cursor, body, head: head.length ? [head] : undefined,
       theme: 'grid', showHead: 'everyPage', rowPageBreak: 'auto',
       margin: { top: 42, bottom: 17, left: margin, right: margin },
-      styles: { font: 'helvetica', fontSize: 8.2, cellPadding: 2.6, textColor: navy, lineColor: [215, 225, 229], lineWidth: 0.15, overflow: 'linebreak', valign: 'top' },
+      styles: { font: 'helvetica', fontSize: 8.2, cellPadding: options.cellPadding ?? 2.6, textColor: navy, lineColor: [215, 225, 229], lineWidth: 0.15, overflow: 'linebreak', valign: 'top' },
       headStyles: { fillColor: navy, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8.5 },
       columnStyles: Object.fromEntries(columnWidths.map((cellWidth, index) => [index, { cellWidth }])),
-      didDrawPage: drawHeader,
-      didDrawCell: drawCell,
+      didDrawPage: () => drawHeader(),
+      didDrawCell: options.drawCell,
     });
     cursor = (pdf as typeof pdf & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 45;
     cursor += 6;
@@ -265,8 +354,7 @@ async function buildAuditPdf(input: InternalAuditReportInput, templateMode = fal
     ensureSpace(24);
     const values = [
       ['Score de l’audit', auditReportPercent(data.score.percentage), `${auditReportNumber(data.score.earnedPoints)} / ${auditReportNumber(data.score.maxPoints)} points applicables`],
-      ['Réponses conservées', `${data.score.answeredCount} / ${data.score.totalCount}`, `${data.score.excludedCount} réponse(s) N/A - hors calcul`],
-      ...(!gridOnly ? [['Écarts émis', String(data.findings.length), `${data.findings.filter(({ finding }) => finding.severity === 'major').length} majeure(s), ${data.findings.filter(({ finding }) => finding.severity === 'minor').length} mineure(s), ${data.findings.filter(({ finding }) => finding.severity === 'remark').length} remarque(s)`]] : []),
+      ['Écarts émis', String(data.findings.length), findingBreakdown],
     ];
     const cardWidth = (usableWidth - (values.length - 1) * 6) / values.length;
     values.forEach(([label, value, description], index) => {
@@ -304,38 +392,134 @@ async function buildAuditPdf(input: InternalAuditReportInput, templateMode = fal
     }
   }
 
-  drawHeader();
-  table(templateMode ? [
-    ['Modèle', cleanText(input.audit.templateName), 'Version', String(input.audit.templateVersion)],
-    ['Site / Navire', cleanText(input.site.name), 'Utilisation', 'Préparation de l’audit'],
-  ] : [
-    ['Site / Navire', cleanText(input.site.name), 'Campagne', String(input.audit.year)],
-    ['Auditeur', cleanText(input.audit.auditorName || 'Non renseigné'), 'Date de réalisation', input.audit.performedOn ? formatAuditDate(input.audit.performedOn) : 'Audit non débuté'],
-    ['Grille', cleanText(`${input.audit.templateName} - version ${input.audit.templateVersion}`), 'Statut', cleanText(AUDIT_STATUS_LABELS[input.audit.status])],
-  ], [], [29, 109, 31, 104]);
+  function drawCover() {
+    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(12); pdf.setTextColor(...navy);
+    pdf.text('Audit ISM interne', margin, 18);
+    pdf.setFontSize(28);
+    const name = pdf.splitTextToSize(cleanText(input.site.name), usableWidth) as string[];
+    pdf.text(name, margin, 33);
+    const dateY = 42 + (name.length - 1) * 11.4;
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(11); pdf.setTextColor(...muted);
+    pdf.text(input.audit.performedOn ? `Date de l’audit : ${auditDate}` : auditDate, margin, dateY);
+    if (data.draft) {
+      pdf.setFontSize(8); pdf.setTextColor(...draftColor);
+      pdf.text('Brouillon - réponses non finalisées', margin, dateY + 5);
+    }
+
+    const panelY = dateY + 11;
+    const panelWidth = 88;
+    const isVessel = input.site.kind === 'vessel';
+    if (isVessel) {
+      pdf.setFillColor(...pale);
+      pdf.roundedRect(margin, panelY, panelWidth, 65, 2, 2, 'F');
+      let photoDrawn = false;
+      if (coverPhoto) {
+        try {
+          const dimensions = pdf.getImageProperties(coverPhoto);
+          const scale = Math.min(panelWidth / dimensions.width, 65 / dimensions.height);
+          const imageWidth = dimensions.width * scale;
+          const imageHeight = dimensions.height * scale;
+          pdf.addImage(coverPhoto, /^data:image\/jpeg/i.test(coverPhoto) ? 'JPEG' : 'PNG',
+            margin + (panelWidth - imageWidth) / 2, panelY + (65 - imageHeight) / 2,
+            imageWidth, imageHeight, 'audit-vessel-cover', 'FAST');
+          photoDrawn = true;
+        } catch {
+          // The cover remains available when the fleet image cannot be decoded.
+        }
+      }
+      if (!photoDrawn) {
+        pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.setTextColor(...muted);
+        pdf.text('Photo du navire indisponible', margin + panelWidth / 2, panelY + 33, { align: 'center' });
+      }
+    }
+    const scoreY = isVessel ? panelY + 70 : panelY;
+    pdf.setFillColor(...pale);
+    pdf.roundedRect(margin, scoreY, panelWidth, 38, 2, 2, 'F');
+    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(9); pdf.setTextColor(...navy);
+    pdf.text('Score global de l’audit', margin + 5, scoreY + 7);
+    pdf.setFontSize(27); pdf.setTextColor(...internalAuditScoreColor(data.score.percentage));
+    pdf.text(cleanText(auditReportPercent(data.score.percentage)), margin + 5, scoreY + 20);
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8); pdf.setTextColor(...muted);
+    pdf.text(cleanText(`${auditReportNumber(data.score.earnedPoints)} / ${auditReportNumber(data.score.maxPoints)} points applicables`),
+      margin + 5, scoreY + 27);
+    pdf.text(`Écarts : ${findingBreakdown}`, margin + 5, scoreY + 33);
+    const auditor = pdf.splitTextToSize(cleanText(`Auditeur : ${input.audit.auditorName || 'Non renseigné'}`), panelWidth) as string[];
+    pdf.text(auditor, margin, scoreY + 45);
+    pdf.text(cleanText(`Grille : ${input.audit.templateName} - version ${input.audit.templateVersion}`),
+      margin, scoreY + 45 + auditor.length * 4, { maxWidth: panelWidth });
+    const radarX = margin + panelWidth + 7;
+    const radarY = dateY - 8;
+    drawInternalAuditRadar(pdf, chapterScores, { x: radarX, y: radarY, width: width - margin - radarX, height: 190 - radarY }, { labelLayout: 'radial' });
+  }
+
+  if (mode === 'report') {
+    drawCover();
+    nextPage();
+  } else {
+    drawHeader();
+    table(templateMode ? [
+      ['Modèle', cleanText(input.audit.templateName), 'Version', String(input.audit.templateVersion)],
+      ['Site / Navire', cleanText(input.site.name), 'Utilisation', 'Préparation de l’audit'],
+    ] : [
+      ['Site / Navire', cleanText(input.site.name), 'Campagne', String(input.audit.year)],
+      ['Auditeur', cleanText(input.audit.auditorName || 'Non renseigné'), 'Date de réalisation', auditDate],
+      ['Grille', cleanText(`${input.audit.templateName} - version ${input.audit.templateVersion}`), 'Statut', cleanText(AUDIT_STATUS_LABELS[input.audit.status])],
+    ], [], [29, 109, 31, 104]);
+  }
   if (sections.includes('grid')) {
     if (!templateMode) scoreCards();
     const gridRows: RowInput[] = [];
-    let previousSection = '';
-    for (const question of data.questions) {
-      if (question.row.section !== previousSection) {
-        gridRows.push([{ content: cleanText(question.row.section), colSpan: 5, styles: { fillColor: pale, fontStyle: 'bold', textColor: navy } }]);
-        previousSection = question.row.section;
+    const chapterEnds = new Map<string, number>();
+    const chapterPercentages = new Map(chapterScores.map(({ section, percentage }) => [section, percentage]));
+    const scoreRows = new Map<number, number | null>();
+    const gridChapters = data.questions.map(({ row }) => row.section.trim() || 'Sans chapitre');
+    gridChapters.forEach((section, index) => chapterEnds.set(section, index));
+    data.questions.forEach((question, index) => {
+      const section = gridChapters[index];
+      if (section !== gridChapters[index - 1]) {
+        gridRows.push([{ content: cleanText(section), colSpan: 6, styles: { fillColor: pale, fontStyle: 'bold', textColor: navy } }]);
       }
+      const commonAnswer = question.sharedReferences.length > 1 ? `\nRéponse commune : ${question.sharedReferences.join(', ')}` : '';
       gridRows.push([
         cleanText(question.row.reference || '-'),
         cleanText(question.row.hrFunction?.trim() || 'Non affectée'),
         cleanText(`${question.row.question}${question.row.guidance ? `\n\nÉléments à vérifier :\n${question.row.guidance}` : ''}`),
-        cleanText(`${question.answerLabel}\n${question.pointsLabel}`),
+        cleanText(`${question.answerLabel}\n${question.pointsLabel}${commonAnswer}`),
         cleanText(question.row.observation || '-'),
+        cleanText(question.row.observationPhotos?.map((photo) => photo.fileName).join('\n') || '-'),
       ]);
+      if (!templateMode && chapterEnds.get(section) === index) {
+        const score = chapterPercentages.get(section) ?? null;
+        scoreRows.set(gridRows.length, score);
+        gridRows.push([{ content: cleanText(`Score du chapitre - ${section} : ${auditReportPercent(score)}`), colSpan: 6,
+          styles: { fontStyle: 'bold', minCellHeight: 14, cellPadding: { top: 2.6, right: 2.6, bottom: 7, left: 2.6 } } }]);
+      }
+    });
+    table(gridRows, ['Référence', 'Fonction RH', 'Question / Éléments à vérifier', 'Notation', 'Observations', 'Photo'], [20, 32, 89, 37, 61, 34], {
+      drawCell(cell) {
+        if (cell.section !== 'body' || cell.column.index !== 0 || !scoreRows.has(cell.row.index)) return;
+        const score = scoreRows.get(cell.row.index) ?? null;
+        const x = cell.cell.x + 2.6;
+        const y = cell.cell.y + cell.cell.height - 5.7;
+        const barWidth = cell.cell.width - 5.2;
+        pdf.setFillColor(...pale); pdf.rect(x, y, barWidth, 3, 'F');
+        if (score !== null && score > 0) {
+          pdf.setFillColor(...internalAuditScoreColor(score)); pdf.rect(x, y, barWidth * score / 100, 3, 'F');
+        }
+      },
+    });
+    if (data.observationEvidence.length) {
+      ensureSpace(26);
+      paragraph('Photos de la grille', { bold: true, size: 12 });
+      for (const { photo, references } of data.observationEvidence) {
+        await renderPhotos([photo], `Observation - ${[...references].join(', ')}`);
+      }
     }
-    table(gridRows, ['Référence', 'Fonction RH', 'Question / Éléments à vérifier', 'Notation', 'Observations'], [20, 34, 105, 32, 82]);
   }
 
   if (sections.includes('summary')) {
     if (sections[0] !== 'summary') beginSection('02 - Synthèse');
-    paragraph('Non conformités majeures, non conformités mineures et remarques émises pour l’audit sélectionné.', { color: muted });
+    paragraph('02.1 - Liste des écarts', { bold: true, size: 12 });
     if (!data.findings.length) {
       paragraph('Aucun écart émis pour cet audit.', { bold: true });
     } else {
@@ -344,60 +528,60 @@ async function buildAuditPdf(input: InternalAuditReportInput, templateMode = fal
         cleanText(`${FINDING_SEVERITY_LABELS[finding.severity]}\n\n${finding.description}`),
         cleanText(finding.assigneeLabel),
         finding.dueOn ? formatAuditDate(finding.dueOn) : 'Sans délai',
-        cleanText(`${FINDING_STATUS_LABELS[finding.status]}${finding.treatment ? `\n\n${finding.treatment}` : '\nAucun traitement renseigné'}`),
-      ]), ['Référence', 'Écart / Constat', 'Responsable', 'Échéance', 'Traitement'], [20, 88, 50, 28, 87]);
-      for (const entry of data.findings) {
-        if (!entry.events.length && !entry.finding.photos?.length) continue;
-        ensureSpace(17);
-        paragraph(`${entry.finding.reference || 'Sans référence'} - ${FINDING_SEVERITY_LABELS[entry.finding.severity]} - ${entry.finding.description}`, { bold: true, size: 10 });
-        if (entry.question) paragraph(`Question : ${entry.question.question}`, { size: 8, color: muted });
-        await renderPhotos(entry.finding.photos ?? [], `Photo du constat - ${entry.finding.assigneeLabel}`);
-        for (const event of entry.events) {
-          ensureSpace(16);
-          paragraph(`${formatAuditDate(auditReportTimestampDay(event.createdAt))} - ${event.actorName || 'Responsable de traitement'} - ${FINDING_STATUS_LABELS[event.status]}`, { bold: true, size: 8.5 });
-          paragraph(event.treatment, { size: 8.5 });
-          await renderPhotos(event.photos ?? [], `Photo du traitement - ${event.actorName || 'Responsable de traitement'} - ${formatAuditDate(auditReportTimestampDay(event.createdAt))}`);
-        }
-        cursor += 4;
+      ]), ['Référence', 'Écart / Constat', 'Responsable', 'Échéance'], [25, 153, 60, 35]);
+    }
+    ensureSpace(26);
+    paragraph('02.2 - Suivi du traitement des écarts', { bold: true, size: 12 });
+    if (!data.findings.length) paragraph('Aucun écart à suivre.', { color: muted });
+    for (const { finding, question, observationPhotos, events } of data.findings) {
+      ensureSpace(17);
+      paragraph(`${finding.reference || 'Sans référence'} - ${FINDING_SEVERITY_LABELS[finding.severity]} - ${FINDING_STATUS_LABELS[finding.status]}`, { bold: true, size: 10 });
+      if (question) paragraph(`Question : ${question.question}`, { size: 8, color: muted });
+      if (observationPhotos.length) paragraph(`Photos de la grille : ${observationPhotos.map((photo) => photo.fileName).join(', ')}`,
+        { size: 8, color: muted });
+      if (finding.treatment && finding.treatment !== events.at(-1)?.treatment) {
+        paragraph(finding.treatment, { size: 8.5 });
+      } else if (!finding.treatment && !events.length) {
+        paragraph('Aucun traitement renseigné.', { size: 8.5, color: muted });
       }
+      await renderPhotos(finding.photos ?? [], `Photo du constat - ${finding.assigneeLabel}`);
+      for (const event of events) {
+        ensureSpace(16);
+        paragraph(`${formatAuditDate(auditReportTimestampDay(event.createdAt))} - ${event.actorName || 'Responsable de traitement'} - ${FINDING_STATUS_LABELS[event.status]}`, { bold: true, size: 8.5 });
+        paragraph(event.treatment, { size: 8.5 });
+        await renderPhotos(event.photos ?? [], `Photo du traitement - ${event.actorName || 'Responsable de traitement'} - ${formatAuditDate(auditReportTimestampDay(event.createdAt))}`);
+      }
+      cursor += 4;
+    }
+    for (const { photo, references } of summaryEvidence) {
+      await renderPhotos([photo], `Photo de l’observation et de l’écart - ${[...references].join(', ')}`);
     }
   }
 
   if (sections.includes('chart')) {
     if (sections[0] !== 'chart') beginSection('03 - Graphique');
     const comparison = data.comparison;
-    paragraph(`Comparaison de l’audit ${input.audit.year} avec l’audit réalisé du même site en ${input.audit.year - 1}.`, { color: muted });
-    if (data.draft) paragraph('Brouillon : les réponses peuvent encore évoluer. Le score courant est provisoire.', { bold: true, color: [152, 81, 27] });
+    paragraph(input.audit.performedOn ? `Scores de l’audit du ${auditDate}` : auditDate, { bold: true, size: 11 });
+    if (data.draft) paragraph('Brouillon : les réponses peuvent encore évoluer. Le score courant est provisoire.', { bold: true, color: draftColor });
+    const radarHeight = 182 - cursor;
+    drawInternalAuditRadar(pdf, [{ section: 'Score global', percentage: data.score.percentage }, ...chapterScores],
+      { x: margin, y: cursor, width: usableWidth, height: radarHeight });
+    cursor += radarHeight + 4;
+    paragraph('N/A : aucun score calculable pour ce chapitre.', { size: 8, color: muted });
+
+    nextPage();
+    paragraph('Comparaison annuelle', { bold: true, size: 11 });
     if (!comparison.previousAudit) paragraph(`Aucun audit réalisé en ${input.audit.year - 1}. Le score précédent et l’évolution restent absents.`, { bold: true });
     table([
       [`Audit ${input.audit.year}`, auditReportPercent(comparison.current.percentage), `${auditReportNumber(comparison.current.earnedPoints)} / ${auditReportNumber(comparison.current.maxPoints)}`, input.audit.performedOn ? formatAuditDate(input.audit.performedOn) : 'Non débuté'],
       [`Audit ${input.audit.year - 1}`, comparison.previous ? auditReportPercent(comparison.previous.percentage) : 'Absent', comparison.previous ? `${auditReportNumber(comparison.previous.earnedPoints)} / ${auditReportNumber(comparison.previous.maxPoints)}` : '-', comparison.previousAudit?.performedOn ? formatAuditDate(comparison.previousAudit.performedOn) : '-'],
       ['Évolution', comparison.delta === null ? 'Indisponible' : `${comparison.delta > 0 ? '+' : ''}${auditReportNumber(comparison.delta)} points de pourcentage`, '', ''],
-    ], ['Audit', 'Score', 'Points applicables', 'Réalisation'], [50, 90, 65, 68]);
-    paragraph(`Bleu : audit ${input.audit.year}. Vert : audit ${input.audit.year - 1}. N/A : aucune notation applicable.`, { size: 8, color: muted });
-    const chartRows = [{ section: 'Score global', current: comparison.current.percentage, previous: comparison.previous?.percentage ?? null }, ...comparison.sections];
-    for (const row of chartRows) {
-      const label = row.section.length > 240 ? `${row.section.slice(0, 237)}...` : row.section;
-      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8);
-      const labelLines = pdf.splitTextToSize(cleanText(label), 74) as string[];
-      const rowHeight = Math.max(18, labelLines.length * 3.8 + 3);
-      ensureSpace(rowHeight);
-      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8);
-      pdf.setTextColor(...navy); pdf.text(labelLines, margin, cursor + 4);
-      for (const [index, value] of [row.current, row.previous].entries()) {
-        const y = cursor + index * 7;
-        pdf.setFillColor(...pale); pdf.rect(91, y, 164, 4.5, 'F');
-        if (value !== null && value > 0) { pdf.setFillColor(...(index === 0 ? navy : teal)); pdf.rect(91, y, 164 * value / 100, 4.5, 'F'); }
-        pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8); pdf.setTextColor(...navy);
-        pdf.text(value === null ? index === 1 && !comparison.previousAudit ? 'Absent' : 'N/A' : auditReportPercent(value), 260, y + 3.5);
-      }
-      cursor += rowHeight;
-    }
+    ], ['Audit', 'Score', 'Points applicables', 'Réalisation'], [50, 90, 65, 68], { cellPadding: 1.6 });
     paragraph('Les N/A sont exclus du barème. Les scores de chaque année utilisent les questions et barèmes conservés dans l’audit concerné.', { size: 8, color: muted });
     table(comparison.sections.map((row) => [
       cleanText(row.section), auditReportPercent(row.current), row.previous === null && !comparison.previousAudit ? 'Absent' : auditReportPercent(row.previous),
       row.delta === null ? '-' : `${row.delta > 0 ? '+' : ''}${auditReportNumber(row.delta)}`,
-    ]), ['Chapitre', `Audit ${input.audit.year}`, `Audit ${input.audit.year - 1}`, 'Évolution (points)'], [165, 35, 35, 38]);
+    ]), ['Chapitre', `Audit ${input.audit.year}`, `Audit ${input.audit.year - 1}`, 'Évolution (points)'], [165, 35, 35, 38], { cellPadding: 1.6 });
   }
   if (!templateMode) {
     beginSection('04 - Participants et signatures');
@@ -406,19 +590,21 @@ async function buildAuditPdf(input: InternalAuditReportInput, templateMode = fal
     else table(participants.map((participant, index) =>
       [cleanText(participant.lastName), cleanText(participant.firstName), cleanText(participant.functionLabel || 'Non renseignée'), signatures[index] ? '' : 'Non signée']
         .map((content) => ({ content, styles: { minCellHeight: 33 } }))),
-    ['Nom', 'Prénom', 'Fonction RH', 'Signature du profil'], [52, 52, 78, 91], cursor, (cell) => {
-      if (cell.section !== 'body' || cell.column.index !== 3) return;
-      const image = signatures[cell.row.index];
-      if (!image) return;
-      let dimensions: { width: number; height: number };
-      try { dimensions = pdf.getImageProperties(image); }
-      catch { throw new Error(`La signature de ${participants[cell.row.index].firstName} ${participants[cell.row.index].lastName} est illisible.`); }
-      const scale = Math.min((cell.cell.width - 8) / dimensions.width, 25 / dimensions.height);
-      const imageWidth = dimensions.width * scale;
-      const imageHeight = dimensions.height * scale;
-      pdf.addImage(image, /^data:image\/jpeg/i.test(image) ? 'JPEG' : 'PNG',
-        cell.cell.x + (cell.cell.width - imageWidth) / 2, cell.cell.y + (cell.cell.height - imageHeight) / 2,
-        imageWidth, imageHeight, undefined, 'FAST');
+    ['Nom', 'Prénom', 'Fonction RH', 'Signature du profil'], [52, 52, 78, 91], {
+      drawCell(cell) {
+        if (cell.section !== 'body' || cell.column.index !== 3) return;
+        const image = signatures[cell.row.index];
+        if (!image) return;
+        let dimensions: { width: number; height: number };
+        try { dimensions = pdf.getImageProperties(image); }
+        catch { throw new Error(`La signature de ${participants[cell.row.index].firstName} ${participants[cell.row.index].lastName} est illisible.`); }
+        const scale = Math.min((cell.cell.width - 8) / dimensions.width, 25 / dimensions.height);
+        const imageWidth = dimensions.width * scale;
+        const imageHeight = dimensions.height * scale;
+        pdf.addImage(image, /^data:image\/jpeg/i.test(image) ? 'JPEG' : 'PNG',
+          cell.cell.x + (cell.cell.width - imageWidth) / 2, cell.cell.y + (cell.cell.height - imageHeight) / 2,
+          imageWidth, imageHeight, undefined, 'FAST');
+      },
     });
   }
   return finishPdf();
@@ -441,9 +627,9 @@ export function buildInternalAuditReport(input: InternalAuditReportInput): Promi
   return buildAuditPdf(input);
 }
 
-/** Print the persisted audit snapshot without findings, comparison or private-photo requests. */
+/** Print the persisted grid with its observation photos and without finding or treatment photos. */
 export function buildInternalAuditGridReport(input: InternalAuditReportInput): Promise<InternalAuditGeneratedReport> {
-  return buildAuditPdf({ ...input, sections: ['grid'] });
+  return buildAuditPdf({ ...input, sections: ['grid'] }, 'print');
 }
 
 export interface InternalAuditTemplateReportInput { template: AuditTemplate; site?: AuditSite; sortByHrFunction?: boolean }
@@ -458,7 +644,7 @@ export async function buildInternalAuditTemplateReport(input: InternalAuditTempl
   const audit: InternalAudit = { id: `template-${input.template.id}`, companyId: input.template.companyId, siteId: site.id,
     templateId: input.template.id, templateName: input.template.name, templateVersion: input.template.version,
     year: 0, plannedOn: '', performedOn: null, auditorName: '', status: 'planned', rows: blankAuditAnswers(input.template.rows), completedAt: null };
-  const report = await buildAuditPdf({ audit, site, audits: [], findings: [], events: [], sections: ['grid'], sortByHrFunction: input.sortByHrFunction }, true);
+  const report = await buildAuditPdf({ audit, site, audits: [], findings: [], events: [], sections: ['grid'], sortByHrFunction: input.sortByHrFunction }, 'template');
   const slug = input.template.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
   return { ...report, filename: `Modele_Grille_Audit_ISM_${slug || 'Grille'}_v${input.template.version}.pdf` };
 }

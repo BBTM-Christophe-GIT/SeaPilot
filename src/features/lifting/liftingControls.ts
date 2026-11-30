@@ -1,12 +1,29 @@
 // Transcribed from the user's inspection notice. Codes identify a different check for each accessory.
 export const CONTROL_CODES = ['EG', 'ID', 'NID', 'V1', 'V2', 'V3', 'V4', 'V5'] as const;
 export type ControlCode = typeof CONTROL_CODES[number];
+export const LIFTING_CATEGORY_CONTROL_CODES = ['EG', 'ID', 'V1', 'V2', 'V3', 'V4', 'V5'] as const satisfies readonly ControlCode[];
+export interface LiftingControlPoint { code: ControlCode; fr: string; en?: string }
+export interface LiftingInspectionCategory {
+  accessory_code: string;
+  name_fr: string;
+  name_en: string;
+  control_points: LiftingControlPoint[];
+  updated_at?: string | null;
+  custom?: boolean;
+}
+export type LiftingMatrixCategoryDraft = Omit<LiftingInspectionCategory, 'accessory_code' | 'custom'> & {
+  accessory_code?: string;
+};
+export type LiftingInspectionCategoryRow = Omit<LiftingInspectionCategory, 'name_fr' | 'name_en' | 'custom'> & {
+  name_fr: string | null;
+  name_en: string | null;
+};
 export type AccessoryCode = 'SH' | 'HK' | 'SL' | 'CH' | 'WI' | 'RO' | 'PU' | 'HC' | 'TL' | 'AN' | 'PN' | 'GP';
 export type TowingType = 'chain_bridle' | 'textile_line' | 'towing_wire' | 'winch_wire' | 'textile_bridle';
-export interface AccessoryItem { material_type: string; towing_type?: TowingType | null; description?: string }
+export interface AccessoryItem { material_type: string; towing_type?: TowingType | null; description?: string; accessory_code?: string | null; accessory_name_en?: string | null; control_points?: LiftingControlPoint[] }
 export interface ControlText { fr: string; en: string }
 export interface AccessoryDefinition {
-  code: AccessoryCode; fr: string; en: string; aliases: string[];
+  code: string; fr: string; en: string; aliases: string[];
   checks: Partial<Record<ControlCode, ControlText>>;
 }
 const point = (fr: string, en: string): ControlText => ({ fr, en });
@@ -54,7 +71,7 @@ export const ACCESSORIES: AccessoryDefinition[] = [
     V2: point('Verrouillage initial fonctionnel, ni trop dur ni trop mou. Ressorts ni détendus, cassés, déformés ni corrodés. Contrôler l’usure et le jeu des axes selon le fabricant (exemple indiqué : 0,5 mm). Ouverture et mouvement libres ; lubrifier le mécanisme selon ses préconisations.', 'Initial locking operates correctly, neither too stiff nor too loose. Springs must not be slack, broken, deformed or corroded. Check pin wear and clearance against manufacturer limits (stated example: 0.5 mm). Free opening and movement; lubricate as instructed.'),
     V3: point('Poids et épaisseur de la tôle compatibles avec la capacité de la pince. Respecter la charge minimale de serrage prescrite par le fabricant, lorsqu’elle existe (exemple indiqué : 10 % de la CMU).', 'Plate weight and thickness compatible with clamp capacity. Observe the manufacturer’s minimum gripping load where specified (stated example: 10% of SWL).'),
   } },
-  // The workbook identifies grapples, but no inspection notice has been supplied yet.
+  // These categories can receive a company checklist when no standard points are supplied.
   { code: 'GP', fr: 'Grappins', en: 'Grapples', aliases: ['Grappin'], checks: {} },
   { code: 'RO', fr: 'Aussières textiles', en: 'Ropes', aliases: ['Aussière', 'Aussière textile'], checks: {} },
   { code: 'PU', fr: 'Moufles et poulies de retour', en: 'Blocks and return pulleys', aliases: ['Poulie', 'Poulies', 'Moufle'], checks: {
@@ -85,13 +102,57 @@ export const TOWING_TYPES: { key: TowingType; fr: string; en: string; checks: Ac
   { key: 'winch_wire', fr: 'Câble de treuil', en: 'Winch wire', checks: { EG: wire.EG, NID: wire.ID } },
   { key: 'textile_bridle', fr: 'Patte d’oie textile', en: 'Textile towing bridle', checks: { EG: textile.EG, NID: textile.ID, V1: textile.V1, V2: textile.V2, V3: textile.V3, V4: textile.V4, V5: textile.V5 } },
 ];
-const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+export const normalizeLiftingCategoryName = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 export function accessoryDefinition(materialType: string): AccessoryDefinition | undefined {
-  const normalized = normalize(materialType);
-  return ACCESSORIES.find((type) => [type.code, type.fr, ...type.aliases].some((alias) => normalize(alias) === normalized));
+  const normalized = normalizeLiftingCategoryName(materialType);
+  return ACCESSORIES.find((type) => [type.code, type.fr, ...type.aliases].some((alias) => normalizeLiftingCategoryName(alias) === normalized));
 }
+export function isCustomLiftingCategory(code?: string | null): code is `CUSTOM_${string}` {
+  return code?.startsWith('CUSTOM_') === true;
+}
+
+export function liftingCategoryCode(item: AccessoryItem): string | undefined {
+  return item.accessory_code || accessoryDefinition(item.material_type)?.code;
+}
+
+export function inspectionCategories(rows: LiftingInspectionCategoryRow[] = []): LiftingInspectionCategory[] {
+  const recorded = new Map(rows.map((row) => [row.accessory_code, row]));
+  const builtIn = ACCESSORIES.filter(({ code }) => code !== 'TL').map((definition) => {
+    const override = recorded.get(definition.code);
+    const defaults = LIFTING_CATEGORY_CONTROL_CODES.flatMap((code) => {
+      const point = definition.checks[code];
+      return point ? [{ code, ...point }] : [];
+    });
+    return {
+      accessory_code: definition.code,
+      name_fr: definition.fr,
+      name_en: definition.en,
+      control_points: override?.control_points ?? defaults,
+      updated_at: override?.updated_at ?? null,
+    };
+  });
+  const custom: LiftingInspectionCategory[] = rows.flatMap((row) => isCustomLiftingCategory(row.accessory_code) && row.name_fr
+    ? [{ ...row, custom: true, name_fr: row.name_fr, name_en: row.name_en || '' }] : []);
+  return [...builtIn, ...custom].sort((a, b) => a.name_fr.localeCompare(b.name_fr, 'fr'));
+}
+
+export function applyLiftingCategory<T extends AccessoryItem>(item: T, catalog: ReadonlyMap<string, LiftingInspectionCategory>): T {
+  const code = liftingCategoryCode(item);
+  const category = code && catalog.get(code);
+  if (!category || (!category.custom && !category.updated_at)) return item;
+  return { ...item, material_type: category.name_fr, accessory_name_en: category.name_en, control_points: category.control_points };
+}
+
 export function itemDefinition(item: AccessoryItem): AccessoryDefinition | undefined {
-  const definition = accessoryDefinition(item.material_type);
+  const definition = isCustomLiftingCategory(item.accessory_code) ? {
+    code: item.accessory_code, fr: item.material_type, en: item.accessory_name_en || '', aliases: [], checks: {},
+  } : accessoryDefinition(item.material_type);
+  if (definition && definition.code !== 'TL' && item.control_points?.length) {
+    return {
+      ...definition,
+      checks: Object.fromEntries(item.control_points.map(({ code, fr, en }) => [code, { fr, en: en && en !== fr ? en : '' }])),
+    };
+  }
   if (definition?.code !== 'TL') return definition;
   const towing = TOWING_TYPES.find((type) => type.key === item.towing_type);
   return towing ? { ...definition, ...towing } : definition;
@@ -101,11 +162,12 @@ export function applicableCodes(item: string | AccessoryItem): ControlCode[] {
   return CONTROL_CODES.filter((code) => definition?.checks[code]);
 }
 export function groupByAccessory<T>(rows: T[], itemOf: (row: T) => AccessoryItem & { reference: string }) {
-  const groups = new Map<string, { definition?: AccessoryDefinition; label: string; rows: T[] }>();
+  const groups = new Map<string, { key: string; definition?: AccessoryDefinition; label: string; rows: T[] }>();
   for (const row of rows) {
     const item = itemOf(row); const definition = itemDefinition(item);
-    const key = definition?.fr || item.material_type;
-    if (!groups.has(key)) groups.set(key, { definition, label: definition?.fr || item.material_type, rows: [] });
+    const label = definition?.fr || item.material_type;
+    const key = JSON.stringify([definition?.code, label, definition?.en]);
+    if (!groups.has(key)) groups.set(key, { key, definition, label, rows: [] });
     groups.get(key)!.rows.push(row);
   }
   return [...groups.values()].sort((a, b) => a.label.localeCompare(b.label, 'fr')).map((group) => ({ ...group,

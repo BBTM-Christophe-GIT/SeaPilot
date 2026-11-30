@@ -82,7 +82,7 @@ export async function buildLiftingPaperPdf(vessel: LiftingVessel, kind: LiftingK
     });
     y = lastY() + 5;
   }
-  if (options.includeNotice !== false) appendLiftingControlNotice(pdf, autoTable, kind);
+  if (options.includeNotice !== false) appendLiftingControlNotice(pdf, autoTable, kind, items);
   const pages = pdf.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {
     pdf.setPage(page); const right = pdf.internal.pageSize.getWidth() - 12; const bottom = pdf.internal.pageSize.getHeight() - 12;

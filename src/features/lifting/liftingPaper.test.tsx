@@ -36,7 +36,7 @@ describe('paper inspection preparation', () => {
     expect(printed.map((row) => row.description)).toEqual(expect.arrayContaining(['MANILLE ACTUELLE', 'NOUVEAU MATERIEL', 'CROCHET À LINGUET — 2 T']));
     expect(printed.find((row) => row.id === item.id)?.serial_number).toBe('SERIE-ACTUELLE');
     expect(printed.some((row) => row.id === original[0].item_id)).toBe(false);
-    expect(from.mock.calls.map(([table]) => table)).toEqual(['lifting_inventory']);
+    expect(from.mock.calls.map(([table]) => table)).toEqual(['lifting_inventory', 'lifting_category_controls']);
     expect(rpc.mock.calls.map(([name]) => name)).toEqual(['lifting_available_vessels']);
     expect(saveLiftingBlob).toHaveBeenCalledOnce();
     expect(await fetchInspectionEntries(client, inspection)).toEqual(original);

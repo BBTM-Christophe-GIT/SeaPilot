@@ -597,21 +597,44 @@ describe('ProjectsPage', () => {
     expect(insights.getByLabelText('Période')).toHaveValue('2024-02');
   });
 
-  it('shows berth and transit DPRs under operation types without adding utilization days', async () => {
-    const { client } = createClient({ dpr_reports: { data: [
-      { id: 1, report_date: '2026-07-01', vessel_id: 12, project_id: null, unlisted_project_name: 'Navire à quai' },
-      { id: 2, report_date: '2026-07-02', vessel_id: 12, project_id: null, unlisted_project_name: 'Navire en transit' },
-      { id: 3, report_date: '2026-07-03', vessel_id: 12, project_id: 880, unlisted_project_name: null },
-    ], error: null } });
+  it('keeps Hors Projet out of the planned and realized fleet KPIs', async () => {
+    const legacyProject = { ...atlantiqueProjectRow, id: 882, project_code: 'SP-52', title: 'Hors Projet' };
+    const hpProject = { ...atlantiqueProjectRow, id: 883, project_code: 'HP', title: 'Essais techniques' };
+    const { client, rpc } = createClient({
+      projects: { data: [atlantiqueProjectRow, mancheProjectRow, legacyProject, hpProject], error: null },
+      dpr_reports: { data: [
+        { id: 1, report_date: '2026-07-01', vessel_id: 12, project_id: null, unlisted_project_name: 'Navire à quai' },
+        { id: 2, report_date: '2026-07-02', vessel_id: 12, project_id: null, unlisted_project_name: 'Navire en transit' },
+        { id: 3, report_date: '2026-07-03', vessel_id: 12, project_id: 880, unlisted_project_name: null },
+        { id: 4, report_date: '2026-07-04', vessel_id: 12, project_id: 880, unlisted_project_name: null },
+        { id: 5, report_date: '2026-07-04', vessel_id: 12, project_id: hpProject.id, unlisted_project_name: null },
+        { id: 6, report_date: '2026-07-05', vessel_id: 12, project_id: legacyProject.id, unlisted_project_name: null },
+        { id: 7, report_date: '2026-07-06', vessel_id: 12, project_id: null, unlisted_project_name: 'HP - Essais techniques' },
+        { id: 8, report_date: '2026-07-07', vessel_id: 12, project_id: null, unlisted_project_name: 'Hors Projet' },
+      ], error: null },
+    });
+    const planned = atlantiquePlanningOccurrenceRows[0];
+    const previousRpc = rpc.getMockImplementation()!;
+    rpc.mockImplementation((name: string) => name === 'projects_planning_occurrences' ? Promise.resolve({ data: [
+      ...atlantiquePlanningOccurrenceRows,
+      { ...planned, id: 1203, catalog_project_id: legacyProject.id, starts_on: '2026-07-11', ends_on: '2026-07-13' },
+      { ...planned, id: 1204, catalog_project_id: hpProject.id, starts_on: '2026-07-14', ends_on: '2026-07-16' },
+      { ...planned, id: 1205, catalog_project_id: null, source_label: 'seapilot-hors-projet', starts_on: '2026-07-17', ends_on: '2026-07-19' },
+    ], error: null }) : previousRpc(name));
+
     render(<ProjectsPage client={client as never} roles={['direction']} />);
     const insights = within(await screen.findByRole('region', { name: 'Activité de la flotte' }));
     fireEvent.click(insights.getByRole('button', { name: 'Voir les détails' }));
-    expect(await insights.findByText('3 DPR soumis ou validés sur le mois')).toBeVisible();
+    expect(await insights.findByText('4 DPR soumis ou validés sur le mois')).toBeVisible();
     expect(insights.getByText('Navire à quai')).toBeVisible();
     expect(insights.getByText('Navire en transit')).toBeVisible();
-    expect(insights.getByLabelText('COTENTIN, 2026-07 : prévu 19 %, réalisé 3 %')).toBeVisible();
+    expect(insights.getByLabelText('COTENTIN, 2026-07 : prévu 19 %, réalisé 6 %')).toBeVisible();
+    expect(insights.getByLabelText('COTENTIN, 2026 : prévu 2 %, réalisé 1 %')).toBeVisible();
+    expect(insights.getByText('Opérations du mois').parentElement).toHaveTextContent('2 planifiées');
+    expect(insights.queryByText('Autres opérations')).not.toBeInTheDocument();
     fireEvent.click(insights.getByRole('button', { name: 'Prévu · planning' }));
     expect(insights.getByText('2 opération(s) planifiée(s) sur le mois')).toBeVisible();
+    expect(insights.getByText('Affrètement à temps')).toHaveTextContent(/Affrètement à temps\s*2$/);
     expect(insights.queryByText('Navire à quai')).not.toBeInTheDocument();
   });
 
@@ -702,15 +725,18 @@ describe('ProjectsPage', () => {
     expect(screen.getByRole('heading', { name: 'Campagne Atlantique 2026' })).toBeVisible();
   });
 
-  it.each(['marin', 'capitaine'] as const)('keeps project lifecycle actions read-only for the real %s role fixture', async (role) => {
+  it.each(['marin', 'capitaine', 'armement'] as const)('keeps project lifecycle actions read-only for the real %s role fixture', async (role) => {
     const user = userEvent.setup();
     const { client, rpc } = createClient();
-    const page = render(<ProjectsPage client={client as never} roles={[role]} />);
+    const onOpenQuote = vi.fn();
+    const page = render(<ProjectsPage client={client as never} onOpenQuote={onOpenQuote} roles={[role]} />);
     await screen.findByRole('button', { name: 'P1086 Campagne Atlantique 2026' });
     expect(screen.queryByRole('button', { name: 'Modifier P1086' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Modifier le statut de P1086' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Modifier le statut du dossier P1086' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Nouveau projet' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Devis' })).not.toBeInTheDocument();
+    expect(onOpenQuote).not.toHaveBeenCalled();
     expect(page.container.querySelector('button button')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'P1086 Campagne Atlantique 2026' }));
     expect(screen.queryByRole('button', { name: 'Modifier le statut de P1086' })).not.toBeInTheDocument();
@@ -939,6 +965,20 @@ describe('ProjectsPage', () => {
     expect(screen.getByRole('searchbox', { name: 'Rechercher un client' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Fermer' }));
     expect(screen.getByRole('button', { name: 'Remorqués' })).toBeInTheDocument();
+  });
+
+  it.each(['admin', 'direction'] as const)('opens Devis from the Projets command ribbon for %s', async (role) => {
+    const user = userEvent.setup();
+    const { client } = createClient();
+    const onOpenQuote = vi.fn();
+    render(<ProjectsPage client={client as never} onOpenQuote={onOpenQuote} roles={[role]} />);
+
+    const ribbon = within(await screen.findByRole('navigation', { name: 'Commandes du module Projets' }));
+    const projectCommands = within(ribbon.getByRole('group', { name: 'Projet' }));
+    const quoteAction = projectCommands.getByRole('button', { name: 'Devis' });
+    expect(quoteAction).toBeEnabled();
+    await user.click(quoteAction);
+    expect(onOpenQuote).toHaveBeenCalledTimes(1);
   });
 
   it('shows only the contractual hire alongside period, status and contract type in the permanent project banner', async () => {
@@ -1270,6 +1310,36 @@ describe('ProjectsPage', () => {
     expect(screen.getByLabelText('Nombre d’unités')).toHaveValue(7);
     expect(within(exportPanel).getByLabelText('Référence client')).toHaveValue('COMMANDE-007');
     expect(within(exportPanel).getByLabelText('Fichier')).toHaveValue('zip');
+  });
+
+  it('updates mounted billing after assigning a default from the project ribbon while retaining billing drafts', async () => {
+    const user = userEvent.setup();
+    const catalogEntry = { id: 92, company_id: 1, category: 'Mobilisation', unit_amount_ht: 100, quantity_mode: 'manual', active: true };
+    const { client, rpc } = createClient({
+      project_billing_periods: { data: [{ id: 501, project_id: 880, period_month: '2026-07-01' }], error: null },
+      project_billing_services: { data: [{ id: 601, project_id: 880, billing_period_id: 501, category: 'Assistance', unit_amount_ht: 250, quantity: 3 }], error: null },
+      project_service_catalog: { data: [catalogEntry], error: null },
+    }, { data: { ...catalogEntry, default_projects: [{ project_id: 880 }] }, error: null });
+    render(<ProjectsPage client={client as never} roles={['direction']} />);
+    await user.click(await screen.findByRole('button', { name: /P1086 Campagne Atlantique 2026/ }));
+    await user.click(screen.getByRole('tab', { name: 'Facturation' }));
+    const draftQuantity = screen.findByLabelText('Nombre d’unités');
+    fireEvent.change(await draftQuantity, { target: { value: '7' } });
+
+    await user.click(screen.getByRole('button', { name: 'Catalogue de prestations' }));
+    const catalog = within(await screen.findByRole('dialog', { name: 'Liste des prestations' }));
+    await user.click(await catalog.findByRole('button', { name: 'Modifier' }));
+    await user.click(await catalog.findByRole('checkbox', { name: 'P1086 — Campagne Atlantique 2026' }));
+    await user.click(catalog.getByRole('button', { name: 'Enregistrer' }));
+    await catalog.findByText('Prestation enregistrée dans le catalogue.');
+    expect(rpc).toHaveBeenCalledWith('save_project_service_catalog_entry', expect.objectContaining({
+      p_catalog_id: 92, p_default_project_ids: [880],
+    }));
+    await user.keyboard('{Escape}');
+
+    expect(await screen.findByRole('group', { name: 'Prestation 2 : Mobilisation' })).toBeVisible();
+    const savedService = within(screen.getByRole('group', { name: 'Prestation 1 : Assistance' }));
+    expect(savedService.getByLabelText('Nombre d’unités')).toHaveValue(7);
   });
 
   it('opens a different project without losing the portfolio search', async () => {

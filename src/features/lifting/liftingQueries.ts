@@ -2,7 +2,27 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
 import { countVesselExpiries, type VesselExpiryCounts } from '../fleet/vesselExpiryAlerts';
 import type { InspectionEntry, ItemDraft, LiftingInspection, LiftingItem, LiftingKind, LiftingVessel } from './liftingModel';
+import { applyLiftingCategory, inspectionCategories, type LiftingInspectionCategoryRow, type LiftingMatrixCategoryDraft } from './liftingControls';
 import { uploadLiftingCertificate, validateLiftingCertificate, type UploadedLiftingCertificate } from './liftingCertificateQueries';
+
+export async function fetchLiftingInspectionCategories(client: SupabaseClient, companyId: number): Promise<LiftingInspectionCategoryRow[]> {
+  const { data, error } = await client.from('lifting_category_controls')
+    .select('accessory_code,name_fr,name_en,control_points,updated_at').eq('company_id', companyId);
+  if (error) throw error;
+  return data || [];
+}
+
+export async function saveLiftingInspectionCategory(client: SupabaseClient, category: LiftingMatrixCategoryDraft): Promise<LiftingInspectionCategoryRow> {
+  const { data, error } = await client.rpc('save_lifting_matrix_category', {
+    p_accessory_code: category.accessory_code || null,
+    p_name_fr: category.name_fr,
+    p_name_en: category.name_en,
+    p_points: category.control_points,
+    p_expected_updated_at: category.updated_at || null,
+  });
+  if (error) throw error;
+  return data as LiftingInspectionCategoryRow;
+}
 
 export async function fetchLiftingCanStart(client: SupabaseClient): Promise<boolean> {
   const { data, error } = await client.rpc('lifting_can_start_inspection');
@@ -51,7 +71,10 @@ export async function fetchLiftingPaperInventory(client: SupabaseClient, vesselI
   if (!vessel) throw new Error('Ce navire ou site n’est plus accessible. Rechargez le registre.');
   const items = (result.data || []) as LiftingItem[];
   if (!items.length) throw new Error('Aucun matériel actif dans ce registre pour le navire ou site choisi.');
-  return { vessel, items };
+  if (kind !== 'lifting') return { vessel, items };
+  const categories = inspectionCategories(await fetchLiftingInspectionCategories(client, vessel.company_id));
+  const controls = new Map(categories.map((category) => [category.accessory_code, category]));
+  return { vessel, items: items.map((item) => applyLiftingCategory(item, controls)) };
 }
 export async function fetchLiftingRegister(client: SupabaseClient, vesselId: number, kind: LiftingKind) {
   const [items, inspections] = await Promise.all([

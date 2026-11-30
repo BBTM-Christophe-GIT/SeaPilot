@@ -37,8 +37,9 @@ miniature. Elle accepte les originaux vérifiés dans le stockage privé et les
 références Drive historiques. Les lectures suivent les RLS RH existantes
 (Marin sur sa propre fiche, Capitaine dans son périmètre RH).
 
-Appliquer `20261123091407_fix_hr_portrait_blob_original.sql` pour rétablir le
-rattachement des photos enregistrées dans le stockage privé.
+Appliquer `20261123091407_fix_hr_portrait_blob_original.sql` puis
+`20261130110312_fix_hr_portrait_thumbnail_lookup.sql`. La vérification consulte
+directement la miniature de la fiche dans le stockage privé ou dans l’ancien bucket.
 
 La photo remplace les initiales dans la liste RH et l’en-tête de fiche, et apparaît
 dans les cartes de l’organigramme. Sans photo, les initiales RH restent affichées.

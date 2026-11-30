@@ -7,6 +7,8 @@ import { FleetPage } from './FleetPage';
 import type { FleetVessel } from './fleetQueries';
 import { fetchPlanningP11Data } from '../planning/planningP11Queries';
 import { downloadFleetBrochure } from './fleetBrochure';
+import { DEFAULT_FLEET_LAYOUT } from './fleetLayout';
+import { fetchFleetLayout, saveFleetLayout } from './fleetLayoutQueries';
 import { downloadFleetListPdfs } from './fleetListPdf';
 import { fetchFleetVessels, resolveFleetVesselPhotoUrl, saveFleetVessel } from './fleetQueries';
 import { createEmptyVesselWeatherMatrix, GOURY_WEATHER_MATRIX, vesselHsRange, vesselPeriodRange } from './vesselWeatherMatrix';
@@ -17,6 +19,7 @@ vi.mock('./fleetQueries', async (importOriginal) => {
 });
 vi.mock('../planning/planningP11Queries', () => ({ fetchPlanningP11Data: vi.fn() }));
 vi.mock('./fleetBrochure', () => ({ downloadFleetBrochure: vi.fn() }));
+vi.mock('./fleetLayoutQueries', () => ({ fetchFleetLayout: vi.fn(), saveFleetLayout: vi.fn() }));
 vi.mock('./fleetListPdf', () => ({ downloadFleetListPdfs: vi.fn() }));
 vi.mock('./FleetCapacityPlans', () => ({ FleetCapacityPlans: () => <section aria-label="Plans" /> }));
 
@@ -24,7 +27,7 @@ const baseVessel: FleetVessel = {
   id: 1, companyId: 1, name: 'GOURY', acronym: 'GRY', assetKind: 'vessel', typeLabel: 'Navire de charge',
   unitTypeLabel: 'Navire', fleetExitOn: '', registrationNumber: '934968', imoNumber: '9213870',
   registrationPort: 'MARSEILLE', callSign: 'FLBU', mmsi: '361001000', grossTonnage: '293', maxPeople: 12,
-  crewMembers: '', medicalDotation: 'Dotation B', lengthOverall: '30.62 m', flagState: 'France', active: true,
+  crewMembers: '', medicalDotation: 'Dotation B', medicalEmergencyBag: false, lengthOverall: '30.62 m', flagState: 'France', active: true,
   sharePointListId: '543b9f00-aed2-489a-808a-7b64cc835a83', sharePointItemId: '1',
   sourceModifiedAt: '2026-05-31T10:45:21Z', sourceGuid: '9c29663e-fe10-4560-b2cf-4bd228e38da5',
   sourceEtag: '33', sourceActiveLabel: 'GOURY', sourceFleetExitAt: '', photoUrl: '/vessels/goury.jpg',
@@ -44,7 +47,9 @@ describe('FleetPage', () => {
     vi.mocked(fetchFleetVessels).mockResolvedValue([baseVessel, office, quay]);
     vi.mocked(fetchPlanningP11Data).mockResolvedValue({ rotations: [], templates: [], matrices: [], certificates: [] });
     vi.mocked(resolveFleetVesselPhotoUrl).mockResolvedValue('/vessels/goury.jpg');
-    vi.mocked(downloadFleetBrochure).mockResolvedValue(undefined);
+    vi.mocked(downloadFleetBrochure).mockReset().mockResolvedValue(undefined);
+    vi.mocked(fetchFleetLayout).mockResolvedValue(DEFAULT_FLEET_LAYOUT);
+    vi.mocked(saveFleetLayout).mockReset().mockImplementation(async (_client, _companyId, layout) => layout);
     vi.mocked(saveFleetVessel).mockReset();
   });
 
@@ -73,7 +78,7 @@ describe('FleetPage', () => {
       vi.mocked(downloadFleetListPdfs).mockReset().mockResolvedValue(undefined);
     });
 
-    it('selects active vessels across register views and exports only the chosen columns in both languages', async () => {
+    it('opens with no selections and exports only the manually chosen vessel, column and languages', async () => {
       const user = userEvent.setup();
       const secondVessel = { ...baseVessel, id: 4, name: 'ROZEL' };
       const archivedVessel = { ...baseVessel, id: 5, name: 'ANCIEN NAVIRE', active: false };
@@ -88,19 +93,21 @@ describe('FleetPage', () => {
       expect(menu.queryByRole('button', { name: 'Ajouter' })).not.toBeInTheDocument();
       await user.click(menu.getByRole('button', { name: 'Flotte' }));
       const dialog = within(screen.getByRole('dialog', { name: 'Exporter la flotte' }));
+      for (const checkbox of dialog.getAllByRole('checkbox')) expect(checkbox).not.toBeChecked();
+      expect(dialog.getByRole('button', { name: 'Télécharger le PDF' })).toBeDisabled();
       const shipOptions = within(dialog.getByRole('group', { name: 'Navires actifs' }));
+      expect(shipOptions.getAllByRole('checkbox')).toHaveLength(2);
+      await user.click(shipOptions.getByRole('button', { name: 'Tout sélectionner' }));
       expect(shipOptions.getByRole('checkbox', { name: baseVessel.name })).toBeChecked();
       expect(shipOptions.getByRole('checkbox', { name: secondVessel.name })).toBeChecked();
-      expect(shipOptions.getAllByRole('checkbox')).toHaveLength(2);
       await user.click(shipOptions.getByRole('button', { name: 'Tout désélectionner' }));
+      expect(shipOptions.getByRole('checkbox', { name: baseVessel.name })).not.toBeChecked();
+      await user.click(shipOptions.getByRole('checkbox', { name: secondVessel.name }));
       expect(dialog.getByRole('button', { name: 'Télécharger le PDF' })).toBeDisabled();
-      await user.click(shipOptions.getByRole('button', { name: 'Tout sélectionner' }));
-      await user.click(shipOptions.getByRole('checkbox', { name: baseVessel.name }));
 
       const columns = within(dialog.getByRole('group', { name: 'Caractéristiques' }));
-      await user.click(columns.getByRole('button', { name: 'Tout désélectionner' }));
       await user.click(columns.getByRole('checkbox', { name: 'N° IMO' }));
-      expect(dialog.getByRole('checkbox', { name: 'Français' })).toBeChecked();
+      await user.click(dialog.getByRole('checkbox', { name: 'Français' }));
       await user.click(dialog.getByRole('checkbox', { name: 'Anglais' }));
       await user.click(dialog.getByRole('button', { name: 'Télécharger les PDF (.zip)' }));
 
@@ -112,7 +119,7 @@ describe('FleetPage', () => {
       );
     });
 
-    it('handles an unavailable export, keeps the selection, and retries the English PDF', async () => {
+    it('retries an English PDF with vessel names only and resets selections on reopening', async () => {
       vi.mocked(downloadFleetListPdfs).mockRejectedValueOnce(new Error('Réduisez la sélection pour tenir sur une page.'));
       const user = userEvent.setup();
       render(<MemoryRouter><FleetPage client={{} as SupabaseClient} roles={['direction']} /></MemoryRouter>);
@@ -121,17 +128,22 @@ describe('FleetPage', () => {
       const dialogElement = screen.getByRole('dialog', { name: 'Exporter la flotte' });
       const dialog = within(dialogElement);
       const submit = dialog.getByRole('button', { name: 'Télécharger le PDF' });
-      await user.click(dialog.getByRole('checkbox', { name: 'Français' }));
-      expect(submit).toBeDisabled();
       await user.click(dialog.getByRole('checkbox', { name: 'Anglais' }));
+      expect(submit).toBeDisabled();
+      await user.click(dialog.getByRole('checkbox', { name: baseVessel.name }));
       await user.click(submit);
       expect(await dialog.findByRole('alert')).toHaveTextContent('Réduisez la sélection');
       expect(dialog.getByRole('checkbox', { name: 'Anglais' })).toBeChecked();
       await user.click(submit);
       expect(await dialog.findByRole('status')).toHaveTextContent('Le PDF est prêt.');
-      expect(downloadFleetListPdfs).toHaveBeenLastCalledWith([baseVessel], expect.any(Array), ['en']);
+      expect(downloadFleetListPdfs).toHaveBeenLastCalledWith([baseVessel], [], ['en']);
       fireEvent(dialogElement, new Event('cancel', { cancelable: true }));
       expect(screen.queryByRole('dialog', { name: 'Exporter la flotte' })).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Flotte' }));
+      const reopened = within(screen.getByRole('dialog', { name: 'Exporter la flotte' }));
+      for (const checkbox of reopened.getAllByRole('checkbox')) expect(checkbox).not.toBeChecked();
+      expect(reopened.getByRole('button', { name: 'Télécharger le PDF' })).toBeDisabled();
     });
   });
 
@@ -154,8 +166,34 @@ describe('FleetPage', () => {
     expect(screen.queryByRole('button', { name: 'Éditer brochure' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Décision d’effectif' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Capacités' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Source BBTM - Flotte' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Modifier' }));
     expect(within(screen.getByRole('dialog')).queryByRole('region', { name: 'Capacités' })).not.toBeInTheDocument();
+  });
+
+  it('groups vessel details under illustrated categories and hides the populated source record', async () => {
+    render(<MemoryRouter><FleetPage client={{} as SupabaseClient} roles={['admin']} /></MemoryRouter>);
+    await screen.findByRole('heading', { name: 'GOURY' });
+
+    const detail = within(screen.getByRole('article'));
+    expect(detail.getByRole('tab', { name: 'Vue d’ensemble' })).toHaveAttribute('aria-selected', 'true');
+    const fieldsByCategory = [
+      ['Identification maritime', '934968'],
+      ['Dimensions et tonnage', '8,5 m'],
+      ['Propulsion et performances', 'CATERPILLAR C3512 B'],
+      ['Navigation et conformité', 'DNV'],
+      ['Équipage et sécurité', 'Dotation B'],
+      ['Équipements et emménagements', 'Grue de pont'],
+      ['Capacités', '110 000 L'],
+    ];
+    for (const [category, value] of fieldsByCategory) {
+      const heading = detail.getByRole('heading', { name: category });
+      expect(heading.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+      expect(detail.getByRole('region', { name: category })).toHaveTextContent(value);
+    }
+    expect(detail.queryByRole('heading', { name: 'Source BBTM - Flotte' })).not.toBeInTheDocument();
+    expect(detail.queryByText(/Élément SharePoint|Version source|Libellé actif source|Sortie de flotte source|Identifiant source|Dernière modification source/)).not.toBeInTheDocument();
+    expect(detail.queryByText(baseVessel.sourceGuid)).not.toBeInTheDocument();
   });
 
   it('edits the BBTM brochure from the vessel detail', async () => {
@@ -163,8 +201,97 @@ describe('FleetPage', () => {
     render(<MemoryRouter><FleetPage client={{} as SupabaseClient} roles={['admin']} /></MemoryRouter>);
     await screen.findByRole('heading', { name: 'GOURY' });
     await user.click(screen.getByRole('button', { name: 'Éditer brochure' }));
-    expect(downloadFleetBrochure).toHaveBeenCalledWith(baseVessel, '/vessels/goury.jpg');
+    const dialog = within(screen.getByRole('dialog', { name: 'Éditer la brochure' }));
+    await user.selectOptions(dialog.getByRole('combobox', { name: 'Format' }), 'folded');
+    await user.selectOptions(dialog.getByRole('combobox', { name: 'Langue' }), 'en');
+    await user.click(dialog.getByRole('button', { name: 'Télécharger le PDF' }));
     expect(await screen.findByText('La brochure de GOURY a été éditée.')).toBeInTheDocument();
+    expect(downloadFleetBrochure).toHaveBeenCalledWith(baseVessel, '/vessels/goury.jpg', {
+      format: 'folded', language: 'en', layout: DEFAULT_FLEET_LAYOUT, fallbackPhotoUrls: expect.any(Array),
+    });
+  });
+
+  it('uses an administered category label on all vessels and in their brochures', async () => {
+    const user = userEvent.setup();
+    const client = {} as SupabaseClient;
+    vi.mocked(fetchFleetVessels).mockResolvedValue([baseVessel, { ...baseVessel, id: 4, name: 'HIRONDELLE' }]);
+    render(<MemoryRouter><FleetPage client={client} roles={['admin']} /></MemoryRouter>);
+    await screen.findByRole('heading', { name: 'GOURY' });
+    await user.click(screen.getByRole('button', { name: 'Trame des navires' }));
+    const editor = within(screen.getByRole('dialog', { name: 'Organisation des fiches navire' }));
+    fireEvent.change(editor.getByRole('textbox', { name: 'Nom de la rubrique' }), { target: { value: 'Identité de l’unité' } });
+    await user.click(editor.getByRole('button', { name: 'Enregistrer' }));
+    expect(await screen.findByRole('heading', { name: 'Identité de l’unité' })).toBeVisible();
+    expect(saveFleetLayout).toHaveBeenCalledWith(client, 1, expect.arrayContaining([expect.objectContaining({
+      id: 'identity', label: 'Identité de l’unité',
+    })]));
+    await user.click(screen.getByRole('button', { name: /HIRONDELLE/ }));
+    await screen.findByRole('heading', { name: 'HIRONDELLE' });
+    expect(screen.getByRole('heading', { name: 'Identité de l’unité' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Éditer brochure' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Éditer la brochure' })).getByRole('button', { name: 'Télécharger le PDF' }));
+    await waitFor(() => expect(downloadFleetBrochure).toHaveBeenCalledWith(expect.objectContaining({ name: 'HIRONDELLE' }),
+      expect.any(String), expect.objectContaining({ layout: expect.arrayContaining([expect.objectContaining({ label: 'Identité de l’unité' })]) })));
+  });
+
+  it('validates editable English cover missions and saves the text on the vessel', async () => {
+    const user = userEvent.setup();
+    vi.mocked(saveFleetVessel).mockResolvedValue(baseVessel);
+    render(<MemoryRouter><FleetPage client={{} as SupabaseClient} roles={['admin']} /></MemoryRouter>);
+    await screen.findByRole('heading', { name: 'GOURY' });
+    await user.click(screen.getByRole('button', { name: 'Modifier' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Modifier l’actif' }));
+    const operations = dialog.getByRole('textbox', { name: 'Usages opérationnels en anglais (un par ligne)' });
+    const save = dialog.getByRole('button', { name: 'Enregistrer' });
+    fireEvent.change(operations, { target: { value: 'x'.repeat(101) } });
+    expect(operations).toBeInvalid();
+    expect(save).toBeDisabled();
+    fireEvent.change(operations, { target: { value: 'Offshore support\nDiving support' } });
+    expect(operations).toBeValid();
+    await user.click(save);
+    expect(saveFleetVessel).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      name: 'GOURY', brochureCover: { en: { operations: ['Offshore support', 'Diving support'] } },
+    }));
+  });
+
+  it('selects a regulatory dotation and persists the independent emergency bag choice', async () => {
+    const user = userEvent.setup();
+    const imported = { ...baseVessel, medicalDotation: 'Dotation médicale B - Médicaments (catégorie 2 - 200 miles)' };
+    vi.mocked(fetchFleetVessels).mockResolvedValue([imported]);
+    vi.mocked(saveFleetVessel).mockImplementation(async (_client, changes) => {
+      const saved = { ...imported, medicalDotation: changes.medicalDotation, medicalEmergencyBag: changes.medicalEmergencyBag ?? false };
+      vi.mocked(fetchFleetVessels).mockResolvedValue([saved]);
+      return saved;
+    });
+    render(<MemoryRouter><FleetPage client={{} as SupabaseClient} roles={['admin']} /></MemoryRouter>);
+    await user.click(await screen.findByRole('button', { name: 'Modifier' }));
+    const editor = within(screen.getByRole('dialog', { name: 'Modifier l’actif' }));
+    const dotation = editor.getByRole('combobox', { name: 'Dotation médicale' });
+    const bag = editor.getByRole('checkbox', { name: "Sac Médical d'Urgence" });
+    expect(within(dotation).getAllByRole('option').map(option => option.textContent)).toEqual([
+      'Non renseignée', 'DOTATION A', 'DOTATION B', 'DOTATION B restreinte', 'DOTATION C', 'DOTATION C restreinte',
+    ]);
+    expect(dotation).toHaveValue('DOTATION B');
+    expect(bag).not.toBeChecked();
+
+    await user.click(bag);
+    await user.click(editor.getByRole('button', { name: 'Enregistrer' }));
+    await screen.findByText('Navire enregistré.');
+    expect(saveFleetVessel).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+      medicalDotation: imported.medicalDotation, medicalEmergencyBag: true,
+    }));
+    const crew = within(screen.getByRole('region', { name: 'Équipage et sécurité' }));
+    expect(crew.getByText("Sac Médical d'Urgence", { selector: 'dt' }).nextElementSibling).toHaveTextContent(/^Oui$/);
+
+    await user.click(screen.getByRole('button', { name: 'Modifier' }));
+    const reopened = within(screen.getByRole('dialog', { name: 'Modifier l’actif' }));
+    expect(reopened.getByRole('checkbox', { name: "Sac Médical d'Urgence" })).toBeChecked();
+    await user.selectOptions(reopened.getByRole('combobox', { name: 'Dotation médicale' }), 'DOTATION C restreinte');
+    await user.click(reopened.getByRole('checkbox', { name: "Sac Médical d'Urgence" }));
+    await user.click(reopened.getByRole('button', { name: 'Enregistrer' }));
+    expect(saveFleetVessel).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+      medicalDotation: 'DOTATION C restreinte', medicalEmergencyBag: false,
+    }));
   });
 
   it('configures the main tanks in liters and keeps the daily tank separate from the total', async () => {
@@ -342,40 +469,62 @@ describe('FleetPage', () => {
     expect(details.queryByRole('region', { name: 'Eau douce' })).not.toBeInTheDocument();
   });
 
-  it('keeps an unknown vessel draft empty and saves an explicitly entered measurement', async () => {
+  it('saves draft, net tonnage and summer freeboard separately from legacy lightship tonnage', async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><FleetPage client={{} as SupabaseClient} roles={['admin']} /></MemoryRouter>);
     await screen.findByRole('heading', { name: 'GOURY' });
     expect(screen.getByText('Tirant d’eau', { selector: 'dt' }).nextElementSibling).toHaveTextContent('—');
+    expect(screen.getByText('Jauge nette', { selector: 'dt' }).nextElementSibling).toHaveTextContent('—');
+    expect(screen.getByText('Hauteur du Franc Bord - Été', { selector: 'dt' }).nextElementSibling).toHaveTextContent('—');
+    expect(screen.queryByText(/Jauge lège/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Modifier' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Modifier l’actif' }));
-    const input = dialog.getByRole('spinbutton', { name: 'Tirant d’eau (m)' });
-    expect(input).toHaveValue(null);
-    expect(input).toHaveAttribute('max', '50');
-    await user.type(input, '3.25');
-    const saved = { ...baseVessel, draftMeters: 3.25 };
+    const draft = dialog.getByRole('spinbutton', { name: 'Tirant d’eau (m)' });
+    const netTonnage = dialog.getByRole('spinbutton', { name: 'Jauge nette' });
+    const freeboard = dialog.getByRole('spinbutton', { name: 'Hauteur du Franc Bord - Été (mm)' });
+    expect(draft).toHaveValue(null);
+    expect(draft).toHaveAttribute('max', '50');
+    expect(netTonnage).toHaveValue(null);
+    expect(freeboard).toHaveValue(null);
+    expect(dialog.queryByRole('spinbutton', { name: /Jauge lège/ })).not.toBeInTheDocument();
+    await user.type(draft, '3.25');
+    await user.type(netTonnage, '91');
+    await user.type(freeboard, '875');
+    const measurements = { draftMeters: 3.25, netTonnage: 91, summerFreeboardMm: 875 };
+    const saved = { ...baseVessel, ...measurements };
     vi.mocked(saveFleetVessel).mockResolvedValue(saved);
     vi.mocked(fetchFleetVessels).mockResolvedValue([saved, office, quay]);
     await user.click(dialog.getByRole('button', { name: 'Enregistrer' }));
     expect(await screen.findByText('Navire enregistré.')).toBeInTheDocument();
-    expect(saveFleetVessel).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 1, draftMeters: 3.25 }));
-    expect(screen.getByText('Tirant d’eau', { selector: 'dt' }).nextElementSibling).toHaveTextContent('3.25 m');
+    expect(saveFleetVessel).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 1, ...measurements }));
+    expect(screen.getByText('Tirant d’eau', { selector: 'dt' }).nextElementSibling).toHaveTextContent('3,25 m');
+    expect(screen.getByText('Jauge nette', { selector: 'dt' }).nextElementSibling).toHaveTextContent(/^91$/);
+    expect(screen.getByText('Hauteur du Franc Bord - Été', { selector: 'dt' }).nextElementSibling).toHaveTextContent('875 mm');
   });
 
-  it('prefills the saved draft and lets the user clear it to an unknown value', async () => {
+  it('prefills saved measurements and lets the user clear them to unknown values', async () => {
     const user = userEvent.setup();
-    vi.mocked(fetchFleetVessels).mockResolvedValue([{ ...baseVessel, draftMeters: 3.5 }, office, quay]);
+    vi.mocked(fetchFleetVessels).mockResolvedValue([{
+      ...baseVessel, draftMeters: 3.5, netTonnage: 91, summerFreeboardMm: 875,
+    }, office, quay]);
     render(<MemoryRouter><FleetPage client={{} as SupabaseClient} roles={['admin']} /></MemoryRouter>);
     await screen.findByRole('heading', { name: 'GOURY' });
     await user.click(screen.getByRole('button', { name: 'Modifier' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Modifier l’actif' }));
-    const input = dialog.getByRole('spinbutton', { name: 'Tirant d’eau (m)' });
-    expect(input).toHaveValue(3.5);
-    await user.clear(input);
-    vi.mocked(saveFleetVessel).mockResolvedValue({ ...baseVessel, draftMeters: null });
+    const draft = dialog.getByRole('spinbutton', { name: 'Tirant d’eau (m)' });
+    const netTonnage = dialog.getByRole('spinbutton', { name: 'Jauge nette' });
+    const freeboard = dialog.getByRole('spinbutton', { name: 'Hauteur du Franc Bord - Été (mm)' });
+    expect(draft).toHaveValue(3.5);
+    expect(netTonnage).toHaveValue(91);
+    expect(freeboard).toHaveValue(875);
+    await user.clear(draft);
+    await user.clear(netTonnage);
+    await user.clear(freeboard);
+    const cleared = { draftMeters: null, netTonnage: null, summerFreeboardMm: null };
+    vi.mocked(saveFleetVessel).mockResolvedValue({ ...baseVessel, ...cleared });
     await user.click(dialog.getByRole('button', { name: 'Enregistrer' }));
     await screen.findByText('Navire enregistré.');
-    expect(saveFleetVessel).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ draftMeters: null }));
+    expect(saveFleetVessel).toHaveBeenCalledWith(expect.anything(), expect.objectContaining(cleared));
   });
 
   it('saves a vessel matrix only through the usual save action and can discard its changes', async () => {
@@ -410,7 +559,9 @@ describe('FleetPage', () => {
   it.each(['marin', 'capitaine'] as const)('exposes the saved capacities and matrix read-only for a real %s profile fixture', async (role) => {
     const user = userEvent.setup();
     vi.mocked(fetchFleetVessels).mockResolvedValue([{
-      ...baseVessel, weatherMatrix: GOURY_WEATHER_MATRIX, fuelTankCapacitiesLiters: [7000, 5000], dailyFuelTankCapacityLiters: 800,
+      ...baseVessel, netTonnage: 91, summerFreeboardMm: 875, weatherMatrix: GOURY_WEATHER_MATRIX,
+      medicalEmergencyBag: true,
+      fuelTankCapacitiesLiters: [7000, 5000], dailyFuelTankCapacityLiters: 800,
       dailyFuelTankName: role === 'capitaine' ? 'Caisse service' : null,
       capacitySections: [{ name: 'Eau douce', tanks: [{
         id: '8d2ac1e5-e963-4d04-8672-2a092841b402', name: 'Réserve', capacityLiters: 650, showInSoutes: true,
@@ -420,6 +571,14 @@ describe('FleetPage', () => {
     await screen.findByRole('heading', { name: 'GOURY' });
     expect(screen.queryByRole('button', { name: 'Modifier' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Ajouter' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Identification maritime' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Source BBTM - Flotte' })).not.toBeInTheDocument();
+    const crew = within(screen.getByRole('region', { name: 'Équipage et sécurité' }));
+    expect(crew.getByText("Sac Médical d'Urgence", { selector: 'dt' }).nextElementSibling).toHaveTextContent(/^Oui$/);
+    expect(crew.queryByRole('checkbox')).not.toBeInTheDocument();
+    const dimensions = within(screen.getByRole('region', { name: 'Dimensions et tonnage' }));
+    expect(dimensions.getByText('Jauge nette', { selector: 'dt' }).nextElementSibling).toHaveTextContent(/^91$/);
+    expect(dimensions.getByText('Hauteur du Franc Bord - Été', { selector: 'dt' }).nextElementSibling).toHaveTextContent('875 mm');
     const fuel = within(screen.getByRole('region', { name: 'Carburant' }));
     expect(fuel.getByText('12 000 L')).toBeVisible();
     expect(fuel.getByText(role === 'capitaine' ? 'Caisse service' : 'Caisse journalière')).toBeVisible();
@@ -435,6 +594,8 @@ describe('FleetPage', () => {
     expect(within(table).queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Appliquer le modèle GOURY' })).not.toBeInTheDocument();
     expect(saveFleetVessel).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('tab', { name: 'Vue d’ensemble' }));
+    expect(screen.getByRole('heading', { name: 'Identification maritime' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: /Bureaux\s*1/ }));
     expect(screen.queryByRole('tab', { name: 'Conditions météo limites' })).not.toBeInTheDocument();
     expect(screen.queryByRole('table', { name: /Matrice Hs/ })).not.toBeInTheDocument();

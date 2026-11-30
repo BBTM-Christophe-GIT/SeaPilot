@@ -88,6 +88,7 @@ const pgTapTests = [
   'purchase_request_marin_operations_test.sql',
   'purchase_request_marin_approval_test.sql',
   'action_plan_captain_treatment_test.sql',
+  'internal_audit_shared_responses_observation_photos_test.sql',
   'qsms_procedure_publishing_test.sql',
   'qhse_work_permits_test.sql',
 ]
@@ -105,7 +106,11 @@ const apiSessionTests = new Set([
 const assertionTests = [
   'assignment_vessel_read_window_test.sql',
   'planning_sedentary_leave_test.sql',
+  'planning_hors_projet_test.sql',
+  'fleet_certificate_vessel_categories_test.sql',
   'fleet_vessel_capacities_test.sql',
+  'fleet_vessel_measurements_test.sql',
+  'fleet_vessel_layouts_test.sql',
   'sea_operation_suroit_sludges_test.sql',
   'dpr_dashboard_access_scope_test.sql',
   'hr_document_captain_upload_test.sql',
@@ -129,6 +134,7 @@ const assertionTests = [
   'public_catalogue_and_import_rpc_security_test.sql',
   'pharmacy_vessel_read_scope_test.sql',
   'pharmacy_purchase_order_context_test.sql',
+  'pharmacy_d217_test.sql',
   'medical_pharmacy_stock_test.sql',
   'pharmacy_shared_dotation_requirements_test.sql',
 ]

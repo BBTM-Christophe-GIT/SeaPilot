@@ -7,7 +7,7 @@ import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../comp
 import { supabase } from '../../lib/supabaseClient';
 import type { RoleKey } from '../permissions/roles';
 import type { AppShellOutletContext } from '../shell/AppShell';
-import { PHARMACY_MEDICAL_SECTIONS, canManagePharmacy, formatPharmacyDate, formatPharmacyItemExpiry, formatPharmacyStockQuantity, groupPharmacyItems, parsePharmacyQuantity, pharmacyDesignationKey, pharmacyDotationKey, pharmacyDotationLabel, pharmacyItemExpiryStatus, pharmacyItemStrength, pharmacyMedicalSection, pharmacyMedicalSectionLabel, pharmacyExpiryStatus, pharmacyQuantityLabel, pharmacyStockStatus, pharmacyVesselExpiryCounts, selectPharmacyVessels, type PharmacyCategory, type PharmacyControl, type PharmacyDotationRequirement, type PharmacyItem, type PharmacyItemDraft, type PharmacyMedicalSection, type PharmacyVessel } from './pharmacyModel';
+import { PHARMACY_EMERGENCY_BAG_KEY, PHARMACY_MEDICAL_SECTIONS, canManagePharmacy, formatPharmacyDate, formatPharmacyItemExpiry, formatPharmacyStockQuantity, blankPharmacyItem, groupPharmacyItems, parsePharmacyQuantity, pharmacyDesignationKey, pharmacyDotationKey, pharmacyDotationLabel, pharmacyItemExpiryStatus, pharmacyItemStrength, pharmacyMedicalSection, pharmacyMedicalSectionLabel, pharmacyRequirementKey, pharmacyExpiryStatus, pharmacyQuantityLabel, pharmacyStockDetails, pharmacyStockStatus, pharmacyVesselExpiryCounts, selectPharmacyVessels, type PharmacyCategory, type PharmacyControl, type PharmacyDotationRequirement, type PharmacyItem, type PharmacyItemDraft, type PharmacyMedicalSection, type PharmacyVessel } from './pharmacyModel';
 import { deletePharmacyCategory, downloadPharmacyControl, fetchPharmacyDotationRequirements, fetchPharmacyRegister, fetchPharmacyVesselExpiryCounts, fetchPharmacyVessels, savePharmacyCategory, savePharmacyItem, uploadPharmacyControl } from './pharmacyQueries';
 import { PHARMACY_NOTIFICATIONS_CHANGED, usePharmacyAlertPolling } from './usePharmacyAlertPolling';
 import { PharmacyCategoriesDialog } from './PharmacyCategoriesDialog';
@@ -49,6 +49,36 @@ function ItemStatus({ item }: { item: PharmacyItem }) {
     {stock === 'low' ? <span className="pharmacy-stock-low">Stock insuffisant</span> : stock === 'unknown' ? <span className="pharmacy-stock-unknown">Stock à vérifier</span> : expiry === 'none' && !item.outside_dotation ? '—' : null}
   </div>;
 }
+function QuantityDetails({ values }: { values: Array<string | null | undefined> }) {
+  const details = values.filter(Boolean);
+  return details.length ? <small className="pharmacy-quantity-details">
+    {details.map((detail, index) => <Fragment key={index}>{index > 0 ? ' · ' : ''}<span>{detail}</span></Fragment>)}
+  </small> : null;
+}
+function InlineStockQuantity({ designation, initialValue = '', unit, busy, onSave }: {
+  designation: string; initialValue?: string; unit?: string | null; busy: boolean; onSave: (quantity: number) => void;
+}) {
+  const [value, setValue] = useState(initialValue);
+  const [invalid, setInvalid] = useState(false);
+  const changed = value.trim() !== initialValue.trim();
+  return <form className="pharmacy-stock-entry" onSubmit={(event) => {
+    event.preventDefault();
+    if (!changed || busy) return;
+    const quantity = parsePharmacyQuantity(value);
+    if (quantity === null) { setInvalid(true); return; }
+    onSave(quantity);
+  }}>
+    <input aria-label={`Quantité à bord de ${designation}`} aria-invalid={invalid || undefined}
+      inputMode="decimal" maxLength={24} placeholder="—" value={value} disabled={busy}
+      onChange={(event) => { setValue(event.target.value); setInvalid(false); }}
+      onKeyDown={(event) => { if (event.key === 'Escape') { setValue(initialValue); setInvalid(false); } }} />
+    {unit ? <small className="pharmacy-stock-unit">{unit}</small> : null}
+    <button className="sp-button sp-button--secondary" aria-label={`Enregistrer la quantité de ${designation}`}
+      title="Enregistrer la quantité" disabled={busy || !changed} type="submit"><Check aria-hidden="true" size={16} /></button>
+    {invalid ? <small className="pharmacy-stock-error" role="alert">Saisissez un nombre positif ou zéro.</small> : null}
+  </form>;
+}
+
 function saveBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob); const anchor = document.createElement('a');
   anchor.href = url; anchor.download = filename; anchor.click();
@@ -102,6 +132,8 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
   const [removal, setRemoval] = useState<{ item: PharmacyItem; vesselName: string; client: SupabaseClient } | null>(null);
   const [removalError, setRemovalError] = useState('');
   const removalInFlight = useRef(false);
+  const stockCountInFlight = useRef(false);
+  const [stockNotice, setStockNotice] = useState('');
   const requestId = useRef(0);
   const lastItemLink = useRef<{ client: SupabaseClient; vesselId: number; itemId: number } | null>(null);
   const vessel = vessels.find((entry) => entry.id === vesselId);
@@ -111,18 +143,38 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
   const requirementVesselId = vessel?.id;
   const requirements = requirementsRead?.client === db && requirementsRead.vesselId === requirementVesselId && requirementsRead.version === requirementsVersion ? requirementsRead : null;
   const dotationOptions = new Map<string, string>([[pharmacyDotationKey(currentDotation), currentDotation]]);
+  if (vessel?.medical_emergency_bag) dotationOptions.set(PHARMACY_EMERGENCY_BAG_KEY, PHARMACY_EMERGENCY_BAG_KEY);
   for (const record of [...categoryRecords, ...items]) {
     const key = pharmacyDotationKey(record.medical_dotation);
-    if (!dotationOptions.has(key)) dotationOptions.set(key, record.medical_dotation?.trim() || '');
+    if (key !== PHARMACY_EMERGENCY_BAG_KEY && !dotationOptions.has(key)) dotationOptions.set(key, record.medical_dotation?.trim() || '');
   }
-  const dotationItems = items.filter((item) => pharmacyDotationKey(item.medical_dotation) === pharmacyDotationKey(medicalDotation));
+  const selectedDotationKey = pharmacyDotationKey(medicalDotation);
+  const selectedRequirements = (requirements?.rows ?? []).filter((entry) => entry.dotation_key === selectedDotationKey);
+  const regulatoryRequirements = new Map(selectedRequirements.filter((entry) => entry.catalog_code).map((entry) =>
+    [pharmacyRequirementKey(entry.dotation_key, entry.medical_section, entry.designation_key), entry]));
+  const regulatoryForItem = (item: PharmacyItem) => item.outside_dotation ? undefined
+    : regulatoryRequirements.get(pharmacyRequirementKey(item.medical_dotation, item.medical_section, pharmacyDesignationKey(item.designation)));
+  const dotationItems = items.filter((item) => pharmacyDotationKey(item.medical_dotation) === selectedDotationKey)
+    .map((item) => {
+      const reference = regulatoryForItem(item);
+      if (!reference) return item;
+      return { ...item,
+        d217_applicability: reference.applicability,
+        required_quantity: reference.required_quantity,
+        required_stock_quantity: reference.required_stock_quantity,
+        required_stock_unit: reference.required_stock_unit,
+        required_strength: reference.required_strength,
+        required_package_size: reference.required_package_size,
+      };
+    });
   const dotationCategories = categoryRecords.filter((entry) => pharmacyDotationKey(entry.medical_dotation) === pharmacyDotationKey(medicalDotation));
   const sectionOptions = (Object.keys(PHARMACY_MEDICAL_SECTIONS) as PharmacyMedicalSection[]).filter((section) => section !== 'unclassified' || [...dotationItems, ...dotationCategories].some((entry) => pharmacyMedicalSection(entry.medical_section) === 'unclassified'));
   const sectionItems = dotationItems.filter((item) => medicalSection === 'all' || pharmacyMedicalSection(item.medical_section) === medicalSection);
   const sectionCategories = dotationCategories.filter((entry) => medicalSection === 'all' || pharmacyMedicalSection(entry.medical_section) === medicalSection);
-  const isCurrentDotation = pharmacyDotationKey(medicalDotation) === pharmacyDotationKey(currentDotation);
+  const isCurrentDotation = selectedDotationKey === pharmacyDotationKey(currentDotation)
+    || (selectedDotationKey === PHARMACY_EMERGENCY_BAG_KEY && vessel?.medical_emergency_bag === true);
   const active = sectionItems.filter((item) => item.active);
-  const categories = [...new Set([...sectionCategories.map((entry) => entry.name), ...sectionItems.map((item) => item.category)].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
+  const categories = [...new Set([...sectionCategories.map((entry) => entry.name), ...sectionItems.map((item) => item.category), ...selectedRequirements.filter((entry) => medicalSection === 'all' || entry.medical_section === medicalSection).map((entry) => entry.category ?? '')].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
   const currentControl = controls.find((control) => control.is_current);
   const controlStatus = pharmacyExpiryStatus(currentControl?.expires_on || null);
   const counts = {
@@ -137,14 +189,14 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
     && matchesItemFilter(item, filter));
   const visibleCatalogue = !normalizedQuery && filter === 'all' ? sectionCategories.filter((entry) => !category || entry.name === category) : [];
   const groups = groupPharmacyItems(filtered, visibleCatalogue);
-  const existingRequirements = new Set(dotationItems.filter((item) => item.active)
-    .map((item) => JSON.stringify([pharmacyMedicalSection(item.medical_section), pharmacyDesignationKey(item.designation)])));
-  const missingStocks = filter === 'all' && !category ? (requirements?.rows ?? []).filter((entry) =>
-    entry.dotation_key === pharmacyDotationKey(medicalDotation)
-    && (medicalSection === 'all' || medicalSection === entry.medical_section)
-    && (entry.required_stock_quantity != null || entry.required_quantity.trim())
-    && !existingRequirements.has(JSON.stringify([entry.medical_section, entry.designation_key]))
-    && pharmacyDesignationKey(entry.designation).includes(pharmacyDesignationKey(normalizedQuery))) : [];
+  const existingRequirements = new Set(dotationItems.filter((item) => item.active && !item.outside_dotation)
+    .map((item) => pharmacyRequirementKey(item.medical_dotation, item.medical_section, pharmacyDesignationKey(item.designation))));
+  const missingStocks = filter === 'all' ? selectedRequirements.filter((entry) =>
+    (medicalSection === 'all' || medicalSection === entry.medical_section)
+    && (!category || entry.category === category)
+    && (entry.catalog_code || entry.required_stock_quantity != null || entry.required_quantity.trim())
+    && !existingRequirements.has(pharmacyRequirementKey(entry.dotation_key, entry.medical_section, entry.designation_key))
+    && pharmacyDesignationKey([entry.designation, entry.category].filter(Boolean).join(' ')).includes(pharmacyDesignationKey(normalizedQuery))) : [];
 
   useEffect(() => {
     if (!preview) return;
@@ -190,7 +242,7 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
   }, [db, vesselId, context?.userId, canIssuePurchaseOrder]);
   useEffect(() => {
     setRemoval(null); setRemovalError('');
-    setCategoryScope(null);
+    setCategoryScope(null); setStockNotice('');
     if (!vessel) { setItems([]); setControls([]); setCategoryRecords([]); setSelected(null); return; }
     if (preview && !previewClient) return;
     const id = ++requestId.current;
@@ -201,7 +253,8 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
       const previous = lastItemLink.current;
       const openLinkedItem = requestedItemId && (!previous || previous.client !== db || previous.vesselId !== vesselId || previous.itemId !== requestedItemId);
       lastItemLink.current = { client: db, vesselId, itemId: requestedItemId };
-      const linked = openLinkedItem ? loaded.items.find((item) => item.id === requestedItemId && item.vessel_id === vesselId) : undefined;
+      const linked = openLinkedItem ? loaded.items.find((item) => item.id === requestedItemId && item.vessel_id === vesselId
+        && (vessel.medical_emergency_bag || pharmacyDotationKey(item.medical_dotation) !== PHARMACY_EMERGENCY_BAG_KEY)) : undefined;
       if (linked) { setMedicalDotation(linked.medical_dotation?.trim() || ''); setMedicalSection(pharmacyMedicalSection(linked.medical_section)); setSelected(linked); setShowInactive(!linked.active); }
     }).catch((reason) => { if (id === requestId.current) setError(messageOf(reason)); }).finally(() => { if (id === requestId.current) setLoading(false); });
     return () => { requestId.current += 1; };
@@ -218,7 +271,8 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
         const refreshedVessels = selectPharmacyVessels(await fetchPharmacyVessels(db));
         if (id !== requestId.current) return;
         const refreshed = refreshedVessels.find((entry) => entry.id === vesselId);
-        if (!refreshed || refreshed.can_manage !== vessel?.can_manage || pharmacyDotationKey(refreshed.medical_dotation) !== pharmacyDotationKey(vessel?.medical_dotation)) {
+        if (!refreshed || refreshed.can_manage !== vessel?.can_manage || pharmacyDotationKey(refreshed.medical_dotation) !== pharmacyDotationKey(vessel?.medical_dotation)
+          || refreshed.medical_emergency_bag !== vessel?.medical_emergency_bag) {
           handedToVesselLoad = refreshedVessels.length > 0;
           setVessels(refreshedVessels);
           setVesselId(refreshed?.id || refreshedVessels[0]?.id || 0);
@@ -234,10 +288,73 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
   async function saveItem(draft: PharmacyItemDraft) {
     if (busy || !vessel) return;
     setBusy(true); setFormError('');
-    try { await savePharmacyItem(db, vessel.id, draft, editor?.item); setEditor(null); await reload(false); setNotice('Article enregistré.'); window.dispatchEvent(new Event(PHARMACY_NOTIFICATIONS_CHANGED)); }
-    catch (reason) { setFormError(messageOf(reason)); }
+    try {
+      const firstCount = Boolean(editor?.requirement && typeof draft.stock_quantity === 'number');
+      await savePharmacyItem(db, vessel.id, firstCount ? { ...draft, initialize_stock_quantity: true } : draft, editor?.item);
+      setEditor(null);
+      await reload(false);
+      setNotice('Article enregistré.');
+      window.dispatchEvent(new Event(PHARMACY_NOTIFICATIONS_CHANGED));
+    } catch (reason) { setFormError(messageOf(reason)); }
     finally { setBusy(false); }
   }
+  async function saveOnboardQuantity(quantity: number, item?: PharmacyItem, requirement?: PharmacyDotationRequirement) {
+    if (!vessel || !manager || loading || busy || stockCountInFlight.current) return;
+    const target = item && items.find((entry) => entry.id === item.id && entry.vessel_id === vessel.id);
+    if (item && (!target?.active || target.revision !== item.revision)) {
+      setError('Cet article a été modifié. Actualisez l’inventaire avant de ressaisir la quantité.');
+      return;
+    }
+    let draft: PharmacyItemDraft;
+    if (target) {
+      draft = {
+        ...target,
+        stock_unit: target.stock_unit || pharmacyStockDetails(target).stock.unit || null,
+        strength: pharmacyItemStrength(target),
+      };
+    } else {
+      if (!requirement || !isCurrentDotation || requirement.dotation_key !== selectedDotationKey) return;
+      draft = {
+        ...blankPharmacyItem(),
+        designation: requirement.designation,
+        category: requirement.category ?? '',
+        medical_dotation: medicalDotation,
+        medical_section: requirement.medical_section,
+        required_quantity: requirement.required_quantity,
+        required_stock_quantity: requirement.required_stock_quantity,
+        required_stock_unit: requirement.required_stock_unit,
+        required_strength: requirement.required_strength,
+        required_package_size: requirement.required_package_size,
+        stock_unit: requirement.required_stock_unit,
+        strength: requirement.required_strength,
+        initialize_stock_quantity: true,
+      };
+    }
+    draft.quantity = String(quantity);
+    draft.stock_quantity = quantity;
+    draft.update_dotation_requirement = false;
+
+    const viewId = requestId.current;
+    stockCountInFlight.current = true; setBusy(true); setError(''); setNotice(''); setStockNotice('');
+    try {
+      await savePharmacyItem(db, vessel.id, draft, target);
+      window.dispatchEvent(new Event(PHARMACY_NOTIFICATIONS_CHANGED));
+      if (viewId !== requestId.current) return;
+      try {
+        const loaded = await fetchPharmacyRegister(db, vessel.id);
+        if (viewId !== requestId.current) return;
+        setItems(loaded.items);
+        setCategoryRecords(loaded.categories);
+        setSelected((previous) => previous ? loaded.items.find((entry) => entry.id === previous.id) ?? null : null);
+        setStockNotice('Quantité à bord enregistrée.');
+      } catch {
+        if (viewId === requestId.current) setNotice('Quantité à bord enregistrée. Utilisez Actualiser l’inventaire pour recharger les articles.');
+      }
+    } catch (reason) {
+      if (viewId === requestId.current) setError(messageOf(reason));
+    } finally { stockCountInFlight.current = false; setBusy(false); }
+  }
+
   async function changeCategory(operation: 'save' | 'delete', value: string, target?: PharmacyCategory, requestedSection?: PharmacyMedicalSection) {
     const scope = categoryScope;
     if (!scope || scope.client !== db || scope.vessel.id !== vesselId || pharmacyDotationKey(scope.medicalDotation) !== pharmacyDotationKey(medicalDotation) || scope.medicalSection !== medicalSection || !manager) throw new Error('Le navire, la dotation, la branche ou les droits ont changé. Rouvrez la gestion des catégories.');
@@ -374,7 +491,7 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
     try {
       const order = await fetchPharmacyPurchaseOrderContext(db, vessel.id);
       if (scope !== purchaseOrderScope.current) return;
-      const lines = buildPharmacyPurchaseOrderLines(order.items, order.requirements, order.medical_dotation, order.issued_on);
+      const lines = buildPharmacyPurchaseOrderLines(order.items, order.requirements, order.medical_dotation, order.issued_on, order.medical_emergency_bag);
       if (quantities && (purchaseOrderReview?.issuedOn !== order.issued_on || purchaseOrderReview.medicalDotation !== order.medical_dotation || JSON.stringify(purchaseOrderReview.lines) !== JSON.stringify(lines))) {
         setPurchaseOrderReview(null);
         setError('La date ou l’inventaire a changé. Ouvrez à nouveau le bon de commande.');
@@ -391,11 +508,14 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
         if (!quantity || (line.unit === 'boîte' && !Number.isSafeInteger(quantity))) {
           throw new Error(`Renseignez une quantité valide pour ${line.designation}.`);
         }
-        return [{ ...line, quantity, quantityNeedsReview: false, reason: line.canExclude ? 'Manquant' : line.reason }];
+        return [{ ...line, quantity, quantityNeedsReview: false, reason: line.canExclude && !line.canSkipReview ? 'Manquant' : line.reason }];
       });
       if (!orderLines.length) {
         setPurchaseOrderReview(null);
-        setNotice('Aucun article périmé ou manquant à commander pour la dotation actuelle.');
+        const counted = order.items.some((item) => item.active && !item.outside_dotation && pharmacyStockDetails(item).stock.count !== null);
+        setNotice(!counted && order.requirements.some((requirement) => requirement.catalog_code)
+          ? 'Renseignez les quantités à bord pour calculer les besoins du bon de commande.'
+          : 'Aucun article périmé ou manquant à commander pour la dotation actuelle.');
         return;
       }
       const [signature, { buildPharmacyPurchaseOrderPdf }] = await Promise.all([
@@ -409,6 +529,10 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
         registrationNumber: order.registration_number,
         imoNumber: order.imo_number,
         medicalDotation: pharmacyDotationLabel(order.medical_dotation),
+        medicalEmergencyBag: order.medical_emergency_bag,
+        armament: order.armament,
+        flagState: order.flag_state,
+        registrationPort: order.registration_port,
         signerName: order.signer_name,
         signerFunction: order.signer_function,
         signature,
@@ -453,38 +577,54 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
       <div className="pharmacy-inventory-panel">
         <div className="pharmacy-filters">
           <label className="pharmacy-filter-field pharmacy-dotation-filter">Type de dotation médicale<select aria-label="Type de dotation médicale" disabled={loading} value={pharmacyDotationKey(medicalDotation)} onChange={(event) => { setMedicalDotation(dotationOptions.get(event.target.value) || ''); setMedicalSection('all'); setCategory(''); setSelected(null); setEditor(null); setRemoval(null); setCategoryScope(null); setNotice(''); }}>
-            {[...dotationOptions].map(([key, value]) => <option key={key} value={key}>{pharmacyDotationLabel(value)}{key === pharmacyDotationKey(currentDotation) ? ' · actuelle' : ' · historique'}</option>)}
+            {[...dotationOptions].map(([key, value]) => <option key={key} value={key}>{pharmacyDotationLabel(value)}{key === PHARMACY_EMERGENCY_BAG_KEY ? '' : key === pharmacyDotationKey(currentDotation) ? ' · actuelle' : ' · historique'}</option>)}
           </select></label>
           <label className="pharmacy-filter-field">Branche<select aria-label="Branche" disabled={loading} value={medicalSection} onChange={(event) => { setMedicalSection(event.target.value as 'all' | PharmacyMedicalSection); setCategory(''); setSelected(null); setEditor(null); setRemoval(null); setCategoryScope(null); setNotice(''); }}><option value="all">Toutes les branches</option>{sectionOptions.map((section) => <option key={section} value={section}>{pharmacyMedicalSectionLabel(section)}</option>)}</select></label>
           <label className="pharmacy-filter-field">Catégorie<select aria-label="Catégorie" value={category} onChange={(event) => setCategory(event.target.value)}><option value="">Toutes les catégories</option>{categories.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
           <label className="pharmacy-filter-field">État des articles<select aria-label="État des articles" value={filter} onChange={(event) => setFilter(event.target.value as ItemFilter)}>{Object.entries(FILTER_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           <label className="pharmacy-search"><Search size={16} aria-hidden="true" /><input aria-label="Rechercher un article" placeholder="Article, marque, lot…" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
         </div>
-        <div className="pharmacy-table-scroll" tabIndex={0} role="region" aria-label="Tableau de l’inventaire pharmacie" aria-busy={loading}>
-          <table className={`pharmacy-table${manager ? ' has-row-actions' : ''}`}><thead><tr><th scope="col">Article / lot</th><th scope="col">À bord</th><th scope="col">Dotation</th><th scope="col">Péremption</th><th scope="col">État</th><th scope="col"><span className="pharmacy-sr-only">Actions</span></th></tr></thead>
-            {loading ? <tbody><tr><td colSpan={6} className="pharmacy-empty" role="status">Chargement des articles…</td></tr></tbody> : !vessel ? <tbody><tr><td colSpan={6} className="pharmacy-empty">Aucun navire accessible pour votre profil.</td></tr></tbody> : <>
-              <tbody className="pharmacy-dotation-group" data-pharmacy-dotation={pharmacyDotationKey(medicalDotation)}><tr className="pharmacy-dotation-row"><th colSpan={6}><span>Type de dotation médicale</span><strong>{pharmacyDotationLabel(medicalDotation)}</strong></th></tr></tbody>
+        <div className="pharmacy-inventory-options"><span aria-live="polite">{stockNotice || `${filtered.length} / ${showInactive ? sectionItems.length : active.length} articles`}</span><label className="pharmacy-checkbox"><input type="checkbox" checked={showInactive} onChange={(event) => setShowInactive(event.target.checked)} /> Inclure les articles retirés</label></div>
+        <div role="region" aria-label="Tableau de l’inventaire pharmacie" aria-busy={loading}>
+          <table role="table" className={`pharmacy-table${manager ? ' has-row-actions' : ''}`}><thead role="rowgroup"><tr role="row"><th scope="col">Article / lot</th><th scope="col">À bord</th><th scope="col">Dotation</th><th scope="col">Péremption</th><th scope="col">État</th><th scope="col"><span className="pharmacy-sr-only">Actions</span></th></tr></thead>
+            {loading ? <tbody role="rowgroup"><tr role="row"><td role="cell" colSpan={6} className="pharmacy-empty"><span role="status">Chargement des articles…</span></td></tr></tbody> : !vessel ? <tbody role="rowgroup"><tr role="row"><td role="cell" colSpan={6} className="pharmacy-empty">Aucun navire accessible pour votre profil.</td></tr></tbody> : <>
+              <tbody role="rowgroup" className="pharmacy-dotation-group" data-pharmacy-dotation={pharmacyDotationKey(medicalDotation)}><tr role="row" className="pharmacy-dotation-row"><th colSpan={6}><div className="pharmacy-dotation-title"><span>Type de dotation médicale</span><strong>{pharmacyDotationLabel(medicalDotation)}</strong></div></th></tr></tbody>
               {sectionOptions.filter((section) => medicalSection === 'all' || section === medicalSection).map((section) => {
                 const branchGroups = groups.filter((group) => group.medical_section === section);
-                return <Fragment key={section}><tbody><tr className="pharmacy-branch-row" data-pharmacy-section={section}><th colSpan={6}>{pharmacyMedicalSectionLabel(section)}</th></tr></tbody>
-                {branchGroups.length ? branchGroups.map((group) => <tbody key={group.key}>
-              <tr className="pharmacy-category-row"><th scope="rowgroup" colSpan={6}><div><span><strong>{group.category}</strong></span><em>{group.items.length} article{group.items.length > 1 ? 's' : ''}</em></div></th></tr>
-              {!group.items.length ? <tr><td className="pharmacy-empty pharmacy-empty-category" colSpan={6}>{dotationItems.some((item) => pharmacyMedicalSection(item.medical_section) === group.medical_section && categoryKey(item.category) === categoryKey(group.category)) ? 'Aucun article affiché sur ce navire avec les filtres actuels.' : 'Aucun article enregistré sur ce navire.'}</td></tr> : group.items.map((item) => {
+                const branchMissingStocks = missingStocks.filter((entry) => entry.medical_section === section);
+                return <Fragment key={section}><tbody role="rowgroup"><tr role="row" className="pharmacy-branch-row" data-pharmacy-section={section}><th colSpan={6}>{pharmacyMedicalSectionLabel(section)}</th></tr></tbody>
+                {branchGroups.length ? branchGroups.map((group) => <tbody role="rowgroup" key={group.key}>
+              <tr role="row" className="pharmacy-category-row"><th scope="rowgroup" colSpan={6}><div><span><strong>{group.category}</strong></span><em>{group.items.length} article{group.items.length > 1 ? 's' : ''}</em></div></th></tr>
+              {!group.items.length ? <tr role="row"><td role="cell" className="pharmacy-empty pharmacy-empty-category" colSpan={6}>{dotationItems.some((item) => pharmacyMedicalSection(item.medical_section) === group.medical_section && categoryKey(item.category) === categoryKey(group.category)) ? 'Aucun article affiché sur ce navire avec les filtres actuels.' : 'Aucun article enregistré sur ce navire.'}</td></tr> : group.items.map((item) => {
+                const reference = regulatoryForItem(item);
                 const dosage = item.stock_quantity != null ? pharmacyItemStrength(item) : item.strength;
                 const details = [item.brand, item.lot_number ? `Lot ${item.lot_number}` : ''].filter(Boolean).join(' · ');
-                return <tr data-pharmacy-item={item.id} key={item.id} className={`${!item.active ? 'is-inactive' : ''} ${selected?.id === item.id ? 'is-selected' : ''}`}>
-                  <td>
+                return <tr role="row" data-pharmacy-item={item.id} key={item.id} className={`pharmacy-item-row ${!item.active ? 'is-inactive' : ''} ${selected?.id === item.id ? 'is-selected' : ''}`}>
+                  <td role="cell">
                     <div className="pharmacy-item-name">
                       <button className="pharmacy-item-title" onClick={() => setSelected(item)} type="button">{item.designation || item.brand || 'Article sans désignation'}</button>
+                      <small>{details || item.category || 'Sans catégorie'}</small>
                       {item.outside_dotation ? <em>(hors dotation obligatoire)</em> : null}
                     </div>
-                    <small>{details || item.category || 'Sans catégorie'}</small>
                   </td>
-                  <td className={pharmacyStockStatus(item) === 'low' ? 'pharmacy-low-value' : ''}>{pharmacyQuantityLabel(item, 'stock')}{dosage ? <small>{dosage} par unité</small> : null}{item.package_size ? <small>{item.package_size} par boîte</small> : null}</td>
-                  <td>{item.outside_dotation ? '—' : <>{pharmacyQuantityLabel(item, 'required')}{item.required_strength ? <small>{item.required_strength} par unité</small> : null}{item.required_package_size ? <small>{item.required_package_size} par boîte</small> : null}</>}</td>
-                  <td>{formatPharmacyItemExpiry(item)}{!item.no_expiry && item.expiry_precision === 'month' && item.expires_on ? <small>Mois indiqué</small> : null}</td>
-                  <td><ItemStatus item={item} /></td>
-                  <td>{manager ? <div className="pharmacy-row-actions">
+                  <td role="cell" data-label="À bord" className={pharmacyStockStatus(item) === 'low' ? 'pharmacy-low-value' : ''}>
+                    {manager && item.active ? <InlineStockQuantity key={item.revision} designation={item.designation || item.brand}
+                      initialValue={item.stock_quantity?.toString().replace('.', ',') ?? item.quantity}
+                      unit={item.stock_unit} busy={busy} onSave={(quantity) => void saveOnboardQuantity(quantity, item)} />
+                      : pharmacyQuantityLabel(item, 'stock')}
+                    <QuantityDetails values={[dosage ? dosage + ' par unité' : null, item.package_size ? item.package_size + ' par boîte' : null, item.stock_packaging]} />
+                  </td>
+                  <td role="cell" data-label="Dotation">{item.outside_dotation ? '—' : <>
+                    {pharmacyQuantityLabel(item, 'required')}
+                    <QuantityDetails values={[
+                      reference?.packaging || (item.required_strength ? item.required_strength + ' par unité' : null),
+                      item.required_package_size ? item.required_package_size + ' par boîte' : null,
+                      reference?.regulatory_notes,
+                    ]} />
+                  </>}</td>
+                  <td role="cell" data-label="Péremption">{formatPharmacyItemExpiry(item)}{!item.no_expiry && item.expiry_precision === 'month' && item.expires_on ? <small className="pharmacy-expiry-detail">Mois indiqué</small> : null}</td>
+                  <td role="cell" data-label="État"><ItemStatus item={item} /></td>
+                  <td role="cell">{manager ? <div className="pharmacy-row-actions">
                     <button className="sp-button sp-button--secondary" aria-label={`Modifier ${item.designation || item.brand}`} disabled={busy} onClick={() => { setFormError(''); setEditor({ item }); }} type="button"><Pencil aria-hidden="true" size={16} /></button>
                     <button className="sp-button sp-button--secondary" aria-label={`Supprimer ${item.designation || item.brand || 'Article sans désignation'}`} title={item.active ? 'Supprimer de l’inventaire' : 'Article déjà retiré'} disabled={busy || !item.active} onClick={() => {
                       if (busy || loading || !vessel || !item.active || item.vessel_id !== vesselId) return;
@@ -494,26 +634,37 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
                   </div> : <button className="pharmacy-icon-button" aria-label={`Détails ${item.designation || item.brand}`} onClick={() => setSelected(item)} type="button"><ChevronDown size={16} /></button>}</td>
                 </tr>;
               })}
-            </tbody>) : <tbody><tr><td className="pharmacy-empty" colSpan={6}>{vessel ? 'Aucun article ne correspond aux filtres dans cette branche.' : 'Aucun navire accessible pour votre profil.'}</td></tr></tbody>}
-                </Fragment>;
-              })}
-              {missingStocks.length ? <tbody>
-                <tr className="pharmacy-branch-row"><th scope="rowgroup" colSpan={6}>Dotation commune · stock à renseigner</th></tr>
-                {missingStocks.map((entry) => <tr key={JSON.stringify([entry.medical_section, entry.designation_key])}>
-                  <td><strong>{entry.designation}</strong><small>{pharmacyMedicalSectionLabel(entry.medical_section)}</small></td>
-                  <td>—</td>
-                  <td>{entry.required_stock_quantity == null ? entry.required_quantity : formatPharmacyStockQuantity(entry.required_stock_quantity, entry.required_stock_unit)}{entry.required_strength ? <small>{entry.required_strength} par unité</small> : null}{entry.required_package_size ? <small>{entry.required_package_size} par boîte</small> : null}</td>
-                  <td>—</td>
-                  <td><span className="pharmacy-badge is-unknown">Stock à renseigner</span></td>
-                  <td>{manager && isCurrentDotation ? <div className="pharmacy-row-actions">
-                    <button className="sp-button sp-button--secondary" aria-label={`Renseigner le stock de ${entry.designation}`} title="Renseigner le stock" disabled={busy} onClick={() => { setFormError(''); setEditor({ requirement: entry }); }} type="button"><Plus aria-hidden="true" size={16} /></button>
+            </tbody>) : branchMissingStocks.length ? null : <tbody role="rowgroup"><tr role="row"><td role="cell" className="pharmacy-empty" colSpan={6}>Aucun article ne correspond aux filtres dans cette branche.</td></tr></tbody>}
+              {branchMissingStocks.length ? <tbody role="rowgroup">
+                <tr role="row" className="pharmacy-branch-row"><th scope="rowgroup" colSpan={6}>Dotation commune · stock à renseigner</th></tr>
+                {branchMissingStocks.map((entry) => <tr role="row" className="pharmacy-item-row" key={JSON.stringify([entry.medical_section, entry.designation_key])}>
+                  <td role="cell"><div className="pharmacy-item-name"><strong>{entry.designation}</strong><small>{[pharmacyMedicalSectionLabel(entry.medical_section), entry.category].filter(Boolean).join(' · ')}</small></div></td>
+                  <td role="cell" data-label="À bord">{manager && isCurrentDotation ? <>
+                    <InlineStockQuantity designation={entry.designation} unit={entry.required_stock_unit} busy={busy}
+                      onSave={(quantity) => void saveOnboardQuantity(quantity, undefined, entry)} />
+                    <QuantityDetails values={[entry.required_strength ? entry.required_strength + ' par unité' : null]} />
+                  </> : '—'}</td>
+                  <td role="cell" data-label="Dotation">
+                    {entry.required_stock_quantity == null ? entry.required_quantity : formatPharmacyStockQuantity(entry.required_stock_quantity, entry.required_stock_unit)}
+                    <QuantityDetails values={[
+                      entry.packaging || (entry.required_strength ? entry.required_strength + ' par unité' : null),
+                      entry.required_package_size ? entry.required_package_size + ' par boîte' : null,
+                      entry.regulatory_notes,
+                    ]} />
+                  </td>
+                  <td role="cell" data-label="Péremption">—</td>
+                  <td role="cell" data-label="État"><span className="pharmacy-badge is-unknown">Stock à renseigner</span></td>
+                  <td role="cell">{manager && isCurrentDotation ? <div className="pharmacy-row-actions">
+                    <button className="sp-button sp-button--secondary" aria-label={`Modifier ${entry.designation}`} title="Modifier le stock" disabled={busy} onClick={() => { setFormError(''); setEditor({ requirement: entry }); }} type="button"><Pencil aria-hidden="true" size={16} /></button>
+                    <button className="sp-button sp-button--secondary" aria-label={`Supprimer ${entry.designation}`} title="Aucun stock enregistré pour cette référence" disabled type="button"><Trash2 aria-hidden="true" size={16} /></button>
                   </div> : null}</td>
                 </tr>)}
               </tbody> : null}
+                </Fragment>;
+              })}
             </>}
           </table>
         </div>
-        <footer className="pharmacy-table-footer"><span>{filtered.length} / {showInactive ? sectionItems.length : active.length} articles</span><label className="pharmacy-checkbox"><input type="checkbox" checked={showInactive} onChange={(event) => setShowInactive(event.target.checked)} /> Inclure les articles retirés</label></footer>
       </div>
       <aside className="pharmacy-side-panel" aria-label="Contrôle et détails du navire">
         <section className="pharmacy-control-card"><header><span className="pharmacy-control-icon"><FileCheck2 size={21} /></span><div><h2>Contrôle Pharmacie</h2><p>Document du navire</p></div></header><span className={`pharmacy-badge is-${currentControl ? controlStatus : 'unknown'}`}>{controlText}</span><dl><div><dt>Échéance</dt><dd>{currentControl ? formatPharmacyDate(currentControl.expires_on) : 'Non renseignée'}</dd></div><div><dt>Dernier contrôle</dt><dd>{currentControl?.issued_on ? formatPharmacyDate(currentControl.issued_on) : 'Non renseigné'}</dd></div></dl>{currentControl ? <button className="secondary-button pharmacy-full-width" disabled={busy} onClick={() => void download(currentControl)} type="button"><Download size={15} /> Télécharger le document</button> : <p className="pharmacy-no-document">Aucun document déposé pour ce navire.</p>}{manager ? <button className="primary-button pharmacy-full-width" disabled={busy || loading} onClick={() => { setFormError(''); setControlOpen(true); }} type="button"><FileUp size={15} /> {currentControl ? 'Nouveau contrôle' : 'Déposer le document'}</button> : null}<p className="pharmacy-control-rule"><BellRing size={14} /> Alerte 30 jours avant l’échéance. Les échéances dépassées restent signalées.</p></section>
@@ -531,7 +682,7 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
         {controls.length > 1 ? <details className="pharmacy-history"><summary>Historique des contrôles ({controls.length - 1})</summary>{controls.filter((control) => !control.is_current).map((control) => <button key={control.id} onClick={() => void download(control)} disabled={busy} type="button"><Download size={14} /><span>{control.file_name}<small>Échéance {formatPharmacyDate(control.expires_on)}</small></span></button>)}</details> : null}
       </aside>
     </div>
-    {editor ? <PharmacyItemForm item={editor.item} medicalDotation={currentDotation} medicalSection={editor.requirement?.medical_section ?? (medicalSection === 'all' ? undefined : medicalSection)} initialDesignation={editor.requirement?.designation} categoryRecords={dotationCategories} categories={categories} requirements={requirements?.rows} requirementsPending={Boolean(requirementVesselId && !requirements)} requirementsError={requirements?.failed} busy={busy} error={formError} onClose={() => setEditor(null)} onSave={(draft) => void saveItem(draft)} /> : null}
+    {editor ? <PharmacyItemForm item={editor.item} medicalDotation={medicalDotation} medicalSection={editor.requirement?.medical_section ?? (medicalSection === 'all' ? undefined : medicalSection)} initialDesignation={editor.requirement?.designation} initialCategory={editor.requirement?.category} categoryRecords={dotationCategories} categories={categories} requirements={requirements?.rows} requirementsPending={Boolean(requirementVesselId && !requirements)} requirementsError={requirements?.failed} busy={busy} error={formError} onClose={() => setEditor(null)} onSave={(draft) => void saveItem(draft)} /> : null}
     {categoryScope && categoryScope.client === db && categoryScope.vessel.id === vesselId && pharmacyDotationKey(categoryScope.medicalDotation) === pharmacyDotationKey(medicalDotation) && categoryScope.medicalSection === medicalSection && manager ? <PharmacyCategoriesDialog
       vesselName={categoryScope.vessel.name} medicalDotation={categoryScope.medicalDotation} initialMedicalSection={categoryScope.medicalSection} categories={dotationCategories} items={dotationItems} busy={busy || loading} notice={notice}
       onClose={() => { if (!categoryInFlight.current) setCategoryScope(null); }}
@@ -539,7 +690,7 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
     {removal && removal.client === db && removal.item.vessel_id === vesselId && manager ? <AppDialog
       title={`Supprimer ${removal.item.designation || removal.item.brand || 'Article sans désignation'}`}
       eyebrow={`Inventaire Pharmacie · ${removal.vesselName}`} icon={<Trash2 aria-hidden="true" size={20} />} size="sm" isBusy={busy}
-      description="L’article sera retiré de l’inventaire actif. Son historique sera conservé."
+      description={regulatoryForItem(removal.item) ? 'Le stock enregistré sera retiré. La référence réglementaire restera à renseigner.' : 'L’article sera retiré de l’inventaire actif. Son historique sera conservé.'}
       onClose={() => { if (!removalInFlight.current) setRemoval(null); }}
       footer={<div className="app-dialog__actions"><button className="is-secondary" disabled={busy} onClick={() => setRemoval(null)} type="button">Annuler</button><button className="is-danger" disabled={busy} onClick={() => void removeItem()} type="button">{busy ? 'Suppression…' : 'Supprimer'}</button></div>}>
       <p>Confirmer la suppression de <strong>{removal.item.designation || removal.item.brand || 'Article sans désignation'}</strong> sur <strong>{removal.vesselName}</strong> ?</p>
