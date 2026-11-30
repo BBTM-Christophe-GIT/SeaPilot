@@ -5,16 +5,16 @@ import { buildHrAgePyramid } from './hrAgePyramidModel';
 import { buildHrKpiReportPdf, type HrKpiReportSection } from './hrKpiReportPdf';
 
 describe('buildHrKpiReportPdf', () => {
-  it('keeps all ten indicators on one branded landscape page even with many functions', async () => {
+  it('keeps all nine indicators on one branded landscape page even with many functions', async () => {
     const asOf = '2026-11-30';
     const logo = new Uint8Array(await readFile('public/bbtm-report-logo.png'));
     const summaryItems = [{ label: 'Total', value: '56' }, { label: 'Navigants', value: '40' }, { label: 'Sédentaires', value: '16' }];
     const summary: HrKpiReportSection[] = [
-      'Effectif RH', 'À revalider', 'Urgent', 'Conformité médicale', 'Turnover CDI', 'Sorties tous contrats', 'Ancienneté moyenne',
+      'Effectif RH', 'À revalider', 'Urgent', 'Conformité médicale', 'Turnover CDI', 'Ancienneté moyenne',
     ].map((title) => ({ kind: 'metrics', title, items: summaryItems }));
     const blob = await buildHrKpiReportPdf({
       asOf,
-      scope: ['Population en poste', 'Recherche RH active'],
+      scope: ['Collaborateurs en poste', 'Recherche RH active'],
       sections: [
         ...summary,
         { title: 'Évolution des effectifs', kind: 'trend', periodLabel: 'Janvier - Décembre 2025', points: Array.from({ length: 12 }, (_, index) => ({ label: `${index + 1}`, count: 30 + index })) },

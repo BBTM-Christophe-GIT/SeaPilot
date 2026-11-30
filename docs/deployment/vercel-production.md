@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.128.2** affiche **Collaborateurs en poste** dans les filtres du rapport RH. Elle retire la mention « Périmètre RH » de la carte **Turnover CDI** et l’indicateur **Sorties tous contrats** de la sélection du rapport. Aucune migration requise.
+
 La version **3.128.1** intitule le rapport KPI **Ressources Humaines**. Le pied de page affiche la pagination. Aucune migration requise.
 
 La version **3.128.0** ajoute la commande **Rapport KPI** dans **RH / Brevets**. Le PDF tient sur une page A4 en paysage avec le logo BBTM. Il reprend les indicateurs sélectionnés, les filtres de la liste RH et la période du graphe d’évolution applicable. Les fonctions restantes sont regroupées en **Autres fonctions** si la liste dépasse l’espace disponible. Aucune migration requise.

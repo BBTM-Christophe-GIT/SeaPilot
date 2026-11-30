@@ -704,10 +704,13 @@ describe('HumanResourcesPage', () => {
       await user.click(reportButton);
 
       const dialog = screen.getByRole('dialog', { name: 'Rapport KPI RH' });
+      expect(within(dialog).getAllByRole('checkbox')).toHaveLength(9);
+      expect(within(dialog).queryByRole('checkbox', { name: 'Sorties tous contrats' })).not.toBeInTheDocument();
       await user.click(within(dialog).getByRole('button', { name: 'Tout désélectionner' }));
       const generate = within(dialog).getByRole('button', { name: 'Générer le PDF' });
       expect(generate).toBeDisabled();
       await user.click(within(dialog).getByRole('checkbox', { name: 'Conformité médicale' }));
+      await user.click(within(dialog).getByRole('checkbox', { name: 'Turnover CDI' }));
       await user.click(within(dialog).getByRole('checkbox', { name: 'Évolution des effectifs' }));
       await user.click(generate);
 
@@ -715,9 +718,13 @@ describe('HumanResourcesPage', () => {
       expect(screen.queryByRole('dialog', { name: 'Rapport KPI RH' })).not.toBeInTheDocument();
       expect(buildReport).toHaveBeenCalledOnce();
       const [report] = buildReport.mock.calls[0];
-      expect(report.scope).toEqual(['Population en poste', 'Recherche RH active']);
+      expect(report.scope).toEqual(['Collaborateurs en poste', 'Recherche RH active']);
       expect(report.sections).toEqual([
         expect.objectContaining({ title: 'Conformité médicale', kind: 'metrics' }),
+        expect.objectContaining({ title: 'Turnover CDI', kind: 'metrics', items: [
+          expect.objectContaining({ label: '12 derniers mois', detail: expect.stringMatching(/^\d+ départs? CDI · Effectif moyen [\d,]+$/) }),
+          expect.objectContaining({ label: '2024', detail: expect.stringMatching(/^\d+ départs? CDI · Effectif moyen [\d,]+$/) }),
+        ] }),
         expect.objectContaining({ title: 'Évolution des effectifs', kind: 'trend', periodLabel: expect.stringContaining('2024'), points: expect.any(Array) }),
       ]);
     });
