@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { installDocumentDriveStorage } from '../documents/documentDriveStorage';
-import { downloadFleetCertificateDocuments, openFleetCertificateDocument, type FleetCertificateRecord } from './fleetCertificateQueries';
+import { openFleetCertificateDocument, prepareFleetCertificateDownload, type FleetCertificateRecord } from './fleetCertificateQueries';
 
 const bucket = 'fleet-certificates';
 const insurancePath = '1/RZL/legacy/081-B-4-RZL-ASSURANCE-P-et-I-LE-ROZEL.pdf';
@@ -58,22 +58,6 @@ function fixture({ denied = false } = {}) {
   return { client, invoke, legacy, rpc };
 }
 
-const createObjectURL = vi.fn<(blob: Blob) => string>(() => 'blob:https://seapilot.example/download');
-
-beforeEach(() => {
-  createObjectURL.mockClear();
-  vi.stubGlobal('URL', class extends URL {
-    static createObjectURL = createObjectURL;
-    static revokeObjectURL = vi.fn();
-  });
-  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-});
-
 describe('fleet certificate access after the verified Drive migration', () => {
   it('opens the LE ROZEL insurance PDF through the gateway using its historical certificate reference', async () => {
     const { client, invoke, legacy, rpc } = fixture();
@@ -87,8 +71,8 @@ describe('fleet certificate access after the verified Drive migration', () => {
 
   it('downloads the migrated current PDF rather than requesting the deleted Storage object', async () => {
     const { client, invoke, legacy } = fixture();
-    await downloadFleetCertificateDocuments(client as never, [certificate()]);
-    const blob = createObjectURL.mock.calls[0][0];
+    const { blob, fileName } = await prepareFleetCertificateDownload(client as never, [certificate()]);
+    expect(fileName).toBe(insuranceName);
     expect(await blob.text()).toBe(files[insurancePath].content);
     expect(blob.type).toBe('application/pdf');
     expect(invoke).toHaveBeenCalledWith('document-drive', expect.objectContaining({ body: {
@@ -100,8 +84,8 @@ describe('fleet certificate access after the verified Drive migration', () => {
 
   it('includes both current Drive PDFs and their certificate filenames in a selected-document ZIP', async () => {
     const { client, legacy } = fixture();
-    await downloadFleetCertificateDocuments(client as never, [certificate(), certificate(hullPath)]);
-    const archive = await JSZip.loadAsync(await createObjectURL.mock.calls[0][0].arrayBuffer());
+    const { blob } = await prepareFleetCertificateDownload(client as never, [certificate(), certificate(hullPath)]);
+    const archive = await JSZip.loadAsync(await blob.arrayBuffer());
     expect(Object.keys(archive.files)).toEqual([insuranceName, files[hullPath].name]);
     expect(await archive.file(insuranceName)!.async('string')).toBe(files[insurancePath].content);
     expect(await archive.file(files[hullPath].name)!.async('string')).toBe(files[hullPath].content);
@@ -112,7 +96,8 @@ describe('fleet certificate access after the verified Drive migration', () => {
     const { client, legacy, rpc, invoke } = fixture();
     const image = certificate('1/RZL/documents/photo.png');
     await expect(openFleetCertificateDocument(client as never, image)).resolves.toBe('https://storage.example/photo.png');
-    await downloadFleetCertificateDocuments(client as never, [image]);
+    const { fileName } = await prepareFleetCertificateDownload(client as never, [image]);
+    expect(fileName).toBe('photo.png');
     expect(legacy.createSignedUrl).toHaveBeenCalledWith(image.storagePath, 300, undefined);
     expect(legacy.download).toHaveBeenCalledWith(image.storagePath, undefined, undefined);
     expect(rpc).toHaveBeenCalledTimes(2);
@@ -123,10 +108,35 @@ describe('fleet certificate access after the verified Drive migration', () => {
   it('preserves the mapped-file access refusal for preview and download without falling back to Storage', async () => {
     const { client, legacy, invoke } = fixture({ denied: true });
     await expect(openFleetCertificateDocument(client as never, certificate())).rejects.toThrow('Document inaccessible pour ce profil.');
-    await expect(downloadFleetCertificateDocuments(client as never, [certificate()])).rejects.toThrow('Document inaccessible pour ce profil.');
+    await expect(prepareFleetCertificateDownload(client as never, [certificate()])).rejects.toThrow('Document inaccessible pour ce profil.');
     expect(legacy.createSignedUrl).not.toHaveBeenCalled();
     expect(legacy.download).not.toHaveBeenCalled();
     expect(invoke).not.toHaveBeenCalled();
-    expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it('uses the original name when the displayed filename is numeric', async () => {
+    const { client } = fixture();
+    const result = await prepareFleetCertificateDownload(client as never, [{ ...certificate(), fileName: '12345678901234567890123.pdf' }]);
+    expect(result.fileName).toBe(insuranceName);
+  });
+
+  it('names legacy PDFs from their vessel, certificate and issue year and keeps both files in a ZIP', async () => {
+    const { client } = fixture();
+    const legacy = { ...certificate(), fileName: '12345678901234567890123.pdf', originalFileName: '987654321987654321',
+      documentTitle: 'Assurance / Équipage', issuedOn: '2026-10-01' };
+    const name = 'LE ROZEL - Assurance Équipage - 2026';
+    const result = await prepareFleetCertificateDownload(client as never, [legacy]);
+    expect(result.fileName).toBe(`${name}.pdf`);
+    const { blob } = await prepareFleetCertificateDownload(client as never, [legacy, { ...legacy, storagePath: hullPath }]);
+    const archive = await JSZip.loadAsync(await blob.arrayBuffer());
+    expect(Object.keys(archive.files)).toEqual([`${name}.pdf`, `${name} (2).pdf`]);
+    expect(await archive.file(`${name} (2).pdf`)!.async('string')).toBe(files[hullPath].content);
+  });
+
+  it('refuses an empty file received from Storage', async () => {
+    const { client, legacy } = fixture();
+    legacy.download.mockResolvedValueOnce({ data: new Blob(), error: null });
+    const empty = certificate('1/RZL/documents/photo.png');
+    await expect(prepareFleetCertificateDownload(client as never, [empty])).rejects.toThrow('Impossible de télécharger');
   });
 });

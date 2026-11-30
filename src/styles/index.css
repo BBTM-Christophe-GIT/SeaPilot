@@ -3496,6 +3496,7 @@ button:disabled {
 .fcx-loading .spin { animation:spin 1s linear infinite; }
 .fcx-toast { position:fixed; z-index:300; top:18px; right:22px; display:flex; min-width:320px; align-items:center; justify-content:space-between; gap:16px; padding:13px 14px; color:#14532d; border:1px solid #a8dfbb; border-radius:12px; background:#edfff3; box-shadow:0 14px 38px #13233d24; }
 .fcx-toast.is-error { color:#971b1b; border-color:#ffc0c0; background:#fff2f2; }
+.fcx-toast a { display:block; margin-top:4px; color:inherit; text-decoration:underline; }
 .fcx-toast button { display:grid; border:0; background:none; place-items:center; cursor:pointer; }
 .fcx-hero { display:flex; align-items:flex-end; justify-content:space-between; gap:28px; padding:8px 3px 22px; }
 .fcx-eyebrow { color:#0870ca; font-size:.7rem; font-weight:900; letter-spacing:.12em; }

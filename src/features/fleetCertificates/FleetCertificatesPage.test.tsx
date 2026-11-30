@@ -193,7 +193,7 @@ describe('received fleet certificate previews', () => {
     const { client, rpc, storageApi, current, oldPath, versionRows } = renewalFixture({ concurrent: true });
     const revoke = vi.fn();
     vi.stubGlobal('URL', class extends URL { static createObjectURL = vi.fn(() => 'blob:certificate-download'); static revokeObjectURL = revoke; });
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const startDownload = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     render(<FleetCertificatesPage client={client as never} roles={['direction']} />, '/modules/certificates?certificate=42');
     expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('src', `https://signed.test/${encodeURIComponent(oldPath)}`);
     const dialog = await openRenewal(user);
@@ -207,7 +207,17 @@ describe('received fleet certificate previews', () => {
     expect(rpc).not.toHaveBeenCalledWith('validate_fleet_certificate_renewal', expect.anything());
     await user.click(screen.getByRole('button', { name: 'Télécharger le document' }));
     await waitFor(() => expect(storageApi.download).toHaveBeenCalledWith(receivedPath));
-    await waitFor(() => expect(revoke).toHaveBeenCalled());
+    const retry = await screen.findByRole('link', { name: 'Relancer le téléchargement' });
+    expect(retry).toHaveAttribute('href', 'blob:certificate-download');
+    expect(retry).toHaveAttribute('download', 'GOURY - Certificat de Franc-Bord - 2026.pdf');
+    expect((startDownload.mock.contexts[0] as HTMLAnchorElement).download).toBe(retry.getAttribute('download'));
+    expect(screen.getByText('Téléchargement demandé.')).toBeInTheDocument();
+    expect(revoke).not.toHaveBeenCalled();
+    const scheduleCleanup = vi.spyOn(window, 'setTimeout');
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer la notification' }));
+    expect(retry).not.toBeInTheDocument();
+    expect(scheduleCleanup).toHaveBeenCalledWith(expect.any(Function), 60_000);
+    scheduleCleanup.mockRestore();
     expect(storageApi.createSignedUrl).not.toHaveBeenCalledWith('1/GRY/42/renewals/another-deposit.pdf', 300);
     await user.click(screen.getByRole('button', { name: 'Valider la version v2' }));
     expect(await screen.findByText('Version validée et document disponible.')).toBeInTheDocument();
