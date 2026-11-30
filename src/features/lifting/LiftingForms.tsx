@@ -25,6 +25,10 @@ export function LiftingItemForm({ initial, kind, busy, error, categoryClient, co
       </select></label>
       {draft.material_type === 'Remorque' && <label className="lifting-span">Type de remorque<select required value={draft.towing_type || ''} onChange={(e) => change('towing_type', e.target.value)}><option disabled value="">Choisir le type de remorque</option>{TOWING_TYPES.map((type) => <option key={type.key} value={type.key}>{type.fr}</option>)}</select></label>}
       {draft.material_type === 'Remorque' && kind !== 'towing' && <p className="lifting-muted lifting-span">Ce matériel sera enregistré dans la section Remorques.</p>}
+      {category && categoryClient && companyId ? <div className="lifting-span">
+        <LiftingCategorySetup key={category} client={categoryClient} companyId={companyId}
+          category={category} disabled={busy} />
+      </div> : null}
       <label className="lifting-span">Description<textarea required maxLength={2000} value={draft.description} onChange={(e) => change('description', e.target.value)} /></label>
       <label>CMU (tonnes)<input type="number" min="0.001" step="any" inputMode="decimal" value={draft.swl_tonnes ?? ''} onChange={(e) => change('swl_tonnes', e.target.value ? Number(e.target.value) : null)} placeholder="Non renseignée" /></label>
       <label>Date de mise en service<input type="date" required readOnly={Boolean(initial.reference)} max={todayLocal()} value={draft.commissioned_on || todayLocal()} onChange={(e) => change('commissioned_on', e.target.value)} /></label>
@@ -32,8 +36,6 @@ export function LiftingItemForm({ initial, kind, busy, error, categoryClient, co
       <label className="lifting-span">Emplacement à bord<input value={draft.location} onChange={(e) => change('location', e.target.value)} /></label>
       <label className="lifting-span">Notes<textarea value={draft.notes} onChange={(e) => change('notes', e.target.value)} /></label>
     </div>
-    {category && categoryClient && Boolean(companyId) && <LiftingCategorySetup key={category}
-      client={categoryClient} companyId={companyId!} category={category} disabled={busy} />}
     {error && <p className="lifting-error" role="alert">{error}</p>}
   </AppDialog>;
 }
