@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.125.3** permet de définir les points de contrôle manquants d’une catégorie dans le registre de levage. Appliquer `20261130094934_lifting_category_checklists.sql` avant le frontend. Voir [Module Levage](../lifting-register.md#renseigner-une-catégorie-sans-grille).
+
 La version **3.125.1** étend la carte de l’inventaire Pharmacie à la hauteur de son contenu et resserre les lignes, avec une disposition adaptée aux écrans étroits. Voir [Inventaire Pharmacie](./pharmacy-inventory.md).
 
 La version **3.125.0** ajoute les réponses communes à plusieurs références et la colonne **Photo** de la grille d’audit interne. Les photos de la grille apparaissent aussi dans les écarts liés et dans les exports. Appliquer `20261127133547_internal_audit_shared_responses_observation_photos.sql` avant le frontend. Voir [Audit ISM Interne](./internal-audits.md#réponses-communes-et-photos-de-la-grille).

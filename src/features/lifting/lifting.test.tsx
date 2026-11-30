@@ -75,6 +75,42 @@ describe('lifting annual workflow', () => {
     expect(applicableCodes({ material_type: 'Pinces à tôles' })).toEqual(['EG', 'ID', 'V1', 'V2', 'V3']);
     expect(applicableCodes({ material_type: 'Grappins' })).toEqual([]);
   });
+  it('defines missing category points from a draft without approving the new checks', async () => {
+    const client = createLiftingPreviewClient();
+    const user = userEvent.setup();
+    const item = (await fetchLiftingRegister(client, demoVessel.id, 'lifting')).items[0];
+    await saveLiftingItem(client, demoVessel.id, 'lifting', { ...item, material_type: 'Grappins', description: 'GRAPPIN A' });
+    await saveLiftingItem(client, demoVessel.id, 'lifting', { ...item, material_type: 'Grappins', description: 'GRAPPIN B' });
+    const id = await startLiftingInspection(client, demoVessel.id, 'lifting', '2026-11-29', '2027-11-29');
+
+    render(<MemoryRouter><LiftingPage client={client} roles={['admin']} /></MemoryRouter>);
+    await screen.findByText('GRAPPIN A');
+    await user.click(screen.getByRole('button', { name: 'Rapports de contrôle' }));
+    await user.click(screen.getByRole('button', { name: 'Reprendre' }));
+    await screen.findByText('0 / 5 matériels contrôlés');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer les matériels prêts' }));
+    await screen.findByText('3 / 5 matériels contrôlés');
+    await user.click(screen.getByRole('button', { name: 'Définir les points · Grappins' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(await within(dialog).findByRole('button', { name: 'Ajouter un point de contrôle' }));
+    await user.type(within(dialog).getByLabelText('Libellé français du point EG'), 'Point confirmé pour la recette');
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer les points de la catégorie' }));
+
+    const first = within(await screen.findByRole('article', { name: 'Matériel 4' }));
+    const second = within(screen.getByRole('article', { name: 'Matériel 5' }));
+    const firstResult = await first.findByRole('combobox', { name: /Point confirmé pour la recette/ });
+    const secondResult = second.getByRole('combobox', { name: /Point confirmé pour la recette/ });
+    expect(firstResult).toHaveValue('pending');
+    expect(secondResult).toHaveValue('pending');
+    expect(first.getByRole('button', { name: 'Enregistrer le matériel 4' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Finaliser et classer le rapport' })).toBeDisabled();
+    await user.selectOptions(firstResult, 'ok');
+    await user.selectOptions(secondResult, 'ok');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer tous les contrôles' }));
+    await screen.findByText('5 / 5 matériels contrôlés');
+    expect(screen.getByRole('button', { name: 'Finaliser et classer le rapport' })).toBeEnabled();
+    expect((await fetchInspectionEntries(client, id)).filter((row) => row.item_snapshot.control_points?.length)).toHaveLength(2);
+  });
   it('preserves the day and handles a leap-year expiry', () => {
     expect(annualExpiry('2024-02-29')).toBe('2025-02-28');
     expect(annualExpiry('2026-11-26')).toBe('2027-11-26');

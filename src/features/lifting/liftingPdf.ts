@@ -1,7 +1,7 @@
 import type { jsPDF as PdfDocument } from 'jspdf';
 import type { CellInput, UserOptions } from 'jspdf-autotable';
-import { CONDITION_LABELS, INSPECTOR, entryControlKeys, entryUnsatisfactory, formatLiftingDate, type InspectionEntry, type LiftingInspection, type LiftingKind } from './liftingModel';
-import { ACCESSORIES, TOWING_TYPES, CONTROL_CODES, groupByAccessory, type AccessoryDefinition, type ControlText } from './liftingControls';
+import { CONDITION_LABELS, INSPECTOR, entryControlKeys, entryUnsatisfactory, formatLiftingDate, type InspectionEntry, type LiftingInspection, type LiftingItem, type LiftingKind } from './liftingModel';
+import { ACCESSORIES, TOWING_TYPES, CONTROL_CODES, groupByAccessory, type AccessoryDefinition, type ControlText, type LiftingControlPoint } from './liftingControls';
 
 const NAVY: [number, number, number] = [19, 51, 66];
 const RED: [number, number, number] = [185, 48, 42];
@@ -31,7 +31,52 @@ function drawBilingual(pdf: PdfDocument, content: ControlText, x: number, y: num
   pdf.setTextColor(82, 103, 115); pdf.setFont('helvetica', 'italic');
   pdf.text(layout.en, x, y + layout.fr.length * layout.line + 1, { lineHeightFactor: 1.13 });
 }
-function appendLiftingNotice(pdf: PdfDocument) {
+function appendRecordedLiftingNotice(pdf: PdfDocument, autoTable: (doc: PdfDocument, options: UserOptions) => void, items: LiftingItem[]) {
+  const notices = new Map<string, { title: string; references: string[]; points: LiftingControlPoint[] }>();
+  for (const group of groupByAccessory(items.filter((item) => item.control_points?.length), (item) => item)) {
+    for (const item of group.rows) {
+      const points = item.control_points;
+      if (!points?.length) continue;
+      const key = JSON.stringify([group.label, points.map(({ code, fr, en }) => [code, fr, en || ''])]);
+      const current = notices.get(key);
+      if (current) current.references.push(item.reference);
+      else notices.set(key, {
+        title: group.definition ? `${group.definition.code} - ${group.label}` : group.label,
+        references: [item.reference],
+        points,
+      });
+    }
+  }
+  if (!notices.size) return false;
+
+  pdf.addPage('a4', 'landscape');
+  pdf.setTextColor(...NAVY); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(14);
+  pdf.text('POINTS DE CONTRÔLE RENSEIGNÉS', 14, 39);
+  pdf.setFont('helvetica', 'italic'); pdf.setFontSize(9);
+  pdf.text('Recorded checks by equipment', 14, 45);
+  let startY = 50;
+  for (const { title, references, points } of notices.values()) {
+    autoTable(pdf, {
+      startY, margin: { top: 35, bottom: 18, left: 14, right: 14 }, theme: 'grid',
+      styles: { fontSize: 9, cellPadding: 2, textColor: NAVY, overflow: 'linebreak' },
+      headStyles: { fillColor: NAVY, textColor: [255, 255, 255] },
+      head: [
+        [{
+          content: clean(`${title}\n${references.length === 1 ? 'Matériel' : 'Matériels'} n° ${references.join(', ')}`),
+          colSpan: 3,
+          styles: { fillColor: [225, 236, 241], textColor: NAVY },
+        }],
+        ['Code', 'Point de contrôle', 'English'],
+      ],
+      body: points.map((point) => [point.code, clean(point.fr), { content: clean(point.en), styles: { fontStyle: 'italic' } }]),
+      columnStyles: { 0: { cellWidth: 16 }, 1: { cellWidth: 126.5 }, 2: { cellWidth: 126.5 } },
+      rowPageBreak: 'avoid',
+    });
+    startY = (pdf as PdfDocument & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
+  }
+  return true;
+}
+function appendLiftingNotice(pdf: PdfDocument, hasRecordedNotice: boolean) {
   const types = ACCESSORIES.filter((type) => type.code !== 'TL' && Object.keys(type.checks).length);
   const width = 126; const textWidth = width - 16;
   let fontSize = 9;
@@ -69,10 +114,17 @@ function appendLiftingNotice(pdf: PdfDocument) {
       y += 4;
     }
   });
-  drawBilingual(pdf, { fr: 'ID : identification. CMU : charge maximale d’utilisation. Points transcrits de la notice du vérificateur ; limites spécifiques selon le fabricant. RO / GP : notices des aussières et grappins à compléter.', en: 'ID: identification. SWL: safe working load. Checks transcribed from the inspector’s guidance; equipment-specific limits follow the manufacturer. RO / GP: rope and grapple guidance to be supplied.' }, 14, 267, 392, 8);
+  const additionalGuidance = hasRecordedNotice
+    ? { fr: 'Les points renseignés par matériel figurent dans la section précédente.', en: 'Checks recorded by equipment are listed in the previous section.' }
+    : { fr: 'RO / GP : notices des aussières et grappins à compléter.', en: 'RO / GP: rope and grapple guidance to be supplied.' };
+  drawBilingual(pdf, { fr: `ID : identification. CMU : charge maximale d’utilisation. Points transcrits de la notice du vérificateur ; limites spécifiques selon le fabricant. ${additionalGuidance.fr}`, en: `ID: identification. SWL: safe working load. Checks transcribed from the inspector’s guidance; equipment-specific limits follow the manufacturer. ${additionalGuidance.en}` }, 14, 267, 392, 8);
 }
-export function appendLiftingControlNotice(pdf: PdfDocument, autoTable: (doc: PdfDocument, options: UserOptions) => void, kind: LiftingKind) {
-  if (kind === 'lifting') { appendLiftingNotice(pdf); return; }
+export function appendLiftingControlNotice(pdf: PdfDocument, autoTable: (doc: PdfDocument, options: UserOptions) => void, kind: LiftingKind, items: LiftingItem[] = []) {
+  if (kind === 'lifting') {
+    const hasRecordedNotice = appendRecordedLiftingNotice(pdf, autoTable, items);
+    appendLiftingNotice(pdf, hasRecordedNotice);
+    return;
+  }
   const types: AccessoryDefinition[] = TOWING_TYPES.map((type) => ({ ...type, code: 'TL', aliases: [] }));
   const codes = CONTROL_CODES.filter((code) => types.some((type) => type.checks[code]));
   pdf.addPage('a3', 'landscape');
@@ -173,7 +225,7 @@ export async function buildLiftingPdf(report: LiftingInspection, entries: Inspec
   pdf.text(`Examen réalisé par : ${INSPECTOR}`, 14, y); pdf.text(`Date : ${formatLiftingDate(report.issued_on)}`, 14, y + 7);
   if (stamp) pdf.addImage(stamp, 'PNG', 218, y - 3, 57, 32);
   else pdf.text('BROUILLON - non signé - ne vaut pas rapport finalisé', 14, y + 16);
-  appendLiftingControlNotice(pdf, autoTable, report.kind);
+  appendLiftingControlNotice(pdf, autoTable, report.kind, entries.map((entry) => entry.item_snapshot));
   const pageCount = pdf.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {
     pdf.setPage(page); const right = pdf.internal.pageSize.getWidth() - 14; const bottom = pdf.internal.pageSize.getHeight() - 14;

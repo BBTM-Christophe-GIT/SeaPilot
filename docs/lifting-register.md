@@ -7,7 +7,7 @@ Le module `/modules/lifting` comporte trois sections avec leurs icônes : **Exam
 1. Choisir un navire (ou le site YARD) puis la section Apparaux ou Remorques. L’inventaire est regroupé par type d’accessoire, puis par numéro ; le filtre de type et la recherche par mots-clés peuvent être combinés.
 2. Ajouter ou modifier le matériel : type d’accessoire, sous-type pour les remorques, description, CMU facultative, numéro de série, emplacement, notes. L’identifiant du registre source est l’identifiant principal du matériel (exemple : 266). Pour les nouveaux matériels, le serveur attribue le prochain numéro disponible, par navire et registre ; une suite vide commence à 1. Les numéros ne sont pas réutilisés après suppression. La suppression retire le matériel de l’inventaire actif ; le filtre des matériels supprimés permet sa restauration.
 3. Cliquer sur **Nouveau contrôle annuel**, puis choisir le navire dans la fenêtre, sa date d’émission et son échéance. La fenêtre propose les navires et sites accessibles au compte ; elle peut cibler un autre navire que celui affiché initialement. Un an est proposé, ajustable avant création. Plusieurs contrôles sont possibles pour le même navire et la même section, y compris la même année ou le même jour, sans attendre l’échéance du précédent. Chaque démarrage ouvre le nouveau contrôle avec les matériels actifs du navire choisi et leurs caractéristiques à cet instant ; tous les rapports précédents sont conservés.
-4. Le formulaire présente tous les matériels regroupés par type d’accessoire. Seuls les codes applicables sont affichés, avec leurs cases précochées. Une case décochée signifie un point insatisfaisant : son code et le matériel affichent une icône rouge. Le résultat du matériel est insatisfaisant dès qu’un seul point applicable échoue, indépendamment de la décision. Enregistrer un matériel ou tous les contrôles en une seule transaction. Les valeurs proposées ne comptent pas comme un contrôle réalisé tant qu’elles ne sont pas enregistrées.
+4. Le formulaire présente tous les matériels regroupés par type d’accessoire. Seuls les codes applicables sont affichés. Les cases des grilles intégrées sont précochées. Les points ajoutés à une catégorie demandent une réponse explicite. Une case décochée signifie un point insatisfaisant : son code et le matériel affichent une icône rouge. Le résultat du matériel est insatisfaisant dès qu’un seul point applicable échoue, indépendamment de la décision. Enregistrer un matériel ou tous les contrôles en une seule transaction. Les valeurs proposées ne comptent pas comme un contrôle réalisé tant qu’elles ne sont pas enregistrées.
 5. Télécharger le PDF brouillon pour vérifier le contenu. Les trois décisions sont **Maintien en service**, **Maintien en service après réparation**, **Mise au rebut**. Les deux dernières nécessitent une observation avant finalisation. Les observations sont reprises dans le rapport. Décocher une case propose automatiquement la réparation si le maintien simple était sélectionné. Un défaut ne peut pas être associé à un maintien en service sans réserve.
 6. Finaliser : le PDF porte le nom et le tampon fourni d’**Antoine MONCEAUX**. La finalisation est explicite dans l’interface. Le contrôle devient non modifiable.
 
@@ -19,6 +19,25 @@ Le PDF final est automatiquement enregistré dans le compartiment privé `fleet-
 | Remorques maritimes | 08.5 - Remorques |
 
 Les alertes d’échéance existantes des certificats s’appliquent. Le statut de validité documentaire ne remplace pas les réserves et décisions de chaque matériel dans le PDF.
+
+## Renseigner une catégorie sans grille
+
+Dans une fiche de matériel de la catégorie **Grappins** ou **Aussières textiles**,
+les profils Administration, Direction et Armement peuvent renseigner les points
+validés par le vérificateur et enregistrer la grille de la catégorie. Le libellé
+français est requis. L’anglais peut être ajouté. L’enregistrement de la grille
+et celui de la fiche matérialisent deux actions distinctes. Dans un brouillon,
+le bouton **Définir les points** ouvre la même saisie.
+
+La grille s’applique à la société, à tous les nouveaux contrôles de cette
+catégorie et aux lignes en attente d’une grille dans les brouillons existants.
+Chaque point ajouté doit recevoir explicitement un résultat. Les autres
+matériels peuvent être enregistrés pendant la préparation de la grille.
+Les PDF reprennent les libellés enregistrés dans le contrôle. La grille
+est créée une seule fois pour la catégorie et les rapports finalisés
+conservent leurs données d’origine.
+
+Appliquer la migration `20261130094934_lifting_category_checklists.sql` avant le frontend.
 
 ## Transférer un matériel vers un autre navire — 3.77.13
 
@@ -127,7 +146,7 @@ Documentation technique consultée : [Supabase RLS](https://supabase.com/docs/gu
 | Aussières textiles | RO | Notice détaillée non fournie : finalisation bloquée pour ce type |
 | Anneaux de levage | AN | EG, ID |
 | Pinces à tôles | PN | EG, ID, V1, V2, V3 |
-| Grappins | GP | Notice détaillée non fournie : finalisation bloquée pour ce type |
+| Grappins | GP | Points à renseigner pour la catégorie |
 
 **Remorque (TL, Towing line)** est un type d’accessoire distinct avec cinq sous-types. L’applicabilité a été donnée explicitement par le vérificateur ; les explications reprennent les contrôles de la matière correspondante dans les captures.
 
@@ -173,7 +192,7 @@ Le fichier **Registre des Apparaux de Levage.xlsx**, feuille du même nom, conti
 | LANDEMER | 0 | 1 | 1 |
 | **Total** | **198** | **14** | **212** |
 
-Les numéros de série, CMU, descriptions et anciennes références sont conservés. Les dates de mise en service, dernière visite et validité, la périodicité littérale, l’action, l’accréditation et le remorquage d’urgence sont consultables dans « Données du registre source ». Les anciennes cases de contrôle restent des métadonnées historiques : elles ne créent aucun contrôle validé. « Biannuelle » n’est pas réinterprété en nouvelle échéance. Les 120 entrées de contrôle et les rapports existants sont restés inchangés lors de l’import. Les élingues chaîne sont classées Chaînes ; les sous-types de remorques sont déduits uniquement des descriptions explicites. Les deux descriptions « GRAPPIN (PETIT MODÈLE) » sans type source sont classées Grappins, en attente de notice.
+Les numéros de série, CMU, descriptions et anciennes références sont conservés. Les dates de mise en service, dernière visite et validité, la périodicité littérale, l’action, l’accréditation et le remorquage d’urgence sont consultables dans « Données du registre source ». Les anciennes cases de contrôle restent des métadonnées historiques : elles ne créent aucun contrôle validé. « Biannuelle » n’est pas réinterprété en nouvelle échéance. Les 120 entrées de contrôle et les rapports existants sont restés inchangés lors de l’import. Les élingues chaîne sont classées Chaînes ; les sous-types de remorques sont déduits uniquement des descriptions explicites. Les deux descriptions « GRAPPIN (PETIT MODÈLE) » sans type source sont classées Grappins. La grille de leur catégorie est à renseigner par un gestionnaire.
 
 Préparation reproductible (Python avec `openpyxl`) :
 
