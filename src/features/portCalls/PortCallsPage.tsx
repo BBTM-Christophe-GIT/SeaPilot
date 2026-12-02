@@ -32,6 +32,12 @@ import './portCalls.css';
 
 type Result<T> = { data: T } | { error: true };
 
+interface PortCallNotice {
+  text: string;
+  error?: boolean;
+  gmail?: { url: string; composeUrl?: string };
+}
+
 function usePortCallResource<T>(load: (() => Promise<T>) | null) {
   const [request, setRequest] = useState(0);
   const [resolved, setResolved] = useState<{ load: () => Promise<T>; request: number; result: Result<T> }>();
@@ -120,7 +126,7 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
   const [supplies, setSupplies] = useState<PortCallSupply[]>([]);
   const [chosenWatch, setChosenWatch] = useState({ forCrew: '', name: '' });
   const [busy, setBusy] = useState('');
-  const [notice, setNotice] = useState<{ text: string; error?: boolean; gmailUrl?: string }>();
+  const [notice, setNotice] = useState<PortCallNotice>();
   const [authApi, setAuthApi] = useState<GoogleAuthorizationApi>();
   const [authError, setAuthError] = useState(false);
   const [authAttempt, setAuthAttempt] = useState(0);
@@ -210,11 +216,10 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
       departurePort, arrivalPort, callPort, callQuay,
       arrivalDateTime: arrival, departureDateTime: departureDateUnknown ? undefined : departure, services, supplies,
       characteristics: characteristics ?? undefined, convoyLength, towedCharacteristics,
-      registrationName: registration && /francisation/iu.test(registration.name) ? registration.name : undefined,
     })
     : null;
 
-  async function run(label: string, action: (signal: AbortSignal) => Promise<{ text: string; gmailUrl?: string }>) {
+  async function run(label: string, action: (signal: AbortSignal) => Promise<PortCallNotice>) {
     if (operation.current) return;
     const controller = new AbortController();
     operation.current = controller;
@@ -249,15 +254,17 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
     });
   }
 
-  function createDraft() {
+  function openInGmail() {
     if (!authApi || !accountEmail || !mail || !signatureReady || !watchExists || !hasInsurance || !hasRegistration) return;
-    void run('Création du brouillon Gmail…', async (signal) => {
+    void run('Préparation du message Gmail…', async (signal) => {
       const token = await requestGmailDraftAuthorization(authApi, accountEmail, signal);
       signal.throwIfAborted();
       const attachments = await prepareAttachments();
       signal.throwIfAborted();
       const draft = await createGmailDraft({ token, accountEmail, mail, attachments, signal });
-      return { text: 'Le brouillon a été créé dans Gmail avec ' + attachments.length + ' pièces jointes.', gmailUrl: draft.url };
+      signal.throwIfAborted();
+      if (draft.composeUrl) window.open(draft.composeUrl, '_blank', 'noopener,noreferrer');
+      return { text: 'Le message est prêt dans Gmail avec ' + attachments.length + ' pièces jointes.', gmail: draft };
     });
   }
 
@@ -428,8 +435,8 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
           </button>
           <button type="button" className="sp-button sp-button--primary"
             disabled={!mail || !signatureReady || !authApi || !watchExists || !hasInsurance || !hasRegistration || Boolean(busy)}
-            onClick={createDraft}>
-            <Mail size={16} aria-hidden="true" /> Créer un brouillon Gmail
+            onClick={openInGmail}>
+            <Mail size={16} aria-hidden="true" /> Ouvrir dans Gmail
           </button>
         </div>
         {!canUseGmail && <p role="status">{GMAIL_DRAFT_CONFIGURATION_MESSAGE}</p>}
@@ -437,9 +444,15 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
       </section>
       <div className="port-call-status" aria-live="polite">
         {busy && <p role="status">{busy}</p>}
-        {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text} {notice.gmailUrl && (
-          <a href={notice.gmailUrl} target="_blank" rel="noopener noreferrer">Ouvrir mes brouillons Gmail</a>
-        )}</p>}
+        {notice && (
+          <p role={notice.error ? 'alert' : 'status'}>
+            {notice.text}{' '}
+            {notice.gmail?.composeUrl && (
+              <><a href={notice.gmail.composeUrl} target="_blank" rel="noopener noreferrer">Ouvrir la rédaction Gmail</a>{' '}</>
+            )}
+            {notice.gmail && <a href={notice.gmail.url} target="_blank" rel="noopener noreferrer">Ouvrir mes brouillons Gmail</a>}
+          </p>
+        )}
       </div>
     </div>
   );

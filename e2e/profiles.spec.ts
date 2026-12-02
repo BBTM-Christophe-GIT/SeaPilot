@@ -119,7 +119,7 @@ for (const profile of profiles) {
       await departureUndefined.uncheck();
       await departure.fill(day + 'T17:00');
       await expect(preview).toContainText('à 17:00.');
-      await expect(preview).toContainText('Caractéristiques du navire');
+      await expect(preview).toContainText('Caractéristiques du CI VESSEL ASSIGNED');
       for (const value of ['30,4 m', '10,4 m', '3,1 m', 'CI PORT CALL 01', '9000003']) {
         await expect(preview).toContainText(value);
       }
@@ -130,6 +130,8 @@ for (const profile of profiles) {
       await expect(preview).toContainText('CI BARGE ESCALE');
       await expect(preview).toContainText('42,2 m');
       await expect(preview).toContainText('2,45 m');
+      const message = await preview.innerText();
+      expect(message.indexOf('Longueur du convoi')).toBeGreaterThan(message.indexOf('Caractéristiques du remorqué'));
       await expect(preview).toContainText('n’aura pas besoin de service portuaire');
       await expect(preview).toContainText('Dieppe, quai Henri IV');
       await expect(preview).toContainText('captain.port-call@seapilot-ci.example.invalid');
@@ -140,7 +142,7 @@ for (const profile of profiles) {
       await expect(preview).toContainText('nous aurons besoin des services portuaires suivants');
       await expect(preview).toContainText('devra s’avitailler en eau');
       await expect(preview.getByRole('button', { name: 'Copier le mail' })).toBeEnabled();
-      await expect(preview.getByRole('button', { name: 'Créer un brouillon Gmail' })).toBeDisabled();
+      await expect(preview.getByRole('button', { name: 'Ouvrir dans Gmail' })).toBeDisabled();
       await expect(preview).toContainText("Rapprochez-vous de Christophe MINASSIAN pour configurer l'envoi automatique de l'email depuis votre boite Gmail");
 
       const attachments = page.getByRole('region', { name: 'Pièces jointes', exact: true });

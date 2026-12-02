@@ -96,13 +96,16 @@ async function prepareCall(departureDateUnknown = false) {
   } else {
     fireEvent.change(screen.getByLabelText('Date et heure de départ de l’escale'), { target: { value: `${arrivalDay}T17:00` } });
   }
-  const gmailButton = screen.getByRole('button', { name: 'Créer un brouillon Gmail' });
+  const gmailButton = screen.getByRole('button', { name: 'Ouvrir dans Gmail' });
   await waitFor(() => expect(gmailButton).toBeEnabled());
   return { user, gmailButton };
 }
 
 describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -125,6 +128,7 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
   });
 
   it('joint la crew list de l’unique bordée et tous les certificats affichés même sans date de départ', async () => {
+    const popup = vi.spyOn(window, 'open').mockReturnValue(null);
     const { user, gmailButton } = await prepareCall(true);
     const filesRegion = screen.getByRole('region', { name: 'Pièces jointes' });
     certificates.forEach((item) => expect(within(filesRegion).getByRole('button', { name: item.name })).toBeVisible());
@@ -139,6 +143,7 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     await user.click(gmailButton);
 
     expect(await screen.findByRole('link', { name: 'Ouvrir mes brouillons Gmail' })).toBeVisible();
+    expect(popup).not.toHaveBeenCalled();
     expect(fetchPortCallCaptainContact).toHaveBeenCalledWith(client, {
       projectId: project.id, vesselId, date: arrivalDay, watchGroup: watch.name,
     });
@@ -159,6 +164,21 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
       }),
       attachments: [workbook, ...certificates.map((item) => certificateFiles.get(item.id))],
     }));
+  });
+
+  it('ouvre directement la rédaction lorsque Gmail fournit son lien et laisse le lien accessible', async () => {
+    const composeUrl = 'https://mail.google.com/mail/u/dispatch%40example.test/#drafts?compose=TestComposeReference';
+    const draftsUrl = 'https://mail.google.com/mail/?authuser=dispatch%40example.test#drafts';
+    const popup = vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(createGmailDraft).mockResolvedValue({ id: 'draft-id', url: draftsUrl, composeUrl });
+
+    const { user, gmailButton } = await prepareCall();
+    await user.click(gmailButton);
+
+    expect(await screen.findByRole('link', { name: 'Ouvrir la rédaction Gmail' })).toHaveAttribute('href', composeUrl);
+    expect(screen.getByRole('link', { name: 'Ouvrir mes brouillons Gmail' })).toHaveAttribute('href', draftsUrl);
+    expect(popup).toHaveBeenCalledExactlyOnceWith(composeUrl, '_blank', 'noopener,noreferrer');
+    expect(createGmailDraft).toHaveBeenCalledTimes(1);
   });
 
   it('garde le numéro du navire si un des deux champs est renseigné', async () => {

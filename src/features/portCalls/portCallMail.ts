@@ -21,7 +21,6 @@ export interface PortCallMailInput {
   departureDateTime?: string;
   services: readonly PortCallService[];
   supplies: readonly PortCallSupply[];
-  registrationName?: string;
 }
 
 export interface PortCallMail {
@@ -63,19 +62,16 @@ function formatMeasurement(value: number | null | undefined, unit: 'm' | 't' = '
 
 type CharacteristicRow = [label: string, value: string];
 
-function vesselCharacteristicRows({ characteristics, convoyLength }: PortCallMailInput): CharacteristicRow[] {
+function vesselCharacteristicRows(characteristics: PortCallMailInput['characteristics']): CharacteristicRow[] {
   const length = /^([0-9]+(?:[.,][0-9]+)?)\s*(?:m(?:ètres?)?)?$/iu.exec(characteristics?.lengthOverall.trim() ?? '');
   const missing = 'Non renseigné';
-  const rows: CharacteristicRow[] = [
+  return [
     ['Longueur hors tout', formatMeasurement(length ? Number(length[1].replace(',', '.')) : undefined) ?? missing],
     ['Largeur hors tout', formatMeasurement(characteristics?.beamOverallM) ?? missing],
     ['Tirant d’eau', formatMeasurement(characteristics?.draftMeters) ?? missing],
     ['Immatriculation', singleLine(characteristics?.registrationNumber) || missing],
     ['Numéro IMO', singleLine(characteristics?.imoNumber) || missing],
   ];
-  const convoy = formatMeasurement(convoyLength, 'm', CONVOY_MEASUREMENT);
-  if (convoy) rows.push(['Longueur du convoi', convoy]);
-  return rows;
 }
 
 function towedCharacteristicRows(towed: PortCallTowedCharacteristics): CharacteristicRow[] {
@@ -130,18 +126,20 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
   const services = PORT_CALL_SERVICES.filter((service) => input.services.includes(service));
   const supplies = PORT_CALL_SUPPLIES.filter((supply) => input.supplies.includes(supply))
     .map((supply) => supply === 'Carburant' ? 'en carburant' : 'en eau');
-  const characteristics = vesselCharacteristicRows(input);
+  const characteristics = vesselCharacteristicRows(input.characteristics);
   const towedGroups = input.towedCharacteristics?.map(towedCharacteristicRows).filter((rows) => rows.length);
+  const convoy = formatMeasurement(input.convoyLength, 'm', CONVOY_MEASUREMENT);
   const paragraphs: MailParagraph[] = [
     { text: 'Bonjour,' },
     { text: `Notre remorqueur « ${vessel} », en partance de ${singleLine(input.departurePort)} pour ${singleLine(input.arrivalPort)}, souhaiterait faire escale à ${location} ${schedule}` },
+    { text: `Caractéristiques du ${vessel}`, characteristicGroups: [characteristics] },
   ];
-  paragraphs.push({ text: 'Caractéristiques du navire', characteristicGroups: [characteristics] });
   if (towedGroups?.length) paragraphs.push({ text: 'Caractéristiques du remorqué', characteristicGroups: towedGroups });
+  if (convoy) paragraphs.push({ text: `Longueur du convoi : ${convoy}` });
   paragraphs.push(
     {
       text: 'Je vous prie de trouver ci-joint les documents suivants :',
-      items: ['Crew list', singleLine(input.registrationName) || 'Certificat d’enregistrement', 'Certificats d’assurance'],
+      items: ['Crew list', 'Certificat d’enregistrement', 'Certificats d’assurance'],
     },
     services.length
       ? { text: 'À l’arrivée, nous aurons besoin des services portuaires suivants :', items: services }
