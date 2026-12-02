@@ -174,6 +174,66 @@ describe('independent expense rebilling month', () => {
     expect(mocks.export.mock.calls[0][1]).toMatchObject({ period: { id: 20, periodMonth: '2026-10-01' }, expenses: [expect.objectContaining({ invoiceDate: '2026-08-19', billingPeriodId: 20 })] });
   });
 
+  it('synchronizes the month, invoice settings, and monthly rebilling with a full month selected in the calendar', async () => {
+    const user = userEvent.setup();
+    const november = period({ id: 25, periodMonth: '2026-11-01', invoiceNumber: 'FACTURE-NOVEMBRE' });
+    const december = period({ id: 50, periodMonth: '2026-12-01', invoiceNumber: 'FACTURE-DECEMBRE' });
+    const rebilledInDecember = expense({
+      billingPeriodId: december.id, invoiceDate: '2026-11-23', invoiceNumber: 'FOURNISSEUR-NOVEMBRE',
+    });
+    await mount(billingData({ periods: [november, december], expenses: [rebilledInDecember] }), '2026-11');
+    expect(screen.getByLabelText('Numéro de facture')).toHaveValue('FACTURE-NOVEMBRE');
+
+    const month = screen.getByLabelText('Mois', { exact: true });
+    const calendar = within(screen.getByRole('region', { name: 'Calendrier de facturation' }));
+    await user.click(calendar.getByRole('button', { name: 'mardi 1 décembre 2026' }));
+    expect(month).toHaveValue('2026-12');
+    expect(screen.getByLabelText('Numéro de facture')).toHaveValue('FACTURE-DECEMBRE');
+    expectExpenseCount(0);
+
+    const lastDay = calendar.getByRole('button', { name: 'jeudi 31 décembre 2026' });
+    await waitFor(() => expect(lastDay).toBeEnabled());
+    await user.click(lastDay);
+    expect(month).toHaveValue('2026-12');
+    expect(calendar.getAllByRole('button', { pressed: true })).toHaveLength(31);
+    expectExpenseCount(1);
+    expect(expenseSection().getByText('FOURNISSEUR-NOVEMBRE')).toBeVisible();
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Prévisualiser le PDF' })).toBeEnabled());
+    await preview(user);
+    expect(mocks.export.mock.calls[0][1]).toMatchObject({
+      period: { id: december.id, periodMonth: '2026-12-01' },
+      startDate: '2026-12-01', endDate: '2026-12-31', expenses: [rebilledInDecember],
+    });
+
+    await selectMonth('2026-11');
+    expect(calendar.getByText('Du 1 novembre 2026 au 30 novembre 2026')).toBeVisible();
+    expectExpenseCount(0);
+  });
+
+  it('keeps unsaved invoice settings when a calendar month change is cancelled', async () => {
+    const user = userEvent.setup();
+    const confirmMonthChange = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    mocks.savePeriod.mockResolvedValue(period({ invoiceNumber: 'FACTURE-AOUT-CORRIGEE' }));
+    await mount();
+
+    const invoice = screen.getByLabelText('Numéro de facture');
+    const month = screen.getByLabelText('Mois', { exact: true });
+    const septemberDay = screen.getByRole('button', { name: 'mardi 1 septembre 2026' });
+    fireEvent.change(invoice, { target: { value: 'FACTURE-AOUT-CORRIGEE' } });
+    await user.click(septemberDay);
+    expect(confirmMonthChange).toHaveBeenCalledTimes(1);
+    expect(month).toHaveValue('2026-08');
+    expect(invoice).toHaveValue('FACTURE-AOUT-CORRIGEE');
+
+    await user.click(screen.getByRole('button', { name: 'Enregistrer la fiche du mois' }));
+    expect(await screen.findByText('Paramètres du mois enregistrés.')).toBeVisible();
+    await user.click(septemberDay);
+    expect(confirmMonthChange).toHaveBeenCalledTimes(1);
+    expect(month).toHaveValue('2026-09');
+    expect(invoice).toHaveValue('');
+  });
+
   it('synchronizes the expense rows, totals, and export with the selected days across months', async () => {
     const user = userEvent.setup();
     const september = period({ id: 15, periodMonth: '2026-09-01' });
@@ -201,6 +261,7 @@ describe('independent expense rebilling month', () => {
     expect(expenseSection().getByText('FIN-SEPTEMBRE')).toBeVisible();
 
     await user.click(calendar.getByRole('button', { name: 'jeudi 1 octobre 2026' }));
+    expect(screen.getByLabelText('Mois', { exact: true })).toHaveValue('2026-09');
     expectExpenseCount(2);
     expectSelectedTotal('300,00');
     expect(expenseSection().queryByText('FACTURE-ANTERIEURE')).not.toBeInTheDocument();
@@ -216,7 +277,8 @@ describe('independent expense rebilling month', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Prévisualiser le PDF' })).toBeEnabled());
     await preview(user);
     expect(mocks.export.mock.calls[0][1]).toMatchObject({
-      startDate: '2026-09-30', endDate: '2026-10-01', expenses: [septemberExpense, octoberExpense],
+      period: { id: september.id }, startDate: '2026-09-30', endDate: '2026-10-01',
+      expenses: [septemberExpense, octoberExpense],
     });
     expect(mocks.export.mock.calls[0][2]).toEqual([
       expect.objectContaining({ billingPeriodId: october.id, chargeableExpenseId: octoberExpense.id }),
@@ -242,7 +304,9 @@ describe('independent expense rebilling month', () => {
     expect(screen.getByLabelText('Numéro de facture')).toHaveValue('BROUILLON-AOUT');
     expect(screen.getByLabelText('Commentaires', { exact: true })).toHaveValue('Commentaire août');
     expectExpenseCount(0);
+    const confirmMonthChange = vi.spyOn(window, 'confirm').mockReturnValue(true);
     await selectMonth('2026-10');
+    expect(confirmMonthChange).toHaveBeenCalledTimes(1);
     expectExpenseCount(1);
     expect(screen.getByLabelText('Numéro de facture')).toHaveValue('');
     expect(mocks.savePeriod).not.toHaveBeenCalled();
