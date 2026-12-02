@@ -7,6 +7,7 @@ import {
   buildPlanningCrewList,
   generatePlanningCrewList,
   inferPlanningBirthCountry,
+  planningCrewListWatchDetails,
   planningIdentityDocumentLabel,
 } from './planningCrewList';
 
@@ -39,6 +40,27 @@ describe('planning crew list', () => {
     expect(planningIdentityDocumentLabel('Passeport')).toBe('passport');
     expect(inferPlanningBirthCountry('Dakar')).toBe('Senegal');
     expect(inferPlanningBirthCountry('Cherbourg-en-Cotentin')).toBe('France');
+  });
+
+  it('identifies the issuer’s watch and uses the captain planned for that day', () => {
+    const date = '2026-07-14';
+    const overview = createPlanningPreviewOverview(date);
+    const first = overview.assignments.find(({ vesselId, crewPersonId }) => vesselId === 1 && crewPersonId === 101)!;
+    overview.assignments.push({
+      ...first, id: 21_001, crewPersonId: 2_001, crewName: 'Elsa DURAND', captainName: 'Personnel remplacé',
+      assignmentRole: 'Matelot', watchGroup: 'Bordée 2',
+    });
+    overview.days.push({
+      id: 21_002, vesselId: 1, personId: 2_001, slot365: 'assignment:21001', workDate: date,
+      sourceLabel: 'seapilot-assignment-note', functionLabel: 'Capitaine', comments: '', sailorStatus: 'En Mer',
+      crewName: 'Elsa DURAND', captainName: '', vesselName: 'GOURY', disembarkOn: '', yearNumber: 2026,
+      monthNumber: 7, monthLabel: '', dayNumber: 14, dayStatus: '', rhythmLabel: '', watchGroup: 'Bordée 2',
+      departureOn: '', workedHours: null, rest24h: null, cumulative7d: null,
+    });
+    expect(planningCrewListWatchDetails(overview, 1, date, 2_001)).toEqual([
+      { name: 'Bordée 1', captainName: 'Pierre LEPRETRE', includesIssuer: false },
+      { name: 'Bordée 2', captainName: 'Elsa DURAND', includesIssuer: true },
+    ]);
   });
 
   it('generates a valid styled Excel workbook with an A4 landscape crew-list sheet', async () => {

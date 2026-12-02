@@ -63,6 +63,7 @@ describe('module access', () => {
       ['Audits', 'Audit ISM Interne', 'submenu'],
       ['Audits', 'Audit Client', 'submenu'],
       ['Opérations', 'Opération en Mer', 'submenu'],
+      ['Opérations', 'Demande d’escale', 'submenu'],
       ['Opérations', 'Daily Progress Report', 'submenu'],
       ['Opérations', 'Projets', 'submenu'],
       ['Opérations', 'Navires', 'submenu'],

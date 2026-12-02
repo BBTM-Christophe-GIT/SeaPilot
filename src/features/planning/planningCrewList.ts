@@ -37,6 +37,8 @@ export interface PlanningGeneratedCrewList {
   fileName: string;
 }
 
+export type PlanningCrewListOverview = Pick<PlanningOverview, 'vessels' | 'people' | 'assignments' | 'periods' | 'days'>;
+
 function activeOn(date: string, startsOn: string, endsOn: string): boolean {
   return startsOn <= date && endsOn >= date;
 }
@@ -46,6 +48,7 @@ interface CrewListCandidate {
   crewName: string;
   assignmentRole: string;
   watchGroup: string;
+  captainName?: string;
 }
 
 const SHIP_OWNER_NAME = 'Benjamin BON';
@@ -135,7 +138,7 @@ export function planningIdentityDocumentLabel(value: string): string {
   return value;
 }
 
-function crewListCandidates(overview: PlanningOverview, vesselId: number, date: string): CrewListCandidate[] {
+function crewListCandidates(overview: PlanningCrewListOverview, vesselId: number, date: string): CrewListCandidate[] {
   const eventsByAssignmentId = new Map(getAllPlanningCrewEvents(overview)
     .filter((event) => event.assignmentId).map((event) => [event.assignmentId, event]));
   const assignments: CrewListCandidate[] = overview.assignments
@@ -146,6 +149,7 @@ function crewListCandidates(overview: PlanningOverview, vesselId: number, date: 
       assignmentRole: eventsByAssignmentId.has(assignment.id)
         ? planningEventFunctionOnDate(eventsByAssignmentId.get(assignment.id)!, date) : assignment.assignmentRole,
       watchGroup: assignment.watchGroup || 'Affectation',
+      captainName: assignment.captainName === '-' ? '' : assignment.captainName,
     }));
   const nativeKeys = new Set(assignments.map((assignment) => assignment.personId ? `person:${assignment.personId}` : `name:${assignment.crewName}`));
   const periods: CrewListCandidate[] = overview.periods
@@ -160,16 +164,37 @@ function crewListCandidates(overview: PlanningOverview, vesselId: number, date: 
   return [...assignments, ...periods];
 }
 
-export function availablePlanningCrewListBoards(overview: PlanningOverview, vesselId: number, date: string): string[] {
+export function availablePlanningCrewListBoards(overview: PlanningCrewListOverview, vesselId: number, date: string): string[] {
   return [...new Set(crewListCandidates(overview, vesselId, date).map((assignment) => assignment.watchGroup))]
     .sort((left, right) => left.localeCompare(right, 'fr', { numeric: true }));
+}
+
+export function planningCrewListWatchDetails(
+  overview: PlanningCrewListOverview, vesselId: number, date: string, issuerPersonId: number | null,
+): Array<{ name: string; captainName: string; includesIssuer: boolean }> {
+  const watches = new Map<string, CrewListCandidate[]>();
+  for (const candidate of crewListCandidates(overview, vesselId, date)) {
+    const watch = watches.get(candidate.watchGroup);
+    if (watch) watch.push(candidate);
+    else watches.set(candidate.watchGroup, [candidate]);
+  }
+  return [...watches].sort(([left], [right]) => left.localeCompare(right, 'fr', { numeric: true }))
+    .map(([name, members]) => {
+      const actualCaptains = members.filter(({ assignmentRole }) => /^(?:capitaine|captain|commandant)$/i.test(assignmentRole.trim()))
+        .map(({ crewName }) => crewName);
+      return {
+        name,
+        captainName: [...new Set((actualCaptains.length ? actualCaptains : members.map(({ captainName }) => captainName)).filter(Boolean))].join(' / '),
+        includesIssuer: issuerPersonId !== null && members.some(({ personId }) => personId === issuerPersonId),
+      };
+    });
 }
 
 function personMissingCrewListData(person: PlanningPerson): boolean {
   return !person.birthDate || !person.birthPlace || !person.identityDocumentType || !person.identityDocumentNumber;
 }
 
-export function buildPlanningCrewList(overview: PlanningOverview, input: PlanningCrewListInput): PlanningCrewListDocument {
+export function buildPlanningCrewList(overview: PlanningCrewListOverview, input: PlanningCrewListInput): PlanningCrewListDocument {
   const vessel = overview.vessels.find((item) => item.id === input.vesselId);
   if (!vessel) throw new Error('Sélectionnez un navire valide.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new Error('Sélectionnez une date valide.');

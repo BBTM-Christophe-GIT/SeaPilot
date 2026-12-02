@@ -82,6 +82,19 @@ join public.vessels vessel on vessel.company_id = person.company_id and vessel.a
 join public.people captain on captain.sailor_number = 'CI-BROWSER-2'
 where person.sailor_number in ('CI-BROWSER-1', 'CI-BROWSER-2');
 
+update public.vessels vessel
+set contact_phone = '+33 2 00 00 00 01', contact_email = 'vessel@seapilot-ci.example.invalid'
+from public.companies company
+where company.id = vessel.company_id and company.code = 'seapilot-browser-ci' and vessel.acronym = 'CI-A';
+
+insert into public.projects (company_id, title, source_label, delivery_port, redelivery_port)
+select company.id, 'Trajet de recette Demande d’escale', 'seapilot_browser_port_call', 'Le Havre', 'Cherbourg, quai de France'
+from public.companies company
+where company.code = 'seapilot-browser-ci' and not exists (
+  select 1 from public.projects project
+  where project.company_id = company.id and project.source_label = 'seapilot_browser_port_call'
+);
+
 -- Publish the existing assignments and two adjacent one-day missions for both field profiles.
 insert into public.planning_releases (company_id, version_number, snapshot, published_by, published_by_name)
 select vessel.company_id, 1 + coalesce((select max(release.version_number)
@@ -89,19 +102,20 @@ select vessel.company_id, 1 + coalesce((select max(release.version_number)
   public.planning_release_snapshot(vessel.company_id) || jsonb_build_object('projects', jsonb_build_array(
     jsonb_build_object('id', 601, 'title', 'P601 - Assistance et remorquage portuaire à Cherbourg',
       'starts_on', current_date, 'ends_on', current_date, 'primary_vessel_id', vessel.id,
-      'primary_vessel_name', vessel.name, 'event_type', 'operation', 'status', 'Confirmé',
+      'primary_vessel_name', vessel.name, 'event_type', 'operation', 'status', 'Confirmé', 'catalog_project_id', project.id,
       'source_label', 'seapilot_browser_ci'),
     jsonb_build_object('id', 602, 'title', 'P602 - Inspection et assistance portuaire à Cherbourg',
       'starts_on', current_date + 1, 'ends_on', current_date + 1, 'primary_vessel_id', vessel.id,
-      'primary_vessel_name', vessel.name, 'event_type', 'operation', 'status', 'Confirmé',
+      'primary_vessel_name', vessel.name, 'event_type', 'operation', 'status', 'Confirmé', 'catalog_project_id', project.id,
       'source_label', 'seapilot_browser_ci')
   )), 'c1b00000-0000-4000-8000-000000000002'::uuid, 'CI CAPITAINE'
 from public.vessels vessel
 join public.companies company on company.id = vessel.company_id and company.code = 'seapilot-browser-ci'
+join public.projects project on project.company_id = company.id and project.source_label = 'seapilot_browser_port_call'
 where vessel.acronym = 'CI-A' and not exists (
   select 1 from public.planning_releases release
   where release.company_id = vessel.company_id and release.snapshot -> 'projects' @> jsonb_build_array(
-    jsonb_build_object('source_label', 'seapilot_browser_ci', 'id', 602, 'starts_on', current_date + 1)
+    jsonb_build_object('source_label', 'seapilot_browser_ci', 'id', 602, 'starts_on', current_date + 1, 'catalog_project_id', project.id)
   )
 );
 

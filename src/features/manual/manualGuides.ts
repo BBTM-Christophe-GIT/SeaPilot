@@ -239,6 +239,16 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
     ],
     reminders: ['Pour les procédures approuvées et diffusées, utilisez en priorité Procédures QHSE.'],
   },
+  portCalls: {
+    purpose: 'Préparer un mail de demande d’escale à partir du planning, avec la crew list et les certificats du navire.',
+    access: 'Ouvrez Opérations → Demande d’escale. Les projets, les équipages et les certificats affichés dépendent des droits de votre compte.',
+    steps: [
+      { title: 'Renseigner l’escale', detail: 'Cliquez sur Nouvelle demande et choisissez un projet sur les cinq jours affichés. Vérifiez le navire, le port et le quai. Vous pouvez choisir un autre port dans le répertoire et préciser un quai. Saisissez les heures locales de Paris à l’arrivée et au départ.' },
+      { title: 'Préparer les pièces jointes', detail: 'Cochez les services portuaires et l’avitaillement souhaités. La crew list correspond à votre bordée à la date d’arrivée. Si vous ne faites pas partie de cette bordée, choisissez-en une parmi celles affichées avec le nom du capitaine. Vérifiez la crew list et les certificats dans la liste des pièces jointes.' },
+      { title: 'Préparer le mail', detail: 'Vérifiez l’aperçu et les coordonnées reprises de Navires. Copiez le mail ou créez le brouillon dans le compte Gmail associé à votre session. Ouvrez ensuite vos brouillons Gmail pour renseigner le destinataire, relire et envoyer le mail.' },
+    ],
+    reminders: ['La demande est préparée à l’écran et le brouillon est conservé dans Gmail. Les coordonnées du navire se modifient dans Navires.'],
+  },
   seaOperations: {
     purpose: 'Préparer une opération en mer et conserver la décision GO ou NO GO du Capitaine selon le formulaire OPE-FOR-10-C.',
     access: 'Le module est accessible à tous les profils dans Opérations. Les droits de modification dépendent du dossier. La signature est réservée au compte réel du Capitaine affecté au navire, selon les autorisations contrôlées par le serveur.',

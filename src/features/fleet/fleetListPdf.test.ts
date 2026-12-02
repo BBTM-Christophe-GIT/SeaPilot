@@ -19,7 +19,7 @@ const vessel: FleetVessel = {
   navigationCategory: 'Catégorie 2', beamOverallM: 8.5, draftMeters: 2.65, lightshipTonnes: 400, deadweightTonnes: 100,
   safeManning: 4, mainEngine: 'CATERPILLAR C3512 B', mainEnginePowerKw: 750, bowThrusterPowerKw: 75,
   gensets: '', maxSpeedKnots: 12.5, bollardPullTonnes: 12, fuelCapacityM3: 110,
-  rangeDescription: '', deckEquipment: '', electronicsCommunications: '', accommodation: '', liabilityInsurer: '',
+  rangeDescription: '', deckEquipment: '', electronicsCommunications: '', accommodation: '', liabilityInsurer: '', contactPhone: '', contactEmail: '',
 };
 
 const fleet = [

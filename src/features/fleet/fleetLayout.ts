@@ -55,6 +55,8 @@ const categories = [
       field('mmsi', 'MMSI', 'MMSI', v => v.mmsi),
       field('flagState', 'Pavillon', 'Flag', (v, language) => language === 'en' && v.flagState === 'France' ? 'French' : v.flagState),
       field('acronym', 'Acronyme', 'Acronym', v => v.acronym, internal),
+      field('contactPhone', 'Numéro de téléphone', 'Telephone number', v => v.contactPhone, internal),
+      field('contactEmail', 'Mail', 'Email', v => v.contactEmail, { ...wide, ...internal }),
     ],
   },
   {

@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.130.0** ajoute **Opérations → Demande d’escale** et les coordonnées de contact des navires. Appliquer `20261202095430_fleet_vessel_contacts.sql`, `20261202111000_port_call_navigation.sql` et `20261202111500_port_call_planning_projects.sql` avant le frontend. Voir [Demande d’escale](./port-call-requests.md).
+
 La version **3.129.0** ajoute **Imprimer mon planning**. Le PDF couvre 1 à 12 mois sur une page A4 paysage à partir du premier jour du mois en cours. Les bandes colorées regroupent les jours consécutifs portant le même navire, statut ou commentaire. Aucune migration requise.
 
 La version **3.128.2** affiche **Collaborateurs en poste** dans les filtres du rapport RH. Elle retire la mention « Périmètre RH » de la carte **Turnover CDI** et l’indicateur **Sorties tous contrats** de la sélection du rapport. Aucune migration requise.
