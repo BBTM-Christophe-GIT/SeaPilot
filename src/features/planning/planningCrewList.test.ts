@@ -47,7 +47,7 @@ describe('planning crew list', () => {
     const overview = createPlanningPreviewOverview(date);
     const first = overview.assignments.find(({ vesselId, crewPersonId }) => vesselId === 1 && crewPersonId === 101)!;
     overview.assignments.push({
-      ...first, id: 21_001, crewPersonId: 2_001, crewName: 'Elsa DURAND', captainName: 'Personnel remplacé',
+      ...first, id: 21_001, crewPersonId: 2_001, crewName: 'Elsa Durand', captainName: 'Personnel remplacé',
       assignmentRole: 'Matelot', watchGroup: 'Bordée 2',
     });
     overview.days.push({
@@ -61,6 +61,38 @@ describe('planning crew list', () => {
       { name: 'Bordée 1', captainName: 'Pierre LEPRETRE', includesIssuer: false },
       { name: 'Bordée 2', captainName: 'Elsa DURAND', includesIssuer: true },
     ]);
+  });
+
+  it('formats the captain using identity fields when authorized and the published name otherwise', () => {
+    const date = '2026-07-14';
+    const overview = createPlanningPreviewOverview(date);
+    const assignments = overview.assignments.map((assignment) => assignment.crewPersonId === 101
+      ? { ...assignment, crewName: 'Jean-Louis DE LA ROCHE' } : assignment);
+    const captain = overview.people.find(({ id }) => id === 101)!;
+    const ownPerson = overview.people.find(({ id }) => id === 104)!;
+    const readByCaptain = { ...overview, assignments, people: [{ ...captain, firstName: 'Jean-Louis', lastName: 'de La Roche' }] };
+    const readByMarin = { ...overview, assignments, people: [ownPerson] };
+    expect(planningCrewListWatchDetails(readByCaptain, 1, date, 101)).toEqual([
+      { name: 'Bordée 1', captainName: 'Jean-Louis DE LA ROCHE', includesIssuer: true },
+    ]);
+    expect(planningCrewListWatchDetails(readByMarin, 1, date, 104)).toEqual([
+      { name: 'Bordée 1', captainName: 'Jean-Louis DE LA ROCHE', includesIssuer: true },
+    ]);
+  });
+
+  it('keeps the named captain only if no explicit alternate duty or absence rules it out', () => {
+    const date = '2026-07-14';
+    const overview = createPlanningPreviewOverview(date);
+    const assignments = overview.assignments.map((assignment) => assignment.crewPersonId === 101
+      ? { ...assignment, assignmentRole: 'Pont' } : assignment);
+    expect(planningCrewListWatchDetails({ ...overview, assignments }, 1, date, 104)[0].captainName).toBe('Pierre LEPRETRE');
+
+    const offDuty = assignments.map((assignment) => assignment.crewPersonId === 101
+      ? { ...assignment, statusLabel: 'Repos' } : assignment);
+    const demoted = assignments.map((assignment) => assignment.crewPersonId === 101
+      ? { ...assignment, assignmentRole: 'Matelot' } : assignment);
+    expect(planningCrewListWatchDetails({ ...overview, assignments: offDuty }, 1, date, 104)[0].captainName).toBe('');
+    expect(planningCrewListWatchDetails({ ...overview, assignments: demoted }, 1, date, 104)[0].captainName).toBe('');
   });
 
   it('generates a valid styled Excel workbook with an A4 landscape crew-list sheet', async () => {

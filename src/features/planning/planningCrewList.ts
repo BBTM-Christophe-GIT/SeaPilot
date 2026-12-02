@@ -1,6 +1,7 @@
-import type { PlanningOverview, PlanningPerson } from './planningQueries';
-import { getAllPlanningCrewEvents } from './planningModel';
+import { PLANNING_ASSIGNMENT_NOTE_SOURCE, type PlanningOverview, type PlanningPerson } from './planningQueries';
+import { getAllPlanningCrewEvents, normalizePlanningText } from './planningModel';
 import { planningEventFunctionOnDate } from './planningFunctions';
+import { formatCrewName } from './planningCrewPreferences';
 
 export type PlanningCrewListFormat = 'xlsx' | 'pdf';
 
@@ -48,6 +49,8 @@ interface CrewListCandidate {
   crewName: string;
   assignmentRole: string;
   watchGroup: string;
+  sailorStatus: string;
+  captainPersonId?: number | null;
   captainName?: string;
 }
 
@@ -141,6 +144,9 @@ export function planningIdentityDocumentLabel(value: string): string {
 function crewListCandidates(overview: PlanningCrewListOverview, vesselId: number, date: string): CrewListCandidate[] {
   const eventsByAssignmentId = new Map(getAllPlanningCrewEvents(overview)
     .filter((event) => event.assignmentId).map((event) => [event.assignmentId, event]));
+  const assignmentStatuses = new Map(overview.days
+    .filter((day) => day.workDate === date && day.sourceLabel === PLANNING_ASSIGNMENT_NOTE_SOURCE)
+    .map((day) => [day.slot365, day.sailorStatus.trim()]));
   const assignments: CrewListCandidate[] = overview.assignments
     .filter((assignment) => assignment.vesselId === vesselId && assignment.confirmationStatus !== 'cancelled' && activeOn(date, assignment.startsOn, assignment.endsOn))
     .map((assignment) => ({
@@ -149,6 +155,8 @@ function crewListCandidates(overview: PlanningCrewListOverview, vesselId: number
       assignmentRole: eventsByAssignmentId.has(assignment.id)
         ? planningEventFunctionOnDate(eventsByAssignmentId.get(assignment.id)!, date) : assignment.assignmentRole,
       watchGroup: assignment.watchGroup || 'Affectation',
+      sailorStatus: assignmentStatuses.get(`assignment:${assignment.id}`) || assignment.statusLabel,
+      captainPersonId: assignment.captainPersonId,
       captainName: assignment.captainName === '-' ? '' : assignment.captainName,
     }));
   const nativeKeys = new Set(assignments.map((assignment) => assignment.personId ? `person:${assignment.personId}` : `name:${assignment.crewName}`));
@@ -160,6 +168,7 @@ function crewListCandidates(overview: PlanningCrewListOverview, vesselId: number
       crewName: period.crewName,
       assignmentRole: period.functionLabel,
       watchGroup: period.watchGroup || 'Affectation',
+      sailorStatus: period.sailorStatus,
     }));
   return [...assignments, ...periods];
 }
@@ -169,9 +178,42 @@ export function availablePlanningCrewListBoards(overview: PlanningCrewListOvervi
     .sort((left, right) => left.localeCompare(right, 'fr', { numeric: true }));
 }
 
+function captainIsOnDuty(member: CrewListCandidate): boolean {
+  return !member.sailorStatus.trim() || ['ENMER', 'ATERRE', 'EMBARQUE'].includes(normalizePlanningText(member.sailorStatus));
+}
+
+function formatWatchCaptainName(person: PlanningPerson | undefined, source: string, date: string): string {
+  if (person && (!person.active || (person.hiredOn && person.hiredOn > date) || (person.departedOn && person.departedOn < date))) {
+    return '';
+  }
+  if (person?.firstName.trim() && person.lastName.trim()) return formatCrewName(person, 'first_last');
+  // The published assignment has a full name in this order even when the recipient cannot read the HR record.
+  const name = source.trim().replace(/\s+/g, ' ');
+  if (!name || name === '-' || /^(?:marin|capitaine) #\d+$/i.test(name)) return '';
+  const words = name.split(' ');
+  return words.length === 2 ? formatCrewName({ firstName: words[0], lastName: words[1] }, 'first_last') : name;
+}
+
+function watchCaptainName(members: CrewListCandidate[], people: Map<number, PlanningPerson>, date: string): string {
+  const captains = members.filter((member) => captainIsOnDuty(member)
+    && /^(?:capitaine|captain|commandant)$/i.test(member.assignmentRole.trim()))
+    .map((member) => ({ id: member.personId, name: member.crewName }));
+  // Match the named-captain fallback used by the port call contact reader.
+  const genericRoles = /^(?:crew|[eé]quipage|marin|officier|pont|machine|m[eé]canique)?$/i;
+  const candidates = captains.length ? captains : members
+    .filter(({ captainPersonId, captainName }) => (captainPersonId || captainName) && !members.some((recorded) =>
+      captainPersonId != null && recorded.personId === captainPersonId
+      && (!genericRoles.test(recorded.assignmentRole.trim()) || !captainIsOnDuty(recorded))))
+    .map((member) => ({ id: member.captainPersonId, name: member.captainName || '' }));
+  if (new Set(candidates.map(({ id, name }) => id ?? name)).size !== 1) return '';
+  return candidates.map(({ id, name }) => formatWatchCaptainName(id == null ? undefined : people.get(id), name, date))
+    .find(Boolean) || '';
+}
+
 export function planningCrewListWatchDetails(
   overview: PlanningCrewListOverview, vesselId: number, date: string, issuerPersonId: number | null,
 ): Array<{ name: string; captainName: string; includesIssuer: boolean }> {
+  const people = new Map(overview.people.map((person) => [person.id, person]));
   const watches = new Map<string, CrewListCandidate[]>();
   for (const candidate of crewListCandidates(overview, vesselId, date)) {
     const watch = watches.get(candidate.watchGroup);
@@ -179,15 +221,11 @@ export function planningCrewListWatchDetails(
     else watches.set(candidate.watchGroup, [candidate]);
   }
   return [...watches].sort(([left], [right]) => left.localeCompare(right, 'fr', { numeric: true }))
-    .map(([name, members]) => {
-      const actualCaptains = members.filter(({ assignmentRole }) => /^(?:capitaine|captain|commandant)$/i.test(assignmentRole.trim()))
-        .map(({ crewName }) => crewName);
-      return {
-        name,
-        captainName: [...new Set((actualCaptains.length ? actualCaptains : members.map(({ captainName }) => captainName)).filter(Boolean))].join(' / '),
-        includesIssuer: issuerPersonId !== null && members.some(({ personId }) => personId === issuerPersonId),
-      };
-    });
+    .map(([name, members]) => ({
+      name,
+      captainName: watchCaptainName(members, people, date),
+      includesIssuer: issuerPersonId !== null && members.some(({ personId }) => personId === issuerPersonId),
+    }));
 }
 
 function personMissingCrewListData(person: PlanningPerson): boolean {

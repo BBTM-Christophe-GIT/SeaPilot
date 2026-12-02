@@ -119,7 +119,9 @@ for (const profile of profiles) {
       await departureUndefined.uncheck();
       await departure.fill(day + 'T17:00');
       await expect(preview).toContainText('à 17:00.');
-      await expect(preview).toContainText('Caractéristiques du CI VESSEL ASSIGNED');
+      await expect(preview).toContainText('Caractéristique navire');
+      await expect(preview.locator('li')).toHaveText(['Crew list', 'Certificat d’enregistrement', 'Certificats d’assurance']);
+      await expect(preview).toContainText(/Sincères salutations,\s*CI CAPITAINE/u);
       for (const value of ['30,4 m', '10,4 m', '3,1 m', 'CI PORT CALL 01', '9000003']) {
         await expect(preview).toContainText(value);
       }
@@ -131,6 +133,7 @@ for (const profile of profiles) {
       await expect(preview).toContainText('42,2 m');
       await expect(preview).toContainText('2,45 m');
       const message = await preview.innerText();
+      expect(message).toMatch(/1 Demande d’escale[\s\S]+2 Documentation[\s\S]+3 Convoi[\s\S]+Caractéristique navire/u);
       expect(message.indexOf('Longueur du convoi')).toBeGreaterThan(message.indexOf('Caractéristiques du remorqué'));
       await expect(preview).toContainText('n’aura pas besoin de service portuaire');
       await expect(preview).toContainText('Dieppe, quai Henri IV');
