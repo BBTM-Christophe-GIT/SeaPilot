@@ -188,9 +188,9 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
   const captainContact = captainContactResult && 'data' in captainContactResult ? captainContactResult.data : null;
   const signaturePhone = useCaptainContact ? captainContact?.phone : vessel?.phone;
   const signatureEmail = useCaptainContact ? captainContact?.email : vessel?.email;
-  const signatureReady = !useCaptainContact || (
-    !awaitingCrew && (!captainContactRequired || Boolean(captainContactResult && 'data' in captainContactResult))
-  );
+  const crewUnavailable = Boolean(crewResource.result && 'error' in crewResource.result);
+  const signatureReady = (!awaitingCrew || (crewUnavailable && !useCaptainContact))
+    && (!captainContactRequired || Boolean(captainContactResult && 'data' in captainContactResult));
   const canDownloadAttachments = Boolean(availableCertificates && !awaitingCrew && (watchExists || availableCertificates.length > 0));
   const callPort = (useCustomPort ? customPort : arrivalPort).trim();
   const callQuay = (useCustomPort ? customQuay : project.arrivalQuay).trim();
@@ -212,7 +212,7 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
   const mail = vessel && characteristics !== undefined && towedCharacteristics !== undefined && !convoyLengthError && departurePort.trim() && arrivalPort.trim() && callPort
     && isPlanningLocalDateTime(arrival) && (departureDateUnknown || isPlanningLocalDateTime(departure)) && !timeError
     ? buildPortCallMail({
-      vesselName: vessel.name, vesselPhone: signaturePhone, vesselEmail: signatureEmail,
+      vesselName: vessel.name, vesselPhone: signaturePhone, vesselEmail: signatureEmail, captainName: selectedWatch?.captainName,
       departurePort, arrivalPort, callPort, callQuay,
       arrivalDateTime: arrival, departureDateTime: departureDateUnknown ? undefined : departure, services, supplies,
       characteristics: characteristics ?? undefined, convoyLength, towedCharacteristics,

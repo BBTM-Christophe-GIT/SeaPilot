@@ -10,6 +10,7 @@ export interface PortCallMailInput {
   vesselName: string;
   vesselPhone?: string | null;
   vesselEmail?: string | null;
+  captainName?: string | null;
   characteristics?: PortCallVesselCharacteristics | null;
   towedCharacteristics?: readonly PortCallTowedCharacteristics[];
   convoyLength?: number;
@@ -108,6 +109,8 @@ function signatureHtml(vessel: string, phone: string, email: string): string {
 
 interface MailParagraph {
   text: string;
+  heading?: boolean;
+  label?: string;
   items?: readonly string[];
   characteristicGroups?: readonly (readonly CharacteristicRow[])[];
 }
@@ -116,6 +119,7 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
   const vessel = singleLine(input.vesselName);
   const phone = singleLine(input.vesselPhone);
   const email = singleLine(input.vesselEmail);
+  const captain = singleLine(input.captainName);
   const port = singleLine(input.callPort);
   const quay = singleLine(input.callQuay);
   const location = quay ? `${port}, ${quay}` : port;
@@ -131,42 +135,48 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
   const convoy = formatMeasurement(input.convoyLength, 'm', CONVOY_MEASUREMENT);
   const paragraphs: MailParagraph[] = [
     { text: 'Bonjour,' },
+    { text: '1 Demande d’escale', heading: true },
     { text: `Notre remorqueur « ${vessel} », en partance de ${singleLine(input.departurePort)} pour ${singleLine(input.arrivalPort)}, souhaiterait faire escale à ${location} ${schedule}` },
-    { text: `Caractéristiques du ${vessel}`, characteristicGroups: [characteristics] },
-  ];
-  if (towedGroups?.length) paragraphs.push({ text: 'Caractéristiques du remorqué', characteristicGroups: towedGroups });
-  if (convoy) paragraphs.push({ text: `Longueur du convoi : ${convoy}` });
-  paragraphs.push(
-    {
-      text: 'Je vous prie de trouver ci-joint les documents suivants :',
-      items: ['Crew list', 'Certificat d’enregistrement', 'Certificats d’assurance'],
-    },
     services.length
       ? { text: 'À l’arrivée, nous aurons besoin des services portuaires suivants :', items: services }
       : { text: `À l’arrivée, « ${vessel} » n’aura pas besoin de service portuaire (ni pilotage, ni remorquage, ni lamanage).` },
-  );
+  ];
   if (supplies.length) {
     paragraphs.push({ text: `« ${vessel} » devra s’avitailler ${supplies.join(' et ')}.` });
   }
   paragraphs.push(
+    { text: '2 Documentation', heading: true },
+    {
+      text: 'Je vous prie de trouver ci-joint les documents suivants :',
+      items: ['Crew list', 'Certificat d’enregistrement', 'Certificats d’assurance'],
+    },
+    { text: input.towedCharacteristics?.length ? '3 Convoi' : '3 Navire', heading: true },
+    { text: 'Caractéristique navire', characteristicGroups: [characteristics] },
+  );
+  if (towedGroups?.length) paragraphs.push({ text: 'Caractéristiques du remorqué', characteristicGroups: towedGroups });
+  if (convoy) paragraphs.push({ label: 'Longueur du convoi :', text: convoy });
+  paragraphs.push(
     { text: 'N’hésitez pas à revenir vers nous si vous avez besoin d’éléments complémentaires.' },
-    { text: 'Sincères salutations,' },
+    { text: captain ? `Sincères salutations,\n${captain}` : 'Sincères salutations,' },
   );
 
-  const plainParagraphs = paragraphs.map(({ text, items, characteristicGroups }) => {
+  const plainParagraphs = paragraphs.map(({ text, label, items, characteristicGroups }) => {
     if (characteristicGroups) {
       const details = characteristicGroups.map((rows) => rows.map(([label, value]) => `${label} : ${value}`).join('\n'));
       return `${text}\n${details.join('\n\n')}`;
     }
-    return [text, ...(items ?? []).map((item) => `- ${item}`)].join('\n');
+    return [label ? `${label} ${text}` : text, ...(items ?? []).map((item) => `- ${item}`)].join('\n');
   });
-  const htmlParagraphs = paragraphs.map(({ text, items, characteristicGroups }) => {
+  const htmlParagraphs = paragraphs.map(({ text, heading, label, items, characteristicGroups }) => {
     if (characteristicGroups) {
       const details = characteristicGroups.map((rows) =>
         rows.map(([label, value]) => `<strong>${escapeHtml(label)} :</strong> ${escapeHtml(value)}`).join('<br>'));
       return `<p style="margin:0 0 12pt;${FONT}"><strong>${escapeHtml(text)}</strong><br>${details.join('<br><br>')}</p>`;
     }
-    const paragraph = `<p style="margin:0 0 12pt;${FONT}">${escapeHtml(text)}</p>`;
+    const content = escapeHtml(text).replaceAll('\n', '<br>');
+    const body = heading ? `<strong>${content}</strong>` : content;
+    const prefix = label ? `<strong>${escapeHtml(label)}</strong> ` : '';
+    const paragraph = `<p style="margin:0 0 12pt;${FONT}">${prefix}${body}</p>`;
     return items ? `${paragraph}<ul style="margin:0 0 12pt;${FONT}">${items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : paragraph;
   });
   const plainSignature = [

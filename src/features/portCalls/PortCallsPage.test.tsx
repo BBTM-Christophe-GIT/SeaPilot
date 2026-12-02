@@ -43,7 +43,7 @@ const client = {};
 const vesselId = 32;
 const issuerPersonId = 17;
 const arrivalDay = '2026-12-03';
-const watch = { name: 'Bordée Matin', captainName: 'Hélène Martin', incompleteProfiles: [] };
+const watch = { name: 'Bordée Matin', captainName: 'Hélène MARTIN', incompleteProfiles: [] };
 const crew = { issuerWatch: '', watches: [watch], documents: new Map() };
 const captainContact = { phone: '+33 2 00 00 00 02', email: 'capitaine@example.test' };
 const vesselCharacteristics = {
@@ -77,7 +77,7 @@ const certificateFiles = new Map(certificates.map((item) => [item.id, {
   blob: new Blob([`certificate ${item.id}`], { type: 'application/pdf' }),
 }]));
 
-async function prepareCall(departureDateUnknown = false) {
+async function prepareCall(departureDateUnknown = false, captainWatch?: string) {
   const user = userEvent.setup();
   render(
     <MemoryRouter>
@@ -97,6 +97,10 @@ async function prepareCall(departureDateUnknown = false) {
     fireEvent.change(screen.getByLabelText('Date et heure de départ de l’escale'), { target: { value: `${arrivalDay}T17:00` } });
   }
   const gmailButton = screen.getByRole('button', { name: 'Ouvrir dans Gmail' });
+  if (captainWatch) {
+    expect(screen.getByRole('button', { name: 'Copier le mail' })).toBeDisabled();
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Bordée pour la crew list' }), captainWatch);
+  }
   await waitFor(() => expect(gmailButton).toBeEnabled());
   return { user, gmailButton };
 }
@@ -155,6 +159,7 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     expect(draft.mail.text).toContain('81,2 m');
     expect(draft.mail.text).toContain(vesselCharacteristics.imoNumber);
     expect(draft.mail.text).toContain(towedAsset.name);
+    expect(draft.mail.text).toContain('Sincères salutations,\nHélène MARTIN\n\nNavire essai');
     expect(createGmailDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       accountEmail: 'dispatch@example.test',
       token: 'test-google-token',
@@ -187,8 +192,20 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     await prepareCall();
     const preview = screen.getByRole('region', { name: 'Aperçu du mail' });
     expect(preview).toHaveTextContent(vesselPhone);
+    expect(preview).toHaveTextContent(/Sincères salutations,\s*Hélène MARTIN/u);
     expect(preview).not.toHaveTextContent(captainContact.email);
     expect(fetchPortCallCaptainContact).not.toHaveBeenCalled();
+  });
+
+  it('attend que la bordée soit choisie avant de permettre la copie du mail', async () => {
+    vi.mocked(fetchPortCallProjects).mockResolvedValue([{ ...project, vessels: [{ ...vessel, phone: '+33 2 00 00 00 01' }] }]);
+    const eveningWatch = { ...watch, name: 'Bordée Soir', captainName: 'Arthur MARET' };
+    vi.mocked(fetchPortCallCrew).mockResolvedValue({ ...crew, watches: [watch, eveningWatch] });
+
+    await prepareCall(false, eveningWatch.name);
+
+    expect(screen.getByRole('button', { name: 'Copier le mail' })).toBeEnabled();
+    expect(screen.getByRole('region', { name: 'Aperçu du mail' })).toHaveTextContent(/Sincères salutations,\s*Arthur MARET/u);
   });
 
   it('ne transmet aucun brouillon si une des assurances ne peut pas être récupérée', async () => {
