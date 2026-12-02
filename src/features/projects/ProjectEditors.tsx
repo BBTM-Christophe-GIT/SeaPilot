@@ -541,10 +541,11 @@ export function ProjectEditor({
     (vessel) => (!isQuote || fleetAssetKind(vessel) === 'vessel')
       && (vessel.active || vessel.id === project?.primaryVesselId || vessel.id === project?.secondaryVesselId),
   );
-  if (isQuote) eligibleVessels.sort(compareFleetAssets);
   const selectedVessel = vessels.find((vessel) => vessel.id === form.primaryVesselId);
   const normalizedContractType = normalizeProjectContractType(form.contractType);
   const isCommercialOffer = normalizedContractType === COMMERCIAL_OFFER_CONTRACT_TYPE;
+  const isProjectCommercialOffer = isCommercialOffer && !isQuote;
+  if (isQuote || isProjectCommercialOffer) eligibleVessels.sort(compareFleetAssets);
   const isTowage = normalizedContractType === TOWAGE_CONTRACT_TYPE;
   const isCharter = isCharterContractType(normalizedContractType);
   const isBimco = normalizedContractType === BIMCO_CONTRACT_TYPE;
@@ -777,6 +778,16 @@ export function ProjectEditor({
         return null;
       }
     }
+    if (isTowage && !towedAsset?.name.trim()) {
+      setActiveStep('offer');
+      setErrorMessage('Sélectionnez un remorqué ou ajoutez-en un nouveau.');
+      return null;
+    }
+    if (isProjectCommercialOffer && towedAsset && !towedAsset.name.trim()) {
+      setActiveStep('identification');
+      setErrorMessage('Renseignez le nom du remorqué ou choisissez « Sans remorqué ».');
+      return null;
+    }
     const submittedForm = saveAsDraft
       ? { ...form, status: 'Non validé' }
       : form;
@@ -800,10 +811,7 @@ export function ProjectEditor({
     setIsSaving(true);
     let savedProject: ProjectMutationResult | null = null;
     try {
-      const isCommercialOffer = normalizeProjectContractType(form.contractType) === COMMERCIAL_OFFER_CONTRACT_TYPE;
-      const isTowageContract = normalizeProjectContractType(form.contractType) === TOWAGE_CONTRACT_TYPE;
-      const isCharterContract = isCharterContractType(form.contractType);
-      const usesDirectHire = isCommercialOffer || isTowageContract || isCharterContract;
+      const usesDirectHire = isCommercialOffer || isTowage || isCharter;
       const effectiveHirePeriods = usesDirectHire ? [] : hirePeriods;
       const firstHirePeriod = [...effectiveHirePeriods].sort((left, right) => left.startsOn.localeCompare(right.startsOn))[0];
       const projectCoreChanged = !project
@@ -821,7 +829,7 @@ export function ProjectEditor({
       } : usesDirectHire ? {
         ...submittedForm,
         hireCurrency: 'EUR',
-        hireUnit: isCommercialOffer || isCharterContract ? 'jour' : '',
+        hireUnit: isCommercialOffer || isCharter ? 'jour' : '',
       } : submittedForm;
       const result = projectCoreChanged
         ? await saveProject(client, formWithEffectiveHire)
@@ -843,11 +851,9 @@ export function ProjectEditor({
       }
 
       let effectiveTowedAssetId: number | null = null;
-      if (normalizeProjectContractType(form.contractType) === TOWAGE_CONTRACT_TYPE) {
-        if (!towedAsset?.name.trim()) {
-          throw new Error('Sélectionnez un remorqué ou ajoutez-en un nouveau.');
-        }
-        const towedAssetChanged = towedAssetSnapshot(towedAsset) !== towedAssetSnapshot(initialTowedAsset);
+      if ((isTowage || isProjectCommercialOffer) && towedAsset) {
+        const catalogAsset = towedAssetToWriteInput(towedAssets.find((asset) => asset.id === towedAsset.id));
+        const towedAssetChanged = towedAssetSnapshot(towedAsset) !== towedAssetSnapshot(catalogAsset);
         effectiveTowedAssetId = towedAssetChanged || towedAsset.id === null
           ? await saveProjectTowedAsset(client, towedAsset)
           : towedAsset.id;
@@ -983,11 +989,63 @@ export function ProjectEditor({
       {eligibleVessels.map((vessel) => <option key={vessel.id} value={vessel.id}>{vessel.name}{vessel.acronym ? ` (${vessel.acronym})` : ''}</option>)}
     </select>
   );
+  const towedAssetFields = (
+    <section aria-label="Remorqué" className="project-towed-asset is-wide">
+      <div className="project-towed-asset-heading">
+        <div>
+          <strong>{isTowage ? '4. Remorqué' : 'Remorqué'}</strong>
+          <small>Sélectionnez un engin déjà remorqué ou créez une nouvelle fiche.</small>
+        </div>
+        <button onClick={() => setTowedAsset({ ...EMPTY_TOWED_ASSET })} type="button">
+          <Plus aria-hidden="true" size={17} /> Ajouter un remorqué
+        </button>
+      </div>
+      <label>
+        <span>Nom du remorqué</span>
+        <select
+          onChange={(event) => {
+            if (event.target.value === 'new') return;
+            const selected = towedAssets.find((asset) => asset.id === Number(event.target.value));
+            setTowedAsset(towedAssetToWriteInput(selected));
+          }}
+          value={towedAsset?.id ?? (isProjectCommercialOffer && towedAsset ? 'new' : '')}
+        >
+          <option value="">{isProjectCommercialOffer ? 'Sans remorqué' : towedAsset?.id === null ? 'Nouveau remorqué' : 'Sélectionner…'}</option>
+          {isProjectCommercialOffer && towedAsset?.id === null ? (
+            <option value="new">Nouveau remorqué</option>
+          ) : null}
+          {towedAsset?.id != null && !towedAssets.some((asset) => asset.id === towedAsset.id) ? (
+            <option value={towedAsset.id}>{towedAsset.name}</option>
+          ) : null}
+          {towedAssets.filter((asset) => asset.active || asset.id === contract?.towedAssetId).map((asset) => (
+            <option key={asset.id} value={asset.id}>{asset.name}</option>
+          ))}
+        </select>
+      </label>
+      {towedAsset ? (
+        <div className="project-towed-asset-grid">
+          <Field label="Nom"><input onChange={(event) => updateTowedAsset('name', event.target.value)} value={towedAsset.name} /></Field>
+          <Field label="Type d’engin, de navire ou de colis"><input onChange={(event) => updateTowedAsset('assetType', event.target.value)} value={towedAsset.assetType} /></Field>
+          <Field label="Longueur hors tout (m)"><input min="0" onChange={(event) => updateTowedAsset('lengthOverallM', optionalNumber(event.target.value))} step="0.01" type="number" value={towedAsset.lengthOverallM ?? ''} /></Field>
+          <Field label="Largeur hors tout (m)"><input min="0" onChange={(event) => updateTowedAsset('breadthOverallM', optionalNumber(event.target.value))} step="0.01" type="number" value={towedAsset.breadthOverallM ?? ''} /></Field>
+          <Field label="Tirant d’eau max (m)"><input min="0" onChange={(event) => updateTowedAsset('maxDraftM', optionalNumber(event.target.value))} step="0.01" type="number" value={towedAsset.maxDraftM ?? ''} /></Field>
+          <Field label="Déplacement léger (T)"><input min="0" onChange={(event) => updateTowedAsset('lightDisplacementT', optionalNumber(event.target.value))} step="0.01" type="number" value={towedAsset.lightDisplacementT ?? ''} /></Field>
+          <Field label="Pavillon"><input maxLength={2} onChange={(event) => updateTowedAsset('flag', event.target.value.toUpperCase())} placeholder="FR" value={towedAsset.flag} /></Field>
+          <Field label="Société de classification"><input onChange={(event) => updateTowedAsset('classificationSociety', event.target.value)} value={towedAsset.classificationSociety} /></Field>
+          <Field label="N° d’enregistrement"><input onChange={(event) => updateTowedAsset('registrationNumber', event.target.value)} value={towedAsset.registrationNumber} /></Field>
+          <Field label="Propriétaire (si différent de l’affréteur)"><input onChange={(event) => updateTowedAsset('ownerName', event.target.value)} value={towedAsset.ownerName} /></Field>
+          <Field label="Assureur corps et machine"><input onChange={(event) => updateTowedAsset('hullMachineryInsurer', event.target.value)} value={towedAsset.hullMachineryInsurer} /></Field>
+          <Field label="Assureur RC"><input onChange={(event) => updateTowedAsset('liabilityInsurer', event.target.value)} value={towedAsset.liabilityInsurer} /></Field>
+        </div>
+      ) : null}
+    </section>
+  );
   const vesselFields = (
     <>
-      <Field label={isCharter ? '4. Navire affrété *' : 'Navire principal *'} wide={isCharter}>
+      <Field label={isCharter ? '4. Navire affrété *' : 'Navire principal *'} wide={isCharter || isProjectCommercialOffer}>
         {primaryVesselSelect}
       </Field>
+      {isProjectCommercialOffer ? towedAssetFields : null}
       {!isQuote && !isTowage && !isCharter ? (
         <Field label="Navire secondaire">
           <select onChange={(event) => update('secondaryVesselId', optionalNumber(event.target.value))} value={form.secondaryVesselId ?? ''}>
@@ -1135,6 +1193,7 @@ export function ProjectEditor({
                   </RichField>
                 </>
               ) : null}
+              {isProjectCommercialOffer ? vesselFields : null}
               {isTowage ? (
                 <Field label="6. Conditions du remorqué" wide>
                   <textarea
@@ -1287,50 +1346,7 @@ export function ProjectEditor({
                 <span>{isTowage ? '3. Armateur · Identité armateur' : isCharter ? '3. Propriétaire · Identité contractuelle' : 'Identité armateur'}</span>
                 <textarea onChange={(event) => update('ownerIdentity', event.target.value)} rows={3} value={form.ownerIdentity} />
               </label> : vesselFields}
-              {isTowage ? (
-                <section aria-label="Remorqué" className="project-towed-asset is-wide">
-                  <div className="project-towed-asset-heading">
-                    <div>
-                      <strong>4. Remorqué</strong>
-                      <small>Sélectionnez un engin déjà remorqué ou créez une nouvelle fiche.</small>
-                    </div>
-                    <button onClick={() => setTowedAsset({ ...EMPTY_TOWED_ASSET })} type="button">
-                      <Plus aria-hidden="true" size={17} /> Ajouter un remorqué
-                    </button>
-                  </div>
-                  <label>
-                    <span>Nom du remorqué</span>
-                    <select
-                      onChange={(event) => {
-                        const selected = towedAssets.find((asset) => asset.id === Number(event.target.value));
-                        setTowedAsset(towedAssetToWriteInput(selected));
-                      }}
-                      value={towedAsset?.id ?? ''}
-                    >
-                      <option value="">{towedAsset?.id === null ? 'Nouveau remorqué' : 'Sélectionner…'}</option>
-                      {towedAssets.filter((asset) => asset.active || asset.id === contract?.towedAssetId).map((asset) => (
-                        <option key={asset.id} value={asset.id}>{asset.name}</option>
-                      ))}
-                    </select>
-                  </label>
-                  {towedAsset ? (
-                    <div className="project-towed-asset-grid">
-                      <Field label="Nom"><input onChange={(event) => updateTowedAsset('name', event.target.value)} value={towedAsset.name} /></Field>
-                      <Field label="Type d’engin, de navire ou de colis"><input onChange={(event) => updateTowedAsset('assetType', event.target.value)} value={towedAsset.assetType} /></Field>
-                      <Field label="Longueur hors tout (m)"><input min="0" onChange={(event) => updateTowedAsset('lengthOverallM', optionalNumber(event.target.value))} step="0.01" type="number" value={towedAsset.lengthOverallM ?? ''} /></Field>
-                      <Field label="Largeur hors tout (m)"><input min="0" onChange={(event) => updateTowedAsset('breadthOverallM', optionalNumber(event.target.value))} step="0.01" type="number" value={towedAsset.breadthOverallM ?? ''} /></Field>
-                      <Field label="Tirant d’eau max (m)"><input min="0" onChange={(event) => updateTowedAsset('maxDraftM', optionalNumber(event.target.value))} step="0.01" type="number" value={towedAsset.maxDraftM ?? ''} /></Field>
-                      <Field label="Déplacement léger (T)"><input min="0" onChange={(event) => updateTowedAsset('lightDisplacementT', optionalNumber(event.target.value))} step="0.01" type="number" value={towedAsset.lightDisplacementT ?? ''} /></Field>
-                      <Field label="Pavillon"><input maxLength={2} onChange={(event) => updateTowedAsset('flag', event.target.value.toUpperCase())} placeholder="FR" value={towedAsset.flag} /></Field>
-                      <Field label="Société de classification"><input onChange={(event) => updateTowedAsset('classificationSociety', event.target.value)} value={towedAsset.classificationSociety} /></Field>
-                      <Field label="N° d’enregistrement"><input onChange={(event) => updateTowedAsset('registrationNumber', event.target.value)} value={towedAsset.registrationNumber} /></Field>
-                      <Field label="Propriétaire (si différent de l’affréteur)"><input onChange={(event) => updateTowedAsset('ownerName', event.target.value)} value={towedAsset.ownerName} /></Field>
-                      <Field label="Assureur corps et machine"><input onChange={(event) => updateTowedAsset('hullMachineryInsurer', event.target.value)} value={towedAsset.hullMachineryInsurer} /></Field>
-                      <Field label="Assureur RC"><input onChange={(event) => updateTowedAsset('liabilityInsurer', event.target.value)} value={towedAsset.liabilityInsurer} /></Field>
-                    </div>
-                  ) : null}
-                </section>
-              ) : null}
+              {isTowage ? towedAssetFields : null}
               {isTowage ? (
                 <section className="project-contract-form-section is-wide" aria-label="Remorqueur">
                   <h3><label htmlFor="project-primary-vessel">5. Remorqueur · Navire principal *</label></h3>
@@ -1552,7 +1568,6 @@ export function ProjectEditor({
                   </div>
                 </section>
               ) : null}
-              {isCommercialOffer && !isQuote ? vesselFields : null}
               {isQuote && commercialConditionsMode === 'structured' ? <>{mobilisationFeeField}{demobilisationFeeField}</> : null}
               {(isCommercialOffer && commercialConditionsMode === 'structured') || isTowage || isCharter ? (
                 <Field label={isTowage ? '12. Tarif forfaitaire HT · Loyer d’affrètement' : isCharter ? '13. Loyer journalier' : 'Loyer d’affrètement'} wide>
