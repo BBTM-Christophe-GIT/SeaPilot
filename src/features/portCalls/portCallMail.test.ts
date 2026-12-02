@@ -55,17 +55,20 @@ describe('modèle du mail de demande d’escale', () => {
     });
 
     expect(mail.text).toContain([
-      'Caractéristiques du navire',
+      'Caractéristiques du LANDEMER',
       'Longueur hors tout : 30,62 m',
       'Largeur hors tout : 8 m',
       'Tirant d’eau : 3,25 m',
       'Immatriculation : LH 012345',
       'Numéro IMO : 0012345',
+      '',
       'Longueur du convoi : 42,0 m',
+      '',
+      'Je vous prie de trouver ci-joint les documents suivants :',
     ].join('\n'));
-    expect(mail.html).toContain('<strong>Caractéristiques du navire</strong>');
+    expect(mail.html).toContain('<strong>Caractéristiques du LANDEMER</strong>');
     expect(mail.html).toContain('<strong>Tirant d’eau :</strong> 3,25 m');
-    expect(mail.html).toContain('<strong>Longueur du convoi :</strong> 42,0 m');
+    expect(mail.html).toMatch(/0012345<\/p><p[^>]+>Longueur du convoi : 42,0 m<\/p>/u);
     expect(mail.text).not.toContain('le tirant d’eau est de 2 m');
   });
 
@@ -76,6 +79,7 @@ describe('modèle du mail de demande d’escale', () => {
         ...emptyTow, name: 'Barge <A>', assetType: 'Ponton', lengthOverallM: 44.25, breadthOverallM: 12.1, maxDraftM: 2.45,
         lightDisplacementT: 18.55, flag: 'France', classificationSociety: 'Bureau Veritas', registrationNumber: 'SE 102',
       }],
+      convoyLength: 84.9,
     });
 
     expect(mail.text).toContain([
@@ -89,10 +93,15 @@ describe('modèle du mail de demande d’escale', () => {
       'Pavillon : France',
       'Société de classification : Bureau Veritas',
       'N° d’enregistrement : SE 102',
+      '',
+      'Longueur du convoi : 84,9 m',
+      '',
+      'Je vous prie de trouver ci-joint les documents suivants :',
     ].join('\n'));
     expect(mail.html).toContain('<strong>Caractéristiques du remorqué</strong>');
     expect(mail.html).toContain('<strong>Nom :</strong> Barge &lt;A&gt;');
     expect(mail.html).toContain('<strong>Tirant d’eau maximal :</strong> 2,45 m');
+    expect(mail.html).toMatch(/SE 102<\/p><p[^>]+>Longueur du convoi : 84,9 m<\/p>/u);
     const towedSection = mail.text.split('Caractéristiques du remorqué')[1];
     expect(towedSection).not.toContain('Non renseigné');
   });
@@ -101,6 +110,19 @@ describe('modèle du mail de demande d’escale', () => {
     const mail = buildPortCallMail({ ...mailInput, towedCharacteristics: [emptyTow] });
     expect(mail.text).not.toContain('Caractéristiques du remorqué');
     expect(mail.html).not.toContain('Caractéristiques du remorqué');
+  });
+
+  it('conserve les libellés de pièces jointes pour P144 quand le tirant d’eau du navire est de 2 m', () => {
+    const mail = buildPortCallMail({
+      ...mailInput,
+      vesselName: 'GOURY',
+      characteristics: { lengthOverall: '', beamOverallM: null, draftMeters: 2, registrationNumber: '', imoNumber: '' },
+    });
+
+    expect(mail.text).toContain('Tirant d’eau : 2 m');
+    expect(mail.text).toContain('\n- Crew list\n- Certificat d’enregistrement\n- Certificats d’assurance\n\n');
+    expect(mail.text.match(/2 m/gu)).toHaveLength(1);
+    expect(mail.html).toContain('<li>Crew list</li><li>Certificat d’enregistrement</li><li>Certificats d’assurance</li>');
   });
 
   it('signale les caractéristiques manquantes et omet le convoi non saisi', () => {
@@ -184,6 +206,11 @@ describe('autorisation Gmail', () => {
 
 describe('création du brouillon Gmail', () => {
   const mail = buildPortCallMail(mailInput);
+  const uploadUrl = 'https://gmail.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=media';
+  const lookupUrl = 'https://gmailmcp.googleapis.com/mcp/v1self';
+  const draftsUrl = 'https://mail.google.com/mail/?authuser=capitaine%2Bescale%40bbtm.fr#drafts';
+  const googleViewUrl = 'https://mail.google.com/mail/u/0/#drafts?compose=google-draft';
+  const composeUrl = `${draftsUrl}?compose=google-draft`;
   const attachments = [
     { filename: 'Crew list.xlsx', blob: new Blob(['workbook content'], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }) },
     { filename: 'Certificat – navire.pdf', blob: new Blob(['registration content'], { type: 'application/pdf' }) },
@@ -191,18 +218,22 @@ describe('création du brouillon Gmail', () => {
     { filename: 'Assurance responsabilité civile du navire – attestation annuelle.pdf', blob: new Blob(['other insurance content'], { type: 'application/pdf' }) },
   ];
 
-  it('publie un brouillon MIME avec les quatre pièces jointes et le logo incorporé', async () => {
+  function mockDraftUpload() {
     const request = vi.fn()
       .mockResolvedValueOnce(Response.json(identity))
       .mockResolvedValueOnce(new Response('logo', { headers: { 'Content-Type': 'image/png' } }))
       .mockResolvedValueOnce(Response.json({ id: 'draft-id' }));
     vi.stubGlobal('fetch', request);
+    return request;
+  }
+
+  it('publie un brouillon MIME avec les quatre pièces jointes et le logo incorporé si le lien direct est indisponible', async () => {
+    const request = mockDraftUpload().mockResolvedValueOnce(new Response(null, { status: 403 }));
     await expect(createGmailDraft({ token, accountEmail: email, mail, attachments })).resolves.toEqual({
-      id: 'draft-id', url: 'https://mail.google.com/mail/?authuser=capitaine%2Bescale%40bbtm.fr#drafts',
+      id: 'draft-id', url: draftsUrl,
     });
     expect(request.mock.calls.map(([url]) => url)).toEqual([
-      'https://openidconnect.googleapis.com/v1/userinfo', '/bbtm-report-logo.png',
-      'https://gmail.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=media',
+      'https://openidconnect.googleapis.com/v1/userinfo', '/bbtm-report-logo.png', uploadUrl, lookupUrl,
     ]);
     const upload = request.mock.calls[2][1];
     expect(upload.method).toBe('POST');
@@ -222,6 +253,77 @@ describe('création du brouillon Gmail', () => {
     expect(mime).toContain(Buffer.from('other insurance content').toString('base64'));
     const inlineHtml = mail.html.replace('/bbtm-report-logo.png', 'cid:seapilot-bbtm-signature@bbtm.fr');
     expect(mime).toContain(Buffer.from(inlineHtml).toString('base64').match(/.{1,76}/gu)?.join('\r\n'));
+  });
+
+  it('résout le lien d’édition Google du brouillon déjà créé avec une demande de métadonnées', async () => {
+    const request = mockDraftUpload().mockResolvedValueOnce(Response.json({
+      id: 1, result: { structuredContent: { id: 'draft-id', viewUrl: googleViewUrl } },
+    }));
+    await expect(createGmailDraft({ token, accountEmail: email, mail, attachments })).resolves.toEqual({
+      id: 'draft-id', url: draftsUrl, composeUrl,
+    });
+    const [target, lookup] = request.mock.calls[3];
+    expect(target).toBe(lookupUrl);
+    expect(lookup).toMatchObject({
+      method: 'POST', credentials: 'omit', headers: {
+        Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json', Authorization: `Bearer ${token}`,
+      },
+    });
+    expect(JSON.parse(lookup.body)).toEqual({
+      jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'get_draft', arguments: { draftId: 'draft-id', messageFormat: 'METADATA_ONLY' } },
+    });
+    expect(request.mock.calls.filter(([url]) => url === uploadUrl)).toHaveLength(1);
+  });
+
+  it('résout le lien d’édition retourné dans un événement du flux Google', async () => {
+    const encoder = new TextEncoder();
+    const result = JSON.stringify({ id: 1, result: { content: [{ type: 'text', text: JSON.stringify({ viewUrl: googleViewUrl }) }] } });
+    const cancel = vi.fn();
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode('event: message\r\ndata: {"method":"notifications/progress"}\r\n\r\n'));
+        controller.enqueue(encoder.encode('event: message\r\ndata: '));
+        controller.enqueue(encoder.encode(`${result}\r\n\r\n`));
+      },
+      cancel,
+    });
+    mockDraftUpload().mockResolvedValueOnce(new Response(stream, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } }));
+    await expect(createGmailDraft({ token, accountEmail: email, mail, attachments })).resolves.toEqual({
+      id: 'draft-id', url: draftsUrl, composeUrl,
+    });
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    undefined, 'https://mail.google.com.example.test/mail/#drafts', 'http://mail.google.com/mail/#drafts',
+    'https://user@mail.google.com/mail/#drafts', 'https://mail.google.com/not-mail/#drafts',
+  ])('conserve le dossier Brouillons si le lien d’édition est absent ou invalide : %s', async (viewUrl) => {
+    mockDraftUpload().mockResolvedValueOnce(Response.json({ id: 1, result: { structuredContent: { viewUrl } } }));
+    await expect(createGmailDraft({ token, accountEmail: email, mail, attachments })).resolves.toEqual({
+      id: 'draft-id', url: draftsUrl,
+    });
+  });
+
+  it('rend le brouillon créé si la recherche de son lien d’édition dépasse le délai', async () => {
+    vi.useFakeTimers();
+    try {
+      let markLookupStarted: (() => void) | undefined;
+      const lookupStarted = new Promise<void>((resolve) => { markLookupStarted = resolve; });
+      const request = mockDraftUpload().mockImplementationOnce((_url, options: RequestInit) => {
+        markLookupStarted?.();
+        return new Promise((_resolve, reject) => {
+          options.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+        });
+      });
+      const draft = createGmailDraft({ token, accountEmail: email, mail, attachments });
+      await lookupStarted;
+      await vi.advanceTimersByTimeAsync(2_500);
+      await expect(draft).resolves.toEqual({ id: 'draft-id', url: draftsUrl });
+      expect(request.mock.calls.filter(([url]) => url === uploadUrl)).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([{ ...identity, email: 'autre@bbtm.fr' }, { ...identity, email_verified: false }])('refuse le dossier Gmail d’un autre compte ou sans identité vérifiée', async (profile) => {

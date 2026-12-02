@@ -5,6 +5,8 @@ const GMAIL_COMPOSE_SCOPE = 'https://www.googleapis.com/auth/gmail.compose';
 export const GMAIL_DRAFT_SCOPES = `openid email ${GMAIL_COMPOSE_SCOPE}`;
 const AUTHORIZATION_TIMEOUT_MS = 120_000;
 const REQUEST_TIMEOUT_MS = 90_000;
+const DRAFT_LINK_TIMEOUT_MS = 2_500;
+const GMAIL_MCP_URL = 'https://gmailmcp.googleapis.com/mcp/v1self';
 const GMAIL_MESSAGE_LIMIT = 35 * 1024 * 1024;
 const LOGO_CONTENT_ID = 'seapilot-bbtm-signature@bbtm.fr';
 const UTF8 = new TextEncoder();
@@ -179,17 +181,100 @@ async function buildMime(mail: PortCallMail, attachments: readonly GmailDraftAtt
   return new Blob(parts, { type: 'message/rfc822' });
 }
 
+function asObject(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
 async function readObject(response: Response): Promise<Record<string, unknown> | null> {
   try {
-    const value: unknown = await response.json();
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+    return asObject(await response.json());
   } catch {
     return null;
   }
 }
 
+function parseObject(text: string): Record<string, unknown> | null {
+  try {
+    return asObject(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
+async function readDraftLinkResponse(response: Response): Promise<Record<string, unknown> | null> {
+  if (!response.headers.get('content-type')?.includes('text/event-stream')) return readObject(response);
+  if (!response.body) return null;
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = '';
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) return null;
+      pending += value;
+      const events = pending.split(/\r?\n\r?\n|\r\r/u);
+      pending = events.pop() ?? '';
+      for (const event of events) {
+        const data = event.split(/\r\n|[\r\n]/u).filter((line) => line.startsWith('data:'))
+          .map((line) => line.slice(5).replace(/^ /u, '')).join('\n');
+        const reply = parseObject(data);
+        if (reply?.id === 1) return reply;
+      }
+    }
+  } finally {
+    void reader.cancel().catch(() => undefined);
+  }
+}
+
+function getDraftViewUrl(reply: Record<string, unknown> | null): string | undefined {
+  if (reply?.id !== 1) return undefined;
+  const result = asObject(reply.result);
+  if (!result || result.isError === true) return undefined;
+  const structuredUrl = asObject(result.structuredContent)?.viewUrl;
+  if (typeof structuredUrl === 'string') return structuredUrl;
+  if (!Array.isArray(result.content)) return undefined;
+  for (const block of result.content) {
+    const item = asObject(block);
+    if (item?.type !== 'text' || typeof item.text !== 'string') continue;
+    const viewUrl = parseObject(item.text)?.viewUrl;
+    if (typeof viewUrl === 'string') return viewUrl;
+  }
+  return undefined;
+}
+
+async function lookupGmailComposeUrl(draftId: string, email: string, token: string, parentSignal?: AbortSignal): Promise<string | undefined> {
+  if (parentSignal?.aborted) return undefined;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), DRAFT_LINK_TIMEOUT_MS);
+  const signal = parentSignal ? AbortSignal.any([parentSignal, controller.signal]) : controller.signal;
+  try {
+    const response = await fetch(GMAIL_MCP_URL, {
+      method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error', signal,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({
+        jsonrpc: '2.0', id: 1, method: 'tools/call',
+        params: { name: 'get_draft', arguments: { draftId, messageFormat: 'METADATA_ONLY' } },
+      }),
+    });
+    if (!response.ok) return undefined;
+    const viewUrl = getDraftViewUrl(await readDraftLinkResponse(response));
+    if (!viewUrl) return undefined;
+    const url = new URL(viewUrl);
+    if (url.origin !== 'https://mail.google.com' || url.username || url.password || !/^\/mail(?:\/|$)/u.test(url.pathname)) {
+      return undefined;
+    }
+    url.pathname = url.pathname.replace(/^\/mail\/u\/\d+(?=\/|$)/u, '/mail');
+    url.searchParams.set('authuser', email);
+    return url.href;
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 /** Creates an unsent draft in the verified mailbox of the connected SeaPilot account. */
-export async function createGmailDraft(input: CreateGmailDraftInput): Promise<{ id: string; url: string }> {
+export async function createGmailDraft(input: CreateGmailDraftInput): Promise<{ id: string; url: string; composeUrl?: string }> {
   const { token, mail, attachments } = input;
   const email = normalizedAccountEmail(input.accountEmail);
   if (!validAccessToken(token)) throw new Error('La connexion à Gmail est indisponible.');
@@ -247,5 +332,7 @@ export async function createGmailDraft(input: CreateGmailDraftInput): Promise<{ 
   if (!response.ok) throw new Error('Gmail n’a pas pu créer le brouillon.');
   const draft = await readObject(response);
   if (typeof draft?.id !== 'string' || !draft.id) throw new Error('Gmail n’a pas confirmé la création. Vérifiez vos brouillons avant de réessayer.');
-  return { id: draft.id, url: `https://mail.google.com/mail/?authuser=${encodeURIComponent(email)}#drafts` };
+  const composeUrl = await lookupGmailComposeUrl(draft.id, email, token, input.signal);
+  const url = `https://mail.google.com/mail/?authuser=${encodeURIComponent(email)}#drafts`;
+  return composeUrl ? { id: draft.id, url, composeUrl } : { id: draft.id, url };
 }
