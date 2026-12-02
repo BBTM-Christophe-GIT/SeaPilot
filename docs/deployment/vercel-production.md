@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.130.7**, build **2026-12-02.009**, regroupe le navire principal et le navire secondaire dans l’étape **Identification** des projets de type **Offre Commerciale**. Le bloc **Remorqué**, sous le navire principal, permet de choisir une fiche du catalogue, d’en créer une ou de laisser le projet sans remorqué. Le lien utilise le champ existant du contrat dans Supabase.
+
 La version **3.130.6**, build **2026-12-02.008**, ouvre le texte de la demande d’escale par le nom du navire. Le nom apparaît sans guillemets dans le mail. Dans le titre du bloc technique, il suit directement **Caractéristiques**. La signature reprend le capitaine de la bordée choisie et le nom du navire, ou affiche le nom du navire seul si le capitaine est inconnu. Cette version ne requiert aucune migration. Voir [Demande d’escale](./port-call-requests.md).
 
 La version **3.130.5**, build **2026-12-02.007**, signale en rouge les éléments à compléter ou à corriger avant la génération de l’aperçu du mail d’escale. Les caractéristiques du remorqué se limitent aux valeurs renseignées parmi le nom, le type d’engin, de navire ou de colis, la longueur hors tout, la largeur hors tout et le tirant d’eau max. Le titre du bloc de signature BBTM reprend le format **Prénom NOM - Capitaine NAVIRE** à partir de l’émetteur et du navire sélectionné. Cette version ne requiert aucune migration. Voir [Demande d’escale](./port-call-requests.md).

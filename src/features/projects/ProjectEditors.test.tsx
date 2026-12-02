@@ -80,6 +80,24 @@ const vessels = [
   { id: 1, name: 'LE ROZEL', acronym: 'LRZ', active: true, fleetExitOn: '', sharePointItemId: '' },
   { id: 2, name: 'SUROIT', acronym: 'SRT', active: true, fleetExitOn: '', sharePointItemId: '' },
 ];
+const towedAsset = {
+  id: 8,
+  name: 'DENVER',
+  assetType: 'AUTOMOTEUR FLUVIAL',
+  lengthOverallM: 82,
+  breadthOverallM: 8.2,
+  maxDraftM: 1,
+  lightDisplacementT: 700,
+  flag: 'FR',
+  classificationSociety: '',
+  registrationNumber: '',
+  ownerName: '',
+  hullMachineryInsurer: '',
+  liabilityInsurer: '',
+  photoUrl: '',
+  photoStoragePath: '',
+  active: true,
+};
 
 describe('ProjectEditor devis', () => {
   it('requires a principal vessel and saves the streamlined offer as a non-validated project', async () => {
@@ -399,9 +417,6 @@ describe('ProjectEditor contract hire periods', () => {
     expect(screen.queryByLabelText('Loyer en prolongation')).not.toBeInTheDocument();
     expect(screen.getByRole('spinbutton', { name: /Loyer d’affrètement/ })).toBeInTheDocument();
     expect(screen.getByText('€ / jour')).toBeInTheDocument();
-    const offer = within(screen.getByRole('group', { name: '2 Offre Commerciale' }));
-    expect(offer.getByRole('combobox', { name: 'Navire principal *' })).toBeVisible();
-    expect(offer.getByRole('combobox', { name: 'Navire secondaire' })).toBeVisible();
     expect(screen.queryByRole('button', { name: /Facturation/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Zone d’opération')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Support ROV')).not.toBeInTheDocument();
@@ -692,6 +707,8 @@ describe('ProjectEditor contract hire periods', () => {
     );
 
     await user.type(screen.getByLabelText('Nom du projet *'), 'Mission automatique');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Navire principal *' }), '1');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Navire secondaire' }), '2');
     const descriptionEditor = screen.getByRole('textbox', { name: 'Description' });
     descriptionEditor.innerHTML = '<p><strong>Inspection en mer</strong></p><script>alert(1)</script>';
     fireEvent.input(descriptionEditor);
@@ -710,8 +727,6 @@ describe('ProjectEditor contract hire periods', () => {
       fireEvent.input(editor);
     });
     expect(screen.queryByRole('button', { name: /Facturation/ })).not.toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Navire principal *'), '1');
-    await user.selectOptions(screen.getByLabelText('Navire secondaire'), '2');
     await user.click(screen.getByRole('button', { name: 'Créer le projet' }));
 
     await waitFor(() => {
@@ -731,6 +746,7 @@ describe('ProjectEditor contract hire periods', () => {
       expect.anything(),
       expect.objectContaining({ description: '<p><strong>Inspection en mer</strong></p>' }),
     );
+    expect(mutationMocks.saveProjectTowedAsset).not.toHaveBeenCalled();
     expect(mutationMocks.saveProjectContractDetails).toHaveBeenCalledWith(
       expect.anything(),
       501,
@@ -746,6 +762,116 @@ describe('ProjectEditor contract hire periods', () => {
     expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 501, projectCode: 'P501' }));
   });
 
+  it('links an existing optional towed asset below the principal vessel in Identification', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    render(
+      <ProjectEditor
+        client={{ rpc: vi.fn() } as never}
+        clients={[]}
+        contract={{ towedAssetId: null } as never}
+        contractTypes={[]}
+        onClose={vi.fn()}
+        onSaved={onSaved}
+        project={{ ...project, contractType: 'Offre Commerciale', status: 'Non validé', clientId: null, primaryVesselId: null, secondaryVesselId: null, deliveryPort: '', redeliveryPort: '', operationArea: '' } as never}
+        statuses={['Non validé']}
+        towedAssets={[towedAsset]}
+        vessels={vessels}
+      />,
+    );
+
+    const identification = within(screen.getByRole('group', { name: '1 Identification' }));
+    const principal = identification.getByRole('combobox', { name: 'Navire principal *' });
+    const secondary = identification.getByRole('combobox', { name: 'Navire secondaire' });
+    const assetSection = identification.getByRole('region', { name: 'Remorqué' });
+    const assetSelect = within(assetSection).getByRole('combobox', { name: 'Nom du remorqué' });
+    expect(principal.compareDocumentPosition(assetSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(assetSection.compareDocumentPosition(secondary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(assetSelect).not.toBeRequired();
+    expect(assetSelect).toHaveDisplayValue('Sans remorqué');
+    await user.selectOptions(assetSelect, String(towedAsset.id));
+    expect(within(assetSection).getByRole('textbox', { name: 'Nom' })).toHaveValue('DENVER');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le projet' }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(mutationMocks.saveProjectContractDetails).toHaveBeenCalledWith(
+      expect.anything(), 145, expect.objectContaining({ contractType: 'Offre Commerciale' }), towedAsset.id,
+    );
+    expect(mutationMocks.saveProjectTowedAsset).not.toHaveBeenCalled();
+  });
+
+  it('creates and links a new towed asset after discarding an unfinished entry', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    mutationMocks.saveProject.mockResolvedValueOnce({ ...project, updatedAt: '2026-08-20T15:00:00Z' });
+    mutationMocks.saveProjectTowedAsset.mockResolvedValueOnce(9);
+    render(
+      <ProjectEditor
+        client={{ rpc: vi.fn().mockResolvedValue({ data: 'P145', error: null }) } as never}
+        clients={[]}
+        contractTypes={[]}
+        onClose={vi.fn()}
+        onSaved={onSaved}
+        statuses={['Non validé']}
+        towedAssets={[]}
+        vessels={vessels}
+      />,
+    );
+
+    await user.type(screen.getByRole('textbox', { name: 'Nom du projet *' }), project.title);
+    const assetSection = within(screen.getByRole('region', { name: 'Remorqué' }));
+    const assetSelect = assetSection.getByRole('combobox', { name: 'Nom du remorqué' });
+    const addAsset = assetSection.getByRole('button', { name: 'Ajouter un remorqué' });
+    await user.click(addAsset);
+    await user.type(assetSection.getByRole('textbox', { name: 'Nom' }), 'Brouillon');
+    await user.selectOptions(assetSelect, 'Sans remorqué');
+    expect(assetSection.queryByRole('textbox', { name: 'Nom' })).not.toBeInTheDocument();
+
+    await user.click(addAsset);
+    const assetName = assetSection.getByRole('textbox', { name: 'Nom' });
+    expect(assetName).toHaveValue('');
+    await user.type(assetName, 'Ponton de chantier');
+    await user.click(screen.getByRole('button', { name: 'Créer le projet' }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(mutationMocks.saveProjectTowedAsset).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(), expect.objectContaining({ id: null, name: 'Ponton de chantier' }),
+    );
+    expect(mutationMocks.saveProjectContractDetails).toHaveBeenCalledWith(
+      expect.anything(), 145, expect.objectContaining({ title: project.title }), 9,
+    );
+  });
+
+  it('removes the towed asset from an existing commercial offer', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    render(
+      <ProjectEditor
+        client={{ rpc: vi.fn() } as never}
+        clients={[]}
+        contract={{ towedAssetId: towedAsset.id } as never}
+        contractTypes={[]}
+        onClose={vi.fn()}
+        onSaved={onSaved}
+        project={{ ...project, contractType: 'Offre Commerciale', status: 'Non validé', clientId: null, primaryVesselId: null, secondaryVesselId: null, deliveryPort: '', redeliveryPort: '', operationArea: '' } as never}
+        statuses={['Non validé']}
+        towedAssets={[towedAsset]}
+        vessels={vessels}
+      />,
+    );
+
+    const assetSelect = screen.getByRole('combobox', { name: 'Nom du remorqué' });
+    expect(assetSelect).toHaveDisplayValue('DENVER');
+    await user.selectOptions(assetSelect, 'Sans remorqué');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le projet' }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(mutationMocks.saveProjectContractDetails).toHaveBeenCalledWith(
+      expect.anything(), 145, expect.objectContaining({ contractType: 'Offre Commerciale' }), null,
+    );
+    expect(mutationMocks.saveProjectTowedAsset).not.toHaveBeenCalled();
+  });
+
   it('shows contractual defaults and loads an editable towed asset for a towage contract', async () => {
     const user = userEvent.setup();
     render(
@@ -756,24 +882,7 @@ describe('ProjectEditor contract hire periods', () => {
         onClose={vi.fn()}
         onSaved={vi.fn()}
         statuses={['Non validé']}
-        towedAssets={[{
-          id: 8,
-          name: 'DENVER',
-          assetType: 'AUTOMOTEUR FLUVIAL',
-          lengthOverallM: 82,
-          breadthOverallM: 8.2,
-          maxDraftM: 1,
-          lightDisplacementT: 700,
-          flag: 'FR',
-          classificationSociety: '',
-          registrationNumber: '',
-          ownerName: '',
-          hullMachineryInsurer: '',
-        liabilityInsurer: '',
-        photoUrl: '',
-        photoStoragePath: '',
-          active: true,
-        }]}
+        towedAssets={[towedAsset]}
         vessels={vessels}
       />,
     );
@@ -905,8 +1014,6 @@ describe('ProjectEditor contract hire periods', () => {
     await user.click(screen.getByRole('radio', { name: /Description libre et annexes/ }));
 
     expect(screen.queryByRole('spinbutton', { name: /Loyer d’affrètement/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Navire principal *' })).toBeVisible();
-    expect(screen.getByRole('combobox', { name: 'Navire secondaire' })).toBeVisible();
     const editor = screen.getByRole('textbox', { name: 'Description des conditions' });
     editor.innerHTML = '<p><strong>Forfait global</strong> incluant le transit.</p>';
     fireEvent.input(editor);
@@ -922,6 +1029,9 @@ describe('ProjectEditor contract hire periods', () => {
     expect(screen.getByRole('spinbutton', { name: /Loyer d’affrètement/ })).toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: /Description libre et annexes/ }));
     expect(screen.getByRole('textbox', { name: 'Description des conditions' })).toHaveTextContent('Forfait global');
+    await user.click(screen.getByRole('button', { name: /Identification/ }));
+    expect(screen.getByRole('combobox', { name: 'Navire principal *' })).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'Navire secondaire' })).toBeVisible();
   });
 
   it('does not rewrite an unchanged historical project while its contract snapshot is missing', async () => {

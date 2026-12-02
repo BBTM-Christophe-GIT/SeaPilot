@@ -1630,6 +1630,7 @@ describe('ProjectsPage', () => {
     expect(screen.getByLabelText('Début du projet')).not.toBeVisible();
     await user.type(screen.getByLabelText('Nom du projet *'), 'Projet BBTM');
     await user.selectOptions(screen.getByLabelText('Client / affréteur'), '50');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Navire principal *' }), '12');
     await user.click(screen.getByRole('button', { name: /Opérations/ }));
     fireEvent.input(screen.getByLabelText('Début du projet'), { target: { value: '2026-09-04' } });
     fireEvent.input(screen.getByLabelText('Fin du projet'), { target: { value: '2026-09-11' } });
@@ -1648,8 +1649,6 @@ describe('ProjectsPage', () => {
       .toHaveTextContent('Port des Goudes');
     await user.type(redeliveryPort, 'Cherbourg');
     await user.click(screen.getByRole('option', { name: /^Port de CherbourgCherbourg-en-Cotentin – FR CER$/ }));
-    await user.click(screen.getByRole('button', { name: /Offre Commerciale/ }));
-    await user.selectOptions(screen.getByLabelText('Navire principal *'), '12');
     await user.click(screen.getByRole('button', { name: 'Créer le projet' }));
 
     expect(await screen.findByText('P1196 enregistré dans Supabase.')).toBeInTheDocument();
@@ -1661,6 +1660,10 @@ describe('ProjectsPage', () => {
       target_client_id: 50,
       target_primary_vessel_id: 12,
       target_redelivery_port: 'Port de Cherbourg',
+    }));
+    expect(rpc).toHaveBeenCalledWith('projects_save_contract_details', expect.objectContaining({
+      target_project_id: 990,
+      target_towed_asset_id: null,
     }));
     expect(rpc).toHaveBeenCalledWith('projects_save_planning_occurrence', expect.objectContaining({
       target_ends_on: '2026-09-11',
@@ -1708,11 +1711,10 @@ describe('ProjectsPage', () => {
     await screen.findByRole('heading', { name: 'Projets' });
     await user.click(screen.getByRole('button', { name: 'Nouveau projet' }));
     await user.type(screen.getByLabelText('Nom du projet *'), 'Projet hors ligne');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Navire principal *' }), '12');
     await user.click(screen.getByRole('button', { name: /Opérations/ }));
     fireEvent.input(screen.getByLabelText('Début du projet'), { target: { value: '2026-09-04' } });
     fireEvent.input(screen.getByLabelText('Fin du projet'), { target: { value: '2026-09-11' } });
-    await user.click(screen.getByRole('button', { name: /Offre Commerciale/ }));
-    await user.selectOptions(screen.getByLabelText('Navire principal *'), '12');
     await user.click(screen.getByRole('button', { name: 'Créer le projet' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch');
