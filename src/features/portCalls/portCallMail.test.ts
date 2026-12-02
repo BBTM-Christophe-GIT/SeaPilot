@@ -13,6 +13,10 @@ const mailInput: PortCallMailInput = {
   arrivalDateTime: '2026-12-03T08:30', departureDateTime: '2026-12-04T15:00',
   services: [], supplies: [],
 };
+const emptyTow = {
+  name: '', assetType: '', lengthOverallM: null, breadthOverallM: null, maxDraftM: null,
+  lightDisplacementT: null, flag: '', classificationSociety: '', registrationNumber: '',
+};
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -27,7 +31,8 @@ describe('modèle du mail de demande d’escale', () => {
     expect(mail.text).toContain('Cherbourg, Quai de France du 03/12/2026 à 08:30 au 04/12/2026 à 15:00');
     expect(mail.text).toContain('Sincères salutations,\n\nLANDEMER\n+33 (0)6 59 57 50 99\nlandemer@bbtm.fr');
     expect(mail.text).toContain('4 Rue Pierre Guinard - Appt 42B - 76600 LE HAVRE');
-    expect(mail.text).toContain('le tirant d’eau est de 2 m');
+    expect(mail.text).toContain('- Certificat d’enregistrement\n');
+    expect(mail.text).not.toContain('le tirant d’eau est de 2 m');
     expect(mail.text).toContain('n’aura pas besoin de service portuaire');
     expect(mail.text).not.toContain('s’avitailler');
     expect(mail.html).toContain('font-family:Aptos,Arial,sans-serif;font-size:12pt');
@@ -37,6 +42,77 @@ describe('modèle du mail de demande d’escale', () => {
     expect(mail.html).toContain('4 Rue Pierre Guinard - Appt 42B - 76600 LE HAVRE');
     expect(mail.html).not.toContain('google.com/maps');
     expect(mail.html).not.toMatch(/<a\b[^>]*>4 Rue Pierre Guinard/iu);
+  });
+
+  it('préserve la précision du navire et affiche le convoi en mètres à une décimale', () => {
+    const mail = buildPortCallMail({
+      ...mailInput,
+      characteristics: {
+        lengthOverall: '30,62 m', beamOverallM: 8, draftMeters: 3.25,
+        registrationNumber: ' LH 012345 ', imoNumber: '0012345',
+      },
+      convoyLength: 42,
+    });
+
+    expect(mail.text).toContain([
+      'Caractéristiques du navire',
+      'Longueur hors tout : 30,62 m',
+      'Largeur hors tout : 8 m',
+      'Tirant d’eau : 3,25 m',
+      'Immatriculation : LH 012345',
+      'Numéro IMO : 0012345',
+      'Longueur du convoi : 42,0 m',
+    ].join('\n'));
+    expect(mail.html).toContain('<strong>Caractéristiques du navire</strong>');
+    expect(mail.html).toContain('<strong>Tirant d’eau :</strong> 3,25 m');
+    expect(mail.html).toContain('<strong>Longueur du convoi :</strong> 42,0 m');
+    expect(mail.text).not.toContain('le tirant d’eau est de 2 m');
+  });
+
+  it('affiche les caractéristiques renseignées du remorqué, avec leur précision', () => {
+    const mail = buildPortCallMail({
+      ...mailInput,
+      towedCharacteristics: [emptyTow, {
+        ...emptyTow, name: 'Barge <A>', assetType: 'Ponton', lengthOverallM: 44.25, breadthOverallM: 12.1, maxDraftM: 2.45,
+        lightDisplacementT: 18.55, flag: 'France', classificationSociety: 'Bureau Veritas', registrationNumber: 'SE 102',
+      }],
+    });
+
+    expect(mail.text).toContain([
+      'Caractéristiques du remorqué',
+      'Nom : Barge <A>',
+      'Type : Ponton',
+      'Longueur hors tout : 44,25 m',
+      'Largeur hors tout : 12,1 m',
+      'Tirant d’eau maximal : 2,45 m',
+      'Déplacement léger : 18,55 t',
+      'Pavillon : France',
+      'Société de classification : Bureau Veritas',
+      'N° d’enregistrement : SE 102',
+    ].join('\n'));
+    expect(mail.html).toContain('<strong>Caractéristiques du remorqué</strong>');
+    expect(mail.html).toContain('<strong>Nom :</strong> Barge &lt;A&gt;');
+    expect(mail.html).toContain('<strong>Tirant d’eau maximal :</strong> 2,45 m');
+    const towedSection = mail.text.split('Caractéristiques du remorqué')[1];
+    expect(towedSection).not.toContain('Non renseigné');
+  });
+
+  it('omet la section si le projet ne renseigne aucune caractéristique du remorqué', () => {
+    const mail = buildPortCallMail({ ...mailInput, towedCharacteristics: [emptyTow] });
+    expect(mail.text).not.toContain('Caractéristiques du remorqué');
+    expect(mail.html).not.toContain('Caractéristiques du remorqué');
+  });
+
+  it('signale les caractéristiques manquantes et omet le convoi non saisi', () => {
+    const mail = buildPortCallMail({
+      ...mailInput,
+      characteristics: { lengthOverall: '100 ft', beamOverallM: null, draftMeters: null, registrationNumber: '', imoNumber: '' },
+    });
+
+    expect(mail.text).toContain('Longueur hors tout : Non renseigné');
+    expect(mail.text).toContain('Tirant d’eau : Non renseigné');
+    expect(mail.text).not.toContain('Longueur du convoi');
+    expect(mail.html).not.toContain('Longueur du convoi');
   });
 
   it('affiche les services et adapte l’avitaillement aux cases cochées', () => {

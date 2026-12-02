@@ -83,7 +83,8 @@ join public.people captain on captain.sailor_number = 'CI-BROWSER-2'
 where person.sailor_number in ('CI-BROWSER-1', 'CI-BROWSER-2');
 
 update public.vessels vessel
-set contact_phone = null, contact_email = null
+set contact_phone = null, contact_email = null, length_overall = '30.4', beam_overall_m = 10.4, draft_m = 3.1,
+  registration_number = 'CI PORT CALL 01', imo_number = '9000003'
 from public.companies company
 where company.id = vessel.company_id and company.code = 'seapilot-browser-ci' and vessel.acronym = 'CI-A';
 
@@ -119,6 +120,23 @@ where company.code = 'seapilot-browser-ci' and not exists (
   select 1 from public.projects project
   where project.company_id = company.id and project.source_label = 'seapilot_browser_port_call'
 );
+
+insert into public.project_towed_assets (
+  company_id, name, asset_type, length_overall_m, breadth_overall_m, max_draft_m,
+  light_displacement_t, flag, classification_society, registration_number
+)
+select company.id, 'CI BARGE ESCALE', 'Barge', 42.2, 11.6, 2.45, 122.6, 'FR', 'Classe CI', 'CI BARGE 01'
+from public.companies company
+where company.code = 'seapilot-browser-ci' and not exists (
+  select 1 from public.project_towed_assets asset where asset.company_id = company.id and asset.name = 'CI BARGE ESCALE'
+);
+
+insert into public.project_contracts (company_id, project_id, towed_asset_id, source_label)
+select project.company_id, project.id, asset.id, 'seapilot_browser_port_call'
+from public.projects project
+join public.project_towed_assets asset on asset.company_id = project.company_id and asset.name = 'CI BARGE ESCALE'
+where project.source_label = 'seapilot_browser_port_call'
+on conflict (project_id, company_id) do update set towed_asset_id = excluded.towed_asset_id;
 
 -- Publish the existing assignments and two adjacent one-day missions for both field profiles.
 insert into public.planning_releases (company_id, version_number, snapshot, published_by, published_by_name)

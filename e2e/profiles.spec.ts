@@ -119,6 +119,17 @@ for (const profile of profiles) {
       await departureUndefined.uncheck();
       await departure.fill(day + 'T17:00');
       await expect(preview).toContainText('à 17:00.');
+      await expect(preview).toContainText('Caractéristiques du navire');
+      for (const value of ['30,4 m', '10,4 m', '3,1 m', 'CI PORT CALL 01', '9000003']) {
+        await expect(preview).toContainText(value);
+      }
+      await page.getByLabel('Longueur totale du convoi (m, facultatif)').fill('123,4');
+      await expect(preview).toContainText('Longueur du convoi');
+      await expect(preview).toContainText('123,4 m');
+      await expect(preview).toContainText('Caractéristiques du remorqué');
+      await expect(preview).toContainText('CI BARGE ESCALE');
+      await expect(preview).toContainText('42,2 m');
+      await expect(preview).toContainText('2,45 m');
       await expect(preview).toContainText('n’aura pas besoin de service portuaire');
       await expect(preview).toContainText('Dieppe, quai Henri IV');
       await expect(preview).toContainText('captain.port-call@seapilot-ci.example.invalid');

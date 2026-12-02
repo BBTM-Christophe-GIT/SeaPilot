@@ -161,6 +161,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
       'Si une seule bordée est disponible pour le navire et la date choisis, SeaPilot la sélectionne automatiquement pour la crew list.',
       'Dans Opérations → Demande d’escale, téléchargez en un clic la crew list Excel, le certificat d’enregistrement et les certificats d’assurance disponibles. Chaque document est téléchargé dans un fichier séparé.',
       'Créer un brouillon Gmail joint les documents séparément au message. Retrouvez le brouillon dans Gmail pour le relire et l’envoyer.',
+      'Le mail reprend la longueur et la largeur hors tout, le tirant d’eau, l’immatriculation et le numéro IMO du navire, ainsi que les caractéristiques du remorqué renseignées dans Projets. Vous pouvez ajouter la longueur du convoi en mètres, avec une décimale.',
       'La signature affiche directement le nom du navire et présente l’adresse postale en texte simple. Si le téléphone et le mail du navire sont tous deux absents, elle reprend les coordonnées disponibles du capitaine de la bordée.',
     ],
   },

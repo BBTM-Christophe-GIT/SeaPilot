@@ -138,7 +138,7 @@ end $$;
 reset role;
 select set_config('request.jwt.claim.sub','',true);
 create temporary table port_call_contact_fixture as
-select project.id as project_id, vessel.id as vessel_id, vessel.company_id,
+select project.id as project_id, vessel.id as vessel_id, project.secondary_vessel_id as other_vessel_id, vessel.company_id,
   (now() at time zone 'Europe/Paris')::date as arrival_day,
   (select id from public.planning_projects where title = 'Escale brouillon') as draft_id
 from public.planning_projects project
@@ -262,6 +262,92 @@ begin
   select * into fixture from port_call_contact_fixture;
   assert not exists(select 1 from public.port_call_captain_contact(fixture.project_id, fixture.vessel_id, fixture.arrival_day, 'Bordée A')),
     'Foreign actor can access captain contacts';
+end $$;
+
+reset role;
+select set_config('request.jwt.claim.sub','',true);
+
+insert into public.projects(company_id,title,project_code,source_label,sharepoint_list_id,sharepoint_item_id)
+select company_id,'Escale contrat modifié','P90065','sharepoint','port-call-ci','90065'
+from port_call_contact_fixture;
+
+insert into public.project_towed_assets(company_id,name,asset_type,length_overall_m,breadth_overall_m,
+  max_draft_m,light_displacement_t,flag,classification_society,registration_number,owner_name)
+select company_id,asset.name,'Barge',31.25,8.5,2.1,140,'FR','Classe de test','LH 008','Propriétaire privé'
+from port_call_contact_fixture cross join (values ('Ponton publié'), ('Ponton de l’opération modifiée')) asset(name);
+
+insert into public.project_contracts(company_id,project_id,towed_asset_id)
+select project.company_id, project.id, asset.id
+from port_call_contact_fixture fixture
+join public.projects project on project.company_id = fixture.company_id and project.project_code in ('P90064','P90065')
+join public.project_towed_assets asset on asset.company_id = fixture.company_id
+  and asset.name = case project.project_code when 'P90064' then 'Ponton publié' else 'Ponton de l’opération modifiée' end
+on conflict (project_id, company_id) do update set towed_asset_id = excluded.towed_asset_id;
+
+update public.planning_projects occurrence set catalog_project_id = project.id
+from port_call_contact_fixture fixture
+join public.projects project on project.company_id = fixture.company_id and project.project_code = 'P90065'
+where occurrence.company_id = fixture.company_id and occurrence.id = fixture.project_id;
+
+do $$
+begin
+  assert not has_function_privilege('anon','public.port_call_towed_characteristics(bigint,bigint)','EXECUTE'),
+    'Anonymous users can run the towed characteristics query';
+  assert not has_table_privilege('authenticated','public.project_towed_assets','SELECT'), 'The towed objects catalogue became directly readable';
+end $$;
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000001',true);
+do $$
+declare fixture port_call_contact_fixture%rowtype; asset record;
+begin
+  select * into fixture from port_call_contact_fixture;
+  select * into asset from public.port_call_towed_characteristics(fixture.project_id, fixture.vessel_id);
+  assert asset.name = 'Ponton publié' and asset.asset_type = 'Barge' and asset.length_overall_m = 31.25
+    and asset.breadth_overall_m = 8.5 and asset.max_draft_m = 2.1 and asset.light_displacement_t = 140
+    and asset.flag = 'FR' and asset.classification_society = 'Classe de test' and asset.registration_number = 'LH 008',
+    'Marin did not receive the characteristics of the asset in the published project';
+  assert not (to_jsonb(asset) ? 'owner_name'), 'Private owner data leaked into the operational signature';
+  assert not exists(select 1 from public.port_call_towed_characteristics(fixture.project_id, fixture.other_vessel_id)),
+    'Marin can access a towed object through an unauthorized vessel';
+end $$;
+
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000002',true);
+do $$
+declare fixture port_call_contact_fixture%rowtype;
+begin
+  select * into fixture from port_call_contact_fixture;
+  assert (select name from public.port_call_towed_characteristics(fixture.project_id, fixture.vessel_id))
+    = 'Ponton publié', 'Capitaine did not receive the published towed asset';
+end $$;
+
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000003',true);
+do $$
+declare fixture port_call_contact_fixture%rowtype;
+begin
+  select * into fixture from port_call_contact_fixture;
+  assert not exists(select 1 from public.port_call_towed_characteristics(fixture.project_id, fixture.vessel_id)),
+    'Unassigned Marin can access a towed object';
+end $$;
+
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000004',true);
+do $$
+declare fixture port_call_contact_fixture%rowtype;
+begin
+  select * into fixture from port_call_contact_fixture;
+  assert (select name from public.port_call_towed_characteristics(fixture.project_id, fixture.vessel_id))
+    = 'Ponton de l’opération modifiée', 'Office received stale published towed characteristics';
+  assert not exists(select 1 from public.port_call_towed_characteristics(fixture.draft_id, fixture.vessel_id)),
+    'A project without a linked asset returned unrelated characteristics';
+end $$;
+
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000005',true);
+do $$
+declare fixture port_call_contact_fixture%rowtype;
+begin
+  select * into fixture from port_call_contact_fixture;
+  assert not exists(select 1 from public.port_call_towed_characteristics(fixture.project_id, fixture.vessel_id)),
+    'Foreign actor can access a towed object from another company';
 end $$;
 
 rollback;

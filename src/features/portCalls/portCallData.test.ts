@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fetchFleetCertificates, type FleetCertificateRecord } from '../fleetCertificates/fleetCertificateQueries';
-import { fetchPortCallCaptainContact, fetchPortCallCertificates, fetchPortCallProjects } from './portCallData';
+import {
+  fetchPortCallCaptainContact, fetchPortCallCertificates, fetchPortCallProjects,
+  fetchPortCallTowedCharacteristics, fetchPortCallVesselCharacteristics,
+} from './portCallData';
 
 vi.mock(import('../fleetCertificates/fleetCertificateQueries'), async (importOriginal) => ({
   ...await importOriginal(),
@@ -8,6 +11,44 @@ vi.mock(import('../fleetCertificates/fleetCertificateQueries'), async (importOri
 }));
 
 describe('données de la demande d’escale', () => {
+  it('lit les caractéristiques des objets remorqués liés à l’opération et au navire sélectionnés', async () => {
+    const rpc = vi.fn().mockResolvedValueOnce({ data: [{
+      name: ' Barge test ', asset_type: ' Ponton ', length_overall_m: '32.5', breadth_overall_m: 8.25,
+      max_draft_m: null, light_displacement_t: '152,5', flag: 'FR', classification_society: null,
+      registration_number: ' LH001 ',
+    }], error: null }).mockResolvedValueOnce({ data: [], error: null });
+    const client = { rpc } as never;
+    await expect(fetchPortCallTowedCharacteristics(client, { projectId: 7, vesselId: 11 })).resolves.toEqual([{
+      name: 'Barge test', assetType: 'Ponton', lengthOverallM: 32.5, breadthOverallM: 8.25,
+      maxDraftM: null, lightDisplacementT: 152.5, flag: 'FR', classificationSociety: '', registrationNumber: 'LH001',
+    }]);
+    expect(rpc).toHaveBeenLastCalledWith('port_call_towed_characteristics', { p_project_id: 7, p_vessel_id: 11 });
+    await expect(fetchPortCallTowedCharacteristics(client, { projectId: 7, vesselId: 12 })).resolves.toEqual([]);
+  });
+
+  it('lit uniquement les caractéristiques du navire actif et préserve le format de ses identifiants', async () => {
+    const maybeSingle = vi.fn().mockResolvedValueOnce({ data: {
+      length_overall: ' 19,5 m ', beam_overall_m: ' 6,20 ', draft_m: 2.45,
+      registration_number: ' LH 001234 ', imo_number: ' 9059262 ',
+    }, error: null }).mockResolvedValueOnce({ data: {
+      length_overall: null, beam_overall_m: '', draft_m: 0, registration_number: null, imo_number: null,
+    }, error: null }).mockResolvedValueOnce({ data: null, error: null });
+    const eq = vi.fn().mockReturnThis();
+    const select = vi.fn().mockReturnValue({ eq, maybeSingle });
+    const from = vi.fn().mockReturnValue({ select });
+    const client = { from } as never;
+    await expect(fetchPortCallVesselCharacteristics(client, 11)).resolves.toEqual({
+      lengthOverall: '19,5 m', beamOverallM: 6.2, draftMeters: 2.45, registrationNumber: 'LH 001234', imoNumber: '9059262',
+    });
+    expect(from).toHaveBeenLastCalledWith('vessels');
+    expect(select).toHaveBeenLastCalledWith('length_overall, beam_overall_m, draft_m, registration_number, imo_number');
+    expect(eq.mock.calls).toEqual([['id', 11], ['asset_kind', 'vessel'], ['active', true]]);
+    await expect(fetchPortCallVesselCharacteristics(client, 11)).resolves.toEqual({
+      lengthOverall: '', beamOverallM: null, draftMeters: null, registrationNumber: '', imoNumber: '',
+    });
+    await expect(fetchPortCallVesselCharacteristics(client, 11)).resolves.toBeNull();
+  });
+
   it('demande uniquement les coordonnées du capitaine de la bordée sélectionnée', async () => {
     const request = { projectId: 7, vesselId: 11, date: '2026-12-02', watchGroup: 'Bordée 2' };
     const rpc = vi.fn().mockResolvedValueOnce({ data: [{ phone: ' +33 1 11 11 11 11 ', email: null }], error: null })

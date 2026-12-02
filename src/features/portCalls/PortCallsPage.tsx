@@ -15,6 +15,8 @@ import {
   fetchPortCallCertificates,
   fetchPortCallCrew,
   fetchPortCallProjects,
+  fetchPortCallTowedCharacteristics,
+  fetchPortCallVesselCharacteristics,
   generatePortCallCrewAttachment,
   type PortCallProject,
 } from './portCallData';
@@ -113,6 +115,7 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
   const [arrival, setArrival] = useState('');
   const [departure, setDeparture] = useState('');
   const [departureDateUnknown, setDepartureDateUnknown] = useState(false);
+  const [convoyLengthInput, setConvoyLengthInput] = useState('');
   const [services, setServices] = useState<PortCallService[]>([]);
   const [supplies, setSupplies] = useState<PortCallSupply[]>([]);
   const [chosenWatch, setChosenWatch] = useState({ forCrew: '', name: '' });
@@ -143,6 +146,16 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
     [client, vesselId, arrivalDay, issuerPersonId, publishedOnly],
   );
   const loadCertificates = useCallback(() => fetchPortCallCertificates(client, vesselId), [client, vesselId]);
+  const loadCharacteristics = useCallback(() => fetchPortCallVesselCharacteristics(client, vesselId), [client, vesselId]);
+  const loadTowedCharacteristics = useCallback(
+    () => fetchPortCallTowedCharacteristics(client, { projectId: project.id, vesselId }),
+    [client, project.id, vesselId],
+  );
+  const towedResource = usePortCallResource(vesselId ? loadTowedCharacteristics : null);
+  const towedCharacteristics = towedResource.result && 'data' in towedResource.result ? towedResource.result.data : undefined;
+  const characteristicsResource = usePortCallResource(vesselId ? loadCharacteristics : null);
+  const characteristics = characteristicsResource.result && 'data' in characteristicsResource.result
+    ? characteristicsResource.result.data : undefined;
   const crewResource = usePortCallResource(vesselId && arrivalDay ? loadCrew : null);
   const certificateResource = usePortCallResource(vesselId ? loadCertificates : null);
   const crew = crewResource.result && 'data' in crewResource.result ? crewResource.result.data : undefined;
@@ -175,6 +188,10 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
   const canDownloadAttachments = Boolean(availableCertificates && !awaitingCrew && (watchExists || availableCertificates.length > 0));
   const callPort = (useCustomPort ? customPort : arrivalPort).trim();
   const callQuay = (useCustomPort ? customQuay : project.arrivalQuay).trim();
+  const convoyLengthText = convoyLengthInput.trim();
+  const parsedConvoyLength = /^\d+(?:[.,]\d)?$/u.test(convoyLengthText) ? Number(convoyLengthText.replace(',', '.')) : Number.NaN;
+  const convoyLength = Number.isFinite(parsedConvoyLength) ? parsedConvoyLength : undefined;
+  const convoyLengthError = Boolean(convoyLengthText && convoyLength === undefined);
   let timeError = '';
   if (isPlanningLocalDateTime(arrival)) {
     try {
@@ -186,12 +203,13 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
       timeError = 'Renseignez des heures locales valides pour l’escale.';
     }
   }
-  const mail = vessel && departurePort.trim() && arrivalPort.trim() && callPort
+  const mail = vessel && characteristics !== undefined && towedCharacteristics !== undefined && !convoyLengthError && departurePort.trim() && arrivalPort.trim() && callPort
     && isPlanningLocalDateTime(arrival) && (departureDateUnknown || isPlanningLocalDateTime(departure)) && !timeError
     ? buildPortCallMail({
       vesselName: vessel.name, vesselPhone: signaturePhone, vesselEmail: signatureEmail,
       departurePort, arrivalPort, callPort, callQuay,
       arrivalDateTime: arrival, departureDateTime: departureDateUnknown ? undefined : departure, services, supplies,
+      characteristics: characteristics ?? undefined, convoyLength, towedCharacteristics,
       registrationName: registration && /francisation/iu.test(registration.name) ? registration.name : undefined,
     })
     : null;
@@ -305,6 +323,13 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
           </label>
           <p className="port-call-muted">Heures locales de Paris</p>
           {timeError && <p role="alert">{timeError}</p>}
+          <Field label="Longueur totale du convoi (m, facultatif)">
+            <input type="text" inputMode="decimal" value={convoyLengthInput}
+              aria-invalid={convoyLengthError || undefined}
+              aria-describedby={convoyLengthError ? 'port-call-convoy-length-error' : undefined}
+              onChange={(event) => setConvoyLengthInput(event.target.value)} />
+          </Field>
+          {convoyLengthError && <p id="port-call-convoy-length-error" role="alert">Saisissez une longueur en mètres avec au plus une décimale.</p>}
           <Choices legend="Besoin de services portuaires" options={PORT_CALL_SERVICES} selected={services} onChange={setServices} />
           <Choices legend="Avitaillement" options={PORT_CALL_SUPPLIES} selected={supplies} onChange={setSupplies} />
         </fieldset>
@@ -359,6 +384,12 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
 
       <section className="sp-panel port-call-card" aria-labelledby="port-call-mail">
         <h2 id="port-call-mail">Aperçu du mail</h2>
+        {vessel && (
+          <>
+            <ResourceFeedback result={characteristicsResource.result} noun="des caractéristiques du navire" retry={characteristicsResource.retry} />
+            <ResourceFeedback result={towedResource.result} noun="des caractéristiques du remorqué" retry={towedResource.retry} />
+          </>
+        )}
         {mail ? (
           <>
             <p><strong>Objet</strong> {mail.subject}</p>

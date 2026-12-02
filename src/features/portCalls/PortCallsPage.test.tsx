@@ -11,6 +11,8 @@ import {
   fetchPortCallCertificates,
   fetchPortCallCrew,
   fetchPortCallProjects,
+  fetchPortCallTowedCharacteristics,
+  fetchPortCallVesselCharacteristics,
   generatePortCallCrewAttachment,
   type PortCallCertificate,
 } from './portCallData';
@@ -28,6 +30,8 @@ vi.mock('./gmailDraft', () => ({
 
 vi.mock('./portCallData', () => ({
   fetchPortCallProjects: vi.fn(),
+  fetchPortCallTowedCharacteristics: vi.fn(),
+  fetchPortCallVesselCharacteristics: vi.fn(),
   fetchPortCallCaptainContact: vi.fn(),
   fetchPortCallCrew: vi.fn(),
   fetchPortCallCertificates: vi.fn(),
@@ -42,6 +46,13 @@ const arrivalDay = '2026-12-03';
 const watch = { name: 'Bordée Matin', captainName: 'Hélène Martin', incompleteProfiles: [] };
 const crew = { issuerWatch: '', watches: [watch], documents: new Map() };
 const captainContact = { phone: '+33 2 00 00 00 02', email: 'capitaine@example.test' };
+const vesselCharacteristics = {
+  lengthOverall: '34.5', beamOverallM: 8.2, draftMeters: 3.14, registrationNumber: 'CI TEST 1', imoNumber: '9000003',
+};
+const towedAsset = {
+  name: 'Barge recette', assetType: 'Barge', lengthOverallM: 42, breadthOverallM: 8.2,
+  maxDraftM: 2.45, lightDisplacementT: null, flag: 'FR', classificationSociety: '', registrationNumber: 'CI TEST 2',
+};
 const vessel = { id: vesselId, name: 'Navire essai', phone: '', email: '' };
 const project = {
   id: 601, label: 'P601', startsOn: arrivalDay, endsOn: arrivalDay,
@@ -97,6 +108,8 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     vi.clearAllMocks();
     vi.stubEnv('VITE_GMAIL_CLIENT_ID', '123456-test.apps.googleusercontent.com');
     vi.mocked(fetchPortCallProjects).mockResolvedValue([project]);
+    vi.mocked(fetchPortCallVesselCharacteristics).mockResolvedValue(vesselCharacteristics);
+    vi.mocked(fetchPortCallTowedCharacteristics).mockResolvedValue([towedAsset]);
     vi.mocked(fetchPortCallCaptainContact).mockResolvedValue(captainContact);
     vi.mocked(fetchPortCallCrew).mockResolvedValue(crew);
     vi.mocked(fetchPortCallCertificates).mockResolvedValue(certificates);
@@ -116,6 +129,12 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     const filesRegion = screen.getByRole('region', { name: 'Pièces jointes' });
     certificates.forEach((item) => expect(within(filesRegion).getByRole('button', { name: item.name })).toBeVisible());
     expect(await screen.findByRole('button', { name: 'Télécharger toutes les pièces' })).toBeEnabled();
+    const length = screen.getByLabelText('Longueur totale du convoi (m, facultatif)');
+    fireEvent.change(length, { target: { value: '81,23' } });
+    expect(gmailButton).toBeDisabled();
+    fireEvent.change(length, { target: { value: '81,2' } });
+    expect(gmailButton).toBeEnabled();
+    expect(screen.getByRole('region', { name: 'Aperçu du mail' })).toHaveTextContent('81,2 m');
 
     await user.click(gmailButton);
 
@@ -126,6 +145,11 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     expect(fetchPortCallCrew).toHaveBeenCalledWith(client, { vesselId, date: arrivalDay, issuerPersonId, publishedOnly: false });
     expect(generatePortCallCrewAttachment).toHaveBeenCalledWith(client, crew, watch.name);
     expect(downloadPortCallCertificate).toHaveBeenCalledTimes(certificates.length);
+    expect(fetchPortCallTowedCharacteristics).toHaveBeenCalledWith(client, { projectId: project.id, vesselId });
+    const [draft] = vi.mocked(createGmailDraft).mock.calls[0];
+    expect(draft.mail.text).toContain('81,2 m');
+    expect(draft.mail.text).toContain(vesselCharacteristics.imoNumber);
+    expect(draft.mail.text).toContain(towedAsset.name);
     expect(createGmailDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       accountEmail: 'dispatch@example.test',
       token: 'test-google-token',
