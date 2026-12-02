@@ -45,9 +45,9 @@ describe('modèle du mail de demande d’escale', () => {
     expect(mail.html).not.toMatch(/<a\b[^>]*>4 Rue Pierre Guinard/iu);
   });
 
-  it('structure la demande avant les pièces jointes et signe du nom du capitaine', () => {
+  it('structure la demande avant les pièces jointes et signe du nom de l’émetteur', () => {
     const mail = buildPortCallMail({
-      ...mailInput, vesselName: 'LE ROZEL', captainName: ' Arthur MAREST ', services: ['Pilotage'], supplies: ['Eau'],
+      ...mailInput, vesselName: 'LE ROZEL', issuerName: ' Arthur MAREST ', services: ['Pilotage'], supplies: ['Eau'],
       characteristics: { lengthOverall: '19,2 m', beamOverallM: null, draftMeters: null, registrationNumber: '', imoNumber: '' },
     });
     expect(mail.text).toMatch(/^Bonjour,\n\nNotre remorqueur/u);
@@ -67,13 +67,16 @@ describe('modèle du mail de demande d’escale', () => {
       'Caractéristique LE ROZEL',
     ].join('\n'));
     expect(mail.text).not.toContain('Numéro IMO');
-    expect(mail.text).toContain('Sincères salutations,\nArthur MAREST - Capitaine\n\nLE ROZEL');
+    expect(mail.text).toContain('Sincères salutations,\n\nArthur MAREST - Capitaine LE ROZEL\n+33 (0)6 59 57 50 99\nlandemer@bbtm.fr');
+    expect(mail.text.match(/Arthur MAREST/gu)).toHaveLength(1);
     expect(mail.html.match(/<strong>\d+ [^<]+<\/strong>/gu)).toEqual([
       '<strong>1 Documentation</strong>', '<strong>2 Navire</strong>',
     ]);
     expect(mail.html).toContain('<strong>Caractéristique LE ROZEL</strong>');
     expect(mail.html).not.toContain('Numéro IMO');
-    expect(mail.html).toContain('Sincères salutations,<br>Arthur MAREST - Capitaine</p><table');
+    expect(mail.html).toContain('Sincères salutations,</p><table');
+    expect(mail.html).toContain('<strong>Arthur MAREST - Capitaine LE ROZEL</strong><br>');
+    expect(mail.html.match(/Arthur MAREST/gu)).toHaveLength(1);
   });
 
   it('préserve la précision du navire et affiche le convoi en mètres à une décimale', () => {
@@ -107,11 +110,11 @@ describe('modèle du mail de demande d’escale', () => {
     expect(mail.text).not.toContain('le tirant d’eau est de 2 m');
   });
 
-  it('affiche les caractéristiques renseignées du remorqué, avec leur précision', () => {
+  it('limite les caractéristiques du remorqué aux cinq données d’escale', () => {
     const mail = buildPortCallMail({
       ...mailInput,
       towedCharacteristics: [emptyTow, {
-        ...emptyTow, name: 'Barge <A>', assetType: 'Ponton', lengthOverallM: 44.25, breadthOverallM: 12.1, maxDraftM: 2.45,
+        ...emptyTow, name: 'AR MOR', assetType: 'PONTON DRAGAGE', lengthOverallM: 30, breadthOverallM: 10.5, maxDraftM: 1.03,
         lightDisplacementT: 18.55, flag: 'France', classificationSociety: 'Bureau Veritas', registrationNumber: 'SE 102',
       }],
       convoyLength: 84.9,
@@ -119,15 +122,11 @@ describe('modèle du mail de demande d’escale', () => {
 
     expect(mail.text).toContain([
       'Caractéristiques du remorqué',
-      'Nom : Barge <A>',
-      'Type : Ponton',
-      'Longueur hors tout : 44,25 m',
-      'Largeur hors tout : 12,1 m',
-      'Tirant d’eau maximal : 2,45 m',
-      'Déplacement léger : 18,55 t',
-      'Pavillon : France',
-      'Société de classification : Bureau Veritas',
-      'N° d’enregistrement : SE 102',
+      'Nom : AR MOR',
+      'Type d’engin, de navire ou de colis : PONTON DRAGAGE',
+      'Longueur hors tout : 30 m',
+      'Largeur hors tout : 10,5 m',
+      'Tirant d’eau max : 1,03 m',
       '',
       'Longueur du convoi : 84,9 m',
       '',
@@ -136,16 +135,25 @@ describe('modèle du mail de demande d’escale', () => {
     expect(mail.text).toContain('2 Convoi\n\nCaractéristique LANDEMER');
     expect(mail.text).not.toContain('2 Navire');
     expect(mail.html).toContain('<strong>2 Convoi</strong>');
-    expect(mail.html).toContain('<strong>Caractéristiques du remorqué</strong>');
-    expect(mail.html).toContain('<strong>Nom :</strong> Barge &lt;A&gt;');
-    expect(mail.html).toContain('<strong>Tirant d’eau maximal :</strong> 2,45 m');
-    expect(mail.html).toMatch(/SE 102<\/p><p[^>]+><strong>Longueur du convoi :<\/strong> 84,9 m<\/p>/u);
+    expect(mail.html).toContain([
+      '<strong>Caractéristiques du remorqué</strong>',
+      '<strong>Nom :</strong> AR MOR',
+      '<strong>Type d’engin, de navire ou de colis :</strong> PONTON DRAGAGE',
+      '<strong>Longueur hors tout :</strong> 30 m',
+      '<strong>Largeur hors tout :</strong> 10,5 m',
+      '<strong>Tirant d’eau max :</strong> 1,03 m</p>',
+    ].join('<br>'));
+    expect(mail.html).toMatch(/1,03 m<\/p><p[^>]+><strong>Longueur du convoi :<\/strong> 84,9 m<\/p>/u);
+    for (const omitted of ['Déplacement léger', 'Pavillon', 'Société de classification', 'N° d’enregistrement']) {
+      expect(mail.text).not.toContain(omitted);
+      expect(mail.html).not.toContain(omitted);
+    }
     const towedSection = mail.text.split('Caractéristiques du remorqué')[1];
     expect(towedSection).not.toContain('Non renseigné');
   });
 
   it('omet la section si le projet ne renseigne aucune caractéristique du remorqué', () => {
-    const mail = buildPortCallMail({ ...mailInput, towedCharacteristics: [emptyTow] });
+    const mail = buildPortCallMail({ ...mailInput, towedCharacteristics: [{ ...emptyTow, flag: 'France' }] });
     expect(mail.text).toContain('2 Convoi');
     expect(mail.text).not.toContain('Caractéristiques du remorqué');
     expect(mail.html).not.toContain('Caractéristiques du remorqué');
@@ -189,12 +197,11 @@ describe('modèle du mail de demande d’escale', () => {
 
   it('échappe la saisie interactive avant l’aperçu HTML et omet les contacts manquants', () => {
     const mail = buildPortCallMail({
-      ...mailInput, callQuay: '<img src=x>', vesselName: 'KROKDUR', vesselPhone: null, vesselEmail: null, captainName: 'Hélène <Martin>',
+      ...mailInput, callQuay: '<img src=x>', vesselName: 'KROKDUR', vesselPhone: null, vesselEmail: null, issuerName: 'Hélène <Martin>',
     });
     expect(mail.html).toContain('&lt;img src=x&gt;');
     expect(mail.html).not.toContain('<img src=x>');
-    expect(mail.html).toContain('<strong>KROKDUR</strong>');
-    expect(mail.html).toContain('Hélène &lt;Martin&gt; - Capitaine');
+    expect(mail.html).toContain('<strong>Hélène &lt;Martin&gt; - Capitaine KROKDUR</strong>');
     expect(mail.html).not.toContain('mailto:');
   });
 

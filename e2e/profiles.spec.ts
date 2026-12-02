@@ -107,6 +107,11 @@ for (const profile of profiles) {
       await port.press('Enter');
       await page.getByRole('textbox', { name: 'Quai d’escale (facultatif)' }).fill('quai Henri IV');
 
+      const missingDetails = page.getByRole('status', { name: 'Informations à compléter pour générer le mail', exact: true });
+      const missingArrival = missingDetails.getByText('Renseignez la date et l’heure d’arrivée au port.', { exact: true });
+      await expect(missingArrival).toBeVisible();
+      await expect(missingArrival).toHaveCSS('color', 'rgb(180, 35, 24)');
+
       const day = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
       await page.getByLabel('Date et heure d’arrivée au port').fill(day + 'T09:30');
       const departure = page.getByLabel('Date et heure de départ de l’escale');
@@ -119,22 +124,35 @@ for (const profile of profiles) {
       await expect(preview).toContainText('La date de départ reste à confirmer.');
       await departureUndefined.uncheck();
       await departure.fill(day + 'T17:00');
+      await expect(missingDetails).toHaveCount(0);
       await expect(preview).toContainText('à 17:00.');
       await expect(emailBody).toHaveText(/^Bonjour,\s*Notre remorqueur « CI VESSEL ASSIGNED »/u);
       await expect(emailBody).not.toContainText('1 Demande d’escale');
       await expect(emailBody.getByText('Caractéristique CI VESSEL ASSIGNED', { exact: true })).toBeVisible();
       await expect(preview.locator('li')).toHaveText(['Crew list', 'Certificat d’enregistrement', 'Certificats d’assurance']);
-      await expect(emailBody).toContainText(/Sincères salutations,\s*CI CAPITAINE - Capitaine/u);
+      const salutation = emailBody.locator('p').filter({ hasText: 'Sincères salutations,' });
+      await expect(salutation).toHaveText('Sincères salutations,');
+      const signature = emailBody.locator('table').filter({ has: page.getByRole('img', { name: 'BBTM', exact: true }) });
+      await expect(signature.locator('strong')).toHaveText(`${profile.name} - Capitaine CI VESSEL ASSIGNED`);
       for (const value of ['30,4 m', '10,4 m', '3,1 m', 'CI PORT CALL 01', '9000003']) {
         await expect(preview).toContainText(value);
       }
       await page.getByLabel('Longueur totale du convoi (m, facultatif)').fill('123,4');
       await expect(preview).toContainText('Longueur du convoi');
       await expect(preview).toContainText('123,4 m');
-      await expect(preview).toContainText('Caractéristiques du remorqué');
-      await expect(preview).toContainText('CI BARGE ESCALE');
-      await expect(preview).toContainText('42,2 m');
-      await expect(preview).toContainText('2,45 m');
+      const towed = emailBody.locator('p').filter({ hasText: 'Caractéristiques du remorqué' });
+      await expect(towed.locator('strong')).toHaveText([
+        'Caractéristiques du remorqué',
+        'Nom :',
+        'Type d’engin, de navire ou de colis :',
+        'Longueur hors tout :',
+        'Largeur hors tout :',
+        'Tirant d’eau max :',
+      ]);
+      await expect(towed).toContainText('CI BARGE ESCALE');
+      await expect(towed).toContainText('42,2 m');
+      await expect(towed).toContainText('2,45 m');
+      await expect(towed).not.toContainText(/122,6 t|Classe CI|CI BARGE 01/u);
       const message = await emailBody.innerText();
       expect(message).toMatch(/1 Documentation[\s\S]+2 Convoi[\s\S]+Caractéristique CI VESSEL ASSIGNED/u);
       expect(message.indexOf('Longueur du convoi')).toBeGreaterThan(message.indexOf('Caractéristiques du remorqué'));
@@ -142,7 +160,7 @@ for (const profile of profiles) {
       await expect(preview).toContainText('Dieppe, quai Henri IV');
       await expect(preview).toContainText('captain.port-call@seapilot-ci.example.invalid');
       await expect(preview).toContainText('+33 2 00 00 00 02');
-      await expect(preview.getByRole('img', { name: 'BBTM' })).toBeVisible();
+      await expect(signature.getByRole('img', { name: 'BBTM', exact: true })).toBeVisible();
       await page.getByRole('checkbox', { name: 'Pilotage', exact: true }).check();
       await page.getByRole('checkbox', { name: 'Eau', exact: true }).check();
       await expect(preview).toContainText('nous aurons besoin des services portuaires suivants');
