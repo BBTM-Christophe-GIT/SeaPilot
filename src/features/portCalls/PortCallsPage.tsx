@@ -5,6 +5,7 @@ import { useOutletContext } from 'react-router-dom';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
 import { useAuth } from '../auth/AuthProvider';
 import { getGmailClientId, type GoogleAuthorizationApi } from '../mailbox/gmailAuthorization';
+import { formatCrewName } from '../planning/planningCrewPreferences';
 import { formatPlanningDate, isPlanningLocalDateTime, planningLocalDateTimeToUtc } from '../planning/planningDates';
 import { ProjectPortCombobox } from '../projects/ProjectPortCombobox';
 import type { AppShellOutletContext } from '../shell/AppShell';
@@ -105,11 +106,12 @@ function Choices<T extends string>({ legend, options, selected, onChange }: {
   );
 }
 
-function PortCallComposer({ client, project, issuerPersonId, accountEmail, publishedOnly }: {
+function PortCallComposer({ client, project, issuerPersonId, issuerName, accountEmail, publishedOnly }: {
   client: SupabaseClient;
   project: PortCallProject;
   publishedOnly: boolean;
   issuerPersonId: number | null;
+  issuerName?: string;
   accountEmail?: string;
 }) {
   const [vesselId, setVesselId] = useState(project.vessels.length === 1 ? project.vessels[0].id : 0);
@@ -146,7 +148,9 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
   useEffect(() => () => operation.current?.abort(), []);
 
   const vessel = project.vessels.find((item) => item.id === vesselId);
-  const arrivalDay = isPlanningLocalDateTime(arrival) ? arrival.slice(0, 10) : '';
+  const hasArrivalDate = isPlanningLocalDateTime(arrival);
+  const hasDepartureDate = isPlanningLocalDateTime(departure);
+  const arrivalDay = hasArrivalDate ? arrival.slice(0, 10) : '';
   const loadCrew = useCallback(
     () => fetchPortCallCrew(client, { vesselId, date: arrivalDay, issuerPersonId, publishedOnly }),
     [client, vesselId, arrivalDay, issuerPersonId, publishedOnly],
@@ -188,9 +192,9 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
   const captainContact = captainContactResult && 'data' in captainContactResult ? captainContactResult.data : null;
   const signaturePhone = useCaptainContact ? captainContact?.phone : vessel?.phone;
   const signatureEmail = useCaptainContact ? captainContact?.email : vessel?.email;
-  const crewUnavailable = Boolean(crewResource.result && 'error' in crewResource.result);
-  const signatureReady = (!awaitingCrew || (crewUnavailable && !useCaptainContact))
-    && (!captainContactRequired || Boolean(captainContactResult && 'data' in captainContactResult));
+  const signatureReady = !useCaptainContact || (
+    !awaitingCrew && (!captainContactRequired || Boolean(captainContactResult && 'data' in captainContactResult))
+  );
   const canDownloadAttachments = Boolean(availableCertificates && !awaitingCrew && (watchExists || availableCertificates.length > 0));
   const callPort = (useCustomPort ? customPort : arrivalPort).trim();
   const callQuay = (useCustomPort ? customQuay : project.arrivalQuay).trim();
@@ -199,20 +203,34 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
   const convoyLength = Number.isFinite(parsedConvoyLength) ? parsedConvoyLength : undefined;
   const convoyLengthError = Boolean(convoyLengthText && convoyLength === undefined);
   let timeError = '';
-  if (isPlanningLocalDateTime(arrival)) {
+  if (hasArrivalDate) {
     try {
       const arrivalInstant = planningLocalDateTimeToUtc(arrival);
-      if (!departureDateUnknown && isPlanningLocalDateTime(departure) && planningLocalDateTimeToUtc(departure) <= arrivalInstant) {
+      if (!departureDateUnknown && hasDepartureDate && planningLocalDateTimeToUtc(departure) <= arrivalInstant) {
         timeError = 'Le départ doit être postérieur à l’arrivée.';
       }
     } catch {
       timeError = 'Renseignez des heures locales valides pour l’escale.';
     }
   }
-  const mail = vessel && characteristics !== undefined && towedCharacteristics !== undefined && !convoyLengthError && departurePort.trim() && arrivalPort.trim() && callPort
-    && isPlanningLocalDateTime(arrival) && (departureDateUnknown || isPlanningLocalDateTime(departure)) && !timeError
+  const mailInputIssues = [
+    !vessel && { id: 'vessel', message: project.vessels.length ? 'Sélectionnez un navire.' : 'Aucun navire accessible pour ce projet.' },
+    !departurePort.trim() && { id: 'departure-port', message: 'Renseignez le port de départ.' },
+    !arrivalPort.trim() && { id: 'arrival-port', message: 'Renseignez le port d’arrivée.' },
+    useCustomPort && !callPort && { id: 'call-port', message: 'Renseignez le port d’escale.' },
+    !hasArrivalDate && { id: 'arrival-time', message: 'Renseignez la date et l’heure d’arrivée au port.' },
+    !departureDateUnknown && !hasDepartureDate && { id: 'departure-time', message: 'Renseignez la date et l’heure de départ de l’escale ou cochez « Date de départ de l’escale non définie ».' },
+    Boolean(timeError) && { id: 'time', message: timeError },
+    convoyLengthError && { id: 'convoy-length', message: 'Saisissez une longueur du convoi en mètres avec au plus une décimale.' },
+  ].filter((issue) => issue !== false);
+  const gmailAttachmentIssues = [
+    crew && !watchExists && (crew.watches.length ? 'Sélectionnez une bordée pour générer la crew list.' : 'Aucune crew list disponible pour ce navire à cette date.'),
+    certificates && !hasRegistration && 'Certificat d’enregistrement indisponible.',
+    certificates && !hasInsurance && 'Aucun certificat d’assurance disponible.',
+  ].filter((issue) => typeof issue === 'string');
+  const mail = vessel && characteristics !== undefined && towedCharacteristics !== undefined && !mailInputIssues.length
     ? buildPortCallMail({
-      vesselName: vessel.name, vesselPhone: signaturePhone, vesselEmail: signatureEmail, captainName: selectedWatch?.captainName,
+      vesselName: vessel.name, vesselPhone: signaturePhone, vesselEmail: signatureEmail, issuerName,
       departurePort, arrivalPort, callPort, callQuay,
       arrivalDateTime: arrival, departureDateTime: departureDateUnknown ? undefined : departure, services, supplies,
       characteristics: characteristics ?? undefined, convoyLength, towedCharacteristics,
@@ -318,9 +336,13 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
             </>
           )}
           <div className="port-call-time">
-            <Field label="Date et heure d’arrivée au port"><input type="datetime-local" value={arrival} onChange={(event) => setArrival(event.target.value)} /></Field>
+            <Field label="Date et heure d’arrivée au port">
+              <input type="datetime-local" value={arrival} onChange={(event) => setArrival(event.target.value)}
+                aria-describedby={hasArrivalDate ? undefined : 'port-call-mail-issue-arrival-time'} />
+            </Field>
             <Field label="Date et heure de départ de l’escale">
               <input type="datetime-local" value={departureDateUnknown ? '' : departure} disabled={departureDateUnknown}
+                aria-describedby={!departureDateUnknown && !hasDepartureDate ? 'port-call-mail-issue-departure-time' : undefined}
                 onChange={(event) => setDeparture(event.target.value)} />
             </Field>
           </div>
@@ -329,14 +351,12 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
             Date de départ de l’escale non définie
           </label>
           <p className="port-call-muted">Heures locales de Paris</p>
-          {timeError && <p role="alert">{timeError}</p>}
           <Field label="Longueur totale du convoi (m, facultatif)">
             <input type="text" inputMode="decimal" value={convoyLengthInput}
               aria-invalid={convoyLengthError || undefined}
-              aria-describedby={convoyLengthError ? 'port-call-convoy-length-error' : undefined}
+              aria-describedby={convoyLengthError ? 'port-call-mail-issue-convoy-length' : undefined}
               onChange={(event) => setConvoyLengthInput(event.target.value)} />
           </Field>
-          {convoyLengthError && <p id="port-call-convoy-length-error" role="alert">Saisissez une longueur en mètres avec au plus une décimale.</p>}
           <Choices legend="Besoin de services portuaires" options={PORT_CALL_SERVICES} selected={services} onChange={setServices} />
           <Choices legend="Avitaillement" options={PORT_CALL_SUPPLIES} selected={supplies} onChange={setSupplies} />
         </fieldset>
@@ -391,13 +411,19 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
 
       <section className="sp-panel port-call-card" aria-labelledby="port-call-mail">
         <h2 id="port-call-mail">Aperçu du mail</h2>
+        {mailInputIssues.length > 0 && (
+          <div className="port-call-missing" role="status" aria-labelledby="port-call-mail-issues">
+            <p id="port-call-mail-issues"><strong>Informations à compléter pour générer le mail</strong></p>
+            <ul>{mailInputIssues.map(({ id, message }) => <li key={id} id={`port-call-mail-issue-${id}`}>{message}</li>)}</ul>
+          </div>
+        )}
         {vessel && (
           <>
             <ResourceFeedback result={characteristicsResource.result} noun="des caractéristiques du navire" retry={characteristicsResource.retry} />
             <ResourceFeedback result={towedResource.result} noun="des caractéristiques du remorqué" retry={towedResource.retry} />
           </>
         )}
-        {mail ? (
+        {mail && (
           <>
             <p><strong>Objet</strong> {mail.subject}</p>
             <div className="port-call-mail-preview" dangerouslySetInnerHTML={{ __html: mail.html }} />
@@ -409,11 +435,14 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
                 ? 'Les coordonnées du capitaine de cette bordée sont incomplètes ou indisponibles.'
                 : 'Complétez les coordonnées du navire dans Navires pour les reprendre dans la signature.'}</p>
             )}
-            {!(watchExists && hasInsurance && hasRegistration) && (
-              <p className="port-call-muted">Une crew list, un certificat d’enregistrement et au moins un certificat d’assurance sont nécessaires pour créer le brouillon avec toutes ses pièces jointes.</p>
+            {gmailAttachmentIssues.length > 0 && (
+              <div className="port-call-missing" role="status" aria-labelledby="port-call-gmail-issues">
+                <p id="port-call-gmail-issues"><strong>Pièces manquantes pour ouvrir le mail dans Gmail</strong></p>
+                <ul>{gmailAttachmentIssues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
+              </div>
             )}
           </>
-        ) : <p>Vérifiez les ports du projet, le navire et les dates pour générer le mail.</p>}
+        )}
         {canUseGmail && authError && (
           <div className="port-call-feedback" role="alert">
             <p>{GMAIL_DRAFT_CONFIGURATION_MESSAGE}</p>
@@ -480,10 +509,11 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
   }
 }
 
-function PortCallProjectPicker({ client, issuerPersonId, accountEmail, publishedOnly }: {
+function PortCallProjectPicker({ client, issuerPersonId, issuerName, accountEmail, publishedOnly }: {
   client: SupabaseClient;
   publishedOnly: boolean;
   issuerPersonId: number | null;
+  issuerName?: string;
   accountEmail?: string;
 }) {
   const [projectId, setProjectId] = useState(0);
@@ -510,8 +540,12 @@ function PortCallProjectPicker({ client, issuerPersonId, accountEmail, published
             </select>
           </Field>
         ) : <p>Aucun projet accessible sur cette période.</p>)}
+        {Boolean(projects?.length) && !project && (
+          <p className="port-call-missing" role="status">Sélectionnez un projet du planning pour générer le mail.</p>
+        )}
       </section>
-      {project && <PortCallComposer key={project.id} client={client} project={project} issuerPersonId={issuerPersonId} accountEmail={accountEmail} publishedOnly={publishedOnly} />}
+      {project && <PortCallComposer key={project.id} client={client} project={project} issuerPersonId={issuerPersonId}
+        issuerName={issuerName} accountEmail={accountEmail} publishedOnly={publishedOnly} />}
     </>
   );
 }
@@ -520,6 +554,11 @@ export function PortCallsPage() {
   const { client, currentPerson, previewMode, roles } = useOutletContext<AppShellOutletContext>();
   const { session } = useAuth();
   const [request, setRequest] = useState(0);
+  const metadata = session?.user.user_metadata;
+  const accountName = [metadata?.full_name, metadata?.display_name, metadata?.name].find(
+    (value): value is string => typeof value === 'string' && value.trim().length > 0,
+  );
+  const issuerName = (currentPerson && formatCrewName(currentPerson, 'first_last')) || accountName;
 
   return (
     <div className="port-call-page">
@@ -534,7 +573,8 @@ export function PortCallsPage() {
       </ModuleRibbon>
       {request > 0 && (
         <PortCallProjectPicker key={[session?.user.id, request].join('/')} client={client}
-          issuerPersonId={currentPerson?.id ?? null} publishedOnly={!roles.some((role) => ['admin', 'direction', 'armement'].includes(role))} accountEmail={previewMode ? undefined : session?.user.email} />
+          issuerPersonId={currentPerson?.id ?? null} issuerName={issuerName}
+          publishedOnly={!roles.some((role) => ['admin', 'direction', 'armement'].includes(role))} accountEmail={previewMode ? undefined : session?.user.email} />
       )}
     </div>
   );

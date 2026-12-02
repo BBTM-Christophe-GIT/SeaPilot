@@ -18,7 +18,7 @@ import {
 } from './portCallData';
 
 vi.mock('../auth/AuthProvider', () => ({
-  useAuth: () => ({ session: { user: { id: 'dispatch-user', email: 'dispatch@example.test' } } }),
+  useAuth: () => ({ session: { user: { id: 'dispatch-user', email: 'dispatch@example.test', user_metadata: { full_name: 'Marine DUPONT' } } } }),
 }));
 
 vi.mock('./gmailDraft', () => ({
@@ -42,6 +42,7 @@ vi.mock('./portCallData', () => ({
 const client = {};
 const vesselId = 32;
 const issuerPersonId = 17;
+const issuer = { id: issuerPersonId, firstName: 'Arthur', lastName: 'Marest' };
 const arrivalDay = '2026-12-03';
 const watch = { name: 'Bordée Matin', captainName: 'Hélène MARTIN', incompleteProfiles: [] };
 const crew = { issuerWatch: '', watches: [watch], documents: new Map() };
@@ -77,18 +78,23 @@ const certificateFiles = new Map(certificates.map((item) => [item.id, {
   blob: new Blob([`certificate ${item.id}`], { type: 'application/pdf' }),
 }]));
 
-async function prepareCall(departureDateUnknown = false, captainWatch?: string) {
+async function openRequest(currentPerson: typeof issuer | null = issuer) {
   const user = userEvent.setup();
   render(
     <MemoryRouter>
       <Routes>
-        <Route element={<Outlet context={{ client, currentPerson: { id: issuerPersonId }, roles: ['armement'] }} />}>
+        <Route element={<Outlet context={{ client, currentPerson, roles: ['armement'] }} />}>
           <Route index element={<PortCallsPage />} />
         </Route>
       </Routes>
     </MemoryRouter>,
   );
   await user.click(screen.getByRole('button', { name: 'Nouvelle demande' }));
+  return user;
+}
+
+async function prepareCall(departureDateUnknown = false, captainWatch?: string) {
+  const user = await openRequest();
   await user.selectOptions(await screen.findByRole('combobox', { name: 'Projet' }), '601');
   fireEvent.change(screen.getByLabelText('Date et heure d’arrivée au port'), { target: { value: `${arrivalDay}T09:30` } });
   if (departureDateUnknown) {
@@ -98,7 +104,6 @@ async function prepareCall(departureDateUnknown = false, captainWatch?: string) 
   }
   const gmailButton = screen.getByRole('button', { name: 'Ouvrir dans Gmail' });
   if (captainWatch) {
-    expect(screen.getByRole('button', { name: 'Copier le mail' })).toBeDisabled();
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Bordée pour la crew list' }), captainWatch);
   }
   await waitFor(() => expect(gmailButton).toBeEnabled());
@@ -131,6 +136,45 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     vi.mocked(createGmailDraft).mockResolvedValue({ id: 'draft-id', url: 'https://mail.google.com/mail/#drafts' });
   });
 
+  it('indique les informations manquantes et lève le blocage quand les dates sont corrigées', async () => {
+    const user = await openRequest();
+    const picker = await screen.findByRole('combobox', { name: 'Projet' });
+    expect(screen.getByText('Sélectionnez un projet du planning pour générer le mail.')).toBeVisible();
+    await user.selectOptions(picker, '601');
+
+    const issuesName = 'Informations à compléter pour générer le mail';
+    const issues = screen.getByRole('status', { name: issuesName });
+    expect(within(issues).getAllByRole('listitem')).toHaveLength(2);
+    const arrival = screen.getByLabelText('Date et heure d’arrivée au port');
+    expect(arrival).toHaveAccessibleDescription('Renseignez la date et l’heure d’arrivée au port.');
+    fireEvent.change(arrival, { target: { value: `${arrivalDay}T09:30` } });
+    expect(issues).not.toHaveTextContent('Renseignez la date et l’heure d’arrivée au port.');
+    expect(issues).toHaveTextContent('Renseignez la date et l’heure de départ de l’escale');
+
+    fireEvent.change(screen.getByLabelText('Date et heure de départ de l’escale'), { target: { value: `${arrivalDay}T08:30` } });
+    expect(issues).toHaveTextContent('Le départ doit être postérieur à l’arrivée.');
+    await user.click(screen.getByRole('checkbox', { name: 'Date de départ de l’escale non définie' }));
+    expect(screen.queryByRole('status', { name: issuesName })).not.toBeInTheDocument();
+    expect(await screen.findByText('La date de départ reste à confirmer.', { exact: false })).toBeVisible();
+  });
+
+  it('nomme les pièces manquantes pour Gmail quand le mail peut déjà être copié', async () => {
+    vi.mocked(fetchPortCallCertificates).mockResolvedValue([liability]);
+    vi.mocked(fetchPortCallCrew).mockResolvedValue({ ...crew, watches: [] });
+    const user = await openRequest(null);
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Projet' }), '601');
+    fireEvent.change(screen.getByLabelText('Date et heure d’arrivée au port'), { target: { value: `${arrivalDay}T09:30` } });
+    await user.click(screen.getByRole('checkbox', { name: 'Date de départ de l’escale non définie' }));
+
+    const issues = await screen.findByRole('status', { name: 'Pièces manquantes pour ouvrir le mail dans Gmail' });
+    expect(issues).toHaveTextContent('Certificat d’enregistrement indisponible.');
+    expect(issues).toHaveTextContent('Aucune crew list disponible pour ce navire à cette date.');
+    expect(issues).not.toHaveTextContent('Aucun certificat d’assurance disponible.');
+    expect(screen.getByText('Marine DUPONT - Capitaine Navire essai', { exact: true })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Copier le mail' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Ouvrir dans Gmail' })).toBeDisabled();
+  });
+
   it('joint la crew list de l’unique bordée et tous les certificats affichés même sans date de départ', async () => {
     const popup = vi.spyOn(window, 'open').mockReturnValue(null);
     const { user, gmailButton } = await prepareCall(true);
@@ -140,6 +184,7 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     const length = screen.getByLabelText('Longueur totale du convoi (m, facultatif)');
     fireEvent.change(length, { target: { value: '81,23' } });
     expect(gmailButton).toBeDisabled();
+    expect(length).toHaveAccessibleDescription('Saisissez une longueur du convoi en mètres avec au plus une décimale.');
     fireEvent.change(length, { target: { value: '81,2' } });
     expect(gmailButton).toBeEnabled();
     expect(screen.getByRole('region', { name: 'Aperçu du mail' })).toHaveTextContent('81,2 m');
@@ -160,7 +205,8 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     expect(draft.mail.text).toContain(vesselCharacteristics.imoNumber);
     expect(draft.mail.text).toContain(towedAsset.name);
     expect(draft.mail.text).toMatch(/^Bonjour,\n\nNotre remorqueur[\s\S]+1 Documentation[\s\S]+2 Convoi\n\nCaractéristique Navire essai/u);
-    expect(draft.mail.text).toContain('Sincères salutations,\nHélène MARTIN - Capitaine\n\nNavire essai');
+    expect(draft.mail.text).toContain('Sincères salutations,\n\nArthur MAREST - Capitaine Navire essai');
+    expect(draft.mail.html).toContain('>Sincères salutations,</p><table');
     expect(createGmailDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       accountEmail: 'dispatch@example.test',
       token: 'test-google-token',
@@ -194,21 +240,24 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     await prepareCall();
     const preview = screen.getByRole('region', { name: 'Aperçu du mail' });
     expect(preview).toHaveTextContent(vesselPhone);
-    expect(preview).toHaveTextContent(/Sincères salutations,\s*Hélène MARTIN - Capitaine/u);
+    expect(within(preview).getByText('Arthur MAREST - Capitaine Navire essai', { exact: true })).toBeVisible();
     expect(preview).not.toHaveTextContent('Numéro IMO');
     expect(preview).not.toHaveTextContent(captainContact.email);
     expect(fetchPortCallCaptainContact).not.toHaveBeenCalled();
   });
 
-  it('attend que la bordée soit choisie avant de permettre la copie du mail', async () => {
+  it('signe au nom de l’émetteur même si la bordée choisie a un autre capitaine', async () => {
     vi.mocked(fetchPortCallProjects).mockResolvedValue([{ ...project, vessels: [{ ...vessel, phone: '+33 2 00 00 00 01' }] }]);
-    const eveningWatch = { ...watch, name: 'Bordée Soir', captainName: 'Arthur MARET' };
+    const eveningWatch = { ...watch, name: 'Bordée Soir', captainName: 'Pierre LEPRETRE' };
     vi.mocked(fetchPortCallCrew).mockResolvedValue({ ...crew, watches: [watch, eveningWatch] });
 
     await prepareCall(false, eveningWatch.name);
 
     expect(screen.getByRole('button', { name: 'Copier le mail' })).toBeEnabled();
-    expect(screen.getByRole('region', { name: 'Aperçu du mail' })).toHaveTextContent(/Sincères salutations,\s*Arthur MARET - Capitaine/u);
+    const preview = screen.getByRole('region', { name: 'Aperçu du mail' });
+    expect(within(preview).getByText('Sincères salutations,', { exact: true })).toBeVisible();
+    expect(within(preview).getByText('Arthur MAREST - Capitaine Navire essai', { exact: true })).toBeVisible();
+    expect(preview).not.toHaveTextContent(eveningWatch.captainName);
   });
 
   it('ne transmet aucun brouillon si une des assurances ne peut pas être récupérée', async () => {

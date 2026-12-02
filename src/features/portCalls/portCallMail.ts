@@ -10,7 +10,7 @@ export interface PortCallMailInput {
   vesselName: string;
   vesselPhone?: string | null;
   vesselEmail?: string | null;
-  captainName?: string | null;
+  issuerName?: string | null;
   characteristics?: PortCallVesselCharacteristics | null;
   towedCharacteristics?: readonly PortCallTowedCharacteristics[];
   convoyLength?: number;
@@ -57,8 +57,8 @@ function formatLocalDateTime(value: string): string {
   return date ? `${date[3]}/${date[2]}/${date[1]} à ${date[4]}:${date[5]}` : '…';
 }
 
-function formatMeasurement(value: number | null | undefined, unit: 'm' | 't' = 'm', formatter = MEASUREMENT): string | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? `${formatter.format(value)} ${unit}` : undefined;
+function formatMeasurement(value: number | null | undefined, formatter = MEASUREMENT): string | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? `${formatter.format(value)} m` : undefined;
 }
 
 type CharacteristicRow = [label: string, value: string];
@@ -80,19 +80,15 @@ function vesselCharacteristicRows(characteristics: PortCallMailInput['characteri
 function towedCharacteristicRows(towed: PortCallTowedCharacteristics): CharacteristicRow[] {
   const rows: [label: string, value: string | undefined][] = [
     ['Nom', singleLine(towed.name)],
-    ['Type', singleLine(towed.assetType)],
+    ['Type d’engin, de navire ou de colis', singleLine(towed.assetType)],
     ['Longueur hors tout', formatMeasurement(towed.lengthOverallM)],
     ['Largeur hors tout', formatMeasurement(towed.breadthOverallM)],
-    ['Tirant d’eau maximal', formatMeasurement(towed.maxDraftM)],
-    ['Déplacement léger', formatMeasurement(towed.lightDisplacementT, 't')],
-    ['Pavillon', singleLine(towed.flag)],
-    ['Société de classification', singleLine(towed.classificationSociety)],
-    ['N° d’enregistrement', singleLine(towed.registrationNumber)],
+    ['Tirant d’eau max', formatMeasurement(towed.maxDraftM)],
   ];
   return rows.filter((row): row is CharacteristicRow => Boolean(row[1]));
 }
 
-function signatureHtml(vessel: string, phone: string, email: string): string {
+function signatureHtml(title: string, phone: string, email: string): string {
   const escapedEmail = escapeHtml(email);
   const address = escapeHtml(COMPANY_ADDRESS);
   const website = `<a href="https://${COMPANY_WEBSITE}">${COMPANY_WEBSITE}</a>`;
@@ -105,7 +101,7 @@ function signatureHtml(vessel: string, phone: string, email: string): string {
     + `<tr><td style="vertical-align:top;padding:0 20px 0 0">`
     + `<img src="${escapeHtml(portCallSignatureLogoUrl())}" alt="BBTM" width="84" height="84" style="display:block;border:0">`
     + `</td><td style="vertical-align:top;line-height:1.3;${FONT}">`
-    + `<strong>${escapeHtml(vessel)}</strong>${phoneLine}${emailLine}`
+    + `<strong>${escapeHtml(title)}</strong>${phoneLine}${emailLine}`
     + `<br><br>${address}<br>${website}</td></tr></table>`;
 }
 
@@ -121,7 +117,8 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
   const vessel = singleLine(input.vesselName);
   const phone = singleLine(input.vesselPhone);
   const email = singleLine(input.vesselEmail);
-  const captain = singleLine(input.captainName);
+  const issuer = singleLine(input.issuerName);
+  const signatureTitle = issuer ? `${issuer} - Capitaine ${vessel}` : vessel;
   const port = singleLine(input.callPort);
   const quay = singleLine(input.callQuay);
   const location = quay ? `${port}, ${quay}` : port;
@@ -134,7 +131,7 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
     .map((supply) => supply === 'Carburant' ? 'en carburant' : 'en eau');
   const characteristics = vesselCharacteristicRows(input.characteristics);
   const towedGroups = input.towedCharacteristics?.map(towedCharacteristicRows).filter((rows) => rows.length);
-  const convoy = formatMeasurement(input.convoyLength, 'm', CONVOY_MEASUREMENT);
+  const convoy = formatMeasurement(input.convoyLength, CONVOY_MEASUREMENT);
   const paragraphs: MailParagraph[] = [
     { text: 'Bonjour,' },
     { text: `Notre remorqueur « ${vessel} », en partance de ${singleLine(input.departurePort)} pour ${singleLine(input.arrivalPort)}, souhaiterait faire escale à ${location} ${schedule}` },
@@ -158,7 +155,7 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
   if (convoy) paragraphs.push({ label: 'Longueur du convoi :', text: convoy });
   paragraphs.push(
     { text: 'N’hésitez pas à revenir vers nous si vous avez besoin d’éléments complémentaires.' },
-    { text: captain ? `Sincères salutations,\n${captain} - Capitaine` : 'Sincères salutations,' },
+    { text: 'Sincères salutations,' },
   );
 
   const plainParagraphs = paragraphs.map(({ text, label, items, characteristicGroups }) => {
@@ -181,14 +178,14 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
     return items ? `${paragraph}<ul style="margin:0 0 12pt;${FONT}">${items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : paragraph;
   });
   const plainSignature = [
-    [vessel, phone, email].filter(Boolean).join('\n'),
+    [signatureTitle, phone, email].filter(Boolean).join('\n'),
     `${COMPANY_ADDRESS}\n${COMPANY_WEBSITE}`,
   ].join('\n\n');
 
   return {
     subject: `Demande d’escale — ${vessel} — ${port}`,
     text: [...plainParagraphs, plainSignature].join('\n\n'),
-    html: `<div lang="fr" style="${FONT}">${htmlParagraphs.join('')}${signatureHtml(vessel, phone, email)}</div>`,
+    html: `<div lang="fr" style="${FONT}">${htmlParagraphs.join('')}${signatureHtml(signatureTitle, phone, email)}</div>`,
   };
 }
 

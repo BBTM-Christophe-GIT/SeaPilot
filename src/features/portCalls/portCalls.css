@@ -73,6 +73,15 @@
   font-size: .875rem;
 }
 
+.port-call-missing {
+  color: var(--sp-danger);
+}
+
+.port-call-missing ul {
+  margin: 0 0 8px;
+  padding-inline-start: 1.25em;
+}
+
 .port-call-field {
   min-width: 0;
   display: grid;

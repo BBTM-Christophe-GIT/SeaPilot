@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.130.5**, build **2026-12-02.007**, signale en rouge les éléments à compléter ou à corriger avant la génération de l’aperçu du mail d’escale. Les caractéristiques du remorqué se limitent aux valeurs renseignées parmi le nom, le type d’engin, de navire ou de colis, la longueur hors tout, la largeur hors tout et le tirant d’eau max. Le titre du bloc de signature BBTM reprend le format **Prénom NOM - Capitaine NAVIRE** à partir de l’émetteur et du navire sélectionné. Cette version ne requiert aucune migration. Voir [Demande d’escale](./port-call-requests.md).
+
 La version **3.130.4**, build **2026-12-02.006**, ouvre le mail par le texte de la demande, suivi de **1 Documentation** puis de **2 Navire** ou **2 Convoi** selon le projet. Le titre du bloc des caractéristiques reprend le nom du navire. Le numéro IMO apparaît s’il est renseigné. Sous les salutations, le nom du capitaine de la bordée est suivi de **- Capitaine** s’il est disponible. Cette version ne requiert aucune migration. Voir [Demande d’escale](./port-call-requests.md).
 
 La version **3.130.3**, build **2026-12-02.005**, structure le mail en trois rubriques numérotées, **Demande d’escale**, **Documentation** et **Navire** ou **Convoi** selon le projet. Le nom du capitaine de la bordée apparaît sous les salutations s’il est disponible. L’aperçu, le mail copié et le brouillon Gmail suivent cette structure. Cette version ne requiert aucune migration. Voir [Demande d’escale](./port-call-requests.md).
