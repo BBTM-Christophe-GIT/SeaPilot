@@ -38,6 +38,7 @@ import {
   Minus,
   Pencil,
   Plus,
+  Printer,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -402,6 +403,7 @@ const PlanningP12Panel = lazy(() => import('./PlanningP12Panel').then((module) =
 const PlanningAbsenceRequestDialog = lazy(() => import('./PlanningAbsenceRequestDialog').then((module) => ({ default: module.PlanningAbsenceRequestDialog })));
 const PlanningP13Panel = lazy(() => import('./PlanningP13Panel').then((module) => ({ default: module.PlanningP13Panel })));
 const PlanningExportDialog = lazy(() => import('./PlanningExportDialog').then((module) => ({ default: module.PlanningExportDialog })));
+const PlanningPersonalPrintDialog = lazy(() => import('./PlanningPersonalPrintDialog').then((module) => ({ default: module.PlanningPersonalPrintDialog })));
 const PlanningSilaeExportDialog = lazy(() => import('./PlanningSilaeExportDialog').then((module) => ({ default: module.PlanningSilaeExportDialog })));
 const PlanningBoardingCertificateDialog = lazy(() => import('./PlanningBoardingCertificateDialog').then((module) => ({ default: module.PlanningBoardingCertificateDialog })));
 const PlanningP21Panel = lazy(() => import('./PlanningP21Panel').then((module) => ({ default: module.PlanningP21Panel })));
@@ -623,6 +625,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
     () => ({ rangeStart: '', rangeEnd: '', ids: new Set(), existingEvents: new Map() }),
   );
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [isPersonalPrintOpen, setIsPersonalPrintOpen] = useState(false);
   const [isBoardingCertificateOpen, setIsBoardingCertificateOpen] = useState(false);
   const [isSilaeExportOpen, setIsSilaeExportOpen] = useState(false);
   const [balancePerson, setBalancePerson] = useState<{ id: number; name: string } | null>(null);
@@ -2655,6 +2658,10 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
     );
   }
 
+  const personalPrintRibbonButton = permissions.canRead ? (
+    <PlanningRibbonButton aria-haspopup="dialog" icon={<Printer aria-hidden="true" size={22} />} label="Imprimer mon planning" onClick={() => setIsPersonalPrintOpen(true)} />
+  ) : null;
+
   return (
     <section className={`planning-workspace${isFullscreen ? ' is-fullscreen' : ''}${isFallbackFullscreen ? ' is-fullscreen-fallback' : ''}${isPersonalPlanningView ? ' is-personal' : ''}${perspective === 'projects' ? ' is-project-view' : ''}`} ref={workspaceRef}>
       <header className="planning-command-header">
@@ -2677,10 +2684,15 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
         <nav aria-label="Menu du planning" className="planning-module-toolbar">
           <div className="planning-ribbon-scroll">
             {isPersonalPlanningView ? (
-              <PlanningRibbonGroup className="is-centered" label="Gestion des congés">
-                <PlanningRibbonButton icon={<CalendarOff aria-hidden="true" size={22} />} label="Demander des congés" onClick={() => openP12({ tab: 'absences', openAbsenceForm: true })} />
-                {permissions.canGenerateCrewList ? <PlanningRibbonButton icon={<FileSpreadsheet aria-hidden="true" size={22} />} label="Générer une crew list" onClick={openCrewList} /> : null}
-              </PlanningRibbonGroup>
+              <>
+                <PlanningRibbonGroup className="is-centered" label="Gestion des congés">
+                  <PlanningRibbonButton icon={<CalendarOff aria-hidden="true" size={22} />} label="Demander des congés" onClick={() => openP12({ tab: 'absences', openAbsenceForm: true })} />
+                  {permissions.canGenerateCrewList ? <PlanningRibbonButton icon={<FileSpreadsheet aria-hidden="true" size={22} />} label="Générer une crew list" onClick={openCrewList} /> : null}
+                </PlanningRibbonGroup>
+                <PlanningRibbonGroup label="Documents">
+                  {personalPrintRibbonButton}
+                </PlanningRibbonGroup>
+              </>
             ) : <>
             <PlanningRibbonGroup label="ARMEMENT">
               {permissions.canViewDashboard || permissions.canViewWorkRest ? <PlanningRibbonButton icon={<Gauge aria-hidden="true" size={22} />} label="Cockpit métier P1.3" onClick={() => setIsP13Open(true)} /> : null}
@@ -2703,6 +2715,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
             </PlanningRibbonGroup>
 
             <PlanningRibbonGroup label="Documents">
+              {personalPrintRibbonButton}
               {permissions.canGenerateCrewList ? <PlanningRibbonButton icon={<FileSpreadsheet aria-hidden="true" size={22} />} label="Générer une crew list" onClick={openCrewList} /> : null}
               {permissions.canExport ? <PlanningRibbonButton icon={<FileDown aria-hidden="true" size={22} />} label="Exports" onClick={() => setIsExportOpen(true)} /> : null}
               {permissions.canExport ? <PlanningRibbonButton icon={<FileDown aria-hidden="true" size={22} />} label="Export SILAE" onClick={() => setIsSilaeExportOpen(true)} /> : null}
@@ -2744,6 +2757,11 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
               {canEditPlanning && perspective === 'crew' ? (
                 <button className="planning-primary-action" onClick={() => openAssignment()} type="button">
                   <Plus aria-hidden="true" size={17} />Créer une affectation
+                </button>
+              ) : null}
+              {permissions.canRead && (perspective !== 'fleet' || isFullscreen) ? (
+                <button aria-haspopup="dialog" className="planning-filter-toggle" onClick={() => setIsPersonalPrintOpen(true)} type="button">
+                  <Printer aria-hidden="true" size={17} />Imprimer mon planning
                 </button>
               ) : null}
               <button aria-expanded={isFiltersOpen} className={`planning-filter-toggle${isFiltersOpen ? ' is-active' : ''}`} onClick={() => setIsFiltersOpen((value) => !value)} type="button">
@@ -3115,6 +3133,19 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
       {vesselSheet ? <FleetVesselSheet key={vesselSheet.id} client={effectiveClient} vesselId={vesselSheet.id} vesselName={vesselSheet.name} onClose={() => setVesselSheet(null)} /> : null}
       {isCrewListOpen ? <div className="planning-dialog-backdrop" role="presentation"><form aria-modal="true" className="planning-dialog planning-crew-list-dialog" onSubmit={handleGenerateCrewList} role="dialog"><header><div><FileSpreadsheet aria-hidden="true" size={20} /><span><small>Document réglementaire</small><h2>Générer une crew list</h2></span></div><button aria-label="Fermer" onClick={() => setIsCrewListOpen(false)} type="button"><X aria-hidden="true" size={18} /></button></header><p className="planning-dialog-intro">Le document A4 paysage reprend uniquement les affectations et profils enregistrés dans Supabase.</p><div className="planning-dialog-grid"><label>Date<input aria-label="Date de la crew list" onChange={(event) => changeCrewListDate(event.target.value)} required type="date" value={crewListForm.date} /></label><label>Navire<select aria-label="Navire de la crew list" onChange={(event) => { const vesselId = event.target.value; const boards = availablePlanningCrewListBoards(overview, Number(vesselId), crewListForm.date); setCrewListForm((current) => ({ ...current, vesselId, watchGroup: boards.length === 1 ? boards[0] : '' })); }} required value={crewListForm.vesselId}><option value="">Choisir</option>{crewListVessels.map((vessel) => <option key={vessel.id} value={vessel.id}>{vesselOptionLabel(vessel)}</option>)}</select></label><label>Bordée<select aria-label="Bordée de la crew list" disabled={!crewListBoards.length} onChange={(event) => setCrewListForm((current) => ({ ...current, watchGroup: event.target.value }))} required={crewListBoards.length > 0} value={crewListForm.watchGroup}><option value="">{crewListBoards.length ? 'Choisir' : 'Aucune bordée à cette date'}</option>{crewListBoards.map((board) => <option key={board}>{board}</option>)}</select></label><label>Format<select aria-label="Format de la crew list" onChange={(event) => setCrewListForm((current) => ({ ...current, format: event.target.value as PlanningCrewListFormat }))} value={crewListForm.format}><option value="xlsx">Excel (.xlsx)</option><option value="pdf">PDF (.pdf)</option></select></label></div>{!crewListVessels.length ? <p className="planning-crew-list-warning" role="status">Aucune affectation active pour cette date.</p> : null}<footer><button className="is-secondary" onClick={() => setIsCrewListOpen(false)} type="button">Annuler</button><button disabled={isSaving || !crewListBoards.length || !crewListForm.watchGroup} type="submit">Générer {crewListForm.format.toUpperCase()}</button></footer></form></div> : null}
       {isExportOpen ? <Suspense fallback={<div className="planning-dialog-backdrop"><div className="admin-state" role="status">Chargement des exports…</div></div>}><PlanningExportDialog client={effectiveClient} onClose={() => setIsExportOpen(false)} overview={overview} range={range} /></Suspense> : null}
+      {isPersonalPrintOpen && permissions.canRead ? (
+        <Suspense fallback={<div className="app-dialog-backdrop"><div className="admin-state" role="status">Chargement de l’impression…</div></div>}>
+          <PlanningPersonalPrintDialog
+            canExportOtherPeople={permissions.canExport}
+            client={effectiveClient}
+            currentPersonId={currentPersonId}
+            onClose={() => setIsPersonalPrintOpen(false)}
+            onExported={() => { setIsPersonalPrintOpen(false); setStatusMessage('PDF du planning généré.'); }}
+            overview={planningData}
+            previewAbsences={previewMode ? absences : undefined}
+          />
+        </Suspense>
+      ) : null}
       {isSilaeExportOpen && permissions.canExport ? <Suspense fallback={<div className="planning-dialog-backdrop"><div className="admin-state" role="status">Chargement de l’export SILAE…</div></div>}><PlanningSilaeExportDialog client={effectiveClient} onClose={() => setIsSilaeExportOpen(false)} previewOverview={previewMode ? overview : undefined} /></Suspense> : null}
       {isBoardingCertificateOpen ? <Suspense fallback={<div className="planning-dialog-backdrop"><div className="admin-state" role="status">Chargement de l’attestation…</div></div>}><PlanningBoardingCertificateDialog client={effectiveClient} previewMode={previewMode} onClose={() => setIsBoardingCertificateOpen(false)} overview={overview} /></Suspense> : null}
     </section>
