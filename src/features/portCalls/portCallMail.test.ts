@@ -27,14 +27,16 @@ describe('modèle du mail de demande d’escale', () => {
   it('porte la route, le quai, les horaires locaux et la signature en Aptos 12', () => {
     const mail = buildPortCallMail(mailInput);
     expect(mail.subject).toBe('Demande d’escale — LANDEMER — Cherbourg');
-    expect(mail.text).toContain('en partance de Dunkerque pour Rouen');
+    expect(mail.text).toMatch(/^Bonjour,\n\nLANDEMER, en partance de Dunkerque pour Rouen/u);
+    expect(mail.html).toContain('>LANDEMER, en partance de Dunkerque pour Rouen');
     expect(mail.text).toContain('Cherbourg, Quai de France du 03/12/2026 à 08:30 au 04/12/2026 à 15:00');
     expect(mail.text).toContain('Sincères salutations,\n\nLANDEMER\n+33 (0)6 59 57 50 99\nlandemer@bbtm.fr');
     expect(mail.html).not.toContain(' - Capitaine');
     expect(mail.text).toContain('4 Rue Pierre Guinard - Appt 42B - 76600 LE HAVRE');
     expect(mail.text).toContain('- Certificat d’enregistrement\n');
     expect(mail.text).not.toContain('le tirant d’eau est de 2 m');
-    expect(mail.text).toContain('n’aura pas besoin de service portuaire');
+    expect(mail.text).toContain('À l’arrivée, LANDEMER n’aura pas besoin de service portuaire');
+    expect(mail.html).toContain('À l’arrivée, LANDEMER n’aura pas besoin de service portuaire');
     expect(mail.text).not.toContain('s’avitailler');
     expect(mail.html).toContain('font-family:Aptos,Arial,sans-serif;font-size:12pt');
     expect(mail.html).toContain('src="/bbtm-report-logo.png" alt="BBTM"');
@@ -45,15 +47,15 @@ describe('modèle du mail de demande d’escale', () => {
     expect(mail.html).not.toMatch(/<a\b[^>]*>4 Rue Pierre Guinard/iu);
   });
 
-  it('structure la demande avant les pièces jointes et signe du nom de l’émetteur', () => {
+  it('structure la demande avant les pièces jointes et signe du nom du capitaine de la bordée', () => {
     const mail = buildPortCallMail({
-      ...mailInput, vesselName: 'LE ROZEL', issuerName: ' Arthur MAREST ', services: ['Pilotage'], supplies: ['Eau'],
+      ...mailInput, vesselName: 'LE ROZEL', captainName: ' Arthur MAREST ', services: ['Pilotage'], supplies: ['Eau'],
       characteristics: { lengthOverall: '19,2 m', beamOverallM: null, draftMeters: null, registrationNumber: '', imoNumber: '' },
     });
-    expect(mail.text).toMatch(/^Bonjour,\n\nNotre remorqueur/u);
+    expect(mail.text).toMatch(/^Bonjour,\n\nLE ROZEL, en partance/u);
     expect(mail.text).not.toContain('1 Demande d’escale');
     expect(mail.text).toContain([
-      '« LE ROZEL » devra s’avitailler en eau.',
+      'LE ROZEL devra s’avitailler en eau.',
       '',
       '1 Documentation',
       '',
@@ -64,7 +66,7 @@ describe('modèle du mail de demande d’escale', () => {
       '',
       '2 Navire',
       '',
-      'Caractéristique LE ROZEL',
+      'Caractéristiques LE ROZEL',
     ].join('\n'));
     expect(mail.text).not.toContain('Numéro IMO');
     expect(mail.text).toContain('Sincères salutations,\n\nArthur MAREST - Capitaine LE ROZEL\n+33 (0)6 59 57 50 99\nlandemer@bbtm.fr');
@@ -72,7 +74,7 @@ describe('modèle du mail de demande d’escale', () => {
     expect(mail.html.match(/<strong>\d+ [^<]+<\/strong>/gu)).toEqual([
       '<strong>1 Documentation</strong>', '<strong>2 Navire</strong>',
     ]);
-    expect(mail.html).toContain('<strong>Caractéristique LE ROZEL</strong>');
+    expect(mail.html).toContain('<strong>Caractéristiques LE ROZEL</strong>');
     expect(mail.html).not.toContain('Numéro IMO');
     expect(mail.html).toContain('Sincères salutations,</p><table');
     expect(mail.html).toContain('<strong>Arthur MAREST - Capitaine LE ROZEL</strong><br>');
@@ -92,7 +94,7 @@ describe('modèle du mail de demande d’escale', () => {
     expect(mail.text).toContain([
       '2 Navire',
       '',
-      'Caractéristique LANDEMER',
+      'Caractéristiques LANDEMER',
       'Longueur hors tout : 30,62 m',
       'Largeur hors tout : 8 m',
       'Tirant d’eau : 3,25 m',
@@ -103,7 +105,7 @@ describe('modèle du mail de demande d’escale', () => {
       '',
       'N’hésitez pas à revenir vers nous si vous avez besoin d’éléments complémentaires.',
     ].join('\n'));
-    expect(mail.html).toContain('<strong>Caractéristique LANDEMER</strong>');
+    expect(mail.html).toContain('<strong>Caractéristiques LANDEMER</strong>');
     expect(mail.html).toContain('<strong>Tirant d’eau :</strong> 3,25 m');
     expect(mail.html).toContain('<strong>Numéro IMO :</strong> 0012345');
     expect(mail.html).toMatch(/0012345<\/p><p[^>]+><strong>Longueur du convoi :<\/strong> 42,0 m<\/p>/u);
@@ -132,7 +134,7 @@ describe('modèle du mail de demande d’escale', () => {
       '',
       'N’hésitez pas à revenir vers nous si vous avez besoin d’éléments complémentaires.',
     ].join('\n'));
-    expect(mail.text).toContain('2 Convoi\n\nCaractéristique LANDEMER');
+    expect(mail.text).toContain('2 Convoi\n\nCaractéristiques LANDEMER');
     expect(mail.text).not.toContain('2 Navire');
     expect(mail.html).toContain('<strong>2 Convoi</strong>');
     expect(mail.html).toContain([
@@ -190,14 +192,15 @@ describe('modèle du mail de demande d’escale', () => {
     const mail = buildPortCallMail({ ...mailInput, services: ['Lamanage', 'Pilotage'], supplies: ['Eau', 'Carburant'] });
     expect(mail.text).toContain('suivants :\n- Pilotage\n- Lamanage');
     expect(mail.text).not.toContain('Remorquage');
-    expect(mail.text).toContain('« LANDEMER » devra s’avitailler en carburant et en eau.');
+    expect(mail.text).toContain('LANDEMER devra s’avitailler en carburant et en eau.');
+    expect(mail.html).toContain('>LANDEMER devra s’avitailler en carburant et en eau.');
     expect(buildPortCallMail({ ...mailInput, supplies: ['Eau'] }).text).toContain('devra s’avitailler en eau.');
     expect(buildPortCallMail({ ...mailInput, supplies: ['Carburant'] }).text).toContain('devra s’avitailler en carburant.');
   });
 
   it('échappe la saisie interactive avant l’aperçu HTML et omet les contacts manquants', () => {
     const mail = buildPortCallMail({
-      ...mailInput, callQuay: '<img src=x>', vesselName: 'KROKDUR', vesselPhone: null, vesselEmail: null, issuerName: 'Hélène <Martin>',
+      ...mailInput, callQuay: '<img src=x>', vesselName: 'KROKDUR', vesselPhone: null, vesselEmail: null, captainName: 'Hélène <Martin>',
     });
     expect(mail.html).toContain('&lt;img src=x&gt;');
     expect(mail.html).not.toContain('<img src=x>');

@@ -10,7 +10,7 @@ export interface PortCallMailInput {
   vesselName: string;
   vesselPhone?: string | null;
   vesselEmail?: string | null;
-  issuerName?: string | null;
+  captainName?: string | null;
   characteristics?: PortCallVesselCharacteristics | null;
   towedCharacteristics?: readonly PortCallTowedCharacteristics[];
   convoyLength?: number;
@@ -117,8 +117,8 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
   const vessel = singleLine(input.vesselName);
   const phone = singleLine(input.vesselPhone);
   const email = singleLine(input.vesselEmail);
-  const issuer = singleLine(input.issuerName);
-  const signatureTitle = issuer ? `${issuer} - Capitaine ${vessel}` : vessel;
+  const captain = singleLine(input.captainName);
+  const signatureTitle = captain ? `${captain} - Capitaine ${vessel}` : vessel;
   const port = singleLine(input.callPort);
   const quay = singleLine(input.callQuay);
   const location = quay ? `${port}, ${quay}` : port;
@@ -134,13 +134,13 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
   const convoy = formatMeasurement(input.convoyLength, CONVOY_MEASUREMENT);
   const paragraphs: MailParagraph[] = [
     { text: 'Bonjour,' },
-    { text: `Notre remorqueur « ${vessel} », en partance de ${singleLine(input.departurePort)} pour ${singleLine(input.arrivalPort)}, souhaiterait faire escale à ${location} ${schedule}` },
+    { text: `${vessel}, en partance de ${singleLine(input.departurePort)} pour ${singleLine(input.arrivalPort)}, souhaiterait faire escale à ${location} ${schedule}` },
     services.length
       ? { text: 'À l’arrivée, nous aurons besoin des services portuaires suivants :', items: services }
-      : { text: `À l’arrivée, « ${vessel} » n’aura pas besoin de service portuaire (ni pilotage, ni remorquage, ni lamanage).` },
+      : { text: `À l’arrivée, ${vessel} n’aura pas besoin de service portuaire (ni pilotage, ni remorquage, ni lamanage).` },
   ];
   if (supplies.length) {
-    paragraphs.push({ text: `« ${vessel} » devra s’avitailler ${supplies.join(' et ')}.` });
+    paragraphs.push({ text: `${vessel} devra s’avitailler ${supplies.join(' et ')}.` });
   }
   paragraphs.push(
     { text: '1 Documentation', heading: true },
@@ -149,7 +149,7 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
       items: ['Crew list', 'Certificat d’enregistrement', 'Certificats d’assurance'],
     },
     { text: input.towedCharacteristics?.length ? '2 Convoi' : '2 Navire', heading: true },
-    { text: `Caractéristique ${vessel}`, characteristicGroups: [characteristics] },
+    { text: `Caractéristiques ${vessel}`, characteristicGroups: [characteristics] },
   );
   if (towedGroups?.length) paragraphs.push({ text: 'Caractéristiques du remorqué', characteristicGroups: towedGroups });
   if (convoy) paragraphs.push({ label: 'Longueur du convoi :', text: convoy });
