@@ -21,6 +21,9 @@ enregistrée auparavant depuis septembre apparaît ainsi en octobre, même si la
 fiche d'octobre n'existe pas encore. Une période personnalisée peut couvrir
 plusieurs mois.
 
+Le calendrier et le champ **Mois** demandent une confirmation avant de quitter
+le mois si des modifications de facturation sont en attente d’enregistrement.
+
 L'enregistrement d'une ligne crée ou réutilise la fiche du mois de sa date de
 prestation. Une modification de date qui fait sortir la ligne de la période
 affichée la retire du tableau après un enregistrement réussi, sans modifier les

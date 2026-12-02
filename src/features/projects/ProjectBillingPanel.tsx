@@ -120,6 +120,7 @@ interface BillingServiceLineDraft extends BillingServiceDraft {
   key: string;
   id?: number;
   catalogDefault?: boolean;
+  edited?: boolean;
   quantityEdited?: boolean;
 }
 
@@ -604,8 +605,13 @@ export function ProjectBillingPanel({
       )));
   }, [defaultServiceQuantity]);
 
-  function changeBillingMonth(month: string) {
-    if (month === selectedMonth) return;
+  function changeBillingMonth(month: string): boolean {
+    if (month === selectedMonth) return true;
+    const savedDraft = billingDraft(project, selectedPeriod);
+    const invoiceDirty = [...editedInvoiceFields.current].some((field) => periodDraft[field] !== savedDraft[field]);
+    const servicesDirty = serviceDrafts.some((service) => service.edited || (!service.id && !service.catalogDefault));
+    if ((rawLinesDirty || invoiceDirty || servicesDirty)
+      && !window.confirm('Changer de mois sans enregistrer les modifications de facturation ?')) return false;
     setRawLinesDirty(false);
     contextRevision.current += 1;
     autoCreatedPeriodId.current = null;
@@ -620,6 +626,7 @@ export function ProjectBillingPanel({
     setLegacyReferenceScope(period ? billingReferenceScope({ ...period, includeRawInPdf: period.includeRawInPdf !== false && (data.rawLines || []).some((line) => line.serviceDate.startsWith(month)) }) : null);
     setReferenceDrafts({});
     setExpenseEditor(null);
+    return true;
   }
 
   function changeBillingRange(start: string, end: string, mode: BillingPeriodMode) {
@@ -633,15 +640,15 @@ export function ProjectBillingPanel({
   function selectMonth(value: string) {
     const month = value.slice(0, 7);
     if (!/^\d{4}-\d{2}$/.test(month)) return;
-    changeBillingMonth(month);
+    if (!changeBillingMonth(month)) return;
     const { start, end } = monthRange(month);
     changeBillingRange(start, end, 'calendar-month');
   }
 
   function selectCalendarRange(start: string, end: string) {
     const month = start.slice(0, 7);
+    if (!changeBillingMonth(month)) return;
     const fullMonth = monthRange(month);
-    changeBillingMonth(month);
     changeBillingRange(start, end, start === fullMonth.start && end === fullMonth.end ? 'calendar-month' : 'custom');
   }
 
@@ -981,7 +988,7 @@ export function ProjectBillingPanel({
 
   function updateServiceDraft(key: string, changes: Partial<BillingServiceLineDraft>) {
     setServiceDrafts((current) => current.map((service) => service.key === key ? {
-      ...service, ...changes, catalogDefault: false, quantityEdited: changes.quantity !== undefined ? true : service.quantityEdited,
+      ...service, ...changes, catalogDefault: false, edited: true, quantityEdited: changes.quantity !== undefined ? true : service.quantityEdited,
     } : service));
   }
 
@@ -1047,7 +1054,7 @@ export function ProjectBillingPanel({
         ...current,
         services: [saved, ...current.services.filter((service) => service.id !== saved.id)],
       }));
-      setServiceDrafts((current) => current.map((draft) => draft.key === serviceDraft.key ? { ...draft, id: saved.id, quantityEdited: true } : draft));
+      setServiceDrafts((current) => current.map((draft) => draft.key === serviceDraft.key ? { ...draft, id: saved.id, edited: false, quantityEdited: true } : draft));
       setMessage(`${saved.category} enregistrée dans les prestations BBTM.`);
     } catch (caught) {
       if (revision !== contextRevision.current) return;

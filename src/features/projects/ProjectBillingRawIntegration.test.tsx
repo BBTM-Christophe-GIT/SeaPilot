@@ -497,22 +497,39 @@ describe('raw billing workspace integration', () => {
     expect(mocks.savePeriod).not.toHaveBeenCalled();
   });
 
-  it('preserves a refused save as a dirty row that can be corrected and retried', async () => {
+  it('preserves dirty lines when a month change is cancelled before or after a failed save', async () => {
     mocks.saveRaw.mockRejectedValueOnce(new Error('Enregistrement brut refusé.'));
+    const confirmMonthChange = vi.mocked(window.confirm).mockReturnValue(false);
     const user = userEvent.setup();
     render(panel());
     await ready();
     await openRaw(user);
     fillManual('Ligne à reprendre');
+    const month = screen.getByLabelText('Mois', { exact: true });
+    const octoberDay = screen.getByRole('button', { name: 'jeudi 1 octobre 2026' });
+    octoberDay.focus();
+    await user.keyboard('{Enter}');
+    expect(confirmMonthChange).toHaveBeenCalledTimes(1);
+    expect(month).toHaveValue('2026-09');
+    expect(screen.getByLabelText('Désignation, ligne 1')).toHaveValue('Ligne à reprendre');
+
     await user.click(screen.getByRole('button', { name: 'Enregistrer la ligne 1' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Enregistrement brut refusé.');
+    fireEvent.change(month, { target: { value: '2026-10' } });
+    expect(confirmMonthChange).toHaveBeenCalledTimes(2);
+    expect(month).toHaveValue('2026-09');
     expect(screen.getByLabelText('Désignation, ligne 1')).toHaveValue('Ligne à reprendre');
     expect(screen.getByRole('button', { name: 'Exporter le PDF' })).toBeDisabled();
+
     await user.click(screen.getByRole('button', { name: 'Enregistrer la ligne 1' }));
     await ready();
     expect(mocks.saveRaw).toHaveBeenCalledTimes(2);
     expect(mocks.ensurePeriod).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await user.click(octoberDay);
+    expect(confirmMonthChange).toHaveBeenCalledTimes(2);
+    expect(month).toHaveValue('2026-10');
   });
 
   it('renders saved raw lines for a reader while denying edit, save, delete and inclusion changes', async () => {

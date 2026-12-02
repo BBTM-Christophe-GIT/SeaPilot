@@ -211,6 +211,29 @@ describe('independent expense rebilling month', () => {
     expectExpenseCount(0);
   });
 
+  it('keeps unsaved invoice settings when a calendar month change is cancelled', async () => {
+    const user = userEvent.setup();
+    const confirmMonthChange = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    mocks.savePeriod.mockResolvedValue(period({ invoiceNumber: 'FACTURE-AOUT-CORRIGEE' }));
+    await mount();
+
+    const invoice = screen.getByLabelText('Numéro de facture');
+    const month = screen.getByLabelText('Mois', { exact: true });
+    const septemberDay = screen.getByRole('button', { name: 'mardi 1 septembre 2026' });
+    fireEvent.change(invoice, { target: { value: 'FACTURE-AOUT-CORRIGEE' } });
+    await user.click(septemberDay);
+    expect(confirmMonthChange).toHaveBeenCalledTimes(1);
+    expect(month).toHaveValue('2026-08');
+    expect(invoice).toHaveValue('FACTURE-AOUT-CORRIGEE');
+
+    await user.click(screen.getByRole('button', { name: 'Enregistrer la fiche du mois' }));
+    expect(await screen.findByText('Paramètres du mois enregistrés.')).toBeVisible();
+    await user.click(septemberDay);
+    expect(confirmMonthChange).toHaveBeenCalledTimes(1);
+    expect(month).toHaveValue('2026-09');
+    expect(invoice).toHaveValue('');
+  });
+
   it('synchronizes the expense rows, totals, and export with the selected days across months', async () => {
     const user = userEvent.setup();
     const september = period({ id: 15, periodMonth: '2026-09-01' });
@@ -281,7 +304,9 @@ describe('independent expense rebilling month', () => {
     expect(screen.getByLabelText('Numéro de facture')).toHaveValue('BROUILLON-AOUT');
     expect(screen.getByLabelText('Commentaires', { exact: true })).toHaveValue('Commentaire août');
     expectExpenseCount(0);
+    const confirmMonthChange = vi.spyOn(window, 'confirm').mockReturnValue(true);
     await selectMonth('2026-10');
+    expect(confirmMonthChange).toHaveBeenCalledTimes(1);
     expectExpenseCount(1);
     expect(screen.getByLabelText('Numéro de facture')).toHaveValue('');
     expect(mocks.savePeriod).not.toHaveBeenCalled();
