@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fetchFleetCertificates, type FleetCertificateRecord } from '../fleetCertificates/fleetCertificateQueries';
-import { fetchPortCallCertificates, fetchPortCallProjects } from './portCallData';
+import { fetchPortCallCaptainContact, fetchPortCallCertificates, fetchPortCallProjects } from './portCallData';
 
 vi.mock(import('../fleetCertificates/fleetCertificateQueries'), async (importOriginal) => ({
   ...await importOriginal(),
@@ -8,6 +8,20 @@ vi.mock(import('../fleetCertificates/fleetCertificateQueries'), async (importOri
 }));
 
 describe('données de la demande d’escale', () => {
+  it('demande uniquement les coordonnées du capitaine de la bordée sélectionnée', async () => {
+    const request = { projectId: 7, vesselId: 11, date: '2026-12-02', watchGroup: 'Bordée 2' };
+    const rpc = vi.fn().mockResolvedValueOnce({ data: [{ phone: ' +33 1 11 11 11 11 ', email: null }], error: null })
+      .mockResolvedValueOnce({ data: [], error: null });
+    const client = { rpc } as never;
+    await expect(fetchPortCallCaptainContact(client, request)).resolves.toEqual({ phone: '+33 1 11 11 11 11', email: '' });
+    expect(rpc).toHaveBeenLastCalledWith('port_call_captain_contact', {
+      p_project_id: 7, p_vessel_id: 11, p_date: '2026-12-02', p_watch_group: 'Bordée 2',
+    });
+    await expect(fetchPortCallCaptainContact(client, request)).resolves.toBeNull();
+    await expect(fetchPortCallCaptainContact(client, { ...request, watchGroup: '' })).resolves.toBeNull();
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
   it('sépare le quai indiqué et préserve le nom des ports composés', async () => {
     const shared = { label: 'Projet', starts_on: '2026-12-02', ends_on: '2026-12-03', departure_port: 'Brest',
       vessels: [{ id: 2, name: 'Suroit', lengthOverall: '18.60', phone: '', email: '' },

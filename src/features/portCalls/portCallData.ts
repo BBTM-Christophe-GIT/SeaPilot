@@ -55,6 +55,11 @@ export interface PortCallAttachment {
   blob: Blob;
 }
 
+export interface PortCallCaptainContact {
+  phone: string;
+  email: string;
+}
+
 export interface PortCallCertificate {
   id: number;
   name: string;
@@ -111,6 +116,28 @@ export async function fetchPortCallCrew(
     return { name, captainName, incompleteProfiles: document.incompleteProfiles };
   });
   return { watches, issuerWatch, documents };
+}
+
+export async function fetchPortCallCaptainContact(client: SupabaseClient, {
+  projectId, vesselId, date, watchGroup,
+}: {
+  projectId: number;
+  vesselId: number;
+  date: string;
+  watchGroup: string;
+}): Promise<PortCallCaptainContact | null> {
+  if (!isPlanningDate(date) || !watchGroup.trim()) return null;
+  const { data, error } = await client.rpc('port_call_captain_contact', {
+    p_project_id: projectId,
+    p_vessel_id: vesselId,
+    p_date: date,
+    p_watch_group: watchGroup,
+  });
+  if (error) throw new Error(error.message || 'Impossible de charger les coordonnées du capitaine.');
+  const contact = (data as Array<{ phone: string | null; email: string | null }> | null)?.[0];
+  const phone = contact?.phone?.trim() || '';
+  const email = contact?.email?.trim() || '';
+  return phone || email ? { phone, email } : null;
 }
 
 export async function generatePortCallCrewAttachment(

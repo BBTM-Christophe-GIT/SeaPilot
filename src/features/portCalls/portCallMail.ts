@@ -13,7 +13,7 @@ export interface PortCallMailInput {
   callPort: string;
   callQuay?: string | null;
   arrivalDateTime: string;
-  departureDateTime: string;
+  departureDateTime?: string;
   services: readonly PortCallService[];
   supplies: readonly PortCallSupply[];
   registrationName?: string;
@@ -29,7 +29,6 @@ export const PORT_CALL_SIGNATURE_LOGO_PATH = `${import.meta.env.BASE_URL}bbtm-re
 const FONT = 'font-family:Aptos,Arial,sans-serif;font-size:12pt';
 const COMPANY_ADDRESS = '4 Rue Pierre Guinard - Appt 42B - 76600 LE HAVRE';
 const COMPANY_WEBSITE = 'www.bbtm.fr';
-const COMPANY_MAP = 'https://www.google.com/maps/search/?api=1&query=4+Rue+Pierre+Guinard+76600+Le+Havre';
 
 export function portCallSignatureLogoUrl(): string {
   return typeof window === 'undefined'
@@ -53,7 +52,7 @@ function formatLocalDateTime(value: string): string {
 
 function signatureHtml(vessel: string, phone: string, email: string): string {
   const escapedEmail = escapeHtml(email);
-  const address = `<a href="${escapeHtml(COMPANY_MAP)}">${escapeHtml(COMPANY_ADDRESS)}</a>`;
+  const address = escapeHtml(COMPANY_ADDRESS);
   const website = `<a href="https://${COMPANY_WEBSITE}">${COMPANY_WEBSITE}</a>`;
   const emailLine = email
     ? `<br><a href="mailto:${encodeURIComponent(email).replaceAll('%40', '@')}">${escapedEmail}</a>`
@@ -64,7 +63,7 @@ function signatureHtml(vessel: string, phone: string, email: string): string {
     + `<tr><td style="vertical-align:top;padding:0 20px 0 0">`
     + `<img src="${escapeHtml(portCallSignatureLogoUrl())}" alt="BBTM" width="84" height="84" style="display:block;border:0">`
     + `</td><td style="vertical-align:top;line-height:1.3;${FONT}">`
-    + `<strong>Remorqueur ${escapeHtml(vessel)}</strong>${phoneLine}${emailLine}`
+    + `<strong>${escapeHtml(vessel)}</strong>${phoneLine}${emailLine}`
     + `<br><br>${address}<br>${website}</td></tr></table>`;
 }
 
@@ -81,13 +80,15 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
   const quay = singleLine(input.callQuay);
   const location = quay ? `${port}, ${quay}` : port;
   const arrival = formatLocalDateTime(input.arrivalDateTime);
-  const departure = formatLocalDateTime(input.departureDateTime);
+  const schedule = input.departureDateTime
+    ? 'du ' + arrival + ' au ' + formatLocalDateTime(input.departureDateTime) + '.'
+    : 'avec une arrivée prévue le ' + arrival + '. La date de départ reste à confirmer.';
   const services = PORT_CALL_SERVICES.filter((service) => input.services.includes(service));
   const supplies = PORT_CALL_SUPPLIES.filter((supply) => input.supplies.includes(supply))
     .map((supply) => supply === 'Carburant' ? 'en carburant' : 'en eau');
   const paragraphs: MailParagraph[] = [
     { text: 'Bonjour,' },
-    { text: `Notre remorqueur « ${vessel} », en partance de ${singleLine(input.departurePort)} pour ${singleLine(input.arrivalPort)}, souhaiterait faire escale à ${location} du ${arrival} au ${departure}.` },
+    { text: `Notre remorqueur « ${vessel} », en partance de ${singleLine(input.departurePort)} pour ${singleLine(input.arrivalPort)}, souhaiterait faire escale à ${location} ${schedule}` },
     {
       text: 'Je vous prie de trouver ci-joint les documents suivants :',
       items: ['Crew list', (singleLine(input.registrationName) || 'Certificat d’enregistrement') + ' (le tirant d’eau est de 2 m)', 'Certificats d’assurance'],
@@ -110,7 +111,7 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
     return items ? `${paragraph}<ul style="margin:0 0 12pt;${FONT}">${items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : paragraph;
   });
   const plainSignature = [
-    [`Remorqueur ${vessel}`, phone, email].filter(Boolean).join('\n'),
+    [vessel, phone, email].filter(Boolean).join('\n'),
     `${COMPANY_ADDRESS}\n${COMPANY_WEBSITE}`,
   ].join('\n\n');
 

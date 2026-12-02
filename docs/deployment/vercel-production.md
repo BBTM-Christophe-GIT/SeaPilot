@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.130.1** télécharge les pièces d’une demande d’escale en fichiers séparés, assemble les mêmes pièces pour le brouillon Gmail, présélectionne la bordée lorsqu’une seule est disponible et permet de laisser le départ à confirmer. La signature utilise les coordonnées du capitaine de la bordée si les deux champs du navire sont vides. La note de mise à jour est publiée dans SeaPilot. Appliquer `20261202124500_port_call_captain_contact.sql` avant le frontend.
+
 La version **3.130.0** ajoute **Opérations → Demande d’escale** et les coordonnées de contact des navires. Appliquer `20261202095430_fleet_vessel_contacts.sql`, `20261202111000_port_call_navigation.sql` et `20261202111500_port_call_planning_projects.sql` avant le frontend. Voir [Demande d’escale](./port-call-requests.md).
 
 La version **3.129.0** ajoute **Imprimer mon planning**. Le PDF couvre 1 à 12 mois sur une page A4 paysage à partir du premier jour du mois en cours. Les bandes colorées regroupent les jours consécutifs portant le même navire, statut ou commentaire. Aucune migration requise.

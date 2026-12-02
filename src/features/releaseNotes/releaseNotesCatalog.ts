@@ -151,6 +151,19 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
       'Les bordées accèdent aux permis de leur navire ou site d’affectation. Administration et Direction disposent de la vue globale de leur entreprise.',
     ],
   },
+  {
+    id: '3.130.1-port-call-attachments',
+    version: '3.130.1',
+    publishedOn: '2026-12-02',
+    title: 'Téléchargez toutes les pièces jointes de votre demande d’escale',
+    changes: [
+      'Si le départ reste à confirmer, cochez « Date de départ de l’escale non définie » pour préparer le mail sans saisir de date ni d’heure de départ.',
+      'Si une seule bordée est disponible pour le navire et la date choisis, SeaPilot la sélectionne automatiquement pour la crew list.',
+      'Dans Opérations → Demande d’escale, téléchargez en un clic la crew list Excel, le certificat d’enregistrement et les certificats d’assurance disponibles. Chaque document est téléchargé dans un fichier séparé.',
+      'Créer un brouillon Gmail joint les documents séparément au message. Retrouvez le brouillon dans Gmail pour le relire et l’envoyer.',
+      'La signature affiche directement le nom du navire et présente l’adresse postale en texte simple. Si le téléphone et le mail du navire sont tous deux absents, elle reprend les coordonnées disponibles du capitaine de la bordée.',
+    ],
+  },
 ];
 
 export function chronologicalNotes(notes: readonly ReleaseNote[]): ReleaseNote[] {
