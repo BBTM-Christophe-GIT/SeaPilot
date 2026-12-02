@@ -482,7 +482,7 @@ function eventKey(event: PlanningCrewEvent): string {
   return [normalizePlanningText(event.person), normalizePlanningText(event.vessel), normalizePlanningText(event.board), event.startsOn, event.endsOn].join('|');
 }
 
-export function getAllPlanningCrewEvents(overview: PlanningOverview): PlanningCrewEvent[] {
+export function getAllPlanningCrewEvents(overview: Pick<PlanningOverview, 'vessels' | 'periods' | 'annualReviews' | 'days' | 'assignments'>): PlanningCrewEvent[] {
   const vesselNamesById = new Map(overview.vessels.map((vessel) => [vessel.id, vessel.name]));
   const canonicalVesselName = (vesselId: number | null, fallback: string) => (
     vesselId === null ? fallback : vesselNamesById.get(vesselId) || fallback

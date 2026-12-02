@@ -415,10 +415,10 @@ export async function fetchFleetCertificateDocumentNames(client: SupabaseClient)
   return uniqueSorted(((data || []) as FleetCertificateDocumentNameRow[]).map((row) => row.name.trim()));
 }
 
-export async function fetchFleetCertificates(client: SupabaseClient): Promise<FleetCertificateRecord[]> {
-  const { data, error } = await client
-    .from('fleet_certificates')
-    .select(FLEET_CERTIFICATE_SELECT)
+export async function fetchFleetCertificates(client: SupabaseClient, vesselId?: number): Promise<FleetCertificateRecord[]> {
+  let query = client.from('fleet_certificates').select(FLEET_CERTIFICATE_SELECT);
+  if (vesselId !== undefined) query = query.eq('vessel_id', vesselId);
+  const { data, error } = await query
     .order('expires_on', { ascending: true, nullsFirst: false })
     .order('vessel_name', { ascending: true });
   if (error) throw error;

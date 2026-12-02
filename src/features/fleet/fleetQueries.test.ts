@@ -26,7 +26,7 @@ describe('fleetQueries', () => {
 
     await expect(fetchFleetVessels(client)).resolves.toEqual([
       expect.objectContaining({ id: 1, companyId: 1, name: 'GOURY', acronym: 'GRY', assetKind: 'vessel', maxPeople: null, draftMeters: null, active: true,
-        medicalEmergencyBag: false }),
+        medicalEmergencyBag: false, contactPhone: '', contactEmail: '' }),
     ]);
     expect(client.from).toHaveBeenCalledWith('vessels');
   });
@@ -57,6 +57,30 @@ describe('fleetQueries', () => {
     expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ medical_emergency_bag: false }));
     await saveFleetVessel(client, input);
     expect(update.mock.lastCall?.[0]).not.toHaveProperty('medical_emergency_bag');
+  });
+
+  it('round-trips optional vessel contacts and preserves values omitted by existing callers', async () => {
+    const contacts = { contact_phone: '+33 (0)6 59 57 50 99', contact_email: 'contact@bbtm.fr' };
+    const single = vi.fn().mockResolvedValue({
+      data: { id: 1, company_id: 1, name: 'Navire test', active: true, ...contacts },
+      error: null,
+    });
+    const select = vi.fn().mockReturnValue({ single });
+    const update = vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ select }) });
+    const client = { from: vi.fn().mockReturnValue({ update }) } as unknown as SupabaseClient;
+    const input = { ...EMPTY_INPUT, id: 1, name: 'Navire test' };
+
+    await expect(saveFleetVessel(client, {
+      ...input, contactPhone: ` ${contacts.contact_phone} `, contactEmail: ` ${contacts.contact_email} `,
+    })).resolves.toMatchObject({ contactPhone: contacts.contact_phone, contactEmail: contacts.contact_email });
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining(contacts));
+
+    await saveFleetVessel(client, { ...input, contactPhone: '', contactEmail: '' });
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ contact_phone: null, contact_email: null }));
+
+    await saveFleetVessel(client, input);
+    expect(update.mock.lastCall?.[0]).not.toHaveProperty('contact_phone');
+    expect(update.mock.lastCall?.[0]).not.toHaveProperty('contact_email');
   });
 
   it('stores the main and daily tanks separately and retains the original m³ capacity', async () => {

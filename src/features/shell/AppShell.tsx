@@ -11,6 +11,7 @@ import { PharmacyIcon } from '../pharmacy/PharmacyIcon';
 import { LiftingOperationsIcon } from '../lifting/LiftingIcons';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  Anchor,
   BarChart3,
   Bell,
   BookOpenCheck,
@@ -164,6 +165,7 @@ const MODULE_ICONS: Record<ModuleKey, LucideIcon> = {
   clientAudits: FileCheck2,
   dpr: Gauge,
   seaOperations: Map,
+  portCalls: Anchor,
   purchaseRequests: ShoppingCart,
   expenseNotes: ReceiptText,
   serviceProviders: Store,

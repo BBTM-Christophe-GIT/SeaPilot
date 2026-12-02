@@ -65,7 +65,7 @@ async function openWorkingTimeDay(page: Page, daysAgo: number) {
 const browserErrors = new WeakMap<Page, string[]>();
 
 test.beforeEach(async ({ page }) => {
-  // No mocked API responses or injected sessions: local Auth/RPC/RLS handles every request.
+  // No injected sessions or mocked business data: local Auth/RPC/RLS handles access.
   const errors: string[] = [];
   browserErrors.set(page, errors);
   page.on('pageerror', (error) => errors.push(error.message));
@@ -89,6 +89,55 @@ test.afterEach(async ({ page }) => {
 
 for (const profile of profiles) {
   test.describe(profile.label, () => {
+    test('demande d’escale : préparer le mail et télécharger la crew list de sa bordée', async ({ page }) => {
+      await signIn(page, profile, '/modules/portCalls');
+      await expect(page.getByRole('heading', { name: 'Demande d’escale', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Nouvelle demande', exact: true }).click();
+      const project = page.getByRole('combobox', { name: 'Projet', exact: true });
+      const scheduledMission = project.getByRole('option', { name: /P601/ });
+      await expect(scheduledMission).toHaveCount(1);
+      await project.selectOption({ value: (await scheduledMission.getAttribute('value'))! });
+
+      await expect(page.getByText('Cherbourg · quai de France', { exact: true })).toBeVisible();
+      await page.getByRole('checkbox', { name: 'Saisir un autre port ou quai d’escale' }).check();
+      const port = page.getByRole('combobox', { name: 'Port d’escale', exact: true });
+      await port.fill('Dieppe');
+      await port.press('ArrowDown');
+      await port.press('Enter');
+      await page.getByRole('textbox', { name: 'Quai d’escale (facultatif)' }).fill('quai Henri IV');
+
+      const day = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
+      await page.getByLabel('Date et heure d’arrivée au port').fill(day + 'T09:30');
+      await page.getByLabel('Date et heure de départ de l’escale').fill(day + 'T17:00');
+
+      const preview = page.getByRole('region', { name: 'Aperçu du mail' });
+      await expect(preview).toContainText('n’aura pas besoin de service portuaire');
+      await expect(preview).toContainText('Dieppe, quai Henri IV');
+      await expect(preview).toContainText('vessel@seapilot-ci.example.invalid');
+      await expect(preview.getByRole('img', { name: 'BBTM' })).toBeVisible();
+      await page.getByRole('checkbox', { name: 'Pilotage', exact: true }).check();
+      await page.getByRole('checkbox', { name: 'Eau', exact: true }).check();
+      await expect(preview).toContainText('nous aurons besoin des services portuaires suivants');
+      await expect(preview).toContainText('devra s’avitailler en eau');
+      await expect(preview.getByRole('button', { name: 'Copier le mail' })).toBeEnabled();
+      await expect(preview.getByRole('button', { name: 'Créer un brouillon Gmail' })).toBeDisabled();
+      await expect(preview).toContainText("Rapprochez-vous de Christophe MINASSIAN pour configurer l'envoi automatique de l'email depuis votre boite Gmail");
+
+      const crew = page.getByRole('region', { name: 'Pièces jointes', exact: true });
+      await expect(crew).toContainText('Bordée de l’émetteur CI Bordée');
+      // The private production signature is represented by a local PNG. Auth and application data use SeaPilotCI.
+      await page.route('**/api/planning-document-signature', async (route) => {
+        expect(route.request().headers().authorization).toMatch(/^Bearer /);
+        await route.fulfill({ path: 'public/bbtm-report-logo.png', contentType: 'image/png' });
+      });
+      const downloading = page.waitForEvent('download');
+      await crew.getByRole('button', { name: 'Télécharger la crew list' }).click();
+      const download = await downloading;
+      expect(download.suggestedFilename()).toMatch(/\.xlsx$/i);
+      expect(await download.failure()).toBeNull();
+      expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(page.viewportSize()!.width);
+    });
+
     test('flotte : exporter les navires du référentiel de sa société', async ({ page }) => {
       await signIn(page, profile, '/modules/fleet');
       await page.getByRole('button', { name: /^CI VESSEL ASSIGNED\b/ }).click();

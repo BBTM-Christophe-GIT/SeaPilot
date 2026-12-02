@@ -11,7 +11,7 @@ export const MAX_FLEET_DRAFT_METERS = 50;
 const FLEET_VESSEL_SELECT = [
   'id', 'company_id', 'name', 'acronym', 'asset_kind', 'type_label', 'unit_type_label',
   'fleet_exit_on', 'registration_number', 'imo_number', 'registration_port', 'call_sign',
-  'mmsi', 'gross_tonnage', 'max_people', 'crew_members', 'medical_dotation', 'medical_emergency_bag', 'length_overall',
+  'mmsi', 'contact_phone', 'contact_email', 'gross_tonnage', 'max_people', 'crew_members', 'medical_dotation', 'medical_emergency_bag', 'length_overall',
   'flag_state', 'active', 'sharepoint_list_id', 'sharepoint_item_id', 'source_modified_at',
   'source_guid', 'source_etag', 'source_active_label', 'source_fleet_exit_at', 'photo_url',
   'photo_storage_bucket', 'photo_storage_path', 'illustration_storage_bucket',
@@ -39,6 +39,8 @@ interface FleetVesselRow {
   registration_port: string | null;
   call_sign: string | null;
   mmsi: string | null;
+  contact_phone: string | null;
+  contact_email: string | null;
   gross_tonnage: string | null;
   max_people: number | string | null;
   crew_members: string | null;
@@ -110,6 +112,8 @@ export interface FleetVessel extends FleetFuelCapacity {
   registrationPort: string;
   callSign: string;
   mmsi: string;
+  contactPhone: string;
+  contactEmail: string;
   grossTonnage: string;
   maxPeople: number | null;
   crewMembers: string;
@@ -172,6 +176,8 @@ export interface SaveFleetVesselInput extends Partial<FleetFuelCapacity> {
   registrationPort: string;
   callSign: string;
   mmsi: string;
+  contactPhone?: string;
+  contactEmail?: string;
   grossTonnage: string;
   maxPeople: number | null;
   crewMembers: string;
@@ -236,6 +242,7 @@ function mapFleetVessel(row: FleetVesselRow): FleetVessel {
     assetKind: row.asset_kind || 'vessel', typeLabel: row.type_label || '', unitTypeLabel: row.unit_type_label || '',
     fleetExitOn: row.fleet_exit_on || '', registrationNumber: row.registration_number || '', imoNumber: row.imo_number || '',
     registrationPort: row.registration_port || '', callSign: row.call_sign || '', mmsi: row.mmsi || '',
+    contactPhone: row.contact_phone || '', contactEmail: row.contact_email || '',
     grossTonnage: row.gross_tonnage || '', maxPeople: numberOrNull(row.max_people), crewMembers: row.crew_members || '',
     medicalDotation: row.medical_dotation || '', medicalEmergencyBag: row.medical_emergency_bag === true,
     lengthOverall: row.length_overall || '', flagState: row.flag_state || '',
@@ -349,6 +356,8 @@ export async function saveFleetVessel(client: SupabaseClient, input: SaveFleetVe
     range_description: optional(input.rangeDescription), deck_equipment: optional(input.deckEquipment),
     electronics_communications: optional(input.electronicsCommunications), accommodation: optional(input.accommodation),
     liability_insurer: optional(input.liabilityInsurer),
+    ...(input.contactPhone === undefined ? {} : { contact_phone: optional(input.contactPhone) }),
+    ...(input.contactEmail === undefined ? {} : { contact_email: optional(input.contactEmail) }),
     active: true, updated_at: new Date().toISOString(),
   };
   const query = input.id ? client.from('vessels').update(payload).eq('id', input.id) : client.from('vessels').insert(payload);

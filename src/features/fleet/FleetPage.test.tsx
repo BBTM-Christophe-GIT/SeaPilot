@@ -37,7 +37,7 @@ const baseVessel: FleetVessel = {
   mainEngine: 'CATERPILLAR C3512 B', mainEnginePowerKw: 750, bowThrusterPowerKw: 75,
   gensets: '2 × 230 KVA', maxSpeedKnots: 12, bollardPullTonnes: 12, fuelCapacityM3: 110,
   rangeDescription: '4 semaines', deckEquipment: 'Grue de pont', electronicsCommunications: 'SMDSM', accommodation: '12 personnes',
-  liabilityInsurer: "Shipowner’s Club",
+  liabilityInsurer: "Shipowner’s Club", contactPhone: '', contactEmail: '',
 };
 const office: FleetVessel = { ...baseVessel, id: 2, name: 'Armement - Cherbourg', acronym: '', assetKind: 'office', typeLabel: '', unitTypeLabel: 'Armement', photoUrl: '', sharePointItemId: '15' };
 const quay: FleetVessel = { ...baseVessel, id: 3, name: 'YARD - Le Havre', acronym: '', assetKind: 'quay', typeLabel: '', unitTypeLabel: 'Yard', photoUrl: '', sharePointItemId: '8' };
@@ -232,6 +232,28 @@ describe('FleetPage', () => {
     await user.click(within(screen.getByRole('dialog', { name: 'Éditer la brochure' })).getByRole('button', { name: 'Télécharger le PDF' }));
     await waitFor(() => expect(downloadFleetBrochure).toHaveBeenCalledWith(expect.objectContaining({ name: 'HIRONDELLE' }),
       expect.any(String), expect.objectContaining({ layout: expect.arrayContaining([expect.objectContaining({ label: 'Identité de l’unité' })]) })));
+  });
+
+  it('updates and displays the vessel’s operational contact details', async () => {
+    const user = userEvent.setup();
+    const contacts = { contactPhone: '+33 (0)6 59 57 50 99', contactEmail: 'contact@bbtm.fr' };
+    const saved = { ...baseVessel, ...contacts };
+    vi.mocked(saveFleetVessel).mockImplementationOnce(async () => {
+      vi.mocked(fetchFleetVessels).mockResolvedValue([saved]);
+      return saved;
+    });
+
+    render(<MemoryRouter><FleetPage client={{} as SupabaseClient} roles={['admin']} /></MemoryRouter>);
+    await screen.findByRole('heading', { name: 'GOURY' });
+    await user.click(screen.getByRole('button', { name: 'Modifier' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Modifier l’actif' }));
+    await user.type(dialog.getByRole('textbox', { name: 'Numéro de téléphone' }), contacts.contactPhone);
+    await user.type(dialog.getByRole('textbox', { name: 'Mail' }), contacts.contactEmail);
+    await user.click(dialog.getByRole('button', { name: 'Enregistrer' }));
+
+    expect(saveFleetVessel).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 1, ...contacts }));
+    expect(await screen.findByText(contacts.contactEmail)).toBeVisible();
+    expect(screen.getByText(contacts.contactPhone)).toBeVisible();
   });
 
   it('validates editable English cover missions and saves the text on the vessel', async () => {
