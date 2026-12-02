@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.129.0** ajoute **Imprimer mon planning**. Le PDF couvre 1 à 12 mois sur une page A4 paysage à partir du premier jour du mois en cours. Les bandes colorées regroupent les jours consécutifs portant le même navire, statut ou commentaire. Aucune migration requise.
+
 La version **3.128.2** affiche **Collaborateurs en poste** dans les filtres du rapport RH. Elle retire la mention « Périmètre RH » de la carte **Turnover CDI** et l’indicateur **Sorties tous contrats** de la sélection du rapport. Aucune migration requise.
 
 La version **3.128.1** intitule le rapport KPI **Ressources Humaines**. Le pied de page affiche la pagination. Aucune migration requise.
