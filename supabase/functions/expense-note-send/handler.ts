@@ -36,7 +36,7 @@ export function createExpenseSendHandler({ userClient, admin, fetch: read, maile
       const user = await client.auth.getUser();
       if (user.error || !user.data.user) return json(401, { ok: false, error: 'Session expirée.' });
       // Authorization is performed through the caller's RLS, before any service-role access.
-      const visible = await client.from('expense_notes').select('id,status,pdf_path,issuer_name,delivery_status,delivery_attempted_at').eq('id', input.noteId).maybeSingle();
+      const visible = await client.from('expense_notes').select('id,status,pdf_path,issuer_name,receipt_count,delivery_status,delivery_attempted_at').eq('id', input.noteId).maybeSingle();
       if (visible.error || !visible.data || visible.data.status !== 'issued') return json(404, { ok: false, error: 'Note émise introuvable.' });
       const note = visible.data;
       if (note.delivery_status === 'sent') return json(200, { ok: true, message: 'Cette note a déjà été transmise à la comptabilité.' });
@@ -47,6 +47,7 @@ export function createExpenseSendHandler({ userClient, admin, fetch: read, maile
         }
         return json(409, { ok: false, error: 'Une transmission a déjà été lancée. Vérifiez son résultat avant de réessayer.' });
       }
+      if (!(note.receipt_count >= 1)) return json(422, { ok: false, error: 'Cette note ne contient aucun justificatif. Créez une nouvelle note avec au moins un justificatif.' });
       // Missing mail configuration cannot turn a retryable note into a sending lock.
       mailer.checkReady();
       // Blob authorizes the same archived path using the real caller's JWT.

@@ -100,6 +100,7 @@ describe('NDF profile fixtures', () => {
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Objet'), { target: { value: 'Nouvelle dépense' } });
     fireEvent.change(within(dialog).getByLabelText('Montant TTC (€)'), { target: { value: '25' } });
+    fireEvent.change(within(dialog).getByLabelText('Justificatifs', { selector: 'input' }), { target: { files: [new File(['%PDF-fixture'], 'justificatif.pdf', { type: 'application/pdf' })] } });
     fireEvent.submit(dialog);
     expect(await screen.findByText('Transmission à reprendre', { selector: '[role="alert"]' })).toBeInTheDocument();
     expect(screen.getByText('Nouvelle dépense')).toBeInTheDocument();
@@ -116,6 +117,15 @@ describe('NDF profile fixtures', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: `Transmettre : ${note.title}` })).not.toBeInTheDocument());
     expect(queries.send).toHaveBeenCalledExactlyOnceWith(expect.anything(), note.id);
     expect(queries.submit).not.toHaveBeenCalled();
+  });
+  it.each(['pending', 'failed'] as const)('shows the PDF of an archived %s note without allowing a new transmission without receipts', async (delivery_status) => {
+    const note = { ...EXPENSE_NOTE_PREVIEW[0], receipt_count: 0, delivery_status, delivered_at: null };
+    queries.notes.mockResolvedValue([note]);
+    show('capitaine');
+    expect(await screen.findByText('Justificatif manquant')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Télécharger le PDF : ${note.title}` })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: `Transmettre : ${note.title}` })).not.toBeInTheDocument();
+    expect(queries.send).not.toHaveBeenCalled();
   });
   it('keeps confirmed delivery visible when refreshing the history fails', async () => {
     const note = { ...EXPENSE_NOTE_PREVIEW[0], delivery_status: 'pending' } as const;

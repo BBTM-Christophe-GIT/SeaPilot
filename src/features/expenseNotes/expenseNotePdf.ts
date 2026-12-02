@@ -66,6 +66,7 @@ export async function generateExpenseNotePdf(note: ExpenseNote, files: File[]): 
     try {
       if (file.type === 'application/pdf') {
         const receipt = await PDFDocument.load(await file.arrayBuffer());
+        if (receipt.getPageCount() === 0) throw new Error('Le justificatif PDF est vide.');
         for (const page of await merged.copyPages(receipt, receipt.getPageIndices())) merged.addPage(page);
       } else {
         const embedded = await merged.embedJpg(await receiptImage(file));

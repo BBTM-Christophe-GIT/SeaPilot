@@ -1,5 +1,13 @@
 # Notes de frais — v3.45.0
 
+## Justificatif obligatoire depuis la version 3.130.8
+
+Joindre au moins un justificatif lisible avant d’émettre une dépense ou une note kilométrique. Le champ se trouve dans **Montant et paiement** pour une dépense et dans **Déplacements** pour une note kilométrique. Cette dernière carte contient aussi les péages. La carte **Compléments** est retirée et la description facultative se trouve dans **Informations**.
+
+La migration `20261202155508_expense_note_receipt_required.sql` refuse l’émission sans justificatif, même si le PDF a été archivé. Le service `expense-note-send` refuse également une nouvelle transmission d’une note historique en attente ou en échec qui compte zéro justificatif. Son PDF reste téléchargeable dans l’historique. Une note déjà transmise conserve son statut.
+
+Appliquer la migration et déployer `expense-note-send` avec validation JWT avant de publier cette version du frontend. Les vérifications d’envoi utilisent un transport simulé.
+
 ## Référence comptable
 
 La référence d’affichage compte dix caractères et combine lettres majuscules et chiffres. Elle est calculée à partir de l’identifiant interne de la note. Elle figure dans le PDF des nouvelles émissions, le nom du fichier téléchargé et les courriels envoyés à la comptabilité. Les PDF archivés avant ce changement conservent la référence imprimée lors de leur émission.
