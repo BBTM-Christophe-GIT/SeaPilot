@@ -115,13 +115,16 @@ for (const profile of profiles) {
       await expect(departure).toBeDisabled();
 
       const preview = page.getByRole('region', { name: 'Aperçu du mail' });
+      const emailBody = preview.locator('.port-call-mail-preview');
       await expect(preview).toContainText('La date de départ reste à confirmer.');
       await departureUndefined.uncheck();
       await departure.fill(day + 'T17:00');
       await expect(preview).toContainText('à 17:00.');
-      await expect(preview).toContainText('Caractéristique navire');
+      await expect(emailBody).toHaveText(/^Bonjour,\s*Notre remorqueur « CI VESSEL ASSIGNED »/u);
+      await expect(emailBody).not.toContainText('1 Demande d’escale');
+      await expect(emailBody.getByText('Caractéristique CI VESSEL ASSIGNED', { exact: true })).toBeVisible();
       await expect(preview.locator('li')).toHaveText(['Crew list', 'Certificat d’enregistrement', 'Certificats d’assurance']);
-      await expect(preview).toContainText(/Sincères salutations,\s*CI CAPITAINE/u);
+      await expect(emailBody).toContainText(/Sincères salutations,\s*CI CAPITAINE - Capitaine/u);
       for (const value of ['30,4 m', '10,4 m', '3,1 m', 'CI PORT CALL 01', '9000003']) {
         await expect(preview).toContainText(value);
       }
@@ -132,8 +135,8 @@ for (const profile of profiles) {
       await expect(preview).toContainText('CI BARGE ESCALE');
       await expect(preview).toContainText('42,2 m');
       await expect(preview).toContainText('2,45 m');
-      const message = await preview.innerText();
-      expect(message).toMatch(/1 Demande d’escale[\s\S]+2 Documentation[\s\S]+3 Convoi[\s\S]+Caractéristique navire/u);
+      const message = await emailBody.innerText();
+      expect(message).toMatch(/1 Documentation[\s\S]+2 Convoi[\s\S]+Caractéristique CI VESSEL ASSIGNED/u);
       expect(message.indexOf('Longueur du convoi')).toBeGreaterThan(message.indexOf('Caractéristiques du remorqué'));
       await expect(preview).toContainText('n’aura pas besoin de service portuaire');
       await expect(preview).toContainText('Dieppe, quai Henri IV');

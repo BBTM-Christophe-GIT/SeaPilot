@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.130.4**, build **2026-12-02.006**, ouvre le mail par le texte de la demande, suivi de **1 Documentation** puis de **2 Navire** ou **2 Convoi** selon le projet. Le titre du bloc des caractéristiques reprend le nom du navire. Le numéro IMO apparaît s’il est renseigné. Sous les salutations, le nom du capitaine de la bordée est suivi de **- Capitaine** s’il est disponible. Cette version ne requiert aucune migration. Voir [Demande d’escale](./port-call-requests.md).
+
 La version **3.130.3**, build **2026-12-02.005**, structure le mail en trois rubriques numérotées, **Demande d’escale**, **Documentation** et **Navire** ou **Convoi** selon le projet. Le nom du capitaine de la bordée apparaît sous les salutations s’il est disponible. L’aperçu, le mail copié et le brouillon Gmail suivent cette structure. Cette version ne requiert aucune migration. Voir [Demande d’escale](./port-call-requests.md).
 
 La version **3.130.2**, build **2026-12-02.004**, ajuste le mail de demande d’escale. Le titre des caractéristiques reprend le nom du navire, la longueur du convoi figure sur une ligne séparée et le corps du mail utilise les mêmes libellés de pièces jointes pour tous les projets. **Ouvrir dans Gmail** joint les fichiers au brouillon et ouvre la rédaction lorsque Google fournit le lien direct. Le dossier Brouillons prend le relais quand ce lien est indisponible. Cette version ne requiert aucune migration. Voir [Demande d’escale](./port-call-requests.md).

@@ -2,13 +2,12 @@
 
 Dans **Opérations → Demande d’escale**, **Nouvelle demande** propose les projets du planning entre aujourd’hui et J+4 inclus, selon le calendrier de Paris. Cochez **Date de départ de l’escale non définie** si l’heure ou la date de départ reste à confirmer. Le mail affiche alors l’arrivée et indique que le départ est à confirmer. La fiche reprend le navire et les ports du projet. Le port d’escale peut être choisi dans le répertoire des ports et le quai peut être précisé. La crew list Excel correspond au jour d’arrivée et à la bordée de l’émetteur ; si l’émetteur ne figure dans aucune bordée, la fiche présélectionne la seule bordée disponible ou, s’il y en a plusieurs, propose de choisir parmi les bordées et leurs capitaines.
 
-L’aperçu, le mail copié et le brouillon Gmail reprennent les mêmes rubriques numérotées.
+Dans l’aperçu, le mail copié et le brouillon Gmail, le texte d’ouverture présente le trajet, les horaires, les services portuaires et l’avitaillement selon la saisie. Deux rubriques numérotées suivent.
 
-1. **Demande d’escale** présente le trajet, les horaires, les services portuaires et l’avitaillement selon la saisie.
-2. **Documentation** liste les pièces jointes de la demande.
-3. **Navire** ou **Convoi** selon le projet contient **Caractéristique navire**, qui reprend les dimensions, le tirant d’eau, l’immatriculation et le numéro IMO enregistrés dans Navires. Les caractéristiques du remorqué renseignées dans Projets suivent lorsqu’elles sont disponibles. La longueur totale du convoi apparaît sur sa propre ligne si elle est renseignée, en mètres avec une décimale.
+- **1 Documentation** liste les pièces jointes de la demande.
+- **2 Navire** ou **2 Convoi** selon le projet contient **Caractéristique [nom du navire]**, qui reprend les dimensions, le tirant d’eau et l’immatriculation enregistrés dans Navires. La ligne **Numéro IMO** apparaît si ce numéro est renseigné. Les caractéristiques du remorqué renseignées dans Projets suivent lorsqu’elles sont disponibles. La longueur totale du convoi apparaît sur sa propre ligne si elle est renseignée, en mètres avec une décimale.
 
-Le nom du capitaine de la bordée apparaît après **Sincères salutations** lorsqu’il est disponible. La signature reprend le nom du navire, son téléphone et son mail, avec une mise en forme HTML Aptos 12 pt. Si le téléphone et le mail du navire sont tous deux absents, la signature reprend les coordonnées disponibles du capitaine de la bordée choisie. L’adresse de BBTM apparaît en texte simple. Le client de messagerie peut afficher la police de remplacement si Aptos est indisponible.
+Après **Sincères salutations**, le nom du capitaine de la bordée est suivi de **- Capitaine** lorsqu’il est disponible. La signature reprend le nom du navire, son téléphone et son mail, avec une mise en forme HTML Aptos 12 pt. Si le téléphone et le mail du navire sont tous deux absents, la signature reprend les coordonnées disponibles du capitaine de la bordée choisie. L’adresse de BBTM apparaît en texte simple. Le client de messagerie peut afficher la police de remplacement si Aptos est indisponible.
 
 **Télécharger toutes les pièces** récupère les fichiers disponibles séparément. Le navigateur peut demander d’autoriser les téléchargements multiples. Le mail présente les mêmes trois libellés pour tous les projets, **Crew list**, **Certificat d’enregistrement** et **Certificats d’assurance**.
 
