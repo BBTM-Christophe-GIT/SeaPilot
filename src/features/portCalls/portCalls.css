@@ -1,0 +1,244 @@
+.port-call-page,
+.port-call-composer {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.port-call-heading h1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.port-call-heading svg {
+  color: var(--sp-primary);
+}
+
+.port-call-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.port-call-card {
+  margin: 0;
+  min-width: 0;
+  padding: 20px;
+}
+
+.port-call-fields {
+  display: grid;
+  gap: 12px;
+}
+
+.port-call-card h2 {
+  margin: 0 0 12px;
+  color: var(--sp-heading);
+  font-size: 1.125rem;
+}
+
+.port-call-fields h2 {
+  margin: 0;
+}
+
+.port-call-attachment-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.port-call-attachment-heading h2 {
+  margin: 0;
+}
+
+.port-call-card h3 {
+  margin: 16px 0 8px;
+  color: var(--sp-heading);
+  font-size: 1rem;
+}
+
+.port-call-card p,
+.port-call-status p {
+  margin: 0 0 8px;
+}
+
+.port-call-muted,
+.port-call-route dt {
+  color: var(--sp-muted);
+  font-size: .875rem;
+}
+
+.port-call-missing {
+  color: var(--sp-danger);
+}
+
+.port-call-missing ul {
+  margin: 0 0 8px;
+  padding-inline-start: 1.25em;
+}
+
+.port-call-field {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.port-call-field > input,
+.port-call-field > select,
+.port-call-field .project-port-combobox input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  box-sizing: border-box;
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-control-radius);
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  padding: 8px 10px;
+  font: inherit;
+  font-weight: 400;
+}
+
+.port-call-field .project-port-combobox input {
+  padding-inline: 35px;
+}
+
+.port-call-field > :is(input, select):focus-visible {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: 2px;
+}
+
+.port-call-route,
+.port-call-time {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.port-call-route dd {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.port-call-check,
+.port-call-choices label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.port-call-check input,
+.port-call-choices input {
+  margin: 0;
+  accent-color: var(--sp-primary);
+}
+
+.port-call-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  padding: 4px 0 0;
+  margin: 0;
+  border: 0;
+}
+
+.port-call-choices legend {
+  padding: 0;
+  font-weight: 650;
+}
+
+.port-call-feedback,
+.port-call-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.port-call-actions {
+  padding: 0;
+  margin: 12px 0 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.port-call-documents {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.port-call-documents li {
+  max-width: 100%;
+}
+
+.port-call-documents button {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.port-call-documents svg {
+  flex-shrink: 0;
+}
+
+.port-call-mail-preview {
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+
+.port-call-mail-preview img {
+  max-width: 100%;
+  height: auto;
+}
+
+.port-call-status:empty {
+  display: none;
+}
+
+.port-call-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 840px) {
+  .port-call-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 540px) {
+  .port-call-route,
+  .port-call-time {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .port-call-card {
+    padding: 16px;
+  }
+}
+
+@media (pointer: coarse) {
+  .port-call-check,
+  .port-call-choices label,
+  .port-call-field > input,
+  .port-call-field > select {
+    min-height: 44px;
+  }
+}

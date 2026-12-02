@@ -1,0 +1,190 @@
+.hr-page .hr-age-card {
+  --hr-age-men: var(--sp-primary);
+  --hr-age-women: var(--sp-category-contract);
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 20px;
+  container-type: inline-size;
+}
+
+.hr-age-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hr-age-heading > div { min-width: 0; }
+
+.hr-age-heading h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  color: var(--sp-heading);
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.hr-age-heading h2 > svg {
+  align-self: center;
+  flex: none;
+  color: var(--sp-primary);
+}
+
+.hr-age-heading p,
+.hr-age-breakdown > p {
+  margin: 4px 0 0;
+  color: var(--sp-muted);
+  font-size: 12px;
+}
+
+.hr-age-content {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+  margin-top: 16px;
+}
+
+.hr-age-chart {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  color: var(--sp-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hr-age-band-column { width: 84px; }
+
+.hr-age-chart th,
+.hr-age-chart td {
+  padding: 5px 4px;
+  text-align: center;
+}
+
+.hr-age-chart thead th {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--sp-border);
+  color: var(--sp-muted);
+  font-weight: 650;
+}
+
+.hr-age-chart tbody th {
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.hr-age-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hr-age-bar--women { flex-direction: row-reverse; }
+
+.hr-age-bar strong {
+  flex: 0 0 auto;
+  font-weight: 650;
+}
+
+.hr-age-bar--men strong { text-align: right; }
+.hr-age-bar--women strong { text-align: left; }
+
+.hr-age-bar-track {
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  height: 12px;
+  background: var(--sp-canvas);
+  border-radius: var(--sp-control-radius);
+  overflow: hidden;
+}
+
+.hr-age-bar--men .hr-age-bar-track { justify-content: flex-end; }
+
+.hr-age-bar-track > span { border-radius: inherit; }
+
+.hr-age-bar--men .hr-age-bar-track > span,
+.hr-age-key--men { background: var(--hr-age-men); }
+
+.hr-age-bar--women .hr-age-bar-track > span,
+.hr-age-key--women { background: var(--hr-age-women); }
+
+.hr-age-breakdown {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-panel-radius);
+  background: var(--sp-surface-subtle);
+  font-size: 12px;
+}
+
+.hr-age-breakdown h3 {
+  margin: 0 0 8px;
+  color: var(--sp-heading);
+  font-size: 13px;
+}
+
+.hr-age-breakdown dl { margin: 0; }
+
+.hr-age-breakdown dl > div,
+.hr-age-breakdown dt,
+.hr-age-breakdown dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hr-age-breakdown dl > div {
+  justify-content: space-between;
+  padding: 5px 0;
+}
+
+.hr-age-breakdown dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.hr-age-breakdown dd span {
+  min-width: 6ch;
+  color: var(--sp-muted);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.hr-age-key {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+}
+
+.hr-age-key--unknown { background: var(--sp-muted); }
+
+.hr-age-empty {
+  margin: 0;
+  padding: 12px 0;
+  color: var(--sp-muted);
+  font-size: 13px;
+}
+
+.hr-age-data-gaps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--sp-muted);
+  font-size: 12px;
+}
+
+@container (min-width: 650px) {
+  .hr-age-content { grid-template-columns: minmax(0, 2fr) minmax(210px, 1fr); }
+}
+
+@media (max-width: 600px) {
+  .hr-page .hr-age-card { padding: 16px; }
+  .hr-age-band-column { width: 64px; }
+}

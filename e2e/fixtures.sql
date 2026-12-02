@@ -82,6 +82,62 @@ join public.vessels vessel on vessel.company_id = person.company_id and vessel.a
 join public.people captain on captain.sailor_number = 'CI-BROWSER-2'
 where person.sailor_number in ('CI-BROWSER-1', 'CI-BROWSER-2');
 
+update public.vessels vessel
+set contact_phone = null, contact_email = null, length_overall = '30.4', beam_overall_m = 10.4, draft_m = 3.1,
+  registration_number = 'CI PORT CALL 01', imo_number = '9000003'
+from public.companies company
+where company.id = vessel.company_id and company.code = 'seapilot-browser-ci' and vessel.acronym = 'CI-A';
+
+update public.people person
+set phone = '+33 2 00 00 00 02', email = 'captain.port-call@seapilot-ci.example.invalid'
+from public.companies company
+where company.id = person.company_id and company.code = 'seapilot-browser-ci' and person.sailor_number = 'CI-BROWSER-2';
+
+insert into public.fleet_certificates (
+  company_id, vessel_id, vessel_name, category_key, category_label, title, document_title,
+  status, issued_on, original_file_name, file_name, source_label, storage_bucket, storage_path, mime_type
+)
+select vessel.company_id, vessel.id, vessel.name, fixture.category_key, fixture.category, fixture.title, fixture.title,
+  'valid', current_date - 10, fixture.file_name, fixture.file_name, 'seapilot_browser_port_call', 'fleet-certificates',
+  vessel.company_id || '/port-call-ci/' || fixture.file_name, 'application/pdf'
+from (values
+  ('01-titres-du-navire', 'Titres du navire', 'Certificat d’enregistrement de navire', 'Enregistrement CI.pdf'),
+  ('04-assurance', '04 - Assurance', 'Assurance responsabilité CI', 'Assurance responsabilite CI.pdf'),
+  ('04-assurance', '04 - Assurance', 'Assurance corps CI', 'Assurance corps CI.pdf')
+) fixture(category_key, category, title, file_name)
+join public.companies company on company.code = 'seapilot-browser-ci'
+join public.vessels vessel on vessel.company_id = company.id and vessel.acronym = 'CI-A'
+where not exists (
+  select 1 from public.fleet_certificates certificate
+  where certificate.company_id = vessel.company_id and certificate.vessel_id = vessel.id
+    and certificate.source_label = 'seapilot_browser_port_call' and certificate.file_name = fixture.file_name
+);
+
+insert into public.projects (company_id, title, source_label, delivery_port, redelivery_port)
+select company.id, 'Trajet de recette Demande d’escale', 'seapilot_browser_port_call', 'Le Havre', 'Cherbourg, quai de France'
+from public.companies company
+where company.code = 'seapilot-browser-ci' and not exists (
+  select 1 from public.projects project
+  where project.company_id = company.id and project.source_label = 'seapilot_browser_port_call'
+);
+
+insert into public.project_towed_assets (
+  company_id, name, asset_type, length_overall_m, breadth_overall_m, max_draft_m,
+  light_displacement_t, flag, classification_society, registration_number
+)
+select company.id, 'CI BARGE ESCALE', 'Barge', 42.2, 11.6, 2.45, 122.6, 'FR', 'Classe CI', 'CI BARGE 01'
+from public.companies company
+where company.code = 'seapilot-browser-ci' and not exists (
+  select 1 from public.project_towed_assets asset where asset.company_id = company.id and asset.name = 'CI BARGE ESCALE'
+);
+
+insert into public.project_contracts (company_id, project_id, towed_asset_id, source_label)
+select project.company_id, project.id, asset.id, 'seapilot_browser_port_call'
+from public.projects project
+join public.project_towed_assets asset on asset.company_id = project.company_id and asset.name = 'CI BARGE ESCALE'
+where project.source_label = 'seapilot_browser_port_call'
+on conflict (project_id, company_id) do update set towed_asset_id = excluded.towed_asset_id;
+
 -- Publish the existing assignments and two adjacent one-day missions for both field profiles.
 insert into public.planning_releases (company_id, version_number, snapshot, published_by, published_by_name)
 select vessel.company_id, 1 + coalesce((select max(release.version_number)
@@ -89,19 +145,20 @@ select vessel.company_id, 1 + coalesce((select max(release.version_number)
   public.planning_release_snapshot(vessel.company_id) || jsonb_build_object('projects', jsonb_build_array(
     jsonb_build_object('id', 601, 'title', 'P601 - Assistance et remorquage portuaire à Cherbourg',
       'starts_on', current_date, 'ends_on', current_date, 'primary_vessel_id', vessel.id,
-      'primary_vessel_name', vessel.name, 'event_type', 'operation', 'status', 'Confirmé',
+      'primary_vessel_name', vessel.name, 'event_type', 'operation', 'status', 'Confirmé', 'catalog_project_id', project.id,
       'source_label', 'seapilot_browser_ci'),
     jsonb_build_object('id', 602, 'title', 'P602 - Inspection et assistance portuaire à Cherbourg',
       'starts_on', current_date + 1, 'ends_on', current_date + 1, 'primary_vessel_id', vessel.id,
-      'primary_vessel_name', vessel.name, 'event_type', 'operation', 'status', 'Confirmé',
+      'primary_vessel_name', vessel.name, 'event_type', 'operation', 'status', 'Confirmé', 'catalog_project_id', project.id,
       'source_label', 'seapilot_browser_ci')
   )), 'c1b00000-0000-4000-8000-000000000002'::uuid, 'CI CAPITAINE'
 from public.vessels vessel
 join public.companies company on company.id = vessel.company_id and company.code = 'seapilot-browser-ci'
+join public.projects project on project.company_id = company.id and project.source_label = 'seapilot_browser_port_call'
 where vessel.acronym = 'CI-A' and not exists (
   select 1 from public.planning_releases release
   where release.company_id = vessel.company_id and release.snapshot -> 'projects' @> jsonb_build_array(
-    jsonb_build_object('source_label', 'seapilot_browser_ci', 'id', 602, 'starts_on', current_date + 1)
+    jsonb_build_object('source_label', 'seapilot_browser_ci', 'id', 602, 'starts_on', current_date + 1, 'catalog_project_id', project.id)
   )
 );
 

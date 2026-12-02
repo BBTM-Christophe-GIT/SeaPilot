@@ -15,6 +15,7 @@ import {
   planningEntityId,
   requiredPlanningText,
 } from './planningValidation';
+import { PLANNING_OUT_OF_PROJECT_SOURCE, planningOutOfProjectTitle } from './planningOutOfProject';
 
 const VESSEL_SELECT = 'id, name, acronym, registration_number, active, length_overall';
 const PLANNING_READ_PAGE_SIZE = 1_000;
@@ -724,6 +725,7 @@ export interface UpdatePlanningEventInput {
 export interface UpdatePlanningProjectInput {
   id: number;
   title: string;
+  outOfProject?: boolean;
   startsOn: string;
   endsOn: string;
   status: string;
@@ -1239,18 +1241,21 @@ export function mapPlanningDerogationHistoryRows(rows: PlanningDerogationHistory
   }));
 }
 
-export async function fetchVessels(client: SupabaseClient): Promise<PlanningVessel[]> {
-  const { data, error } = await client.from('vessels').select(VESSEL_SELECT).order('name', { ascending: true });
+export async function fetchVessels(client: SupabaseClient, vesselId?: number): Promise<PlanningVessel[]> {
+  let query = client.from('vessels').select(VESSEL_SELECT);
+  if (vesselId !== undefined) query = query.eq('id', vesselId);
+  const { data, error } = await query.order('name', { ascending: true });
 
   if (error) throwPlanningDataError('load-vessels', 'Impossible de charger les navires.', error);
 
   return mapVesselRows((data || []) as VesselRow[]);
 }
 
-export async function fetchPlanningPeople(client: SupabaseClient): Promise<PlanningPerson[]> {
-  const { data, error } = await client
-    .from('people')
-    .select(PLANNING_PERSON_SELECT)
+export async function fetchPlanningPeople(client: SupabaseClient, personIds?: readonly number[]): Promise<PlanningPerson[]> {
+  if (personIds && !personIds.length) return [];
+  let query = client.from('people').select(PLANNING_PERSON_SELECT);
+  if (personIds) query = query.in('id', personIds);
+  const { data, error } = await query
     .order('last_name', { ascending: true })
     .order('first_name', { ascending: true });
 
@@ -1282,14 +1287,17 @@ export async function fetchPlanningAssignmentOverviewRows(
 
 export async function fetchPlanningDays(
   client: SupabaseClient,
-  options?: { personIds: readonly number[] },
+  options?: { personIds?: readonly number[]; vesselId?: number; workDate?: string; sourceLabel?: string },
 ): Promise<PlanningDayRecord[]> {
-  const personIds = options ? [...new Set(options.personIds.map((id) => planningEntityId(id, 'Le marin')))] : undefined;
+  const personIds = options?.personIds ? [...new Set(options.personIds.map((id) => planningEntityId(id, 'Le marin')))] : undefined;
   if (personIds && !personIds.length) return [];
   const rows: PlanningDayRow[] = [];
   for (let start = 0; ; start += PLANNING_READ_PAGE_SIZE) {
     let query = client.from('planning_days').select(PLANNING_DAY_SELECT);
     if (personIds) query = query.in('person_id', personIds);
+    if (options?.vesselId !== undefined) query = query.eq('vessel_id', options.vesselId);
+    if (options?.workDate) query = query.eq('work_date', options.workDate);
+    if (options?.sourceLabel) query = query.eq('source_label', options.sourceLabel);
     const { data, error } = await query
       .order('work_date', { ascending: true }).order('crew_name', { ascending: true })
       .order('id', { ascending: true }).range(start, start + PLANNING_READ_PAGE_SIZE - 1);
@@ -1377,13 +1385,15 @@ export function mergePlanningGridPeople(overview: PlanningOverview, refresh: Pla
   return assignments === overview.assignments && days === overview.days ? overview : { ...overview, assignments, days };
 }
 
-export async function fetchPlanningPeriods(client: SupabaseClient): Promise<PlanningPeriodRecord[]> {
+export async function fetchPlanningPeriods(
+  client: SupabaseClient, options?: { vesselId: number; date: string },
+): Promise<PlanningPeriodRecord[]> {
   const rows: PlanningPeriodRow[] = [];
 
   for (let pageStart = 0; ; pageStart += PLANNING_READ_PAGE_SIZE) {
-    const { data, error } = await client
-      .from('planning_periods')
-      .select(PLANNING_PERIOD_SELECT)
+    let query = client.from('planning_periods').select(PLANNING_PERIOD_SELECT);
+    if (options) query = query.eq('vessel_id', options.vesselId).lte('starts_on', options.date).gte('ends_on', options.date);
+    const { data, error } = await query
       .order('starts_on', { ascending: true })
       .order('crew_name', { ascending: true })
       .order('id', { ascending: true })
@@ -1575,6 +1585,30 @@ async function fetchLatestPlanningReleaseSnapshot(client: SupabaseClient): Promi
   if (error) throwPlanningDataError('load-latest-release', 'Impossible de charger la dernière version diffusée.', error);
   if (!data) return null;
   return (data as unknown as LatestPlanningReleaseRow).snapshot || null;
+}
+
+export async function fetchPlanningCrewListRecords(
+  client: SupabaseClient, vesselId: number, date: string, publishedOnly: boolean,
+): Promise<Pick<PlanningOverview, 'assignments' | 'days' | 'periods'>> {
+  const activeAssignment = (assignment: PlanningAssignmentOverviewRow) =>
+    assignment.vessel_id === vesselId && assignment.starts_on <= date && assignment.ends_on >= date
+    && assignment.confirmation_status !== 'cancelled';
+  if (publishedOnly) {
+    const snapshot = await fetchLatestPlanningReleaseSnapshot(client);
+    return {
+      assignments: mapPlanningAssignmentOverviewRows((snapshot?.assignments || []).filter(activeAssignment)),
+      days: mapPlanningDayRows((snapshot?.days || []).filter((day) => day.vessel_id === vesselId
+        && day.work_date === date && day.source_label === PLANNING_ASSIGNMENT_NOTE_SOURCE)),
+      periods: mapPlanningPeriodRows((snapshot?.periods || []).filter((period) =>
+        period.vessel_id === vesselId && period.starts_on <= date && period.ends_on >= date)),
+    };
+  }
+  const [assignmentRows, periods, days] = await Promise.all([
+    fetchPlanningAssignmentOverviewRows(client),
+    fetchPlanningPeriods(client, { vesselId, date }),
+    fetchPlanningDays(client, { vesselId, workDate: date, sourceLabel: PLANNING_ASSIGNMENT_NOTE_SOURCE }),
+  ]);
+  return { assignments: mapPlanningAssignmentOverviewRows(assignmentRows.filter(activeAssignment)), periods, days };
 }
 
 function mapPlanningReleaseSnapshot(snapshot: PlanningReleaseSnapshotRow | null): Pick<
@@ -2106,21 +2140,21 @@ export async function deletePlanningEvent(
 
 function planningProjectPayload(input: CreatePlanningProjectInput) {
   const vesselId = planningEntityId(input.vesselId, 'Le navire');
-  const title = requiredPlanningText(input.title, 'Le titre de l’événement');
+  const title = requiredPlanningText(input.title, input.outOfProject ? 'Le nom du projet' : 'Le titre de l’événement');
   const vesselName = requiredPlanningText(input.vesselName, 'Le nom du navire');
   assertPlanningDateRange(input.startsOn, input.endsOn);
   return {
-    title,
+    title: input.outOfProject ? planningOutOfProjectTitle(title) : title,
     starts_on: input.startsOn,
     ends_on: input.endsOn,
     status: normalizeProjectStatus(input.status),
-    event_type: input.eventType,
+    event_type: input.outOfProject ? 'operation' : input.eventType,
     responsible_name: input.responsibleName.trim() || null,
     primary_vessel_id: vesselId,
     primary_vessel_name: vesselName,
     client_name: input.clientName.trim() || null,
     description: input.description.trim() || null,
-    source_label: 'seapilot-admin',
+    source_label: input.outOfProject ? PLANNING_OUT_OF_PROJECT_SOURCE : 'seapilot-admin',
     updated_at: new Date().toISOString(),
   };
 }

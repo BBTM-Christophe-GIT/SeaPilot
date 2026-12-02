@@ -29,6 +29,7 @@ import {
 import { planningEventFunctionOnDate } from './planningFunctions';
 import { comparePlanningCrewPeriods, planningCrewPeriod } from './planningCrewOrder';
 import { comparePlanningFleetFunctions, planningFleetEffectiveFunction } from './planningFleetOrder';
+import { isPlanningOutOfProject } from './planningOutOfProject';
 
 export { addPlanningDays, daysBetween, formatPlanningDate, isoDate, rangesOverlap } from './planningDates';
 
@@ -481,7 +482,7 @@ function eventKey(event: PlanningCrewEvent): string {
   return [normalizePlanningText(event.person), normalizePlanningText(event.vessel), normalizePlanningText(event.board), event.startsOn, event.endsOn].join('|');
 }
 
-export function getAllPlanningCrewEvents(overview: PlanningOverview): PlanningCrewEvent[] {
+export function getAllPlanningCrewEvents(overview: Pick<PlanningOverview, 'vessels' | 'periods' | 'annualReviews' | 'days' | 'assignments'>): PlanningCrewEvent[] {
   const vesselNamesById = new Map(overview.vessels.map((vessel) => [vessel.id, vessel.name]));
   const canonicalVesselName = (vesselId: number | null, fallback: string) => (
     vesselId === null ? fallback : vesselNamesById.get(vesselId) || fallback
@@ -1176,6 +1177,7 @@ export function getBillablePlanningProjects(overview: PlanningOverview, year: nu
   const range = { start: `${year}-01-01`, end: `${year}-12-31` };
   return overview.projects.filter(
     (project) =>
+      !isPlanningOutOfProject(project) &&
       project.startsOn &&
       rangesOverlap(project.startsOn, project.endsOn || project.startsOn, range.start, range.end) &&
       normalizePlanningText(project.status) === 'VALIDE',

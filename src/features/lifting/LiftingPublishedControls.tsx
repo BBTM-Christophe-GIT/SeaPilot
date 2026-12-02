@@ -12,7 +12,7 @@ export function LiftingPublishedControls({ entries }: { entries: InspectionEntry
   return <>
     <LiftingFilters items={entries.map((entry) => entry.item_snapshot)} query={query} type={type} onQuery={setQuery} onType={setType} count={visible.length} context="contrôle" />
     {!visible.length && <p className="lifting-empty">Aucun matériel ne correspond aux filtres.</p>}
-    {groupByAccessory(visible, (entry) => entry.item_snapshot).map((group) => <section className="lifting-accessory-group" key={group.label} aria-label={group.label}>
+    {groupByAccessory(visible, (entry) => entry.item_snapshot).map((group) => <section className="lifting-accessory-group" key={group.key} aria-label={group.label}>
       <header><div><h3>{group.label}</h3><i lang="en">{group.definition?.en}</i></div><strong>{group.rows.length} matériel{group.rows.length > 1 ? 's' : ''}</strong></header>
       <div className="lifting-item-list">{group.rows.map((entry) => <article key={entry.id} className="lifting-item">
         <div className="lifting-id">{entry.item_snapshot.reference}</div><div className="lifting-item-main"><h3>{entry.item_snapshot.description}</h3>{entry.observations && <p>{entry.observations}</p>}</div>

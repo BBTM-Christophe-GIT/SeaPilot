@@ -1,5 +1,108 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.130.7**, build **2026-12-02.009**, regroupe le navire principal et le navire secondaire dans l’étape **Identification** des projets de type **Offre Commerciale**. Le bloc **Remorqué**, sous le navire principal, permet de choisir une fiche du catalogue, d’en créer une ou de laisser le projet sans remorqué. Le lien utilise le champ existant du contrat dans Supabase.
+
+La version **3.130.6**, build **2026-12-02.008**, ouvre le texte de la demande d’escale par le nom du navire. Le nom apparaît sans guillemets dans le mail. Dans le titre du bloc technique, il suit directement **Caractéristiques**. La signature reprend le capitaine de la bordée choisie et le nom du navire, ou affiche le nom du navire seul si le capitaine est inconnu. Cette version ne requiert aucune migration. Voir [Demande d’escale](./port-call-requests.md).
+
+La version **3.130.5**, build **2026-12-02.007**, signale en rouge les éléments à compléter ou à corriger avant la génération de l’aperçu du mail d’escale. Les caractéristiques du remorqué se limitent aux valeurs renseignées parmi le nom, le type d’engin, de navire ou de colis, la longueur hors tout, la largeur hors tout et le tirant d’eau max. Le titre du bloc de signature BBTM reprend le format **Prénom NOM - Capitaine NAVIRE** à partir de l’émetteur et du navire sélectionné. Cette version ne requiert aucune migration. Voir [Demande d’escale](./port-call-requests.md).
+
+La version **3.130.4**, build **2026-12-02.006**, ouvre le mail par le texte de la demande, suivi de **1 Documentation** puis de **2 Navire** ou **2 Convoi** selon le projet. Le titre du bloc des caractéristiques reprend le nom du navire. Le numéro IMO apparaît s’il est renseigné. Sous les salutations, le nom du capitaine de la bordée est suivi de **- Capitaine** s’il est disponible. Cette version ne requiert aucune migration. Voir [Demande d’escale](./port-call-requests.md).
+
+La version **3.130.3**, build **2026-12-02.005**, structure le mail en trois rubriques numérotées, **Demande d’escale**, **Documentation** et **Navire** ou **Convoi** selon le projet. Le nom du capitaine de la bordée apparaît sous les salutations s’il est disponible. L’aperçu, le mail copié et le brouillon Gmail suivent cette structure. Cette version ne requiert aucune migration. Voir [Demande d’escale](./port-call-requests.md).
+
+La version **3.130.2**, build **2026-12-02.004**, ajuste le mail de demande d’escale. Le titre des caractéristiques reprend le nom du navire, la longueur du convoi figure sur une ligne séparée et le corps du mail utilise les mêmes libellés de pièces jointes pour tous les projets. **Ouvrir dans Gmail** joint les fichiers au brouillon et ouvre la rédaction lorsque Google fournit le lien direct. Le dossier Brouillons prend le relais quand ce lien est indisponible. Cette version ne requiert aucune migration. Voir [Demande d’escale](./port-call-requests.md).
+
+La version **3.130.1** télécharge les pièces d’une demande d’escale en fichiers séparés, assemble les mêmes pièces pour le brouillon Gmail, présélectionne la bordée lorsqu’une seule est disponible et permet de laisser le départ à confirmer. La signature utilise les coordonnées du capitaine de la bordée si les deux champs du navire sont vides. Le mail indique les caractéristiques du navire, celles du remorqué si elles existent dans Projets et la longueur du convoi si elle est renseignée. La note de mise à jour est publiée dans SeaPilot. Appliquer `20261202124500_port_call_captain_contact.sql` et `20261202125500_port_call_towed_characteristics.sql` avant le frontend.
+
+La version **3.130.0** ajoute **Opérations → Demande d’escale** et les coordonnées de contact des navires. Appliquer `20261202095430_fleet_vessel_contacts.sql`, `20261202111000_port_call_navigation.sql` et `20261202111500_port_call_planning_projects.sql` avant le frontend. Voir [Demande d’escale](./port-call-requests.md).
+
+La version **3.129.0** ajoute **Imprimer mon planning**. Le PDF couvre 1 à 12 mois sur une page A4 paysage à partir du premier jour du mois en cours. Les bandes colorées regroupent les jours consécutifs portant le même navire, statut ou commentaire. Aucune migration requise.
+
+La version **3.128.2** affiche **Collaborateurs en poste** dans les filtres du rapport RH. Elle retire la mention « Périmètre RH » de la carte **Turnover CDI** et l’indicateur **Sorties tous contrats** de la sélection du rapport. Aucune migration requise.
+
+La version **3.128.1** intitule le rapport KPI **Ressources Humaines**. Le pied de page affiche la pagination. Aucune migration requise.
+
+La version **3.128.0** ajoute la commande **Rapport KPI** dans **RH / Brevets**. Le PDF tient sur une page A4 en paysage avec le logo BBTM. Il reprend les indicateurs sélectionnés, les filtres de la liste RH et la période du graphe d’évolution applicable. Les fonctions restantes sont regroupées en **Autres fonctions** si la liste dépasse l’espace disponible. Aucune migration requise.
+
+La version **3.127.0** ajoute le téléchargement PNG sur chaque carte KPI de **RH / Brevets**. La pyramide des âges reprend l’effectif en poste avec les filtres de l’écran et indique la répartition femmes-hommes ainsi que les données manquantes. Aucune migration requise.
+
+La version **3.126.2** rétablit l’enregistrement de la photo dans la fiche RH. La vérification consulte directement la miniature du collaborateur. Appliquer `20261123091407_fix_hr_portrait_blob_original.sql` puis `20261130110312_fix_hr_portrait_thumbnail_lookup.sql` avant le frontend.
+
+La version **3.126.1** fiabilise le téléchargement dans **Certificats flotte**. La notification permet de relancer l’enregistrement et les anciens fichiers dont le nom est numérique reprennent le navire, le titre du certificat et l’année d’émission lorsqu’elle est connue. Aucune migration requise.
+
+La version **3.126.0** centralise les catégories, les codes et leurs libellés bilingues dans la **Matrice d’inspection** du registre des apparaux. Appliquer `20261130101441_lifting_inspection_matrix.sql` avant le frontend. Voir [Module Levage](../lifting-register.md#matrice-dinspection).
+
+La version **3.125.3** permet de définir les points de contrôle manquants d’une catégorie dans le registre de levage. Appliquer `20261130094934_lifting_category_checklists.sql` avant le frontend. Voir [Module Levage](../lifting-register.md#renseigner-une-catégorie-sans-grille).
+
+La version **3.125.1** étend la carte de l’inventaire Pharmacie à la hauteur de son contenu et resserre les lignes, avec une disposition adaptée aux écrans étroits. Voir [Inventaire Pharmacie](./pharmacy-inventory.md).
+
+La version **3.125.0** ajoute les réponses communes à plusieurs références et la colonne **Photo** de la grille d’audit interne. Les photos de la grille apparaissent aussi dans les écarts liés et dans les exports. Appliquer `20261127133547_internal_audit_shared_responses_observation_photos.sql` avant le frontend. Voir [Audit ISM Interne](./internal-audits.md#réponses-communes-et-photos-de-la-grille).
+
+La version **3.124.1** ajoute la saisie de quantité dans la colonne **À bord** de l’inventaire Pharmacie. Le bon calcule les manques à partir des stocks renseignés. Appliquer `20261127140000_pharmacy_first_stock_count.sql` avant le frontend. Voir [Inventaire Pharmacie](./pharmacy-inventory.md).
+
+La version **3.124.0** ajoute les cinq dotations médicales et le Sac Médical d’Urgence dans Navires. L’inventaire affiche la référence Division 217 correspondante et le bon de commande PDF reprend la trame de la page 47. Appliquer les deux migrations décrites dans le [guide Inventaire Pharmacie](./pharmacy-inventory.md#dotations-division-217) avant le frontend.
+
+La version **3.123.0** (build `2026-11-27.001`) actualise l’export PDF
+des audits ISM internes. La couverture reprend la photo du navire, la date,
+le score global, le décompte des écarts par type et les chapitres répartis
+autour du radar. Les pages intérieures affichent le logo BBTM noir et
+l’année. La grille affiche le score et les écarts émis, suivis des barres
+de score par chapitre. La synthèse distingue la liste des écarts de leur
+suivi. Aucune migration requise.
+
+La version **3.122.1** affiche **ILE DE FRANCE** dans les listes
+**Ajouter un document** et **Programmer une visite**. Depuis le sélecteur
+de visite, un navire sans document propose l’ajout de sa première ligne
+avec le navire présélectionné, puis reprend la programmation. Le ruban
+utilise la disposition commune sur une rangée, avec les noms des groupes
+visibles sous les commandes.
+
+La version **3.122.0** propose **Gérer les catégories** dans le ruban de
+**Certificats flotte**. Les gestionnaires peuvent ajouter, renommer, archiver
+et réactiver les catégories des navires maritimes ou fluviaux. Une catégorie
+archivée reste visible sur les documents déjà classés. **Ajouter un document**
+propose les navires actifs dès leur première saisie, dont L’Île de France, et
+filtre les catégories actives selon leur type.
+
+Appliquer la migration `20261125142023_fleet_certificate_vessel_categories.sql` avant le déploiement
+du frontend. Elle reprend les catégories maritimes actuelles et initialise
+six catégories fluviales modifiables. La recette SQL
+`supabase/tests/fleet_certificate_vessel_categories_test.sql` vérifie les droits
+de gestion, les profils Capitaine et Marin et le parcours de publication des
+rapports de levage.
+
+La version **3.121.1** affiche les opérations **Hors Projet** en fuchsia
+dans les vues Flotte et Projet du Planning. Aucune migration requise.
+
+La version **3.121.0** ajoute les brochures BBTM françaises et anglaises, en A4
+multipage ou sur une feuille A4 pliée. La trame des catégories et des champs est
+partagée par société. Appliquer les deux migrations du
+[guide Navires](fleet-assets-v3-22-0.md) avant la mise en production.
+
+La version **3.120.1** exclut les opérations **HP** et les DPR hors projet des
+taux, des compteurs et des répartitions du bloc **Activité de la flotte**.
+Voir [KPI du portefeuille Projet](./project-kpis-personal-favorites.md#utilisation-et-types-dopérations).
+
+La version **3.120.0** ajoute **Hors Projet** dans le Planning. Les opérations
+prennent le nom saisi, le code **HP** et la couleur gris anthracite. Appliquer
+`20261124082944_planning_hors_projet.sql` avant le frontend.
+Voir [Hors Projet](./planning-quick-project.md#hors-projet).
+
+La version **3.118.1** ajoute **Devis** au ruban **Projets** pour Administration
+et Direction. Le début et la durée d’affrètement précèdent la description de
+la prestation. Le PDF exclut le récapitulatif du parcours par défaut.
+Voir [Devis et offres commerciales](./project-quotes.md).
+
+La version **3.118.0** ajoute **Opérations → Devis** pour créer une offre à partir
+du formulaire Projets. Le PDF calcule le total HT à partir de la durée, du loyer
+journalier et des frais, et peut intégrer la carte et les brochures des navires.
+Voir [Devis et offres commerciales](./project-quotes.md).
+
+La version `3.117.1` affiche une seule option par nom de navire dans le filtre
+et le formulaire du DPR. Le filtre inclut les rapports liés aux fiches de même
+nom, et chaque rapport conserve son identifiant de navire. Aucune migration
+requise.
+
 La version `3.117.0` permet de choisir les projets où chaque prestation BBTM
 est proposée par défaut. La sélection d’une plage de jours actualise les
 services refacturables, les totaux et les exports. Appliquer

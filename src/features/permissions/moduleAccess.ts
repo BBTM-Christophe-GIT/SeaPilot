@@ -22,6 +22,7 @@ export type ModuleKey =
   | 'clientAudits'
   | 'dpr'
   | 'seaOperations'
+  | 'portCalls'
   | 'purchaseRequests'
   | 'expenseNotes'
   | 'serviceProviders'
@@ -124,6 +125,7 @@ export const APP_MODULES: AppModule[] = [
     navigationKind: 'submenu',
     allowedRoles: ALL_ROLES,
   },
+  { key: 'portCalls', label: 'Demande d’escale', family: 'Opérations', navigationKind: 'submenu', allowedRoles: ALL_ROLES },
   {
     key: 'dpr',
     label: 'Daily Progress Report',

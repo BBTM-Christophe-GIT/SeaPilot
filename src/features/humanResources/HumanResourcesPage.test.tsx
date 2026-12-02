@@ -9,6 +9,9 @@ vi.mock('./hrDocumentDrive', () => ({ connectHrDrive: vi.fn(), writeHrDriveFile:
 import { openTrainingPlanReport } from './trainingPlanReport';
 import { openQualificationsMatrix } from './qualificationsMatrixExport';
 import { buildCollaboratorSheetPdf, buildCollaboratorSheetsExport } from './collaboratorSheet';
+import { buildHrKpiReportPdf } from './hrKpiReportPdf';
+
+vi.mock('./hrKpiReportPdf', () => ({ buildHrKpiReportPdf: vi.fn() }));
 
 vi.mock('./collaboratorSheet', async () => {
   const actual = await vi.importActual<typeof import('./collaboratorSheet')>('./collaboratorSheet');
@@ -252,6 +255,7 @@ function createClient(
 
 async function withoutBrowserDownload(test: () => Promise<void>) {
   const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+  const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
   const originalSetTimeout = window.setTimeout.bind(window) as typeof window.setTimeout;
   const revokeTimers: ReturnType<typeof window.setTimeout>[] = [];
@@ -261,6 +265,7 @@ async function withoutBrowserDownload(test: () => Promise<void>) {
     return handle;
   });
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: () => 'blob:collaborator-sheets' });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
   try {
     await test();
   } finally {
@@ -269,6 +274,8 @@ async function withoutBrowserDownload(test: () => Promise<void>) {
     timer.mockRestore();
     if (originalCreateObjectURL) Object.defineProperty(URL, 'createObjectURL', originalCreateObjectURL);
     else Reflect.deleteProperty(URL, 'createObjectURL');
+    if (originalRevokeObjectURL) Object.defineProperty(URL, 'revokeObjectURL', originalRevokeObjectURL);
+    else Reflect.deleteProperty(URL, 'revokeObjectURL');
   }
 }
 
@@ -297,6 +304,7 @@ describe('HumanResourcesPage', () => {
     } finally { open.mockRestore(); }
   });
   it('closes the document popup on an access refusal and never uses a cached URL', async () => {
+    const user = userEvent.setup();
     const popup = { opener: {}, location: { replace: vi.fn() }, close: vi.fn() };
     const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
     const createSignedUrl = vi.fn().mockResolvedValue({ data: null, error: new Error('Document inaccessible') });
@@ -305,8 +313,8 @@ describe('HumanResourcesPage', () => {
     try {
       render(<HumanResourcesPage client={client as never} currentPersonId={1} roles={['marin']} />);
       const profile = await screen.findByRole('complementary', { name: 'Fiche RH de Jean MARTIN' });
-      fireEvent.click(within(profile).getByRole('button', { name: 'Documents' }));
-      fireEvent.click(within(profile).getByRole('button', { name: /^Capitaine 200/ }));
+      await user.click(within(profile).getByRole('button', { name: 'Documents' }));
+      fireEvent.click(await within(profile).findByRole('button', { name: /^Capitaine 200/ }));
       await screen.findByText('Document inaccessible');
       expect(popup.close).toHaveBeenCalledOnce();
       expect(popup.location.replace).not.toHaveBeenCalled();
@@ -594,6 +602,9 @@ describe('HumanResourcesPage', () => {
       vi.mocked(buildCollaboratorSheetsExport).mockClear();
       render(<HumanResourcesPage client={client as never} currentPersonId={1} roles={['capitaine']} />);
       await screen.findByText(/Ma bordée/);
+      expect(screen.queryByRole('region', { name: /Pyramide des âges/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Exporter .+ en PNG$/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Rapport KPI' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Afficher la fiche de Luc LEGRAND' })).not.toBeInTheDocument();
       await waitFor(() => {
         expect(client.from).toHaveBeenCalledWith('hr_action_plans');
@@ -627,6 +638,9 @@ describe('HumanResourcesPage', () => {
     render(<HumanResourcesPage client={createClient([activePerson], documents) as never} currentPersonId={1} roles={['marin']} />);
     await screen.findByRole('complementary', { name: 'Fiche RH de Jean MARTIN' });
     expect(screen.queryByRole('button', { name: 'Exporter les fiches' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /Pyramide des âges/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Exporter .+ en PNG$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rapport KPI' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Afficher la fiche de Jean MARTIN' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Autres actions' }));
     await user.click(screen.getByRole('menuitem', { name: 'Fiche Collaborateur' }));
@@ -642,6 +656,7 @@ describe('HumanResourcesPage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Ressources humaines' })).toBeInTheDocument();
     expect(screen.getByText('Évolution des effectifs')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Exporter .+ en PNG$/ })).toHaveLength(7);
     expect(screen.getByLabelText('Effectif RH')).toHaveTextContent('1');
     expect(screen.getByLabelText('À revalider')).toHaveTextContent('2');
     expect(screen.getByLabelText('Certificats a revalider')).toHaveTextContent('1');
@@ -661,6 +676,58 @@ describe('HumanResourcesPage', () => {
     expect(within(profile).getByRole('button', { name: 'Documents' })).toBeInTheDocument();
     expect(within(profile).getByText('Numéro de marin')).toBeInTheDocument();
     expect(within(profile).getAllByText('2009574').length).toBeGreaterThan(0);
+  });
+
+  it('updates the age pyramid with the roster search and omits former collaborators', async () => {
+    const user = userEvent.setup();
+    const woman = { ...yardManagerPerson, birth_date: '1990-11-22', sex: 'Femme' };
+    render(<HumanResourcesPage client={createClient([activePerson, woman, formerPerson], documents) as never} roles={['admin']} />);
+
+    const pyramid = await screen.findByRole('region', { name: /Pyramide des âges/ });
+    expect(within(pyramid).getByText('Sur 2 personnes')).toBeInTheDocument();
+    expect(within(pyramid).getAllByText(/50\s*%/)).toHaveLength(2);
+    await user.type(screen.getByRole('textbox', { name: 'Recherche RH' }), 'Jean MARTIN');
+    expect(within(pyramid).getByText('Sur 1 personne')).toBeInTheDocument();
+    expect(within(pyramid).getByText(/100\s*%/)).toBeInTheDocument();
+  });
+
+  it('downloads the KPI report with only the requested indicators, active filters and chart period', async () => {
+    await withoutBrowserDownload(async () => {
+      const user = userEvent.setup();
+      const buildReport = vi.mocked(buildHrKpiReportPdf);
+      buildReport.mockResolvedValueOnce(new Blob(['%PDF'], { type: 'application/pdf' }));
+      render(<HumanResourcesPage client={createClient() as never} roles={['admin']} />);
+
+      const reportButton = await screen.findByRole('button', { name: 'Rapport KPI' });
+      await user.selectOptions(screen.getByLabelText('Période du graphe des effectifs'), '2024');
+      await user.type(screen.getByRole('textbox', { name: 'Recherche RH' }), 'Jean MARTIN');
+      await user.click(reportButton);
+
+      const dialog = screen.getByRole('dialog', { name: 'Rapport KPI RH' });
+      expect(within(dialog).getAllByRole('checkbox')).toHaveLength(9);
+      expect(within(dialog).queryByRole('checkbox', { name: 'Sorties tous contrats' })).not.toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Tout désélectionner' }));
+      const generate = within(dialog).getByRole('button', { name: 'Générer le PDF' });
+      expect(generate).toBeDisabled();
+      await user.click(within(dialog).getByRole('checkbox', { name: 'Conformité médicale' }));
+      await user.click(within(dialog).getByRole('checkbox', { name: 'Turnover CDI' }));
+      await user.click(within(dialog).getByRole('checkbox', { name: 'Évolution des effectifs' }));
+      await user.click(generate);
+
+      expect(await screen.findByText('Rapport KPI téléchargé au format PDF.')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: 'Rapport KPI RH' })).not.toBeInTheDocument();
+      expect(buildReport).toHaveBeenCalledOnce();
+      const [report] = buildReport.mock.calls[0];
+      expect(report.scope).toEqual(['Collaborateurs en poste', 'Recherche RH active']);
+      expect(report.sections).toEqual([
+        expect.objectContaining({ title: 'Conformité médicale', kind: 'metrics' }),
+        expect.objectContaining({ title: 'Turnover CDI', kind: 'metrics', items: [
+          expect.objectContaining({ label: '12 derniers mois', detail: expect.stringMatching(/^\d+ départs? CDI · Effectif moyen [\d,]+$/) }),
+          expect.objectContaining({ label: '2024', detail: expect.stringMatching(/^\d+ départs? CDI · Effectif moyen [\d,]+$/) }),
+        ] }),
+        expect.objectContaining({ title: 'Évolution des effectifs', kind: 'trend', periodLabel: expect.stringContaining('2024'), points: expect.any(Array) }),
+      ]);
+    });
   });
 
   it('exports only current non-trainee seafarers regardless of list filters', async () => {

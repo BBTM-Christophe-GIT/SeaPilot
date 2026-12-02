@@ -38,6 +38,7 @@ import {
   Minus,
   Pencil,
   Plus,
+  Printer,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -148,6 +149,12 @@ import type {
 import { fetchProjectPlanningOccurrences } from '../projects/projectQueries';
 import type { PlanningProjectCatalogRecord } from './planningProjectCatalog';
 import {
+  isPlanningOutOfProject,
+  PLANNING_OUT_OF_PROJECT_CODE,
+  PLANNING_OUT_OF_PROJECT_NAME_MAX_LENGTH,
+  planningOutOfProjectName,
+} from './planningOutOfProject';
+import {
   buildPlanningGridPaste,
   isPlanningGridStatus,
   normalizePlanningGridStatus,
@@ -243,6 +250,7 @@ interface EventFormState {
 
 interface ProjectFormState {
   title: string;
+  outOfProject: boolean;
   startsOn: string;
   endsOn: string;
   status: string;
@@ -351,6 +359,7 @@ const EMPTY_ASSIGNMENT: AssignmentFormState = {
 
 const EMPTY_PROJECT_FORM: ProjectFormState = {
   title: '',
+  outOfProject: false,
   startsOn: '',
   endsOn: '',
   status: 'Non validé',
@@ -360,6 +369,22 @@ const EMPTY_PROJECT_FORM: ProjectFormState = {
   clientName: '',
   description: '',
 };
+
+function projectFormFromRecord(project: PlanningProjectRecord): ProjectFormState {
+  const outOfProject = isPlanningOutOfProject(project);
+  return {
+    title: outOfProject ? planningOutOfProjectName(project.title) : project.title,
+    outOfProject,
+    startsOn: project.startsOn,
+    endsOn: project.endsOn,
+    status: project.status,
+    eventType: project.eventType,
+    vesselId: String(project.primaryVesselId || ''),
+    responsibleName: project.responsibleName,
+    clientName: project.clientName,
+    description: project.description,
+  };
+}
 
 const PLANNING_STATUSES = ['En Mer', 'A Terre', 'Extra', 'Repos', 'Vacance', 'Congés Paternité', 'Arrêt Maladie', 'Accident du Travail', 'Arrêt de travail', 'Formation'];
 const FLEET_EVENT_TYPES: PlanningFleetEventType[] = ['operation', 'transit', 'maintenance', 'unavailability'];
@@ -378,6 +403,7 @@ const PlanningP12Panel = lazy(() => import('./PlanningP12Panel').then((module) =
 const PlanningAbsenceRequestDialog = lazy(() => import('./PlanningAbsenceRequestDialog').then((module) => ({ default: module.PlanningAbsenceRequestDialog })));
 const PlanningP13Panel = lazy(() => import('./PlanningP13Panel').then((module) => ({ default: module.PlanningP13Panel })));
 const PlanningExportDialog = lazy(() => import('./PlanningExportDialog').then((module) => ({ default: module.PlanningExportDialog })));
+const PlanningPersonalPrintDialog = lazy(() => import('./PlanningPersonalPrintDialog').then((module) => ({ default: module.PlanningPersonalPrintDialog })));
 const PlanningSilaeExportDialog = lazy(() => import('./PlanningSilaeExportDialog').then((module) => ({ default: module.PlanningSilaeExportDialog })));
 const PlanningBoardingCertificateDialog = lazy(() => import('./PlanningBoardingCertificateDialog').then((module) => ({ default: module.PlanningBoardingCertificateDialog })));
 const PlanningP21Panel = lazy(() => import('./PlanningP21Panel').then((module) => ({ default: module.PlanningP21Panel })));
@@ -599,6 +625,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
     () => ({ rangeStart: '', rangeEnd: '', ids: new Set(), existingEvents: new Map() }),
   );
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [isPersonalPrintOpen, setIsPersonalPrintOpen] = useState(false);
   const [isBoardingCertificateOpen, setIsBoardingCertificateOpen] = useState(false);
   const [isSilaeExportOpen, setIsSilaeExportOpen] = useState(false);
   const [balancePerson, setBalancePerson] = useState<{ id: number; name: string } | null>(null);
@@ -676,17 +703,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
       setSelectedProjectDocumentsError('');
       setSelectedTimelineId(`project-${project.id}`);
       setSelectedProject(project);
-      setProjectForm({
-        title: project.title,
-        startsOn: project.startsOn,
-        endsOn: project.endsOn,
-        status: project.status,
-        eventType: project.eventType,
-        vesselId: String(project.primaryVesselId || ''),
-        responsibleName: project.responsibleName,
-        clientName: project.clientName,
-        description: project.description,
-      });
+      setProjectForm(projectFormFromRecord(project));
       setIsProjectQuick(false);
       setIsProjectOpen(true);
     });
@@ -1886,17 +1903,12 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
   }
 
   function duplicateProject(project: PlanningProjectRecord) {
-    setProjectForm({
-      title: `${project.title} (copie)`,
-      startsOn: project.startsOn,
-      endsOn: project.endsOn,
-      status: 'Non validé',
-      eventType: project.eventType,
-      vesselId: String(project.primaryVesselId || ''),
-      responsibleName: project.responsibleName,
-      clientName: project.clientName,
-      description: project.description,
-    });
+    const form = projectFormFromRecord(project);
+    const suffix = ' (copie)';
+    const title = form.outOfProject && form.title.length + suffix.length > PLANNING_OUT_OF_PROJECT_NAME_MAX_LENGTH
+      ? form.title
+      : `${form.title}${suffix}`;
+    setProjectForm({ ...form, title, status: 'Non validé' });
     setSelectedProject(null);
     setProjectContextMenu(null);
     setIsProjectQuick(false);
@@ -2104,17 +2116,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
       setIsProjectOpen(false);
       return;
     }
-    setProjectForm({
-      title: project.title,
-      startsOn: project.startsOn,
-      endsOn: project.endsOn,
-      status: project.status,
-      eventType: project.eventType,
-      vesselId: String(project.primaryVesselId || ''),
-      responsibleName: project.responsibleName,
-      clientName: project.clientName,
-      description: project.description,
-    });
+    setProjectForm(projectFormFromRecord(project));
     setIsProjectQuick(false);
     setIsProjectOpen(true);
   }
@@ -2170,9 +2172,11 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
         const projects = await fetchPlanningProjects(effectiveClient);
         updateOverview((current) => ({ ...current, projects }));
       } else {
+        const { title, outOfProject } = projectFormFromRecord(project);
         const saved = await updatePlanningProject(effectiveClient, {
           id: project.id,
-          title: optimistic.title,
+          title,
+          outOfProject,
           startsOn: optimistic.startsOn,
           endsOn: optimistic.endsOn,
           status: optimistic.status,
@@ -2222,9 +2226,11 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
         const projects = await fetchPlanningProjects(effectiveClient);
         updateOverview((current) => ({ ...current, projects }));
       } else {
+        const { title, outOfProject } = projectFormFromRecord(project);
         const saved = await updatePlanningProject(effectiveClient, {
           id: project.id,
-          title: optimistic.title,
+          title,
+          outOfProject,
           startsOn,
           endsOn,
           status: optimistic.status,
@@ -2330,6 +2336,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
     if (!canEditPlanning) return setErrorMessage('Votre rôle dispose d’un accès en lecture seule.');
     const vessel = activeVessels.find((item) => String(item.id) === form.vesselId);
     if (!vessel) return setErrorMessage('Sélectionnez un navire actif.');
+    if (form.outOfProject && !form.title.trim()) return setErrorMessage('Le nom du projet est obligatoire.');
     if (selectedProject && selectedProject.primaryVesselId !== vessel.id && !window.confirm(`Déplacer ${selectedProject.title} vers ${vessel.name} ?`)) return;
     setIsSaving(true);
     try {
@@ -2651,6 +2658,10 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
     );
   }
 
+  const personalPrintRibbonButton = permissions.canRead ? (
+    <PlanningRibbonButton aria-haspopup="dialog" icon={<Printer aria-hidden="true" size={22} />} label="Imprimer mon planning" onClick={() => setIsPersonalPrintOpen(true)} />
+  ) : null;
+
   return (
     <section className={`planning-workspace${isFullscreen ? ' is-fullscreen' : ''}${isFallbackFullscreen ? ' is-fullscreen-fallback' : ''}${isPersonalPlanningView ? ' is-personal' : ''}${perspective === 'projects' ? ' is-project-view' : ''}`} ref={workspaceRef}>
       <header className="planning-command-header">
@@ -2673,10 +2684,15 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
         <nav aria-label="Menu du planning" className="planning-module-toolbar">
           <div className="planning-ribbon-scroll">
             {isPersonalPlanningView ? (
-              <PlanningRibbonGroup className="is-centered" label="Gestion des congés">
-                <PlanningRibbonButton icon={<CalendarOff aria-hidden="true" size={22} />} label="Demander des congés" onClick={() => openP12({ tab: 'absences', openAbsenceForm: true })} />
-                {permissions.canGenerateCrewList ? <PlanningRibbonButton icon={<FileSpreadsheet aria-hidden="true" size={22} />} label="Générer une crew list" onClick={openCrewList} /> : null}
-              </PlanningRibbonGroup>
+              <>
+                <PlanningRibbonGroup className="is-centered" label="Gestion des congés">
+                  <PlanningRibbonButton icon={<CalendarOff aria-hidden="true" size={22} />} label="Demander des congés" onClick={() => openP12({ tab: 'absences', openAbsenceForm: true })} />
+                  {permissions.canGenerateCrewList ? <PlanningRibbonButton icon={<FileSpreadsheet aria-hidden="true" size={22} />} label="Générer une crew list" onClick={openCrewList} /> : null}
+                </PlanningRibbonGroup>
+                <PlanningRibbonGroup label="Documents">
+                  {personalPrintRibbonButton}
+                </PlanningRibbonGroup>
+              </>
             ) : <>
             <PlanningRibbonGroup label="ARMEMENT">
               {permissions.canViewDashboard || permissions.canViewWorkRest ? <PlanningRibbonButton icon={<Gauge aria-hidden="true" size={22} />} label="Cockpit métier P1.3" onClick={() => setIsP13Open(true)} /> : null}
@@ -2699,6 +2715,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
             </PlanningRibbonGroup>
 
             <PlanningRibbonGroup label="Documents">
+              {personalPrintRibbonButton}
               {permissions.canGenerateCrewList ? <PlanningRibbonButton icon={<FileSpreadsheet aria-hidden="true" size={22} />} label="Générer une crew list" onClick={openCrewList} /> : null}
               {permissions.canExport ? <PlanningRibbonButton icon={<FileDown aria-hidden="true" size={22} />} label="Exports" onClick={() => setIsExportOpen(true)} /> : null}
               {permissions.canExport ? <PlanningRibbonButton icon={<FileDown aria-hidden="true" size={22} />} label="Export SILAE" onClick={() => setIsSilaeExportOpen(true)} /> : null}
@@ -2740,6 +2757,11 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
               {canEditPlanning && perspective === 'crew' ? (
                 <button className="planning-primary-action" onClick={() => openAssignment()} type="button">
                   <Plus aria-hidden="true" size={17} />Créer une affectation
+                </button>
+              ) : null}
+              {permissions.canRead && (perspective !== 'fleet' || isFullscreen) ? (
+                <button aria-haspopup="dialog" className="planning-filter-toggle" onClick={() => setIsPersonalPrintOpen(true)} type="button">
+                  <Printer aria-hidden="true" size={17} />Imprimer mon planning
                 </button>
               ) : null}
               <button aria-expanded={isFiltersOpen} className={`planning-filter-toggle${isFiltersOpen ? ' is-active' : ''}`} onClick={() => setIsFiltersOpen((value) => !value)} type="button">
@@ -3097,7 +3119,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
           editable={canEditPlanning}
           onClose={() => setProjectCellContext(null)}
           onCreateProject={createProjectFromPlanning}
-          onQuickProjectCreated={(project) => {
+          onOperationCreated={(project) => {
             updateOverview((current) => ({ ...current, projects: [...current.projects, project] }));
             setSelectedTimelineId(`project-${project.id}`);
             setProjectCellContext(null);
@@ -3111,6 +3133,19 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
       {vesselSheet ? <FleetVesselSheet key={vesselSheet.id} client={effectiveClient} vesselId={vesselSheet.id} vesselName={vesselSheet.name} onClose={() => setVesselSheet(null)} /> : null}
       {isCrewListOpen ? <div className="planning-dialog-backdrop" role="presentation"><form aria-modal="true" className="planning-dialog planning-crew-list-dialog" onSubmit={handleGenerateCrewList} role="dialog"><header><div><FileSpreadsheet aria-hidden="true" size={20} /><span><small>Document réglementaire</small><h2>Générer une crew list</h2></span></div><button aria-label="Fermer" onClick={() => setIsCrewListOpen(false)} type="button"><X aria-hidden="true" size={18} /></button></header><p className="planning-dialog-intro">Le document A4 paysage reprend uniquement les affectations et profils enregistrés dans Supabase.</p><div className="planning-dialog-grid"><label>Date<input aria-label="Date de la crew list" onChange={(event) => changeCrewListDate(event.target.value)} required type="date" value={crewListForm.date} /></label><label>Navire<select aria-label="Navire de la crew list" onChange={(event) => { const vesselId = event.target.value; const boards = availablePlanningCrewListBoards(overview, Number(vesselId), crewListForm.date); setCrewListForm((current) => ({ ...current, vesselId, watchGroup: boards.length === 1 ? boards[0] : '' })); }} required value={crewListForm.vesselId}><option value="">Choisir</option>{crewListVessels.map((vessel) => <option key={vessel.id} value={vessel.id}>{vesselOptionLabel(vessel)}</option>)}</select></label><label>Bordée<select aria-label="Bordée de la crew list" disabled={!crewListBoards.length} onChange={(event) => setCrewListForm((current) => ({ ...current, watchGroup: event.target.value }))} required={crewListBoards.length > 0} value={crewListForm.watchGroup}><option value="">{crewListBoards.length ? 'Choisir' : 'Aucune bordée à cette date'}</option>{crewListBoards.map((board) => <option key={board}>{board}</option>)}</select></label><label>Format<select aria-label="Format de la crew list" onChange={(event) => setCrewListForm((current) => ({ ...current, format: event.target.value as PlanningCrewListFormat }))} value={crewListForm.format}><option value="xlsx">Excel (.xlsx)</option><option value="pdf">PDF (.pdf)</option></select></label></div>{!crewListVessels.length ? <p className="planning-crew-list-warning" role="status">Aucune affectation active pour cette date.</p> : null}<footer><button className="is-secondary" onClick={() => setIsCrewListOpen(false)} type="button">Annuler</button><button disabled={isSaving || !crewListBoards.length || !crewListForm.watchGroup} type="submit">Générer {crewListForm.format.toUpperCase()}</button></footer></form></div> : null}
       {isExportOpen ? <Suspense fallback={<div className="planning-dialog-backdrop"><div className="admin-state" role="status">Chargement des exports…</div></div>}><PlanningExportDialog client={effectiveClient} onClose={() => setIsExportOpen(false)} overview={overview} range={range} /></Suspense> : null}
+      {isPersonalPrintOpen && permissions.canRead ? (
+        <Suspense fallback={<div className="app-dialog-backdrop"><div className="admin-state" role="status">Chargement de l’impression…</div></div>}>
+          <PlanningPersonalPrintDialog
+            canExportOtherPeople={permissions.canExport}
+            client={effectiveClient}
+            currentPersonId={currentPersonId}
+            onClose={() => setIsPersonalPrintOpen(false)}
+            onExported={() => { setIsPersonalPrintOpen(false); setStatusMessage('PDF du planning généré.'); }}
+            overview={planningData}
+            previewAbsences={previewMode ? absences : undefined}
+          />
+        </Suspense>
+      ) : null}
       {isSilaeExportOpen && permissions.canExport ? <Suspense fallback={<div className="planning-dialog-backdrop"><div className="admin-state" role="status">Chargement de l’export SILAE…</div></div>}><PlanningSilaeExportDialog client={effectiveClient} onClose={() => setIsSilaeExportOpen(false)} previewOverview={previewMode ? overview : undefined} /></Suspense> : null}
       {isBoardingCertificateOpen ? <Suspense fallback={<div className="planning-dialog-backdrop"><div className="admin-state" role="status">Chargement de l’attestation…</div></div>}><PlanningBoardingCertificateDialog client={effectiveClient} previewMode={previewMode} onClose={() => setIsBoardingCertificateOpen(false)} overview={overview} /></Suspense> : null}
     </section>
@@ -3539,18 +3574,18 @@ function PlanningProjectDialog({ project, form, activeVessels, documents, docume
       variant="drawer"
     >
       <div className="planning-dialog is-shared-dialog is-detail">
-        <dl><div><dt>Type</dt><dd>{planningFleetEventTypeLabel(project.eventType)}</dd></div><div><dt>Statut</dt><dd>{project.status}</dd></div><div><dt>Période</dt><dd>{formatPlanningDate(project.startsOn)} au {formatPlanningDate(project.endsOn)}</dd></div><div><dt>Navire</dt><dd>{project.primaryVesselName || 'Non renseigné'}</dd></div><div><dt>Responsable</dt><dd>{project.responsibleName || 'Non renseigné'}</dd></div><div><dt>Client</dt><dd>{project.clientName || 'Non renseigné'}</dd></div><div><dt>Description</dt><dd>{project.description || 'Aucune description'}</dd></div></dl>
+        <dl><div><dt>Type</dt><dd>{form.outOfProject ? 'Hors Projet' : planningFleetEventTypeLabel(project.eventType)}</dd></div><div><dt>Statut</dt><dd>{project.status}</dd></div><div><dt>Période</dt><dd>{formatPlanningDate(project.startsOn)} au {formatPlanningDate(project.endsOn)}</dd></div><div><dt>Navire</dt><dd>{project.primaryVesselName || 'Non renseigné'}</dd></div><div><dt>Responsable</dt><dd>{project.responsibleName || 'Non renseigné'}</dd></div><div><dt>Client</dt><dd>{project.clientName || 'Non renseigné'}</dd></div><div><dt>Description</dt><dd>{project.description || 'Aucune description'}</dd></div></dl>
         <PlanningOperationDocuments documents={documents} error={documentsError} />
       </div>
     </AppDialog>
   );
   return (
     <AppDialog
-      eyebrow={isQuick ? 'Formulaire rapide' : 'Formulaire complet'}
+      eyebrow={form.outOfProject ? 'Hors Projet' : isQuick ? 'Formulaire rapide' : 'Formulaire complet'}
       footer={(
         <div className="planning-dialog-footer-split">
           {project ? <span><button className="is-danger" disabled={isSaving || Boolean(project.cancelledAt)} onClick={onCancel} type="button">{project.cancelledAt ? 'Événement annulé' : 'Annuler l’événement'}</button><button className="is-secondary" disabled={isSaving} onClick={onDuplicate} type="button"><Copy aria-hidden="true" size={15} />Dupliquer</button></span> : isQuick ? <button className="is-secondary" onClick={onExpand} type="button">Formulaire complet</button> : <span />}
-          <span><button className="is-secondary" onClick={onClose} type="button">Fermer</button><button disabled={isSaving} type="submit">Enregistrer</button></span>
+          <span><button className="is-secondary" onClick={onClose} type="button">Fermer</button><button disabled={isSaving || (form.outOfProject && !form.title.trim())} type="submit">Enregistrer</button></span>
         </div>
       )}
       icon={<Ship aria-hidden="true" size={20} />}
@@ -3563,9 +3598,9 @@ function PlanningProjectDialog({ project, form, activeVessels, documents, docume
     >
       <div className="planning-dialog is-shared-dialog">
         <div className="planning-dialog-grid">
-          <label className="is-wide">Titre<input required value={form.title} onChange={(event) => onChange({ ...form, title: event.target.value })} /></label>
+          <label className="is-wide">{form.outOfProject ? 'Nom du projet' : 'Titre'}<input maxLength={form.outOfProject ? PLANNING_OUT_OF_PROJECT_NAME_MAX_LENGTH : undefined} required value={form.title} onChange={(event) => onChange({ ...form, title: event.target.value })} /></label>
           <label>Navire<select required value={form.vesselId} onChange={(event) => onChange({ ...form, vesselId: event.target.value })}><option value="">Choisir</option>{activeVessels.map((vessel) => <option key={vessel.id} value={vessel.id}>{vesselOptionLabel(vessel)}</option>)}</select></label>
-          <label>Type<select value={form.eventType} onChange={(event) => onChange({ ...form, eventType: event.target.value as PlanningFleetEventType })}>{FLEET_EVENT_TYPES.map((type) => <option key={type} value={type}>{planningFleetEventTypeLabel(type)}</option>)}</select></label>
+          {form.outOfProject ? <label>Code projet<input readOnly value={PLANNING_OUT_OF_PROJECT_CODE} /></label> : <label>Type<select value={form.eventType} onChange={(event) => onChange({ ...form, eventType: event.target.value as PlanningFleetEventType })}>{FLEET_EVENT_TYPES.map((type) => <option key={type} value={type}>{planningFleetEventTypeLabel(type)}</option>)}</select></label>}
           <label>Début<input required type="date" value={form.startsOn} onChange={(event) => onChange({ ...form, startsOn: event.target.value, endsOn: isQuick ? event.target.value : form.endsOn })} /></label>
           <label>Statut<select value={form.status} onChange={(event) => onChange({ ...form, status: event.target.value })}>{PROJECT_STATUSES.map((status) => <option key={status}>{status}</option>)}</select></label>
           {!isQuick ? <><label>Fin<input required type="date" value={form.endsOn} onChange={(event) => onChange({ ...form, endsOn: event.target.value })} /></label><label className="is-wide">Client<input value={form.clientName} onChange={(event) => onChange({ ...form, clientName: event.target.value })} /></label><label className="is-wide">Description<textarea rows={4} value={form.description} onChange={(event) => onChange({ ...form, description: event.target.value })} /></label></> : null}

@@ -1,4 +1,6 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { expect, test, type Download, type Locator, type Page } from '@playwright/test';
+import { PDFDocument } from 'pdf-lib';
 
 const profiles = [
   { role: 'marin', label: 'Marin', name: 'CI MARIN' },
@@ -64,7 +66,7 @@ async function openWorkingTimeDay(page: Page, daysAgo: number) {
 const browserErrors = new WeakMap<Page, string[]>();
 
 test.beforeEach(async ({ page }) => {
-  // No mocked API responses or injected sessions: local Auth/RPC/RLS handles every request.
+  // No injected sessions or mocked business data: local Auth/RPC/RLS handles access.
   const errors: string[] = [];
   browserErrors.set(page, errors);
   page.on('pageerror', (error) => errors.push(error.message));
@@ -88,21 +90,161 @@ test.afterEach(async ({ page }) => {
 
 for (const profile of profiles) {
   test.describe(profile.label, () => {
+    test('demande d’escale : préparer le mail et télécharger les pièces séparément', async ({ page }) => {
+      await signIn(page, profile, '/modules/portCalls');
+      await expect(page.getByRole('heading', { name: 'Demande d’escale', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Nouvelle demande', exact: true }).click();
+      const project = page.getByRole('combobox', { name: 'Projet', exact: true });
+      const scheduledMission = project.getByRole('option', { name: /P601/ });
+      await expect(scheduledMission).toHaveCount(1);
+      await project.selectOption({ value: (await scheduledMission.getAttribute('value'))! });
+
+      await expect(page.getByText('Cherbourg · quai de France', { exact: true })).toBeVisible();
+      await page.getByRole('checkbox', { name: 'Saisir un autre port ou quai d’escale' }).check();
+      const port = page.getByRole('combobox', { name: 'Port d’escale', exact: true });
+      await port.fill('Dieppe');
+      await port.press('ArrowDown');
+      await port.press('Enter');
+      await page.getByRole('textbox', { name: 'Quai d’escale (facultatif)' }).fill('quai Henri IV');
+
+      const missingDetails = page.getByRole('status', { name: 'Informations à compléter pour générer le mail', exact: true });
+      const missingArrival = missingDetails.getByText('Renseignez la date et l’heure d’arrivée au port.', { exact: true });
+      await expect(missingArrival).toBeVisible();
+      await expect(missingArrival).toHaveCSS('color', 'rgb(180, 35, 24)');
+
+      const day = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
+      await page.getByLabel('Date et heure d’arrivée au port').fill(day + 'T09:30');
+      const departure = page.getByLabel('Date et heure de départ de l’escale');
+      const departureUndefined = page.getByRole('checkbox', { name: 'Date de départ de l’escale non définie' });
+      await departureUndefined.check();
+      await expect(departure).toBeDisabled();
+
+      const preview = page.getByRole('region', { name: 'Aperçu du mail' });
+      const emailBody = preview.locator('.port-call-mail-preview');
+      await expect(preview).toContainText('La date de départ reste à confirmer.');
+      await departureUndefined.uncheck();
+      await departure.fill(day + 'T17:00');
+      await expect(missingDetails).toHaveCount(0);
+      await expect(preview).toContainText('à 17:00.');
+      await expect(emailBody).toHaveText(/^Bonjour,\s*CI VESSEL ASSIGNED, en partance de Le Havre pour Cherbourg,/u);
+      await expect(emailBody).not.toContainText('« CI VESSEL ASSIGNED »');
+      await expect(emailBody).not.toContainText('1 Demande d’escale');
+      await expect(emailBody.getByText('Caractéristiques CI VESSEL ASSIGNED', { exact: true })).toBeVisible();
+      await expect(preview.locator('li')).toHaveText(['Crew list', 'Certificat d’enregistrement', 'Certificats d’assurance']);
+      const salutation = emailBody.locator('p').filter({ hasText: 'Sincères salutations,' });
+      await expect(salutation).toHaveText('Sincères salutations,');
+      const signature = emailBody.locator('table').filter({ has: page.getByRole('img', { name: 'BBTM', exact: true }) });
+      await expect(signature.locator('strong')).toHaveText('CI CAPITAINE - Capitaine CI VESSEL ASSIGNED');
+      for (const value of ['30,4 m', '10,4 m', '3,1 m', 'CI PORT CALL 01', '9000003']) {
+        await expect(preview).toContainText(value);
+      }
+      await page.getByLabel('Longueur totale du convoi (m, facultatif)').fill('123,4');
+      await expect(preview).toContainText('Longueur du convoi');
+      await expect(preview).toContainText('123,4 m');
+      const towed = emailBody.locator('p').filter({ hasText: 'Caractéristiques du remorqué' });
+      await expect(towed.locator('strong')).toHaveText([
+        'Caractéristiques du remorqué',
+        'Nom :',
+        'Type d’engin, de navire ou de colis :',
+        'Longueur hors tout :',
+        'Largeur hors tout :',
+        'Tirant d’eau max :',
+      ]);
+      await expect(towed).toContainText('CI BARGE ESCALE');
+      await expect(towed).toContainText('42,2 m');
+      await expect(towed).toContainText('2,45 m');
+      await expect(towed).not.toContainText(/122,6 t|Classe CI|CI BARGE 01/u);
+      const message = await emailBody.innerText();
+      expect(message).toMatch(/1 Documentation[\s\S]+2 Convoi[\s\S]+Caractéristiques CI VESSEL ASSIGNED/u);
+      expect(message.indexOf('Longueur du convoi')).toBeGreaterThan(message.indexOf('Caractéristiques du remorqué'));
+      await expect(emailBody).toContainText('À l’arrivée, CI VESSEL ASSIGNED n’aura pas besoin de service portuaire');
+      await expect(preview).toContainText('Dieppe, quai Henri IV');
+      await expect(preview).toContainText('captain.port-call@seapilot-ci.example.invalid');
+      await expect(preview).toContainText('+33 2 00 00 00 02');
+      await expect(signature.getByRole('img', { name: 'BBTM', exact: true })).toBeVisible();
+      await page.getByRole('checkbox', { name: 'Pilotage', exact: true }).check();
+      await page.getByRole('checkbox', { name: 'Eau', exact: true }).check();
+      await expect(preview).toContainText('nous aurons besoin des services portuaires suivants');
+      await expect(emailBody).toContainText('CI VESSEL ASSIGNED devra s’avitailler en eau');
+      await expect(preview.getByRole('button', { name: 'Copier le mail' })).toBeEnabled();
+      await expect(preview.getByRole('button', { name: 'Ouvrir dans Gmail' })).toBeDisabled();
+      await expect(preview).toContainText("Rapprochez-vous de Christophe MINASSIAN pour configurer l'envoi automatique de l'email depuis votre boite Gmail");
+
+      const attachments = page.getByRole('region', { name: 'Pièces jointes', exact: true });
+      await expect(attachments).toContainText('Bordée de l’émetteur CI Bordée');
+      await expect(attachments.getByRole('button', { name: 'Certificat d’enregistrement de navire' })).toBeVisible();
+      await expect(attachments.getByRole('button', { name: 'Assurance responsabilité CI' })).toBeVisible();
+      await expect(attachments.getByRole('button', { name: 'Assurance corps CI' })).toBeVisible();
+
+      // Only the binary responses are synthetic. Certificate metadata and lookup permissions come from SeaPilotCI.
+      await page.route('**/api/planning-document-signature', async (route) => {
+        expect(route.request().headers().authorization).toMatch(/^Bearer /);
+        await route.fulfill({ path: 'public/bbtm-report-logo.png', contentType: 'image/png' });
+      });
+      const certificateNames = ['Enregistrement CI.pdf', 'Assurance responsabilite CI.pdf', 'Assurance corps CI.pdf'];
+      const certificateFiles = new Map(await Promise.all(certificateNames.map(async (name) => {
+        const pdf = await PDFDocument.create();
+        pdf.addPage();
+        pdf.setTitle(name);
+        return [name, Buffer.from(await pdf.save())] as const;
+      })));
+      await page.route((url) => url.origin === 'http://127.0.0.1:55321'
+        && /^\/storage\/v1\/object\/fleet-certificates\/\d+\/port-call-ci\//.test(url.pathname), async (route) => {
+        const name = decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-1)!);
+        const body = certificateFiles.get(name);
+        expect(body).toBeDefined();
+        expect(route.request().headers().authorization).toMatch(/^Bearer /);
+        await route.fulfill({ body, contentType: 'application/pdf' });
+      });
+
+      const downloads: Download[] = [];
+      const onDownload = (download: Download) => { downloads.push(download); };
+      page.on('download', onDownload);
+      try {
+        await attachments.getByRole('button', { name: 'Télécharger toutes les pièces', exact: true }).click();
+        const crewList = 'crew-list-ci-vessel-assigned-ci-bordee-' + day + '.xlsx';
+        await expect.poll(() => downloads.map((download) => download.suggestedFilename()).sort())
+          .toEqual([...certificateNames, crewList].sort());
+        for (const download of downloads) {
+          expect(await download.failure()).toBeNull();
+          const bytes = await readFile(await download.path());
+          const pdf = certificateFiles.get(download.suggestedFilename());
+          if (pdf) expect(bytes.equals(pdf)).toBe(true);
+          else expect(bytes.subarray(0, 4).toString('hex')).toBe('504b0304');
+        }
+      } finally {
+        page.off('download', onDownload);
+      }
+      expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(page.viewportSize()!.width);
+    });
+
     test('flotte : exporter les navires du référentiel de sa société', async ({ page }) => {
       await signIn(page, profile, '/modules/fleet');
+      await page.getByRole('button', { name: /^CI VESSEL ASSIGNED\b/ }).click();
+      const detail = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'CI VESSEL ASSIGNED', exact: true }) });
+      await expect(detail.getByRole('tab', { name: 'Vue d’ensemble', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(detail.getByRole('heading', { name: 'Identification maritime', exact: true })).toBeVisible();
+      await expect(detail.getByRole('heading', { name: 'Capacités', exact: true })).toBeVisible();
+      await expect(detail.getByRole('heading', { name: 'Source BBTM - Flotte', exact: true })).toHaveCount(0);
+      await expect(detail.getByRole('button', { name: 'Modifier', exact: true })).toHaveCount(0);
+
       const menu = page.getByRole('navigation', { name: 'Menu des navires', exact: true });
       await menu.getByRole('button', { name: 'Flotte', exact: true }).click();
 
       const dialog = page.getByRole('dialog', { name: 'Exporter la flotte', exact: true });
       const vessels = dialog.getByRole('group', { name: 'Navires actifs', exact: true });
-      await expect(vessels.getByRole('checkbox', { name: 'CI VESSEL ASSIGNED', exact: true })).toBeChecked();
-      const unassigned = vessels.getByRole('checkbox', { name: 'CI VESSEL UNASSIGNED', exact: true });
-      await expect(unassigned).toBeChecked();
+      await expect(vessels.getByRole('checkbox', { name: 'CI VESSEL UNASSIGNED', exact: true })).toBeVisible();
       await expect(dialog.getByRole('checkbox', { name: 'CI VESSEL FOREIGN', exact: true })).toHaveCount(0);
-      await unassigned.uncheck();
+      await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(0);
+
+      const submit = dialog.getByRole('button', { name: 'Télécharger le PDF', exact: true });
+      await expect(submit).toBeDisabled();
+      await vessels.getByRole('checkbox', { name: 'CI VESSEL ASSIGNED', exact: true }).check();
+      await dialog.getByRole('checkbox', { name: 'Français', exact: true }).check();
+      await expect(submit).toBeEnabled();
 
       const downloading = page.waitForEvent('download');
-      await dialog.getByRole('button', { name: 'Télécharger le PDF', exact: true }).click();
+      await submit.click();
       const download = await downloading;
       expect(download.suggestedFilename()).toBe('Flotte-BBTM-FR.pdf');
       expect(await download.failure()).toBeNull();
@@ -255,6 +397,45 @@ for (const profile of profiles) {
       await page.getByRole('tab', { name: 'Projet', exact: true }).click();
       await expect(title).toBeInViewport();
       await expect(title).toHaveCSS('white-space', 'normal');
+    });
+
+    test('planning : imprimer ses douze mois diffusés sur une page', async ({ page }) => {
+      const published = page.waitForResponse((response) => new URL(response.url()).pathname === '/rest/v1/rpc/latest_planning_release');
+      await signIn(page, profile, '/modules/planning');
+      expect((await published).ok()).toBe(true);
+
+      await page.getByRole('button', { name: 'Imprimer mon planning', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Imprimer mon planning', exact: true });
+      const collaborator = dialog.getByRole('combobox', { name: 'Collaborateur', exact: true });
+      await expect(collaborator.locator('option')).toHaveText([profile.name]);
+      await expect(collaborator.locator('option:checked')).toHaveText(profile.name);
+      await dialog.getByRole('combobox', { name: 'Nombre de mois', exact: true }).selectOption('12');
+
+      const downloading = page.waitForEvent('download');
+      await dialog.getByRole('button', { name: 'Exporter le PDF', exact: true }).click();
+      const download = await downloading;
+      const currentMonth = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' }).slice(0, 7);
+      expect(download.suggestedFilename()).toBe(`planning-ci-${profile.role}-${currentMonth}.pdf`);
+      expect(await download.failure()).toBeNull();
+
+      const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+      const bytes = new Uint8Array(await readFile(await download.path()));
+      const loadingTask = getDocument({ data: bytes, useSystemFonts: true });
+      try {
+        const document = await loadingTask.promise;
+        expect(document.numPages).toBe(1);
+        const sheet = await document.getPage(1);
+        const { width, height } = sheet.getViewport({ scale: 1 });
+        expect(width).toBeCloseTo(841.89, 1);
+        expect(height).toBeCloseTo(595.28, 1);
+        const { items } = await sheet.getTextContent();
+        const text = items.map((item) => 'str' in item ? item.str : '').join(' ').replace(/\s+/g, ' ');
+        expect(text).toContain(profile.name);
+        expect(text).toContain('CI VESSEL ASSIGNED');
+        expect(text).not.toContain('CI VESSEL FOREIGN');
+      } finally {
+        await loadingTask.destroy();
+      }
     });
 
     test('registre du travail : amplitude calée sur les heures enregistrées et actualisée pendant la saisie', async ({ page, isMobile }) => {

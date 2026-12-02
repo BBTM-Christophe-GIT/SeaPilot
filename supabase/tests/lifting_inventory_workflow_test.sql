@@ -474,5 +474,270 @@ begin
   execute 'reset role';
 end $lifecycle_test$;
 
-select 'PASS: lifting inventory, snapshots, real profiles/RLS, publication, draft deletion, annual lifecycle, equipment certificates and replacement document history' as result;
+do $category_controls_test$
+declare
+  company bigint;
+  foreign_company bigint;
+  vessel bigint;
+  first_grapple bigint;
+  second_grapple bigint;
+  shackle bigint;
+  report bigint;
+  next_report bigint;
+  historical_report bigint;
+  published_anchor public.lifting_inspections%rowtype;
+  first_entry bigint;
+  second_entry bigint;
+  revision integer;
+  prior_snapshot jsonb;
+  points jsonb;
+  invalid_points jsonb;
+  pending_checks jsonb := '{"EG":"pending","ID":"na","NID":"na","V1":"pending","V2":"na","V3":"na","V4":"na","V5":"na"}';
+  expected_points jsonb := '[{"code":"EG","fr":"État général","en":"État général"},{"code":"V1","fr":"Contrôler la fermeture","en":"Check the closing mechanism"}]';
+begin
+  select id into company from public.companies where code = 'bbtm';
+  select id into foreign_company from public.companies where code = 'lifting-test-other';
+  insert into public.vessels(company_id, name, acronym, active, asset_kind)
+    values (company, 'CATEGORY CONTROLS TEST VESSEL', 'LCC', true, 'vessel') returning id into vessel;
+
+  assert not has_table_privilege('anon', 'public.lifting_category_controls', 'SELECT'), 'Category notices are private';
+  assert not has_table_privilege('authenticated', 'public.lifting_category_controls', 'INSERT'), 'Category writes must use RPC';
+  assert not has_function_privilege('anon', 'public.save_lifting_category_controls(text,jsonb)', 'EXECUTE'), 'Anonymous saves denied';
+  insert into public.lifting_category_controls (company_id, accessory_code, control_points)
+    values (foreign_company, 'GP', '[{"code":"ID","fr":"Notice autre société","en":"Other company notice"}]');
+  select * into published_anchor from public.lifting_inspections where company_id = company and status = 'published' order by id desc limit 1;
+
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claim.sub', '9e090000-0000-0000-0000-000000000001', true);
+  first_grapple := public.save_lifting_item(vessel, 'lifting', '{"material_type":"Grappins","description":"First grapple"}');
+  second_grapple := public.save_lifting_item(vessel, 'lifting', '{"material_type":"Grappins","description":"Second grapple"}');
+  shackle := public.save_lifting_item(vessel, 'lifting', '{"material_type":"Manilles","description":"Built-in checks"}');
+  report := public.start_lifting_inspection(vessel, 'lifting', '2031-05-01', '2032-05-01');
+  select id, item_snapshot into first_entry, prior_snapshot from public.lifting_inspection_entries
+    where inspection_id = report and item_id = first_grapple;
+  select id into second_entry from public.lifting_inspection_entries where inspection_id = report and item_id = second_grapple;
+  assert not (prior_snapshot ? 'control_points'), 'A foreign company notice cannot configure a new draft';
+  assert not exists (select 1 from public.lifting_category_controls where company_id = foreign_company), 'Another company notice is hidden';
+
+  execute 'reset role';
+  insert into public.lifting_inspections(company_id, vessel_id, kind, inspection_year, issued_on, expires_on,
+    vessel_snapshot, status, certificate_id, storage_path, published_at)
+    values (company, vessel, 'lifting', 2030, '2030-05-01', '2031-05-01', '{"name":"Historical fixture"}',
+      'published', published_anchor.certificate_id, published_anchor.storage_path, published_anchor.published_at)
+    returning id into historical_report;
+  insert into public.lifting_inspection_entries (inspection_id, item_id, item_snapshot, condition, checks, checklist_version)
+    values (historical_report, first_grapple, prior_snapshot, 'good', public.lifting_default_checks(prior_snapshot), 2);
+
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claim.sub', '9e090000-0000-0000-0000-000000000005', true);
+  begin
+    perform public.save_lifting_category_controls('GP', expected_points);
+    raise exception 'Marin configured a category';
+  exception when insufficient_privilege then null; end;
+  perform set_config('request.jwt.claim.sub', '9e090000-0000-0000-0000-000000000002', true);
+  begin
+    perform public.save_lifting_category_controls('Manilles', expected_points);
+    raise exception 'A built-in checklist was overridden';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.save_lifting_category_controls('Remorque', expected_points);
+    raise exception 'A towing category was overridden';
+  exception when invalid_parameter_value then null; end;
+  foreach invalid_points in array array[
+    '[]'::jsonb,
+    '[{"code":"EG","fr":" "}]'::jsonb,
+    '[{"code":"EG","fr":123}]'::jsonb,
+    '[{"code":"NID","fr":"Not a lifting code"}]'::jsonb,
+    '[{"code":"EG","fr":"First"},{"code":" eg ","fr":"Duplicate"}]'::jsonb
+  ] loop
+    begin
+      perform public.save_lifting_category_controls('Grappin', invalid_points);
+      raise exception 'Invalid points saved';
+    exception when invalid_parameter_value then null; end;
+  end loop;
+
+  points := public.save_lifting_category_controls('Grappin',
+    '[{"code":"v1","fr":"Contrôler la fermeture","en":"Check the closing mechanism"},{"code":" EG ","fr":" État général "}]');
+  assert points = expected_points, 'Category points are ordered and normalized with the French fallback';
+  assert (select control_points from public.lifting_category_controls where accessory_code = 'GP') = points, 'The company notice is readable';
+  assert (select r.revision from public.lifting_inspections r where r.id = report) = 2, 'Both rows bump draft revision once';
+  assert (select count(*) from public.lifting_inspection_entries
+    where inspection_id = report and item_snapshot->'control_points' = points
+      and condition = 'pending' and checks = pending_checks) = 2, 'Both existing grapples require explicit point results';
+  assert (select item_snapshot from public.lifting_inspection_entries where id = first_entry) = prior_snapshot || jsonb_build_object('control_points', points),
+    'The rest of the equipment snapshot is intact';
+  assert (select checks->>'EG' from public.lifting_inspection_entries where inspection_id = report and item_id = shackle) = 'ok',
+    'Built-in checklist is unchanged';
+  assert (select item_snapshot from public.lifting_inspection_entries where inspection_id = historical_report) = prior_snapshot,
+    'Published snapshots are never rewritten';
+  assert (select r.revision from public.lifting_inspections r where r.id = historical_report) = 1,
+    'Published revisions are unchanged';
+
+  begin
+    perform public.save_lifting_category_controls('GP', '[{"code":"V2","fr":"Changed"}]');
+    raise exception 'Existing notice was overwritten';
+  exception when unique_violation then null; end;
+  begin
+    perform public.save_lifting_inspection_entry(report, first_entry, 1, 'good', '{"EG":"ok","V1":"ok"}', '');
+    raise exception 'Stale report edit was accepted';
+  exception when raise_exception then assert sqlerrm like 'Ce contrôle a été modifié%', sqlerrm; end;
+  begin
+    perform public.save_lifting_inspection_entry(report, first_entry, 2, 'good', pending_checks, '');
+    raise exception 'Unanswered controls were accepted';
+  exception when raise_exception then assert sqlerrm like 'Renseignez chaque point%', sqlerrm; end;
+  begin
+    perform public.save_lifting_inspection_entries(report, 2, jsonb_build_array(
+      jsonb_build_object('id', first_entry, 'condition', 'good', 'checks', '{"EG":"ok","V1":"ok"}'::jsonb),
+      jsonb_build_object('id', second_entry, 'condition', 'good', 'checks', pending_checks)));
+    raise exception 'Incomplete batch was accepted';
+  exception when raise_exception then assert sqlerrm like 'Renseignez chaque point%', sqlerrm; end;
+  assert (select condition from public.lifting_inspection_entries where id = first_entry) = 'pending', 'Invalid batch rolls back prior row';
+  assert (select r.revision from public.lifting_inspections r where r.id = report) = 2, 'Invalid batch rolls back revision';
+
+  revision := public.save_lifting_inspection_entry(report, first_entry, 2, 'good', '{"EG":"ok","V1":"ok"}', '');
+  assert revision = 3, 'Explicit answers save through the existing RPC';
+  assert (select public.lifting_entry_ready(item_snapshot, condition, checks, observations) from public.lifting_inspection_entries where id = first_entry),
+    'The saved custom checklist is ready to publish';
+  assert not (select public.lifting_entry_ready(item_snapshot, condition, checks, observations) from public.lifting_inspection_entries where id = second_entry),
+    'A pending custom checklist still blocks publication';
+
+  next_report := public.start_lifting_inspection(vessel, 'lifting', '2031-05-02', '2032-05-02');
+  assert (select count(*) from public.lifting_inspection_entries
+    where inspection_id = next_report and item_snapshot->'control_points' = points
+      and condition = 'pending' and checks = pending_checks) = 2, 'Future drafts snapshot the configured notice with unanswered checks';
+  execute 'reset role';
+end $category_controls_test$;
+do $inspection_matrix_test$
+declare
+  company bigint;
+  foreign_company bigint;
+  vessel bigint;
+  target_vessel bigint;
+  shackle bigint;
+  custom_item bigint;
+  first_report bigint;
+  second_report bigint;
+  third_report bigint;
+  new_report bigint;
+  first_snapshot jsonb;
+  gp_before jsonb;
+  matrix_entry jsonb;
+  edited_entry jsonb;
+  stable_code text;
+  foreign_code text := 'CUSTOM_0123456789abcdef0123456789abcdef';
+  current_points jsonb := '[{"code":"ID","fr":"Identification lisible","en":"Identification legible"}]';
+  edited_points jsonb := '[{"code":"V2","fr":"Vérifier le mécanisme","en":"Check the mechanism"}]';
+begin
+  select id into company from public.companies where code = 'bbtm';
+  select id into foreign_company from public.companies where code = 'lifting-test-other';
+  insert into public.vessels(company_id, name, acronym, active, asset_kind)
+    values (company, 'LIFTING MATRIX TEST VESSEL', 'LMX', true, 'vessel') returning id into vessel;
+  insert into public.vessels(company_id, name, acronym, active, asset_kind)
+    values (company, 'LIFTING MATRIX TARGET VESSEL', 'LMT', true, 'vessel') returning id into target_vessel;
+  insert into public.lifting_category_controls(company_id, accessory_code, name_fr, control_points)
+    values (foreign_company, foreign_code, 'Poutres spécifiques', current_points);
+
+  assert not has_function_privilege('anon', 'public.save_lifting_matrix_category(text,text,text,jsonb,timestamptz)', 'execute'),
+    'The matrix update is unavailable to anonymous users';
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claim.sub', '9e090000-0000-0000-0000-000000000005', true);
+  begin
+    perform public.save_lifting_matrix_category(null, 'Forbidden', null, current_points);
+    raise exception 'Onboard profile changed the matrix';
+  exception when insufficient_privilege then null; end;
+
+  perform set_config('request.jwt.claim.sub', '9e090000-0000-0000-0000-000000000002', true);
+  assert not exists (select 1 from public.lifting_category_controls where accessory_code = foreign_code), 'Custom catalog is tenant-scoped';
+  begin
+    perform public.save_lifting_item(vessel, 'lifting', jsonb_build_object('accessory_code', foreign_code, 'description', 'Other company'));
+    raise exception 'Foreign custom category saved on equipment';
+  exception when raise_exception then assert sqlerrm like 'Choisissez un type%', sqlerrm; end;
+  begin
+    perform public.save_lifting_matrix_category(foreign_code, 'Renamed foreign category', null, current_points);
+    raise exception 'Foreign category changed';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.save_lifting_matrix_category(null, 'Manilles', null, current_points);
+    raise exception 'Duplicate built-in name accepted';
+  exception when unique_violation then null; end;
+  begin
+    perform public.save_lifting_matrix_category('TL', null, null, current_points);
+    raise exception 'The towing matrix was editable from the lifting catalog';
+  exception when invalid_parameter_value then null; end;
+
+  shackle := public.save_lifting_item(vessel, 'lifting', '{"material_type":"SH","description":"Shackle fixture"}');
+  first_report := public.start_lifting_inspection(vessel, 'lifting', '2031-06-01', '2032-06-01');
+  perform public.save_lifting_matrix_category('SH', null, null, current_points);
+  second_report := public.start_lifting_inspection(vessel, 'lifting', '2031-06-02', '2032-06-02');
+  assert (select public.lifting_control_codes(item_snapshot) = array['EG','ID','V1'] and checks->>'ID' = 'ok'
+    from public.lifting_inspection_entries where inspection_id = first_report and item_id = shackle),
+    'Existing built-in snapshots preserve the original checklist';
+  assert (select public.lifting_control_codes(item_snapshot) = array['ID'] and checks->>'ID' = 'pending'
+    from public.lifting_inspection_entries where inspection_id = second_report and item_id = shackle),
+    'Built-in overrides apply only to later inspections with explicit responses';
+
+  select jsonb_build_object('points', control_points, 'updated_at', updated_at) into gp_before
+    from public.lifting_category_controls where accessory_code = 'GP';
+  edited_entry := public.save_lifting_matrix_category('GP', null, null, edited_points, (gp_before->>'updated_at')::timestamptz);
+  assert edited_entry->'control_points' = edited_points, 'Old one-time GP notices remain editable from the matrix';
+  assert exists (select 1 from public.lifting_inspection_entries
+    where item_snapshot->'control_points' = gp_before->'points' and item_snapshot->>'material_type' = 'Grappins'),
+    'Editing configured grapples preserves earlier snapshots';
+  begin
+    perform public.save_lifting_matrix_category('GP', null, null, current_points, (gp_before->>'updated_at')::timestamptz);
+    raise exception 'Stale matrix version was accepted';
+  exception when serialization_failure then null; end;
+
+  matrix_entry := public.save_lifting_matrix_category(null, '  Poutres   réglables ', 'Adjustable beams', current_points);
+  stable_code := matrix_entry->>'accessory_code';
+  assert stable_code ~ '^CUSTOM_[0-9a-f]{32}$' and matrix_entry->>'name_fr' = 'Poutres réglables',
+    'A new category has a normalized French name and stable code';
+  begin
+    perform public.save_lifting_matrix_category(null, 'poutres réglables', null, current_points);
+    raise exception 'Duplicate custom category accepted';
+  exception when unique_violation then null; end;
+  begin
+    perform public.save_lifting_item(vessel, 'towing', jsonb_build_object('accessory_code', stable_code, 'description', 'Wrong section'));
+    raise exception 'Lifting custom category saved on towing equipment';
+  exception when check_violation then null; end;
+
+  custom_item := public.save_lifting_item(vessel, 'lifting', jsonb_build_object(
+    'accessory_code', stable_code, 'material_type', 'Forged label', 'description', 'Custom fixture'));
+  assert (select accessory_code = stable_code and material_type = 'Poutres réglables'
+    from public.lifting_inventory where id = custom_item), 'Equipment classification uses the tenant catalog';
+  third_report := public.start_lifting_inspection(vessel, 'lifting', '2031-06-03', '2032-06-03');
+  select item_snapshot into first_snapshot from public.lifting_inspection_entries
+    where inspection_id = third_report and item_id = custom_item;
+  assert first_snapshot->>'accessory_name_en' = 'Adjustable beams'
+    and first_snapshot->'control_points' = current_points and public.lifting_control_codes(first_snapshot) = array['ID'],
+    'New equipment automatically receives its category checklist and name snapshot';
+
+  edited_entry := public.save_lifting_matrix_category(stable_code, 'Poutres ajustables', 'Adjustable lifting beams',
+    edited_points, (matrix_entry->>'updated_at')::timestamptz);
+  assert edited_entry->>'accessory_code' = stable_code, 'Renaming preserves category identity';
+  assert (select item_snapshot = first_snapshot from public.lifting_inspection_entries
+    where inspection_id = third_report and item_id = custom_item), 'Renaming and editing leave existing drafts as entered';
+  assert (select material_type = 'Poutres réglables' from public.lifting_inventory where id = custom_item),
+    'The catalog update does not rewrite existing equipment records';
+
+  perform public.save_lifting_item(vessel, 'lifting',
+    '{"material_type":"Poutres réglables","description":"Legacy client edit"}', custom_item);
+  assert (select accessory_code = stable_code from public.lifting_inventory where id = custom_item),
+    'Editing older payloads preserves the selected custom category';
+  perform public.transfer_lifting_item(custom_item, vessel, target_vessel,
+    (select updated_at from public.lifting_inventory where id = custom_item));
+  assert (select accessory_code = stable_code and vessel_id = target_vessel from public.lifting_inventory where id = custom_item),
+    'Transfer preserves the custom category';
+  new_report := public.start_lifting_inspection(target_vessel, 'lifting', '2031-06-04', '2032-06-04');
+  assert (select item_snapshot->>'material_type' = 'Poutres ajustables'
+    and item_snapshot->>'accessory_name_en' = 'Adjustable lifting beams'
+    and item_snapshot->'control_points' = edited_points and checks->>'V2' = 'pending'
+    from public.lifting_inspection_entries where inspection_id = new_report and item_id = custom_item),
+    'Future reports capture the renamed category and new checklist';
+  perform public.save_lifting_item(target_vessel, 'lifting', '{"material_type":"AN","description":"Changed to standard"}', custom_item);
+  assert (select accessory_code is null and material_type = 'Anneaux de levage' from public.lifting_inventory where id = custom_item),
+    'Switching to a standard category clears the custom link';
+  execute 'reset role';
+end $inspection_matrix_test$;
+select 'PASS: lifting inventory, snapshots, real profiles/RLS, publication, draft deletion, annual lifecycle, equipment certificates, replacement document history and inspection matrix' as result;
 rollback;

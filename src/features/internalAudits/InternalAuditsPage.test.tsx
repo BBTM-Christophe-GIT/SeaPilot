@@ -2,16 +2,22 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fetchFleetVessel, resolveFleetVesselPhotoUrl, type FleetVessel } from '../fleet/fleetQueries';
 import type { RoleKey } from '../permissions/roles';
 import type { AppShellOutletContext } from '../shell/AppShell';
 import { InternalAuditsPage } from './InternalAuditsPage';
-import { auditDueOnFromDuration, todayAuditParis, type AuditFinding, type AuditFindingStatus, type AuditTemplate, type InternalAudit } from './internalAuditModel';
+import { auditDueOnFromDuration, todayAuditParis, updateAuditResponse, type AuditFinding, type AuditFindingStatus, type AuditPhoto, type AuditTemplate, type InternalAudit } from './internalAuditModel';
 import type { InternalAuditData } from './internalAuditQueries';
 import { createInternalAuditPreviewData } from './internalAuditPreview';
 
 const queries = vi.hoisted(() => ({ fetchInternalAuditData: vi.fn(), saveAuditTemplate: vi.fn(), deleteAuditTemplate: vi.fn(), loadAuditParticipantSignature: vi.fn(), saveInternalAudit: vi.fn(), saveAuditFinding: vi.fn(), saveAuditSite: vi.fn(), addAuditFindingTreatment: vi.fn() }));
 const reportExports = vi.hoisted(() => ({ pdf: vi.fn(), workbook: vi.fn(), print: vi.fn(), grid: vi.fn(), template: vi.fn() }));
 vi.mock('./internalAuditQueries', () => queries);
+vi.mock('../fleet/fleetQueries', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../fleet/fleetQueries')>(),
+  fetchFleetVessel: vi.fn(),
+  resolveFleetVesselPhotoUrl: vi.fn(),
+}));
 vi.mock('./internalAuditReport', () => ({ downloadInternalAuditReport: reportExports.pdf, openInternalAuditGridPrintPreview: reportExports.print, downloadInternalAuditGridReport: reportExports.grid, downloadInternalAuditTemplateReport: reportExports.template }));
 vi.mock('./internalAuditWorkbook', () => ({ downloadInternalAuditWorkbook: reportExports.workbook }));
 
@@ -141,6 +147,43 @@ describe('InternalAuditsPage', () => {
     await waitFor(() => expect(queries.saveInternalAudit).toHaveBeenCalledTimes(2));
     expect(queries.saveInternalAudit.mock.calls[1][1].participantPersonIds).toEqual([]);
     expect(screen.getByText('Auditeur externe', { exact: true })).toBeInTheDocument();
+  });
+
+  it('orders the participants by crew function and leaves the named auditor out of the list and picker', async () => {
+    const user = userEvent.setup();
+    fixture.people = [
+      ['Ariane', 'ABBADIE', 'Matelot'],
+      ['Paul', 'DAVID', 'Maître Machine'],
+      ['Émile', 'RICHER', 'Capitaine'],
+      ['Élodie', 'LE GOFF', 'QHSE'],
+      ['Nina', 'ZOLA', 'Chef mécanicien'],
+      ['Arthur', 'RICHER', '2nd Capitaine'],
+      ['Zoé', 'CLERC', 'Maître d’équipage'],
+      ['Anne', 'ROUX', 'Capitaine'],
+      ['Louis', 'BERNARD', 'Lieutenant'],
+    ].map(([firstName, lastName, functionLabel], index) => ({
+      id: index + 1, name: `${firstName} ${lastName}`, firstName, lastName, functionLabel, hasSignature: false,
+    }));
+    const audit = fixture.audits[1];
+    audit.auditorName = 'LE-GOFF, elodie';
+    audit.participantPersonIds = [2, 3, 5, 6, 7, 8, 9];
+    audit.participants = fixture.people.filter(({ id }) => id !== 5).map(({ id, firstName = '', lastName = '', functionLabel }) => ({
+      personId: id, firstName, lastName, functionLabel, signatureSnapshot: {},
+      source: id === 1 || id === 4 ? 'contributor' : 'selected',
+    }));
+
+    renderPage();
+    await screen.findByRole('heading', { name: 'Audit ISM Interne' });
+    await user.click(screen.getByRole('button', { name: 'Grille d’audit' }));
+
+    expect(screen.getByRole('textbox', { name: 'Auditeur' })).toHaveValue('LE-GOFF, elodie');
+    const participants = within(screen.getByRole('group', { name: 'Participants à l’audit' }));
+    expect(participants.getAllByRole('listitem').map((item) => within(item).getByRole('strong').textContent)).toEqual([
+      'Arthur RICHER', 'Émile RICHER', 'Anne ROUX', 'Nina ZOLA', 'Louis BERNARD',
+      'Zoé CLERC', 'Paul DAVID', 'Ariane ABBADIE',
+    ]);
+    const picker = within(participants.getByRole('combobox', { name: 'Ajouter un participant' }));
+    expect(picker.queryByRole('option', { name: /Élodie LE GOFF/ })).not.toBeInTheDocument();
   });
 
   it('exports an unfinished grid and chooses report sections and RH sorting', async () => {
@@ -379,7 +422,7 @@ describe('InternalAuditsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Grille d’audit' }));
     await user.click(screen.getByRole('button', { name: 'Imprimer la grille' }));
     await waitFor(() => expect(reportExports.print).toHaveBeenCalledOnce());
-    expect(reportExports.print.mock.calls[0][0]).toMatchObject({ audit: fixture.audits[1], site: fixture.sites[3], findings: [], events: [], loadSignature: expect.any(Function) });
+    expect(reportExports.print.mock.calls[0][0]).toMatchObject({ audit: fixture.audits[1], site: fixture.sites[3], findings: fixture.findings, events: [], loadSignature: expect.any(Function) });
     await reportExports.print.mock.calls[0][0].loadSignature(fixture.audits[1].participants![0]);
     expect(queries.loadAuditParticipantSignature).toHaveBeenCalledWith(expect.anything(), fixture.audits[1].participants![0]);
     expect(reportExports.pdf).not.toHaveBeenCalled();
@@ -508,6 +551,8 @@ describe('InternalAuditsPage', () => {
   it('uses authenticated Capitaine permissions for treatment and keeps audit answers read-only', async () => {
     const user = userEvent.setup();
     fixture.permissions = { canManage: false, treatableFindingIds: [fixture.findings[0].id] };
+    const auditedRow = fixture.audits[1].rows[0];
+    auditedRow.observationPhotos = [{ id: 'evidence', fileName: 'observation.png', storagePath: 'observation.png', mimeType: 'image/png', sizeBytes: 8, url: 'blob:observation' }];
     renderPage(['capitaine']);
     await screen.findByRole('heading', { name: 'Audit ISM Interne' });
     expect(screen.queryByRole('button', { name: /^Planifier / })).not.toBeInTheDocument();
@@ -515,7 +560,13 @@ describe('InternalAuditsPage', () => {
     for (const answer of screen.getAllByRole('combobox', { name: /^Réponse / })) expect(answer).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Enregistrer les réponses' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Émettre un écart / })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: `Photos · ${auditedRow.reference}` }));
+    const gallery = screen.getByRole('dialog');
+    expect(within(gallery).getByRole('img', { name: 'observation.png' })).toBeInTheDocument();
+    expect(within(gallery).queryByLabelText('Ajouter des photos')).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: /^Synthèse/ }));
+    expect(screen.getAllByRole('img', { name: 'observation.png' }).length).toBeGreaterThan(0);
     await user.click(screen.getByRole('button', { name: 'Suivre le traitement' }));
     expect(screen.queryByRole('option', { name: 'Clôturé' })).not.toBeInTheDocument();
     await user.selectOptions(screen.getByRole('combobox', { name: 'Avancement' }), 'resolved');
@@ -604,6 +655,58 @@ describe('InternalAuditsPage', () => {
     expect(screen.getAllByText('0 %', { exact: true }).length).toBeGreaterThan(1);
     expect(screen.queryByText('Absent', { exact: true })).not.toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Scores par chapitre : audit 2026 et année 2025' })).toBeInTheDocument();
+  });
+
+  it('links references, saves their photo once and shows it in observations and the linked finding', async () => {
+    const user = userEvent.setup();
+    const [first, second] = fixture.audits[1].rows;
+    Object.assign(first, { answer: 'incomplet', observation: 'Essai à bord' });
+    Object.assign(second, { answer: 'conforme', observation: 'Ancienne observation' });
+    const file = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'preuve-commune.png', { type: 'image/png' });
+    const uploaded: AuditPhoto = { id: 'evidence', fileName: file.name, storagePath: 'audit/evidence', mimeType: file.type, sizeBytes: file.size, url: 'blob:evidence' };
+    queries.saveInternalAudit.mockImplementationOnce(async (_client, audit: InternalAudit, files: Record<string, File[]>) => {
+      const saved = { ...audit, rows: Object.keys(files).reduce((rows, rowId) => updateAuditResponse(rows, rowId, { observationPhotos: [uploaded] }), audit.rows) };
+      fixture.audits = fixture.audits.map((item) => item.id === audit.id ? saved : item);
+      return saved;
+    });
+
+    renderPage();
+    await screen.findByRole('heading', { name: 'Audit ISM Interne' });
+    await user.click(screen.getByRole('button', { name: 'Grille d’audit' }));
+    expect(screen.getByRole('columnheader', { name: 'Photo' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: `Réponse commune · ${first.reference}` }));
+    const links = screen.getByRole('dialog');
+    const otherReference = within(links).getByRole('checkbox', { name: `${second.reference} ${second.question}` });
+    await user.click(otherReference);
+    expect(within(links).getByRole('status')).toHaveTextContent(second.reference);
+    await user.click(within(links).getByRole('button', { name: 'Appliquer aux références' }));
+    expect(screen.getByRole('combobox', { name: `Réponse ${second.reference}` })).toHaveValue('incomplet');
+    expect(screen.getByRole('textbox', { name: `Observations · ${second.reference}` })).toHaveValue('Essai à bord');
+    await user.selectOptions(screen.getByRole('combobox', { name: `Réponse ${second.reference}` }), 'non_conforme');
+    expect(screen.getByRole('combobox', { name: `Réponse ${first.reference}` })).toHaveValue('non_conforme');
+
+    await user.click(screen.getByRole('button', { name: `Photos · ${second.reference}` }));
+    const photos = screen.getByRole('dialog');
+    await user.upload(within(photos).getByLabelText('Ajouter des photos'), file);
+    await user.click(within(photos).getByRole('button', { name: 'Appliquer les photos' }));
+    expect(screen.getByRole('button', { name: `Photos · ${first.reference}` })).toHaveTextContent('1');
+    await user.click(screen.getByRole('button', { name: `Émettre un écart ${first.reference}` }));
+    const finding = screen.getByRole('dialog');
+    expect(within(finding).getByRole('textbox', { name: 'Description du constat' })).toHaveValue('Essai à bord');
+    expect(within(finding).getByRole('img', { name: `Aperçu ${file.name}` })).toBeInTheDocument();
+    await user.click(within(finding).getByRole('button', { name: 'Annuler' }));
+    await user.click(screen.getByRole('button', { name: 'Enregistrer les réponses' }));
+    await waitFor(() => expect(queries.saveInternalAudit).toHaveBeenCalledOnce());
+    const [, savedDraft, queued] = queries.saveInternalAudit.mock.calls[0];
+    expect(savedDraft.rows[0].responseGroupId).toBeTruthy();
+    expect(savedDraft.rows[1].responseGroupId).toBe(savedDraft.rows[0].responseGroupId);
+    expect(savedDraft.rows.map((row: InternalAudit['rows'][number]) => row.maxPoints)).toEqual([first.maxPoints, second.maxPoints]);
+    expect(queued).toEqual({ [first.id]: [file] });
+    await user.click(screen.getByRole('button', { name: /^Synthèse/ }));
+    expect(await screen.findByRole('img', { name: file.name })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Grille d’audit' }));
+    await user.click(screen.getByRole('button', { name: `Photos · ${second.reference}` }));
+    expect(within(screen.getByRole('dialog')).getByRole('img', { name: file.name })).toBeInTheDocument();
   });
 
   it('starts a planned audit with the Paris date and displays guidance in the compact question row', async () => {
@@ -716,10 +819,26 @@ describe('InternalAuditsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Grille d’audit' }));
     await user.click(screen.getByRole('button', { name: 'Exporter le rapport' }));
     await waitFor(() => expect(reportExports.pdf).toHaveBeenCalledOnce());
-    expect(reportExports.pdf.mock.calls[0][0]).toMatchObject({ audit: { id: fixture.audits[1].id }, site: { name: 'LE ROZEL' }, findings: fixture.findings, loadPhoto: expect.any(Function) });
+    expect(reportExports.pdf.mock.calls[0][0]).toMatchObject({ audit: { id: fixture.audits[1].id }, site: { name: 'LE ROZEL' }, findings: fixture.findings, loadPhoto: expect.any(Function), loadVesselPhoto: expect.any(Function) });
+    const site = fixture.sites[3];
+    const vessel = { id: site.vesselId, companyId: site.companyId, name: site.name, assetKind: 'vessel', photoUrl: '/vessels/rozel.png' } as FleetVessel;
+    vi.mocked(fetchFleetVessel).mockResolvedValueOnce(vessel);
+    vi.mocked(resolveFleetVesselPhotoUrl).mockResolvedValueOnce('https://example.test/signed-photo');
+    const fetchPhoto = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce({ ok: true, blob: async () => new Blob(['navire'], { type: 'image/png' }) } as Response);
+    try {
+      const input = reportExports.pdf.mock.calls[0][0];
+      await expect(input.loadVesselPhoto()).resolves.toBe('data:image/png;base64,bmF2aXJl');
+      expect(fetchFleetVessel).toHaveBeenCalledWith(expect.anything(), site.vesselId);
+      expect(fetchPhoto.mock.calls).toEqual([['https://example.test/signed-photo'], [vessel.photoUrl]]);
+    } finally {
+      fetchPhoto.mockRestore();
+    }
     await user.selectOptions(screen.getByRole('combobox', { name: 'Format du rapport' }), 'xlsx');
     await user.click(screen.getByRole('button', { name: 'Exporter le rapport' }));
     await waitFor(() => expect(reportExports.workbook).toHaveBeenCalledOnce());
+    expect(reportExports.workbook.mock.calls[0][0]).not.toHaveProperty('loadVesselPhoto');
     await user.selectOptions(screen.getAllByRole('combobox', { name: /^Réponse / })[0], 'na');
     expect(screen.getByRole('button', { name: 'Exporter le rapport' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Exporter le rapport' }));
