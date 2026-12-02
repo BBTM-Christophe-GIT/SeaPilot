@@ -1,3 +1,5 @@
+import type { PortCallTowedCharacteristics, PortCallVesselCharacteristics } from './portCallData';
+
 export const PORT_CALL_SERVICES = ['Pilotage', 'Remorquage', 'Lamanage'] as const;
 export const PORT_CALL_SUPPLIES = ['Carburant', 'Eau'] as const;
 
@@ -8,12 +10,15 @@ export interface PortCallMailInput {
   vesselName: string;
   vesselPhone?: string | null;
   vesselEmail?: string | null;
+  characteristics?: PortCallVesselCharacteristics | null;
+  towedCharacteristics?: readonly PortCallTowedCharacteristics[];
+  convoyLength?: number;
   departurePort: string;
   arrivalPort: string;
   callPort: string;
   callQuay?: string | null;
   arrivalDateTime: string;
-  departureDateTime: string;
+  departureDateTime?: string;
   services: readonly PortCallService[];
   supplies: readonly PortCallSupply[];
   registrationName?: string;
@@ -29,7 +34,8 @@ export const PORT_CALL_SIGNATURE_LOGO_PATH = `${import.meta.env.BASE_URL}bbtm-re
 const FONT = 'font-family:Aptos,Arial,sans-serif;font-size:12pt';
 const COMPANY_ADDRESS = '4 Rue Pierre Guinard - Appt 42B - 76600 LE HAVRE';
 const COMPANY_WEBSITE = 'www.bbtm.fr';
-const COMPANY_MAP = 'https://www.google.com/maps/search/?api=1&query=4+Rue+Pierre+Guinard+76600+Le+Havre';
+const MEASUREMENT = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 20, useGrouping: false });
+const CONVOY_MEASUREMENT = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false });
 
 export function portCallSignatureLogoUrl(): string {
   return typeof window === 'undefined'
@@ -51,9 +57,45 @@ function formatLocalDateTime(value: string): string {
   return date ? `${date[3]}/${date[2]}/${date[1]} à ${date[4]}:${date[5]}` : '…';
 }
 
+function formatMeasurement(value: number | null | undefined, unit: 'm' | 't' = 'm', formatter = MEASUREMENT): string | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? `${formatter.format(value)} ${unit}` : undefined;
+}
+
+type CharacteristicRow = [label: string, value: string];
+
+function vesselCharacteristicRows({ characteristics, convoyLength }: PortCallMailInput): CharacteristicRow[] {
+  const length = /^([0-9]+(?:[.,][0-9]+)?)\s*(?:m(?:ètres?)?)?$/iu.exec(characteristics?.lengthOverall.trim() ?? '');
+  const missing = 'Non renseigné';
+  const rows: CharacteristicRow[] = [
+    ['Longueur hors tout', formatMeasurement(length ? Number(length[1].replace(',', '.')) : undefined) ?? missing],
+    ['Largeur hors tout', formatMeasurement(characteristics?.beamOverallM) ?? missing],
+    ['Tirant d’eau', formatMeasurement(characteristics?.draftMeters) ?? missing],
+    ['Immatriculation', singleLine(characteristics?.registrationNumber) || missing],
+    ['Numéro IMO', singleLine(characteristics?.imoNumber) || missing],
+  ];
+  const convoy = formatMeasurement(convoyLength, 'm', CONVOY_MEASUREMENT);
+  if (convoy) rows.push(['Longueur du convoi', convoy]);
+  return rows;
+}
+
+function towedCharacteristicRows(towed: PortCallTowedCharacteristics): CharacteristicRow[] {
+  const rows: [label: string, value: string | undefined][] = [
+    ['Nom', singleLine(towed.name)],
+    ['Type', singleLine(towed.assetType)],
+    ['Longueur hors tout', formatMeasurement(towed.lengthOverallM)],
+    ['Largeur hors tout', formatMeasurement(towed.breadthOverallM)],
+    ['Tirant d’eau maximal', formatMeasurement(towed.maxDraftM)],
+    ['Déplacement léger', formatMeasurement(towed.lightDisplacementT, 't')],
+    ['Pavillon', singleLine(towed.flag)],
+    ['Société de classification', singleLine(towed.classificationSociety)],
+    ['N° d’enregistrement', singleLine(towed.registrationNumber)],
+  ];
+  return rows.filter((row): row is CharacteristicRow => Boolean(row[1]));
+}
+
 function signatureHtml(vessel: string, phone: string, email: string): string {
   const escapedEmail = escapeHtml(email);
-  const address = `<a href="${escapeHtml(COMPANY_MAP)}">${escapeHtml(COMPANY_ADDRESS)}</a>`;
+  const address = escapeHtml(COMPANY_ADDRESS);
   const website = `<a href="https://${COMPANY_WEBSITE}">${COMPANY_WEBSITE}</a>`;
   const emailLine = email
     ? `<br><a href="mailto:${encodeURIComponent(email).replaceAll('%40', '@')}">${escapedEmail}</a>`
@@ -64,13 +106,14 @@ function signatureHtml(vessel: string, phone: string, email: string): string {
     + `<tr><td style="vertical-align:top;padding:0 20px 0 0">`
     + `<img src="${escapeHtml(portCallSignatureLogoUrl())}" alt="BBTM" width="84" height="84" style="display:block;border:0">`
     + `</td><td style="vertical-align:top;line-height:1.3;${FONT}">`
-    + `<strong>Remorqueur ${escapeHtml(vessel)}</strong>${phoneLine}${emailLine}`
+    + `<strong>${escapeHtml(vessel)}</strong>${phoneLine}${emailLine}`
     + `<br><br>${address}<br>${website}</td></tr></table>`;
 }
 
 interface MailParagraph {
   text: string;
   items?: readonly string[];
+  characteristicGroups?: readonly (readonly CharacteristicRow[])[];
 }
 
 export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
@@ -81,21 +124,29 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
   const quay = singleLine(input.callQuay);
   const location = quay ? `${port}, ${quay}` : port;
   const arrival = formatLocalDateTime(input.arrivalDateTime);
-  const departure = formatLocalDateTime(input.departureDateTime);
+  const schedule = input.departureDateTime
+    ? 'du ' + arrival + ' au ' + formatLocalDateTime(input.departureDateTime) + '.'
+    : 'avec une arrivée prévue le ' + arrival + '. La date de départ reste à confirmer.';
   const services = PORT_CALL_SERVICES.filter((service) => input.services.includes(service));
   const supplies = PORT_CALL_SUPPLIES.filter((supply) => input.supplies.includes(supply))
     .map((supply) => supply === 'Carburant' ? 'en carburant' : 'en eau');
+  const characteristics = vesselCharacteristicRows(input);
+  const towedGroups = input.towedCharacteristics?.map(towedCharacteristicRows).filter((rows) => rows.length);
   const paragraphs: MailParagraph[] = [
     { text: 'Bonjour,' },
-    { text: `Notre remorqueur « ${vessel} », en partance de ${singleLine(input.departurePort)} pour ${singleLine(input.arrivalPort)}, souhaiterait faire escale à ${location} du ${arrival} au ${departure}.` },
+    { text: `Notre remorqueur « ${vessel} », en partance de ${singleLine(input.departurePort)} pour ${singleLine(input.arrivalPort)}, souhaiterait faire escale à ${location} ${schedule}` },
+  ];
+  paragraphs.push({ text: 'Caractéristiques du navire', characteristicGroups: [characteristics] });
+  if (towedGroups?.length) paragraphs.push({ text: 'Caractéristiques du remorqué', characteristicGroups: towedGroups });
+  paragraphs.push(
     {
       text: 'Je vous prie de trouver ci-joint les documents suivants :',
-      items: ['Crew list', (singleLine(input.registrationName) || 'Certificat d’enregistrement') + ' (le tirant d’eau est de 2 m)', 'Certificats d’assurance'],
+      items: ['Crew list', singleLine(input.registrationName) || 'Certificat d’enregistrement', 'Certificats d’assurance'],
     },
     services.length
       ? { text: 'À l’arrivée, nous aurons besoin des services portuaires suivants :', items: services }
       : { text: `À l’arrivée, « ${vessel} » n’aura pas besoin de service portuaire (ni pilotage, ni remorquage, ni lamanage).` },
-  ];
+  );
   if (supplies.length) {
     paragraphs.push({ text: `« ${vessel} » devra s’avitailler ${supplies.join(' et ')}.` });
   }
@@ -104,13 +155,24 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
     { text: 'Sincères salutations,' },
   );
 
-  const plainParagraphs = paragraphs.map(({ text, items }) => [text, ...(items ?? []).map((item) => `- ${item}`)].join('\n'));
-  const htmlParagraphs = paragraphs.map(({ text, items }) => {
+  const plainParagraphs = paragraphs.map(({ text, items, characteristicGroups }) => {
+    if (characteristicGroups) {
+      const details = characteristicGroups.map((rows) => rows.map(([label, value]) => `${label} : ${value}`).join('\n'));
+      return `${text}\n${details.join('\n\n')}`;
+    }
+    return [text, ...(items ?? []).map((item) => `- ${item}`)].join('\n');
+  });
+  const htmlParagraphs = paragraphs.map(({ text, items, characteristicGroups }) => {
+    if (characteristicGroups) {
+      const details = characteristicGroups.map((rows) =>
+        rows.map(([label, value]) => `<strong>${escapeHtml(label)} :</strong> ${escapeHtml(value)}`).join('<br>'));
+      return `<p style="margin:0 0 12pt;${FONT}"><strong>${escapeHtml(text)}</strong><br>${details.join('<br><br>')}</p>`;
+    }
     const paragraph = `<p style="margin:0 0 12pt;${FONT}">${escapeHtml(text)}</p>`;
     return items ? `${paragraph}<ul style="margin:0 0 12pt;${FONT}">${items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : paragraph;
   });
   const plainSignature = [
-    [`Remorqueur ${vessel}`, phone, email].filter(Boolean).join('\n'),
+    [vessel, phone, email].filter(Boolean).join('\n'),
     `${COMPANY_ADDRESS}\n${COMPANY_WEBSITE}`,
   ].join('\n\n');
 

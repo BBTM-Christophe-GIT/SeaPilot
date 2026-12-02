@@ -135,4 +135,219 @@ begin
   assert (select array_agg(label) from public.port_call_projects()) = array['Escale société distante'], 'A foreign actor can read other-company projects';
 end $$;
 
+reset role;
+select set_config('request.jwt.claim.sub','',true);
+create temporary table port_call_contact_fixture as
+select project.id as project_id, vessel.id as vessel_id, project.secondary_vessel_id as other_vessel_id, vessel.company_id,
+  (now() at time zone 'Europe/Paris')::date as arrival_day,
+  (select id from public.planning_projects where title = 'Escale brouillon') as draft_id
+from public.planning_projects project
+join public.vessels vessel on vessel.id = project.primary_vessel_id
+where project.title = 'Escale en cours';
+grant select on port_call_contact_fixture to authenticated;
+
+update public.people set phone = '+33 1 11 11 11 12', email = 'original@example.invalid'
+where user_id = 'ae5ca1e0-0000-4000-8000-000000000002';
+
+insert into public.people(company_id,first_name,last_name,function_label,active,phone,email)
+select fixture.company_id, 'Capitaine', contact.name, contact.rank, true, contact.phone, contact.email
+from port_call_contact_fixture fixture
+cross join (values
+  ('Relève port-call', 'Matelot', '+33 1 11 11 11 13', 'replacement@example.invalid'),
+  ('Autre bordée port-call', 'Capitaine', '+33 1 11 11 11 14', 'other-watch@example.invalid')
+) contact(name,rank,phone,email);
+
+insert into public.planning_assignments(company_id,vessel_id,crew_person_id,starts_on,ends_on,
+  assignment_role,status_label,confirmation_status,watch_group,source_label)
+select fixture.company_id,fixture.vessel_id,person.id,fixture.arrival_day,fixture.arrival_day,
+  person.function_label,'En Mer','confirmed',
+  case when person.last_name = 'Relève port-call' then 'Bordée A' else 'Bordée B' end,
+  'port-call-test'
+from port_call_contact_fixture fixture
+join public.people person on person.company_id = fixture.company_id
+where person.last_name in ('Relève port-call','Autre bordée port-call');
+
+insert into public.planning_days(company_id,vessel_id,person_id,work_date,function_label,sailor_status,slot365,source_label)
+select fixture.company_id,fixture.vessel_id,person.id,fixture.arrival_day,
+  case when person.last_name = 'Relève port-call' then 'Capitaine' else 'Matelot' end,
+  'En Mer','assignment:' || assignment.id::text,'seapilot-assignment-note'
+from port_call_contact_fixture fixture
+join public.planning_assignments assignment on assignment.company_id = fixture.company_id and assignment.vessel_id = fixture.vessel_id
+join public.people person on person.id = assignment.crew_person_id and person.company_id = fixture.company_id
+where person.last_name = 'Relève port-call' or person.user_id = 'ae5ca1e0-0000-4000-8000-000000000002';
+
+-- A published plan contains the temporary captain. A later live edit has
+-- restored the regular captain but is only visible to the office profiles.
+insert into public.planning_releases(company_id,version_number,snapshot,published_by,published_by_name)
+select fixture.company_id,2,public.planning_release_snapshot(fixture.company_id)
+  || jsonb_build_object('projects', previous.snapshot -> 'projects'),actor.id,actor.display_name
+from port_call_contact_fixture fixture
+join public.planning_releases previous on previous.company_id = fixture.company_id and previous.version_number = 1
+join public.profiles actor on actor.active_company_id = fixture.company_id and actor.id = 'ae5ca1e0-0000-4000-8000-000000000004';
+delete from public.planning_days day
+using port_call_contact_fixture fixture
+where day.company_id = fixture.company_id and day.source_label = 'seapilot-assignment-note';
+
+update public.vessels set contact_email = null where id = (select vessel_id from port_call_contact_fixture);
+
+do $$
+begin
+  assert not has_function_privilege('anon','public.port_call_captain_contact(bigint,bigint,date,text)','EXECUTE'),
+    'Anonymous users can run the captain contact query';
+end $$;
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000001',true);
+do $$
+declare fixture port_call_contact_fixture%rowtype;
+begin
+  select * into fixture from port_call_contact_fixture;
+  assert not exists(select 1 from public.port_call_captain_contact(fixture.project_id, fixture.vessel_id, fixture.arrival_day, 'Bordée A')),
+    'Captain contacts were returned when the vessel already had a phone';
+end $$;
+
+reset role;
+update public.vessels set contact_phone = null where id = (select vessel_id from port_call_contact_fixture);
+
+set local role authenticated;
+do $$
+declare fixture port_call_contact_fixture%rowtype;
+begin
+  select * into fixture from port_call_contact_fixture;
+  assert (select row(phone,email)::text from public.port_call_captain_contact(
+    fixture.project_id, fixture.vessel_id, fixture.arrival_day, 'Bordée A'))
+    = row('+33 1 11 11 11 13','replacement@example.invalid')::text, 'Marin did not receive the effective published captain contact';
+  assert not exists(select 1 from public.people where email = 'replacement@example.invalid'), 'The signature RPC opened HR data';
+  assert not exists(select 1 from public.port_call_captain_contact(fixture.project_id, fixture.vessel_id, fixture.arrival_day, 'Bordée B')),
+    'Marin can access another watch even though the issuer has a watch';
+  assert not exists(select 1 from public.port_call_captain_contact(fixture.draft_id, fixture.vessel_id, fixture.arrival_day, 'Bordée A')),
+    'Marin can access contact data through an unauthorized project';
+  assert not exists(select 1 from public.port_call_captain_contact(fixture.project_id, fixture.vessel_id, fixture.arrival_day - 3, 'Bordée A')),
+    'Marin can access contact data outside the authorized assignment';
+end $$;
+
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000002',true);
+do $$
+declare fixture port_call_contact_fixture%rowtype;
+begin
+  select * into fixture from port_call_contact_fixture;
+  assert (select email from public.port_call_captain_contact(fixture.project_id, fixture.vessel_id, fixture.arrival_day, 'Bordée A'))
+    = 'replacement@example.invalid', 'Capitaine did not receive the effective published captain contact';
+end $$;
+
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000003',true);
+do $$
+declare fixture port_call_contact_fixture%rowtype;
+begin
+  select * into fixture from port_call_contact_fixture;
+  assert not exists(select 1 from public.port_call_captain_contact(fixture.project_id, fixture.vessel_id, fixture.arrival_day, 'Bordée A')),
+    'Unassigned Marin can access contact data';
+end $$;
+
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000004',true);
+do $$
+declare fixture port_call_contact_fixture%rowtype;
+begin
+  select * into fixture from port_call_contact_fixture;
+  assert (select email from public.port_call_captain_contact(fixture.project_id, fixture.vessel_id, fixture.arrival_day, 'Bordée A'))
+    = 'original@example.invalid', 'Office received stale published captain contact';
+  assert (select email from public.port_call_captain_contact(fixture.project_id, fixture.vessel_id, fixture.arrival_day, 'Bordée B'))
+    = 'other-watch@example.invalid', 'Office issuer without a watch cannot choose the relevant captain';
+end $$;
+
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000005',true);
+do $$
+declare fixture port_call_contact_fixture%rowtype;
+begin
+  select * into fixture from port_call_contact_fixture;
+  assert not exists(select 1 from public.port_call_captain_contact(fixture.project_id, fixture.vessel_id, fixture.arrival_day, 'Bordée A')),
+    'Foreign actor can access captain contacts';
+end $$;
+
+reset role;
+select set_config('request.jwt.claim.sub','',true);
+
+insert into public.projects(company_id,title,project_code,source_label,sharepoint_list_id,sharepoint_item_id)
+select company_id,'Escale contrat modifié','P90065','sharepoint','port-call-ci','90065'
+from port_call_contact_fixture;
+
+insert into public.project_towed_assets(company_id,name,asset_type,length_overall_m,breadth_overall_m,
+  max_draft_m,light_displacement_t,flag,classification_society,registration_number,owner_name)
+select company_id,asset.name,'Barge',31.25,8.5,2.1,140,'FR','Classe de test','LH 008','Propriétaire privé'
+from port_call_contact_fixture cross join (values ('Ponton publié'), ('Ponton de l’opération modifiée')) asset(name);
+
+insert into public.project_contracts(company_id,project_id,towed_asset_id)
+select project.company_id, project.id, asset.id
+from port_call_contact_fixture fixture
+join public.projects project on project.company_id = fixture.company_id and project.project_code in ('P90064','P90065')
+join public.project_towed_assets asset on asset.company_id = fixture.company_id
+  and asset.name = case project.project_code when 'P90064' then 'Ponton publié' else 'Ponton de l’opération modifiée' end
+on conflict (project_id, company_id) do update set towed_asset_id = excluded.towed_asset_id;
+
+update public.planning_projects occurrence set catalog_project_id = project.id
+from port_call_contact_fixture fixture
+join public.projects project on project.company_id = fixture.company_id and project.project_code = 'P90065'
+where occurrence.company_id = fixture.company_id and occurrence.id = fixture.project_id;
+
+do $$
+begin
+  assert not has_function_privilege('anon','public.port_call_towed_characteristics(bigint,bigint)','EXECUTE'),
+    'Anonymous users can run the towed characteristics query';
+  assert not has_table_privilege('authenticated','public.project_towed_assets','SELECT'), 'The towed objects catalogue became directly readable';
+end $$;
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000001',true);
+do $$
+declare fixture port_call_contact_fixture%rowtype; asset record;
+begin
+  select * into fixture from port_call_contact_fixture;
+  select * into asset from public.port_call_towed_characteristics(fixture.project_id, fixture.vessel_id);
+  assert asset.name = 'Ponton publié' and asset.asset_type = 'Barge' and asset.length_overall_m = 31.25
+    and asset.breadth_overall_m = 8.5 and asset.max_draft_m = 2.1 and asset.light_displacement_t = 140
+    and asset.flag = 'FR' and asset.classification_society = 'Classe de test' and asset.registration_number = 'LH 008',
+    'Marin did not receive the characteristics of the asset in the published project';
+  assert not (to_jsonb(asset) ? 'owner_name'), 'Private owner data leaked into the operational signature';
+  assert not exists(select 1 from public.port_call_towed_characteristics(fixture.project_id, fixture.other_vessel_id)),
+    'Marin can access a towed object through an unauthorized vessel';
+end $$;
+
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000002',true);
+do $$
+declare fixture port_call_contact_fixture%rowtype;
+begin
+  select * into fixture from port_call_contact_fixture;
+  assert (select name from public.port_call_towed_characteristics(fixture.project_id, fixture.vessel_id))
+    = 'Ponton publié', 'Capitaine did not receive the published towed asset';
+end $$;
+
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000003',true);
+do $$
+declare fixture port_call_contact_fixture%rowtype;
+begin
+  select * into fixture from port_call_contact_fixture;
+  assert not exists(select 1 from public.port_call_towed_characteristics(fixture.project_id, fixture.vessel_id)),
+    'Unassigned Marin can access a towed object';
+end $$;
+
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000004',true);
+do $$
+declare fixture port_call_contact_fixture%rowtype;
+begin
+  select * into fixture from port_call_contact_fixture;
+  assert (select name from public.port_call_towed_characteristics(fixture.project_id, fixture.vessel_id))
+    = 'Ponton de l’opération modifiée', 'Office received stale published towed characteristics';
+  assert not exists(select 1 from public.port_call_towed_characteristics(fixture.draft_id, fixture.vessel_id)),
+    'A project without a linked asset returned unrelated characteristics';
+end $$;
+
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000005',true);
+do $$
+declare fixture port_call_contact_fixture%rowtype;
+begin
+  select * into fixture from port_call_contact_fixture;
+  assert not exists(select 1 from public.port_call_towed_characteristics(fixture.project_id, fixture.vessel_id)),
+    'Foreign actor can access a towed object from another company';
+end $$;
+
 rollback;

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Download, type Locator, type Page } from '@playwright/test';
+import { PDFDocument } from 'pdf-lib';
 
 const profiles = [
   { role: 'marin', label: 'Marin', name: 'CI MARIN' },
@@ -89,7 +90,7 @@ test.afterEach(async ({ page }) => {
 
 for (const profile of profiles) {
   test.describe(profile.label, () => {
-    test('demande d’escale : préparer le mail et télécharger la crew list de sa bordée', async ({ page }) => {
+    test('demande d’escale : préparer le mail et télécharger les pièces séparément', async ({ page }) => {
       await signIn(page, profile, '/modules/portCalls');
       await expect(page.getByRole('heading', { name: 'Demande d’escale', exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'Nouvelle demande', exact: true }).click();
@@ -108,12 +109,31 @@ for (const profile of profiles) {
 
       const day = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
       await page.getByLabel('Date et heure d’arrivée au port').fill(day + 'T09:30');
-      await page.getByLabel('Date et heure de départ de l’escale').fill(day + 'T17:00');
+      const departure = page.getByLabel('Date et heure de départ de l’escale');
+      const departureUndefined = page.getByRole('checkbox', { name: 'Date de départ de l’escale non définie' });
+      await departureUndefined.check();
+      await expect(departure).toBeDisabled();
 
       const preview = page.getByRole('region', { name: 'Aperçu du mail' });
+      await expect(preview).toContainText('La date de départ reste à confirmer.');
+      await departureUndefined.uncheck();
+      await departure.fill(day + 'T17:00');
+      await expect(preview).toContainText('à 17:00.');
+      await expect(preview).toContainText('Caractéristiques du navire');
+      for (const value of ['30,4 m', '10,4 m', '3,1 m', 'CI PORT CALL 01', '9000003']) {
+        await expect(preview).toContainText(value);
+      }
+      await page.getByLabel('Longueur totale du convoi (m, facultatif)').fill('123,4');
+      await expect(preview).toContainText('Longueur du convoi');
+      await expect(preview).toContainText('123,4 m');
+      await expect(preview).toContainText('Caractéristiques du remorqué');
+      await expect(preview).toContainText('CI BARGE ESCALE');
+      await expect(preview).toContainText('42,2 m');
+      await expect(preview).toContainText('2,45 m');
       await expect(preview).toContainText('n’aura pas besoin de service portuaire');
       await expect(preview).toContainText('Dieppe, quai Henri IV');
-      await expect(preview).toContainText('vessel@seapilot-ci.example.invalid');
+      await expect(preview).toContainText('captain.port-call@seapilot-ci.example.invalid');
+      await expect(preview).toContainText('+33 2 00 00 00 02');
       await expect(preview.getByRole('img', { name: 'BBTM' })).toBeVisible();
       await page.getByRole('checkbox', { name: 'Pilotage', exact: true }).check();
       await page.getByRole('checkbox', { name: 'Eau', exact: true }).check();
@@ -123,18 +143,51 @@ for (const profile of profiles) {
       await expect(preview.getByRole('button', { name: 'Créer un brouillon Gmail' })).toBeDisabled();
       await expect(preview).toContainText("Rapprochez-vous de Christophe MINASSIAN pour configurer l'envoi automatique de l'email depuis votre boite Gmail");
 
-      const crew = page.getByRole('region', { name: 'Pièces jointes', exact: true });
-      await expect(crew).toContainText('Bordée de l’émetteur CI Bordée');
-      // The private production signature is represented by a local PNG. Auth and application data use SeaPilotCI.
+      const attachments = page.getByRole('region', { name: 'Pièces jointes', exact: true });
+      await expect(attachments).toContainText('Bordée de l’émetteur CI Bordée');
+      await expect(attachments.getByRole('button', { name: 'Certificat d’enregistrement de navire' })).toBeVisible();
+      await expect(attachments.getByRole('button', { name: 'Assurance responsabilité CI' })).toBeVisible();
+      await expect(attachments.getByRole('button', { name: 'Assurance corps CI' })).toBeVisible();
+
+      // Only the binary responses are synthetic. Certificate metadata and lookup permissions come from SeaPilotCI.
       await page.route('**/api/planning-document-signature', async (route) => {
         expect(route.request().headers().authorization).toMatch(/^Bearer /);
         await route.fulfill({ path: 'public/bbtm-report-logo.png', contentType: 'image/png' });
       });
-      const downloading = page.waitForEvent('download');
-      await crew.getByRole('button', { name: 'Télécharger la crew list' }).click();
-      const download = await downloading;
-      expect(download.suggestedFilename()).toMatch(/\.xlsx$/i);
-      expect(await download.failure()).toBeNull();
+      const certificateNames = ['Enregistrement CI.pdf', 'Assurance responsabilite CI.pdf', 'Assurance corps CI.pdf'];
+      const certificateFiles = new Map(await Promise.all(certificateNames.map(async (name) => {
+        const pdf = await PDFDocument.create();
+        pdf.addPage();
+        pdf.setTitle(name);
+        return [name, Buffer.from(await pdf.save())] as const;
+      })));
+      await page.route((url) => url.origin === 'http://127.0.0.1:55321'
+        && /^\/storage\/v1\/object\/fleet-certificates\/\d+\/port-call-ci\//.test(url.pathname), async (route) => {
+        const name = decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-1)!);
+        const body = certificateFiles.get(name);
+        expect(body).toBeDefined();
+        expect(route.request().headers().authorization).toMatch(/^Bearer /);
+        await route.fulfill({ body, contentType: 'application/pdf' });
+      });
+
+      const downloads: Download[] = [];
+      const onDownload = (download: Download) => { downloads.push(download); };
+      page.on('download', onDownload);
+      try {
+        await attachments.getByRole('button', { name: 'Télécharger toutes les pièces', exact: true }).click();
+        const crewList = 'crew-list-ci-vessel-assigned-ci-bordee-' + day + '.xlsx';
+        await expect.poll(() => downloads.map((download) => download.suggestedFilename()).sort())
+          .toEqual([...certificateNames, crewList].sort());
+        for (const download of downloads) {
+          expect(await download.failure()).toBeNull();
+          const bytes = await readFile(await download.path());
+          const pdf = certificateFiles.get(download.suggestedFilename());
+          if (pdf) expect(bytes.equals(pdf)).toBe(true);
+          else expect(bytes.subarray(0, 4).toString('hex')).toBe('504b0304');
+        }
+      } finally {
+        page.off('download', onDownload);
+      }
       expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(page.viewportSize()!.width);
     });
 

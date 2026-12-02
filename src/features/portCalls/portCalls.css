@@ -43,6 +43,19 @@
   margin: 0;
 }
 
+.port-call-attachment-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.port-call-attachment-heading h2 {
+  margin: 0;
+}
+
 .port-call-card h3 {
   margin: 16px 0 8px;
   color: var(--sp-heading);

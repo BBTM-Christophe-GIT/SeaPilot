@@ -11,9 +11,12 @@ import type { AppShellOutletContext } from '../shell/AppShell';
 import { createGmailDraft, GMAIL_DRAFT_CONFIGURATION_MESSAGE, prepareGmailDraftAuthorization, requestGmailDraftAuthorization } from './gmailDraft';
 import {
   downloadPortCallCertificate,
+  fetchPortCallCaptainContact,
   fetchPortCallCertificates,
   fetchPortCallCrew,
   fetchPortCallProjects,
+  fetchPortCallTowedCharacteristics,
+  fetchPortCallVesselCharacteristics,
   generatePortCallCrewAttachment,
   type PortCallProject,
 } from './portCallData';
@@ -111,6 +114,8 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
   const [useCustomPort, setUseCustomPort] = useState(!project.arrivalPort);
   const [arrival, setArrival] = useState('');
   const [departure, setDeparture] = useState('');
+  const [departureDateUnknown, setDepartureDateUnknown] = useState(false);
+  const [convoyLengthInput, setConvoyLengthInput] = useState('');
   const [services, setServices] = useState<PortCallService[]>([]);
   const [supplies, setSupplies] = useState<PortCallSupply[]>([]);
   const [chosenWatch, setChosenWatch] = useState({ forCrew: '', name: '' });
@@ -141,34 +146,70 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
     [client, vesselId, arrivalDay, issuerPersonId, publishedOnly],
   );
   const loadCertificates = useCallback(() => fetchPortCallCertificates(client, vesselId), [client, vesselId]);
+  const loadCharacteristics = useCallback(() => fetchPortCallVesselCharacteristics(client, vesselId), [client, vesselId]);
+  const loadTowedCharacteristics = useCallback(
+    () => fetchPortCallTowedCharacteristics(client, { projectId: project.id, vesselId }),
+    [client, project.id, vesselId],
+  );
+  const towedResource = usePortCallResource(vesselId ? loadTowedCharacteristics : null);
+  const towedCharacteristics = towedResource.result && 'data' in towedResource.result ? towedResource.result.data : undefined;
+  const characteristicsResource = usePortCallResource(vesselId ? loadCharacteristics : null);
+  const characteristics = characteristicsResource.result && 'data' in characteristicsResource.result
+    ? characteristicsResource.result.data : undefined;
   const crewResource = usePortCallResource(vesselId && arrivalDay ? loadCrew : null);
   const certificateResource = usePortCallResource(vesselId ? loadCertificates : null);
   const crew = crewResource.result && 'data' in crewResource.result ? crewResource.result.data : undefined;
   const certificates = certificateResource.result && 'data' in certificateResource.result ? certificateResource.result.data : undefined;
   const crewContextKey = [vesselId, arrivalDay, issuerPersonId].join('/');
-  const watch = crew?.issuerWatch || (chosenWatch.forCrew === crewContextKey ? chosenWatch.name : '');
-  const watchExists = crew?.watches.some((item) => item.name === watch);
-  const incompleteProfiles = crew?.watches.find((item) => item.name === watch)?.incompleteProfiles ?? [];
+  const soleWatch = crew?.watches.length === 1 ? crew.watches[0].name : '';
+  const watch = crew?.issuerWatch || soleWatch || (chosenWatch.forCrew === crewContextKey ? chosenWatch.name : '');
+  const selectedWatch = crew?.watches.find((item) => item.name === watch);
+  const watchExists = Boolean(selectedWatch);
+  const incompleteProfiles = selectedWatch?.incompleteProfiles ?? [];
   const availableCertificates = certificates?.filter((item) => item.available);
   const registration = availableCertificates?.find((item) => item.kind === 'registration');
   const hasInsurance = availableCertificates?.some((item) => item.kind === 'insurance');
   const hasRegistration = Boolean(registration);
+  const awaitingCrew = Boolean(arrivalDay && (!crew || (crew.watches.length > 0 && !watchExists)));
+  const useCaptainContact = Boolean(vessel && !vessel.phone && !vessel.email);
+  const loadCaptainContact = useCallback(
+    () => fetchPortCallCaptainContact(client, { projectId: project.id, vesselId, date: arrivalDay, watchGroup: watch }),
+    [client, project.id, vesselId, arrivalDay, watch],
+  );
+  const captainContactRequired = useCaptainContact && watchExists;
+  const captainContactResource = usePortCallResource(captainContactRequired ? loadCaptainContact : null);
+  const captainContactResult = captainContactResource.result;
+  const captainContact = captainContactResult && 'data' in captainContactResult ? captainContactResult.data : null;
+  const signaturePhone = useCaptainContact ? captainContact?.phone : vessel?.phone;
+  const signatureEmail = useCaptainContact ? captainContact?.email : vessel?.email;
+  const signatureReady = !useCaptainContact || (
+    !awaitingCrew && (!captainContactRequired || Boolean(captainContactResult && 'data' in captainContactResult))
+  );
+  const canDownloadAttachments = Boolean(availableCertificates && !awaitingCrew && (watchExists || availableCertificates.length > 0));
   const callPort = (useCustomPort ? customPort : arrivalPort).trim();
   const callQuay = (useCustomPort ? customQuay : project.arrivalQuay).trim();
+  const convoyLengthText = convoyLengthInput.trim();
+  const parsedConvoyLength = /^\d+(?:[.,]\d)?$/u.test(convoyLengthText) ? Number(convoyLengthText.replace(',', '.')) : Number.NaN;
+  const convoyLength = Number.isFinite(parsedConvoyLength) ? parsedConvoyLength : undefined;
+  const convoyLengthError = Boolean(convoyLengthText && convoyLength === undefined);
   let timeError = '';
-  if (isPlanningLocalDateTime(arrival) && isPlanningLocalDateTime(departure)) {
+  if (isPlanningLocalDateTime(arrival)) {
     try {
-      if (planningLocalDateTimeToUtc(departure) <= planningLocalDateTimeToUtc(arrival)) timeError = 'Le départ doit être postérieur à l’arrivée.';
+      const arrivalInstant = planningLocalDateTimeToUtc(arrival);
+      if (!departureDateUnknown && isPlanningLocalDateTime(departure) && planningLocalDateTimeToUtc(departure) <= arrivalInstant) {
+        timeError = 'Le départ doit être postérieur à l’arrivée.';
+      }
     } catch {
-      timeError = 'Renseignez des heures locales valides pour l’arrivée et le départ.';
+      timeError = 'Renseignez des heures locales valides pour l’escale.';
     }
   }
-  const mail = vessel && departurePort.trim() && arrivalPort.trim() && callPort
-    && isPlanningLocalDateTime(arrival) && isPlanningLocalDateTime(departure) && !timeError
+  const mail = vessel && characteristics !== undefined && towedCharacteristics !== undefined && !convoyLengthError && departurePort.trim() && arrivalPort.trim() && callPort
+    && isPlanningLocalDateTime(arrival) && (departureDateUnknown || isPlanningLocalDateTime(departure)) && !timeError
     ? buildPortCallMail({
-      vesselName: vessel.name, vesselPhone: vessel.phone, vesselEmail: vessel.email,
+      vesselName: vessel.name, vesselPhone: signaturePhone, vesselEmail: signatureEmail,
       departurePort, arrivalPort, callPort, callQuay,
-      arrivalDateTime: arrival, departureDateTime: departure, services, supplies,
+      arrivalDateTime: arrival, departureDateTime: departureDateUnknown ? undefined : departure, services, supplies,
+      characteristics: characteristics ?? undefined, convoyLength, towedCharacteristics,
       registrationName: registration && /francisation/iu.test(registration.name) ? registration.name : undefined,
     })
     : null;
@@ -190,18 +231,33 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
     }
   }
 
+  function prepareAttachments() {
+    return Promise.all([
+      ...(crew && watchExists ? [generatePortCallCrewAttachment(client, crew, watch)] : []),
+      ...(availableCertificates ?? []).map((certificate) => downloadPortCallCertificate(client, certificate)),
+    ]);
+  }
+
+  function downloadAttachments() {
+    if (!canDownloadAttachments) return;
+    void run('Préparation des pièces jointes…', async (signal) => {
+      const attachments = await prepareAttachments();
+      signal.throwIfAborted();
+      attachments.forEach(downloadFile);
+      if (attachments.length === 1) return { text: 'Le téléchargement du fichier a été demandé.' };
+      return { text: 'Le téléchargement de ' + attachments.length + ' fichiers a été demandé. Si votre navigateur le demande, autorisez les téléchargements multiples.' };
+    });
+  }
+
   function createDraft() {
-    if (!authApi || !accountEmail || !mail || !crew || !watchExists || !availableCertificates || !hasInsurance || !hasRegistration) return;
+    if (!authApi || !accountEmail || !mail || !signatureReady || !watchExists || !hasInsurance || !hasRegistration) return;
     void run('Création du brouillon Gmail…', async (signal) => {
       const token = await requestGmailDraftAuthorization(authApi, accountEmail, signal);
       signal.throwIfAborted();
-      const attachments = await Promise.all([
-        generatePortCallCrewAttachment(client, crew, watch),
-        ...availableCertificates.map((certificate) => downloadPortCallCertificate(client, certificate)),
-      ]);
+      const attachments = await prepareAttachments();
       signal.throwIfAborted();
       const draft = await createGmailDraft({ token, accountEmail, mail, attachments, signal });
-      return { text: 'Le brouillon a été créé dans Gmail avec ses pièces jointes.', gmailUrl: draft.url };
+      return { text: 'Le brouillon a été créé dans Gmail avec ' + attachments.length + ' pièces jointes.', gmailUrl: draft.url };
     });
   }
 
@@ -256,16 +312,36 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
           )}
           <div className="port-call-time">
             <Field label="Date et heure d’arrivée au port"><input type="datetime-local" value={arrival} onChange={(event) => setArrival(event.target.value)} /></Field>
-            <Field label="Date et heure de départ de l’escale"><input type="datetime-local" value={departure} onChange={(event) => setDeparture(event.target.value)} /></Field>
+            <Field label="Date et heure de départ de l’escale">
+              <input type="datetime-local" value={departureDateUnknown ? '' : departure} disabled={departureDateUnknown}
+                onChange={(event) => setDeparture(event.target.value)} />
+            </Field>
           </div>
+          <label className="port-call-check">
+            <input type="checkbox" checked={departureDateUnknown} onChange={(event) => setDepartureDateUnknown(event.target.checked)} />
+            Date de départ de l’escale non définie
+          </label>
           <p className="port-call-muted">Heures locales de Paris</p>
           {timeError && <p role="alert">{timeError}</p>}
+          <Field label="Longueur totale du convoi (m, facultatif)">
+            <input type="text" inputMode="decimal" value={convoyLengthInput}
+              aria-invalid={convoyLengthError || undefined}
+              aria-describedby={convoyLengthError ? 'port-call-convoy-length-error' : undefined}
+              onChange={(event) => setConvoyLengthInput(event.target.value)} />
+          </Field>
+          {convoyLengthError && <p id="port-call-convoy-length-error" role="alert">Saisissez une longueur en mètres avec au plus une décimale.</p>}
           <Choices legend="Besoin de services portuaires" options={PORT_CALL_SERVICES} selected={services} onChange={setServices} />
           <Choices legend="Avitaillement" options={PORT_CALL_SUPPLIES} selected={supplies} onChange={setSupplies} />
         </fieldset>
 
         <section className="sp-panel port-call-card" aria-labelledby="port-call-attachments">
-          <h2 id="port-call-attachments">Pièces jointes</h2>
+          <header className="port-call-attachment-heading">
+            <h2 id="port-call-attachments">Pièces jointes</h2>
+            <button type="button" className="sp-button sp-button--secondary"
+              disabled={!canDownloadAttachments || Boolean(busy)} onClick={downloadAttachments}>
+              <Download size={16} aria-hidden="true" /> Télécharger toutes les pièces
+            </button>
+          </header>
           <h3>Crew list Excel</h3>
           {!vessel || !arrivalDay ? <p>Sélectionnez un navire et renseignez l’arrivée.</p> : (
             <ResourceFeedback result={crewResource.result} noun="des bordées" retry={crewResource.retry} />
@@ -276,7 +352,7 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
                 <Field label="Bordée pour la crew list">
                   <select value={watch} disabled={Boolean(busy)}
                     onChange={(event) => setChosenWatch({ forCrew: crewContextKey, name: event.target.value })}>
-                    <option value="">Choisir une bordée</option>
+                    {!soleWatch && <option value="">Choisir une bordée</option>}
                     {crew.watches.map((item) => (
                       <option key={item.name} value={item.name}>{item.name} · {item.captainName || 'Capitaine non renseigné'}</option>
                     ))}
@@ -308,12 +384,23 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
 
       <section className="sp-panel port-call-card" aria-labelledby="port-call-mail">
         <h2 id="port-call-mail">Aperçu du mail</h2>
+        {vessel && (
+          <>
+            <ResourceFeedback result={characteristicsResource.result} noun="des caractéristiques du navire" retry={characteristicsResource.retry} />
+            <ResourceFeedback result={towedResource.result} noun="des caractéristiques du remorqué" retry={towedResource.retry} />
+          </>
+        )}
         {mail ? (
           <>
             <p><strong>Objet</strong> {mail.subject}</p>
             <div className="port-call-mail-preview" dangerouslySetInnerHTML={{ __html: mail.html }} />
-            {vessel && (!vessel.phone || !vessel.email) && (
-              <p className="port-call-muted">Complétez les coordonnées du navire dans Navires pour les reprendre dans la signature.</p>
+            {captainContactRequired && (
+              <ResourceFeedback result={captainContactResult} noun="des coordonnées du capitaine" retry={captainContactResource.retry} />
+            )}
+            {signatureReady && (!signaturePhone || !signatureEmail) && (
+              <p className="port-call-muted">{useCaptainContact
+                ? 'Les coordonnées du capitaine de cette bordée sont incomplètes ou indisponibles.'
+                : 'Complétez les coordonnées du navire dans Navires pour les reprendre dans la signature.'}</p>
             )}
             {!(watchExists && hasInsurance && hasRegistration) && (
               <p className="port-call-muted">Une crew list, un certificat d’enregistrement et au moins un certificat d’assurance sont nécessaires pour créer le brouillon avec toutes ses pièces jointes.</p>
@@ -330,7 +417,7 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
           </div>
         )}
         <div className="sp-toolbar port-call-actions">
-          <button type="button" className="sp-button sp-button--secondary" disabled={!mail || Boolean(busy)}
+          <button type="button" className="sp-button sp-button--secondary" disabled={!mail || !signatureReady || Boolean(busy)}
             onClick={() => {
               if (mail) void run('Copie du mail…', async () => {
                 await copyPortCallMail(mail);
@@ -340,7 +427,7 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
             <ClipboardCopy size={16} aria-hidden="true" /> Copier le mail
           </button>
           <button type="button" className="sp-button sp-button--primary"
-            disabled={!mail || !authApi || !watchExists || !hasInsurance || !hasRegistration || Boolean(busy)}
+            disabled={!mail || !signatureReady || !authApi || !watchExists || !hasInsurance || !hasRegistration || Boolean(busy)}
             onClick={createDraft}>
             <Mail size={16} aria-hidden="true" /> Créer un brouillon Gmail
           </button>

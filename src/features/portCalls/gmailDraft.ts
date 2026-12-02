@@ -122,12 +122,15 @@ function mimeSubject(subject: string): string {
 function attachmentHeaders({ filename, blob }: GmailDraftAttachment): string[] {
   const mediaType = /^[a-z0-9_.+-]+\/[a-z0-9_.+-]+$/iu.test(blob.type) ? blob.type : 'application/octet-stream';
   const name = filename.split(/[\\/]/u).at(-1)?.replace(/\p{Cc}/gu, '_') || 'document';
-  const ascii = name.normalize('NFKD').replace(/\p{Mark}/gu, '').replace(/[^a-z0-9 ._()-]/giu, '_').slice(0, 75);
+  const headers = [`Content-Type: ${mediaType}`, 'Content-Disposition: attachment;'];
+  if (/^[ -~]{1,60}$/u.test(name)) {
+    return [...headers, ` filename="${name.replaceAll('"', '\\"')}"`];
+  }
   const encoded = encodeURIComponent(name).replace(/[!'()*]/gu, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
   const fragments = encoded.match(/(?:%[0-9A-F]{2}|[^%]){1,40}/gu) ?? [];
   const extended = fragments.length === 1 ? [` filename*=utf-8''${encoded}`]
     : fragments.map((fragment, index) => ` filename*${index}*=${index === 0 ? "utf-8''" : ''}${fragment}`);
-  return [`Content-Type: ${mediaType}`, `Content-Disposition: attachment; filename="${ascii}";`, extended.join(`;${CRLF}`)];
+  return [...headers, extended.join(`;${CRLF}`)];
 }
 
 async function buildMime(mail: PortCallMail, attachments: readonly GmailDraftAttachment[], logo: Blob, email: string, signal: AbortSignal): Promise<Blob> {

@@ -9,6 +9,7 @@ import {
 import { isPlanningDate } from '../planning/planningDates';
 import { downloadPlanningDocumentSignature } from '../planning/planningDocumentSignature';
 import { fetchPlanningCrewListRecords, fetchPlanningPeople, fetchVessels } from '../planning/planningQueries';
+import type { ProjectTowedAssetRecord } from '../projects/projectQueries';
 
 export interface PortCallVessel {
   id: number;
@@ -16,6 +17,18 @@ export interface PortCallVessel {
   phone: string;
   email: string;
 }
+
+export interface PortCallVesselCharacteristics {
+  lengthOverall: string;
+  beamOverallM: number | null;
+  draftMeters: number | null;
+  registrationNumber: string;
+  imoNumber: string;
+}
+
+export type PortCallTowedCharacteristics = Pick<ProjectTowedAssetRecord,
+  'name' | 'assetType' | 'lengthOverallM' | 'breadthOverallM' | 'maxDraftM' | 'lightDisplacementT'
+  | 'flag' | 'classificationSociety' | 'registrationNumber'>;
 
 export interface PortCallProject {
   id: number;
@@ -55,6 +68,11 @@ export interface PortCallAttachment {
   blob: Blob;
 }
 
+export interface PortCallCaptainContact {
+  phone: string;
+  email: string;
+}
+
 export interface PortCallCertificate {
   id: number;
   name: string;
@@ -87,6 +105,67 @@ export async function fetchPortCallProjects(client: SupabaseClient): Promise<Por
   }));
 }
 
+function positiveDimension(value: number | string | null): number | null {
+  const dimension = Number(typeof value === 'string' ? value.trim().replace(',', '.') : value);
+  return Number.isFinite(dimension) && dimension > 0 ? dimension : null;
+}
+
+export async function fetchPortCallVesselCharacteristics(
+  client: SupabaseClient, vesselId: number,
+): Promise<PortCallVesselCharacteristics | null> {
+  const { data, error } = await client.from('vessels')
+    .select('length_overall, beam_overall_m, draft_m, registration_number, imo_number')
+    .eq('id', vesselId)
+    .eq('asset_kind', 'vessel')
+    .eq('active', true)
+    .maybeSingle();
+  if (error) throw new Error(error.message || 'Impossible de charger les caractéristiques du navire.');
+  if (!data) return null;
+  return {
+    lengthOverall: data.length_overall?.trim() || '',
+    beamOverallM: positiveDimension(data.beam_overall_m),
+    draftMeters: positiveDimension(data.draft_m),
+    registrationNumber: data.registration_number?.trim() || '',
+    imoNumber: data.imo_number?.trim() || '',
+  };
+}
+
+interface PortCallTowedRow {
+  name: string;
+  asset_type: string | null;
+  length_overall_m: number | string | null;
+  breadth_overall_m: number | string | null;
+  max_draft_m: number | string | null;
+  light_displacement_t: number | string | null;
+  flag: string | null;
+  classification_society: string | null;
+  registration_number: string | null;
+}
+
+export async function fetchPortCallTowedCharacteristics(client: SupabaseClient, {
+  projectId, vesselId,
+}: {
+  projectId: number;
+  vesselId: number;
+}): Promise<PortCallTowedCharacteristics[]> {
+  const { data, error } = await client.rpc('port_call_towed_characteristics', {
+    p_project_id: projectId,
+    p_vessel_id: vesselId,
+  });
+  if (error) throw new Error(error.message || 'Impossible de charger les caractéristiques des objets remorqués.');
+  return ((data ?? []) as PortCallTowedRow[]).map((row) => ({
+    name: row.name.trim(),
+    assetType: row.asset_type?.trim() || '',
+    lengthOverallM: positiveDimension(row.length_overall_m),
+    breadthOverallM: positiveDimension(row.breadth_overall_m),
+    maxDraftM: positiveDimension(row.max_draft_m),
+    lightDisplacementT: positiveDimension(row.light_displacement_t),
+    flag: row.flag?.trim() || '',
+    classificationSociety: row.classification_society?.trim() || '',
+    registrationNumber: row.registration_number?.trim() || '',
+  }));
+}
+
 export async function fetchPortCallCrew(
   client: SupabaseClient,
   { vesselId, date, issuerPersonId, publishedOnly = false }: { vesselId: number; date: string; issuerPersonId: number | null; publishedOnly?: boolean },
@@ -111,6 +190,28 @@ export async function fetchPortCallCrew(
     return { name, captainName, incompleteProfiles: document.incompleteProfiles };
   });
   return { watches, issuerWatch, documents };
+}
+
+export async function fetchPortCallCaptainContact(client: SupabaseClient, {
+  projectId, vesselId, date, watchGroup,
+}: {
+  projectId: number;
+  vesselId: number;
+  date: string;
+  watchGroup: string;
+}): Promise<PortCallCaptainContact | null> {
+  if (!isPlanningDate(date) || !watchGroup.trim()) return null;
+  const { data, error } = await client.rpc('port_call_captain_contact', {
+    p_project_id: projectId,
+    p_vessel_id: vesselId,
+    p_date: date,
+    p_watch_group: watchGroup,
+  });
+  if (error) throw new Error(error.message || 'Impossible de charger les coordonnées du capitaine.');
+  const contact = (data as Array<{ phone: string | null; email: string | null }> | null)?.[0];
+  const phone = contact?.phone?.trim() || '';
+  const email = contact?.email?.trim() || '';
+  return phone || email ? { phone, email } : null;
 }
 
 export async function generatePortCallCrewAttachment(
