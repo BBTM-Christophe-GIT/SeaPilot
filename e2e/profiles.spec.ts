@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const profiles = [
@@ -267,6 +268,45 @@ for (const profile of profiles) {
       await page.getByRole('tab', { name: 'Projet', exact: true }).click();
       await expect(title).toBeInViewport();
       await expect(title).toHaveCSS('white-space', 'normal');
+    });
+
+    test('planning : imprimer ses douze mois diffusés sur une page', async ({ page }) => {
+      const published = page.waitForResponse((response) => new URL(response.url()).pathname === '/rest/v1/rpc/latest_planning_release');
+      await signIn(page, profile, '/modules/planning');
+      expect((await published).ok()).toBe(true);
+
+      await page.getByRole('button', { name: 'Imprimer mon planning', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Imprimer mon planning', exact: true });
+      const collaborator = dialog.getByRole('combobox', { name: 'Collaborateur', exact: true });
+      await expect(collaborator.locator('option')).toHaveText([profile.name]);
+      await expect(collaborator.locator('option:checked')).toHaveText(profile.name);
+      await dialog.getByRole('combobox', { name: 'Nombre de mois', exact: true }).selectOption('12');
+
+      const downloading = page.waitForEvent('download');
+      await dialog.getByRole('button', { name: 'Exporter le PDF', exact: true }).click();
+      const download = await downloading;
+      const currentMonth = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' }).slice(0, 7);
+      expect(download.suggestedFilename()).toBe(`planning-ci-${profile.role}-${currentMonth}.pdf`);
+      expect(await download.failure()).toBeNull();
+
+      const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+      const bytes = new Uint8Array(await readFile(await download.path()));
+      const loadingTask = getDocument({ data: bytes, useSystemFonts: true });
+      try {
+        const document = await loadingTask.promise;
+        expect(document.numPages).toBe(1);
+        const sheet = await document.getPage(1);
+        const { width, height } = sheet.getViewport({ scale: 1 });
+        expect(width).toBeCloseTo(841.89, 1);
+        expect(height).toBeCloseTo(595.28, 1);
+        const { items } = await sheet.getTextContent();
+        const text = items.map((item) => 'str' in item ? item.str : '').join(' ').replace(/\s+/g, ' ');
+        expect(text).toContain(profile.name);
+        expect(text).toContain('CI VESSEL ASSIGNED');
+        expect(text).not.toContain('CI VESSEL FOREIGN');
+      } finally {
+        await loadingTask.destroy();
+      }
     });
 
     test('registre du travail : amplitude calée sur les heures enregistrées et actualisée pendant la saisie', async ({ page, isMobile }) => {

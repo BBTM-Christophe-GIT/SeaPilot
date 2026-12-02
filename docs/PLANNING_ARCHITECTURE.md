@@ -83,6 +83,14 @@ Les simulations d’absence et d’immobilisation ajoutent un événement synth�
 
 `PlanningP22Panel.tsx` est chargé dynamiquement lorsque `VITE_PLANNING_PREDICTIONS_ENABLED=true` et que l’accès serveur P2.1 autorise déjà l’utilisateur. Le flag P2.2 est indépendant du flag assistant. La qualité des données est analysée dans le périmètre RLS réellement visible : l’absence de matrice d’armement, politique travail/repos, historique d’absences ou contrat d’intégration bloque la fonction concernée au lieu de produire une estimation fragile. La prévision statistique des sous-effectifs, les synchronisations externes et le cache hors connexion persistant restent donc volontairement non développés. Aucun schéma Supabase ni aucune donnée P0/P1 n’est modifié.
 
+### Impression du planning individuel
+
+La commande **Imprimer mon planning** présélectionne la personne liée au compte. Les profils Direction, Armement et Administration peuvent choisir un autre collaborateur. Les profils Marin et Capitaine impriment leur propre planning diffusé.
+
+Le PDF présente un à douze mois à partir du premier jour du mois en cours à Paris. Chaque mois occupe une ligne sur la page A4 paysage. Les jours consécutifs portant le même navire, statut ou commentaire sont regroupés dans la ligne du mois. Un trait pointillé signale les affectations provisoires. Un renvoi donne le libellé complet lorsque la largeur de la plage est insuffisante.
+
+L’export réutilise les affectations et historiques chargés par le Planning, ainsi que les absences autorisées du collaborateur sélectionné. Les droits Supabase existants couvrent ces lectures.
+
 ## 2. Matrice fonctionnelle
 
 | Domaine | État avant le lot | État après le lot | Constat / limite restante | Priorité suivante |
