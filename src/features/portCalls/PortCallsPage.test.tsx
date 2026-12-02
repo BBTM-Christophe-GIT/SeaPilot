@@ -159,7 +159,8 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     expect(draft.mail.text).toContain('81,2 m');
     expect(draft.mail.text).toContain(vesselCharacteristics.imoNumber);
     expect(draft.mail.text).toContain(towedAsset.name);
-    expect(draft.mail.text).toContain('Sincères salutations,\nHélène MARTIN\n\nNavire essai');
+    expect(draft.mail.text).toMatch(/^Bonjour,\n\nNotre remorqueur[\s\S]+1 Documentation[\s\S]+2 Convoi\n\nCaractéristique Navire essai/u);
+    expect(draft.mail.text).toContain('Sincères salutations,\nHélène MARTIN - Capitaine\n\nNavire essai');
     expect(createGmailDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       accountEmail: 'dispatch@example.test',
       token: 'test-google-token',
@@ -189,10 +190,12 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
   it('garde le numéro du navire si un des deux champs est renseigné', async () => {
     const vesselPhone = '+33 2 00 00 00 01';
     vi.mocked(fetchPortCallProjects).mockResolvedValue([{ ...project, vessels: [{ ...vessel, phone: vesselPhone }] }]);
+    vi.mocked(fetchPortCallVesselCharacteristics).mockResolvedValue({ ...vesselCharacteristics, imoNumber: '' });
     await prepareCall();
     const preview = screen.getByRole('region', { name: 'Aperçu du mail' });
     expect(preview).toHaveTextContent(vesselPhone);
-    expect(preview).toHaveTextContent(/Sincères salutations,\s*Hélène MARTIN/u);
+    expect(preview).toHaveTextContent(/Sincères salutations,\s*Hélène MARTIN - Capitaine/u);
+    expect(preview).not.toHaveTextContent('Numéro IMO');
     expect(preview).not.toHaveTextContent(captainContact.email);
     expect(fetchPortCallCaptainContact).not.toHaveBeenCalled();
   });
@@ -205,7 +208,7 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     await prepareCall(false, eveningWatch.name);
 
     expect(screen.getByRole('button', { name: 'Copier le mail' })).toBeEnabled();
-    expect(screen.getByRole('region', { name: 'Aperçu du mail' })).toHaveTextContent(/Sincères salutations,\s*Arthur MARET/u);
+    expect(screen.getByRole('region', { name: 'Aperçu du mail' })).toHaveTextContent(/Sincères salutations,\s*Arthur MARET - Capitaine/u);
   });
 
   it('ne transmet aucun brouillon si une des assurances ne peut pas être récupérée', async () => {

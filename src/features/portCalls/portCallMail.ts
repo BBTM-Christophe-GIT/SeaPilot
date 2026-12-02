@@ -66,13 +66,15 @@ type CharacteristicRow = [label: string, value: string];
 function vesselCharacteristicRows(characteristics: PortCallMailInput['characteristics']): CharacteristicRow[] {
   const length = /^([0-9]+(?:[.,][0-9]+)?)\s*(?:m(?:ètres?)?)?$/iu.exec(characteristics?.lengthOverall.trim() ?? '');
   const missing = 'Non renseigné';
-  return [
+  const rows: CharacteristicRow[] = [
     ['Longueur hors tout', formatMeasurement(length ? Number(length[1].replace(',', '.')) : undefined) ?? missing],
     ['Largeur hors tout', formatMeasurement(characteristics?.beamOverallM) ?? missing],
     ['Tirant d’eau', formatMeasurement(characteristics?.draftMeters) ?? missing],
     ['Immatriculation', singleLine(characteristics?.registrationNumber) || missing],
-    ['Numéro IMO', singleLine(characteristics?.imoNumber) || missing],
   ];
+  const imo = singleLine(characteristics?.imoNumber);
+  if (imo) rows.push(['Numéro IMO', imo]);
+  return rows;
 }
 
 function towedCharacteristicRows(towed: PortCallTowedCharacteristics): CharacteristicRow[] {
@@ -135,7 +137,6 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
   const convoy = formatMeasurement(input.convoyLength, 'm', CONVOY_MEASUREMENT);
   const paragraphs: MailParagraph[] = [
     { text: 'Bonjour,' },
-    { text: '1 Demande d’escale', heading: true },
     { text: `Notre remorqueur « ${vessel} », en partance de ${singleLine(input.departurePort)} pour ${singleLine(input.arrivalPort)}, souhaiterait faire escale à ${location} ${schedule}` },
     services.length
       ? { text: 'À l’arrivée, nous aurons besoin des services portuaires suivants :', items: services }
@@ -145,19 +146,19 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
     paragraphs.push({ text: `« ${vessel} » devra s’avitailler ${supplies.join(' et ')}.` });
   }
   paragraphs.push(
-    { text: '2 Documentation', heading: true },
+    { text: '1 Documentation', heading: true },
     {
       text: 'Je vous prie de trouver ci-joint les documents suivants :',
       items: ['Crew list', 'Certificat d’enregistrement', 'Certificats d’assurance'],
     },
-    { text: input.towedCharacteristics?.length ? '3 Convoi' : '3 Navire', heading: true },
-    { text: 'Caractéristique navire', characteristicGroups: [characteristics] },
+    { text: input.towedCharacteristics?.length ? '2 Convoi' : '2 Navire', heading: true },
+    { text: `Caractéristique ${vessel}`, characteristicGroups: [characteristics] },
   );
   if (towedGroups?.length) paragraphs.push({ text: 'Caractéristiques du remorqué', characteristicGroups: towedGroups });
   if (convoy) paragraphs.push({ label: 'Longueur du convoi :', text: convoy });
   paragraphs.push(
     { text: 'N’hésitez pas à revenir vers nous si vous avez besoin d’éléments complémentaires.' },
-    { text: captain ? `Sincères salutations,\n${captain}` : 'Sincères salutations,' },
+    { text: captain ? `Sincères salutations,\n${captain} - Capitaine` : 'Sincères salutations,' },
   );
 
   const plainParagraphs = paragraphs.map(({ text, label, items, characteristicGroups }) => {
