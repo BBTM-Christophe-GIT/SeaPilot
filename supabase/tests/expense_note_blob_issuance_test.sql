@@ -35,7 +35,7 @@ do $$ declare r record;begin
   perform set_config('request.jwt.claim.sub',r.user_id::text,true);
   perform set_config('request.jwt.claims',json_build_object('sub',r.user_id,'role','authenticated')::text,true);
   insert into public.expense_notes(id,issuer_name,kind,expense_on,title,payment_method,amount,receipt_count)
-  values(r.note_id,'Blob fixture','expense',current_date,'Blob issuance','CB-Perso',25,0);
+  values(r.note_id,'Blob fixture','expense',current_date,'Blob issuance','CB-Perso',25,1);
   perform pg_temp.ndf_blob_assert((select created_by=r.user_id and status='preparing'
     from public.expense_notes where id=r.note_id),'preparation preserves real creator: '||r.role_key);
  end loop;
@@ -76,7 +76,7 @@ end $$;
 select set_config('request.jwt.claim.sub','bd150000-0000-4000-8000-000000000001',true);
 select set_config('request.jwt.claims','{"sub":"bd150000-0000-4000-8000-000000000001","role":"authenticated"}',true);
 insert into public.expense_notes(id,issuer_name,kind,expense_on,title,payment_method,amount,receipt_count)
-select ('be150000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'Guard fixture','expense',current_date,'PDF guard','CB-Perso',25,0
+select ('be150000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'Guard fixture','expense',current_date,'PDF guard','CB-Perso',25,1
 from generate_series(11,15)n;
 reset role;
 

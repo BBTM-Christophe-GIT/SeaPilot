@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { formatExpenseNoteReference } from '../../../supabase/functions/_shared/expenseNoteReference';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
-import { ExpenseInputError, PAYMENT_METHODS, validateExpenseFiles, type ExpenseNote, type ExpenseNoteInput } from './expenseNoteModel';
+import { EXPENSE_RECEIPT_REQUIRED, ExpenseInputError, PAYMENT_METHODS, validateExpenseFiles, type ExpenseNote, type ExpenseNoteInput } from './expenseNoteModel';
 
 export const EXPENSE_PDF_BUCKET = 'expense-note-pdfs';
 export interface ExpenseIdentity { id: string; name: string }
@@ -54,6 +54,7 @@ export async function fetchExpenseNotes(client: SupabaseClient): Promise<Expense
 }
 
 export async function submitExpenseNote(client: SupabaseClient, input: ExpenseNoteInput, files: File[]): Promise<ExpenseNote> {
+  if (!files.length) throw new ExpenseInputError(EXPENSE_RECEIPT_REQUIRED);
   validateExpenseFiles(files);
   // The form keeps this ID across retries, including uncertain network responses.
   const existing = await client.from('expense_notes').select('*').eq('id', input.id).maybeSingle();
@@ -61,7 +62,7 @@ export async function submitExpenseNote(client: SupabaseClient, input: ExpenseNo
   if (existing.data?.status === 'issued') return existing.data as ExpenseNote;
   let note = existing.data as ExpenseNote | null;
   if (!note) {
-    const inserted = await client.from('expense_notes').insert(input).select('*').single();
+    const inserted = await client.from('expense_notes').insert({ ...input, receipt_count: files.length }).select('*').single();
     if (inserted.error) throw inserted.error;
     note = inserted.data as ExpenseNote;
   }

@@ -40,4 +40,9 @@ describe('expense PDF archive', () => {
   it('rejects unreadable PDF receipts before issuance', async () => {
     await expect(generateExpenseNotePdf(EXPENSE_NOTE_PREVIEW[0], [new File(['not a pdf'], 'illisible.pdf', { type: 'application/pdf' })])).rejects.toThrow('illisible.pdf');
   });
+  it('rejects a PDF receipt containing no pages', async () => {
+    const receipt = await PDFDocument.create();
+    const file = new File([new Uint8Array(await receipt.save({ addDefaultPage: false }))], 'vide.pdf', { type: 'application/pdf' });
+    await expect(generateExpenseNotePdf(EXPENSE_NOTE_PREVIEW[0], [file])).rejects.toThrow('vide.pdf');
+  });
 });

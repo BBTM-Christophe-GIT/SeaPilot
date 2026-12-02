@@ -109,6 +109,27 @@ values ('ac100000-0000-4000-8000-000000000012','NDF Mileage','mileage',current_d
   '{"fuel":"diesel","vehicle":"Test","fiscalPower":"5","function":"Marin","period":"Septembre","tolls":12.30,"trips":[{"date":"2026-09-17","route":"A-B","reason":"Embarquement","km":200,"amount":999}]}'::jsonb);
 select pg_temp.ndf_assert((select amount=112.30 and (mileage->'trips'->0->>'amount')::numeric=100 from public.expense_notes where id='ac100000-0000-4000-8000-000000000012'),'server enforces mileage cap and tolls');
 
+-- A stored PDF alone cannot authorize issuance for either type of note.
+reset role;
+insert into storage.objects(bucket_id,name)
+select 'expense-note-pdfs',pdf_path from public.expense_notes
+where id in ('ac100000-0000-4000-8000-000000000011','ac100000-0000-4000-8000-000000000012');
+set local role authenticated;
+do $$ declare note record; begin
+  for note in select id,kind from public.expense_notes
+    where id in ('ac100000-0000-4000-8000-000000000011','ac100000-0000-4000-8000-000000000012')
+  loop
+    begin
+      update public.expense_notes set status='issued' where id=note.id;
+      raise exception 'issuing without a receipt unexpectedly allowed: %',note.kind;
+    exception when check_violation then
+      if sqlerrm <> 'Ajoutez au moins un justificatif avant d’émettre la note.' then raise;end if;
+      perform pg_temp.ndf_assert((select status='preparing' and issued_at is null
+        from public.expense_notes where id=note.id),'archived PDF without a receipt cannot issue: '||note.kind);
+    end;
+  end loop;
+end; $$;
+
 select set_config('request.jwt.claim.sub','ab100000-0000-4000-8000-000000000004',true);
 do $$ begin
   update public.expense_note_settings set default_payment_method='CB-GOURY';
@@ -136,6 +157,7 @@ select pg_temp.ndf_assert((select count(*)=0 from storage.objects where bucket_i
 select pg_temp.ndf_assert((select count(*)=0 from public.expense_note_people()),'inactive member cannot read issuer directory');
 reset role;
 select pg_temp.ndf_assert(not has_function_privilege('anon','public.expense_note_people()','execute'),'anonymous cannot read issuer directory');
+select pg_temp.ndf_assert(not has_function_privilege('authenticated','private.require_expense_note_receipt()','execute'),'receipt guard is internal');
 update public.role_module_permissions set is_visible=false where module_key='expenseNotes' and role_key='capitaine';
 set local role authenticated;
 select set_config('request.jwt.claim.sub','ab100000-0000-4000-8000-000000000002',true);

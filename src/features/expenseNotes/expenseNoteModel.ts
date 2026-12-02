@@ -4,6 +4,7 @@ import { compareFleetAssets } from '../fleet/fleetDisplay';
 export type ExpenseKind = 'expense' | 'mileage';
 export type Fuel = 'essence' | 'diesel' | 'hybrid' | 'electric';
 export class ExpenseInputError extends Error {}
+export const EXPENSE_RECEIPT_REQUIRED = 'Ajoutez au moins un justificatif pour émettre la note.';
 export interface MileageTrip { date: string; route: string; reason: string; km: number; amount: number; rate?: number | null }
 export interface MileageDetails { vehicle: string; fiscalPower: string; fuel: Fuel; function: string; period: string; tolls: number; trips: MileageTrip[] }
 export interface ExpenseNote {

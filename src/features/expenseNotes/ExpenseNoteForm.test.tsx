@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExpenseNoteForm } from './ExpenseNoteForm';
-import { PAYMENT_METHODS } from './expenseNoteModel';
+import { EXPENSE_RECEIPT_REQUIRED, PAYMENT_METHODS } from './expenseNoteModel';
 
 const vehicles = vi.hoisted(() => ({ fetch: vi.fn(), save: vi.fn(), remove: vi.fn() }));
 vi.mock('./expenseVehicleQueries', () => ({ PREVIEW_VEHICLES: [], fetchPersonalVehicles: vehicles.fetch, savePersonalVehicle: vehicles.save, deletePersonalVehicle: vehicles.remove }));
@@ -12,11 +12,20 @@ function show() {
   return render(<ExpenseNoteForm client={{} as never} previewMode={false} identity={{ id: 'owner', name: 'Camille Martin' }} vessels={[{ id: 1, name: 'GOURY' }]} people={[{ id: 1, name: 'Camille Martin', is_current: true }]} functionLabel="Matelot" settings={{ company_id: 1, payment_methods: PAYMENT_METHODS, default_payment_method: 'CB-Perso' }} defaultVesselId={1} onClose={vi.fn()} onSubmit={submit} />);
 }
 function change(label: string, value: string) { fireEvent.change(screen.getByLabelText(label), { target: { value } }); }
+function expense() {
+  change('Objet', 'Fournitures'); change('Date de la dépense', '2026-11-30'); change('Montant TTC (€)', '25');
+}
+function selectReceipt(file = new File(['receipt'], 'ticket.pdf', { type: 'application/pdf' })) {
+  fireEvent.change(screen.getByLabelText('Justificatifs', { selector: 'input' }), { target: { files: [file] } });
+  return file;
+}
+function issue() { fireEvent.click(screen.getByRole('button', { name: 'Émettre la note' })); }
 async function mileage() {
   fireEvent.click(screen.getByRole('button', { name: 'Indemnités kilométriques' }));
   await screen.findByRole('option', { name: 'Peugeot 308 · 6 CV · Diesel' });
   change('Mes véhicules', 'diesel-1');
-  change('Objet', 'Embarquement'); change('Date ou période', 'Septembre 2026');
+  change('Objet', 'Embarquement'); change('Date de la note', '2026-11-30'); change('Date ou période', 'Septembre 2026');
+  change('Date du déplacement 1', '2026-11-30');
   change('Trajet 1', 'Cherbourg → Caen'); change('Motif 1', 'Réunion'); change('Kilomètres 1', '120');
 }
 beforeEach(() => {
@@ -28,17 +37,63 @@ beforeEach(() => {
 describe('compact expense and mileage form', () => {
   it('preserves description and receipts when collapsing and changing note type', async () => {
     show();
-    fireEvent.click(screen.getByRole('button', { name: 'Compléments' }));
+    expense();
+    const information = screen.getByRole('button', { name: 'Informations' });
+    const payment = screen.getByRole('button', { name: 'Montant et paiement' });
     change('Description', 'Pièce complémentaire');
-    const file = new File(['receipt'], 'ticket.pdf', { type: 'application/pdf' });
-    fireEvent.change(screen.getByLabelText('Justificatifs', { selector: 'input' }), { target: { files: [file] } });
-    fireEvent.click(screen.getByRole('button', { name: 'Compléments' }));
+    expect(screen.getByLabelText('Description').closest('[data-expense-section]')).toHaveAttribute('data-expense-section', 'information');
+    expect(screen.getByRole('region', { name: 'Justificatifs' }).closest('[data-expense-section]')).toHaveAttribute('data-expense-section', 'expense');
+    const file = selectReceipt();
+    fireEvent.click(information);
+    fireEvent.click(payment);
     expect(screen.getByLabelText('Description')).not.toBeVisible();
+    expect(screen.getByText('ticket.pdf')).not.toBeVisible();
+    expect(payment).toHaveTextContent('1 justificatif');
+    fireEvent.click(information);
     await mileage();
+    expect(screen.getByRole('region', { name: 'Justificatifs' }).closest('[data-expense-section]')).toHaveAttribute('data-expense-section', 'trips');
+    expect(screen.getByText('ticket.pdf')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Dépense' }));
-    change('Montant TTC (€)', '25');
-    fireEvent.submit(screen.getByRole('dialog'));
+    expect(screen.queryByRole('button', { name: 'Compléments' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Montant et paiement' })).toHaveAttribute('aria-expanded', 'false');
+    issue();
     await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ amount: 25, description: 'Pièce complémentaire', receipt_count: 1, mileage: null }), [file]));
+  });
+  it('requires a valid receipt and reopens payment when submission has none', async () => {
+    show(); expense();
+    const payment = screen.getByRole('button', { name: 'Montant et paiement' });
+    fireEvent.click(payment);
+    issue();
+    expect(screen.getByRole('alert')).toHaveTextContent(EXPENSE_RECEIPT_REQUIRED);
+    expect(payment).toHaveAttribute('aria-expanded', 'true');
+    const addReceipt = screen.getByRole('button', { name: 'Ajouter des fichiers' });
+    await waitFor(() => expect(addReceipt).toHaveFocus());
+    expect(submit).not.toHaveBeenCalled();
+
+    selectReceipt(new File(['invalid receipt'], 'ticket.txt', { type: 'text/plain' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('ticket.txt');
+    expect(screen.queryByText('ticket.txt', { exact: true })).not.toBeInTheDocument();
+    const file = selectReceipt();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer ticket.pdf' }));
+    issue();
+    expect(screen.getByRole('alert')).toHaveTextContent(EXPENSE_RECEIPT_REQUIRED);
+    expect(submit).not.toHaveBeenCalled();
+
+    selectReceipt(file);
+    issue();
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ amount: 25, receipt_count: 1 }), [file]));
+  });
+  it('requires a receipt for mileage and focuses the picker in Déplacements', async () => {
+    show(); await mileage();
+    const trips = screen.getByRole('button', { name: 'Déplacements' });
+    fireEvent.click(trips);
+    issue();
+    expect(screen.getByRole('alert')).toHaveTextContent(EXPENSE_RECEIPT_REQUIRED);
+    expect(trips).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Ajouter des fichiers' })).toHaveFocus());
+    expect(screen.queryByRole('button', { name: 'Compléments' })).not.toBeInTheDocument();
+    expect(submit).not.toHaveBeenCalled();
   });
   it('prefills a saved vehicle and totals multiple capped trips plus tolls', async () => {
     show(); await mileage();
@@ -47,8 +102,13 @@ describe('compact expense and mileage form', () => {
     change('Trajet 2', 'Retour'); change('Motif 2', 'Retour'); change('Kilomètres 2', '200');
     change('Montant total des péages (€)', '12.3');
     expect(screen.getByLabelText('Total de la note')).toHaveTextContent('185,02');
+    const file = selectReceipt();
+    const trips = screen.getByRole('button', { name: 'Déplacements' });
+    fireEvent.click(trips);
+    expect(trips).toHaveTextContent('185,02');
+    expect(trips).toHaveTextContent('1 justificatif');
     fireEvent.submit(screen.getByRole('dialog'));
-    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'mileage', amount: 185.02, mileage: expect.objectContaining({ vehicle: 'Peugeot 308', fiscalPower: '6 CV', fuel: 'diesel' }) }), []));
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'mileage', amount: 185.02, receipt_count: 1, mileage: expect.objectContaining({ vehicle: 'Peugeot 308', fiscalPower: '6 CV', fuel: 'diesel', tolls: 12.3 }) }), [file]));
   });
   it('switches fuel rules for saved vehicles and removes a trip without stale totals', async () => {
     show(); await mileage();
@@ -95,10 +155,8 @@ describe('compact expense and mileage form', () => {
   });
   it.each(['Réseau indisponible', 'Le PDF doit être enregistré avant émission.'])('preserves the complete draft for the retry button after: %s', async (message) => {
     submit.mockRejectedValueOnce(new Error(message));
-    show(); change('Objet', 'Fournitures'); change('Montant TTC (€)', '25');
-    fireEvent.click(screen.getByRole('button', { name: 'Compléments' }));
-    const receipt = new File(['receipt'], 'ticket.pdf', { type: 'application/pdf' });
-    fireEvent.change(screen.getByLabelText('Justificatifs', { selector: 'input' }), { target: { files: [receipt] } });
+    show(); expense();
+    const receipt = selectReceipt();
     fireEvent.submit(screen.getByRole('dialog'));
     await screen.findByText(message);
     expect(screen.getByLabelText('Objet')).toBeDisabled();

@@ -91,7 +91,7 @@ do $$ begin
   exception when check_violation then perform pg_temp.vehicle_assert(true,'empty model rejected'); end;
 end; $$;
 insert into public.expense_notes(id,issuer_name,kind,expense_on,title,amount,receipt_count,mileage)
-select 'da210000-0000-4000-8000-000000000001','Vehicle test','mileage',current_date,'Vehicle snapshot',1,0,
+select 'da210000-0000-4000-8000-000000000001','Vehicle test','mileage',current_date,'Vehicle snapshot',1,1,
   jsonb_build_object('vehicle',vehicle,'fiscalPower',fiscal_power,'fuel',fuel,'function','Marin','period','Septembre','tolls',0,
     'trips',jsonb_build_array(jsonb_build_object('date','2026-09-17','route','A-B','reason','Test','km',120,'amount',0)))
 from public.expense_personal_vehicles where vehicle='Test diesel';

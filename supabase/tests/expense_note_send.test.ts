@@ -6,8 +6,8 @@ import { ExpenseMailError } from '../functions/expense-note-send/mailer';
 import { DriveAccessError } from '../functions/document-drive/googleDrive';
 
 const ID = 'aa100000-0000-4000-8000-000000000001';
-function setup({ visible = true, status = 'pending', user = true, claim = true, drive = null }: { visible?: boolean; status?: string; user?: boolean; claim?: boolean; drive?: Record<string, unknown> | null } = {}) {
-  const row = { id: ID, status: 'issued', pdf_path: '1/owner/note.pdf', issuer_name: 'Test NDF', delivery_status: status, delivery_attempted_at: new Date().toISOString() };
+function setup({ visible = true, status = 'pending', user = true, claim = true, drive = null, receiptCount = 1 }: { visible?: boolean; status?: string; user?: boolean; claim?: boolean; drive?: Record<string, unknown> | null; receiptCount?: number } = {}) {
+  const row = { id: ID, status: 'issued', pdf_path: '1/owner/note.pdf', issuer_name: 'Test NDF', receipt_count: receiptCount, delivery_status: status, delivery_attempted_at: new Date().toISOString() };
   const visibleQuery = { eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({ data: visible ? row : null, error: null }) };
   const download = vi.fn().mockResolvedValue({ data: new Blob(['%PDF-1.7\nfixture']), error: null });
   const client = { auth: { getUser: vi.fn().mockResolvedValue({ data: { user: user ? { id: 'owner' } : null }, error: null }) }, from: vi.fn(() => ({ select: () => visibleQuery })), storage: { from: () => ({ download }) } };
@@ -44,6 +44,17 @@ describe('authenticated accounting delivery', () => {
     expect(test.client.from).not.toHaveBeenCalled(); expect(test.checkReady).not.toHaveBeenCalled();
     expect(test.mailSend).not.toHaveBeenCalled(); expect(test.admin.from).not.toHaveBeenCalled();
   });
+  it.each(['pending', 'failed'])('blocks transmission of a %s note without a recorded receipt', async (status) => {
+    const test = setup({ status, receiptCount: 0 });
+    const response = await test.handler(test.request());
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ ok: false, error: 'Cette note ne contient aucun justificatif. Créez une nouvelle note avec au moins un justificatif.' });
+    expect(test.checkReady).not.toHaveBeenCalled();
+    expect(test.api).not.toHaveBeenCalled();
+    expect(test.download).not.toHaveBeenCalled();
+    expect(test.admin.from).not.toHaveBeenCalled();
+    expect(test.mailSend).not.toHaveBeenCalled();
+  });
   it.each(['pending', 'failed'])('leaves a %s note untouched when server mail configuration is missing', async (status) => {
     const test = setup({ status });
     test.checkReady.mockImplementation(() => { throw new ExpenseMailError('Configuration de messagerie SeaPilot manquante.', true, 503); });
@@ -72,8 +83,14 @@ describe('authenticated accounting delivery', () => {
     expect(test.mailSend).toHaveBeenCalledExactlyOnceWith({ noteId: ID, issuerName: 'Test NDF', pdf: new TextEncoder().encode('%PDF-1.7\nfixture') });
     expect(test.provider).not.toHaveBeenCalled();
   });
-  it.each(['sent', 'sending', 'unknown'])('never resends a note in state %s', async (status) => {
-    const test = setup({ status }); await test.handler(test.request()); expect(test.mailSend).not.toHaveBeenCalled(); expect(test.api).not.toHaveBeenCalled(); expect(test.readDrive).not.toHaveBeenCalled(); expect(test.download).not.toHaveBeenCalled();
+  it.each([
+    { status: 'sent', expectedStatus: 200 },
+    { status: 'sending', expectedStatus: 409 },
+    { status: 'unknown', expectedStatus: 409 },
+  ])('never resends a note without a receipt in state $status', async ({ status, expectedStatus }) => {
+    const test = setup({ status, receiptCount: 0 });
+    expect((await test.handler(test.request())).status).toBe(expectedStatus);
+    expect(test.mailSend).not.toHaveBeenCalled(); expect(test.api).not.toHaveBeenCalled(); expect(test.readDrive).not.toHaveBeenCalled(); expect(test.download).not.toHaveBeenCalled();
     expect(test.checkReady).not.toHaveBeenCalled();
   });
   it('locks out concurrent attempts', async () => {
