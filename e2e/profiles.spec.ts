@@ -126,14 +126,15 @@ for (const profile of profiles) {
       await departure.fill(day + 'T17:00');
       await expect(missingDetails).toHaveCount(0);
       await expect(preview).toContainText('à 17:00.');
-      await expect(emailBody).toHaveText(/^Bonjour,\s*Notre remorqueur « CI VESSEL ASSIGNED »/u);
+      await expect(emailBody).toHaveText(/^Bonjour,\s*CI VESSEL ASSIGNED, en partance de Le Havre pour Cherbourg,/u);
+      await expect(emailBody).not.toContainText('« CI VESSEL ASSIGNED »');
       await expect(emailBody).not.toContainText('1 Demande d’escale');
-      await expect(emailBody.getByText('Caractéristique CI VESSEL ASSIGNED', { exact: true })).toBeVisible();
+      await expect(emailBody.getByText('Caractéristiques CI VESSEL ASSIGNED', { exact: true })).toBeVisible();
       await expect(preview.locator('li')).toHaveText(['Crew list', 'Certificat d’enregistrement', 'Certificats d’assurance']);
       const salutation = emailBody.locator('p').filter({ hasText: 'Sincères salutations,' });
       await expect(salutation).toHaveText('Sincères salutations,');
       const signature = emailBody.locator('table').filter({ has: page.getByRole('img', { name: 'BBTM', exact: true }) });
-      await expect(signature.locator('strong')).toHaveText(`${profile.name} - Capitaine CI VESSEL ASSIGNED`);
+      await expect(signature.locator('strong')).toHaveText('CI CAPITAINE - Capitaine CI VESSEL ASSIGNED');
       for (const value of ['30,4 m', '10,4 m', '3,1 m', 'CI PORT CALL 01', '9000003']) {
         await expect(preview).toContainText(value);
       }
@@ -154,9 +155,9 @@ for (const profile of profiles) {
       await expect(towed).toContainText('2,45 m');
       await expect(towed).not.toContainText(/122,6 t|Classe CI|CI BARGE 01/u);
       const message = await emailBody.innerText();
-      expect(message).toMatch(/1 Documentation[\s\S]+2 Convoi[\s\S]+Caractéristique CI VESSEL ASSIGNED/u);
+      expect(message).toMatch(/1 Documentation[\s\S]+2 Convoi[\s\S]+Caractéristiques CI VESSEL ASSIGNED/u);
       expect(message.indexOf('Longueur du convoi')).toBeGreaterThan(message.indexOf('Caractéristiques du remorqué'));
-      await expect(preview).toContainText('n’aura pas besoin de service portuaire');
+      await expect(emailBody).toContainText('À l’arrivée, CI VESSEL ASSIGNED n’aura pas besoin de service portuaire');
       await expect(preview).toContainText('Dieppe, quai Henri IV');
       await expect(preview).toContainText('captain.port-call@seapilot-ci.example.invalid');
       await expect(preview).toContainText('+33 2 00 00 00 02');
@@ -164,7 +165,7 @@ for (const profile of profiles) {
       await page.getByRole('checkbox', { name: 'Pilotage', exact: true }).check();
       await page.getByRole('checkbox', { name: 'Eau', exact: true }).check();
       await expect(preview).toContainText('nous aurons besoin des services portuaires suivants');
-      await expect(preview).toContainText('devra s’avitailler en eau');
+      await expect(emailBody).toContainText('CI VESSEL ASSIGNED devra s’avitailler en eau');
       await expect(preview.getByRole('button', { name: 'Copier le mail' })).toBeEnabled();
       await expect(preview.getByRole('button', { name: 'Ouvrir dans Gmail' })).toBeDisabled();
       await expect(preview).toContainText("Rapprochez-vous de Christophe MINASSIAN pour configurer l'envoi automatique de l'email depuis votre boite Gmail");

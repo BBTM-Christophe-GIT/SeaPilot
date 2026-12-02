@@ -104,7 +104,9 @@ async function prepareCall(departureDateUnknown = false, captainWatch?: string) 
   }
   const gmailButton = screen.getByRole('button', { name: 'Ouvrir dans Gmail' });
   if (captainWatch) {
-    await user.selectOptions(await screen.findByRole('combobox', { name: 'Bordée pour la crew list' }), captainWatch);
+    const watchPicker = await screen.findByRole('combobox', { name: 'Bordée pour la crew list' });
+    expect(screen.getByRole('button', { name: 'Copier le mail' })).toBeDisabled();
+    await user.selectOptions(watchPicker, captainWatch);
   }
   await waitFor(() => expect(gmailButton).toBeEnabled());
   return { user, gmailButton };
@@ -170,7 +172,9 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     expect(issues).toHaveTextContent('Certificat d’enregistrement indisponible.');
     expect(issues).toHaveTextContent('Aucune crew list disponible pour ce navire à cette date.');
     expect(issues).not.toHaveTextContent('Aucun certificat d’assurance disponible.');
-    expect(screen.getByText('Marine DUPONT - Capitaine Navire essai', { exact: true })).toBeVisible();
+    const preview = screen.getByRole('region', { name: 'Aperçu du mail' });
+    expect(within(preview).getByText('Navire essai', { exact: true, selector: 'strong' })).toBeVisible();
+    expect(preview).not.toHaveTextContent('Marine DUPONT');
     expect(screen.getByRole('button', { name: 'Copier le mail' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Ouvrir dans Gmail' })).toBeDisabled();
   });
@@ -204,8 +208,8 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     expect(draft.mail.text).toContain('81,2 m');
     expect(draft.mail.text).toContain(vesselCharacteristics.imoNumber);
     expect(draft.mail.text).toContain(towedAsset.name);
-    expect(draft.mail.text).toMatch(/^Bonjour,\n\nNotre remorqueur[\s\S]+1 Documentation[\s\S]+2 Convoi\n\nCaractéristique Navire essai/u);
-    expect(draft.mail.text).toContain('Sincères salutations,\n\nArthur MAREST - Capitaine Navire essai');
+    expect(draft.mail.text).toMatch(/^Bonjour,\n\nNavire essai, en partance[\s\S]+1 Documentation[\s\S]+2 Convoi\n\nCaractéristiques Navire essai/u);
+    expect(draft.mail.text).toContain('Sincères salutations,\n\nHélène MARTIN - Capitaine Navire essai');
     expect(draft.mail.html).toContain('>Sincères salutations,</p><table');
     expect(createGmailDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       accountEmail: 'dispatch@example.test',
@@ -240,24 +244,27 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     await prepareCall();
     const preview = screen.getByRole('region', { name: 'Aperçu du mail' });
     expect(preview).toHaveTextContent(vesselPhone);
-    expect(within(preview).getByText('Arthur MAREST - Capitaine Navire essai', { exact: true })).toBeVisible();
+    expect(within(preview).getByText('Hélène MARTIN - Capitaine Navire essai', { exact: true })).toBeVisible();
     expect(preview).not.toHaveTextContent('Numéro IMO');
     expect(preview).not.toHaveTextContent(captainContact.email);
     expect(fetchPortCallCaptainContact).not.toHaveBeenCalled();
   });
 
-  it('signe au nom de l’émetteur même si la bordée choisie a un autre capitaine', async () => {
+  it('attend la bordée puis signe au nom de son capitaine', async () => {
     vi.mocked(fetchPortCallProjects).mockResolvedValue([{ ...project, vessels: [{ ...vessel, phone: '+33 2 00 00 00 01' }] }]);
     const eveningWatch = { ...watch, name: 'Bordée Soir', captainName: 'Pierre LEPRETRE' };
     vi.mocked(fetchPortCallCrew).mockResolvedValue({ ...crew, watches: [watch, eveningWatch] });
 
-    await prepareCall(false, eveningWatch.name);
+    const { user, gmailButton } = await prepareCall(false, eveningWatch.name);
 
     expect(screen.getByRole('button', { name: 'Copier le mail' })).toBeEnabled();
     const preview = screen.getByRole('region', { name: 'Aperçu du mail' });
     expect(within(preview).getByText('Sincères salutations,', { exact: true })).toBeVisible();
-    expect(within(preview).getByText('Arthur MAREST - Capitaine Navire essai', { exact: true })).toBeVisible();
-    expect(preview).not.toHaveTextContent(eveningWatch.captainName);
+    expect(within(preview).getByText('Pierre LEPRETRE - Capitaine Navire essai', { exact: true })).toBeVisible();
+    expect(preview).not.toHaveTextContent(issuer.firstName);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Bordée pour la crew list' }), watch.name);
+    expect(within(preview).getByText('Hélène MARTIN - Capitaine Navire essai', { exact: true })).toBeVisible();
+    expect(gmailButton).toBeEnabled();
   });
 
   it('ne transmet aucun brouillon si une des assurances ne peut pas être récupérée', async () => {
