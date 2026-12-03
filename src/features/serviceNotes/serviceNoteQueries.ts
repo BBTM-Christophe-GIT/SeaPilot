@@ -245,6 +245,8 @@ const SERVICE_NOTE_RPC_MESSAGES: Record<string, string> = {
   'SERVICE_NOTE_PEOPLE_TARGET_REQUIRED.': 'Sélectionnez au moins une personne avant la diffusion.',
   'SERVICE_NOTE_RECIPIENTS_REQUIRED.': 'Aucun compte éligible ne correspond à ce périmètre dans le planning.',
   'SERVICE_NOTE_INFORMATION_UPDATE_FORBIDDEN.': 'Seuls les profils Administrateur et Direction peuvent modifier les informations d’une note.',
+  'SERVICE_NOTE_UPDATE_RECALLED_ONLY.': 'Le statut de cette note a changé. Actualisez la page avant de réessayer.',
+  'SERVICE_NOTE_UPDATE_STALE.': 'Cette note a été modifiée depuis son ouverture. Actualisez la page avant de réessayer.',
   'SERVICE_NOTE_SUBJECT_INVALID.': 'L’objet doit contenir entre 2 et 500 caractères.',
   'SERVICE_NOTE_BODY_INVALID.': 'Le contenu doit contenir entre 2 et 20 000 caractères.',
   'SERVICE_NOTE_DATE_REQUIRED.': 'La date de la note est obligatoire.',
@@ -423,17 +425,19 @@ export async function saveServiceNoteDraft(client: SupabaseClient, noteId: numbe
   window.dispatchEvent(new Event('service-notes:changed'));
 }
 
-export async function updateServiceNoteInformation(
+export async function updateRecalledServiceNoteInformation(
   client: SupabaseClient,
   noteId: number,
+  expectedUpdatedAt: string,
   input: ServiceNoteInformationInput,
 ): Promise<void> {
-  const { error } = await client.rpc('update_service_note_information', {
+  const { error } = await client.rpc('update_recalled_service_note_information', {
     p_note_id: noteId,
     p_subject: input.subject.trim(),
     p_body: input.body,
     p_authored_on: input.authoredOn,
     p_author_display_name: input.authorDisplayName.trim(),
+    p_expected_updated_at: expectedUpdatedAt,
   });
   assertServiceNoteRpcResult(error, 'Impossible de modifier les informations de la note de service.');
   window.dispatchEvent(new Event('service-notes:changed'));

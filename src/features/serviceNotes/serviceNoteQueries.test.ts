@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildOfficeDesktopUrl, createServiceNoteAttachmentUrl, formatServiceNoteDate, removeFileExtension, type ServiceNoteAttachment } from './serviceNoteQueries';
+import { buildOfficeDesktopUrl, createServiceNoteAttachmentUrl, formatServiceNoteDate, removeFileExtension, updateRecalledServiceNoteInformation, type ServiceNoteAttachment } from './serviceNoteQueries';
 
 describe('service note helpers', () => {
   it('inventories attachments without their file extension', () => {
@@ -15,6 +15,22 @@ describe('service note helpers', () => {
 
   it('formats the server signing date for the shared register', () => {
     expect(formatServiceNoteDate('2026-09-02T08:30:00Z')).toMatch(/^02\/09\/2026$/);
+  });
+
+  it('updates a recalled note against the version initially loaded', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: 24, error: null });
+    const client = { rpc } as never;
+    const version = '2026-09-10T08:30:00.123456+00:00';
+    const input = { subject: ' Consigne corrigée ', body: '<p>Nouvelles consignes.</p>', authoredOn: '2026-09-10', authorDisplayName: ' Camille DURAND ' };
+
+    await updateRecalledServiceNoteInformation(client, 24, version, input);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('update_recalled_service_note_information', {
+      p_note_id: 24, p_subject: 'Consigne corrigée', p_body: input.body, p_authored_on: input.authoredOn,
+      p_author_display_name: 'Camille DURAND', p_expected_updated_at: version,
+    });
+
+    rpc.mockResolvedValueOnce({ data: null, error: { message: 'SERVICE_NOTE_UPDATE_STALE.' } });
+    await expect(updateRecalledServiceNoteInformation(client, 24, version, input)).rejects.toThrow('Cette note a été modifiée depuis son ouverture.');
   });
 
   it('opens the published procedure file instead of routing to the Procedures module', async () => {
