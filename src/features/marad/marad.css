@@ -1,0 +1,88 @@
+.marad-page {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.marad-page__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+}
+
+.marad-page__header h1,
+.marad-page__header h2 {
+  margin: 0;
+}
+
+.marad-page__panel {
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid #dbe3ed;
+  border-radius: 0.75rem;
+  background: #fff;
+}
+
+.marad-page__panel h2 {
+  font-size: 1.15rem;
+}
+
+.marad-page__open,
+.marad-page__load {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid #dbe3ed;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #182132;
+  font: inherit;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.marad-page__open {
+  border-color: #0c3f78;
+  background: #0c3f78;
+  color: #fff;
+}
+
+.marad-page__open:hover {
+  border-color: #0c5598;
+  background: #0c5598;
+}
+
+.marad-page__load:not(:disabled):hover {
+  background: #f3f6f9;
+}
+
+.marad-page__load:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.marad-page__metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0 0;
+}
+
+.marad-page__metric {
+  display: grid;
+  align-content: space-between;
+  gap: 0.5rem;
+  padding: 0.9rem;
+  border: 1px solid #dbe3ed;
+  border-radius: 0.5rem;
+}
+
+.marad-page__metric dd {
+  margin: 0;
+  color: #182132;
+  font-size: 1.65rem;
+  font-weight: 700;
+}

@@ -346,13 +346,13 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
     reminders: ['Une note émise et un envoi réussi sont deux étapes distinctes : contrôlez leur confirmation.', 'Modifier un véhicule ne change pas les notes déjà émises.'],
   },
   marad: {
-    purpose: 'Identifier l’espace prévu pour la maintenance Marad.',
-    access: 'Cet écran est actuellement en attente de migration. Il ne propose pas encore de saisie ou de suivi de maintenance dans l’application.',
+    purpose: 'Ouvrir Marad Online et consulter les indicateurs du navire pilote.',
+    access: 'Les indicateurs sont en lecture seule. Pour les profils Marin et Capitaine, leur accès dépend des affectations au navire pilote.',
     steps: [
-      { title: 'Ouvrir le module', detail: 'Dans Maintenance, choisissez Marad. Un message indique que le module est prêt pour migration.' },
-      { title: 'Poursuivre le suivi habituel', detail: 'Pour une intervention ou un signalement de maintenance, contactez votre responsable et utilisez le circuit habituel de votre navire.' },
+      { title: 'Ouvrir Marad Online', detail: 'Dans Maintenance, choisissez Marad, puis Ouvrir MARAD. L’application s’ouvre dans un nouvel onglet avec les droits de votre compte Marad.' },
+      { title: 'Consulter les indicateurs', detail: 'Si l’accès API a été configuré, choisissez Charger les indicateurs pour consulter les tâches de maintenance en retard et les échéances des certificats.' },
     ],
-    reminders: ['Aucune opération de maintenance ne peut être enregistrée depuis cet écran pour le moment.'],
+    reminders: ['Pour saisir une intervention ou modifier une tâche, utilisez Marad Online.'],
   },
   technicalDocuments: {
     purpose: 'Identifier l’espace prévu pour les documents techniques.',
