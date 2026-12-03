@@ -75,7 +75,7 @@ function setup() {
   });
   const deps: Dependencies = {
     getEnv: vi.fn((name: string) => name === 'BLOB_STORE_ID' ? 'store_fixture' : undefined),
-    backend: vi.fn(() => ({ user, rpc })),
+    backend: vi.fn(() => ({ user, rpc, fleetCertificatePath: vi.fn().mockResolvedValue(null) })),
     register: vi.fn<Dependencies['register']>().mockResolvedValue(DOCUMENT),
     sign: vi.fn<Dependencies['sign']>().mockResolvedValue(TOKEN),
     presign: vi.fn<Dependencies['presign']>().mockResolvedValue({ presignedUrl: SIGNED_URL }),

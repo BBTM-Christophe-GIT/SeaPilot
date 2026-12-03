@@ -16,7 +16,7 @@
   overflow-wrap: anywhere;
 }
 .so-latest-tank-level { display: flex; align-items: center; gap: var(--sp-space-1); }
-.so-latest-tank-level > div:last-child { min-width: 0; }
+.so-latest-tank-level > div { min-width: 0; }
 .so-latest-tank-level strong, .so-latest-tank-level small { display: block; }
 .so-latest-tank-level strong { color: var(--sp-heading); font-size: .77rem; font-variant-numeric: tabular-nums; }
 .so-latest-tank-level .so-soutes-tank-visual { width: 16px; height: 28px; }

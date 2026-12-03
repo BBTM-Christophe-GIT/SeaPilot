@@ -1,6 +1,30 @@
+import { FileText } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import { normalizeFleetName } from '../fleet/fleetDisplay';
+import type { FleetFuelTank } from './seaOperationFleetFuelQuery';
+import type { FuelTankDisplayUnit } from './seaOperationFuelVolume';
 import './seaOperationFuelTankVisual.css';
+
+export type OpenTankStability = (vesselId: number, tank: FleetFuelTank, trigger: HTMLButtonElement) => void;
+
+export function SeaOperationTankDisplayUnits({ value, onChange }: { value: FuelTankDisplayUnit; onChange: (value: FuelTankDisplayUnit) => void }) {
+  return <label className="so-field so-soutes-display-unit">
+    <span className="so-field-label">Unité d’affichage</span>
+    <select value={value} onChange={(event) => onChange(event.target.value as FuelTankDisplayUnit)}>
+      <option value="auto">Automatique</option><option value="m³">m³</option><option value="L">L</option><option value="m">m</option>
+    </select>
+  </label>;
+}
+
+export function SeaOperationTankStabilityButton({ tankName, onOpen, disabled }: {
+  tankName: string; onOpen: (trigger: HTMLButtonElement) => void; disabled?: boolean;
+}) {
+  const label = `Consulter le barème ou le plan · ${tankName}`;
+  return <button type="button" className="sp-button sp-button--secondary so-soutes-stability-button"
+    aria-label={label} title={label} disabled={disabled} onClick={(event) => onOpen(event.currentTarget)}>
+    <FileText size={16} aria-hidden="true" />
+  </button>;
+}
 
 function tankSide(name: string) {
   const words = normalizeFleetName(name).match(/[A-Z]+/g) ?? [];

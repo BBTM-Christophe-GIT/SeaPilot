@@ -77,7 +77,9 @@ describe('Soutes fuel readings', () => {
         tanks: [tanks[0]], times: args.p_date === previous ? ['08:00', '09:00'] : [],
         reading: args.p_time ? reading : null }, error: null,
     }));
-    render(<SeaOperationFuelTanksDialog client={{ rpc } as unknown as SupabaseClient} vessels={[vessel]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const openStability = vi.fn();
+    render(<SeaOperationFuelTanksDialog client={{ rpc } as unknown as SupabaseClient} vessels={[vessel]} onClose={vi.fn()} onSaved={vi.fn()}
+      onOpenTankStability={openStability} />);
 
     expect(await screen.findByText('Ce relevé est en consultation selon vos droits sur le navire.')).toBeVisible();
     const day = screen.getByLabelText('Date de référence');
@@ -86,6 +88,10 @@ describe('Soutes fuel readings', () => {
     expect(tank('S1 avant').getByLabelText('Niveau')).toBeDisabled();
     expect(tank('S1 avant').getByLabelText('Niveau')).toHaveValue(800);
     expect(screen.queryByRole('button', { name: 'Enregistrer les niveaux' })).not.toBeInTheDocument();
+    const stabilityButton = tank('S1 avant').getByRole('button', { name: /barème ou le plan/ });
+    expect(stabilityButton).toBeEnabled();
+    fireEvent.click(stabilityButton);
+    expect(openStability).toHaveBeenCalledWith(2, expect.objectContaining(tanks[0]), stabilityButton);
     fireEvent.change(screen.getByLabelText('Relevés de la journée'), { target: { value: '08:00' } });
     await waitFor(() => expect(rpc).toHaveBeenLastCalledWith('sea_operation_fuel_tanks', {
       p_vessel_id: 2, p_date: previous, p_time: '08:00',
@@ -107,7 +113,7 @@ describe('Soutes fuel readings', () => {
     };
     const rpc = vi.fn(async (_name: string, params: { p_time: string | null }) => ({
       data: { ...configuration, vesselId: 1, time: params.p_time, times: ['08:30'], reading: params.p_time ? reading : null,
-        tanks: [{ ...port, soundingPoints: [[740, 660], [3920, 13020]] },
+        tanks: [{ ...port, soundingPoints: [[740, 660], [1590, 3980], [1870, 5310], [3920, 13020]] },
           { ...starboard, soundingPoints: [[800, 840], [2480, 8400], [2810, 10070], [3960, 16450]] }, day] }, error: null,
     }));
     const onSaved = vi.fn();
@@ -122,6 +128,22 @@ describe('Soutes fuel readings', () => {
     expect(height).toHaveValue(2.48);
     expect(height).toHaveAccessibleDescription('Hauteur au-dessus de la ligne de base 0H (Ref Ht Z/0H), sans assiette ni gîte. De 0,8 à 3,96 m.');
     expect(tank(starboard.name).getByText('8,4 m³')).toBeVisible();
+    const display = screen.getByLabelText('Unité d’affichage');
+    const stock = within(screen.getByRole('region', { name: 'Stock de carburant mesuré' }));
+    fireEvent.change(display, { target: { value: 'L' } });
+    expect(tank(starboard.name).getByText('8 400 L')).toBeVisible();
+    expect(stock.getByText('12 600 L')).toBeVisible();
+    fireEvent.change(display, { target: { value: 'm' } });
+    expect(tank(starboard.name).getByText('2,48 m')).toBeVisible();
+    expect(tank(starboard.name).getByText('Hauteur relevée')).toBeVisible();
+    expect(tank(port.name).getByText('1,636 m')).toBeVisible();
+    expect(tank(port.name).getByText('Hauteur calculée selon le barème')).toBeVisible();
+    expect(tank(day.name).getByText('Hauteur indisponible')).toBeVisible();
+    expect(stock.getByText('12,6 m³')).toBeVisible();
+    expect(tank(port.name).getByLabelText('Unité')).toHaveValue('m3');
+    expect(tank(port.name).getByLabelText('Niveau')).toHaveValue(4.2);
+    expect(height).toHaveValue(2.48);
+    fireEvent.change(display, { target: { value: 'm³' } });
 
     fireEvent.change(height, { target: { value: '0.799' } });
     expect(height).toHaveAttribute('aria-invalid', 'true');

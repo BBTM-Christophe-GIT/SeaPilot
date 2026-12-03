@@ -4,13 +4,15 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { AppDialog } from '../../components/AppDialog';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
 import { landemerTankVolumeLiters } from './seaOperationConsumption';
-import { SeaOperationFuelTankGauge, SeaOperationTankGroups } from './SeaOperationFuelTankVisual';
+import {
+  SeaOperationFuelTankGauge, SeaOperationTankDisplayUnits, SeaOperationTankGroups, SeaOperationTankStabilityButton, type OpenTankStability,
+} from './SeaOperationFuelTankVisual';
 import {
   fetchSeaOperationFuelTanks, isFleetFuelReadingTime, MAX_BASELINE_FUEL_LITERS_WITHOUT_CAPACITY, saveSeaOperationFuelTanks,
   type FleetFuelTank as Tank, type FleetFuelTankUnit as Unit, type SeaOperationFleetFuelLevel,
   type SeaOperationFuelTanks as Configuration,
 } from './seaOperationFleetFuelQuery';
-import { formatFuelVolume, fuelVolumeUnit } from './seaOperationFuelVolume';
+import { formatFuelTankHeight, formatFuelVolume, fuelTankSoundingHeight, fuelTankVolumeUnit, type FuelTankDisplayUnit } from './seaOperationFuelVolume';
 import { seaOperationToday } from './seaOperationModel';
 import { consumptionErrorMessage } from './useSeaOperationConsumption';
 import './seaOperationFuelTanksDialog.css';
@@ -98,31 +100,41 @@ function initialDrafts(configuration: Configuration) {
   }));
 }
 
-function TankEntry({ field, onChange }: { field: TankField; onChange: (draft: Draft) => void }) {
+function TankEntry({ field, displayUnit, readOnly, saving, onOpenStability, onChange }: {
+  field: TankField; displayUnit: FuelTankDisplayUnit; readOnly: boolean; saving: boolean;
+  onOpenStability?: (trigger: HTMLButtonElement) => void; onChange: (draft: Draft) => void;
+}) {
   const hint = useId();
   const { key, name, capacityLiters, draft, value, liters } = field;
-  const displayUnit = fuelVolumeUnit(capacityLiters);
+  const volumeUnit = fuelTankVolumeUnit(displayUnit, capacityLiters);
   const invalid = Boolean(draft.value) && value === null;
   const range = measurementRange(field, draft.unit);
   const height = draft.unit === 'm';
+  const displayHeight = displayUnit === 'm' ? height ? value : fuelTankSoundingHeight(field.soundingPoints, liters) : null;
+  const displayed = displayUnit === 'm' ? displayHeight === null ? null : formatFuelTankHeight(displayHeight)
+    : liters === null ? null : formatFuelVolume(liters, volumeUnit);
   return <fieldset className="so-soutes-tank" data-tank={key}>
     <legend>{name}</legend>
     <div className="so-soutes-tank-reading">
       <SeaOperationFuelTankGauge liters={liters} capacityLiters={capacityLiters} />
-      <div><strong>{liters === null ? '—' : formatFuelVolume(liters, displayUnit)}</strong>
-        <small>{capacityLiters === null ? 'Capacité non renseignée' : `sur ${formatFuelVolume(capacityLiters, displayUnit)}`}</small>
+      <div><strong>{displayed ?? '—'}</strong>
+        {displayUnit === 'm' && (displayHeight !== null ? <small>{height ? 'Hauteur relevée' : 'Hauteur calculée selon le barème'}</small>
+          : liters !== null && <small>Hauteur indisponible</small>)}
+        <small>{capacityLiters === null ? 'Capacité non renseignée' : displayUnit === 'm'
+          ? `Capacité ${formatFuelVolume(capacityLiters, volumeUnit)}` : `sur ${formatFuelVolume(capacityLiters, volumeUnit)}`}</small>
       </div>
+      {onOpenStability && <SeaOperationTankStabilityButton tankName={name} onOpen={onOpenStability} disabled={saving} />}
     </div>
     <div className="so-soutes-tank-fields">
       <label className="so-field"><span className="so-field-label">Unité</span>
-        <select value={draft.unit} onChange={event => onChange({ unit: event.target.value as Unit, value: '' })}>
+        <select value={draft.unit} disabled={readOnly} onChange={event => onChange({ unit: event.target.value as Unit, value: '' })}>
           <option value="liters">L</option><option value="m3">m³</option>
           <option value="percent" disabled={capacityLiters === null}>%</option>
           {field.soundingPoints && <option value="m">m</option>}
         </select>
       </label>
       <label className="so-field"><span className="so-field-label">{height ? 'Hauteur' : 'Niveau'}</span>
-        <input type="number" inputMode="decimal" min={range?.minimum} max={range?.maximum} step={.001} value={draft.value}
+        <input type="number" inputMode="decimal" min={range?.minimum} max={range?.maximum} step={.001} value={draft.value} disabled={readOnly}
           aria-invalid={invalid || undefined} aria-describedby={height || invalid ? hint : undefined}
           onChange={event => onChange({ ...draft, value: event.target.value })} />
       </label>
@@ -134,12 +146,14 @@ function TankEntry({ field, onChange }: { field: TankField; onChange: (draft: Dr
   </fieldset>;
 }
 
-function TotalStock({ fields, updatesFuelBaseline }: { fields: readonly TankField[]; updatesFuelBaseline: boolean }) {
+function TotalStock({ fields, updatesFuelBaseline, displayUnit }: {
+  fields: readonly TankField[]; updatesFuelBaseline: boolean; displayUnit: FuelTankDisplayUnit;
+}) {
   const capacitiesKnown = fields.every(field => field.capacityLiters !== null);
   const capacity = capacitiesKnown ? fields.reduce((sum, field) => sum + (field.capacityLiters ?? 0), 0) : null;
   const entered = fields.filter(field => field.liters !== null);
   const measured = entered.reduce((sum, field) => sum + (field.liters ?? 0), 0);
-  const unit = fuelVolumeUnit(capacity);
+  const unit = fuelTankVolumeUnit(displayUnit, capacity);
   const fill = capacity && entered.length ? Math.min(1, measured / capacity) : null;
   const complete = entered.length === fields.length;
   const main = fields.filter(field => field.key !== 'day');
@@ -180,11 +194,13 @@ function PreviousReading({ reading, tanks, selectionChanged, canEdit }: {
   </div>;
 }
 
-export function SeaOperationFuelTanksDialog({ client, vessels, preferredVesselId, onClose, onSaved }: {
+export function SeaOperationFuelTanksDialog({ client, vessels, preferredVesselId, onClose, onSaved, onOpenTankStability }: {
   client: SupabaseClient; vessels: readonly SeaOperationFleetFuelLevel[]; preferredVesselId?: number; onClose: () => void; onSaved: () => void;
+  onOpenTankStability?: OpenTankStability;
 }) {
   const candidates = vessels.map(vessel => ({ ...vessel, name: vessel.vesselName, assetKind: 'vessel' as const })).sort(compareFleetAssets);
   const [selection, setSelection] = useState<number>();
+  const [displayUnit, setDisplayUnit] = useState<FuelTankDisplayUnit>('auto');
   const vessel = candidates.find(candidate => candidate.vesselId === (selection ?? preferredVesselId))
     ?? candidates.find(candidate => candidate.canSetBaseline) ?? candidates[0];
   const vesselId = vessel?.vesselId;
@@ -327,14 +343,17 @@ export function SeaOperationFuelTanksDialog({ client, vessels, preferredVesselId
           <PreviousReading reading={current.configuration.reading} tanks={current.configuration.tanks} selectionChanged={selectionChanged} canEdit={canEdit} />
           {!canEdit && times.length === 0 && <p>Aucun relevé de soutes pour cette date.</p>}
           {fields.length === 0 ? <p>Aucune cuve sélectionnée pour ce navire dans Navires → Capacités.</p> : <>
-            {fuelFields.length > 0 && <TotalStock fields={fuelFields} updatesFuelBaseline={current.configuration.updatesFuelBaseline} />}
+            <SeaOperationTankDisplayUnits value={displayUnit} onChange={setDisplayUnit} />
+            {fuelFields.length > 0 && <TotalStock fields={fuelFields} updatesFuelBaseline={current.configuration.updatesFuelBaseline} displayUnit={displayUnit} />}
             {canEdit && (current.configuration.updatesFuelBaseline
               ? <p className="so-help">À 00:00, les DPR validés sont déduits dès le jour du relevé. Pour une heure ultérieure, le décompte commence le lendemain.</p>
               : <p className="so-help">La mise à jour du stock de référence carburant et du décompte DPR nécessite la sélection de toutes les cuves principales de carburant.</p>)}
             {!canEdit && <p className="so-help">Ce relevé est en consultation selon vos droits sur le navire.</p>}
-            <fieldset className="so-soutes-layout" aria-label="Niveaux des soutes"
-              disabled={saving || selectionChanged || !canEdit}>
-              <SeaOperationTankGroups tanks={fields} heading="h3" renderTank={field => <TankEntry field={field} onChange={draft => {
+            <fieldset className="so-soutes-layout" aria-label="Niveaux des soutes">
+              <SeaOperationTankGroups tanks={fields} heading="h3" renderTank={field => <TankEntry field={field} displayUnit={displayUnit}
+                readOnly={saving || selectionChanged || !canEdit} saving={saving}
+                onOpenStability={onOpenTankStability && vesselId !== undefined ? (trigger) => onOpenTankStability(vesselId, field, trigger) : undefined}
+                onChange={draft => {
                 setSelection(vesselId);
                 setResponse(previous => previous && 'drafts' in previous ? { ...previous, drafts: { ...previous.drafts, [field.key]: draft } } : previous);
                 if (!conflict) setSaveError('');

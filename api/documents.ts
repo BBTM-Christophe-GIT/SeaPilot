@@ -1,15 +1,21 @@
 import { createHash } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { get, getDownloadUrl, head, issueSignedToken, presignUrl } from '@vercel/blob';
+import { tankStabilityExcerptPath, tankStabilitySources } from '../src/features/seaOperations/seaOperationTankStabilitySources.js';
 
 const MAX_BYTES = 100 * 1024 * 1024;
+const MAX_STABILITY_PAGE_BYTES = 2 * 1024 * 1024;
 const WORKING_TIME_SIGNATURE_LOOKUP_BATCH_SIZE = 4;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const SHA256 = /^[a-f0-9]{64}$/;
 const HEADERS = { 'Cache-Control': 'private, no-store', 'Pragma': 'no-cache', 'X-Content-Type-Options': 'nosniff' };
 const mime = (value: unknown) => typeof value === 'string' ? value.split(';')[0].trim().toLowerCase() : '';
 type Json = Record<string, unknown>;
-interface Backend { user: () => Promise<string | null>; rpc: (name: string, args: Json) => Promise<unknown> }
+interface Backend {
+  user: () => Promise<string | null>;
+  rpc: (name: string, args: Json) => Promise<unknown>;
+  fleetCertificatePath: (id: number) => Promise<string | null>;
+}
 interface Dependencies {
   getEnv: (name: string) => string | undefined;
   backend: (jwt: string) => Backend;
@@ -68,6 +74,44 @@ export function createDocumentBlobGateway(deps: Dependencies) {
     const token = await deps.sign({ pathname, operations: ['get'], validUntil });
     const { presignedUrl } = await deps.presign(token, { operation: 'get', pathname, access: 'private', validUntil });
     return { signedUrl: download ? getDownloadUrl(presignedUrl) : presignedUrl, document: info, expiresAt: validUntil };
+  };
+  const tankStabilityPage = async (body: Json, backend: Backend, signal: AbortSignal) => {
+    const source = tankStabilitySources.find(item => item.certificateId === body.certificateId);
+    const reference = source?.tanks.find(item => item.page === body.page);
+    if (!source || !reference) throw new DocumentError(404, 'TANK_STABILITY_PAGE_NOT_FOUND');
+    // Authorize against the certificate mapping with the caller's JWT. Only the derived object is read.
+    const path = await backend.fleetCertificatePath(source.certificateId);
+    if (!path) throw new DocumentError(404, 'DOCUMENT_NOT_FOUND');
+    const mapping = await backend.rpc('document_blob_lookup', { target_bucket: 'fleet-certificates', target_path: path });
+    if (mapping === null) throw new DocumentError(404, 'DOCUMENT_NOT_FOUND');
+    const original = document(mapping);
+    if (original.sha256 !== source.sha256 || mime(original.mime_type) !== 'application/pdf') {
+      throw new DocumentError(409, 'TANK_STABILITY_SOURCE_CHANGED');
+    }
+    if (reference.bytes < 1 || reference.bytes > MAX_STABILITY_PAGE_BYTES) throw new DocumentError(502, 'INVALID_TANK_STABILITY_PAGE');
+    const pathname = tankStabilityExcerptPath(source, reference);
+    const current = await deps.read(pathname, { access: 'private', abortSignal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) });
+    if (!current || current.statusCode !== 200 || current.blob.pathname !== pathname || current.blob.size !== reference.bytes
+      || mime(current.blob.contentType) !== 'application/pdf') {
+      await current?.stream?.cancel().catch(() => undefined);
+      throw new DocumentError(502, 'INVALID_TANK_STABILITY_PAGE');
+    }
+    const bytes = new Uint8Array(reference.bytes);
+    const reader = current.stream.getReader();
+    let offset = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (offset + value.byteLength > bytes.length) throw new DocumentError(502, 'INVALID_TANK_STABILITY_PAGE');
+        bytes.set(value, offset);
+        offset += value.byteLength;
+      }
+    } finally { await reader.cancel().catch(() => undefined); }
+    if (offset !== bytes.length || createHash('sha256').update(bytes).digest('hex') !== reference.sha256) {
+      throw new DocumentError(502, 'INVALID_TANK_STABILITY_PAGE');
+    }
+    return new Response(bytes, { headers: { ...HEADERS, 'Content-Type': 'application/pdf', 'Content-Length': String(bytes.length) } });
   };
   return async (request: Request): Promise<Response> => {
     if (request.method !== 'POST') return new Response(null, { status: 405, headers: { ...HEADERS, Allow: 'POST' } });
@@ -128,6 +172,7 @@ export function createDocumentBlobGateway(deps: Dependencies) {
         return response({ entries });
       }
       if (!storeId) throw new DocumentError(503, 'DOCUMENT_STORE_NOT_CONFIGURED');
+      if (body.operation === 'tank-stability-page') return await tankStabilityPage(body, backend, request.signal);
       if (body.operation === 'prepare') {
         const key = location(body);
         if (typeof body.bytes !== 'number' || !Number.isSafeInteger(body.bytes) || body.bytes < 1 || body.bytes > MAX_BYTES
@@ -220,6 +265,12 @@ const handler = createDocumentBlobGateway({
     return {
       user: () => authenticatedUser(url, key, jwt),
       rpc: async (name, args) => { const result = await client.rpc(name, args); rpcError(result.error); return result.data; },
+      fleetCertificatePath: async id => {
+        const result = await client.from('fleet_certificates').select('storage_path').eq('id', id)
+          .eq('storage_bucket', 'fleet-certificates').maybeSingle();
+        rpcError(result.error);
+        return result.data?.storage_path || null;
+      },
     };
   },
   register: async record => {
