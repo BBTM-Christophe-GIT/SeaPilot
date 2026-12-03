@@ -32,8 +32,9 @@ import { SeaOperationWaypointMapEditor } from './SeaOperationWaypointMapEditor';
 import { SeaOperationRegisterPane } from './SeaOperationRegisterPane';
 import { SeaOperationRegisterTree } from './SeaOperationRegisterTree';
 import { orderedFleetFuelLevels, SeaOperationFleetFuel, useSeaOperationFleetFuel } from './SeaOperationFleetFuel';
-import type { SeaOperationFleetFuelLevel } from './seaOperationFleetFuelQuery';
+import type { FleetFuelTank, SeaOperationFleetFuelLevel } from './seaOperationFleetFuelQuery';
 import { SeaOperationFuelTanksDialog } from './SeaOperationFuelTanksDialog';
+import { SeaOperationTankStabilityDialog } from './SeaOperationTankStabilityDialog';
 import { fetchSeaOperationRegisterConsumption, type SeaOperationRegisterConsumption } from './seaOperationRegisterConsumptionQuery';
 import { fetchSeaOperationProjectDocuments } from './seaOperationDocumentQueries';
 import type { SeaOperationPdfSection } from './seaOperationPdfSections';
@@ -230,6 +231,9 @@ export function SeaOperationsPage() {
   const [recordActionError, setRecordActionError] = useState('');
   const [consumptionAction, setConsumptionAction] = useState<ConsumptionAction | null>(null);
   const [fuelAction, setFuelAction] = useState<{ client: SupabaseClient; accessKey: string } | null>(null);
+  const [tankStabilityAction, setTankStabilityAction] = useState<{
+    client: SupabaseClient; accessKey: string; vesselId: number; tank: FleetFuelTank; trigger: HTMLButtonElement;
+  } | null>(null);
   const [consumptionRefresh, setConsumptionRefresh] = useState(0);
   const [registerConsumption, setRegisterConsumption] = useState<{
     client: SupabaseClient; accessKey: string; ids: string; result?: SeaOperationRegisterConsumption; error?: string;
@@ -263,6 +267,8 @@ export function SeaOperationsPage() {
   const consumptionDialog = consumptionAction?.client === client && consumptionAction.accessKey === accessKey
     ? consumptionAction : null;
   const fuelDialog = fuelAction?.client === client && fuelAction.accessKey === accessKey ? fuelAction : null;
+  const stabilityDialog = tankStabilityAction?.client === client && tankStabilityAction.accessKey === accessKey
+    ? tankStabilityAction : null;
   const savedConsumption = consumptionSave?.client === client && consumptionSave.accessKey === accessKey ? consumptionSave.data : undefined;
   const formConsumption = useSeaOperationConsumptionContext(client, editing && currentAccess ? record?.id : undefined, consumptionRefresh,
     `${accessKey}:${record?.version ?? ''}`, savedConsumption).response?.data;
@@ -298,6 +304,14 @@ export function SeaOperationsPage() {
     : navigationSpeedFor(mapRecord.draft, fleetFuel.rows, mapRecord.projectIsTowage);
   const fuelVessels = useMemo(() => orderedFleetFuelLevels(fleetFuel.rows ?? []), [fleetFuel.rows]);
   const preferredFuelVessel = fuelVessels.find(vessel => vessel.assignedToday);
+  const stabilityVessel = stabilityDialog && fuelVessels.find(vessel => vessel.vesselId === stabilityDialog.vesselId);
+  function openTankStability(vesselId: number, tank: FleetFuelTank, trigger: HTMLButtonElement) {
+    setTankStabilityAction({ client, accessKey, vesselId, tank, trigger });
+  }
+  function closeTankStability() {
+    setTankStabilityAction(null);
+    window.requestAnimationFrame(() => { if (stabilityDialog?.trigger.isConnected) stabilityDialog.trigger.focus(); });
+  }
   useEffect(() => {
     if (!account || !currentAccess) return;
     let active = true;
@@ -1108,7 +1122,8 @@ export function SeaOperationsPage() {
     {!editing && notice && <div className="so-alert so-success" role="status"><CheckCircle2 size={18} />{notice}</div>}
     {(!data || !currentAccess) && !error && <p role="status">Chargement des opérations en mer…</p>}
     {data && currentAccess && <>
-      <SeaOperationFleetFuel key={accessKey} {...fleetFuel} client={client} historyRefresh={consumptionRefresh} averages={registerConsumptionState?.result?.vesselAverages}
+      <SeaOperationFleetFuel key={accessKey} {...fleetFuel} client={client} onOpenTankStability={openTankStability}
+        historyRefresh={consumptionRefresh} averages={registerConsumptionState?.result?.vesselAverages}
         averagesError={registerConsumptionState?.error} onRetryAverages={() => setConsumptionRefresh(value => value + 1)} />
       <div className="so-register-workspace"><section className="so-register sp-panel"><header><div><h2>Registre des opérations</h2><p>Sélectionnez une opération pour consulter sa carte, sa fiche ou ses documents.</p></div><div className="so-filters sp-filters"><label className="so-search"><Search size={17} /><input aria-label="Rechercher une opération" placeholder="Projet, client ou navire…" value={search} onChange={(event) => setSearch(event.target.value)} /></label><select aria-label="Filtrer par état" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">Tous les états</option><option value="draft">Brouillons</option><option value="GO">GO signés</option><option value="NO_GO">NO GO signés</option></select></div></header>
       {records.length ? <SeaOperationRegisterTree records={records} vessels={sortedVessels} selectedId={mapSelectionId}
@@ -1358,13 +1373,16 @@ export function SeaOperationsPage() {
         setConsumptionRefresh(value => value + 1);
         setNotice('La consommation de l’opération a été enregistrée.');
       }} />}
-    {fuelDialog && <SeaOperationFuelTanksDialog client={client} vessels={fuelVessels}
+    {fuelDialog && <div hidden={Boolean(stabilityVessel)}><SeaOperationFuelTanksDialog client={client} vessels={fuelVessels}
       preferredVesselId={preferredFuelVessel?.vesselId}
+      onOpenTankStability={openTankStability}
       onClose={() => setFuelAction(null)} onSaved={() => {
       if (actionContext.current.client !== fuelDialog.client || actionContext.current.accessKey !== fuelDialog.accessKey) return;
       setFuelAction(null);
       fleetFuel.reload();
       setNotice('Le relevé des soutes a été enregistré.');
-    }} />}
+    }} /></div>}
+    {stabilityDialog && stabilityVessel && <SeaOperationTankStabilityDialog client={client}
+      vesselId={stabilityVessel.vesselId} vesselName={stabilityVessel.vesselName} tank={stabilityDialog.tank} onClose={closeTankStability} />}
     {record && currentAccess && <SeaOperationPrint record={record} />}</div>;
 }

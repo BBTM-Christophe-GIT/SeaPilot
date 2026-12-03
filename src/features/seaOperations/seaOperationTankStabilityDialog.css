@@ -1,0 +1,40 @@
+.so-stability-figure {
+  margin: 0;
+}
+
+.so-stability-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 16px;
+  row-gap: 8px;
+  margin-bottom: 12px;
+  color: var(--sp-muted);
+}
+
+.so-stability-page {
+  overflow: auto;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-panel-radius);
+  background: var(--sp-surface);
+}
+
+.so-stability-page img {
+  display: block;
+  width: min(100%, 760px);
+  height: auto;
+  margin-inline: auto;
+}
+
+.so-stability-page[data-zoomed='true'] img {
+  width: max(100%, 1100px);
+  max-width: none;
+}
+
+.so-stability-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}

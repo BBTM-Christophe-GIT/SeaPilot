@@ -1,6 +1,6 @@
 import { TriangleAlert } from 'lucide-react';
 import type { CSSProperties } from 'react';
-import { formatFuelVolume } from './seaOperationFuelVolume';
+import { formatFuelVolume, type FuelVolumeUnit } from './seaOperationFuelVolume';
 import './seaOperationStockGauge.css';
 
 type StockGaugeProps = {
@@ -8,15 +8,16 @@ type StockGaugeProps = {
   capacityLiters: number | null;
   fill: number | null;
   level: 'unknown' | 'critical' | 'warning' | 'normal';
+  volumeUnit?: FuelVolumeUnit;
 };
 
 const percent = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 1 });
-const gaugeVolume = (liters: number) => formatFuelVolume(liters, liters > 1000 ? 'm³' : 'L');
+const gaugeVolume = (liters: number, unit?: FuelVolumeUnit) => formatFuelVolume(liters, unit ?? (liters > 1000 ? 'm³' : 'L'));
 
-export function SeaOperationStockGauge({ fuelLiters, capacityLiters, fill, level }: StockGaugeProps) {
+export function SeaOperationStockGauge({ fuelLiters, capacityLiters, fill, level, volumeUnit }: StockGaugeProps) {
   const position = fill === null ? undefined : Math.min(Math.max(fill, 0), 1) * 100;
-  const current = fuelLiters === null ? 'Non renseigné' : gaugeVolume(fuelLiters);
-  const capacity = capacityLiters === null ? null : gaugeVolume(capacityLiters);
+  const current = fuelLiters === null ? 'Non renseigné' : gaugeVolume(fuelLiters, volumeUnit);
+  const capacity = capacityLiters === null ? null : gaugeVolume(capacityLiters, volumeUnit);
   const percentage = fill === null ? null : percent.format(fill);
   const status = level === 'critical' ? ' · Carburant critique' : level === 'warning' ? ' · Niveau de carburant bas' : '';
 

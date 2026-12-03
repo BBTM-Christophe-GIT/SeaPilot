@@ -12,3 +12,8 @@
 }
 .so-soutes-tank-visual[data-known="false"] { border-style: dashed; }
 .so-soutes-tank-visual span { width: 100%; background: var(--sp-category-marine); }
+.so-soutes-display-unit { justify-self: start; }
+.so-soutes-tank-reading, .so-latest-tank-level { position: relative; }
+.so-soutes-stability-button { flex: 0 0 auto; margin-inline-start: auto; }
+.so-soutes-stability-button::after { position: absolute; inset: 0; content: ''; cursor: pointer; }
+.so-soutes-stability-button:disabled::after { pointer-events: none; }

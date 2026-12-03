@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { compareFleetAssets, fleetIllustration, normalizeFleetName } from '../fleet/fleetDisplay';
 import { fleetConsumptionScale, SeaOperationVesselConsumption } from './SeaOperationFleetConsumption';
 import { SeaOperationFleetFuelHistory } from './SeaOperationFleetFuelHistory';
+import { SeaOperationTankDisplayUnits, type OpenTankStability } from './SeaOperationFuelTankVisual';
 import { SeaOperationLatestTankReading } from './SeaOperationLatestTankReading';
 import { SeaOperationSpeedDial } from './SeaOperationSpeedDial';
 import { SeaOperationStockGauge } from './SeaOperationStockGauge';
@@ -12,7 +13,7 @@ import {
   type FleetFuelNavigationProfile, type FleetSludgeTank, type SeaOperationFleetFuelCostSource,
   type SeaOperationFleetFuelLevel, type SeaOperationFleetFuelMonth,
 } from './seaOperationFleetFuelQuery';
-import { formatFuelVolume, fuelVolumeUnit } from './seaOperationFuelVolume';
+import { formatFuelVolume, fuelTankVolumeUnit, fuelVolumeUnit, type FuelTankDisplayUnit } from './seaOperationFuelVolume';
 import { seaOperationToday } from './seaOperationModel';
 import type { SeaOperationRegisterConsumption } from './seaOperationRegisterConsumptionQuery';
 import './seaOperationFleetFuel.css';
@@ -83,9 +84,11 @@ function FuelAutonomy({ label, profile, fuelLiters, maxSpeedKnots, scaleLimitKno
   </section>;
 }
 
-function FuelDetails({ vessel, averages, averagesError, scale, onRetryAverages }: ConsumptionDetails & {
-  vessel: SeaOperationFleetFuelLevel; scale: ReturnType<typeof fleetConsumptionScale>;
+function FuelDetails({ client, vessel, averages, averagesError, scale, onRetryAverages, onOpenTankStability }: ConsumptionDetails & {
+  client: SupabaseClient; vessel: SeaOperationFleetFuelLevel; scale: ReturnType<typeof fleetConsumptionScale>;
+  onOpenTankStability?: OpenTankStability;
 }) {
+  const [displayUnit, setDisplayUnit] = useState<FuelTankDisplayUnit>('auto');
   const { fuelLiters, capacityLiters, maxSpeedKnots, navigationProfiles, source, measuredAt,
     baselineDate, baselineFuelLiters, deductedFuelLiters, refuelLiters, latestTankReading, sludgeTank } = vessel;
   const includesCustomTanks = latestTankReading?.tanks.some(tank => tank.sectionName !== undefined);
@@ -93,14 +96,18 @@ function FuelDetails({ vessel, averages, averagesError, scale, onRetryAverages }
   const highestSpeed = Math.max(navigationProfiles?.normal?.speedKnots ?? 0, navigationProfiles?.towing?.speedKnots ?? 0);
   const scaleLimitKnots = vmax !== null && vmax >= highestSpeed ? vmax : highestSpeed > 0 ? Math.ceil(highestSpeed / 5) * 5 : null;
   const { fill, level } = tankLevel(fuelLiters, capacityLiters);
-  const volumeUnit = fuelVolumeUnit(capacityLiters);
+  const volumeUnit = fuelTankVolumeUnit(displayUnit, capacityLiters);
+  const selectedVolumeUnit = displayUnit === 'L' || displayUnit === 'm³' ? displayUnit : undefined;
   const sourceLabel = source === 'refuel' ? 'Avitaillement Conso' : source === 'baseline' ? 'Stock de référence' : 'Arrivée Conso';
-  const sludge = sludgeTank && sludgeTankLevel(sludgeTank);
+  const sludge = sludgeTank && sludgeTankLevel(sludgeTank, selectedVolumeUnit);
+  const tanks = latestTankReading && <SeaOperationLatestTankReading client={client} vesselId={vessel.vesselId}
+    reading={latestTankReading} standalone={includesCustomTanks} displayUnit={displayUnit} onDisplayUnitChange={setDisplayUnit}
+    onOpenTankStability={onOpenTankStability} />;
 
   return <>
     <section className="so-fuel-card-metric" aria-label="Soutes">
       <h3><span><ClipboardList size={16} aria-hidden="true" /></span>Soutes</h3>
-      <SeaOperationStockGauge fuelLiters={fuelLiters} capacityLiters={capacityLiters} fill={fill} level={level} />
+      <SeaOperationStockGauge fuelLiters={fuelLiters} capacityLiters={capacityLiters} fill={fill} level={level} volumeUnit={selectedVolumeUnit} />
       {source && (baselineDate || measuredAt) && <small className="so-fuel-stock-source">{sourceLabel}{' · '}{baselineDate
         ? <time dateTime={baselineDate}>{referenceDate.format(new Date(`${baselineDate}T12:00:00Z`))}</time>
         : measuredAt && <time dateTime={measuredAt}>{measuredDate.format(new Date(measuredAt))}</time>}</small>}
@@ -115,8 +122,9 @@ function FuelDetails({ vessel, averages, averagesError, scale, onRetryAverages }
           {sludge.percentage !== null && <strong>{sludge.percentage}</strong>}
         </dd>
       </dl>}
-      {latestTankReading && !includesCustomTanks && <SeaOperationLatestTankReading reading={latestTankReading} />}
-      {!latestTankReading && <small>Aucun relevé Soutes enregistré.</small>}
+      {!includesCustomTanks && tanks}
+      {!latestTankReading && <><SeaOperationTankDisplayUnits value={displayUnit} onChange={setDisplayUnit} />
+        <small>Aucun relevé Soutes enregistré.</small></>}
     </section>
     <section className="so-fuel-card-metric" aria-label="Autonomie estimée">
       <h3><span><Gauge size={16} aria-hidden="true" /></span>Autonomie estimée</h3>
@@ -128,7 +136,7 @@ function FuelDetails({ vessel, averages, averagesError, scale, onRetryAverages }
       <small>Tendance par rapport au mois précédent</small>
       <SeaOperationVesselConsumption vessel={vessel} averages={averages} scale={scale} error={averagesError} onRetry={onRetryAverages} />
     </section>
-    {latestTankReading && includesCustomTanks && <SeaOperationLatestTankReading reading={latestTankReading} standalone />}
+    {includesCustomTanks && tanks}
   </>;
 }
 
@@ -161,11 +169,11 @@ function FuelHistory({ client, vessel, refresh }: { client: SupabaseClient; vess
     costSource={current?.costSource} lastEntryDate={current?.lastEntryDate} loading={!current} error={current?.error} onRetry={reload} onYearChange={setYear} />;
 }
 
-function sludgeTankLevel({ capacityLiters, liters }: FleetSludgeTank) {
+function sludgeTankLevel({ capacityLiters, liters }: FleetSludgeTank, unit?: 'L' | 'm³') {
   const fill = liters === null ? null : liters / capacityLiters;
   const level = fill === null ? 'unknown' : fill >= .75 ? 'critical' : fill >= .6 ? 'warning' : 'normal';
   const status = level === 'critical' ? 'Niveau critique' : level === 'warning' ? 'Niveau élevé' : 'Niveau normal';
-  const volumeUnit = fuelVolumeUnit(capacityLiters);
+  const volumeUnit = unit ?? fuelVolumeUnit(capacityLiters);
   return {
     level, status,
     position: fill === null ? null : Math.min(fill * 100, 100),
@@ -216,8 +224,8 @@ function FuelCard({ vessel, detailId, expanded, onToggle }: {
   </li>;
 }
 
-export function SeaOperationFleetFuel({ client, historyRefresh, rows, error, reload, ...details }: ReturnType<typeof useSeaOperationFleetFuel> & ConsumptionDetails & {
-  client: SupabaseClient; historyRefresh: number;
+export function SeaOperationFleetFuel({ client, historyRefresh, rows, error, reload, onOpenTankStability, ...details }: ReturnType<typeof useSeaOperationFleetFuel> & ConsumptionDetails & {
+  client: SupabaseClient; historyRefresh: number; onOpenTankStability?: OpenTankStability;
 }) {
   const [expandedVesselId, setExpandedVesselId] = useState<number | null>(null);
   const detailId = useId();
@@ -237,7 +245,8 @@ export function SeaOperationFleetFuel({ client, historyRefresh, rows, error, rel
       hidden={!expandedVessel}>
       {expandedVessel && <>
         <FuelHistory key={expandedVessel.vesselId} client={client} vessel={expandedVessel} refresh={historyRefresh} />
-        <div className="so-fuel-existing-metrics"><FuelDetails vessel={expandedVessel} scale={scale} {...details} /></div>
+        <div className="so-fuel-existing-metrics"><FuelDetails key={expandedVessel.vesselId} client={client} vessel={expandedVessel}
+          scale={scale} onOpenTankStability={onOpenTankStability} {...details} /></div>
       </>}
     </section>
   </section>;

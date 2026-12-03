@@ -70,6 +70,52 @@ describe('fleet autonomy by navigation profile', () => {
   });
 });
 
+it('displays the latest tanks in the requested unit without changing the historical measurement or the stock', async () => {
+  const date = '2026-11-08';
+  const time = '08:30';
+  const port = { key: 'main-1', name: 'Caisse 1 - 25-P', capacityLiters: 13280, liters: 3980 };
+  const starboard = { key: 'main-2', name: 'Caisse 2 - 20-S', capacityLiters: 16790, liters: 8400 };
+  const empty = { key: 'main-3', name: 'Caisse 3 - 30-S', capacityLiters: 11980, liters: 0 };
+  const goury = { ...vessel, vesselId: 1, vesselName: 'GOURY', capacityLiters: 42050, fuelLiters: 12380,
+    latestTankReading: { date, time, superseded: false, updatesFuelBaseline: true, tanks: [port, starboard, empty] } };
+  const months = Array.from({ length: 12 }, (_, index) => ({ month: index + 1, liters: null, costEuros: null, unpricedLiters: 0 }));
+  const rpc = vi.fn(async (name: string) => name === 'sea_operation_fuel_tanks'
+    ? { error: null, data: { vesselId: 1, date, time, times: [time], canSetBaseline: false,
+      tanks: [{ ...port, soundingCode: '25P', soundingPoints: [[1590, 3980], [1870, 5310]] },
+        { ...starboard, soundingCode: '20S', soundingPoints: [[2480, 8400], [2810, 10070]] },
+        { ...empty, soundingCode: '30S', soundingPoints: [[350, 600], [430, 1200]] }],
+      reading: { version: 1, savedAt: '2026-11-08T08:30:00Z', mainLiters: 12380, superseded: false,
+        tanks: [{ ...port, unit: 'liters', value: 3980 }, { ...starboard, unit: 'm', value: 2.48, soundingCode: '20S' },
+          { ...empty, unit: 'liters', value: 0 }] } } }
+    : { error: null, data: { years: [], months, costSource: 'dpr' } });
+  const openStability = vi.fn();
+  render(<SeaOperationFleetFuel client={{ rpc } as unknown as SupabaseClient} historyRefresh={0} rows={[goury]} error={undefined}
+    reload={vi.fn()} onRetryAverages={vi.fn()} onOpenTankStability={openStability} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Détails carburant · GOURY' }));
+  await screen.findByText('Aucune consommation renseignée pour cette année.');
+  const latest = within(screen.getByRole('region', { name: 'Dernier relevé Soutes' }));
+  const unit = latest.getByLabelText('Unité d’affichage');
+  const meter = screen.getByRole('meter', { name: 'Stock de carburant' });
+  expect(latest.getByText('8,4 m³')).toBeVisible();
+  const button = latest.getByRole('button', { name: 'Consulter le barème ou le plan · Caisse 2 - 20-S' });
+  fireEvent.click(button);
+  expect(openStability).toHaveBeenCalledWith(1, starboard, button);
+  fireEvent.change(unit, { target: { value: 'L' } });
+  expect(latest.getByText('8 400 L')).toBeVisible();
+  expect(meter).toHaveAttribute('aria-valuetext', expect.stringMatching(/12\s380 L/u));
+  expect(rpc.mock.calls.map(([name]) => name)).not.toContain('sea_operation_fuel_tanks');
+
+  fireEvent.change(unit, { target: { value: 'm' } });
+  expect(await latest.findByText('2,48 m')).toBeVisible();
+  expect(latest.getByText('1,59 m')).toBeVisible();
+  expect(latest.getByText('Hauteur relevée')).toBeVisible();
+  expect(latest.getByText('Hauteur calculée selon le barème')).toBeVisible();
+  expect(latest.getByText('Hauteur indisponible')).toBeVisible();
+  expect(meter).toHaveAttribute('aria-valuetext', expect.stringContaining('12,38 m³'));
+  expect(rpc).toHaveBeenLastCalledWith('sea_operation_fuel_tanks', { p_vessel_id: 1, p_date: date, p_time: time });
+});
+
 describe('Sludges on the SUROIT fleet card', () => {
   function showSludges(liters: number | null) {
     const suroit: SeaOperationFleetFuelLevel = {

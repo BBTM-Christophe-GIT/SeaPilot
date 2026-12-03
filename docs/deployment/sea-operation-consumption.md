@@ -32,6 +32,26 @@ La carte affiche aussi la date, l’heure et les jauges par cuve du relevé Sout
 le plus récent par heure de mesure. Les valeurs de ce relevé restent distinctes
 du stock courant recalculé avec les DPR et les avitaillements.
 
+Dans la carte et dans la fenêtre **Soutes**, choisir **m³**, **L** ou **m**
+dans **Unité d’affichage**. Le réglage agit sur la lecture des jauges et conserve
+l’unité de saisie du relevé. En mètres, SeaPilot affiche la hauteur saisie ou
+interpole entre deux points du barème de la cuve, avec les conditions de mesure
+de ce barème. Les jauges indiquent **Hauteur indisponible** en l’absence de repère
+exploitable. Les totaux et capacités restent des volumes.
+
+Le bouton de la cuve ouvre un extrait d’une page de **Certificats flotte →
+Dossier de stabilité**. Les pages vérifiées couvrent onze cuves du GOURY, dont
+le **40S** en page **51**, les deux cuves du LE ROZEL et les deux cuves du
+LANDEMER. Le clic charge uniquement l’extrait, sous les droits de téléchargement
+du certificat. Le dossier du SUROIT renvoie à un livret de sondage distinct.
+La cuve générique du KROKDUR ne permet pas d’identifier une page de façon fiable.
+
+Après remplacement d’un certificat, vérifier son édition et extraire à nouveau
+les pages concernées. Déposer les extraits PDF d’une seule page dans le stockage
+Vercel Blob privé à `documents/sea-operation-stability/<sha256-du-dossier>/<page-physique>.pdf`.
+Renseigner la pagination, la taille et les empreintes du dossier et des extraits
+dans `seaOperationTankStabilitySources.ts` avant de publier le client.
+
 La carte du **SUROIT** affiche la jauge **Sludges** à côté de celle de carburant, d’après le dernier niveau
 de la cuve mesuré dans **Soutes**. La capacité vient de la fiche du navire.
 La ligne **Sludges** de la carte déployée indique le volume, la capacité et
