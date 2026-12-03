@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.130.11**, build **2026-12-03.003**, rétablit **Modifier** dans **Notes de service → Rappelées** pour les profils Administrateur et Direction. L’éditeur enregistre l’objet, la date, l’émetteur affiché et le contenu de la note rappelée. **Diffuser à nouveau** lance la rediffusion depuis la fiche. Appliquer `20261203090726_update_recalled_service_note_information.sql` avant le frontend. Cette migration vérifie le statut et la version de la note avant d’enregistrer la correction.
+
 La version **3.130.10**, build **2026-12-03.002**, corrige le doublon dans l’organigramme des navigants rattachés à **Direction & Administration**. Leur carte de direction garde son rang et les affectations en bordée sont conservées. Voir [Organigramme RH](./organigramme.md).
 
 La version **3.130.9**, build **2026-12-03.001**, ajoute **Collecte des déchets** et **Courant de terre** aux services portuaires des demandes d’escale. Le mail reprend les services cochés. Les détails d’escale regroupent le port, le quai et l’adresse de la capitainerie. L’adresse est mémorisée par port et par société, puis reprise comme destinataire du brouillon Gmail. Appliquer `20261203074700_port_call_harbour_emails.sql` avant le frontend. Voir [Demande d’escale](./port-call-requests.md).

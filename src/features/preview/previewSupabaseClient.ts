@@ -2966,9 +2966,13 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     if (note.scope === 'vessels' || note.scope === 'people') (Array.isArray(args.p_person_ids) ? args.p_person_ids : []).forEach((id) => people.push({ note_id: note.id, person_id: Number(id) }));
     return createPreviewQuery({ data: note.id, error: null });
   }
-  if (functionName === 'update_service_note_information') {
+  if (functionName === 'update_service_note_information' || functionName === 'update_recalled_service_note_information') {
     const note = previewRows('qhse_service_notes').find((row) => Number(row.id) === Number(args.p_note_id));
     if (!note) return createPreviewQuery({ data: null, error: { message: 'SERVICE_NOTE_INFORMATION_UPDATE_FORBIDDEN.' } });
+    if (functionName === 'update_recalled_service_note_information') {
+      if (note.status !== 'recalled') return createPreviewQuery({ data: null, error: { message: 'SERVICE_NOTE_UPDATE_RECALLED_ONLY.' } });
+      if (note.updated_at !== args.p_expected_updated_at) return createPreviewQuery({ data: null, error: { message: 'SERVICE_NOTE_UPDATE_STALE.' } });
+    }
     note.subject = String(args.p_subject || '');
     note.body = String(args.p_body || '');
     note.authored_on = String(args.p_authored_on || note.authored_on || '');

@@ -212,6 +212,7 @@ describe('ServiceNotesPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /Rappelées/ }));
     fireEvent.click(screen.getByText('Politique d’accès aux zones techniques'));
     expect(await screen.findByRole('heading', { name: 'Numéro supprimé' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Modifier' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Diffuser à nouveau' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Brouillons/ }));
@@ -220,6 +221,44 @@ describe('ServiceNotesPage', () => {
     expect(screen.getByRole('button', { name: 'Modifier' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Supprimer le brouillon' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Télécharger' })).toBeInTheDocument();
+  });
+
+  it.each(['admin', 'direction'] as const)('saves edits to a recalled note without publishing it as %s', async (role) => {
+    const notes = await serviceNoteQueries.fetchServiceNotes(previewSupabaseClient);
+    const recalled = notes.find((item) => item.status === 'recalled')!;
+    const load = vi.spyOn(serviceNoteQueries, 'fetchServiceNotes').mockResolvedValue([recalled]);
+    const update = vi.spyOn(serviceNoteQueries, 'updateRecalledServiceNoteInformation').mockImplementation(async (_client, _id, _version, input) => {
+      load.mockResolvedValue([{ ...recalled, subject: input.subject, body: input.body, authoredOn: input.authoredOn,
+        authorIdentitySnapshot: { ...recalled.authorIdentitySnapshot, display_name: input.authorDisplayName } }]);
+    });
+    const publish = vi.spyOn(serviceNoteQueries, 'publishServiceNote').mockResolvedValue(undefined);
+    try {
+      renderPage([role]);
+      fireEvent.click(await screen.findByRole('button', { name: /Rappelées/ }));
+      await act(async () => { fireEvent.click(screen.getByText(recalled.subject)); });
+      fireEvent.click(await screen.findByRole('button', { name: 'Modifier' }));
+      expect(screen.getByRole('textbox', { name: 'Objet' })).toHaveValue(recalled.subject);
+      expect(screen.getByRole('textbox', { name: 'Contenu' })).not.toBeEmptyDOMElement();
+
+      fireEvent.change(screen.getByRole('textbox', { name: 'Objet' }), { target: { value: 'Consignes de sécurité corrigées' } });
+      fireEvent.change(screen.getByLabelText('Date', { exact: true }), { target: { value: '2026-09-10' } });
+      fireEvent.change(screen.getByPlaceholderText('Prénom NOM'), { target: { value: 'Camille DURAND' } });
+      const body = screen.getByRole('textbox', { name: 'Contenu' });
+      body.innerHTML = '<p>La consigne corrigée figure dans cette note.</p>';
+      fireEvent.input(body);
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Enregistrer les informations' })); });
+
+      await screen.findByRole('heading', { name: 'Bibliothèque' });
+      expect(update).toHaveBeenCalledExactlyOnceWith(previewSupabaseClient, recalled.id, recalled.updatedAt, {
+        subject: 'Consignes de sécurité corrigées', body: expect.stringContaining('La consigne corrigée figure dans cette note.'),
+        authoredOn: '2026-09-10', authorDisplayName: 'Camille DURAND',
+      });
+      expect(publish).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: /Rappelées/ })).toHaveClass('is-active');
+      expect(screen.getByRole('heading', { name: 'Numéro supprimé' })).toBeInTheDocument();
+      expect(screen.getAllByText('Consignes de sécurité corrigées').length).toBeGreaterThan(0);
+      expect(screen.getByRole('button', { name: 'Diffuser à nouveau' })).toBeInTheDocument();
+    } finally { load.mockRestore(); update.mockRestore(); publish.mockRestore(); }
   });
 
   it('sorts notes by emission date from newest to oldest regardless of chronology number or vessel', () => {
@@ -246,9 +285,11 @@ describe('ServiceNotesPage', () => {
 
     expect(screen.queryByRole('button', { name: 'Nouvelle note' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Brouillons/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Rappelées/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Toutes' }));
     expect(screen.queryByText('Organisation des exercices trimestriels')).not.toBeInTheDocument();
     expect(screen.queryByText('Mise à jour du DUP de KROKDUR')).not.toBeInTheDocument();
+    expect(screen.queryByText('Politique d’accès aux zones techniques')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByText('NS 08-26'));
     expect(await screen.findByRole('button', { name: 'Télécharger' })).toBeInTheDocument();

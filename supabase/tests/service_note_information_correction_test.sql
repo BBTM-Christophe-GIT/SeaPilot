@@ -1,6 +1,6 @@
 begin;
 
-select plan(19);
+select plan(34);
 
 select has_function(
   'public',
@@ -28,35 +28,38 @@ select ok(
 insert into auth.users (id, email)
 values
   ('75000000-0000-0000-0000-000000000101', 'service-note-editor@example.invalid'),
-  ('75000000-0000-0000-0000-000000000102', 'service-note-reader@example.invalid');
+  ('75000000-0000-0000-0000-000000000102', 'service-note-reader@example.invalid'),
+  ('75000000-0000-0000-0000-000000000103', 'service-note-admin@example.invalid'),
+  ('75000000-0000-0000-0000-000000000104', 'service-note-foreign@example.invalid');
+
+insert into public.companies (code, name)
+values ('service-note-edit-foreign', 'Autre société de recette');
 
 insert into public.profiles (id, email, display_name, active_company_id)
 select fixture.id, fixture.email, fixture.display_name, company.id
 from (values
-  ('75000000-0000-0000-0000-000000000101'::uuid, 'service-note-editor@example.invalid', 'Diane Direction'),
-  ('75000000-0000-0000-0000-000000000102'::uuid, 'service-note-reader@example.invalid', 'Marc Marin')
-) fixture(id, email, display_name)
-cross join public.companies company
-where company.code = 'bbtm';
+  ('75000000-0000-0000-0000-000000000101'::uuid, 'service-note-editor@example.invalid', 'Diane Direction', 'bbtm'),
+  ('75000000-0000-0000-0000-000000000102'::uuid, 'service-note-reader@example.invalid', 'Marc Marin', 'bbtm'),
+  ('75000000-0000-0000-0000-000000000103'::uuid, 'service-note-admin@example.invalid', 'Ari Admin', 'bbtm'),
+  ('75000000-0000-0000-0000-000000000104'::uuid, 'service-note-foreign@example.invalid', 'Admin autre société', 'service-note-edit-foreign')
+) fixture(id, email, display_name, company_code)
+join public.companies company on company.code = fixture.company_code;
 
 insert into public.company_memberships (company_id, user_id, active)
-select company.id, fixture.user_id, true
-from (values
-  ('75000000-0000-0000-0000-000000000101'::uuid),
-  ('75000000-0000-0000-0000-000000000102'::uuid)
-) fixture(user_id)
-cross join public.companies company
-where company.code = 'bbtm'
+select profile.active_company_id, profile.id, true
+from public.profiles profile
+where profile.id::text like '75000000-0000-0000-0000-00000000010%'
 on conflict (company_id, user_id) do update set active = true;
 
 insert into public.user_roles (user_id, company_id, role_key)
-select fixture.user_id, company.id, fixture.role_key
+select fixture.user_id, profile.active_company_id, fixture.role_key
 from (values
   ('75000000-0000-0000-0000-000000000101'::uuid, 'direction'),
-  ('75000000-0000-0000-0000-000000000102'::uuid, 'marin')
+  ('75000000-0000-0000-0000-000000000102'::uuid, 'marin'),
+  ('75000000-0000-0000-0000-000000000103'::uuid, 'admin'),
+  ('75000000-0000-0000-0000-000000000104'::uuid, 'admin')
 ) fixture(user_id, role_key)
-cross join public.companies company
-where company.code = 'bbtm';
+join public.profiles profile on profile.id = fixture.user_id;
 
 insert into public.people (company_id, user_id, first_name, last_name, function_label, hired_on, active)
 select company.id, fixture.user_id, fixture.first_name, fixture.last_name, fixture.function_label, current_date - 365, true
@@ -95,6 +98,24 @@ select set_config(
   false
 );
 
+insert into public.qhse_service_notes (
+  company_id, chronology_code, subject, body, scope, status, author_person_id,
+  author_identity_snapshot, author_signature_snapshot, authored_on, published_at,
+  published_by, created_by, last_recalled_at, last_recalled_by, last_recalled_chronology_code
+)
+select company_id, '', 'Ancien objet rappelé', body, scope, 'recalled', author_person_id,
+  author_identity_snapshot, author_signature_snapshot, authored_on, published_at,
+  published_by, created_by, current_timestamp - interval '1 day', published_by, 'NS RECALLED CORRECTION TEST'
+from public.qhse_service_notes where id = current_setting('test.service_note_correction.id')::bigint;
+
+select set_config('test.service_note_correction.recalled_id', id::text, true),
+  set_config('test.service_note_correction.recalled_updated_at', updated_at::text, true),
+  set_config('test.service_note_correction.recalled_unchanged', (
+    (to_jsonb(note) - array['subject', 'body', 'authored_on', 'updated_at', 'author_identity_snapshot'])
+    || jsonb_build_object('author_identity_snapshot', author_identity_snapshot - 'display_name')
+  )::text, true)
+from public.qhse_service_notes note where last_recalled_chronology_code = 'NS RECALLED CORRECTION TEST';
+
 insert into public.qhse_service_note_recipients (
   company_id, note_id, user_id, person_id,
   first_name_snapshot, last_name_snapshot, function_snapshot
@@ -105,7 +126,7 @@ from public.qhse_service_notes note
 join public.people person
   on person.company_id = note.company_id
  and person.user_id = '75000000-0000-0000-0000-000000000102'
-where note.id = current_setting('test.service_note_correction.id')::bigint;
+where note.id in (current_setting('test.service_note_correction.id')::bigint, current_setting('test.service_note_correction.recalled_id')::bigint);
 
 insert into public.qhse_service_note_signatures (
   company_id, note_id, recipient_id, user_id, person_id, identity_snapshot,
@@ -114,7 +135,7 @@ insert into public.qhse_service_note_signatures (
 select recipient.company_id, recipient.note_id, recipient.id, recipient.user_id, recipient.person_id,
        jsonb_build_object('display_name', 'Marc MARIN'), null, null, null, true, 'historical_assumed'
 from public.qhse_service_note_recipients recipient
-where recipient.note_id = current_setting('test.service_note_correction.id')::bigint;
+where recipient.note_id in (current_setting('test.service_note_correction.id')::bigint, current_setting('test.service_note_correction.recalled_id')::bigint);
 
 set local role authenticated;
 select set_config('request.jwt.claim.role', 'authenticated', true);
@@ -167,6 +188,105 @@ select throws_ok(
   'a Marin cannot correct a service note'
 );
 select is((select subject from public.qhse_service_notes where id = current_setting('test.service_note_correction.id')::bigint), 'Objet complété', 'the forbidden attempt changes nothing');
+
+select ok(has_function_privilege(
+  'authenticated', 'public.update_recalled_service_note_information(bigint,text,text,date,text,timestamptz)', 'EXECUTE'
+), 'the recalled-note correction RPC is available to authenticated clients');
+select ok(not has_function_privilege(
+  'anon', 'public.update_recalled_service_note_information(bigint,text,text,date,text,timestamptz)', 'EXECUTE'
+), 'anonymous clients cannot invoke the recalled-note correction RPC');
+select throws_ok($$
+  select public.update_recalled_service_note_information(
+    current_setting('test.service_note_correction.recalled_id')::bigint, 'Altération Marin', 'Altération',
+    current_date, 'Marc MARIN', current_setting('test.service_note_correction.recalled_updated_at')::timestamptz
+  )
+$$, '42501', 'SERVICE_NOTE_INFORMATION_UPDATE_FORBIDDEN.', 'Marin cannot update a recalled note');
+
+select set_config('request.jwt.claim.sub', '75000000-0000-0000-0000-000000000104', true);
+select throws_ok($$
+  select public.update_recalled_service_note_information(
+    current_setting('test.service_note_correction.recalled_id')::bigint, 'Autre société', 'Altération',
+    current_date, 'Autre admin', current_setting('test.service_note_correction.recalled_updated_at')::timestamptz
+  )
+$$, '42501', 'SERVICE_NOTE_INFORMATION_UPDATE_FORBIDDEN.', 'Admin from another company cannot update the note');
+
+select set_config('request.jwt.claim.sub', '75000000-0000-0000-0000-000000000101', true);
+select throws_ok($$
+  select public.update_recalled_service_note_information(
+    id, 'Note rediffusée', 'Altération', current_date, 'Diane Direction', updated_at
+  )
+  from public.qhse_service_notes where id = current_setting('test.service_note_correction.id')::bigint
+$$, '23514', 'SERVICE_NOTE_UPDATE_RECALLED_ONLY.', 'the recalled-note editor cannot update a published note');
+select throws_ok($$
+  select public.update_recalled_service_note_information(
+    current_setting('test.service_note_correction.recalled_id')::bigint, ' ', 'Nouveau contenu',
+    current_date, 'Diane Direction', current_setting('test.service_note_correction.recalled_updated_at')::timestamptz
+  )
+$$, '23514', 'SERVICE_NOTE_SUBJECT_INVALID.', 'the recalled-note editor uses the existing validation');
+select is(
+  public.update_recalled_service_note_information(
+    current_setting('test.service_note_correction.recalled_id')::bigint, ' Objet corrigé ', '<p>Contenu corrigé</p>',
+    current_date - 2, ' Émetteur corrigé ', current_setting('test.service_note_correction.recalled_updated_at')::timestamptz
+  ),
+  current_setting('test.service_note_correction.recalled_id')::bigint,
+  'Direction can update the recalled note'
+);
+select is(
+  (
+    select jsonb_build_array(subject, body, authored_on, author_identity_snapshot->>'display_name')
+    from public.qhse_service_notes where id = current_setting('test.service_note_correction.recalled_id')::bigint
+  ),
+  jsonb_build_array('Objet corrigé', '<p>Contenu corrigé</p>', current_date - 2, 'Émetteur corrigé'),
+  'only the permitted document fields are updated'
+);
+select is(
+  (
+    select (to_jsonb(note) - array['subject', 'body', 'authored_on', 'updated_at', 'author_identity_snapshot'])
+      || jsonb_build_object('author_identity_snapshot', author_identity_snapshot - 'display_name')
+    from public.qhse_service_notes note where id = current_setting('test.service_note_correction.recalled_id')::bigint
+  ),
+  current_setting('test.service_note_correction.recalled_unchanged')::jsonb,
+  'the publication, recall audit, chronology, signature and identity attributes remain unchanged'
+);
+select is(
+  (select count(*) from public.qhse_service_note_signatures signature
+    join public.qhse_service_note_recipients recipient on recipient.id = signature.recipient_id
+    where signature.note_id = current_setting('test.service_note_correction.recalled_id')::bigint
+      and signature.signature_kind = 'historical_assumed' and signature.read_confirmed),
+  1::bigint,
+  'the existing recipient and signature remain attached'
+);
+select isnt(
+  (select updated_at from public.qhse_service_notes where id = current_setting('test.service_note_correction.recalled_id')::bigint),
+  current_setting('test.service_note_correction.recalled_updated_at')::timestamptz,
+  'a correction advances the optimistic concurrency token'
+);
+select throws_ok($$
+  select public.update_recalled_service_note_information(
+    current_setting('test.service_note_correction.recalled_id')::bigint, 'Autre correction', 'Nouveau contenu',
+    current_date, 'Diane Direction', current_setting('test.service_note_correction.recalled_updated_at')::timestamptz
+  )
+$$, 'PT409', 'SERVICE_NOTE_UPDATE_STALE.', 'a stale editor cannot overwrite the latest correction');
+select throws_ok($$
+  select public.update_recalled_service_note_information(
+    current_setting('test.service_note_correction.recalled_id')::bigint, 'Autre correction', 'Nouveau contenu',
+    current_date, 'Diane Direction', null
+  )
+$$, 'PT409', 'SERVICE_NOTE_UPDATE_STALE.', 'omitting the timestamp cannot bypass the stale edit guard');
+
+select set_config('request.jwt.claim.sub', '75000000-0000-0000-0000-000000000103', true);
+select lives_ok($$
+  select public.update_recalled_service_note_information(
+    id, 'Correction Admin', 'Nouveau contenu Admin', current_date, 'Ari Admin', updated_at
+  )
+  from public.qhse_service_notes where id = current_setting('test.service_note_correction.recalled_id')::bigint
+$$, 'an administrator of the current company can update a recalled note');
+select is(
+  (select jsonb_build_array(subject, status) from public.qhse_service_notes
+    where id = current_setting('test.service_note_correction.recalled_id')::bigint),
+  jsonb_build_array('Correction Admin', 'recalled'),
+  'the administrator correction is recorded without rediffusion'
+);
 
 select * from finish();
 rollback;

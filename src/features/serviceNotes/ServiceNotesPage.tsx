@@ -14,7 +14,7 @@ import {
   buildOfficeDesktopUrl, createServiceNoteAttachmentUrl, createServiceNoteDraft, createServiceNoteSignatureUrl, createServiceNoteSourceUrl,
   deleteServiceNoteAttachment, deleteServiceNoteDraft, fetchServiceNoteLinkOptions, fetchServiceNotes,
   fetchServiceNoteTargetingOptions, formatServiceNoteDate, linkServiceNoteRecord, publishServiceNote, recallServiceNote, saveServiceNoteDraft,
-  signServiceNote, updateServiceNoteInformation, uploadServiceNoteAttachment,
+  signServiceNote, updateRecalledServiceNoteInformation, uploadServiceNoteAttachment,
   type ServiceNote, type ServiceNoteAttachment, type ServiceNoteDraftInput, type ServiceNoteLinkOption,
   type ServiceNoteInformationInput, type ServiceNoteTargetingOptions,
 } from './serviceNoteQueries';
@@ -38,6 +38,9 @@ function serviceNoteStatusLabel(status: ServiceNote['status']): string {
 function serviceNoteDisplayCode(note: ServiceNote): string {
   if (note.chronologyCode) return note.chronologyCode;
   return note.status === 'recalled' ? 'Numéro supprimé' : 'Numéro à la diffusion';
+}
+function canEditServiceNote(note: ServiceNote): boolean {
+  return note.status === 'draft' || note.status === 'recalled';
 }
 function percent(value: number, total: number): number {
   return total ? Math.round((value / total) * 100) : 0;
@@ -479,6 +482,7 @@ interface InformationEditorProps {
 }
 
 function ServiceNoteInformationEditor({ note, client, authorSignatureUrl, signatureUrls, onBack, onSaved }: InformationEditorProps) {
+  const [expectedUpdatedAt] = useState(note.updatedAt);
   const [information, setInformation] = useState<ServiceNoteInformationInput>({
     subject: note.subject,
     body: note.body,
@@ -512,7 +516,7 @@ function ServiceNoteInformationEditor({ note, client, authorSignatureUrl, signat
     setSaveState('saving');
     setMessage('');
     try {
-      await updateServiceNoteInformation(client, note.id, information);
+      await updateRecalledServiceNoteInformation(client, note.id, expectedUpdatedAt, information);
       setSaveState('saved');
       await onSaved(note.id);
     } catch (error) {
@@ -524,8 +528,8 @@ function ServiceNoteInformationEditor({ note, client, authorSignatureUrl, signat
   return (
     <section className="service-note-editor">
       <header className="service-note-editor-header">
-        <button className="service-note-back-button" onClick={onBack} type="button"><ArrowLeft size={18} /> Bibliothèque</button>
-        <div><span>QHSE · CORRECTION D’INFORMATIONS</span><h1>{information.subject || serviceNoteDisplayCode(note)}</h1></div>
+        <button className="service-note-back-button" disabled={saveState === 'saving'} onClick={onBack} type="button"><ArrowLeft size={18} /> Bibliothèque</button>
+        <div><span>QHSE · NOTE RAPPELÉE</span><h1>{information.subject || serviceNoteDisplayCode(note)}</h1></div>
         <div className={`service-note-save-state is-${saveState}`} aria-live="polite">
           {saveState === 'saving' ? <LoaderCircle className="is-spinning" size={15} /> : saveState === 'error' ? <CircleAlert size={15} /> : <Check size={15} />}
           {saveState === 'saving' ? 'Enregistrement…' : saveState === 'error' ? 'Non enregistré' : saveState === 'saved' ? 'Informations enregistrées' : 'Prêt à enregistrer'}
@@ -534,7 +538,7 @@ function ServiceNoteInformationEditor({ note, client, authorSignatureUrl, signat
 
       <div className="service-note-editor-layout">
         <div className="service-note-form-panel">
-          <div className="service-note-private-banner"><ShieldCheck size={20} /><p><strong>Statut et workflow inchangés</strong><span>Le chrono, le périmètre, les destinataires, les signatures et les pièces jointes sont verrouillés.</span></p></div>
+          <div className="service-note-private-banner"><ShieldCheck size={20} /><p><strong>Note visible par Administration et Direction</strong><span>Après l’enregistrement, la commande Diffuser à nouveau est disponible depuis la fiche de la note.</span></p></div>
           <section className="service-note-form-section">
             <header><span>01</span><div><h2>Informations du document</h2><p>Corrigez uniquement les informations manquantes ou incomplètes.</p></div></header>
             <div className="service-note-form-grid">
@@ -617,7 +621,7 @@ export function ServiceNotesPage() {
   }, [client, currentPerson, searchParams]);
 
   const selectedNote = visibleNotes.find((note) => note.id === selectedId) || null;
-  const editingNote = isManager ? visibleNotes.find((note) => note.id === editingId) || null : null;
+  const editingNote = isManager ? visibleNotes.find((note) => note.id === editingId && canEditServiceNote(note)) || null : null;
   const latestPublishedNoteId = useMemo(() => visibleNotes
     .filter((note) => note.status === 'published')
     .sort((left, right) => {
@@ -772,7 +776,7 @@ export function ServiceNotesPage() {
         setEditingId(null); setSelectedId(id); setFilter('published'); setQuery(''); setVesselFilter('');
         setSearchParams({ note: String(id) });
       }} vessels={vessels} />
-    : <ServiceNoteInformationEditor authorSignatureUrl={authorSignatureUrl} client={client} note={editingNote} onBack={() => setEditingId(null)} onSaved={async (id) => {
+    : <ServiceNoteInformationEditor key={editingNote.id} authorSignatureUrl={authorSignatureUrl} client={client} note={editingNote} onBack={() => setEditingId(null)} onSaved={async (id) => {
         await reload(id);
         setEditingId(null); setSelectedId(id); setSearchParams({ note: String(id) });
       }} signatureUrls={signatureUrls} />;
@@ -811,7 +815,7 @@ export function ServiceNotesPage() {
           {selectedNote ? <>
             <header><div><span>{selectedNote.status === 'draft' ? 'BROUILLON PRIVÉ' : selectedNote.status === 'recalled' ? 'ARCHIVE · RAPPELÉE' : selectedNote.sourceKind === 'sharepoint' ? 'ARCHIVE SHAREPOINT' : serviceNoteStatusLabel(selectedNote.status).toUpperCase()}</span><h2>{serviceNoteDisplayCode(selectedNote)}</h2><p>{selectedNote.subject}</p></div><button aria-label="Fermer le détail" onClick={() => { setSelectedId(null); setSearchParams({}); }} type="button"><X size={18} /></button></header>
             <div className="service-note-detail-actions">
-              {selectedNote.status === 'draft' && isManager ? <button onClick={() => setEditingId(selectedNote.id)} type="button"><PenLine size={16} /> Modifier</button> : null}
+              {isManager && canEditServiceNote(selectedNote) ? <button disabled={isBusy} onClick={() => setEditingId(selectedNote.id)} type="button"><PenLine size={16} /> Modifier</button> : null}
               {selectedNote.status === 'draft' && isManager ? <button className="is-publish" disabled={isBusy || !hasActiveSignature} onClick={() => void handlePublishDraft()} title={!hasActiveSignature ? 'Une signature active est requise pour diffuser.' : undefined} type="button"><Send size={16} /> Diffuser</button> : null}
               {selectedNote.status === 'draft' && isManager ? <button className="is-danger" disabled={isBusy} onClick={() => void handleDeleteDraft()} type="button"><Trash2 size={16} /> Supprimer le brouillon</button> : null}
               {selectedNote.status === 'published' && selectedNote.id === latestPublishedNoteId && isManager ? <button className="is-recall" disabled={isBusy} onClick={() => void handleRecall()} type="button"><RotateCcw size={16} /> Rappeler</button> : null}
