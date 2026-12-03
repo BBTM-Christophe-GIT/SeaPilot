@@ -140,15 +140,13 @@
   margin: 4px 0 0;
 }
 
-.port-call-check,
-.port-call-choices label {
+.port-call-check {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 
-.port-call-check input,
-.port-call-choices input {
+.port-call-check input {
   margin: 0;
   accent-color: var(--sp-primary);
 }
@@ -156,10 +154,18 @@
 .port-call-choices {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   gap: 4px 20px;
   padding: 4px 0 0;
   margin: 0;
   border: 0;
+}
+
+.port-call-choice-detail {
+  display: grid;
+  gap: var(--sp-space-2);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .port-call-choices legend {
@@ -249,7 +255,6 @@
 
 @media (pointer: coarse) {
   .port-call-check,
-  .port-call-choices label,
   .port-call-field > input,
   .port-call-field > select {
     min-height: 44px;

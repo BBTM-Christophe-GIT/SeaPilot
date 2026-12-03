@@ -198,6 +198,31 @@ describe('modèle du mail de demande d’escale', () => {
     expect(buildPortCallMail({ ...mailInput, supplies: ['Carburant'] }).text).toContain('devra s’avitailler en carburant.');
   });
 
+  it('ajoute la quantité normalisée à la collecte des déchets et échappe le texte en HTML', () => {
+    const mail = buildPortCallMail({
+      ...mailInput, services: ['Collecte des déchets', 'Courant de terre'], wasteQuantity: ' 2 sacs\n & <1 bac> ',
+    });
+
+    expect(mail.text).toContain('- Collecte des déchets – 2 sacs & <1 bac>\n- Courant de terre');
+    expect(mail.html).toContain('<li>Collecte des déchets – 2 sacs &amp; &lt;1 bac&gt;</li><li>Courant de terre</li>');
+  });
+
+  it.each([undefined, ' \t\n '])('conserve le libellé de la collecte quand la quantité est vide', (wasteQuantity) => {
+    const mail = buildPortCallMail({ ...mailInput, services: ['Collecte des déchets'], wasteQuantity });
+
+    expect(mail.text).toContain('- Collecte des déchets\n');
+    expect(mail.html).toContain('<li>Collecte des déchets</li>');
+  });
+
+  it('omet la quantité si la collecte des déchets est décochée', () => {
+    const mail = buildPortCallMail({ ...mailInput, services: ['Courant de terre'], wasteQuantity: '2 sacs' });
+
+    expect(mail.text).not.toContain('2 sacs');
+    expect(mail.html).not.toContain('2 sacs');
+    expect(mail.text).not.toContain('Collecte des déchets');
+    expect(mail.html).not.toContain('Collecte des déchets');
+  });
+
   it('échappe la saisie interactive avant l’aperçu HTML et omet les contacts manquants', () => {
     const mail = buildPortCallMail({
       ...mailInput, callQuay: '<img src=x>', vesselName: 'KROKDUR', vesselPhone: null, vesselEmail: null, captainName: 'Hélène <Martin>',
