@@ -1,7 +1,7 @@
 .so-page { color: var(--sp-text); max-width: 1500px; margin: 0 auto; }
 .so-page * { box-sizing: border-box; }
-.so-page button:not(.planning-ribbon-command) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--sp-primary); background: var(--sp-primary); color: white; padding: 10px 14px; border-radius: var(--sp-panel-radius); font: inherit; font-size: .83rem; font-weight: 650; cursor: pointer; }
-.so-page button:not(.planning-ribbon-command):hover:not(:disabled) { background: var(--sp-primary-hover); }
+.so-page button:not(.planning-ribbon-command, .so-latest-tank, .so-soutes-tank-target) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--sp-primary); background: var(--sp-primary); color: white; padding: 10px 14px; border-radius: var(--sp-panel-radius); font: inherit; font-size: .83rem; font-weight: 650; cursor: pointer; }
+.so-page button:not(.planning-ribbon-command, .so-latest-tank, .so-soutes-tank-target):hover:not(:disabled) { background: var(--sp-primary-hover); }
 .so-page button:disabled { opacity: .5; cursor: not-allowed; }
 .so-page button:focus-visible, .so-page input:focus-visible, .so-page select:focus-visible, .so-page textarea:focus-visible, .so-page summary:focus-visible { outline: 3px solid var(--sp-focus); outline-offset: 3px; }
 .so-page button.so-secondary { color: var(--sp-text); background: var(--sp-surface); border-color: var(--sp-border-strong); }

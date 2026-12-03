@@ -43,7 +43,8 @@ le plus haut publié à 98 %, par exemple 3,92 m sur la 25-P. Les jauges indique
 des volumes.
 
 Un clic sur la carte de la cuve ouvre un extrait d’une page de **Certificats flotte →
-Dossier de stabilité**. Les pages vérifiées couvrent onze cuves du GOURY, dont
+Dossier de stabilité**. Le fond neutre de la carte se teinte légèrement au survol
+avec la souris. Les pages vérifiées couvrent onze cuves du GOURY, dont
 le **40S** en page **51**, les deux cuves du LE ROZEL et les deux cuves du
 LANDEMER. Le clic charge uniquement l’extrait, sous les droits de téléchargement
 du certificat. Le dossier du SUROIT renvoie à un livret de sondage distinct.
