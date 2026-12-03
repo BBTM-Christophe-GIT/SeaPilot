@@ -56,7 +56,7 @@ describe('Manuel d’utilisation', () => {
   it('covers every module permitted by the Marin catalog, including the documentary route', () => {
     const modules = APP_MODULES.filter((module) => module.allowedRoles.includes('marin'));
     expect(getManualModules(modules).map((module) => module.key)).toEqual(modules.map((module) => module.key));
-    expect(MANUAL_GUIDES.marad?.access).toContain('attente de migration');
+    expect(MANUAL_GUIDES.marad?.access).toContain('lecture seule');
     expect(MANUAL_GUIDES.technicalDocuments?.access).toContain('attente de migration');
   });
 

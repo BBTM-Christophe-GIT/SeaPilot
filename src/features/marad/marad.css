@@ -1,0 +1,69 @@
+.marad-page {
+  display: grid;
+  min-width: 0;
+  gap: var(--sp-space-4);
+  color: var(--sp-text);
+  font-family: var(--sp-font);
+}
+
+.marad-page > .sp-module-header {
+  margin-bottom: 0;
+}
+
+.marad-page .module-family {
+  color: var(--sp-primary);
+}
+
+.marad-page__portal {
+  text-decoration: none;
+}
+
+.marad-page__panel {
+  display: grid;
+  gap: var(--sp-space-4);
+}
+
+.marad-page__panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-space-3);
+}
+
+.marad-page__panel-header h2 {
+  margin: 0;
+  color: var(--sp-heading);
+  font-size: inherit;
+}
+
+.marad-page__panel p {
+  margin: 0;
+  color: var(--sp-muted);
+  font-size: var(--sp-subtitle-size);
+  line-height: 1.5;
+}
+
+.marad-page__metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--sp-space-3);
+  margin: var(--sp-space-4) 0 0;
+}
+
+.marad-page__metric {
+  display: grid;
+  align-content: space-between;
+  gap: var(--sp-space-2);
+  padding: var(--sp-space-3);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-panel-radius);
+  background: var(--sp-surface-subtle);
+}
+
+.marad-page__metric dd {
+  margin: 0;
+  color: var(--sp-heading);
+  font-size: var(--sp-title-size);
+  font-weight: 700;
+}

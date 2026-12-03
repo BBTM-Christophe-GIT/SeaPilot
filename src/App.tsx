@@ -24,6 +24,7 @@ import type { RoleKey } from './features/permissions/roles';
 import { LIFTING_SECTIONS } from './features/lifting/liftingSections';
 
 const OrganigrammePage = lazy(() => import('./features/organigramme/OrganigrammePage').then((module) => ({ default: module.OrganigrammePage })));
+const MaradPage = lazy(() => import('./features/marad/MaradPage').then((module) => ({ default: module.MaradPage })));
 const UsefulLinksPage = lazy(() => import('./features/usefulLinks/UsefulLinksPage').then((module) => ({ default: module.UsefulLinksPage })));
 const PharmacyPage = lazy(() => import('./features/pharmacy/PharmacyPage').then((module) => ({ default: module.PharmacyPage })));
 const WorkingTimePage = lazy(() => import('./features/workingTime/WorkingTimePage').then((module) => ({ default: module.WorkingTimePage })));
@@ -97,6 +98,8 @@ export default function App({ previewModeOverride }: AppProps) {
               element={
                 module.key === 'regulatoryLibrary' || module.key === 'regulatorySafety' || module.key === 'regulatoryTransport' ? (
                   <Suspense fallback={<div className="admin-state" role="status">Chargement de la bibliothèque réglementaire…</div>}><RegulatoryLibraryPage key={module.key} category={module.key === 'regulatorySafety' ? 'safety' : module.key === 'regulatoryTransport' ? 'transport' : undefined} /></Suspense>
+                ) : module.key === 'marad' ? (
+                  <Suspense fallback={<div className="admin-state" role="status">Chargement de Marad…</div>}><MaradPage /></Suspense>
                 ) : module.key === 'usefulLinks' ? (
                   <Suspense fallback={<div className="admin-state" role="status">Chargement des liens utiles…</div>}><UsefulLinksPage /></Suspense>
                 ) : module.key === 'pharmacy' ? (
