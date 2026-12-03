@@ -5,7 +5,7 @@ import type { AppContextMenuPosition } from '../../components/AppContextMenu';
 import { OrgPersonCardMenu, OrgTemporaryFunctionDialog } from './OrgPersonCardActions';
 import type { OrgCardColor } from './organigrammeCardColors';
 import type { OrgBounds, OrgBox, OrgCrewCard, OrgDiagram } from './organigrammeDiagram';
-import { orgLocalDate, type OrgData } from './organigrammeModel';
+import { orgCanAppearUnassigned, orgLocalDate, type OrgData } from './organigrammeModel';
 import { saveOrgCardColor, saveOrgTemporaryFunction } from './organigrammeQueries';
 import { moveOrgWatchMember, orgCanReceiveMember, orgDestinationLabel, orgTransferFleet, removeOrgWatchMember, type OrgWatchDestination } from './organigrammeTransfers';
 import { useOrgCanvasPan } from './useOrgCanvasPan';
@@ -68,7 +68,7 @@ export function OrgDiagramCanvas({ canvasRef, diagram, imageSrc, imageAlt, zoom,
   const assignment = current && !locked && menuPerson && menuWatch?.watchId != null && menuWatch.memberIds.has(menuPerson.id)
     ? { person: menuPerson, watch: menuWatch, watchId: menuWatch.watchId } : null;
   const leavesUnassigned = assignment &&
-    !data.people.some((person) => person.id === assignment.person.id && person.population === 'sedentary') &&
+    data.people.some((person) => person.id === assignment.person.id && orgCanAppearUnassigned(data, person)) &&
     !destinations.some((watch) => watch.watchId !== assignment.watchId && watch.memberIds.has(assignment.person.id));
   const cards = useMemo(() => current ? diagram.boxes.flatMap((box) => {
     const crew = box.crew;

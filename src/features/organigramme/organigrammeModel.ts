@@ -59,6 +59,11 @@ export function orgOfficeResponsibilities(data: OrgData): OrgSupportDraft[] {
   return [...configured, ...defaults].sort((a, b) => (Number(a.rank) || 99) - (Number(b.rank) || 99) || a.position - b.position || a.name.localeCompare(b.name, 'fr'));
 }
 
+export function orgCanAppearUnassigned(data: Pick<OrgData, 'support'>, person: OrgPerson): boolean {
+  return person.population !== 'sedentary'
+    && !data.support.some((entry) => entry.category === 'office' && entry.personId === person.id);
+}
+
 function officeRoles(label: string): OrgOfficeRole[] {
   const clauses = label.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr')
     .split(/[·;/|,]|\s+[-–—]\s+/).map((part) => part.trim());
@@ -142,7 +147,7 @@ export function buildOrganigramme(data: OrgData, options: OrgOptions): OrgSectio
   }
   if (options.includeUnassigned && options.vesselIds === null) {
     const assigned = new Set(memberships.map((row) => row.personId));
-    const remaining = data.people.filter((person) => person.population !== 'sedentary' && !assigned.has(person.id));
+    const remaining = data.people.filter((person) => !assigned.has(person.id) && orgCanAppearUnassigned(data, person));
     const groups = new Map<string, OrgMember[]>();
     remaining.forEach((person) => {
       const item = { ...member(person), watchId: null };

@@ -277,6 +277,15 @@ describe('OrgDiagramCanvas', () => {
     expect(screen.queryByRole('menuitem', { name: 'Remettre sans affectation' })).not.toBeInTheDocument();
   });
 
+  it('labels removal from the only watch of someone with a linked office responsibility', () => {
+    setup({}, { ...chart, support: [...chart.support, {
+      id: 21, personId: 2, name: 'Élodie MARTIN', category: 'office', functionLabel: 'Direction', position: 2, rank: '2',
+    }] });
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Déplacer Élodie MARTIN' }));
+    expect(screen.getByRole('menuitem', { name: 'Retirer de cette bordée' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Remettre sans affectation' })).not.toBeInTheDocument();
+  });
+
   it('omits assignment removal for unassigned, aggregate and historical cards', () => {
     const duplicate = { ...chart.memberships.find((row) => row.personId === 2)!, vesselId: 2, watchGroup: 'Bordée 2' };
     const { container, rpc } = setup({ view: 'functions' }, { ...chart, memberships: [...chart.memberships, duplicate] });
