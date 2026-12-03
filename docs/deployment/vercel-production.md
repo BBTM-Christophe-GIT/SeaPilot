@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.130.9**, build **2026-12-03.001**, ajoute **Collecte des déchets** et **Courant de terre** aux services portuaires des demandes d’escale. Le mail reprend les services cochés. Les détails d’escale regroupent le port, le quai et l’adresse de la capitainerie. L’adresse est mémorisée par port et par société, puis reprise comme destinataire du brouillon Gmail. Appliquer `20261203074700_port_call_harbour_emails.sql` avant le frontend. Voir [Demande d’escale](./port-call-requests.md).
+
 La version **3.130.7**, build **2026-12-02.009**, regroupe le navire principal et le navire secondaire dans l’étape **Identification** des projets de type **Offre Commerciale**. Le bloc **Remorqué**, sous le navire principal, permet de choisir une fiche du catalogue, d’en créer une ou de laisser le projet sans remorqué. Le lien utilise le champ existant du contrat dans Supabase.
 
 La version **3.130.6**, build **2026-12-02.008**, ouvre le texte de la demande d’escale par le nom du navire. Le nom apparaît sans guillemets dans le mail. Dans le titre du bloc technique, il suit directement **Caractéristiques**. La signature reprend le capitaine de la bordée choisie et le nom du navire, ou affiche le nom du navire seul si le capitaine est inconnu. Cette version ne requiert aucune migration. Voir [Demande d’escale](./port-call-requests.md).

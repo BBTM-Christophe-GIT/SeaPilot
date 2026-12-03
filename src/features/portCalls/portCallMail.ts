@@ -1,6 +1,6 @@
 import type { PortCallTowedCharacteristics, PortCallVesselCharacteristics } from './portCallData';
 
-export const PORT_CALL_SERVICES = ['Pilotage', 'Remorquage', 'Lamanage'] as const;
+export const PORT_CALL_SERVICES = ['Pilotage', 'Remorquage', 'Lamanage', 'Collecte des déchets', 'Courant de terre'] as const;
 export const PORT_CALL_SUPPLIES = ['Carburant', 'Eau'] as const;
 
 export type PortCallService = typeof PORT_CALL_SERVICES[number];
@@ -20,12 +20,14 @@ export interface PortCallMailInput {
   callQuay?: string | null;
   arrivalDateTime: string;
   departureDateTime?: string;
+  recipientEmail?: string;
   services: readonly PortCallService[];
   supplies: readonly PortCallSupply[];
 }
 
 export interface PortCallMail {
   subject: string;
+  recipientEmail?: string;
   text: string;
   html: string;
 }
@@ -36,6 +38,11 @@ const COMPANY_ADDRESS = '4 Rue Pierre Guinard - Appt 42B - 76600 LE HAVRE';
 const COMPANY_WEBSITE = 'www.bbtm.fr';
 const MEASUREMENT = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 20, useGrouping: false });
 const CONVOY_MEASUREMENT = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false });
+const RECIPIENT_EMAIL = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+
+export function isPortCallRecipientEmail(value: string): boolean {
+  return value.length <= 254 && value.indexOf('@') <= 64 && !/[\r\n]/u.test(value) && RECIPIENT_EMAIL.test(value);
+}
 
 export function portCallSignatureLogoUrl(): string {
   return typeof window === 'undefined'
@@ -184,6 +191,7 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
 
   return {
     subject: `Demande d’escale — ${vessel} — ${port}`,
+    ...(input.recipientEmail ? { recipientEmail: input.recipientEmail } : {}),
     text: [...plainParagraphs, plainSignature].join('\n\n'),
     html: `<div lang="fr" style="${FONT}">${htmlParagraphs.join('')}${signatureHtml(signatureTitle, phone, email)}</div>`,
   };

@@ -105,6 +105,17 @@ export async function fetchPortCallProjects(client: SupabaseClient): Promise<Por
   }));
 }
 
+export async function fetchPortCallHarbourEmail(client: SupabaseClient, portKey: string): Promise<string> {
+  const { data, error } = await client.rpc('port_call_harbour_email', { p_port_key: portKey });
+  if (error) throw new Error('Impossible de charger l’adresse de la capitainerie.');
+  return typeof data === 'string' ? data : '';
+}
+
+export async function savePortCallHarbourEmail(client: SupabaseClient, portKey: string, email: string): Promise<void> {
+  const { error } = await client.rpc('save_port_call_harbour_email', { p_port_key: portKey, p_email: email });
+  if (error) throw new Error('Impossible d’enregistrer l’adresse de la capitainerie.');
+}
+
 function positiveDimension(value: number | string | null): number | null {
   const dimension = Number(typeof value === 'string' ? value.trim().replace(',', '.') : value);
   return Number.isFinite(dimension) && dimension > 0 ? dimension : null;

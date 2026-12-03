@@ -1,5 +1,5 @@
 import { getGmailClientId, loadGmailAuthorization, type GoogleAuthorizationApi } from '../mailbox/gmailAuthorization';
-import { portCallSignatureLogoUrl, type PortCallMail } from './portCallMail';
+import { isPortCallRecipientEmail, portCallSignatureLogoUrl, type PortCallMail } from './portCallMail';
 
 const GMAIL_COMPOSE_SCOPE = 'https://www.googleapis.com/auth/gmail.compose';
 export const GMAIL_DRAFT_SCOPES = `openid email ${GMAIL_COMPOSE_SCOPE}`;
@@ -153,6 +153,7 @@ async function buildMime(mail: PortCallMail, attachments: readonly GmailDraftAtt
   const html = mail.html.replace(portCallSignatureLogoUrl(), `cid:${LOGO_CONTENT_ID}`);
   append([
     `From: ${email}`,
+    ...(mail.recipientEmail ? [`To: ${mail.recipientEmail}`] : []),
     `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
     `Subject: ${mimeSubject(mail.subject)}`,
     'MIME-Version: 1.0',
@@ -276,6 +277,9 @@ async function lookupGmailComposeUrl(draftId: string, email: string, token: stri
 /** Creates an unsent draft in the verified mailbox of the connected SeaPilot account. */
 export async function createGmailDraft(input: CreateGmailDraftInput): Promise<{ id: string; url: string; composeUrl?: string }> {
   const { token, mail, attachments } = input;
+  if (mail.recipientEmail !== undefined && !isPortCallRecipientEmail(mail.recipientEmail)) {
+    throw new Error('Renseignez une adresse e-mail valide pour la capitainerie.');
+  }
   const email = normalizedAccountEmail(input.accountEmail);
   if (!validAccessToken(token)) throw new Error('La connexion à Gmail est indisponible.');
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);

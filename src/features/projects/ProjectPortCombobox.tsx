@@ -7,6 +7,7 @@ interface ProjectPortComboboxProps {
   fitWithinScrollContainer?: boolean;
   id?: string;
   onChange: (value: string) => void;
+  onSelectPort?: (port: ProjectPort) => void;
   placeholder?: string;
   value?: string;
 }
@@ -16,6 +17,7 @@ export function ProjectPortCombobox({
   fitWithinScrollContainer = false,
   id,
   onChange,
+  onSelectPort,
   placeholder = 'Rechercher un port français ou anglais, un département ou un LOCODE…',
   value = '',
 }: ProjectPortComboboxProps) {
@@ -100,6 +102,7 @@ export function ProjectPortCombobox({
 
   function selectPort(port: ProjectPort) {
     onChange(port.port);
+    onSelectPort?.(port);
     setOpen(false);
     setActiveIndex(-1);
     setFilterQuery('');
