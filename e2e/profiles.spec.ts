@@ -416,6 +416,7 @@ for (const profile of profiles) {
       const response = await configuration;
       expect(response.ok()).toBe(true);
       expect(await response.json()).toMatchObject({ canSetBaseline: profile.role === 'capitaine' });
+      await expect(dialog.locator('.so-soutes-tank-target').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 
       const vessel = dialog.getByRole('combobox', { name: 'Navire', exact: true });
       await expect(vessel.locator('option')).toHaveText(['CI VESSEL ASSIGNED']);

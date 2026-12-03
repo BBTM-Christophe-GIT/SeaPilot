@@ -24,11 +24,10 @@
 .so-soutes-tank-card[data-editable="true"] .so-soutes-tank-fields > label { pointer-events: auto; }
 button.so-latest-tank { width: 100%; font: inherit; text-align: start; cursor: pointer; }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .so-soutes-tank-card:has(.so-soutes-tank-target:enabled):hover .so-soutes-tank,
   button.so-latest-tank:hover {
-    background: var(--sp-primary-soft);
-    border-color: var(--sp-primary);
+    background-color: color-mix(in srgb, var(--sp-primary-soft) 25%, var(--sp-surface-subtle));
   }
 }
 
