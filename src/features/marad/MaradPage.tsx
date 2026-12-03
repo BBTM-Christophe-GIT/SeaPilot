@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { ExternalLink } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
+import { ModuleRibbon, ModuleRibbonGroup } from '../../components/ModuleRibbon';
 import type { AppShellOutletContext } from '../shell/AppShell';
 import { fetchMaradPortal, fetchMaradReading, MARAD_METRICS, MARAD_PORTAL, type MaradReading } from './maradQueries';
 import './marad.css';
@@ -61,22 +62,28 @@ function MaradOverview({ client, previewMode }: { client: SupabaseClient; previe
   }
 
   return (
-    <section className="module-page marad-page">
-      <header className="marad-page__header">
+    <section className="marad-page">
+      <header className="sp-module-header">
         <div>
           <p className="module-family">Maintenance</p>
           <h1>Marad</h1>
         </div>
-        <a className="marad-page__open" href={portal} target="_blank" rel="noopener noreferrer" aria-label="Ouvrir MARAD dans un nouvel onglet">
-          Ouvrir MARAD <ExternalLink size={16} aria-hidden="true" />
-        </a>
       </header>
 
-      <section className="marad-page__panel" aria-labelledby="marad-indicators-heading">
-        <div className="marad-page__header">
+      <ModuleRibbon ariaLabel="Commandes Marad" singleRow>
+        <ModuleRibbonGroup label="Portail">
+          <a className="planning-ribbon-command marad-page__portal" href={portal} target="_blank" rel="noopener noreferrer" aria-label="Ouvrir MARAD dans un nouvel onglet">
+            <span className="planning-ribbon-command-icon"><ExternalLink size={22} aria-hidden="true" /></span>
+            <span className="planning-ribbon-command-label">Ouvrir MARAD</span>
+          </a>
+        </ModuleRibbonGroup>
+      </ModuleRibbon>
+
+      <section className="sp-panel marad-page__panel" aria-labelledby="marad-indicators-heading">
+        <div className="marad-page__panel-header">
           <h2 id="marad-indicators-heading">Indicateurs du navire</h2>
           {previewMode ? null : (
-            <button type="button" className="marad-page__load" onClick={() => void loadReading()} disabled={reading.status === 'loading'}>
+            <button type="button" className="sp-button sp-button--secondary" onClick={() => void loadReading()} disabled={reading.status === 'loading'}>
               {reading.status === 'ready' ? 'Actualiser' : 'Charger les indicateurs'}
             </button>
           )}

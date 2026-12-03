@@ -11,13 +11,19 @@ Dans **Maintenance → Marad**, le bouton d’ouverture lance Marad dans un nouv
 
 Les deux appels portent sur le nom exact du navire dans Marad. Les échéances utilisent la date civile à Paris. SeaPilot lit les données à la demande et affiche les compteurs sans interrogation périodique ni conservation. Une mise en cache ou une conservation des données issues de l’API demanderait une autorisation expresse de Marad. [Schéma de l’API](https://external.marad.ms/swagger/v1/swagger.json) · [Conditions Marad, article 14](https://www.marad.com/legal/terms)
 
+## Choisir le navire pilote
+
+Choisir un navire actif présent dans SeaPilot et dans Marad, avec des tâches de maintenance et des échéances de certificats que vous pouvez vérifier dans Marad. Pour la recette embarquée, utiliser un navire auquel des comptes Marin et Capitaine sont affectés dans SeaPilot.
+
+Noter le nom affiché dans Marad. Dans le projet Supabase de production, ouvrir la table `public.vessels`, filtrer sur le nom SeaPilot du navire et vérifier `active = true` et `asset_kind = vessel`. Relever `id` et `company_id` sur la même ligne.
+
 ## Configuration Vercel
 
-Renseigner les variables du projet SeaPilot dans l’environnement Vercel retenu pour le pilote, puis redéployer. Les quatre variables sont réservées au serveur et s’utilisent sans préfixe `VITE_`. [Variables d’environnement Vercel](https://vercel.com/docs/environment-variables)
+Dans le projet Vercel `sea-pilot`, ouvrir **Environment Variables**, sélectionner **Production** pour les quatre variables et redéployer le dernier déploiement de production après enregistrement. Les quatre variables sont réservées au serveur et s’utilisent sans préfixe `VITE_`. [Variables d’environnement Vercel](https://vercel.com/docs/environment-variables)
 
 | Variable | Valeur |
 | --- | --- |
-| `MARAD_API_KEY` | Clé API Marad autorisée pour le navire pilote. Marquer la variable comme sensible. |
+| `MARAD_API_KEY` | Clé API Marad autorisée pour le navire pilote. Sélectionner le type **Secret** et saisir la clé directement dans Vercel. |
 | `MARAD_SEAPILOT_COMPANY_ID` | Identifiant de la société dans SeaPilot. |
 | `MARAD_SEAPILOT_VESSEL_ID` | Identifiant du navire pilote dans SeaPilot. |
 | `MARAD_VESSEL_NAME` | Nom exact du même navire dans Marad. |

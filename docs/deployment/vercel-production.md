@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.131.0**, build **2026-12-03.008**, ouvre Marad Online dans un nouvel onglet depuis **Maintenance → Marad**. Après configuration de son accès API, le module affiche à la demande les indicateurs de maintenance et de certificats du navire pilote. Consulter le [guide Marad](./marad.md) pour configurer le pilote dans Vercel.
+
 La version **3.130.15**, build **2026-12-03.007**, ajoute **Quantité de déchets** à la collecte des déchets dans **Demande d’escale**. La valeur saisie est reprise dans l’aperçu, le mail copié et le brouillon Gmail. Aucune migration n’est requise. Voir [Demande d’escale](./port-call-requests.md).
 
 La version **3.130.14**, build **2026-12-03.006**, rétablit le fond neutre des cartes de cuves dans **Soutes**. La carte survolée reçoit une teinte de fond très légère. Aucune migration n’est requise.
