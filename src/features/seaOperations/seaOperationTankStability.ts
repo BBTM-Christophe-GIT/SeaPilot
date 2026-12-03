@@ -1,22 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchFleetCertificates, FLEET_CERTIFICATE_BUCKET, type FleetCertificateRecord } from '../fleetCertificates/fleetCertificateQueries';
 import type { FleetFuelTank } from './seaOperationFleetFuelQuery';
-import { tankStabilitySources, type TankStabilityPage } from './seaOperationTankStabilitySources';
-
-function normalizedName(value: string) {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
-}
-
-function matchesTank(reference: TankStabilityPage, tank: FleetFuelTank) {
-  if (reference.capacityLiters !== tank.capacityLiters) return false;
-  if (reference.code) {
-    const suffix = /(?:^|[^A-Z0-9])(\d{2})[\s-]*([PS])$/i.exec(tank.name.trim());
-    const code = tank.soundingCode ?? (suffix ? `${suffix[1]}${suffix[2].toUpperCase()}` : undefined);
-    return reference.code === code;
-  }
-  const name = normalizedName(tank.name);
-  return reference.aliases?.some(alias => normalizedName(alias) === name) ?? false;
-}
+import { matchesTankStabilityPage, tankStabilitySources } from './seaOperationTankStabilitySources';
 
 export function resolveTankStabilityReference(
   certificates: readonly FleetCertificateRecord[], vesselId: number, tank: FleetFuelTank,
@@ -26,7 +11,7 @@ export function resolveTankStabilityReference(
     const certificate = certificates.find(row => row.id === source.certificateId && row.vesselId === vesselId
       && row.storageBucket === FLEET_CERTIFICATE_BUCKET && row.storagePath);
     if (!certificate) return [];
-    return source.tanks.filter(reference => matchesTank(reference, tank))
+    return source.tanks.filter(reference => matchesTankStabilityPage(reference, tank))
       .map(reference => ({ certificate, reference }));
   });
   return matches.length === 1 ? matches[0] : null;

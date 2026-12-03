@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.130.13**, build **2026-12-03.005**, ouvre l’extrait de stabilité au clic sur la carte de la cuve. La carte réagit au survol et indique en mètres la hauteur maximale publiée ou le dernier repère du barème. Aucune migration n’est requise. Voir [Opérations en mer](./sea-operation-consumption.md#carburant-et-autonomie-de-la-flotte).
+
 La version **3.130.12**, build **2026-12-03.004**, ajoute le choix d’affichage **m³**, **L** ou **m** dans **Opérations en mer → Soutes**. Les cuves associées à une page vérifiée chargent uniquement l’extrait du dossier de stabilité sous les droits existants de **Certificats flotte**. Les extraits sont stockés en Vercel Blob privé. Aucune migration n’est requise. Voir [Opérations en mer](./sea-operation-consumption.md#carburant-et-autonomie-de-la-flotte).
 
 La version **3.130.11**, build **2026-12-03.003**, rétablit **Modifier** dans **Notes de service → Rappelées** pour les profils Administrateur et Direction. L’éditeur enregistre l’objet, la date, l’émetteur affiché et le contenu de la note rappelée. **Diffuser à nouveau** lance la rediffusion depuis la fiche. Appliquer `20261203090726_update_recalled_service_note_information.sql` avant le frontend. Cette migration vérifie le statut et la version de la note avant d’enregistrer la correction.

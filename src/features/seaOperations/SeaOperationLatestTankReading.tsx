@@ -1,10 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { fetchSeaOperationFuelTanks, type FleetFuelLatestTankReading, type FleetFuelTank, type SeaOperationFuelTanks } from './seaOperationFleetFuelQuery';
 import {
-  SeaOperationFuelTankGauge, SeaOperationTankDisplayUnits, SeaOperationTankGroups, SeaOperationTankStabilityButton, type OpenTankStability,
+  SeaOperationFuelTankGauge, SeaOperationTankDisplayUnits, SeaOperationTankGroups, tankStabilityActionLabel, type OpenTankStability,
 } from './SeaOperationFuelTankVisual';
-import { formatFuelTankHeight, formatFuelVolume, fuelTankSoundingHeight, fuelTankVolumeUnit, type FuelTankDisplayUnit } from './seaOperationFuelVolume';
+import { formatFuelTankHeight, formatFuelTankHeightLimit, formatFuelVolume, fuelTankSoundingHeight, fuelTankVolumeUnit, type FuelTankDisplayUnit } from './seaOperationFuelVolume';
 import './seaOperationLatestTankReading.css';
 
 const readingDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeZone: 'UTC' });
@@ -21,6 +21,7 @@ export function SeaOperationLatestTankReading({ client, vesselId, reading, stand
 }) {
   const Heading = standalone ? 'h3' : 'h4';
   const TankHeading = standalone ? 'h5' : 'h6';
+  const tankDescriptionId = useId();
   const [detail, setDetail] = useState<{ client: SupabaseClient; vesselId: number; reading: FleetFuelLatestTankReading; data: SeaOperationFuelTanks | null }>();
   useEffect(() => {
     if (displayUnit !== 'm') return;
@@ -52,20 +53,25 @@ export function SeaOperationLatestTankReading({ client, vesselId, reading, stand
       const configuration = historical && current?.data?.tanks.find(configured => matchesHistoricalSounding(historical, configured));
       const height = displayUnit === 'm' ? historical?.unit === 'm' ? historical.value
         : fuelTankSoundingHeight(configuration?.soundingPoints, tank.liters) : null;
-      return <div className="so-latest-tank" data-tank={tank.key}>
-        <TankHeading>{tank.name}</TankHeading>
-        <div className="so-latest-tank-level">
+      const descriptionId = `${tankDescriptionId}-${tank.key}`;
+      const level = <span className="so-latest-tank-level" id={descriptionId}>
           <SeaOperationFuelTankGauge liters={tank.liters} capacityLiters={tank.capacityLiters} />
-          <div><strong>{displayUnit === 'm' ? height === null ? '—' : formatFuelTankHeight(height) : formatFuelVolume(tank.liters, unit)}</strong>
+          <span><strong>{displayUnit === 'm' ? height === null ? '—' : formatFuelTankHeight(height) : formatFuelVolume(tank.liters, unit)}</strong>
             {displayUnit === 'm' && height !== null && <small>{historical?.unit === 'm' ? 'Hauteur relevée' : 'Hauteur calculée selon le barème'}</small>}
             {displayUnit === 'm' && height === null && current && <small>Hauteur indisponible</small>}
-            <small>{tank.capacityLiters === null ? 'Capacité inconnue' : displayUnit === 'm'
-              ? `Capacité ${formatFuelVolume(tank.capacityLiters, unit)}` : `sur ${formatFuelVolume(tank.capacityLiters, unit)}`}</small>
-          </div>
-          {onOpenTankStability && <SeaOperationTankStabilityButton tankName={tank.name}
-            onOpen={(trigger) => onOpenTankStability(vesselId, configuration ?? tank, trigger)} />}
-        </div>
-      </div>;
+            <small>{displayUnit === 'm' ? formatFuelTankHeightLimit(vesselId, tank, configuration?.soundingPoints)
+              : tank.capacityLiters === null ? 'Capacité inconnue' : `sur ${formatFuelVolume(tank.capacityLiters, unit)}`}</small>
+          </span>
+        </span>;
+      return onOpenTankStability
+        ? <button className="so-latest-tank" data-tank={tank.key} type="button"
+          aria-label={tankStabilityActionLabel(tank.name)} aria-describedby={descriptionId}
+          onClick={event => onOpenTankStability(vesselId, configuration ?? tank, event.currentTarget)}>
+          <span className="so-latest-tank-name">{tank.name}</span>{level}
+        </button>
+        : <div className="so-latest-tank" data-tank={tank.key}>
+          <TankHeading className="so-latest-tank-name">{tank.name}</TankHeading>{level}
+        </div>;
     }} />
   </section>;
 }
