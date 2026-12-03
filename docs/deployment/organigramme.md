@@ -109,10 +109,9 @@ fond du diagramme et faites-le glisser pour parcourir la vue. Le texte des
 cartes reste lisible au survol.
 
 Sur une carte affectée à une bordée, le clic droit propose **Remettre sans
-affectation** dans la version sélectionnée. Le collaborateur rejoint **Sans
-affectation** quand cette section est affichée et qu’il ne lui reste aucune
-bordée dans cette version. Pour un collaborateur sédentaire ou encore
-affecté à une autre bordée, le menu propose **Retirer de cette bordée**.
+affectation** si le retrait laisse un navigant sans bordée ni responsabilité
+dans **Direction & Administration**. Pour les autres collaborateurs, le menu
+propose **Retirer de cette bordée**.
 Sur mobile, ouvrez le menu via **Actions de la carte**.
 
 Le clic droit sur la carte d’un collaborateur permet de choisir une teinte
@@ -175,8 +174,10 @@ La date filtre les personnes et navires présents, mais les compositions sont
 courantes, sans historique. Leur édition est disponible à la date du jour.
 Les personnes sorties et les navires sortis sont exclus. Un marin peut figurer
 dans plusieurs bordées ; la vue par fonction regroupe ces indications sur une carte
-par marin et fonction. Les marins sans bordée apparaissent dans Sans affectation,
-regroupés par fonction pour éviter une colonne excessivement longue avant composition.
+par marin et fonction. **Sans affectation** regroupe par fonction les marins
+qui n’ont ni bordée ni responsabilité liée dans **Direction & Administration**
+pour l’organigramme sélectionné. Ce classement s’applique aux deux vues et à
+leurs exports, y compris lorsque la rubrique Direction est masquée.
 Les anciennes versions de l’instantané restent disponibles pour les clients
 déjà ouverts avant la livraison.
 

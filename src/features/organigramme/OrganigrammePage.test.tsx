@@ -91,6 +91,39 @@ describe('OrganigrammePage', () => {
     expect(rpc).toHaveBeenLastCalledWith('organigramme_snapshot_v4', expect.objectContaining({ p_chart_id: 18 }));
   });
 
+  it('keeps the offshore president in the top orange card of the forecast chart only once', async () => {
+    const forecast = { id: 42, name: 'Prévisionnel' };
+    const charts = [...ORG_DEMO.charts, forecast];
+    const people = ORG_DEMO.people.map((person) => person.id === 1 ? { ...person, population: 'offshore' } : person);
+    const rpc = setup(['direction'], vi.fn()
+      .mockResolvedValueOnce({ data: { ...ORG_DEMO, charts }, error: null })
+      .mockResolvedValueOnce({ data: { ...ORG_DEMO, chartId: forecast.id, charts, people }, error: null }));
+    await screen.findByRole('img');
+
+    const select = screen.getByRole('combobox', { name: 'Organigramme à afficher' });
+    fireEvent.change(select, { target: { value: String(forecast.id) } });
+    await screen.findByRole('img', { name: 'Organigramme par navire et bordée' });
+    expect(within(select).getByRole('option', { name: 'Prévisionnel', selected: true })).toBeVisible();
+    expect(rpc).toHaveBeenLastCalledWith('organigramme_snapshot_v4', expect.objectContaining({ p_chart_id: forecast.id }));
+
+    for (const [view, imageName] of [
+      ['Par fonction', 'Organigramme par fonction'],
+      ['Par navire', 'Organigramme par navire et bordée'],
+    ]) {
+      fireEvent.click(screen.getByRole('button', { name: view }));
+      const source = screen.getByRole('img', { name: imageName }).getAttribute('src')!;
+      const svg = new DOMParser().parseFromString(decodeURIComponent(source.split(',')[1]), 'image/svg+xml');
+      const labels = [...svg.querySelectorAll('text')];
+      const president = labels.filter((label) => label.textContent === 'Camille DUMONT');
+      expect(president).toHaveLength(1);
+      expect(president[0].previousElementSibling?.getAttribute('fill')).toBe(ORG_COLORS.leader);
+      expect(labels.some((label) => label.textContent === 'Sans affectation')).toBe(true);
+      const unassigned = labels.find((label) => label.textContent === 'Chloé GARCIA');
+      expect(unassigned).toBeDefined();
+      expect(Number(president[0].getAttribute('y'))).toBeLessThan(Number(unassigned!.getAttribute('y')));
+    }
+  });
+
   it('toggles red contract dates and CDD card outlines in both presentations', async () => {
     setup();
     await screen.findByRole('img');

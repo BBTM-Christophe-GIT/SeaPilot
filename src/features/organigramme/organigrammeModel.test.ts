@@ -124,6 +124,28 @@ describe('organigramme', () => {
     const members = sections[0].columns.flatMap((column) => column.members);
     expect(members.filter((person) => person.id === 1)).toEqual([{ id: 1, name: 'Camille DUMONT', functionLabel: 'Président · RH', detail: '', officeRoles: ['president'] }]);
   });
+  it.each(['vessels', 'functions'] as const)('keeps an offshore president at rank one without a second unassigned card in the %s view', (view) => {
+    const data = {
+      ...ORG_DEMO,
+      people: ORG_DEMO.people.map((person) => person.id === 1 ? { ...person, population: 'offshore' } : person),
+    };
+    const sections = buildOrganigramme(data, { ...options, view });
+    const cards = layoutOrganigramme(sections).boxes.filter((box) => box.person?.id === 1);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ tone: 'leader', officeRoles: ['president'] });
+    expect(sections.find((section) => section.kind === 'unassigned')?.columns.flatMap((column) => column.members)
+      .map((person) => person.name)).toContain('Chloé GARCIA');
+
+    const hiddenOffice = buildOrganigramme(data, { ...options, view, includeOffice: false });
+    expect(hiddenOffice.flatMap((section) => section.columns.flatMap((column) => column.members))
+      .some((person) => person.id === 1)).toBe(false);
+
+    const withWatch = buildOrganigramme({ ...data, memberships: [
+      ...data.memberships, { ...data.memberships[0], personId: 1 },
+    ] }, { ...options, view });
+    expect(withWatch.filter((section) => section.columns.some((column) => column.members.some((person) => person.id === 1)))
+      .map((section) => section.kind)).toEqual(['office', view === 'vessels' ? 'vessel' : 'functions']);
+  });
   it('escapes untrusted names in SVG and wraps long words', () => {
     const sections = buildOrganigramme({ ...ORG_DEMO, people: ORG_DEMO.people.map((person) => ({ ...person, name: '<script>& "Nom"' })) }, options);
     const svg = organigrammeSvg(layoutOrganigramme(sections));
