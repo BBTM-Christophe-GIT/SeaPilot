@@ -29,6 +29,7 @@ import {
   isPortCallRecipientEmail,
   PORT_CALL_SERVICES,
   PORT_CALL_SUPPLIES,
+  PORT_CALL_WASTE_COLLECTION,
   type PortCallService,
   type PortCallSupply,
 } from './portCallMail';
@@ -93,25 +94,29 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="port-call-field"><span>{label}</span>{children}</label>;
 }
 
-function Choices<T extends string>({ legend, options, selected, onChange }: {
+function Choices<T extends string>({ legend, options, selected, onChange, detail }: {
   legend: string;
   options: readonly T[];
   selected: readonly T[];
   onChange: (selection: T[]) => void;
+  detail?: { option: T; content: ReactNode };
 }) {
   return (
     <fieldset className="port-call-choices">
       <legend>{legend}</legend>
-      {options.map((option) => (
-        <label key={option}>
-          <input
-            type="checkbox"
-            checked={selected.includes(option)}
-            onChange={(event) => onChange(options.filter((item) => item === option ? event.target.checked : selected.includes(item)))}
-          />
-          {option}
-        </label>
-      ))}
+      {options.map((option) => {
+        const checked = selected.includes(option);
+        const choice = (
+          <label key={option} className="port-call-check">
+            <input type="checkbox" checked={checked}
+              onChange={(event) => onChange(options.filter((item) => item === option ? event.target.checked : selected.includes(item)))} />
+            {option}
+          </label>
+        );
+        return detail?.option === option
+          ? <div key={option} className="port-call-choice-detail">{choice}{checked && detail.content}</div>
+          : choice;
+      })}
     </fieldset>
   );
 }
@@ -139,6 +144,7 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
   const [departureDateUnknown, setDepartureDateUnknown] = useState(false);
   const [convoyLengthInput, setConvoyLengthInput] = useState('');
   const [services, setServices] = useState<PortCallService[]>([]);
+  const [wasteQuantity, setWasteQuantity] = useState('');
   const [supplies, setSupplies] = useState<PortCallSupply[]>([]);
   const [chosenWatch, setChosenWatch] = useState({ forCrew: '', name: '' });
   const [busy, setBusy] = useState('');
@@ -258,7 +264,7 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
     ? buildPortCallMail({
       vesselName: vessel.name, vesselPhone: signaturePhone, vesselEmail: signatureEmail, captainName: selectedWatch?.captainName,
       departurePort, arrivalPort, callPort, callQuay, recipientEmail: recipientEmail || undefined,
-      arrivalDateTime: arrival, departureDateTime: departureDateUnknown ? undefined : departure, services, supplies,
+      arrivalDateTime: arrival, departureDateTime: departureDateUnknown ? undefined : departure, services, wasteQuantity, supplies,
       characteristics: characteristics ?? undefined, convoyLength, towedCharacteristics,
     })
     : null;
@@ -468,7 +474,12 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
               aria-describedby={convoyLengthError ? 'port-call-mail-issue-convoy-length' : undefined}
               onChange={(event) => setConvoyLengthInput(event.target.value)} />
           </Field>
-          <Choices legend="Besoin de services portuaires" options={PORT_CALL_SERVICES} selected={services} onChange={setServices} />
+          <Choices legend="Besoin de services portuaires" options={PORT_CALL_SERVICES} selected={services} onChange={setServices}
+            detail={{ option: PORT_CALL_WASTE_COLLECTION, content: (
+              <Field label="Quantité de déchets">
+                <input type="text" placeholder="Ex. 1,5 m³" value={wasteQuantity} onChange={(event) => setWasteQuantity(event.target.value)} />
+              </Field>
+            ) }} />
           <Choices legend="Avitaillement" options={PORT_CALL_SUPPLIES} selected={supplies} onChange={setSupplies} />
         </fieldset>
 

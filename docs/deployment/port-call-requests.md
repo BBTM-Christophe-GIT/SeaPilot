@@ -8,6 +8,7 @@ Avant de générer l’aperçu, SeaPilot indique en rouge les éléments à comp
 - **2 Navire** ou **2 Convoi** selon le projet contient **Caractéristiques [nom du navire]**, qui reprend les dimensions, le tirant d’eau et l’immatriculation enregistrés dans Navires. La ligne **Numéro IMO** apparaît si ce numéro est renseigné. Pour le remorqué, le mail reprend les valeurs disponibles parmi **Nom**, **Type d’engin, de navire ou de colis**, **Longueur hors tout**, **Largeur hors tout** et **Tirant d’eau max**. La longueur totale du convoi apparaît sur sa propre ligne si elle est renseignée, en mètres avec une décimale.
 
 Dans **Besoin de services portuaires**, cochez **Collecte des déchets** ou **Courant de terre** selon les besoins de l’escale. Chaque service coché apparaît dans l’aperçu, le mail copié et le brouillon Gmail.
+Lorsque **Collecte des déchets** est cochée, le champ facultatif **Quantité de déchets** accepte une valeur avec son unité, par exemple `1,5 m³`. Le mail reprend cette valeur avec le service.
 
 Dans **Détails de l’escale**, le quai se renseigne à côté du port d’arrivée. Cochez **Saisir un autre port d’escale** pour associer le quai à un autre port. Le champ **e-mail de la Capitainerie**, sous le port utilisé, affiche l’adresse enregistrée par la société pour ce port. Une adresse valide est mémorisée quand vous quittez le champ. Elle apparaît dans l’aperçu comme destinataire et remplit le champ **À** du brouillon Gmail.
 

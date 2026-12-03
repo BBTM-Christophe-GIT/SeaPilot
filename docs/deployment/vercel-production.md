@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.130.15**, build **2026-12-03.007**, ajoute **Quantité de déchets** à la collecte des déchets dans **Demande d’escale**. La valeur saisie est reprise dans l’aperçu, le mail copié et le brouillon Gmail. Aucune migration n’est requise. Voir [Demande d’escale](./port-call-requests.md).
+
 La version **3.130.14**, build **2026-12-03.006**, rétablit le fond neutre des cartes de cuves dans **Soutes**. La carte survolée reçoit une teinte de fond très légère. Aucune migration n’est requise.
 
 La version **3.130.13**, build **2026-12-03.005**, ouvre l’extrait de stabilité au clic sur la carte de la cuve. La carte réagit au survol et indique en mètres la hauteur maximale publiée ou le dernier repère du barème. Aucune migration n’est requise. Voir [Opérations en mer](./sea-operation-consumption.md#carburant-et-autonomie-de-la-flotte).

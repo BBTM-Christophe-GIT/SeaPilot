@@ -1,6 +1,7 @@
 import type { PortCallTowedCharacteristics, PortCallVesselCharacteristics } from './portCallData';
 
-export const PORT_CALL_SERVICES = ['Pilotage', 'Remorquage', 'Lamanage', 'Collecte des déchets', 'Courant de terre'] as const;
+export const PORT_CALL_WASTE_COLLECTION = 'Collecte des déchets';
+export const PORT_CALL_SERVICES = ['Pilotage', 'Remorquage', 'Lamanage', PORT_CALL_WASTE_COLLECTION, 'Courant de terre'] as const;
 export const PORT_CALL_SUPPLIES = ['Carburant', 'Eau'] as const;
 
 export type PortCallService = typeof PORT_CALL_SERVICES[number];
@@ -22,6 +23,7 @@ export interface PortCallMailInput {
   departureDateTime?: string;
   recipientEmail?: string;
   services: readonly PortCallService[];
+  wasteQuantity?: string;
   supplies: readonly PortCallSupply[];
 }
 
@@ -133,7 +135,9 @@ export function buildPortCallMail(input: PortCallMailInput): PortCallMail {
   const schedule = input.departureDateTime
     ? 'du ' + arrival + ' au ' + formatLocalDateTime(input.departureDateTime) + '.'
     : 'avec une arrivée prévue le ' + arrival + '. La date de départ reste à confirmer.';
-  const services = PORT_CALL_SERVICES.filter((service) => input.services.includes(service));
+  const wasteQuantity = singleLine(input.wasteQuantity);
+  const services = PORT_CALL_SERVICES.filter((service) => input.services.includes(service))
+    .map((service) => service === PORT_CALL_WASTE_COLLECTION && wasteQuantity ? `${service} – ${wasteQuantity}` : service);
   const supplies = PORT_CALL_SUPPLIES.filter((supply) => input.supplies.includes(supply))
     .map((supply) => supply === 'Carburant' ? 'en carburant' : 'en eau');
   const characteristics = vesselCharacteristicRows(input.characteristics);
