@@ -1,3 +1,6 @@
+import type { FleetFuelTank } from './seaOperationFleetFuelQuery';
+import { publishedFullTankHeight } from './seaOperationTankStabilitySources';
+
 export type FuelVolumeUnit = 'L' | 'm³';
 export type FuelTankDisplayUnit = 'auto' | FuelVolumeUnit | 'm';
 
@@ -28,6 +31,16 @@ export function fuelTankSoundingHeight(points: readonly [number, number][] | und
 
 export function formatFuelTankHeight(meters: number): string {
   return `${volume.format(meters)} m`;
+}
+
+export function formatFuelTankHeightLimit(vesselId: number, tank: FleetFuelTank, points = tank.soundingPoints): string {
+  const fullHeight = publishedFullTankHeight(vesselId, tank);
+  if (fullHeight !== undefined) return `Hauteur max. ${formatFuelTankHeight(fullHeight)}`;
+  const maximum = points?.at(-1);
+  if (!maximum) return 'Hauteur max. indisponible';
+  const [height, liters] = maximum;
+  const label = liters === tank.capacityLiters ? 'Hauteur max.' : 'Max. du barème';
+  return `${label} ${formatFuelTankHeight(height / 1000)}`;
 }
 
 export function fuelVolumeAmount(liters: number, unit: FuelVolumeUnit): number {

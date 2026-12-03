@@ -90,6 +90,7 @@ describe('Soutes fuel readings', () => {
     expect(screen.queryByRole('button', { name: 'Enregistrer les niveaux' })).not.toBeInTheDocument();
     const stabilityButton = tank('S1 avant').getByRole('button', { name: /barème ou le plan/ });
     expect(stabilityButton).toBeEnabled();
+    expect(stabilityButton).toBeEmptyDOMElement();
     fireEvent.click(stabilityButton);
     expect(openStability).toHaveBeenCalledWith(2, expect.objectContaining(tanks[0]), stabilityButton);
     fireEvent.change(screen.getByLabelText('Relevés de la journée'), { target: { value: '08:00' } });
@@ -138,12 +139,15 @@ describe('Soutes fuel readings', () => {
     expect(tank(starboard.name).getByText('Hauteur relevée')).toBeVisible();
     expect(tank(port.name).getByText('1,636 m')).toBeVisible();
     expect(tank(port.name).getByText('Hauteur calculée selon le barème')).toBeVisible();
+    expect(tank(port.name).getByText('Max. du barème 3,92 m')).toBeVisible();
     expect(tank(day.name).getByText('Hauteur indisponible')).toBeVisible();
+    expect(tank(day.name).getByText('Hauteur max. indisponible')).toBeVisible();
     expect(stock.getByText('12,6 m³')).toBeVisible();
     expect(tank(port.name).getByLabelText('Unité')).toHaveValue('m3');
     expect(tank(port.name).getByLabelText('Niveau')).toHaveValue(4.2);
     expect(height).toHaveValue(2.48);
     fireEvent.change(display, { target: { value: 'm³' } });
+    expect(tank(port.name).getByText('sur 13,28 m³')).toBeVisible();
 
     fireEvent.change(height, { target: { value: '0.799' } });
     expect(height).toHaveAttribute('aria-invalid', 'true');

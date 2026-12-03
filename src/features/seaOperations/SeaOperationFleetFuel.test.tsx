@@ -98,9 +98,12 @@ it('displays the latest tanks in the requested unit without changing the histori
   const unit = latest.getByLabelText('Unité d’affichage');
   const meter = screen.getByRole('meter', { name: 'Stock de carburant' });
   expect(latest.getByText('8,4 m³')).toBeVisible();
-  const button = latest.getByRole('button', { name: 'Consulter le barème ou le plan · Caisse 2 - 20-S' });
-  fireEvent.click(button);
-  expect(openStability).toHaveBeenCalledWith(1, starboard, button);
+  const card = latest.getByRole('button', { name: 'Consulter le barème ou le plan · Caisse 2 - 20-S' });
+  expect(card).toContainElement(latest.getByText('8,4 m³'));
+  expect(card).toHaveAccessibleDescription(/8,4 m³.*16,79 m³/u);
+  expect(card.querySelector('svg')).toBeNull();
+  fireEvent.click(latest.getByText('Caisse 2 - 20-S'));
+  expect(openStability).toHaveBeenCalledWith(1, starboard, card);
   fireEvent.change(unit, { target: { value: 'L' } });
   expect(latest.getByText('8 400 L')).toBeVisible();
   expect(meter).toHaveAttribute('aria-valuetext', expect.stringMatching(/12\s380 L/u));
@@ -112,6 +115,8 @@ it('displays the latest tanks in the requested unit without changing the histori
   expect(latest.getByText('Hauteur relevée')).toBeVisible();
   expect(latest.getByText('Hauteur calculée selon le barème')).toBeVisible();
   expect(latest.getByText('Hauteur indisponible')).toBeVisible();
+  expect(within(card).getByText('Max. du barème 2,81 m')).toBeVisible();
+  expect(within(card).queryByText(/16,79 m³/u)).not.toBeInTheDocument();
   expect(meter).toHaveAttribute('aria-valuetext', expect.stringContaining('12,38 m³'));
   expect(rpc).toHaveBeenLastCalledWith('sea_operation_fuel_tanks', { p_vessel_id: 1, p_date: date, p_time: time });
 });

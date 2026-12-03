@@ -1,15 +1,19 @@
+import type { FleetFuelTank } from './seaOperationFleetFuelQuery';
+
 export interface TankStabilityPage {
   page: number;
   label?: string;
   aliases?: readonly string[];
   code?: string;
   capacityLiters: number;
+  fullHeightMeters?: number;
   bytes: number;
   sha256: string;
 }
 
 export interface TankStabilitySource {
   certificateId: number;
+  vesselId: number;
   sha256: string;
   tanks: readonly TankStabilityPage[];
 }
@@ -18,10 +22,32 @@ export function tankStabilityExcerptPath(source: TankStabilitySource, reference:
   return `documents/sea-operation-stability/${source.sha256}/${reference.page}.pdf`;
 }
 
+function normalizedName(value: string) {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+}
+
+export function matchesTankStabilityPage(reference: TankStabilityPage, tank: FleetFuelTank) {
+  if (reference.capacityLiters !== tank.capacityLiters) return false;
+  if (reference.code) {
+    const suffix = /(?:^|[^A-Z0-9])(\d{2})[\s-]*([PS])$/i.exec(tank.name.trim());
+    const code = tank.soundingCode ?? (suffix ? `${suffix[1]}${suffix[2].toUpperCase()}` : undefined);
+    return reference.code === code;
+  }
+  const name = normalizedName(tank.name);
+  return reference.aliases?.some(alias => normalizedName(alias) === name) ?? false;
+}
+
+export function publishedFullTankHeight(vesselId: number, tank: FleetFuelTank) {
+  if (!tank.key.startsWith('main-')) return undefined;
+  const source = tankStabilitySources.find(item => item.vesselId === vesselId);
+  return source?.tanks.find(reference => matchesTankStabilityPage(reference, tank))?.fullHeightMeters;
+}
+
 // Page indexes are physical PDF pages. Labels override the printed page number when it differs.
 export const tankStabilitySources: readonly TankStabilitySource[] = [
   {
     certificateId: 28,
+    vesselId: 1,
     sha256: 'af97420cb863e6ee4aa7bb6bf36ff660eeb3fabc5326ecc808c4dc1c54a28ef3',
     tanks: [
       {
@@ -72,28 +98,30 @@ export const tankStabilitySources: readonly TankStabilitySource[] = [
   },
   {
     certificateId: 95,
+    vesselId: 2,
     sha256: '8534897e5a7992977c874227a3d685326a6c85a75019dd677a89218c7d39348b',
     tanks: [
       {
-        aliases: ['Cuve Bâbord'], page: 25, label: '24', capacityLiters: 8377,
+        aliases: ['Cuve Bâbord'], page: 25, label: '24', capacityLiters: 8377, fullHeightMeters: 1.09,
         bytes: 137544, sha256: '6dd352f815324e3cf5617a8f4be23b576963328e5ef45ab4c30431b61fec4a5e',
       },
       {
-        aliases: ['Cuve Tribord'], page: 26, label: '25', capacityLiters: 8192,
+        aliases: ['Cuve Tribord'], page: 26, label: '25', capacityLiters: 8192, fullHeightMeters: 1.09,
         bytes: 169563, sha256: '4bb896b13d7cc9a3ff70ef2664819db41c01b17e9e79f25ff27d4484e68f30ed',
       },
     ],
   },
   {
     certificateId: 155,
+    vesselId: 11,
     sha256: '74857cf459609650e2595c5c42f5cf87674e204a050a860de418991701da9a2e',
     tanks: [
       {
-        aliases: ['Cuve Bâbord'], page: 78, label: '77', capacityLiters: 12357,
+        aliases: ['Cuve Bâbord'], page: 78, label: '77', capacityLiters: 12357, fullHeightMeters: 2.954,
         bytes: 342494, sha256: '80f9214b151a88d8e2ad8db1ff56932c6751c4cf5281f4eb97f1e7b43af44ed6',
       },
       {
-        aliases: ['Cuve Tribord'], page: 79, label: '78', capacityLiters: 12357,
+        aliases: ['Cuve Tribord'], page: 79, label: '78', capacityLiters: 12357, fullHeightMeters: 2.954,
         bytes: 342178, sha256: '8eeb981b0b6a29627760f88788f330d63311fd2316e59ec9eaa4e465aa7ee841',
       },
     ],

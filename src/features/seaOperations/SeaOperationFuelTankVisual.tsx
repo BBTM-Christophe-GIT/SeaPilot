@@ -1,4 +1,3 @@
-import { FileText } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import { normalizeFleetName } from '../fleet/fleetDisplay';
 import type { FleetFuelTank } from './seaOperationFleetFuelQuery';
@@ -6,6 +5,7 @@ import type { FuelTankDisplayUnit } from './seaOperationFuelVolume';
 import './seaOperationFuelTankVisual.css';
 
 export type OpenTankStability = (vesselId: number, tank: FleetFuelTank, trigger: HTMLButtonElement) => void;
+export const tankStabilityActionLabel = (name: string) => `Consulter le barème ou le plan · ${name}`;
 
 export function SeaOperationTankDisplayUnits({ value, onChange }: { value: FuelTankDisplayUnit; onChange: (value: FuelTankDisplayUnit) => void }) {
   return <label className="so-field so-soutes-display-unit">
@@ -14,16 +14,6 @@ export function SeaOperationTankDisplayUnits({ value, onChange }: { value: FuelT
       <option value="auto">Automatique</option><option value="m³">m³</option><option value="L">L</option><option value="m">m</option>
     </select>
   </label>;
-}
-
-export function SeaOperationTankStabilityButton({ tankName, onOpen, disabled }: {
-  tankName: string; onOpen: (trigger: HTMLButtonElement) => void; disabled?: boolean;
-}) {
-  const label = `Consulter le barème ou le plan · ${tankName}`;
-  return <button type="button" className="sp-button sp-button--secondary so-soutes-stability-button"
-    aria-label={label} title={label} disabled={disabled} onClick={(event) => onOpen(event.currentTarget)}>
-    <FileText size={16} aria-hidden="true" />
-  </button>;
 }
 
 function tankSide(name: string) {
@@ -35,9 +25,9 @@ function tankSide(name: string) {
 
 export function SeaOperationFuelTankGauge({ liters, capacityLiters }: { liters: number | null; capacityLiters: number | null }) {
   const fill = liters !== null && capacityLiters !== null && capacityLiters > 0 ? Math.min(1, liters / capacityLiters) : null;
-  return <div className="so-soutes-tank-visual" data-known={fill !== null} aria-hidden="true">
+  return <span className="so-soutes-tank-visual" data-known={fill !== null} aria-hidden="true">
     {fill !== null && <span style={{ height: `${fill * 100}%` }} />}
-  </div>;
+  </span>;
 }
 
 function SeaOperationFuelTankLayout<T extends { key: string; name: string }>({ tanks, renderTank }: {

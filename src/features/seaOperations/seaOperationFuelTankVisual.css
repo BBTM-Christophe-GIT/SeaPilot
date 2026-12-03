@@ -13,7 +13,27 @@
 .so-soutes-tank-visual[data-known="false"] { border-style: dashed; }
 .so-soutes-tank-visual span { width: 100%; background: var(--sp-category-marine); }
 .so-soutes-display-unit { justify-self: start; }
-.so-soutes-tank-reading, .so-latest-tank-level { position: relative; }
-.so-soutes-stability-button { flex: 0 0 auto; margin-inline-start: auto; }
-.so-soutes-stability-button::after { position: absolute; inset: 0; content: ''; cursor: pointer; }
-.so-soutes-stability-button:disabled::after { pointer-events: none; }
+
+.so-soutes-tank-card { position: relative; isolation: isolate; display: grid; min-width: 0; }
+.so-soutes-tank-target {
+  position: absolute; inset: 0; z-index: 1; padding: 0; border: 0;
+  border-radius: var(--sp-panel-radius); background: transparent; cursor: pointer;
+}
+.so-soutes-tank-target:disabled { pointer-events: none; }
+.so-soutes-tank-card[data-editable="true"] .so-soutes-tank-fields { position: relative; z-index: 2; pointer-events: none; }
+.so-soutes-tank-card[data-editable="true"] .so-soutes-tank-fields > label { pointer-events: auto; }
+button.so-latest-tank { width: 100%; font: inherit; text-align: start; cursor: pointer; }
+
+@media (hover: hover) {
+  .so-soutes-tank-card:has(.so-soutes-tank-target:enabled):hover .so-soutes-tank,
+  button.so-latest-tank:hover {
+    background: var(--sp-primary-soft);
+    border-color: var(--sp-primary);
+  }
+}
+
+.so-soutes-tank-target:focus-visible,
+button.so-latest-tank:focus-visible {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: 2px;
+}

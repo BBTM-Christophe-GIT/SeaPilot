@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchFleetCertificates, type FleetCertificateRecord } from '../fleetCertificates/fleetCertificateQueries';
+import { formatFuelTankHeightLimit } from './seaOperationFuelVolume';
 import { fetchTankStabilityPage, resolveTankStabilityReference } from './seaOperationTankStability';
 
 vi.mock('../fleetCertificates/fleetCertificateQueries', () => ({
@@ -14,6 +15,17 @@ const tank = { key: 'main-5', name: 'Tank 40S', capacityLiters: 13040 };
 afterEach(() => vi.unstubAllGlobals());
 
 describe('tank stability source', () => {
+  it('distinguishes a partial sounding table from a published full tank height', () => {
+    expect(formatFuelTankHeightLimit(1, { key: 'main-1', name: 'Caisse 1 - 25-P', capacityLiters: 13280,
+      soundingCode: '25P', soundingPoints: [[3780, 12620], [3920, 13020]] })).toBe('Max. du barème 3,92 m');
+
+    const portTank = { key: 'main-1', name: 'Cuve Bâbord', capacityLiters: 8377 };
+    expect(formatFuelTankHeightLimit(2, portTank)).toBe('Hauteur max. 1,09 m');
+    expect(formatFuelTankHeightLimit(11, { ...portTank, capacityLiters: 12357 })).toBe('Hauteur max. 2,954 m');
+    expect(formatFuelTankHeightLimit(11, portTank)).toBe('Hauteur max. indisponible');
+    expect(formatFuelTankHeightLimit(7, portTank)).toBe('Hauteur max. indisponible');
+  });
+
   it('associates GOURY 40S with page 51 and distinguishes the port-side tank', () => {
     expect(resolveTankStabilityReference([goury], 7, tank)?.reference.page).toBe(51);
     expect(resolveTankStabilityReference([goury], 7, { ...tank, name: 'Tank 40P' })?.reference.page).toBe(52);
