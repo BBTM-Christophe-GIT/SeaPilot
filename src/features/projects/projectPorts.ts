@@ -175,29 +175,45 @@ export function formatProjectPort(port: ProjectPort): string {
   return [port.port, port.municipality, formatPortCode(port)].filter(Boolean).join(' – ');
 }
 
-export function formatProjectOfferPort(value: string): string {
+function findProjectPort(value: string): ProjectPort | undefined {
   const normalizedValue = normalizePortSearch(value);
+  if (!normalizedValue) return undefined;
   const offerName = (port: ProjectPort) => normalizePortSearch(port.port)
-    .replace(/^port (?:(?:de|du|des|la)\s+|d['’]?)/, '');
+    .replace(/^port\s+(?:(?:de|du|des|le|la|d)\s+)?/u, '');
   const matchRank = (port: ProjectPort) => {
     if (normalizePortSearch(port.port) === normalizedValue) return 3;
     if (offerName(port) === normalizedValue) return 2;
     if (normalizePortSearch(port.municipality || '') === normalizedValue) return 1;
     return 0;
   };
-  const port = PROJECT_PORTS.filter((candidate) => matchRank(candidate) > 0).sort((left, right) => (
+  return PROJECT_PORTS.filter((candidate) => matchRank(candidate) > 0).sort((left, right) => (
     matchRank(right) - matchRank(left)
     || Number(Boolean(right.locode && !right.locodeAssociation))
       - Number(Boolean(left.locode && !left.locodeAssociation))
     || frenchCollator.compare(left.port, right.port)
   ))[0];
+}
+
+export function projectPortContactKey(value: string, selectedPort?: ProjectPort): string {
+  const name = normalizePortSearch(value);
+  if (!name) return '';
+  const port = selectedPort ?? findProjectPort(value);
+  if (!port) return `name:${name}`;
+  const place = normalizePortSearch([port.country, port.department, port.municipality, port.port].join(' '));
+  if (port.referenceCode) return `reference:${normalizePortSearch([port.referenceSystem, port.referenceCode].join(' '))} ${place}`;
+  if (port.locode) return `unlocode:${normalizePortSearch(port.locode)} ${place}`;
+  return `name:${place}`;
+}
+
+export function formatProjectOfferPort(value: string): string {
+  const port = findProjectPort(value);
   if (!port?.locode) return value;
   const association = port.locodeAssociation === 'municipality'
     ? ` (LOCODE de ${port.locodePort || port.municipality || 'la commune'})`
     : port.locodeAssociation === 'published-port' && port.parentLocode
       ? ` · rattaché à ${port.locodePort || 'port publié'} ${formatLocode(port.parentLocode)}`
       : '';
-  return `${normalizePortSearch(port.port) === normalizedValue ? port.port : value}\n${formatLocode(port.locode)}${association}`;
+  return `${normalizePortSearch(port.port) === normalizePortSearch(value) ? port.port : value}\n${formatLocode(port.locode)}${association}`;
 }
 
 function normalizePortSearch(value: string): string {

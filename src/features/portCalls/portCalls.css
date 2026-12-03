@@ -68,7 +68,7 @@
 }
 
 .port-call-muted,
-.port-call-route dt {
+.port-call-location dt {
   color: var(--sp-muted);
   font-size: .875rem;
 }
@@ -114,7 +114,7 @@
   outline-offset: 2px;
 }
 
-.port-call-route,
+.port-call-port-details,
 .port-call-time {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -122,9 +122,22 @@
   margin: 0;
 }
 
-.port-call-route dd {
+.port-call-location {
+  margin: 0;
+}
+
+.port-call-location dd {
   margin: 4px 0 0;
   overflow-wrap: anywhere;
+}
+
+.port-call-harbour-email {
+  min-width: 0;
+  grid-column: 1;
+}
+
+.port-call-harbour-email p {
+  margin: 4px 0 0;
 }
 
 .port-call-check,
@@ -224,7 +237,7 @@
 }
 
 @media (max-width: 540px) {
-  .port-call-route,
+  .port-call-port-details,
   .port-call-time {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -7,6 +7,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { getGmailClientId, type GoogleAuthorizationApi } from '../mailbox/gmailAuthorization';
 import { formatPlanningDate, isPlanningLocalDateTime, planningLocalDateTimeToUtc } from '../planning/planningDates';
 import { ProjectPortCombobox } from '../projects/ProjectPortCombobox';
+import { projectPortContactKey, type ProjectPort } from '../projects/projectPorts';
 import type { AppShellOutletContext } from '../shell/AppShell';
 import { createGmailDraft, GMAIL_DRAFT_CONFIGURATION_MESSAGE, prepareGmailDraftAuthorization, requestGmailDraftAuthorization } from './gmailDraft';
 import {
@@ -14,15 +15,18 @@ import {
   fetchPortCallCaptainContact,
   fetchPortCallCertificates,
   fetchPortCallCrew,
+  fetchPortCallHarbourEmail,
   fetchPortCallProjects,
   fetchPortCallTowedCharacteristics,
   fetchPortCallVesselCharacteristics,
   generatePortCallCrewAttachment,
+  savePortCallHarbourEmail,
   type PortCallProject,
 } from './portCallData';
 import {
   buildPortCallMail,
   copyPortCallMail,
+  isPortCallRecipientEmail,
   PORT_CALL_SERVICES,
   PORT_CALL_SUPPLIES,
   type PortCallService,
@@ -36,6 +40,13 @@ interface PortCallNotice {
   text: string;
   error?: boolean;
   gmail?: { url: string; composeUrl?: string };
+}
+
+interface HarbourEmailEdit {
+  value: string;
+  saved?: string;
+  saving?: boolean;
+  saveFailed?: boolean;
 }
 
 function usePortCallResource<T>(load: (() => Promise<T>) | null) {
@@ -115,9 +126,14 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
   const [vesselId, setVesselId] = useState(project.vessels.length === 1 ? project.vessels[0].id : 0);
   const [departurePort, setDeparturePort] = useState(project.departurePort);
   const [arrivalPort, setArrivalPort] = useState(project.arrivalPort);
+  const [arrivalPortKey, setArrivalPortKey] = useState(() => projectPortContactKey(project.arrivalPort));
+  const [arrivalQuay, setArrivalQuay] = useState(project.arrivalQuay);
   const [customPort, setCustomPort] = useState(project.arrivalPort);
+  const [customPortKey, setCustomPortKey] = useState(arrivalPortKey);
   const [customQuay, setCustomQuay] = useState(project.arrivalQuay);
   const [useCustomPort, setUseCustomPort] = useState(!project.arrivalPort);
+  const [harbourEmailEdits, setHarbourEmailEdits] = useState<Record<string, HarbourEmailEdit>>({});
+  const harbourEmailSaves = useRef(new Map<string, { email: string; task: Promise<void> }>());
   const [arrival, setArrival] = useState('');
   const [departure, setDeparture] = useState('');
   const [departureDateUnknown, setDepartureDateUnknown] = useState(false);
@@ -195,7 +211,18 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
     && (!captainContactRequired || Boolean(captainContactResult && 'data' in captainContactResult));
   const canDownloadAttachments = Boolean(availableCertificates && !awaitingCrew && (watchExists || availableCertificates.length > 0));
   const callPort = (useCustomPort ? customPort : arrivalPort).trim();
-  const callQuay = (useCustomPort ? customQuay : project.arrivalQuay).trim();
+  const callQuay = (useCustomPort ? customQuay : arrivalQuay).trim();
+  const callPortKey = useCustomPort ? customPortKey : arrivalPortKey;
+  const loadHarbourEmail = useCallback(() => fetchPortCallHarbourEmail(client, callPortKey), [client, callPortKey]);
+  const harbourEmailResource = usePortCallResource(callPortKey ? loadHarbourEmail : null);
+  const harbourEmailResult = harbourEmailResource.result;
+  const harbourEmailEdit = harbourEmailEdits[callPortKey];
+  const savedHarbourEmail = harbourEmailEdit?.saved
+    ?? (harbourEmailResult && 'data' in harbourEmailResult ? harbourEmailResult.data : '');
+  const harbourEmailValue = harbourEmailEdit?.value ?? savedHarbourEmail;
+  const recipientEmail = harbourEmailValue.trim();
+  const recipientError = Boolean(recipientEmail && !isPortCallRecipientEmail(recipientEmail));
+  const recipientLoading = Boolean(callPortKey && !harbourEmailEdit && !harbourEmailResult);
   const convoyLengthText = convoyLengthInput.trim();
   const parsedConvoyLength = /^\d+(?:[.,]\d)?$/u.test(convoyLengthText) ? Number(convoyLengthText.replace(',', '.')) : Number.NaN;
   const convoyLength = Number.isFinite(parsedConvoyLength) ? parsedConvoyLength : undefined;
@@ -216,6 +243,7 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
     !departurePort.trim() && { id: 'departure-port', message: 'Renseignez le port de départ.' },
     !arrivalPort.trim() && { id: 'arrival-port', message: 'Renseignez le port d’arrivée.' },
     useCustomPort && !callPort && { id: 'call-port', message: 'Renseignez le port d’escale.' },
+    recipientError && { id: 'harbour-email', message: 'Renseignez une adresse e-mail de capitainerie valide.' },
     !hasArrivalDate && { id: 'arrival-time', message: 'Renseignez la date et l’heure d’arrivée au port.' },
     !departureDateUnknown && !hasDepartureDate && { id: 'departure-time', message: 'Renseignez la date et l’heure de départ de l’escale ou cochez « Date de départ de l’escale non définie ».' },
     Boolean(timeError) && { id: 'time', message: timeError },
@@ -229,11 +257,46 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
   const mail = vessel && characteristics !== undefined && towedCharacteristics !== undefined && !mailInputIssues.length
     ? buildPortCallMail({
       vesselName: vessel.name, vesselPhone: signaturePhone, vesselEmail: signatureEmail, captainName: selectedWatch?.captainName,
-      departurePort, arrivalPort, callPort, callQuay,
+      departurePort, arrivalPort, callPort, callQuay, recipientEmail: recipientEmail || undefined,
       arrivalDateTime: arrival, departureDateTime: departureDateUnknown ? undefined : departure, services, supplies,
       characteristics: characteristics ?? undefined, convoyLength, towedCharacteristics,
     })
     : null;
+
+  function persistHarbourEmail() {
+    if (!callPortKey || !harbourEmailEdit || !recipientEmail || recipientError) return;
+    const previous = harbourEmailSaves.current.get(callPortKey);
+    if (previous ? previous.email === recipientEmail : savedHarbourEmail === recipientEmail) return;
+
+    function settle(saveFailed: boolean) {
+      const latest = harbourEmailSaves.current.get(callPortKey)?.task === task;
+      if (latest) harbourEmailSaves.current.delete(callPortKey);
+      setHarbourEmailEdits((edits) => ({
+        ...edits,
+        [callPortKey]: {
+          ...edits[callPortKey],
+          ...(!saveFailed && { saved: recipientEmail }),
+          ...(latest && { saving: false, saveFailed }),
+        },
+      }));
+    }
+
+    const task: Promise<void> = (previous?.task ?? Promise.resolve())
+      .then(() => savePortCallHarbourEmail(client, callPortKey, recipientEmail))
+      .then(() => settle(false), () => settle(true));
+    harbourEmailSaves.current.set(callPortKey, { email: recipientEmail, task });
+    setHarbourEmailEdits((edits) => ({
+      ...edits, [callPortKey]: { ...edits[callPortKey], saving: true, saveFailed: false },
+    }));
+  }
+
+  function changeCustomPort(value: string, selectedPort?: ProjectPort) {
+    const key = selectedPort ? projectPortContactKey(value, selectedPort) : '';
+    setCustomPort(value);
+    setCustomPortKey(key);
+    if (key && key === arrivalPortKey && key !== customPortKey) setCustomQuay(arrivalQuay);
+    else if (value !== customPort || (key && customPortKey && key !== customPortKey)) setCustomQuay('');
+  }
 
   async function run(label: string, action: (signal: AbortSignal) => Promise<PortCallNotice>) {
     if (operation.current) return;
@@ -271,7 +334,8 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
   }
 
   function openInGmail() {
-    if (!authApi || !accountEmail || !mail || !signatureReady || !watchExists || !hasInsurance || !hasRegistration) return;
+    if (!authApi || !accountEmail || !mail || recipientLoading || !signatureReady || !watchExists || !hasInsurance || !hasRegistration) return;
+    persistHarbourEmail();
     void run('Préparation du message Gmail…', async (signal) => {
       const token = await requestGmailDraftAuthorization(authApi, accountEmail, signal);
       signal.throwIfAborted();
@@ -283,6 +347,45 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
       return { text: 'Le message est prêt dans Gmail avec ' + attachments.length + ' pièces jointes.', gmail: draft };
     });
   }
+
+  const quayField = (
+    <Field label="Quai d’escale (facultatif)">
+      <input value={useCustomPort ? customQuay : arrivalQuay}
+        onChange={(event) => {
+          const value = event.target.value;
+          const samePort = Boolean(arrivalPortKey && arrivalPortKey === customPortKey);
+          if (useCustomPort || samePort) setCustomQuay(value);
+          if (!useCustomPort || samePort) setArrivalQuay(value);
+        }} />
+    </Field>
+  );
+  const harbourEmailField = (
+    <div className="port-call-harbour-email">
+      <Field label="e-mail de la Capitainerie">
+        <input type="email" autoComplete="off" value={harbourEmailValue} maxLength={254}
+          disabled={!callPortKey} aria-invalid={recipientError || undefined}
+          aria-describedby={recipientError ? 'port-call-mail-issue-harbour-email' : undefined}
+          onBlur={persistHarbourEmail} onKeyDown={(event) => { if (event.key === 'Enter') persistHarbourEmail(); }}
+          onChange={(event) => {
+            const value = event.target.value;
+            setHarbourEmailEdits((edits) => ({
+              ...edits,
+              [callPortKey]: { ...edits[callPortKey], value, saveFailed: false },
+            }));
+          }} />
+      </Field>
+      {!harbourEmailEdit?.saved && callPortKey && (!harbourEmailEdit || harbourEmailResult) && (
+        <ResourceFeedback result={harbourEmailResult} noun="de l’adresse de la capitainerie" retry={harbourEmailResource.retry} />
+      )}
+      {harbourEmailEdit?.saving && <p role="status">Enregistrement de l’adresse…</p>}
+      {harbourEmailEdit?.saveFailed && (
+        <div className="port-call-feedback" role="alert">
+          <p>Impossible d’enregistrer l’adresse de la capitainerie.</p>
+          <button type="button" className="sp-button sp-button--secondary" onClick={persistHarbourEmail}>Réessayer</button>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="port-call-composer">
@@ -298,40 +401,50 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
               </select>
             </Field>
           ) : <p><strong>Navire</strong> {vessel?.name || 'Aucun navire accessible pour ce projet'}</p>}
-          <dl className="port-call-route">
-            <div><dt>Port de départ du projet</dt><dd>{project.departurePort || 'Non renseigné'}</dd></div>
-            <div><dt>Port d’arrivée du projet</dt><dd>{project.arrivalPort || 'Non renseigné'}{project.arrivalQuay ? ' · ' + project.arrivalQuay : ''}</dd></div>
-          </dl>
-          {!project.departurePort && (
+          {project.departurePort ? (
+            <dl className="port-call-location"><dt>Port de départ du projet</dt><dd>{project.departurePort}</dd></dl>
+          ) : (
             <div className="port-call-field">
               <label htmlFor="port-call-departure-port">Renseigner le port de départ</label>
               <ProjectPortCombobox id="port-call-departure-port" value={departurePort} onChange={setDeparturePort} disabled={Boolean(busy)} />
             </div>
           )}
-          {!project.arrivalPort && (
-            <div className="port-call-field">
-              <label htmlFor="port-call-arrival-port">Renseigner le port d’arrivée</label>
-              <ProjectPortCombobox id="port-call-arrival-port" value={arrivalPort} onChange={setArrivalPort} disabled={Boolean(busy)} />
-            </div>
-          )}
+          <div className="port-call-port-details">
+            {project.arrivalPort ? (
+              <dl className="port-call-location"><dt>Port d’arrivée du projet</dt><dd>{project.arrivalPort}</dd></dl>
+            ) : (
+              <div className="port-call-field" onBlur={() => {
+                if (!arrivalPortKey) setArrivalPortKey(projectPortContactKey(arrivalPort));
+              }}>
+                <label htmlFor="port-call-arrival-port">Port d’arrivée du projet</label>
+                <ProjectPortCombobox id="port-call-arrival-port" value={arrivalPort} onChange={(value) => {
+                  setArrivalPort(value);
+                  setArrivalPortKey('');
+                }} onSelectPort={(port) => setArrivalPortKey(projectPortContactKey(port.port, port))} disabled={Boolean(busy)} />
+              </div>
+            )}
+            {!useCustomPort && quayField}
+            {!useCustomPort && harbourEmailField}
+          </div>
           <label className="port-call-check">
             <input type="checkbox" checked={useCustomPort} onChange={(event) => setUseCustomPort(event.target.checked)} />
-            Saisir un autre port ou quai d’escale
+            Saisir un autre port d’escale
           </label>
           {useCustomPort && (
-            <>
-              <div className="port-call-field">
+            <div className="port-call-port-details">
+              <div className="port-call-field" onBlur={() => {
+                if (customPortKey) return;
+                const key = projectPortContactKey(customPort);
+                setCustomPortKey(key);
+                if (key && key === arrivalPortKey) setCustomQuay(arrivalQuay);
+              }}>
                 <label htmlFor="port-call-alternative-port">Port d’escale</label>
                 <ProjectPortCombobox id="port-call-alternative-port" value={customPort}
-                  onChange={(value) => {
-                    setCustomPort(value);
-                    if (value !== customPort) setCustomQuay(value === project.arrivalPort ? project.arrivalQuay : '');
-                  }} disabled={Boolean(busy)} />
+                  onChange={changeCustomPort} onSelectPort={(port) => changeCustomPort(port.port, port)} disabled={Boolean(busy)} />
               </div>
-              <Field label="Quai d’escale (facultatif)">
-                <input value={customQuay} onChange={(event) => setCustomQuay(event.target.value)} />
-              </Field>
-            </>
+              {quayField}
+              {harbourEmailField}
+            </div>
           )}
           <div className="port-call-time">
             <Field label="Date et heure d’arrivée au port">
@@ -423,6 +536,7 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
         )}
         {mail && (
           <>
+            {mail.recipientEmail && <p><strong>Destinataire</strong> {mail.recipientEmail}</p>}
             <p><strong>Objet</strong> {mail.subject}</p>
             <div className="port-call-mail-preview" dangerouslySetInnerHTML={{ __html: mail.html }} />
             {captainContactRequired && (
@@ -454,6 +568,7 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
           <button type="button" className="sp-button sp-button--secondary" disabled={!mail || !signatureReady || Boolean(busy)}
             onClick={() => {
               if (mail) void run('Copie du mail…', async () => {
+                persistHarbourEmail();
                 await copyPortCallMail(mail);
                 return { text: 'Le mail a été copié.' };
               });
@@ -461,7 +576,7 @@ function PortCallComposer({ client, project, issuerPersonId, accountEmail, publi
             <ClipboardCopy size={16} aria-hidden="true" /> Copier le mail
           </button>
           <button type="button" className="sp-button sp-button--primary"
-            disabled={!mail || !signatureReady || !authApi || !watchExists || !hasInsurance || !hasRegistration || Boolean(busy)}
+            disabled={!mail || recipientLoading || !signatureReady || !authApi || !watchExists || !hasInsurance || !hasRegistration || Boolean(busy)}
             onClick={openInGmail}>
             <Mail size={16} aria-hidden="true" /> Ouvrir dans Gmail
           </button>

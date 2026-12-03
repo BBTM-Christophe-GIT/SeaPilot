@@ -309,6 +309,30 @@ describe('création du brouillon Gmail', () => {
     expect(mime).toContain(Buffer.from(inlineHtml).toString('base64').match(/.{1,76}/gu)?.join('\r\n'));
   });
 
+  it('place l’adresse de la capitainerie dans le destinataire du brouillon Gmail', async () => {
+    const recipientEmail = 'Capitainerie+Escale@ports.example.test';
+    const addressedMail = buildPortCallMail({ ...mailInput, recipientEmail });
+    const request = mockDraftUpload().mockResolvedValueOnce(new Response(null, { status: 403 }));
+
+    await expect(createGmailDraft({ token, accountEmail: email, mail: addressedMail, attachments })).resolves.toMatchObject({ id: 'draft-id' });
+    const mime = await (request.mock.calls[2][1].body as Blob).text();
+    expect(mime).toContain(`From: ${email}\r\nTo: ${recipientEmail}\r\n`);
+    expect(addressedMail.text).not.toContain(recipientEmail);
+    expect(addressedMail.html).not.toContain(recipientEmail);
+  });
+
+  it.each([
+    'capitainerie', 'capitainerie@-port.example.test', 'capitainerie@port.example.test\r\n',
+    'capitainerie@port.example.test, accueil@port.example.test',
+  ])('refuse une valeur de destinataire invalide avant de contacter Gmail', async (recipientEmail) => {
+    const request = vi.fn();
+    vi.stubGlobal('fetch', request);
+
+    await expect(createGmailDraft({ token, accountEmail: email, mail: { ...mail, recipientEmail }, attachments }))
+      .rejects.toThrow('Renseignez une adresse e-mail valide pour la capitainerie.');
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it('résout le lien d’édition Google du brouillon déjà créé avec une demande de métadonnées', async () => {
     const request = mockDraftUpload().mockResolvedValueOnce(Response.json({
       id: 1, result: { structuredContent: { id: 'draft-id', viewUrl: googleViewUrl } },

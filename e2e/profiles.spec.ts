@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Download, type Locator, type Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
@@ -34,6 +35,40 @@ async function openNavigation(page: Page) {
   const navigation = page.getByRole('navigation', { name: 'Navigation principale', exact: true });
   await expect(navigation).toBeVisible();
   return navigation;
+}
+
+async function openPortCallRequest(page: Page) {
+  await expect(page.getByRole('heading', { name: 'Demande d’escale', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Nouvelle demande', exact: true }).click();
+  const project = page.getByRole('combobox', { name: 'Projet', exact: true });
+  const scheduledMission = project.getByRole('option', { name: /P601/ });
+  await expect(scheduledMission).toHaveCount(1);
+  await project.selectOption({ value: (await scheduledMission.getAttribute('value'))! });
+  return page.getByRole('group', { name: 'Détails de l’escale', exact: true });
+}
+
+async function selectPort(page: Page, port: Locator, name: string) {
+  await port.fill(name);
+  await page.getByRole('listbox').getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
+  await expect(port).toHaveAttribute('aria-expanded', 'false');
+  await expect(port).toHaveValue(name);
+}
+
+async function saveHarbourEmail(page: Page, field: Locator, email: string) {
+  const saved = page.waitForResponse((response) => new URL(response.url()).pathname === '/rest/v1/rpc/save_port_call_harbour_email');
+  await field.fill(email);
+  await field.press('Tab');
+  const response = await saved;
+  expect(response.request().postDataJSON()).toMatchObject({ p_email: email });
+  expect(response.ok(), await response.text()).toBe(true);
+}
+
+async function expectPortFieldsInColumns(port: Locator, quay: Locator, email: Locator) {
+  const [portBox, quayBox, emailBox] = await Promise.all([port.boundingBox(), quay.boundingBox(), email.boundingBox()]);
+  expect(quayBox!.x).toBeGreaterThan(portBox!.x);
+  expect(quayBox!.y).toBeLessThan(emailBox!.y);
+  expect(emailBox!.y).toBeGreaterThan(portBox!.y);
+  expect(Math.abs(emailBox!.x - portBox!.x)).toBeLessThan(12);
 }
 
 async function openDailyDprStep(dialog: Locator) {
@@ -90,22 +125,36 @@ test.afterEach(async ({ page }) => {
 
 for (const profile of profiles) {
   test.describe(profile.label, () => {
-    test('demande d’escale : préparer le mail et télécharger les pièces séparément', async ({ page }) => {
+    test('demande d’escale : préparer le mail et télécharger les pièces séparément', async ({ page, isMobile }) => {
       await signIn(page, profile, '/modules/portCalls');
-      await expect(page.getByRole('heading', { name: 'Demande d’escale', exact: true })).toBeVisible();
-      await page.getByRole('button', { name: 'Nouvelle demande', exact: true }).click();
-      const project = page.getByRole('combobox', { name: 'Projet', exact: true });
-      const scheduledMission = project.getByRole('option', { name: /P601/ });
-      await expect(scheduledMission).toHaveCount(1);
-      await project.selectOption({ value: (await scheduledMission.getAttribute('value'))! });
+      const readHarbourEmail = '/rest/v1/rpc/port_call_harbour_email';
+      const arrivalLookup = page.waitForResponse((response) => new URL(response.url()).pathname === readHarbourEmail);
+      const details = await openPortCallRequest(page);
+      const arrivalPort = details.getByText('Cherbourg', { exact: true });
+      const overridePort = details.getByRole('checkbox', { name: 'Saisir un autre port d’escale', exact: true });
+      const escalePort = details.getByRole('combobox', { name: 'Port d’escale', exact: true });
+      const quay = details.getByRole('textbox', { name: 'Quai d’escale (facultatif)', exact: true });
+      const harbourEmail = details.getByRole('textbox', { name: 'e-mail de la Capitainerie', exact: true });
+      const emailId = randomUUID();
+      const arrivalEmail = `cherbourg-${emailId}@seapilot-ci.example.invalid`;
+      const escaleEmail = `dieppe-${emailId}@seapilot-ci.example.invalid`;
 
-      await expect(page.getByText('Cherbourg · quai de France', { exact: true })).toBeVisible();
-      await page.getByRole('checkbox', { name: 'Saisir un autre port ou quai d’escale' }).check();
-      const port = page.getByRole('combobox', { name: 'Port d’escale', exact: true });
-      await port.fill('Dieppe');
-      await port.press('ArrowDown');
-      await port.press('Enter');
-      await page.getByRole('textbox', { name: 'Quai d’escale (facultatif)' }).fill('quai Henri IV');
+      await expect(arrivalPort).toBeVisible();
+      await expect(quay).toHaveValue('quai de France');
+      await expect(harbourEmail).toHaveAttribute('type', 'email');
+      if (!isMobile) await expectPortFieldsInColumns(arrivalPort, quay, harbourEmail);
+      const arrivalContact = await arrivalLookup;
+      expect(arrivalContact.ok()).toBe(true);
+      await saveHarbourEmail(page, harbourEmail, arrivalEmail);
+
+      await overridePort.check();
+      const escaleLookup = page.waitForResponse((response) => new URL(response.url()).pathname === readHarbourEmail
+        && response.request().postDataJSON().p_port_key !== arrivalContact.request().postDataJSON().p_port_key);
+      await selectPort(page, escalePort, 'Port de Dieppe');
+      await quay.fill('quai Henri IV');
+      if (!isMobile) await expectPortFieldsInColumns(escalePort, quay, harbourEmail);
+      expect((await escaleLookup).ok()).toBe(true);
+      await saveHarbourEmail(page, harbourEmail, escaleEmail);
 
       const missingDetails = page.getByRole('status', { name: 'Informations à compléter pour générer le mail', exact: true });
       const missingArrival = missingDetails.getByText('Renseignez la date et l’heure d’arrivée au port.', { exact: true });
@@ -159,11 +208,26 @@ for (const profile of profiles) {
       expect(message.indexOf('Longueur du convoi')).toBeGreaterThan(message.indexOf('Caractéristiques du remorqué'));
       await expect(emailBody).toContainText('À l’arrivée, CI VESSEL ASSIGNED n’aura pas besoin de service portuaire');
       await expect(preview).toContainText('Dieppe, quai Henri IV');
+      await expect(preview.getByText('Destinataire', { exact: true })).toBeVisible();
+      await expect(preview).toContainText(escaleEmail);
+      await expect(preview).not.toContainText(arrivalEmail);
       await expect(preview).toContainText('captain.port-call@seapilot-ci.example.invalid');
       await expect(preview).toContainText('+33 2 00 00 00 02');
       await expect(signature.getByRole('img', { name: 'BBTM', exact: true })).toBeVisible();
       await page.getByRole('checkbox', { name: 'Pilotage', exact: true }).check();
       await page.getByRole('checkbox', { name: 'Eau', exact: true }).check();
+      const wasteCollection = page.getByRole('checkbox', { name: 'Collecte des déchets', exact: true });
+      const shorePower = page.getByRole('checkbox', { name: 'Courant de terre', exact: true });
+      await expect(wasteCollection).not.toBeChecked();
+      await expect(shorePower).not.toBeChecked();
+      await wasteCollection.check();
+      await shorePower.check();
+      await expect(emailBody.locator('li').filter({ hasText: /^(Collecte des déchets|Courant de terre)$/u })).toHaveText([
+        'Collecte des déchets', 'Courant de terre',
+      ]);
+      await wasteCollection.uncheck();
+      await expect(emailBody).not.toContainText('Collecte des déchets');
+      await expect(emailBody).toContainText('Courant de terre');
       await expect(preview).toContainText('nous aurons besoin des services portuaires suivants');
       await expect(emailBody).toContainText('CI VESSEL ASSIGNED devra s’avitailler en eau');
       await expect(preview.getByRole('button', { name: 'Copier le mail' })).toBeEnabled();
@@ -215,7 +279,27 @@ for (const profile of profiles) {
       } finally {
         page.off('download', onDownload);
       }
+
+      await selectPort(page, escalePort, 'Port de Cherbourg');
+      await expect(harbourEmail).toHaveValue(arrivalEmail);
+      await expect(preview).toContainText(arrivalEmail);
+      await expect(preview).not.toContainText(escaleEmail);
+      await selectPort(page, escalePort, 'Port de Dieppe');
+      await expect(harbourEmail).toHaveValue(escaleEmail);
+      await expect(preview).toContainText(escaleEmail);
       expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(page.viewportSize()!.width);
+
+      await page.getByRole('button', { name: `${profile.name} ${profile.label}`, exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Deconnexion', exact: true }).click();
+      await expect(page).toHaveURL(/\/login$/);
+      await page.removeLocatorHandler(page.getByRole('dialog', { name: 'Note de mise à jour', exact: true }));
+      const colleague = profile.role === 'marin' ? profiles[1] : profiles[0];
+      await signIn(page, colleague, '/modules/portCalls');
+      await openPortCallRequest(page);
+      await expect(harbourEmail).toHaveValue(arrivalEmail);
+      await overridePort.check();
+      await selectPort(page, escalePort, 'Port de Dieppe');
+      await expect(harbourEmail).toHaveValue(escaleEmail);
     });
 
     test('flotte : exporter les navires du référentiel de sa société', async ({ page }) => {

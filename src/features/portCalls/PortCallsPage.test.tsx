@@ -10,10 +10,12 @@ import {
   fetchPortCallCaptainContact,
   fetchPortCallCertificates,
   fetchPortCallCrew,
+  fetchPortCallHarbourEmail,
   fetchPortCallProjects,
   fetchPortCallTowedCharacteristics,
   fetchPortCallVesselCharacteristics,
   generatePortCallCrewAttachment,
+  savePortCallHarbourEmail,
   type PortCallCertificate,
 } from './portCallData';
 
@@ -34,8 +36,10 @@ vi.mock('./portCallData', () => ({
   fetchPortCallVesselCharacteristics: vi.fn(),
   fetchPortCallCaptainContact: vi.fn(),
   fetchPortCallCrew: vi.fn(),
+  fetchPortCallHarbourEmail: vi.fn(),
   fetchPortCallCertificates: vi.fn(),
   generatePortCallCrewAttachment: vi.fn(),
+  savePortCallHarbourEmail: vi.fn(),
   downloadPortCallCertificate: vi.fn(),
 }));
 
@@ -126,6 +130,8 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     vi.mocked(fetchPortCallTowedCharacteristics).mockResolvedValue([towedAsset]);
     vi.mocked(fetchPortCallCaptainContact).mockResolvedValue(captainContact);
     vi.mocked(fetchPortCallCrew).mockResolvedValue(crew);
+    vi.mocked(fetchPortCallHarbourEmail).mockResolvedValue('');
+    vi.mocked(savePortCallHarbourEmail).mockResolvedValue(undefined);
     vi.mocked(fetchPortCallCertificates).mockResolvedValue(certificates);
     vi.mocked(generatePortCallCrewAttachment).mockResolvedValue(workbook);
     vi.mocked(downloadPortCallCertificate).mockImplementation(async (_client, item) => {
@@ -191,7 +197,34 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     expect(length).toHaveAccessibleDescription('Saisissez une longueur du convoi en mètres avec au plus une décimale.');
     fireEvent.change(length, { target: { value: '81,2' } });
     expect(gmailButton).toBeEnabled();
-    expect(screen.getByRole('region', { name: 'Aperçu du mail' })).toHaveTextContent('81,2 m');
+    const preview = screen.getByRole('region', { name: 'Aperçu du mail' });
+    expect(preview).toHaveTextContent('81,2 m');
+
+    const services = screen.getByRole('group', { name: 'Besoin de services portuaires' });
+    const wasteCollection = within(services).getByRole('checkbox', { name: 'Collecte des déchets' });
+    const shorePower = within(services).getByRole('checkbox', { name: 'Courant de terre' });
+    expect(wasteCollection).not.toBeChecked();
+    expect(shorePower).not.toBeChecked();
+    await user.click(wasteCollection);
+    await user.click(shorePower);
+    expect(preview).toHaveTextContent('Collecte des déchets');
+    expect(preview).toHaveTextContent('Courant de terre');
+    await user.click(shorePower);
+    expect(preview).not.toHaveTextContent('Courant de terre');
+
+    const recipient = screen.getByRole('textbox', { name: 'e-mail de la Capitainerie' });
+    await user.type(recipient, 'adresse-invalide');
+    expect(recipient).toBeInvalid();
+    expect(gmailButton).toBeDisabled();
+    await user.tab();
+    expect(savePortCallHarbourEmail).not.toHaveBeenCalled();
+    await user.clear(recipient);
+    await user.type(recipient, 'capitainerie@example.test');
+    await user.tab();
+    await waitFor(() => expect(savePortCallHarbourEmail).toHaveBeenCalledExactlyOnceWith(
+      client, vi.mocked(fetchPortCallHarbourEmail).mock.calls[0][1], 'capitainerie@example.test',
+    ));
+    expect(preview).toHaveTextContent('Destinataire capitainerie@example.test');
 
     await user.click(gmailButton);
 
@@ -205,6 +238,10 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
     expect(downloadPortCallCertificate).toHaveBeenCalledTimes(certificates.length);
     expect(fetchPortCallTowedCharacteristics).toHaveBeenCalledWith(client, { projectId: project.id, vesselId });
     const [draft] = vi.mocked(createGmailDraft).mock.calls[0];
+    expect(draft.mail.text).toContain('- Collecte des déchets');
+    expect(draft.mail.text).not.toContain('Courant de terre');
+    expect(draft.mail.html).toContain('<li>Collecte des déchets</li>');
+    expect(draft.mail.html).not.toContain('Courant de terre');
     expect(draft.mail.text).toContain('81,2 m');
     expect(draft.mail.text).toContain(vesselCharacteristics.imoNumber);
     expect(draft.mail.text).toContain(towedAsset.name);
@@ -215,6 +252,7 @@ describe('Pièces jointes du brouillon Gmail de la demande d’escale', () => {
       accountEmail: 'dispatch@example.test',
       token: 'test-google-token',
       mail: expect.objectContaining({
+        recipientEmail: 'capitainerie@example.test',
         text: expect.stringContaining('La date de départ reste à confirmer.'),
         html: expect.stringContaining(captainContact.email),
       }),

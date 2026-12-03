@@ -350,4 +350,78 @@ begin
     'Foreign actor can access a towed object from another company';
 end $$;
 
+reset role;
+do $$
+begin
+  assert not has_function_privilege('anon', 'public.port_call_harbour_email(text)', 'EXECUTE'),
+    'Anonymous users can look up port contacts';
+  assert not has_function_privilege('anon', 'public.save_port_call_harbour_email(text,text)', 'EXECUTE'),
+    'Anonymous users can save port contacts';
+end $$;
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000001',true);
+do $$
+begin
+  assert public.port_call_harbour_email('name:le havre') is null, 'Unknown port returned an address';
+  assert public.save_port_call_harbour_email(' NAME:LE HAVRE ', ' Capitainerie+Escale@port.example.invalid ')
+    = 'Capitainerie+Escale@port.example.invalid', 'Marin cannot save the port contact';
+  assert public.save_port_call_harbour_email('unlocode:frcer', 'cherbourg@port.example.invalid')
+    = 'cherbourg@port.example.invalid', 'Another port cannot store its own address';
+
+  begin
+    perform public.save_port_call_harbour_email('name:le havre', E'contact@port.example.invalid\r\nBcc: extra@port.example.invalid');
+    raise exception 'An address with a header line was saved';
+  exception when check_violation then
+    null;
+  end;
+  begin
+    perform public.save_port_call_harbour_email('name:le havre', 'first@port.example.invalid,second@port.example.invalid');
+    raise exception 'Multiple addresses were saved';
+  exception when check_violation then
+    null;
+  end;
+end $$;
+
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000002',true);
+do $$
+begin
+  assert public.port_call_harbour_email('name:le havre') = 'Capitainerie+Escale@port.example.invalid',
+    'Capitaine cannot retrieve the contact saved by Marin';
+  assert public.save_port_call_harbour_email('name:le havre', 'new@port.example.invalid') = 'new@port.example.invalid',
+    'Capitaine cannot update the address';
+  assert public.port_call_harbour_email('unlocode:frcer') = 'cherbourg@port.example.invalid',
+    'Updating one port changed another port address';
+end $$;
+
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000005',true);
+do $$
+begin
+  assert public.port_call_harbour_email('name:le havre') is null, 'Another company can read the address';
+  assert public.save_port_call_harbour_email('name:le havre', 'other@port.example.invalid') = 'other@port.example.invalid',
+    'Another company cannot maintain its own address for the same port';
+end $$;
+
+select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000001',true);
+do $$
+begin
+  assert public.port_call_harbour_email('name:le havre') = 'new@port.example.invalid',
+    'Another company overwrote the current company address';
+end $$;
+
+reset role;
+update public.role_module_permissions set is_visible = false where role_key = 'marin' and module_key = 'portCalls';
+set local role authenticated;
+do $$
+begin
+  assert public.port_call_harbour_email('name:le havre') is null,
+    'A role without Escale access can read port contacts';
+  begin
+    perform public.save_port_call_harbour_email('name:le havre', 'hidden@port.example.invalid');
+    raise exception 'A role without Escale access can update port contacts';
+  exception when insufficient_privilege then
+    null;
+  end;
+end $$;
+
 rollback;

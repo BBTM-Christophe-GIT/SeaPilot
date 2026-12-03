@@ -3,6 +3,7 @@ import {
   filterProjectPortGroups,
   formatProjectOfferPort,
   formatProjectPort,
+  projectPortContactKey,
   PROJECT_PORT_GROUPS,
   PROJECT_PORTS,
   PROJECT_PORTS_SOURCE,
@@ -96,5 +97,15 @@ describe('projectPorts', () => {
       "Port de Boyardville\nFR GGD (LOCODE de Saint-Georges-d'Oléron)",
     );
     expect(formatProjectOfferPort('Port libre')).toBe('Port libre');
+  });
+
+  it('resolves old project port names to the selected catalogue port without mixing shared codes', () => {
+    expect(projectPortContactKey('Cherbourg')).toBe(projectPortContactKey('Port de Cherbourg'));
+    expect(projectPortContactKey('Diélette')).toBe(projectPortContactKey('Port Diélette'));
+    expect(projectPortContactKey('  Port extérieur  ')).toBe(projectPortContactKey('port exterieur'));
+    const sharedCodePorts = PROJECT_PORTS.filter((port) => port.referenceCode === 'PFRGI');
+    expect(sharedCodePorts.length).toBeGreaterThan(1);
+    const keys = sharedCodePorts.map((port) => projectPortContactKey(port.port, port));
+    expect(new Set(keys).size).toBe(sharedCodePorts.length);
   });
 });
