@@ -20,18 +20,27 @@
 
 .marad-page__panel {
   display: grid;
+  min-width: 0;
   gap: var(--sp-space-4);
 }
 
-.marad-page__panel-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-space-3);
+.marad-page__filters label {
+  color: var(--sp-heading);
+  font-weight: 650;
 }
 
-.marad-page__panel-header h2 {
+.marad-page__filters select {
+  width: min(100%, 16rem);
+  min-height: var(--sp-control-height);
+  padding-inline: var(--sp-space-2);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-control-radius);
+  color: var(--sp-text);
+  background: var(--sp-surface);
+  font: inherit;
+}
+
+.marad-page__panel h2 {
   margin: 0;
   color: var(--sp-heading);
   font-size: inherit;
@@ -44,26 +53,71 @@
   line-height: 1.5;
 }
 
-.marad-page__metrics {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  gap: var(--sp-space-3);
-  margin: var(--sp-space-4) 0 0;
+.marad-page__status:empty {
+  position: absolute;
 }
 
-.marad-page__metric {
-  display: grid;
-  align-content: space-between;
-  gap: var(--sp-space-2);
-  padding: var(--sp-space-3);
-  border: 1px solid var(--sp-border);
-  border-radius: var(--sp-panel-radius);
+.marad-page__table-wrap {
+  min-width: 0;
+  overflow: auto;
+}
+
+.marad-page__table {
+  width: 100%;
+  min-width: 22rem;
+  border-collapse: collapse;
+  font-size: var(--sp-subtitle-size);
+  text-align: left;
+}
+
+.marad-page__table :is(th, td) {
+  padding: var(--sp-space-2) var(--sp-space-3);
+  border-bottom: 1px solid var(--sp-border);
+  vertical-align: top;
+}
+
+.marad-page__table :is(thead, tfoot) {
+  color: var(--sp-heading);
   background: var(--sp-surface-subtle);
 }
 
-.marad-page__metric dd {
-  margin: 0;
-  color: var(--sp-heading);
-  font-size: var(--sp-title-size);
-  font-weight: 700;
+.marad-page__table :is(th, td):is(:nth-child(2), :nth-child(3)) {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.marad-page__table :is(td:last-child, .marad-page__pending) {
+  color: var(--sp-muted);
+}
+
+.marad-page__table tfoot td:not(:last-child) {
+  font-weight: 650;
+}
+
+.marad-page__pending {
+  display: block;
+}
+
+@media (max-width: 720px) {
+  .marad-page__table {
+    min-width: 0;
+    table-layout: fixed;
+  }
+
+  .marad-page__table :is(th, td) {
+    padding-inline: var(--sp-space-1);
+    overflow-wrap: anywhere;
+  }
+
+  .marad-page__table thead th:first-child {
+    width: 25%;
+  }
+
+  .marad-page__table thead th:nth-child(2) {
+    width: 26%;
+  }
+
+  .marad-page__table thead th:nth-child(3) {
+    width: 21%;
+  }
 }
