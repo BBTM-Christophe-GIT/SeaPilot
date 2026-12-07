@@ -10,7 +10,69 @@ const axes: RadarAxis[] = [
   { key: 'interviews', label: 'Entretiens accessibles', shortLabel: 'Entretiens', score: 25 },
 ];
 
+type Point = [number, number];
+type Segment = [Point, Point];
+
+function crosses([a, b]: Segment, [c, d]: Segment) {
+  const turn = ([ax, ay]: Point, [bx, by]: Point, [cx, cy]: Point) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  return turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
+}
+
 describe('generic performance radar graphic', () => {
+  it.each([260, 560])('arranges twelve labels and their leaders around the chart at %d px', (width) => {
+    const measure = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
+    try {
+      const dense = Array.from({ length: 12 }, (_, index) => ({
+        key: `axis-${index}`, label: index === 2 ? 'Centre technique des unités et équipements de remorquage' : `Critère ${index + 1}`,
+        score: index % 4 === 1 ? null : index * 8,
+      }));
+      const { container } = render(<PerformanceRadarGraphic axes={dense} onSelect={vi.fn()} />);
+      const [, , canvasWidth, height] = screen.getByRole('img').getAttribute('viewBox')!.split(' ').map(Number);
+      expect(canvasWidth).toBe(width);
+      const labels = screen.getAllByRole('button', { name: /Détailler/ }).map((label) => {
+        const { left, top, width: labelWidth, height: labelHeight } = label.style;
+        const w = parseFloat(labelWidth) * canvasWidth / 100;
+        const h = parseFloat(labelHeight) * height / 100;
+        const x = parseFloat(left) * canvasWidth / 100;
+        const y = parseFloat(top) * height / 100;
+        return { x, y, left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 };
+      });
+      expect(labels).toHaveLength(12);
+      expect(labels[0].x).toBeCloseTo(canvasWidth / 2);
+      expect(labels[6].x).toBeCloseTo(canvasWidth / 2);
+      expect(labels[0].y).toBeLessThan(labels[3].y);
+      expect(labels[6].y).toBeGreaterThan(labels[3].y);
+      expect(labels[3].left).toBeGreaterThan(canvasWidth / 2);
+      expect(labels[9].right).toBeLessThan(canvasWidth / 2);
+      expect(screen.getByRole('button', { name: `Détailler ${dense[2].label}` })).toHaveAttribute('title', dense[2].label);
+
+      const leaders = [...container.querySelectorAll('.performance-radar-label-connectors polyline')].map((line) => {
+        const [start, turn, end] = line.getAttribute('points')!.split(' ').map((point) => point.split(',').map(Number) as Point);
+        return { start, end, segments: [[start, turn], [turn, end]] as Segment[] };
+      });
+      expect(leaders).toHaveLength(labels.length);
+      const spokes = [...container.querySelectorAll('.performance-radar-spoke')];
+      for (const [index, a] of labels.entries()) {
+        expect(a.left).toBeGreaterThanOrEqual(0);
+        expect(a.right).toBeLessThanOrEqual(canvasWidth);
+        expect(a.top).toBeGreaterThanOrEqual(0);
+        expect(a.bottom).toBeLessThanOrEqual(height);
+        const leader = leaders[index];
+        expect(leader.start[0]).toBeCloseTo(Number(spokes[index].getAttribute('x2')), 1);
+        expect(leader.start[1]).toBeCloseTo(Number(spokes[index].getAttribute('y2')), 1);
+        const distances = [Math.abs(a.left - leader.end[0]), Math.abs(a.right - leader.end[0]), Math.abs(a.top - leader.end[1]), Math.abs(a.bottom - leader.end[1])];
+        expect(Math.min(...distances)).toBeLessThan(.06);
+        for (const [offset, b] of labels.slice(index + 1).entries()) {
+          expect(a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top).toBe(false);
+          const other = leaders[index + offset + 1];
+          expect(leader.segments.some((part) => other.segments.some((candidate) => crosses(part, candidate)))).toBe(false);
+        }
+      }
+    } finally {
+      measure.mockRestore();
+    }
+  });
+
   it('colors titles, displayed scores and points by the measured score including exact thresholds', () => {
     const levels: RadarAxis[] = [
       { key: 'zero', label: 'Mesuré zéro', score: 0 }, { key: 'low', label: 'Faible', score: 39 },

@@ -1,5 +1,6 @@
 import { ClipboardCheck, Package, Wrench } from 'lucide-react';
 import { useMemo, type ReactNode } from 'react';
+import { MaradCharts } from './MaradCharts';
 import { MaradDashboardRecords, type MaradRecordEntry } from './MaradDashboardRecords';
 import { MaradPngExportButton } from './MaradPngExportButton';
 import {
@@ -94,7 +95,7 @@ export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel
   const partial = jobsRead < expected || partsRead < expected;
   const retained = vessels.some(({ id }) => Boolean(readings[id]?.retainedJobs || readings[id]?.retainedParts));
   const lastCheckedAt = Math.max(0, ...vessels.map(({ id }) => Date.parse(readings[id]?.lastReadAt ?? '') || 0));
-  const { jobsRows, partsRows } = useMemo(() => {
+  const { jobsRows, partsRows, jobsRecords, partsRecords } = useMemo(() => {
     const jobsRows: MaradRecordEntry[] = [];
     const partsRows: MaradRecordEntry[] = [];
     for (const { vessel, snapshot } of displayed) {
@@ -105,7 +106,7 @@ export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel
         snapshot.parts.rows?.forEach((row, index) => partsRows.push({ vessel: vessel.name, key: `${vessel.id}:${index}:${row.id ?? ''}`, row }));
       }
     }
-    return { jobsRows, partsRows };
+    return { jobsRows, partsRows, jobsRecords: jobsRows.map(({ row }) => row), partsRecords: partsRows.map(({ row }) => row) };
   }, [displayed]);
 
   return (
@@ -142,6 +143,10 @@ export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel
           <MetricsPanel title="Stock de pièces" id="marad-parts-summary" icon={<Package size={20} aria-hidden="true" />}
             values={parts} metrics={partMetrics} available={partsRead} expected={expected} />
         </div>
+        {lastCheckedAt > 0 && (jobsRead > 0 || partsRead > 0) && (
+          <MaradCharts key={scopeLabel} jobs={jobsRecords} parts={partsRecords} stock={parts}
+            checkedAt={lastCheckedAt} jobsAvailable={jobsRead > 0} partsAvailable={partsRead > 0} />
+        )}
       </section>
 
       <section className="sp-panel marad-page__panel" aria-labelledby="marad-vessel-readings">

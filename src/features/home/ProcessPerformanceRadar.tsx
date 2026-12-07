@@ -62,7 +62,7 @@ export function ProcessPerformancePanel({ processes: companyProcesses, entities 
   const [taskLimit, setTaskLimit] = useState(5);
   const entity = entities.find((item) => String(item.id) === entityId);
   const scopedProcesses = entity?.processes ?? companyProcesses;
-  const maradScope = comparing || entitiesError ? [] : entity ? [entity] : entities;
+  const maradScope = comparing || entitiesError ? [] : entityId === 'all' ? entities : entity ? [entity] : [];
   const maintenance = useHomeMaintenance(maradClient, maradScope.filter(({ assetKind }) => assetKind === 'vessel').map(({ id }) => id));
   const processes = scopedProcesses.filter((process) => process.key !== 'medicalLogbook');
   if (maradClient) processes.push(maintenance.process);

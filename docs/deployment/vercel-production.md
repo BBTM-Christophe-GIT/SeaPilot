@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.135.0**, build **2026-12-07.007**, affiche automatiquement le score **Maintenance** dans l’accueil, répartit les libellés autour du radar et ajoute les graphiques d’échéances, d’expirations et de stock à la synthèse Marad. Aucune migration n’est requise. [Guide MARAD](./marad.md)
+
 La version **3.134.1**, build **2026-12-07.006**, fiabilise le test de fermeture au clavier des fiches MARAD et documente les lectures vérifiées pour les quatre navires BBTM. Aucune migration supplémentaire n’est requise.
 
 La version **3.134.0**, build **2026-12-07.005**, réunit les tâches et le stock MARAD dans **Maintenance → Marad**, ajoute l’export PNG des indicateurs et le processus **Maintenance** dans le diagramme d’accueil. Le score repose à 75 % sur les tâches et à 25 % sur le stock. Appliquer `20261207090314_marad_vessel_settings.sql` si la sélection **Navires suivis** n’est pas encore déployée. [Guide MARAD](./marad.md)
