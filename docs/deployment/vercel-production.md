@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.135.2**, build **2026-12-07.009**, reporte la date et l’heure de départ au premier waypoint. Les missions Hors projet du Planning retrouvent la météo à l’ETA, les cartes SHOM et les hauteurs d’eau aux ports. Quand l’UKC reste à vérifier, le Passage Plan affiche le seuil chiffré de profondeur requise. Déployer le client avant d’appliquer `20261207110127_sea_operation_ukc_required_depth.sql`. [Opérations en mer](./sea-operations.md) · [Calcul et seuil UKC](./sea-operation-copernicus-ukc.md)
+
 La version **3.135.1**, build **2026-12-07.008**, présente les échéances et expirations MARAD sur une frise annuelle de janvier à décembre. Un export PNG dédié reprend la source, l’année et le périmètre choisis. Aucune migration n’est requise. [Guide MARAD](./marad.md)
 
 La version **3.135.0**, build **2026-12-07.007**, affiche automatiquement le score **Maintenance** dans l’accueil, répartit les libellés autour du radar et ajoute les graphiques d’échéances, d’expirations et de stock à la synthèse Marad. Aucune migration n’est requise. [Guide MARAD](./marad.md)
