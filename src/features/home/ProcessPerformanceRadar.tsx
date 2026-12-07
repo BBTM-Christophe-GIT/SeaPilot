@@ -11,6 +11,7 @@ import { ProcessScopeSelect } from './ProcessScopeSelect';
 import { ProcessCriterionBars } from './ProcessCriterionBars';
 import { ExerciseCrewPresence } from './ExerciseCrewPresence';
 import { summarizeProcessPerformance } from './processPerformanceSummary';
+import { useHomeMaintenance } from './homeMaintenance';
 import './processPerformance.css';
 
 interface ProcessPerformanceRadarProps {
@@ -18,10 +19,12 @@ interface ProcessPerformanceRadarProps {
   roles: RoleKey[];
   personId?: number | null;
   moduleKeys?: ModuleKey[];
+  allowLiveMarad?: boolean;
 }
 
 function tone(score: number | null): string { return score === null ? 'unknown' : score < 40 ? 'danger' : score < 75 ? 'warning' : 'success'; }
 function scoreLabel(score: number | null): string { return score === null ? '—' : `${score} %`; }
+function processScoreLabel(process: ProcessPerformance): string { return process.key === 'maintenance' && process.score === null ? 'N/D' : scoreLabel(process.score); }
 function shortDate(value: string): string {
   return value ? new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(`${value.slice(0, 10)}T12:00:00Z`)) : 'À préciser';
 }
@@ -37,7 +40,7 @@ function PerformanceTask({ task }: { task: ProcessPerformanceTask }) {
   </Link>;
 }
 
-export function ProcessPerformancePanel({ processes: companyProcesses, entities = NO_ENTITIES, scopeLabel, onRefresh, onRequestEntities, entitiesLoading = false, entitiesError = false, refreshing = false, today = performanceToday() }: {
+export function ProcessPerformancePanel({ processes: companyProcesses, entities = NO_ENTITIES, scopeLabel, onRefresh, onRequestEntities, entitiesLoading = false, entitiesError = false, refreshing = false, today = performanceToday(), maradClient }: {
   processes: ProcessPerformance[];
   entities?: ProcessPerformanceEntity[];
   scopeLabel?: string;
@@ -47,6 +50,7 @@ export function ProcessPerformancePanel({ processes: companyProcesses, entities 
   entitiesError?: boolean;
   refreshing?: boolean;
   today?: string;
+  maradClient?: SupabaseClient;
 }) {
   const headingId = useId();
   const detailId = useId();
@@ -58,8 +62,11 @@ export function ProcessPerformancePanel({ processes: companyProcesses, entities 
   const [taskLimit, setTaskLimit] = useState(5);
   const entity = entities.find((item) => String(item.id) === entityId);
   const scopedProcesses = entity?.processes ?? companyProcesses;
-  const processes = useMemo(() => scopedProcesses.filter((process) => process.key !== 'medicalLogbook'), [scopedProcesses]);
-  const ranked = useMemo(() => prioritizeProcesses(processes), [processes]);
+  const maradScope = comparing || entitiesError ? [] : entity ? [entity] : entities;
+  const maintenance = useHomeMaintenance(maradClient, maradScope.filter(({ assetKind }) => assetKind === 'vessel').map(({ id }) => id));
+  const processes = scopedProcesses.filter((process) => process.key !== 'medicalLogbook');
+  if (maradClient) processes.push(maintenance.process);
+  const ranked = prioritizeProcesses(processes);
   const units = useMemo(() => entities.map((unit) => ({ ...unit, performance: summarizeProcessPerformance(unit.processes) })), [entities]);
   const aggregateLabel = scopeLabel || companyProcesses[0]?.scopeLabel || 'Périmètre compagnie';
   const activeScopeLabel = entity?.name || aggregateLabel;
@@ -70,11 +77,11 @@ export function ProcessPerformancePanel({ processes: companyProcesses, entities 
   const loading = !entitiesError && Boolean(entityPending || unitsPending || entitiesLoading);
   const axes: RadarAxis[] = comparing
     ? units.map((unit) => ({ key: String(unit.id), label: unit.name, score: unit.processesLoaded === false ? null : unit.performance.score }))
-    : processes.filter((process) => process.score !== null || processes.every((item) => item.score === null))
-      .map((process) => ({ key: process.key, label: process.label, shortLabel: process.shortLabel, score: process.score }));
+    : processes.filter((process) => process.key === 'maintenance' || process.score !== null || processes.every((item) => item.score === null))
+      .map((process) => ({ key: process.key, label: process.label, shortLabel: process.shortLabel, score: process.score, missingLabel: process.key === 'maintenance' ? 'N/D' : undefined }));
   const availableCount = processes.filter((process) => process.score !== null).length;
   const priority = ranked.find((process) => process.score !== null && process.score < 75);
-  if (!companyProcesses.some((process) => process.key !== 'medicalLogbook')) return null;
+  if (!maradClient && !companyProcesses.some((process) => process.key !== 'medicalLogbook')) return null;
 
   function selectProcess(key: string) {
     setSelectedKey((current) => current === key ? '' : key);
@@ -136,25 +143,30 @@ export function ProcessPerformancePanel({ processes: companyProcesses, entities 
         <span className="process-ranking-score">{unit.processesLoaded === false ? '…' : scoreLabel(unit.performance.score)}<small>{unit.processesLoaded === false ? 'Chargement' : unit.performance.unavailableCount ? 'Données indisponibles' : 'Note globale'}</small></span>
       </button>) : ranked.map((process, index) => <button aria-controls={detailId} aria-pressed={focusedProcess?.key === process.key} className={`process-ranking-row is-${tone(process.score)} ${focusedProcess?.key === process.key ? 'is-selected' : ''}`} key={process.key} onClick={() => selectProcess(process.key)} type="button">
         <span className="process-ranking-number">{String(index + 1).padStart(2, '0')}</span><span className="process-ranking-copy"><strong>{process.label}</strong><small>{process.unavailableSources.length ? 'Données indisponibles' : process.summary}</small><span className="process-ranking-track"><i style={{ width: `${process.score ?? 0}%` }} /></span></span>
-        <span className="process-ranking-score">{scoreLabel(process.score)}<small>{process.score === null ? process.unavailableSources.length ? 'Indisponible' : 'Non noté' : process.score < 40 ? 'Prioritaire' : process.score < 75 ? 'À renforcer' : 'Sous contrôle'}</small></span>
+        <span className="process-ranking-score">{processScoreLabel(process)}<small>{process.score === null ? process.unavailableSources.length ? 'Indisponible' : 'Non noté' : process.score < 40 ? 'Prioritaire' : process.score < 75 ? 'À renforcer' : 'Sous contrôle'}</small></span>
       </button>)}
     </div></div>
     {!comparing && selected && !entityPending ? <div className={`process-performance-detail is-${tone(selected.score)}`} id={detailId}>
-      <header><div><span className="process-performance-eyebrow">Comprendre le score · {activeScopeLabel}</span><h3>{selected.label} <span>{scoreLabel(selected.score)}</span></h3><p>{selected.unavailableSources.length ? 'La lecture est incomplète ; les compteurs et les actions seront actualisés au chargement des sources.' : selected.summary}</p></div><Link className="process-open-module" to={selected.to}>Ouvrir le module <ArrowUpRight size={16} /></Link></header>
+      <header><div><span className="process-performance-eyebrow">Comprendre le score · {activeScopeLabel}</span><h3>{selected.label} <span>{processScoreLabel(selected)}</span></h3>{selected.key !== 'maintenance' ? <p>{selected.unavailableSources.length ? 'La lecture est incomplète ; les compteurs et les actions seront actualisés au chargement des sources.' : selected.summary}</p> : null}</div><Link className="process-open-module" to={selected.to}>Ouvrir le module <ArrowUpRight size={16} /></Link></header>
       {selected.unavailableSources.length ? <p className="process-unavailable" role="status"><TriangleAlert size={17} />Sources indisponibles : {selected.unavailableSources.join(', ')}. Le score sera calculé après leur chargement.</p> : null}
-      {!focusedProcess ? <div className="process-score-breakdown" aria-label={`Composition du score ${selected.label}`}>
+      {selected.key === 'maintenance' ? <>
+        <div className="process-maintenance-controls" aria-busy={maintenance.loading}><p role="status">{selected.summary}</p><button className="sp-button sp-button--secondary" disabled={maintenance.disabled} onClick={() => void maintenance.load()} type="button">{maintenance.label}</button></div>
+        {!focusedProcess ? <ProcessCriterionBars process={selected} /> : null}
+      </> : !focusedProcess ? <div className="process-score-breakdown" aria-label={`Composition du score ${selected.label}`}>
         {selected.criteria.map((criterion) => <div className="process-score-criterion" key={criterion.id}><div><strong>{criterion.label}</strong><span>{scoreLabel(criterion.score)}</span></div><progress aria-label={criterion.label} max={100} value={criterion.score ?? 0} /><small>{criterion.score === null ? 'Non applicable ou données manquantes' : `Poids : ${criterion.weight} %`}</small><p>{criterion.score === null && selected.unavailableSources.length ? 'Les sources nécessaires au calcul sont indisponibles.' : criterion.detail}</p></div>)}
       </div> : null}
       {selected.key === 'emergencyExercises' && selected.exercisePresence && !selected.unavailableSources.length ? <ExerciseCrewPresence data={selected.exercisePresence} /> : null}
-      <div className="process-tasks-heading"><h4>Les actions derrière la note <span>{selected.tasks.length}</span></h4><span><i />En retard <i />À planifier <i />En cours / planifié</span></div>
-      {selected.tasks.length && !selected.unavailableSources.length ? <div className="process-task-list">{selected.tasks.slice(0, taskLimit).map((task) => <PerformanceTask key={task.id} task={task} />)}{selected.tasks.length > taskLimit ? <button className="process-show-more" onClick={() => setTaskLimit((current) => current + 10)} type="button">Voir {Math.min(10, selected.tasks.length - taskLimit)} actions de plus <ChevronDown size={15} /></button> : null}</div>
-        : <p className="process-tasks-empty"><Check size={18} />{selected.unavailableSources.length ? 'Chargez les sources pour connaître les actions à suivre.' : selected.score === null ? 'Aucune obligation renseignée pour ce processus.' : 'Aucune action en attente sur ce périmètre.'}</p>}
-      <details className="process-methodology"><summary><CircleHelp size={14} />Comment lire ces scores ?</summary><p>Les scores mesurent la maîtrise des obligations et leur prise en charge. Les critères sans obligation sont exclus et les poids restants sont normalisés. Une réservation améliore l’anticipation sans prouver la conformité. Les sources indisponibles suspendent la note. {activeScopeLabel}, collaborateurs présents, année {today.slice(0, 4)}. Cliquez sur un processus pour afficher ses composantes en barres ; cliquez à nouveau pour retrouver le radar. Comparer les unités affiche leurs notes globales, puis un clic sur une unité ouvre ses processus. Les droits réels s’appliquent à chaque niveau. Le périmètre compagnie inclut les éléments sans affectation.</p></details>
+      {selected.key !== 'maintenance' ? <>
+        <div className="process-tasks-heading"><h4>Les actions derrière la note <span>{selected.tasks.length}</span></h4><span><i />En retard <i />À planifier <i />En cours / planifié</span></div>
+        {selected.tasks.length && !selected.unavailableSources.length ? <div className="process-task-list">{selected.tasks.slice(0, taskLimit).map((task) => <PerformanceTask key={task.id} task={task} />)}{selected.tasks.length > taskLimit ? <button className="process-show-more" onClick={() => setTaskLimit((current) => current + 10)} type="button">Voir {Math.min(10, selected.tasks.length - taskLimit)} actions de plus <ChevronDown size={15} /></button> : null}</div>
+          : <p className="process-tasks-empty"><Check size={18} />{selected.unavailableSources.length ? 'Chargez les sources pour connaître les actions à suivre.' : selected.score === null ? 'Aucune obligation renseignée pour ce processus.' : 'Aucune action en attente sur ce périmètre.'}</p>}
+        <details className="process-methodology"><summary><CircleHelp size={14} />Comment lire ces scores ?</summary><p>Les scores mesurent la maîtrise des obligations et leur prise en charge. Les critères sans obligation sont exclus et les poids restants sont normalisés. Une réservation améliore l’anticipation sans prouver la conformité. Les sources indisponibles suspendent la note. {activeScopeLabel}, collaborateurs présents, année {today.slice(0, 4)}. Cliquez sur un processus pour afficher ses composantes en barres ; cliquez à nouveau pour retrouver le radar. Comparer les unités affiche leurs notes globales, puis un clic sur une unité ouvre ses processus. Les droits réels s’appliquent à chaque niveau. Le périmètre compagnie inclut les éléments sans affectation.</p></details>
+      </> : null}
     </div> : null}
   </section>;
 }
 
-export function ProcessPerformanceRadar({ client, roles, personId = null, moduleKeys }: ProcessPerformanceRadarProps) {
+export function ProcessPerformanceRadar({ client, roles, personId = null, moduleKeys, allowLiveMarad = true }: ProcessPerformanceRadarProps) {
   const [state, setState] = useState<{ dashboard: ProcessPerformanceDashboard | null; loading: boolean; error: boolean; contextKey: string; client: SupabaseClient | null }>({ dashboard: null, loading: true, error: false, contextKey: '', client: null });
   const [refreshToken, setRefreshToken] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -211,6 +223,7 @@ export function ProcessPerformanceRadar({ client, roles, personId = null, module
   if (state.loading || state.contextKey !== contextKey || state.client !== client) return <section className="process-performance-loading" role="status"><Radar size={23} />Lecture des processus et de leurs échéances…</section>;
   if (state.error) return <section className="process-performance-loading" role="status"><TriangleAlert size={20} />Les performances n’ont pas pu être chargées.<button onClick={() => { invalidateProcessPerformanceCache(client); setRefreshToken((value) => value + 1); }} type="button">Réessayer</button></section>;
   return <ProcessPerformancePanel key={contextKey} entities={state.dashboard?.entities} entitiesError={entitiesError}
+    maradClient={allowLiveMarad && state.dashboard?.maradAvailable ? client : undefined}
     onRequestEntities={(ids) => { setEntitiesError(false); setRequested({ contextKey, value: ids === undefined ? 'all' : ids.join(',') }); }}
     onRefresh={() => { invalidateProcessPerformanceCache(client); setRefreshing(true); setEntitiesError(false); setRefreshToken((value) => value + 1); }}
     processes={state.dashboard?.processes || []} refreshing={refreshing} scopeLabel={state.dashboard?.scopeLabel} today={today} />;

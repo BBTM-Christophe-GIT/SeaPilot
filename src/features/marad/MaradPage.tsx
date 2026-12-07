@@ -1,22 +1,17 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ExternalLink, RefreshCw, Settings2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { AppDialog } from '../../components/AppDialog';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
 import type { AppShellOutletContext } from '../shell/AppShell';
+import { MaradDashboard, updateMaradVesselReading, type MaradVesselReadings } from './MaradDashboard';
 import {
-  fetchMaradDirectory, fetchMaradPortal, fetchMaradReading, MARAD_METRICS, MARAD_PORTAL, saveMaradVesselSettings,
-  type MaradDirectory, type MaradReading, type MaradVessel,
+  fetchMaradDirectory, fetchMaradPortal, fetchMaradSnapshot, maradSnapshotRetryAt, MARAD_PORTAL, saveMaradVesselSettings,
+  type MaradDirectory, type MaradVessel,
 } from './maradQueries';
 import './marad.css';
-
-const readingTime = new Intl.DateTimeFormat('fr-FR', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-  timeZone: 'Europe/Paris',
-});
 
 const retryTime = new Intl.DateTimeFormat('fr-FR', { timeStyle: 'medium', timeZone: 'Europe/Paris' });
 
@@ -28,15 +23,6 @@ const directoryStatuses = {
   rate_limited: 'La liste des navires est momentanément indisponible.',
 };
 
-const readingStatuses = {
-  unconfigured: 'Configuration API requise',
-  forbidden: 'Accès refusé',
-  unavailable: 'Relevé indisponible',
-};
-
-type VesselReading = Exclude<MaradReading, { status: 'rate_limited' }>;
-type VesselReadings = Partial<Record<number, VesselReading>>;
-
 export function MaradPage() {
   const { client, previewMode, userId } = useOutletContext<AppShellOutletContext>();
   return <MaradOverview key={previewMode ? 'preview' : userId} client={client} previewMode={previewMode} />;
@@ -47,7 +33,7 @@ function MaradOverview({ client, previewMode }: { client: SupabaseClient; previe
   const [directory, setDirectory] = useState<MaradDirectory | { status: 'loading' }>({ status: 'loading' });
   const [directoryAttempt, setDirectoryAttempt] = useState(0);
   const [selectedVessel, setSelectedVessel] = useState('fleet');
-  const [readings, setReadings] = useState<VesselReadings>({});
+  const [readings, setReadings] = useState<MaradVesselReadings>({});
   const [loadingVessel, setLoadingVessel] = useState<MaradVessel | null>(null);
   const [pendingVesselIds, setPendingVesselIds] = useState<number[]>([]);
   const [retryAt, setRetryAt] = useState<number | null>(null);
@@ -90,9 +76,15 @@ function MaradOverview({ client, previewMode }: { client: SupabaseClient; previe
   const vessels = directory.status === 'ready' ? directory.vessels : [];
   const settings = directory.status === 'ready' ? directory.settings : undefined;
   const fleetView = selectedVessel === 'fleet';
-  const visibleVessels = fleetView ? vessels : vessels.filter(({ id }) => String(id) === selectedVessel);
-  const pendingVessels = visibleVessels.filter(({ id }) => pendingVesselIds.includes(id) || readings[id]?.status !== 'ready');
-  const resumable = visibleVessels.some(({ id }) => readings[id]?.status === 'ready' || pendingVesselIds.includes(id));
+  const visibleVessels = useMemo(() => (
+    fleetView ? vessels : vessels.filter(({ id }) => String(id) === selectedVessel)
+  ), [fleetView, selectedVessel, vessels]);
+  const pendingVessels = visibleVessels.filter(({ id }) => {
+    const snapshot = readings[id]?.latest;
+    return pendingVesselIds.includes(id) || snapshot?.status !== 'ready'
+      || snapshot.jobs.status !== 'ready' || snapshot.parts.status !== 'ready';
+  });
+  const resumable = visibleVessels.some(({ id }) => readings[id]?.latest.status === 'ready' || pendingVesselIds.includes(id));
 
   async function loadReadings() {
     if (pendingRequest.current || (retryAt !== null && retryAt > Date.now())) return;
@@ -102,15 +94,19 @@ function MaradOverview({ client, previewMode }: { client: SupabaseClient; previe
     try {
       for (const [index, vessel] of queue.entries()) {
         setLoadingVessel(vessel);
-        const latest = await fetchMaradReading(client, vessel.id, controller.signal);
+        const latest = await fetchMaradSnapshot(client, vessel.id, controller.signal);
         if (controller.signal.aborted) return;
-        if (latest.status === 'rate_limited') {
+        const retryDeadline = latest.status === 'rate_limited' ? latest.retryAt
+          : latest.status === 'ready' ? maradSnapshotRetryAt(latest) : null;
+        if (latest.status !== 'rate_limited') {
+          setReadings((current) => ({ ...current, [vessel.id]: updateMaradVesselReading(latest, current[vessel.id]) }));
+        }
+        if (retryDeadline !== null) {
           setPendingVesselIds((current) => [...new Set([...current, ...queue.slice(index).map(({ id }) => id)])]);
-          setRetryAt(latest.retryAt);
+          setRetryAt(retryDeadline);
           break;
         }
         setPendingVesselIds((current) => current.filter((id) => id !== vessel.id));
-        setReadings((current) => ({ ...current, [vessel.id]: latest }));
         if (latest.status === 'unconfigured') break;
       }
     } finally {
@@ -199,17 +195,25 @@ function MaradOverview({ client, previewMode }: { client: SupabaseClient; previe
         </div>
       )}
 
-      <section className="sp-panel marad-page__panel" aria-labelledby="marad-indicators-heading">
-        <h2 id="marad-indicators-heading">Indicateurs de maintenance</h2>
-        {previewMode ? <p>Les indicateurs de votre flotte sont accessibles depuis SeaPilot après connexion.</p> : (
-          <>
-            <p className="marad-page__status" role="status">{status}</p>
-            {Boolean(visibleVessels.length) && (
-              <MaradReadingsTable vessels={visibleVessels} readings={readings} pendingVesselIds={pendingVesselIds} fleetView={fleetView} />
-            )}
-          </>
-        )}
-      </section>
+      {previewMode ? (
+        <section className="sp-panel marad-page__panel" aria-labelledby="marad-indicators-heading">
+          <h2 id="marad-indicators-heading">Indicateurs de maintenance</h2>
+          <p>Les indicateurs de votre flotte sont accessibles depuis SeaPilot après connexion.</p>
+        </section>
+      ) : (
+        <>
+          <p className="marad-page__status" role="status">{status}</p>
+          {visibleVessels.length > 0 && (
+            <MaradDashboard
+              key={selectedVessel}
+              vessels={visibleVessels}
+              readings={readings}
+              pendingVesselIds={pendingVesselIds}
+              scopeLabel={fleetView ? 'Flotte' : visibleVessels[0].name}
+            />
+          )}
+        </>
+      )}
       {settingsOpen && settings && (
         <MaradVesselSettingsDialog
           client={client}
@@ -290,69 +294,5 @@ function MaradVesselSettingsDialog({ client, candidates, enabledVessels, onClose
       ) : <p>Aucun navire actif dans la société.</p>}
       {saveFailed && <p className="marad-page__settings-error" role="alert">L’enregistrement a échoué. Réessayez.</p>}
     </AppDialog>
-  );
-}
-
-function MaradReadingsTable({ vessels, readings, pendingVesselIds, fleetView }: {
-  vessels: MaradVessel[];
-  readings: VesselReadings;
-  pendingVesselIds: number[];
-  fleetView: boolean;
-}) {
-  const totals = { overdueTasks: 0, overdueCriticalTasks: 0, vesselCount: 0 };
-  for (const { id } of vessels) {
-    const reading = readings[id];
-    if (reading?.status === 'ready') {
-      totals.overdueTasks += reading.indicators.overdueTasks;
-      totals.overdueCriticalTasks += reading.indicators.overdueCriticalTasks;
-      totals.vesselCount += 1;
-    }
-  }
-
-  return (
-    <div className="marad-page__table-wrap" role="region" aria-label="Relevés par navire" tabIndex={0}>
-      <table className="marad-page__table" aria-labelledby="marad-indicators-heading">
-        <thead>
-          <tr>
-            <th scope="col">Navire</th>
-            <th scope="col" aria-label={MARAD_METRICS.overdueTasks}>Tâches en retard</th>
-            <th scope="col" aria-label={MARAD_METRICS.overdueCriticalTasks}>Dont critiques</th>
-            <th scope="col">Relevé</th>
-          </tr>
-        </thead>
-        <tbody>
-          {vessels.map(({ id, name }) => {
-            const reading = readings[id];
-            const ready = reading?.status === 'ready';
-            const pending = pendingVesselIds.includes(id);
-            return (
-              <tr key={id}>
-                <th scope="row">{name}</th>
-                <td>{ready ? reading.indicators.overdueTasks : '—'}</td>
-                <td>{ready ? reading.indicators.overdueCriticalTasks : '—'}</td>
-                <td>
-                  {ready ? (
-                    <>
-                      <time dateTime={reading.checkedAt}>{readingTime.format(new Date(reading.checkedAt))}</time>
-                      {pending && <span className="marad-page__pending">Actualisation en attente</span>}
-                    </>
-                  ) : pending ? 'Lecture en attente' : reading ? readingStatuses[reading.status] : 'Non relevé'}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-        {fleetView && totals.vesselCount > 0 && (
-          <tfoot>
-            <tr>
-              <th scope="row">{totals.vesselCount === vessels.length ? 'Total flotte' : 'Total partiel'}</th>
-              <td>{totals.overdueTasks}</td>
-              <td>{totals.overdueCriticalTasks}</td>
-              <td>{totals.vesselCount} / {vessels.length} {vessels.length === 1 ? 'navire relevé' : 'navires relevés'}</td>
-            </tr>
-          </tfoot>
-        )}
-      </table>
-    </div>
   );
 }

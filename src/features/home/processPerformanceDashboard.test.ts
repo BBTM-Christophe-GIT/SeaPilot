@@ -112,6 +112,17 @@ describe('authorized entity radar comparisons', () => {
     expect(data.calls.map((call) => call.table)).not.toContain('annual_reviews');
   });
 
+  it.each([{ role: 'marin', personId: 2 }, { role: 'capitaine', personId: 1 }] as const)('limits the MARAD-visible $role to current vessel membership', async ({ role, personId }) => {
+    const data = fixture({ vessels: assets, planning_assignments: [
+      assignment(1, 1, 2, 1), assignment(2, 2, 5, 6),
+      assignment(3, 2, 2, 1, { ends_on: '2026-10-31' }),
+    ] });
+    const result = await fetchProcessPerformanceDashboard(data.client, [role], TODAY, personId, ['marad'], { includeEntities: false });
+    expect(result.maradAvailable).toBe(true);
+    expect(result.entities.map(({ id }) => id)).toEqual([1]);
+    expect(data.calls.find(({ table }) => table === 'vessels')?.filters).toContainEqual(['in', 'id', [1]]);
+  });
+
   it('marks entity RH unavailable when assignment membership fails instead of copying company personnel', async () => {
     const data = fixture({ vessels: assets, people: [person(1)] }, 'planning_assignments');
     const result = await fetchProcessPerformanceDashboard(data.client, ['direction'], TODAY, 99, ['humanResources']);

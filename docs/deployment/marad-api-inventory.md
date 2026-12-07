@@ -16,7 +16,7 @@ MARAD publie une limite standard de **15 requêtes par minute** qui s’applique
 | `status` | Texte facultatif | Valeurs acceptées `NoInterval`, `OnSchedule`, `AboutToExpire`, `Overdue`. |
 | `critical` | Booléen facultatif | Filtre selon le caractère critique de la tâche. |
 
-SeaPilot envoie `vesselName` et `status=Overdue`. L’absence du filtre `critical` permet de compter les tâches en retard et, dans ce même tableau, celles dont `critical` vaut `true`.
+Pour le tableau de bord et le score Maintenance, SeaPilot envoie `vesselName` et lit tous les statuts. Le relevé historique des seuls compteurs de retard utilise `status=Overdue`. SeaPilot compte les retards critiques grâce au champ `critical`.
 
 Chaque élément du tableau suit le modèle `GetJobDTO`.
 
@@ -54,7 +54,7 @@ Le seul paramètre est `vesselName`, texte obligatoire. Aucun filtre de référe
 | `category` et chaque élément de `components` | `id` UUID et `name` texte ou `null`. |
 | Chaque élément de `suppliers` | `id` UUID. `name`, `supplierNo`, `currency`, `externalReferenceID`, `catalog` et `page` sont du texte ou `null`. `price` et `discount` sont des nombres `double` ou `null`. `deliveryTime` et `deliveryIntervalType` sont des entiers 32 bits. `isDefault` est un booléen. |
 
-Les tableaux reprennent la casse et les types du Swagger. Une propriété qui admet `null` est signalée comme telle. Aucun des modèles de réponse ci-dessus ne déclare une liste de propriétés `required`.
+Les tableaux reprennent la casse et les types du Swagger. SeaPilot accepte les variations de casse et présente les champs documentés dans le panneau de détail. Une propriété qui admet `null` est signalée comme telle. Aucun des modèles de réponse ci-dessus ne déclare une liste de propriétés `required`.
 
 Cette lecture fournit un état du stock permettant de comparer `rob` avec `minimum` et `maximum`. Le contrat ne précise pas le sens métier d’un seuil à zéro, ni si l’égalité avec le seuil doit déclencher une alerte. Il ne contient pas de mouvements de stock datés, de stocks par lot ou par emplacement, de quantités réservées ou commandées, ni de prévisions de consommation. Le champ `modifiedOn` donne une date de modification de la fiche. Pour les historiques, le Swagger décrit `GET /api/Parts/GetPartsHistory` séparément. Cette opération exige le nom du navire et au moins un filtre `ownNumbers` ou `partsNames`, qui accepte des valeurs séparées par des virgules. Les filtres `startDate` et `endDate` sont facultatifs. Le Swagger ne documente pas le corps du succès pour cet historique, qui ne fait pas partie des deux lectures autorisées ici. [Swagger MARAD](https://external02.marad.ms/swagger/v1/swagger.json)
 

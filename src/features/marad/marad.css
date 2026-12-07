@@ -53,6 +53,12 @@
   line-height: 1.5;
 }
 
+.marad-page__status {
+  margin: 0;
+  color: var(--sp-muted);
+  font-size: var(--sp-subtitle-size);
+}
+
 .marad-page__status:empty {
   position: absolute;
 }
@@ -100,7 +106,7 @@
 
 .marad-page__table {
   width: 100%;
-  min-width: 22rem;
+  min-width: 34rem;
   border-collapse: collapse;
   font-size: var(--sp-subtitle-size);
   text-align: left;
@@ -112,48 +118,333 @@
   vertical-align: top;
 }
 
-.marad-page__table :is(thead, tfoot) {
+.marad-page__table thead {
   color: var(--sp-heading);
   background: var(--sp-surface-subtle);
 }
 
-.marad-page__table :is(th, td):is(:nth-child(2), :nth-child(3)) {
-  text-align: center;
+.marad-dashboard {
+  display: grid;
+  min-width: 0;
+  gap: var(--sp-space-4);
+}
+
+.marad-dashboard__summary {
+  display: grid;
+  min-width: 0;
+  gap: var(--sp-space-4);
+  background: var(--sp-canvas);
+}
+
+.marad-dashboard__hero {
+  display: grid;
+  gap: var(--sp-space-4);
+  padding: var(--sp-space-5) var(--sp-space-6);
+  border-radius: var(--sp-panel-radius);
+  color: var(--sp-surface);
+  background: var(--sp-primary-hover);
+}
+
+.marad-dashboard__hero-title {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-space-3);
+}
+
+.marad-dashboard__hero-title > svg {
+  flex: 0 0 auto;
+  margin-top: var(--sp-space-1);
+}
+
+.marad-dashboard__hero-title > div:first-of-type {
+  flex: 1;
+  min-width: 0;
+}
+
+.marad-dashboard__hero :is(h2, p) {
+  margin: 0;
+  color: inherit;
+}
+
+.marad-dashboard__hero h2 {
+  font-size: clamp(1.15rem, 2.2vw, 1.45rem);
+  overflow-wrap: anywhere;
+}
+
+.marad-dashboard__hero p {
+  margin-top: var(--sp-space-1);
+  color: var(--sp-primary-soft);
+  font-size: var(--sp-subtitle-size);
+}
+
+.marad-dashboard__scores {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-space-3);
+  margin: 0;
+}
+
+.marad-dashboard__scores > div {
+  display: grid;
+  align-content: space-between;
+  gap: var(--sp-space-1);
+  padding: var(--sp-space-3);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-control-radius);
+}
+
+.marad-dashboard__scores dt {
+  color: var(--sp-primary-soft);
+  font-size: var(--sp-subtitle-size);
+  overflow-wrap: anywhere;
+}
+
+.marad-dashboard__scores dd {
+  margin: 0;
+  font-size: clamp(1.4rem, 3.2vw, 2.1rem);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
-.marad-page__table :is(td:last-child, .marad-page__pending) {
+.marad-dashboard__hero .marad-dashboard__coverage {
+  margin-top: 0;
+}
+
+.marad-dashboard__metrics-panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-space-4);
+}
+
+.marad-dashboard__metrics {
+  display: grid;
+  gap: var(--sp-space-3);
+  min-width: 0;
+}
+
+.marad-dashboard__metrics header,
+.marad-dashboard__records-header,
+.marad-dashboard__pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-space-2) var(--sp-space-3);
+}
+
+.marad-dashboard__metrics h3,
+.marad-dashboard__records-header h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-space-2);
+  margin: 0;
+  color: var(--sp-heading);
+  font-size: 1rem;
+}
+
+.marad-dashboard__metrics h3 svg,
+.marad-dashboard__records-header h2 svg {
+  flex: 0 0 auto;
+  color: var(--sp-primary);
+}
+
+.marad-dashboard__metrics header p,
+.marad-dashboard__source-note {
+  margin: 0;
   color: var(--sp-muted);
+  font-size: var(--sp-subtitle-size);
 }
 
-.marad-page__table tfoot td:not(:last-child) {
-  font-weight: 650;
+.marad-dashboard__metrics dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-space-2);
+  margin: 0;
 }
 
-.marad-page__pending {
+.marad-dashboard__metrics dl > div {
+  display: grid;
+  align-content: space-between;
+  gap: var(--sp-space-1);
+  padding: var(--sp-space-2);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-control-radius);
+  background: var(--sp-surface-subtle);
+}
+
+.marad-dashboard__metrics dt {
+  color: var(--sp-muted);
+  font-size: var(--sp-subtitle-size);
+  overflow-wrap: anywhere;
+}
+
+.marad-dashboard__metrics dd {
+  margin: 0;
+  color: var(--sp-heading);
+  font-size: 1.35rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.marad-dashboard [data-tone="danger"] { color: var(--sp-danger); }
+.marad-dashboard [data-tone="warning"] { color: var(--sp-warning); }
+.marad-dashboard [data-tone="success"] { color: var(--sp-success); }
+
+.marad-dashboard__source-note {
   display: block;
 }
 
-@media (max-width: 720px) {
-  .marad-page__table {
-    min-width: 0;
-    table-layout: fixed;
+.marad-dashboard__search {
+  display: grid;
+  gap: var(--sp-space-1);
+  min-width: min(100%, 14rem);
+  color: var(--sp-heading);
+  font-size: var(--sp-subtitle-size);
+}
+
+.marad-dashboard__search > div {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-space-2);
+  min-height: var(--sp-control-height);
+  padding-inline: var(--sp-space-2);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-control-radius);
+  color: var(--sp-muted);
+}
+
+.marad-dashboard__search > div:focus-within {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: 2px;
+}
+
+.marad-dashboard__search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  color: var(--sp-text);
+  background: transparent;
+  font: inherit;
+}
+
+.marad-dashboard__records {
+  min-width: 40rem;
+}
+
+.marad-dashboard__records th:first-child {
+  min-width: 10rem;
+}
+
+.marad-dashboard__records td {
+  overflow-wrap: anywhere;
+}
+
+.marad-dashboard__records :is(td, th) {
+  vertical-align: middle;
+}
+
+.marad-dashboard__record-button {
+  min-height: var(--sp-control-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--sp-control-radius);
+  color: var(--sp-primary);
+  background: transparent;
+  font: inherit;
+  font-weight: 650;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: var(--sp-space-1);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.marad-dashboard__record-button:focus-visible {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: 2px;
+}
+
+.marad-dashboard__pagination > div {
+  display: flex;
+  gap: var(--sp-space-2);
+}
+
+.marad-dashboard__detail-fields,
+.marad-dashboard__detail-list {
+  display: grid;
+  gap: var(--sp-space-2);
+  margin: 0;
+  font-size: var(--sp-subtitle-size);
+}
+
+.marad-dashboard__detail-fields > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--sp-space-2);
+  padding: var(--sp-space-2);
+  border-bottom: 1px solid var(--sp-border);
+  overflow-wrap: anywhere;
+}
+
+.marad-dashboard__detail-fields dt {
+  color: var(--sp-muted);
+  font-weight: 650;
+}
+
+.marad-dashboard__detail-fields dd {
+  min-width: 0;
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.marad-dashboard__detail-fields dd > .marad-dashboard__detail-fields,
+.marad-dashboard__detail-list > li:has(> .marad-dashboard__detail-fields) {
+  padding: var(--sp-space-1);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-control-radius);
+}
+
+.marad-dashboard__detail-fields :is(dd > dl, li > dl) {
+  gap: 0;
+}
+
+.marad-dashboard__detail-list {
+  padding-inline-start: var(--sp-space-4);
+}
+
+@media (max-width: 800px) {
+  .marad-dashboard__metrics-panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .marad-dashboard__hero {
+    padding: var(--sp-space-4);
   }
 
-  .marad-page__table :is(th, td) {
-    padding-inline: var(--sp-space-1);
-    overflow-wrap: anywhere;
+  .marad-dashboard__hero-title {
+    flex-wrap: wrap;
   }
 
-  .marad-page__table thead th:first-child {
-    width: 25%;
+  .marad-dashboard__hero-title > div:first-of-type {
+    flex-basis: calc(100% - 3rem);
   }
 
-  .marad-page__table thead th:nth-child(2) {
-    width: 26%;
+  .marad-dashboard__scores {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .marad-page__table thead th:nth-child(3) {
-    width: 21%;
+  .marad-dashboard__scores > div:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .marad-dashboard__search {
+    width: 100%;
+  }
+
+  .marad-dashboard__detail-fields > div {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
