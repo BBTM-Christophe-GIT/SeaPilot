@@ -7,6 +7,7 @@ import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../comp
 import { compareFleetAssets } from '../fleet/fleetDisplay';
 import type { AppShellOutletContext } from '../shell/AppShell';
 import { MaradDashboard, updateMaradVesselReading, type MaradVesselReadings } from './MaradDashboard';
+import { MaradPerformanceHistory } from './MaradPerformanceHistory';
 import {
   fetchMaradDirectory, fetchMaradPortal, fetchMaradSnapshot, maradSnapshotRetryAt, MARAD_PORTAL, saveMaradVesselSettings,
   type MaradDirectory, type MaradVessel,
@@ -79,6 +80,7 @@ function MaradOverview({ client, previewMode }: { client: SupabaseClient; previe
   const visibleVessels = useMemo(() => (
     fleetView ? vessels : vessels.filter(({ id }) => String(id) === selectedVessel)
   ), [fleetView, selectedVessel, vessels]);
+  const historyScopeKey = visibleVessels.map(({ id }) => id).sort((a, b) => a - b).join(',');
   const pendingVessels = visibleVessels.filter(({ id }) => {
     const snapshot = readings[id]?.latest;
     return pendingVesselIds.includes(id) || snapshot?.status !== 'ready'
@@ -210,6 +212,8 @@ function MaradOverview({ client, previewMode }: { client: SupabaseClient; previe
               readings={readings}
               pendingVesselIds={pendingVesselIds}
               scopeLabel={fleetView ? 'Flotte' : visibleVessels[0].name}
+              history={<MaradPerformanceHistory key={historyScopeKey} client={client} scopeLabel={fleetView ? 'Flotte' : visibleVessels[0].name}
+                vesselId={fleetView ? null : visibleVessels[0].id} />}
             />
           )}
         </>

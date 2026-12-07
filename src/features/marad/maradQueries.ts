@@ -28,6 +28,13 @@ export type MaradReading =
   | MaradRateLimit;
 type MaradView = 'dashboard' | 'maintenance';
 export type MaradSnapshotResult = MaradSnapshot | MaradFailure | MaradRateLimit;
+export interface MaradHistoryMonth {
+  month: number;
+  observedOn: string;
+  expectedVesselCount: number;
+  snapshots: MaradSnapshot[];
+}
+export type MaradHistoryResult = { status: 'ready'; year: number; months: MaradHistoryMonth[] } | MaradFailure | MaradRateLimit;
 
 export async function fetchMaradPortal(client: SupabaseClient, signal: AbortSignal): Promise<string> {
   const { data, error } = await client.from('useful_links')
@@ -61,7 +68,7 @@ function retryAtFrom(value: string | null): number {
     : now + 60_000;
 }
 
-async function requestMarad(client: SupabaseClient, signal: AbortSignal, vesselId?: number, view?: MaradView): Promise<
+async function requestMarad(client: SupabaseClient, signal: AbortSignal, vesselId?: number, view?: MaradView | 'history', year?: number): Promise<
   { status: 'ready'; body: Record<string, unknown> } | MaradFailure | MaradRateLimit
 > {
   try {
@@ -69,8 +76,11 @@ async function requestMarad(client: SupabaseClient, signal: AbortSignal, vesselI
     const token = data.session?.access_token;
     if (error || !token) return { status: 'forbidden' };
 
-    const readingPath = vesselId === undefined ? '/api/marad-indicators' : `/api/marad-indicators?vesselId=${vesselId}`;
-    const path = view === undefined ? readingPath : `${readingPath}&view=${view}`;
+    const params = new URLSearchParams();
+    if (vesselId !== undefined) params.set('vesselId', String(vesselId));
+    if (view !== undefined) params.set('view', view);
+    if (year !== undefined) params.set('year', String(year));
+    const path = params.size ? `/api/marad-indicators?${params}` : '/api/marad-indicators';
     const response = await fetch(path, {
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
@@ -203,6 +213,45 @@ export async function fetchMaradSnapshot(client: SupabaseClient, vesselId: numbe
     jobs: decodeMaradResource(jobs, isJobsSummary, view),
     parts: decodeMaradResource(parts, isPartsSummary, view),
   };
+}
+
+const parisDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' });
+
+function parseHistoryMonth(value: unknown, year: number, vesselId: number | null): MaradHistoryMonth | null {
+  if (!isRecord(value)) return null;
+  const { month, observedOn, expectedVesselCount, snapshots } = value;
+  if (typeof month !== 'number' || !Number.isInteger(month) || month < 1 || month > 12
+    || typeof observedOn !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(observedOn)
+    || !observedOn.startsWith(`${year}-${String(month).padStart(2, '0')}-`)
+    || typeof expectedVesselCount !== 'number' || !Number.isSafeInteger(expectedVesselCount) || expectedVesselCount < 1
+    || (vesselId !== null && expectedVesselCount !== 1)
+    || !Array.isArray(snapshots) || !snapshots.length || snapshots.length > expectedVesselCount) return null;
+
+  const decoded = new Map<number, MaradSnapshot>();
+  for (const snapshot of snapshots as unknown[]) {
+    if (!isRecord(snapshot)) return null;
+    const { vesselId: snapshotVessel, checkedAt, jobs, parts } = snapshot;
+    if (typeof snapshotVessel !== 'number' || !Number.isSafeInteger(snapshotVessel) || snapshotVessel <= 0
+      || (vesselId !== null && vesselId !== snapshotVessel) || decoded.has(snapshotVessel)
+      || typeof checkedAt !== 'string' || !Number.isFinite(Date.parse(checkedAt)) || parisDay.format(new Date(checkedAt)) !== observedOn
+      || !isJobsSummary(jobs) || !isPartsSummary(parts)) return null;
+    decoded.set(snapshotVessel, { status: 'ready', vesselId: snapshotVessel, checkedAt,
+      jobs: { status: 'ready', summary: jobs }, parts: { status: 'ready', summary: parts } });
+  }
+  return { month, observedOn, expectedVesselCount, snapshots: [...decoded.values()] };
+}
+
+export async function fetchMaradHistory(client: SupabaseClient, year: number, vesselId: number | null, signal: AbortSignal): Promise<MaradHistoryResult> {
+  const response = await requestMarad(client, signal, vesselId ?? undefined, 'history', year);
+  if (response.status !== 'ready') return response;
+  if (response.body.year !== year || !Array.isArray(response.body.months) || response.body.months.length > 12) return { status: 'unavailable' };
+  const months = new Map<number, MaradHistoryMonth>();
+  for (const value of response.body.months as unknown[]) {
+    const month = parseHistoryMonth(value, year, vesselId);
+    if (!month || months.has(month.month)) return { status: 'unavailable' };
+    months.set(month.month, month);
+  }
+  return { status: 'ready', year, months: [...months.values()].sort((a, b) => a.month - b.month) };
 }
 
 export function maradSnapshotRetryAt(snapshot: MaradSnapshot): number | null {

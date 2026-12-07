@@ -15,6 +15,13 @@ begin
   assert not has_function_privilege('anon', 'public.get_marad_vessel_settings(bigint)', 'EXECUTE')
     and not has_function_privilege('anon', 'public.set_marad_vessel_settings(bigint,bigint[])', 'EXECUTE'),
     'Anonymous users can call the settings RPCs';
+  assert not has_table_privilege('authenticated', 'marad_private.daily_snapshots', 'SELECT,INSERT,UPDATE')
+    and not has_table_privilege('service_role', 'marad_private.daily_snapshots', 'SELECT,INSERT,UPDATE'),
+    'An API role can bypass the snapshot functions';
+  assert not has_function_privilege('anon', 'public.get_marad_monthly_history(bigint,integer,bigint)', 'EXECUTE')
+    and not has_function_privilege('authenticated', 'public.record_marad_daily_snapshot(bigint,bigint,jsonb,jsonb,timestamptz)', 'EXECUTE')
+    and not has_function_privilege('authenticated', 'public.get_marad_collection_vessels(bigint)', 'EXECUTE'),
+    'Snapshot RPC grants expose history or collection to the wrong role';
 end $$;
 
 create temporary table marad_actors(label text primary key, actor uuid, person_id bigint);
@@ -162,6 +169,125 @@ begin
 end $$;
 
 reset role;
+grant select on marad_companies, marad_ships to service_role;
+set local role service_role;
+
+do $$
+declare
+  main_company bigint := (select id from marad_companies where label = 'main');
+  other_company bigint := (select id from marad_companies where label = 'other');
+  enabled_a bigint := (select id from marad_ships where label = 'enabled-a');
+  disabled_id bigint := (select id from marad_ships where label = 'disabled');
+  latest_at timestamptz := statement_timestamp();
+  earlier_at timestamptz := greatest(latest_at - interval '1 minute',
+    ((latest_at at time zone 'Europe/Paris')::date::timestamp at time zone 'Europe/Paris'));
+  jobs jsonb := '{"total":3,"overdue":1,"criticalOverdue":0,"aboutToExpire":1,"onSchedule":1,"noInterval":0}';
+  parts jsonb := '{"total":4,"stockKnown":4,"stockCompliant":3,"outOfStock":0,"belowMinimum":1,"criticalShortages":0}';
+begin
+  assert public.get_marad_collection_vessels(main_company) @> jsonb_build_array(
+    jsonb_build_object('id', enabled_a, 'enabled', true, 'recordedToday', false),
+    jsonb_build_object('id', disabled_id, 'enabled', false, 'recordedToday', false)),
+    'Collection has lost the full active reference fleet or its selection';
+  assert public.record_marad_daily_snapshot(main_company, enabled_a, jobs, parts, earlier_at), 'Trusted collection cannot persist';
+  assert public.record_marad_daily_snapshot(main_company, enabled_a, jobs, parts, latest_at) = (latest_at > earlier_at),
+    'Newer successful collection should supersede the current daily snapshot';
+  assert not public.record_marad_daily_snapshot(main_company, enabled_a, jobs, parts, earlier_at),
+    'An older or repeated report overwrote the daily snapshot';
+  assert public.get_marad_collection_vessels(main_company) @> jsonb_build_array(
+    jsonb_build_object('id', enabled_a, 'recordedToday', true)), 'Daily collection retry cannot skip a successful report';
+  begin
+    perform public.record_marad_daily_snapshot(main_company, disabled_id, jobs, parts, latest_at);
+    raise exception 'Disabled vessel was accepted for collection';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.record_marad_daily_snapshot(other_company, enabled_a, jobs, parts, latest_at);
+    raise exception 'Vessel from another company was accepted for collection';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.record_marad_daily_snapshot(main_company, enabled_a, jobs, null, latest_at);
+    raise exception 'An unavailable source was accepted as an observation';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.record_marad_daily_snapshot(main_company, enabled_a, jobs || '{"rawField":"sensitive"}', parts, latest_at);
+    raise exception 'An unrecognized data field was stored';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.record_marad_daily_snapshot(main_company, enabled_a, jobs || '{"criticalOverdue":999}', parts, latest_at);
+    raise exception 'Incoherent counters were accepted';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.record_marad_daily_snapshot(main_company, enabled_a, jobs, parts, latest_at - interval '1 day');
+    raise exception 'A date in an earlier Paris day was accepted';
+  exception when invalid_parameter_value then null;
+  end;
+end $$;
+
+reset role;
+-- Historical samples created only in the test transaction. The writer cannot backfill dates.
+insert into marad_private.daily_snapshots(company_id, vessel_id, checked_at, jobs, parts)
+select company.id, ship.id, sample.checked_at::timestamptz,
+  '{"total":0,"overdue":0,"criticalOverdue":0,"aboutToExpire":0,"onSchedule":0,"noInterval":0}',
+  '{"total":0,"stockKnown":0,"stockCompliant":0,"outOfStock":0,"belowMinimum":0,"criticalShortages":0}'
+from (values ('enabled-a', '2026-01-12 08:00+00'), ('enabled-b', '2026-01-12 08:00+00'),
+  ('enabled-a', '2026-01-16 08:00+00'), ('enabled-b', '2026-01-16 08:00+00'),
+  ('enabled-a', '2026-01-17 08:00+00'), ('enabled-a', '2026-01-31 23:30+00')) sample(ship_label, checked_at)
+join marad_ships ship on ship.label = sample.ship_label
+join marad_companies company on company.label = 'main';
+
+set local role authenticated;
+do $$
+declare
+  main_company bigint := (select id from marad_companies where label = 'main');
+  other_company bigint := (select id from marad_companies where label = 'other');
+  enabled_a bigint := (select id from marad_ships where label = 'enabled-a');
+  enabled_b bigint := (select id from marad_ships where label = 'enabled-b');
+  series jsonb;
+begin
+  perform set_config('request.jwt.claim.sub', (select actor::text from marad_actors where label = 'admin'), true);
+  series := public.get_marad_monthly_history(main_company, 2026);
+  assert series @> jsonb_build_array(jsonb_build_object('month', 1, 'observedOn', '2026-01-16', 'expectedVesselCount', 2,
+    'snapshots', jsonb_build_array(jsonb_build_object('vesselId', enabled_a), jsonb_build_object('vesselId', enabled_b)))),
+    'January should choose its latest fully covered day over a newer partial day';
+  assert series @> jsonb_build_array(jsonb_build_object('month', 2, 'observedOn', '2026-02-01', 'expectedVesselCount', 2,
+    'snapshots', jsonb_build_array(jsonb_build_object('vesselId', enabled_a, 'jobs', jsonb_build_object('overdue', 0))))),
+    'February should retain Paris day, show a partial report, and preserve a legitimate zero';
+  assert not (series @> '[{"month":3}]'), 'A missing month was represented as a result';
+  assert public.get_marad_monthly_history(main_company, 2026, enabled_a) @> '[{"month":1,"observedOn":"2026-01-17","expectedVesselCount":1}]',
+    'Vessel history should select the latest available day for that vessel';
+
+  perform set_config('request.jwt.claim.sub', (select actor::text from marad_actors where label = 'marin'), true);
+  series := public.get_marad_monthly_history(main_company, 2026);
+  assert series @> jsonb_build_array(jsonb_build_object('month', 1, 'expectedVesselCount', 1,
+    'snapshots', jsonb_build_array(jsonb_build_object('vesselId', enabled_a))))
+    and not (series @> jsonb_build_array(jsonb_build_object('snapshots', jsonb_build_array(jsonb_build_object('vesselId', enabled_b))))),
+    'Mariner received history for an unassigned vessel';
+  begin
+    perform public.get_marad_monthly_history(main_company, 2026, enabled_b);
+    raise exception 'Mariner can directly request an unassigned vessel';
+  exception when insufficient_privilege then null;
+  end;
+
+  perform set_config('request.jwt.claim.sub', (select actor::text from marad_actors where label = 'capitaine'), true);
+  series := public.get_marad_monthly_history(main_company, 2026);
+  assert series @> jsonb_build_array(jsonb_build_object('month', 1, 'expectedVesselCount', 1,
+    'snapshots', jsonb_build_array(jsonb_build_object('vesselId', enabled_b))))
+    and not (series @> '[{"month":2}]'), 'Captain received a report outside the assigned scope';
+
+  perform set_config('request.jwt.claim.sub', (select actor::text from marad_actors where label = 'other'), true);
+  assert public.get_marad_monthly_history(other_company, 2026) = '[]', 'An empty scope inherited history';
+  begin
+    perform public.get_marad_monthly_history(main_company, 2026);
+    raise exception 'Inactive company context granted history';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+
+reset role;
 update public.vessels set active = false where id = (select id from marad_ships where label = 'enabled-a');
 update public.role_module_permissions set is_visible = false where module_key = 'marad' and role_key = 'marin';
 set local role authenticated;
@@ -180,9 +306,12 @@ begin
 
   perform set_config('request.jwt.claim.sub', (select actor::text from marad_actors where label = 'admin'), true);
   assert public.get_marad_vessel_settings(main_company) = array[enabled_b], 'An inactive vessel remained visible';
+  assert not (public.get_marad_monthly_history(main_company, 2026) @> '[{"month":2}]'),
+    'An inactive vessel remained visible in historical reports';
   assert public.set_marad_vessel_settings(main_company, '{}'::bigint[]) = '{}'::bigint[], 'Admin cannot save an empty selection';
   perform set_config('request.jwt.claim.sub', (select actor::text from marad_actors where label = 'direction'), true);
   assert public.get_marad_vessel_settings(main_company) = '{}'::bigint[], 'Clearing the selection did not persist for other users';
+  assert public.get_marad_monthly_history(main_company, 2026) = '[]', 'Clearing the selection did not hide history';
 end $$;
 
 rollback;

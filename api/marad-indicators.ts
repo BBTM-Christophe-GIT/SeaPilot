@@ -73,16 +73,16 @@ function warnMaradGatewayFailure(reason: 'ambiguous_name' | 'internal') {
   console.warn(JSON.stringify({ event: 'marad_gateway_failure', reason }));
 }
 
-function positiveId(value: string) {
+export function positiveId(value: string) {
   const id = Number(value);
   return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(id) ? id : null;
 }
 
-function isVesselId(id: unknown): id is number {
+export function isVesselId(id: unknown): id is number {
   return typeof id === 'number' && Number.isSafeInteger(id) && id > 0;
 }
 
-function configuredNames(getEnv: Dependencies['getEnv']): Map<number, string> | null {
+export function configuredMaradNames(getEnv: Dependencies['getEnv']): Map<number, string> | null {
   const overrides = getEnv('MARAD_VESSEL_NAMES')?.trim() || '';
   const names = new Map<number, string>();
   if (overrides) {
@@ -104,6 +104,12 @@ function configuredNames(getEnv: Dependencies['getEnv']): Map<number, string> | 
   const legacyName = getEnv('MARAD_VESSEL_NAME')?.trim();
   if (legacyId !== null && legacyName && !names.has(legacyId)) names.set(legacyId, legacyName);
   return names;
+}
+
+export function resolveMaradName(vessel: Pick<Vessel, 'id' | 'name'>, fleet: readonly Pick<Vessel, 'id' | 'name'>[], names: Map<number, string>): string | null {
+  const name = names.get(vessel.id) ?? vessel.name;
+  return fleet.some(candidate => candidate.id !== vessel.id
+    && MARAD_NAME_COLLATOR.compare(names.get(candidate.id) ?? candidate.name, name) === 0) ? null : name;
 }
 
 async function authorizedFleet(actor: SupabaseClient, companyId: number, requestedId: number | null, managing: boolean): Promise<FleetAccess | null> {
@@ -350,6 +356,18 @@ async function readMaradResource<Summary>(
   }
 }
 
+export function loadMaradVesselResource(fetcher: typeof fetch, resource: 'jobs' | 'parts', apiKey: string, vesselName: string, signal: AbortSignal) {
+  return fetchMaradVesselData(fetcher, resource === 'jobs' ? MARAD_JOBS_URL : MARAD_PARTS_URL, apiKey, vesselName, signal);
+}
+
+export async function readMaradVesselSnapshot(vesselId: number, load: (resource: 'jobs' | 'parts') => Promise<unknown>, now: () => Date, showRows = false): Promise<MaradSnapshot> {
+  const jobs = await readMaradResource('jobs', () => load('jobs'), summarizeJobs, showRows ? JOB_FIELDS : undefined);
+  // Both endpoints share the provider's limit.
+  const parts = jobs.status === 'rate_limited' ? jobs
+    : await readMaradResource('parts', () => load('parts'), summarizeParts, showRows ? PART_FIELDS : undefined);
+  return { status: 'ready', vesselId, checkedAt: now().toISOString(), jobs, parts };
+}
+
 export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, now = () => new Date() }: Dependencies) {
   return async (request: Request): Promise<Response> => {
     const reply = (status: string, code = 200) => Response.json({ status }, { status: code, headers: HEADERS });
@@ -361,8 +379,13 @@ export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, n
     const vesselId = positiveId(url.searchParams.get('vesselId') || '');
     const view = url.searchParams.get('view');
     const detailView = view === 'dashboard' || view === 'maintenance';
-    const invalidQuery = url.search && (managing || vesselId === null
-      || (view !== null && !detailView) || url.searchParams.size !== (detailView ? 2 : 1));
+    const historyView = view === 'history';
+    const year = Number(url.searchParams.get('year'));
+    const hasVessel = url.searchParams.has('vesselId');
+    const invalidQuery = url.search && (managing || (historyView
+      ? !/^[1-9]\d{3}$/.test(url.searchParams.get('year') || '') || (hasVessel && vesselId === null)
+        || url.searchParams.size !== (hasVessel ? 3 : 2)
+      : vesselId === null || (view !== null && !detailView) || url.searchParams.size !== (detailView ? 2 : 1)));
     if (!jwt || invalidQuery || (origin && origin !== url.origin) || request.headers.get('Sec-Fetch-Site') === 'cross-site') {
       return reply('forbidden', 403);
     }
@@ -376,9 +399,21 @@ export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, n
       }
       if (error || !data.user || data.user.is_anonymous) return reply('forbidden', 403);
 
-      const apiKey = getEnv('MARAD_API_KEY')?.trim();
       const companyId = positiveId(getEnv('MARAD_SEAPILOT_COMPANY_ID')?.trim() || '');
-      if (!apiKey || companyId === null) return reply('unconfigured', managing ? 503 : 200);
+      if (companyId === null) return reply('unconfigured', managing ? 503 : 200);
+      if (historyView) {
+        // The RPC reuses the active-company, visible role and assigned vessel scope.
+        const history = await authenticated.rpc('get_marad_monthly_history', {
+          target_company_id: companyId, p_year: year, p_vessel_id: vesselId,
+        });
+        if (history.error?.code === '42501') return reply('forbidden', 403);
+        if (history.error?.code === '22023') return reply('invalid_selection', 400);
+        if (history.error || !Array.isArray(history.data)) return reply('unavailable', 502);
+        return Response.json({ status: 'ready', year, months: history.data }, { headers: HEADERS });
+      }
+
+      const apiKey = getEnv('MARAD_API_KEY')?.trim();
+      if (!apiKey) return reply('unconfigured', managing ? 503 : 200);
       const fleet = await authorizedFleet(authenticated, companyId, vesselId, managing);
       if (!fleet) return reply('forbidden', 403);
       if (managing) {
@@ -407,12 +442,10 @@ export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, n
       if (!enabledIds.has(vesselId)) return reply('forbidden', 403);
       const vessel = fleet.vessels.find(candidate => candidate.id === vesselId);
       if (!vessel) return reply('forbidden', 403);
-      const names = configuredNames(getEnv);
+      const names = configuredMaradNames(getEnv);
       if (!names) return reply('unconfigured');
-      const vesselName = names.get(vessel.id) ?? vessel.name;
-      const ambiguous = fleet.vessels.some(candidate => candidate.id !== vessel.id
-        && MARAD_NAME_COLLATOR.compare(names.get(candidate.id) ?? candidate.name, vesselName) === 0);
-      if (ambiguous) {
+      const vesselName = resolveMaradName(vessel, fleet.vessels, names);
+      if (vesselName === null) {
         warnMaradGatewayFailure('ambiguous_name');
         return reply('unavailable', 502);
       }
@@ -420,15 +453,8 @@ export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, n
       if (detailView) {
         // Keep both sequential upstream attempts within the 30-second function budget.
         const upstreamSignal = () => AbortSignal.any([request.signal, AbortSignal.timeout(8_000)]);
-        const showRows = view === 'dashboard';
-        const jobs = await readMaradResource('jobs',
-          () => fetchMaradVesselData(fetcher, MARAD_JOBS_URL, apiKey, vesselName, upstreamSignal()),
-          summarizeJobs, showRows ? JOB_FIELDS : undefined);
-        // MARAD's request limit covers both endpoints. A Jobs 429 pauses Parts as well.
-        const parts = jobs.status === 'rate_limited' ? jobs : await readMaradResource('parts',
-          () => fetchMaradVesselData(fetcher, MARAD_PARTS_URL, apiKey, vesselName, upstreamSignal()),
-          summarizeParts, showRows ? PART_FIELDS : undefined);
-        const snapshot: MaradSnapshot = { status: 'ready', vesselId, checkedAt: now().toISOString(), jobs, parts };
+        const snapshot = await readMaradVesselSnapshot(vesselId,
+          resource => loadMaradVesselResource(fetcher, resource, apiKey, vesselName, upstreamSignal()), now, view === 'dashboard');
         return Response.json(snapshot, { headers: HEADERS });
       }
 

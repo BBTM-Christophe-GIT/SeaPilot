@@ -81,3 +81,13 @@ export function MaradTimelinePngExportButton({ scopeLabel, source, year, disable
   const fileName = disabled ? null : `marad-frise-${category}-${maradFileScope(scopeLabel)}-${year}.png`;
   return <MaradImageExportButton fileName={fileName} target="[data-marad-timeline-export]" label="Exporter le graphique en PNG" />;
 }
+
+export function MaradHistoryPngExportButton({ scopeLabel, metric, year, disabled }: {
+  scopeLabel: string;
+  metric: string;
+  year: number;
+  disabled: boolean;
+}) {
+  const fileName = disabled ? null : `marad-evolution-${maradFileScope(metric)}-${maradFileScope(scopeLabel)}-${year}.png`;
+  return <MaradImageExportButton fileName={fileName} target="[data-marad-history-export]" label="Exporter l’évolution en PNG" />;
+}

@@ -79,11 +79,12 @@ function formatScore(value: number | null): string {
   return value === null ? '—' : `${scoreFormat.format(value)} %`;
 }
 
-export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel }: {
+export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel, history }: {
   vessels: MaradVessel[];
   readings: MaradVesselReadings;
   pendingVesselIds: number[];
   scopeLabel: string;
+  history: ReactNode;
 }) {
   const displayed = useMemo(() => (
     vessels.map((vessel) => ({ vessel, snapshot: displayedSnapshot(readings[vessel.id]) }))
@@ -149,6 +150,8 @@ export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel
             coverage={{ jobs: jobsRead, parts: partsRead, expected }} />
         )}
       </section>
+
+      {history}
 
       <section className="sp-panel marad-page__panel" aria-labelledby="marad-vessel-readings">
         <h2 id="marad-vessel-readings">Relevés par navire</h2>

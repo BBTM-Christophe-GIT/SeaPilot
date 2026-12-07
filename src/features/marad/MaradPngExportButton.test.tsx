@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { downloadBlob, renderElementPng } from '../../lib/elementPng';
 import type { MaradSnapshot } from './maradData';
-import { MaradPngExportButton, MaradTimelinePngExportButton } from './MaradPngExportButton';
+import { MaradHistoryPngExportButton, MaradPngExportButton, MaradTimelinePngExportButton } from './MaradPngExportButton';
 
 vi.mock('../../lib/elementPng', () => ({ downloadBlob: vi.fn(), renderElementPng: vi.fn() }));
 
@@ -56,5 +56,16 @@ describe('MARAD PNG export', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Exporter le graphique en PNG' }));
     await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(image, 'marad-frise-expirations-l-ile-de-france-2027.png'));
     expect(renderElementPng).toHaveBeenCalledWith(screen.getByRole('region', { name: 'Frise annuelle' }));
+  });
+
+  it('exports the historical comparison panel independently of the due-date timeline', async () => {
+    const image = new Blob(['image'], { type: 'image/png' });
+    vi.mocked(renderElementPng).mockResolvedValue(image);
+    render(<section data-marad-history-export aria-label="Évolution mensuelle">
+      <MaradHistoryPngExportButton scopeLabel="Flotte" metric="score" year={2026} disabled={false} />
+    </section>);
+    await userEvent.click(screen.getByRole('button', { name: 'Exporter l’évolution en PNG' }));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(image, 'marad-evolution-score-flotte-2026.png'));
+    expect(renderElementPng).toHaveBeenCalledWith(screen.getByRole('region', { name: 'Évolution mensuelle' }));
   });
 });
