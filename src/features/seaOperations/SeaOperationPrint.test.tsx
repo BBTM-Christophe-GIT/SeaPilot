@@ -243,7 +243,7 @@ describe('Opération en Mer printable content', () => {
       createdBy: 'author', createdByName: 'Auteur', createdAt: '2026-10-27T08:00:00Z', updatedBy: 'author', updatedByName: 'Auteur', updatedAt: '2026-10-27T09:00:00Z',
       signedBy: null, signedByName: null, signedAt: null, captainName: null, canEdit: true, canSign: false };
     const original = structuredClone(record);
-    const { container } = render(<SeaOperationPrint record={record} />);
+    const { container, rerender } = render(<SeaOperationPrint record={record} />);
     const rows = container.querySelectorAll('.so-print-passage tbody tr');
     expect(rows[0].children[1]).toHaveTextContent('Port de Barfleur');
     expect(rows[1].children[1]).toHaveTextContent('Route personnalisée');
@@ -253,6 +253,14 @@ describe('Opération en Mer printable content', () => {
     expect(unavailable.querySelector('.so-print-ukc-value')).toHaveTextContent('UKC indisponible');
     expect([...unavailable.querySelectorAll('.so-print-ukc-note span')].map(span => span.textContent)).toEqual(['Automatique', 'Annexe UKC']);
     expect(record).toEqual(original);
+
+    const signed: SeaOperationRecord = { ...original, status: 'signed', canEdit: false };
+    signed.draft.waypoints[2].ukcThresholdMeters = 4;
+    rerender(<SeaOperationPrint record={signed} />);
+    const required = container.querySelectorAll('.so-print-passage tbody tr')[2].children[4];
+    expect(required.querySelector('.so-print-ukc-value')).toHaveTextContent('UKC non vérifiée');
+    expect(required).toHaveTextContent('Profondeur requise > 4 m');
+    expect(required.querySelector('.so-ukc-pill')).toBeNull();
   });
 
   it('prints only the retained automatic UKC and its provenance annex, with no manual fallback after an input changes', () => {

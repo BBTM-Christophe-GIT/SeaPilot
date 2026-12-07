@@ -23,6 +23,18 @@ export function seaOperationRouteNeedsNavigationSpeed(payload: Pick<SeaOperation
   return payload.waypoints.some((point, index) => index > 0 && seaOperationWaypointEtaIsAutomatic(point));
 }
 
+/** Old derived times must not survive a departure edit while the navigation speed is unavailable. */
+export function updateSeaOperationDepartureEta(waypoints: SeaOperationWaypoint[], eta: string): SeaOperationWaypoint[] {
+  const first = waypoints[0];
+  if (!first || first.eta === eta && first.etaMode === 'manual') return waypoints;
+  const nextAnchor = waypoints.findIndex((point, index) => index > 0 && !seaOperationWaypointEtaIsAutomatic(point));
+  return waypoints.map((point, index) => {
+    if (index === 0) return updateSeaOperationWaypoint(point, { eta, etaMode: 'manual' });
+    return first.eta !== eta && point.eta && (nextAnchor < 0 || index < nextAnchor)
+      ? updateSeaOperationWaypoint(point, { eta: '' }) : point;
+  });
+}
+
 /** A local datetime must remain representable by the existing unambiguous Paris ETA contract. */
 function calculatedEta(time: number): string {
   if (!Number.isFinite(time)) return '';

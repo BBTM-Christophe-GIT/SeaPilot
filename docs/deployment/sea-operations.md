@@ -42,6 +42,12 @@ météo, SHOM et Copernicus : aucune fausse identité projet n’est envoyée. C
 requête est autorisée avant l’accès aux données ou au cache. Les réponses devenues
 obsolètes après un changement de navire/date ne sont pas reportées dans la fiche.
 
+Une mission **Hors projet** du Planning utilise la date de la mission et le
+navire sélectionné pour rechercher la météo, les cartes SHOM et les hauteurs
+d’eau aux ports. Seules les requêtes utilisent ce contexte. La fiche conserve
+son rattachement au Planning et ses contrôles de signature. Une mission liée
+au catalogue conserve son identifiant de projet pour les recherches.
+
 Appliquer la migration `20261027131111_sea_operation_transit_preparation.sql` avant de déployer
 l’interface. Elle expose les catalogues et les RPC de contexte/signature navire et
 de contexte UKC Transit, en réutilisant les permissions des modules et la société
@@ -736,7 +742,8 @@ Aucune donnée existante n’est réécrite ; RLS, sociétés, rôle temporaire,
 sauvegarde avec révision et immutabilité après signature conservent leurs règles.
 
 En production, `/api/sea-operation-weather` vérifie le JWT et l’accès au projet
-par `sea_operation_project_documents` avant les caches. Les environnements
+par `sea_operation_project_documents`, ou l’accès au navire et à la date par
+`sea_operation_vessel_context`, avant les caches. Les environnements
 Supabase habituels restent nécessaires. Le cache final est borné à 128 entrées /
 15 minutes, les appels à 30/minute/acteur et la concurrence à quatre par instance.
 Le catalogue et au plus quatre fichiers / 64 Mo sont conservés cinq minutes.
@@ -835,9 +842,9 @@ harmonisés lors de cet ajout. La recherche ne retire aucune référence déjà
 présente. Le champ existant conserve ses circuits habituels d’enregistrement,
 d’aperçu et d’export PDF ; aucun champ ni format d’export supplémentaire n’est créé.
 
-`/api/sea-operation-charts` vérifie le compte réel et
-`sea_operation_project_documents` pour le projet sélectionné avant toute
-consultation, y compris lorsque le provider dispose déjà d’un cache. Les droits
+`/api/sea-operation-charts` vérifie le compte réel et le contexte autorisé avec
+les mêmes règles que la météo avant toute consultation, y compris lorsque le
+fournisseur dispose déjà d’un cache. Les droits
 du module, de la société active et du projet suivent donc les contrôles existants
 des cinq profils. L’ajout automatique exige le droit d’édition de la fiche ;
 une fiche signée ou en lecture seule n’est jamais modifiée par la recherche.

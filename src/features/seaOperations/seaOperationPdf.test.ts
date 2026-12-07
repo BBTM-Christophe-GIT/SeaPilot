@@ -555,6 +555,15 @@ describe('Sea operation PDF', () => {
     expect(text).not.toMatch(/89 nd|MANUAL-OLD|rafale/i);
     expect(record).toEqual(original);
     if (process.env.SEAPILOT_PDF_PROVENANCE_QA_OUTPUT) await writeFile(process.env.SEAPILOT_PDF_PROVENANCE_QA_OUTPUT, output.bytes);
+
+    const current = structuredClone(record);
+    current.draft.waypoints[0].ukcThresholdMeters = 4;
+    const currentOutput = await generateSeaOperationPdf(current, { templateBytes: await template(), sections: ['passage'] });
+    const currentText = (await landscapeBodies(currentOutput.bytes)).join('\n').replace(/\) Tj\s*T\* \(/g, ' ');
+    expect(currentText).toContain('UKC non vérifiée');
+    expect(currentText).toContain('Profondeur requise > 4 m');
+    expect(currentText).not.toContain('UKC > 2 + 3 m');
+    if (process.env.SEAPILOT_PDF_REQUIRED_DEPTH_QA_OUTPUT) await writeFile(process.env.SEAPILOT_PDF_REQUIRED_DEPTH_QA_OUTPUT, currentOutput.bytes);
   });
   it('keeps portrait chapters and landscape Passage Plan pages with native-size Word chrome on every page', async () => {
     const generated = await generateSeaOperationPdf(fixture(), { templateBytes: await template() });

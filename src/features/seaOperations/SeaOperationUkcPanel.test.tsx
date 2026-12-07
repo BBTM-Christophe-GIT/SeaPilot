@@ -138,7 +138,7 @@ describe('UKC editor field', () => {
     expect(screen.queryByText(/12,5 m/)).not.toBeInTheDocument();
   });
 
-  it('shows the land-cell reason and the neutral theoretical threshold while retaining manual input', () => {
+  it('shows the land-cell reason and the neutral required depth while retaining manual input', () => {
     const draft = payload(), point = draft.waypoints[0], onChange = vi.fn();
     point.ukcForecast = calculateSeaOperationCopernicusEstimate(fixture.input, {
       status: 'unavailable', message: 'La maille de ce waypoint est terrestre.', reasonCode: 'land-cell',
@@ -146,8 +146,8 @@ describe('UKC editor field', () => {
     }, fixture.fetchedAt);
     render(<SeaOperationUkcField payload={draft} point={point} index={0} disabled={false} showDraftThreshold onChange={onChange} />);
     const output = screen.getByLabelText('UKC · point 1');
-    expect(output).toHaveTextContent('UKC indisponible');
-    expect(output).toHaveTextContent('Seuil théorique à vérifier · UKC > 2 + 3 m');
+    expect(output).toHaveTextContent('UKC non vérifiée');
+    expect(output).toHaveTextContent('Profondeur requise > 4 m');
     expect(output.querySelector('.so-ukc-pill')).toBeNull();
     expect(screen.getByRole('status', { name: 'État du calcul UKC · point 1' })).toHaveTextContent('La maille de ce waypoint est terrestre.');
     fireEvent.click(screen.getByText('Détails UKC'));

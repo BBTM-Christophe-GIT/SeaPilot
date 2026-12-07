@@ -111,7 +111,7 @@ describe('SHOM charts in Passage Plan', () => {
     await load();
     expect(fetchSeaOperationPointCharts).not.toHaveBeenCalled();
     view.rerender(<SeaOperationChartsPanel client={client} projectId="" waypoints={[point]} charts="" onChartsChange={vi.fn()} />);
-    expect(screen.getByText(/Sélectionnez le projet du planning/)).toBeVisible();
+    expect(screen.getByText(/Sélectionnez une mission du Planning/)).toBeVisible();
   });
   it.each(['project', 'coordinates', 'client'] as const)('cancels obsolete %s requests and prevents late automatic additions', async (change) => {
     let resolveOld!: (value: SeaOperationPointCharts) => void;

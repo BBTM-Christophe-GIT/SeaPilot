@@ -2,7 +2,7 @@ import type { SeaOperationPayload, SeaOperationWaypoint } from './seaOperationMo
 import { formatSeaLatitude, formatSeaLongitude, formatSeaPosition } from './seaOperationCoordinates';
 import { seaDistanceToRouteNm, seaWaypointPosition } from './seaOperationNavigation';
 import { effectiveSeaOperationUkc, seaOperationUkcFallback, seaOperationUkcReference, seaOperationUkcThreshold, storedSeaOperationUkcThreshold, waypointUkcSnapshot } from './seaOperationWaypointSnapshots';
-import { isVesselDraftMeters } from './seaOperationUkc';
+import { formatSeaOperationRequiredDepth, isVesselDraftMeters } from './seaOperationUkc';
 import { seaOperationEtaUtc } from './seaOperationWeatherModel';
 
 const metres = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -14,8 +14,6 @@ const uncertaintyLabels = {
   bathymetryVertical: 'profondeur', waterLevel: 'niveau d’eau', draft: 'tirant d’eau',
   positionEffect: 'position dans la maille', temporalInterpolation: 'interpolation temporelle',
 } as const;
-const unavailableLabel = 'UKC indisponible';
-
 export function seaOperationUkcPrerequisite(payload: SeaOperationPayload | undefined, point: SeaOperationWaypoint): string | undefined {
   if (!seaWaypointPosition(point)) return 'Coordonnées du waypoint absentes ou invalides.';
   try { seaOperationEtaUtc(point.eta); } catch (error) { return (error as Error).message; }
@@ -31,14 +29,18 @@ export function seaOperationUkcPresentation(payload: SeaOperationPayload | undef
   const reference = payload ? seaOperationUkcReference(payload) : undefined;
   const rawValue = payload ? effectiveSeaOperationUkc(payload, point) : automatic ? '' : point.ukc;
   const capture = reference ? waypointUkcSnapshot(point, reference) : undefined;
-  const thresholdMeters = reference ? (showDraftThreshold ? seaOperationUkcThreshold : storedSeaOperationUkcThreshold)(point, reference) : undefined;
+  const currentThreshold = reference ? seaOperationUkcThreshold(point, reference) : undefined;
+  const thresholdMeters = showDraftThreshold ? currentThreshold : reference ? storedSeaOperationUkcThreshold(point, reference) : undefined;
   const threshold = thresholdMeters !== undefined;
+  const requiredDepth = thresholdMeters !== undefined && currentThreshold !== undefined && Math.abs(thresholdMeters - currentThreshold) < 1e-8;
+  const unavailableLabel = requiredDepth ? 'UKC non vérifiée' : 'UKC indisponible';
   const fallbackMeters = reference && !showDraftThreshold ? seaOperationUkcFallback(point, reference) : undefined;
   const fallback = fallbackMeters !== undefined;
   const { source, cell, waterLevel, estimate } = capture ?? {};
   const available = capture?.status === 'available' && estimate && source && cell && waterLevel;
   let formatted = rawValue;
   if (available) formatted = `${metres.format(estimate!.ukcMeters)} m`;
+  else if (requiredDepth) formatted = formatSeaOperationRequiredDepth(thresholdMeters);
   else if (threshold && isVesselDraftMeters(reference?.draftMeters)) formatted = `UKC > ${draught.format(reference.draftMeters)} + 3 m`;
   else if (fallback) formatted = `${metres.format(fallbackMeters)} m`;
   const unavailableReason = capture?.status === 'unavailable' ? capture.message
@@ -52,7 +54,8 @@ export function seaOperationUkcPresentation(payload: SeaOperationPayload | undef
     );
   } else if (automatic) {
     details.push(caption);
-    if (threshold) details.push(`Seuil théorique à vérifier : ${formatted} (tirant d’eau du navire + 3 m). Le Capitaine vérifie l’UKC à partir des données nautiques officielles.`);
+    if (requiredDepth) details.push(`${formatted}. Le Capitaine vérifie l’UKC à partir des données nautiques officielles avant un GO.`);
+    else if (threshold) details.push(`Seuil théorique à vérifier : ${formatted} (tirant d’eau du navire + 3 m). Le Capitaine vérifie l’UKC à partir des données nautiques officielles.`);
     else if (fallback) details.push(`Profondeur théorique de repli de ${formatted} (tirant d’eau du navire + 5 m), réservée à la validation de la fiche.`);
   }
   if (source) {
@@ -77,7 +80,7 @@ export function seaOperationUkcPresentation(payload: SeaOperationPayload | undef
   if (source && (cell || waterLevel)) details.push('Generated using E.U. Copernicus Marine Service Information.');
   const sourceUrls = source ? [source.sourceUrl, `https://doi.org/${source.model === 'NWS' ? '10.48670/moi-00054' : '10.48670/moi-00027'}`] : [];
   const label = available ? 'Indicative' : threshold ? 'Seuil théorique à vérifier' : fallback ? 'Profondeur de repli' : 'Automatique';
-  return { rawValue, automatic, approximate: Boolean(available), fallback, threshold, label,
+  return { rawValue, automatic, approximate: Boolean(available), fallback, threshold, requiredDepth, unavailableLabel, label,
     displayValue: available ? `≈ ${formatted}` : formatted, pdfValue: available ? `~ ${formatted}` : formatted, caption, details,
     sourceFootnote: [...details, ...sourceUrls].join('\n'), sourceUrls, capture };
 }

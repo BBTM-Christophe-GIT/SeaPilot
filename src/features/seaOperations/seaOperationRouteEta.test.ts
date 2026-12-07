@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { emptySeaOperation, emptySeaOperationWaypoint, isSeaOperationPayload, type SeaOperationPayload, type SeaOperationWaypoint } from './seaOperationModel';
-import { initialSeaOperationDepartureEta, seaOperationNavigationSpeedOverride, seaOperationWaypointEtaIsAutomatic, updateSeaOperationRouteEtas } from './seaOperationRouteEta';
+import { initialSeaOperationDepartureEta, seaOperationNavigationSpeedOverride, seaOperationWaypointEtaIsAutomatic, updateSeaOperationDepartureEta, updateSeaOperationRouteEtas } from './seaOperationRouteEta';
 import { captureSeaOperationRadios } from './seaOperationWaypointSnapshots';
 import { COPERNICUS_UKC_PRODUCTS, calculateSeaOperationCopernicusEstimate } from './seaOperationCopernicusModel';
 
@@ -59,6 +59,17 @@ describe('editable automatic waypoint ETAs', () => {
     const changed = { ...result, waypoints: result.waypoints.map((item, index) => index === 0 ? { ...item, eta: '2026-10-28T01:00', longitude: '-1' } : item) };
     const faster = updateSeaOperationRouteEtas(changed, 40);
     expect(faster.waypoints[2]).toBe(result.waypoints[2]); expect(faster.waypoints[3].eta).toBe('2026-10-27T14:50');
+  });
+
+  it('clears derived ETAs tied to the old departure until they can be recalculated', () => {
+    const timed = updateSeaOperationRouteEtas(payload([point('a', '0', '2026-10-27T10:00', 'manual'), point('b', '0.2'),
+      point('c', '0.4', '2026-10-28T14:20'), point('d', '0.6')]), 20);
+    const waypoints = updateSeaOperationDepartureEta(timed.waypoints, '2026-10-28T11:27');
+    expect(waypoints.map(point => point.eta)).toEqual(['2026-10-28T11:27', '', '2026-10-28T14:20', '2026-10-28T15:20']);
+    expect(waypoints[1].etaMode).toBe('automatic');
+    expect(waypoints[2]).toBe(timed.waypoints[2]);
+    expect(waypoints[3]).toBe(timed.waypoints[3]);
+    expect(updateSeaOperationRouteEtas({ ...timed, waypoints }, 20).waypoints[1].eta).toBe('2026-10-28T12:27');
   });
 
   it('treats historical unmarked nonempty ETAs as manual and never takes the planning ETD as its first anchor', () => {

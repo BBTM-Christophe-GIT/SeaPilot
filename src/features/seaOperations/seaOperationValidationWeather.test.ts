@@ -20,12 +20,21 @@ const input = { projectId: '1', pointId: 'p1', latitude: 49.65, longitude: -1.62
 beforeEach(() => vi.resetAllMocks());
 
 describe('forecast capture before captain validation', () => {
-  it('fetches and retains weather for a real vessel/day Transit without a project identifier', async () => {
-    const draft = payload(); delete draft.planning; draft.transit = { date: '2026-10-23', captainPersonId: '3' }; draft.vessel.id = '20';
+  it.each(['transit', 'standalone planning'] as const)('fetches and retains weather for %s using the authorized vessel and date', async kind => {
+    const draft = payload();
+    if (kind === 'transit') {
+      delete draft.planning;
+      draft.transit = { date: '2026-10-23', captainPersonId: '3' };
+    } else {
+      draft.planning!.projectId = '';
+    }
+    draft.vessel.id = '21';
     vi.mocked(fetchSeaOperationWaypointWeather).mockImplementation(async (_client, input) => forecast(input));
     const captured = await captureSeaOperationValidationWeather(client, draft, { now });
-    expect(fetchSeaOperationWaypointWeather).toHaveBeenCalledWith(client, { ...input, projectId: '', transit: { date: '2026-10-23', vesselId: '20' } }, { preview: undefined, signal: undefined });
+    expect(fetchSeaOperationWaypointWeather).toHaveBeenCalledWith(client, { ...input, projectId: '', transit: { date: '2026-10-23', vesselId: '21' } }, { preview: undefined, signal: undefined });
     expect(captured.waypoints[0].weather?.wind?.speedKnots).toBe(12); expect(draft.waypoints[0].weather).toBeUndefined();
+    expect(captured.planning).toEqual(draft.planning);
+    expect(captured.transit).toEqual(draft.transit);
   });
   it('fills a previously unavailable forecast on draft save while keeping recorded values without another request', async () => {
     const draft = payload();

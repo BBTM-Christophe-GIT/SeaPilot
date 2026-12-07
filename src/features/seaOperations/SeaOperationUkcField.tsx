@@ -31,7 +31,9 @@ export function SeaOperationUkcField({ payload, point, index, disabled, readOnly
     </div>
     {automatic ? <output id={id} aria-label={`UKC · point ${index + 1}`} aria-live="off" className="so-ukc-field-value">
       {presentation.rawValue ? <SeaOperationUkcIndicator value={presentation.rawValue} draftMeters={payload.vessel.draftMeters} approximate={presentation.approximate} />
-        : <span className="so-ukc-unclassified">UKC indisponible{showRequirement && <><br /><small>{presentation.label} · {presentation.displayValue}</small></>}</span>}
+        : <span className="so-ukc-unclassified">{presentation.unavailableLabel}
+          {showRequirement && <><br /><small>{!presentation.requiredDepth && `${presentation.label} · `}{presentation.displayValue}</small></>}
+        </span>}
     </output> : <input id={id} aria-label={`UKC · point ${index + 1}`} type="text" readOnly={readOnly || disabled} value={point.ukc}
       onChange={event => { if (!readOnly && !disabled) onChange({ ukc: event.target.value, ukcMode: 'manual' }); }} />}
     {!automatic && assessSeaOperationUkc(presentation.rawValue, payload.vessel.draftMeters) && <SeaOperationUkcIndicator value={presentation.rawValue}
