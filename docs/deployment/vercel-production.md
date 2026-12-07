@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.135.1**, build **2026-12-07.008**, présente les échéances et expirations MARAD sur une frise annuelle de janvier à décembre. Un export PNG dédié reprend la source, l’année et le périmètre choisis. Aucune migration n’est requise. [Guide MARAD](./marad.md)
+
 La version **3.135.0**, build **2026-12-07.007**, affiche automatiquement le score **Maintenance** dans l’accueil, répartit les libellés autour du radar et ajoute les graphiques d’échéances, d’expirations et de stock à la synthèse Marad. Aucune migration n’est requise. [Guide MARAD](./marad.md)
 
 La version **3.134.1**, build **2026-12-07.006**, fiabilise le test de fermeture au clavier des fiches MARAD et documente les lectures vérifiées pour les quatre navires BBTM. Aucune migration supplémentaire n’est requise.

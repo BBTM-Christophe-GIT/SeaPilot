@@ -15,9 +15,10 @@ describe('MARAD charts', () => {
     expect(maradMonthIndex(null)).toBeNull();
   });
 
-  it('shows dated current jobs and references by month and switches the period without making up points', async () => {
+  it('shows January to December, navigates the years dated for each source and keeps monthly totals', async () => {
     const user = userEvent.setup();
-    render(<MaradCharts checkedAt={checkedAt} jobsAvailable partsAvailable stock={stock}
+    render(<MaradCharts checkedAt={checkedAt} scopeLabel="Flotte" jobsAvailable partsAvailable stock={stock}
+      coverage={{ jobs: 1, parts: 2, expected: 2 }}
       jobs={[
         { dueDate: '2026-12-31T23:30:00Z', status: 'Overdue', critical: true },
         { dueDate: '2027-01-03', status: 'OnSchedule' },
@@ -27,27 +28,67 @@ describe('MARAD charts', () => {
       parts={[{ expiryDate: '2027-03-03' }, { expiryDate: null }]}
     />);
 
+    const timeline = screen.getByRole('region', { name: 'Frise des échéances et expirations' });
+    expect(timeline).toHaveAttribute('data-marad-timeline-export');
+    expect(timeline).toHaveTextContent(/Flotte · 2026 · Dernier relevé le 7 déc\. 2026/);
+    expect(timeline).toHaveTextContent('1 / 2 navires relevés');
+    const year = screen.getByRole('combobox', { name: 'Année de la frise' });
+    expect(year).toHaveValue('2026');
+    expect(within(year).getAllByRole('option').map((option) => option.textContent)).toEqual(['2025', '2026', '2027']);
     let chart = screen.getByRole('list', { name: 'Tâches par mois d’échéance' });
-    expect(within(chart).getByRole('listitem', { name: 'janvier 2027. Autres tâches 1, En retard 0, Critiques en retard 1' })).toBeVisible();
+    const months = within(chart).getAllByRole('listitem');
+    expect(months).toHaveLength(12);
+    expect(months[0]).toHaveAccessibleName(/^janvier 2026\. Total 0/);
+    expect(months[11]).toHaveAccessibleName(/^décembre 2026\. Total 0/);
+    expect(months[11]).toHaveAttribute('aria-current', 'date');
+    expect(screen.getByText('Aucune date dans cette période.')).toBeVisible();
     expect(screen.getByText('1 fiche sans date renseignée.')).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Douze mois précédents' }));
+    await user.click(screen.getByRole('button', { name: 'Année suivante' }));
+    expect(year).toHaveValue('2027');
+    expect(screen.getByRole('button', { name: 'Année suivante' })).toBeDisabled();
     chart = screen.getByRole('list', { name: 'Tâches par mois d’échéance' });
-    expect(within(chart).getByRole('listitem', { name: 'novembre 2025. Autres tâches 0, En retard 1, Critiques en retard 0' })).toBeVisible();
+    const january = within(chart).getByRole('listitem', { name: 'janvier 2027. Total 2. Autres tâches 1, En retard 0, Critiques en retard 1' });
+    expect(january).toBeVisible();
+    expect(january.querySelector('strong')).toHaveTextContent('2');
+    expect(january.querySelector('[data-chart-tone="primary"]')?.parentElement).toHaveTextContent('1');
+    expect(january.querySelector('[data-chart-tone="danger"]')?.parentElement).toHaveTextContent('1');
+
+    await user.selectOptions(year, '2025');
+    chart = screen.getByRole('list', { name: 'Tâches par mois d’échéance' });
+    expect(within(chart).getByRole('listitem', { name: 'novembre 2025. Total 1. Autres tâches 0, En retard 1, Critiques en retard 0' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Année précédente' })).toBeDisabled();
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Données du graphique' }), 'parts');
+    expect(year).toHaveValue('2026');
+    expect(within(year).getAllByRole('option').map((option) => option.textContent)).toEqual(['2026', '2027']);
+    expect(timeline).not.toHaveTextContent('navires relevés');
+    await user.click(screen.getByRole('button', { name: 'Année suivante' }));
     chart = screen.getByRole('list', { name: 'Pièces par mois d’expiration' });
-    expect(within(chart).getByRole('listitem', { name: 'mars 2027. Pièces avec expiration 1' })).toBeVisible();
+    const march = within(chart).getByRole('listitem', { name: 'mars 2027. Pièces avec expiration 1' });
+    expect(march).toBeVisible();
+    expect(march.querySelector('strong')).toBeNull();
+    expect(march.querySelector('[data-chart-tone="primary"]')?.parentElement).toHaveTextContent('1');
     const distribution = screen.getByRole('region', { name: 'Répartition du stock' });
     expect(within(distribution).getByText('Sous le minimum hors ruptures').parentElement).toHaveTextContent('1');
   });
 
+  it('anchors the default year and current month to the Paris reading date', () => {
+    render(<MaradCharts checkedAt={Date.parse('2026-12-31T23:30:00Z')} scopeLabel="Goury" jobsAvailable partsAvailable stock={stock}
+      jobs={[{ dueDate: '2026-12-31' }, { dueDate: '2027-01-01' }]} parts={[]} />);
+    expect(screen.getByRole('combobox', { name: 'Année de la frise' })).toHaveValue('2027');
+    expect(screen.getByRole('listitem', { name: /^janvier 2027\. Total 1/ })).toHaveAttribute('aria-current', 'date');
+  });
+
   it('keeps unavailable data distinct from a successful read without expiry dates', async () => {
     const user = userEvent.setup();
-    render(<MaradCharts checkedAt={checkedAt} jobsAvailable={false} partsAvailable stock={stock}
+    render(<MaradCharts checkedAt={checkedAt} scopeLabel="Goury" jobsAvailable={false} partsAvailable stock={stock}
       jobs={[]} parts={[{ expiryDate: null }]} />);
     expect(screen.getByText('Aucune date renseignée dans les fiches de ce relevé.')).toBeVisible();
+    expect(within(screen.getByRole('list', { name: 'Pièces par mois d’expiration' })).getAllByRole('listitem')).toHaveLength(12);
+    expect(screen.getByRole('button', { name: 'Exporter le graphique en PNG' })).toBeEnabled();
     await user.selectOptions(screen.getByRole('combobox', { name: 'Données du graphique' }), 'jobs');
     expect(screen.getByText('Relevé indisponible pour cette source.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Exporter le graphique en PNG' })).toBeDisabled();
     expect(screen.queryByRole('list', { name: 'Tâches par mois d’échéance' })).toBeNull();
   });
 });

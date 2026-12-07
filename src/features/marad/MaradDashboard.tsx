@@ -145,7 +145,8 @@ export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel
         </div>
         {lastCheckedAt > 0 && (jobsRead > 0 || partsRead > 0) && (
           <MaradCharts key={scopeLabel} jobs={jobsRecords} parts={partsRecords} stock={parts}
-            checkedAt={lastCheckedAt} jobsAvailable={jobsRead > 0} partsAvailable={partsRead > 0} />
+            checkedAt={lastCheckedAt} scopeLabel={scopeLabel} jobsAvailable={jobsRead > 0} partsAvailable={partsRead > 0}
+            coverage={{ jobs: jobsRead, parts: partsRead, expected }} />
         )}
       </section>
 
