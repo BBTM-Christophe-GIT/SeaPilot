@@ -378,7 +378,9 @@ export async function generateSeaOperationPdf(record: SeaOperationRecord, option
       const assessment = assessSeaOperationUkc(row.ukcPresentation.rawValue, form.vessel.draftMeters);
       if (!assessment && !row.ukcPresentation.automatic) return undefined;
       document.setFont('helvetica', 'bold'); document.setFontSize(7.5);
-      const label = clean(row.ukcPresentation.automatic ? row.ukcPresentation.approximate ? row.ukcPresentation.pdfValue : 'UKC indisponible' : assessment!.formattedValue);
+      const label = clean(row.ukcPresentation.automatic
+        ? row.ukcPresentation.approximate ? row.ukcPresentation.pdfValue : row.ukcPresentation.unavailableLabel
+        : assessment!.formattedValue);
       const warning = Boolean(assessment && assessment.level !== 'success');
       const maxTextWidth = ukcColumnWidth - 12;
       const inline = document.getTextWidth(label) + (warning ? 8 : 0) <= maxTextWidth;

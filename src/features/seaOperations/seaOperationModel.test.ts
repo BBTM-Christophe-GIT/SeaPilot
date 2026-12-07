@@ -154,6 +154,8 @@ describe('sea operation form model', () => {
     point.ukcForecast = { ...point.ukcForecast, status: 'unavailable', estimate: null, message: 'Hors horizon' };
     expect(isSeaOperationPayload(payload)).toBe(true);
     expect(validateSeaOperation(payload, 'GO')).toEqual([]);
+    point.ukcThresholdMeters = 5;
+    expect(isSeaOperationPayload(payload)).toBe(true);
     point.ukcThresholdMeters = 6;
     expect(isSeaOperationPayload(payload)).toBe(true);
     point.ukcThresholdMeters = 8;
@@ -162,6 +164,10 @@ describe('sea operation form model', () => {
     delete point.ukcForecast;
     delete payload.vessel.draftMeters;
     expect(validateSeaOperation(payload, 'GO')).toContain('L’UKC du point n° 1 est obligatoire.');
+    payload.waypoints[0] = { ...point, ukcMode: 'manual', ukc: '5 m, vérifié sur la carte nautique' };
+    expect(validateSeaOperation(payload, 'GO')).toEqual([]);
+    payload.checks.nauticalDocumentation = 'no';
+    expect(validateSeaOperation(payload, 'GO')).toContain('NO GO automatique : La documentation nautique est à jour.');
     expect(payload.decision).toBe('GO');
   });
 

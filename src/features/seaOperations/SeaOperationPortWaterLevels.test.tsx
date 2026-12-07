@@ -1,8 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { readFileSync } from 'node:fs';
 import { act, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SeaOperationPortWaterLevels } from './SeaOperationPortWaterLevels';
-import { emptySeaOperation, isSeaOperationPayload } from './seaOperationModel';
+import { calculateSeaOperationCopernicusEstimate } from './seaOperationCopernicusModel';
+import { emptySeaOperation, emptySeaOperationWaypoint, isSeaOperationPayload } from './seaOperationModel';
 import { cleanPortWaterLevels, retainPortWaterLevel, retainedPortWaterLevel, PORT_WATER_LEVEL_SOURCES, type PortWaterLevelSnapshot } from './seaOperationPortWaterLevel';
 import { seaOperationEtaUtc } from './seaOperationWeatherModel';
 
@@ -50,11 +52,40 @@ describe('port water-level snapshots', () => {
     const saved = retainPortWaterLevel(payload, 'departure', level);
     expect(isSeaOperationPayload(saved)).toBe(true);
     view.rerender(<SeaOperationPortWaterLevels client={client} payload={saved} active={false} disabled onCapture={onCapture} />);
-    const ports = within(screen.getByRole('region', { name: 'Hauteurs d’eau aux ports' }));
+    const ports = within(screen.getByRole('region', { name: 'Hauteurs d’eau et UKC aux ports' }));
     expect(ports.getByText(/0 m · niveau moyen du modèle/)).toBeInTheDocument();
     expect(ports.queryByRole('button', { name: 'Actualiser les hauteurs d’eau' })).not.toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(600));
     expect(fetchLevel).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the computed depth separately from unavailable port UKC and links official nautical sources', () => {
+    const payload = voyage();
+    payload.vessel.arrivalPort = 'Le Havre';
+    payload.vessel.draftMeters = 2.8;
+    render(<SeaOperationPortWaterLevels client={client} payload={payload} active={false} disabled={false} onCapture={vi.fn()} />);
+
+    expect(screen.getAllByText('UKC portuaire non vérifiée')).toHaveLength(2);
+    expect(screen.getAllByText('Profondeur requise > 4,8 m')).toHaveLength(2);
+    expect(screen.getByText('Carte SHOM 7086')).toHaveAttribute('href', expect.stringContaining('CARTO_CARTES_PAPIER_7086.xml'));
+    expect(screen.getByText('Carte SHOM 6683')).toHaveAttribute('href', expect.stringContaining('CARTO_CARTES_PAPIER_6683.xml'));
+  });
+
+  it('shows a compatible forecast at the approach waypoint, never as the berth clearance', () => {
+    const { input, provider, fetchedAt } = JSON.parse(readFileSync('src/features/seaOperations/testFixtures/copernicus-ukc.json', 'utf8'));
+    const payload = voyage();
+    payload.vessel = { ...payload.vessel, id: input.vesselId, draftMeters: input.draftMeters, etd: input.eta };
+    payload.planning!.projectId = input.projectId;
+    payload.waypoints = [{ ...emptySeaOperationWaypoint(input.pointId), number: '1', latitude: String(input.latitude), longitude: String(input.longitude),
+      eta: input.eta, ukcMode: 'automatic', ukcForecast: calculateSeaOperationCopernicusEstimate(input, provider, fetchedAt) }];
+    const props = { client, active: false, disabled: false, onCapture: vi.fn() };
+    const view = render(<SeaOperationPortWaterLevels {...props} payload={payload} />);
+    expect(screen.getByText('UKC statique indicative au point de passage 1 · ≈ 19,62 m')).toBeInTheDocument();
+    expect(screen.getByText('Copernicus Marine · NWS')).toHaveAttribute('href', provider.source.sourceUrl);
+    expect(screen.getAllByText('UKC portuaire non vérifiée')).toHaveLength(2);
+
+    view.rerender(<SeaOperationPortWaterLevels {...props} payload={{ ...payload, vessel: { ...payload.vessel, etd: '2026-10-27T12:08' } }} />);
+    expect(screen.queryByText(/UKC statique indicative au point de passage/)).not.toBeInTheDocument();
   });
 
   it('drops stale levels when the port or its time changes while retaining the other port', () => {

@@ -37,6 +37,13 @@ utilise sa valeur directement. Pas d’extrapolation ni de moyenne quotidienne
 ou horaire détalée. Une nouvelle requête pour une ETA passée ne reconstitue pas
 une ancienne prévision ; les captures déjà enregistrées restent conservées.
 
+À la saisie de l’ETD du voyage, SeaPilot reporte sa date et son heure sur le
+premier waypoint. Si la route est vide, le premier point ajouté ou importé
+reprend l’ETD déjà saisi. Un GPX sans ETD laisse le premier ETA à renseigner.
+Le bouton **Utiliser l’ETD prévu** permet de reprendre explicitement l’ETD
+pour une route déjà importée.
+Les horaires suivants sont calculés si la vitesse de navigation est connue.
+
 ## Limites affichées
 
 - La maille est kilométrique : environ 1,5 km pour NWS et 2–3 km pour IBI.
@@ -50,7 +57,7 @@ une ancienne prévision ; les captures déjà enregistrées restent conservées.
 - Une cellule masquée, non marine ou incompatible reste indisponible. Aucun
   déplacement vers une cellule voisine, même si la météo utilise un rayon de
   recherche. Un rejet NWS pour petits fonds ou masque n’est pas contourné par IBI.
-- La fiche et le PDF présentent le même motif sous « UKC indisponible »,
+- La fiche et le PDF présentent le même motif sous « UKC non vérifiée »,
   avec le modèle et le centre de maille quand le service a pu les établir.
   La distance au waypoint décrit l’écart au centre de la maille. Elle ne
   contribue pas à un intervalle d’incertitude. Une recherche future qui
@@ -70,6 +77,39 @@ dans l’infobulle. La version, la cellule en degrés / minutes, les échéances
 le tirant d’eau et les sources figurent dans la fiche et l’annexe du PDF.
 Si l’heure du réseau n’est pas publiée, elle reste inconnue ; une date de
 création du catalogue n’est pas présentée comme un réseau de prévision.
+
+## Ports et profondeur requise
+
+Le bloc des ports affiche la hauteur d’eau du modèle et le statut de l’UKC
+portuaire. Une estimation Copernicus compatible du premier ou du dernier
+waypoint est affichée au **point de passage** si son horaire coïncide avec
+l’horaire du port et si le point est à 2 km ou moins de la référence du
+catalogue. La profondeur reste celle de la maille du point. Aucune sonde de
+quai n’est déduite d’une prévision de hauteur d’eau.
+
+Pour Cherbourg et Le Havre, le bloc donne accès à la capitainerie et à la
+carte officielle SHOM 7086 ou 6683. Le calcul dans un chenal ou à quai requiert
+les sondes à jour du secteur, les hauteurs d’eau correspondantes dans le même
+référentiel et les critères nautiques applicables. Les sources publiques
+examinées ne fournissent pas toutes ces données sous forme calculable et
+qualifiée pour les ports.
+
+Quand l’UKC automatique est indisponible et que le tirant d’eau est connu,
+le brouillon affiche le seuil chiffré de profondeur requise, par exemple
+**Profondeur requise > 4,8 m** pour un tirant d’eau de 2,8 m. Le seuil est
+théorique. Une absence d’estimation automatique ne bloque pas la décision du
+Capitaine. Les contrôles et les droits de signature continuent de s’appliquer.
+Promouvoir d’abord le client compatible avec les seuils historiques et le
+nouveau seuil. Appliquer ensuite
+`20261207110127_sea_operation_ukc_required_depth.sql` pour enregistrer le nouveau
+seuil dans les fiches signées. Les clients de la version précédente doivent
+être rechargés après publication avant de rouvrir ou d’enregistrer une fiche.
+
+Le 7 décembre 2026, la vérification d’un GPX Cherbourg–Le Havre de dix
+waypoints sans horaire a trouvé sept mailles admissibles dans les données NWS
+à l’heure de test. Trois mailles, dont celles des deux extrémités, étaient
+sous le seuil de 10 m. Le contrôle utilise une heure de test et ne fournit
+pas une évaluation nautique du trajet.
 
 ## Configuration Vercel
 

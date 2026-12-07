@@ -1031,7 +1031,7 @@ describe('Copernicus UKC in authenticated operation forms', () => {
     expect(await formQueries().findByText('Brouillon enregistré.')).toBeInTheDocument();
     expect(formQueries().getByText('La connexion Copernicus Marine n’est pas encore configurée. Contactez l’Armement.')).toBeVisible();
     expect(vi.mocked(saveSeaOperation).mock.calls[0][1].waypoints[0]).toMatchObject({
-      ukcMode: 'automatic', ukc: draft.waypoints[0].ukc, ukcThresholdMeters: draft.vessel.draftMeters! + 3,
+      ukcMode: 'automatic', ukc: draft.waypoints[0].ukc, ukcThresholdMeters: draft.vessel.draftMeters! + 2,
     });
     expect(signSeaOperation).not.toHaveBeenCalled();
   });
@@ -1070,12 +1070,17 @@ describe('Copernicus UKC in authenticated operation forms', () => {
     vi.mocked(signSeaOperation).mockImplementation(async () => ({ ...stored, status: 'signed', canEdit: false, signedBy: captainAccount.id, signedAt: new Date().toISOString() }));
     renderAccount(captainAccount, record, 1, plannedMissions());
     await openRecord(record);
+    fireEvent.click(stepButton(2));
+    const ukc = formQueries().getByLabelText('UKC · point 1');
+    expect(ukc).toHaveTextContent('UKC non vérifiée');
+    expect(ukc).toHaveTextContent(`Profondeur requise > ${String(draft.vessel.draftMeters! + 2).replace('.', ',')} m`);
+    expect(within(ukc).queryByRole('img')).not.toBeInTheDocument();
     await decisionStep();
     const button = footerQueries().getByRole('button', { name: 'Signer la décision GO' });
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
     await waitFor(() => expect(signSeaOperation).toHaveBeenCalled());
-    expect(stored.draft.waypoints[0]).toMatchObject({ ukcMode: 'automatic', ukcThresholdMeters: draft.vessel.draftMeters! + 3 });
+    expect(stored.draft.waypoints[0]).toMatchObject({ ukcMode: 'automatic', ukcThresholdMeters: draft.vessel.draftMeters! + 2 });
     expect(stored.draft.waypoints[0]).not.toHaveProperty('ukcFallbackMeters');
     expect(stored.draft.waypoints[0]).not.toHaveProperty('ukcForecast');
   });
@@ -1086,7 +1091,7 @@ describe('Copernicus UKC in authenticated operation forms', () => {
     let stored = record;
     vi.mocked(saveSeaOperation).mockImplementation(async (_client, payload) => {
       const canonical = structuredClone(payload); canonical.vessel.draftMeters = 3; delete canonical.waypoints[0].ukcForecast;
-      canonical.waypoints[0].ukcThresholdMeters = 6;
+      canonical.waypoints[0].ukcThresholdMeters = 5;
       stored = recordFixture(captainAccount, { draft: canonical, version: 4 });
       return stored;
     });
@@ -1095,7 +1100,7 @@ describe('Copernicus UKC in authenticated operation forms', () => {
     await waitFor(() => expect(footerQueries().getByRole('button', { name: 'Signer la décision GO' })).toBeEnabled());
     fireEvent.click(footerQueries().getByRole('button', { name: 'Signer la décision GO' }));
     await waitFor(() => expect(signSeaOperation).toHaveBeenCalledWith(expect.anything(), stored, expect.any(String), true));
-    expect(capturingUkcPanel().payload.waypoints[0].ukcThresholdMeters).toBe(6);
+    expect(capturingUkcPanel().payload.waypoints[0].ukcThresholdMeters).toBe(5);
     expect(capturingUkcPanel().payload.vessel.draftMeters).toBe(3);
     expect(capturingUkcPanel().payload.waypoints[0]).not.toHaveProperty('ukcForecast');
   });
@@ -1756,9 +1761,12 @@ describe('Opération en Mer with authenticated server permission fixtures', () =
     expect(record).toEqual(original); expect(signSeaOperation).not.toHaveBeenCalled();
   });
 
-  it('imports GPX into a new operation with the normal departure ETA default', async () => {
+  it.each(['before', 'after'] as const)('uses the voyage ETD %s importing an untimed GPX into a new operation', async timing => {
     renderAccount();
     await userEvent.click(await screen.findByRole('button', { name: 'Créer une opération' }));
+    const etd = '2099-01-20T12:00';
+    const enterDepartureTime = () => fireEvent.change(formQueries().getByLabelText('ETD · date et heure de départ'), { target: { value: etd } });
+    if (timing === 'before') enterDepartureTime();
     fireEvent.click(stepButton(2));
     await userEvent.click(formQueries().getByRole('button', { name: 'Importer les waypoints' }));
     const panel = within(formQueries().getByRole('region', { name: 'Import de waypoints GPX' }));
@@ -1767,9 +1775,33 @@ describe('Opération en Mer with authenticated server permission fixtures', () =
     await userEvent.selectOptions(panel.getByLabelText('Contenu à importer'), 'route');
     await userEvent.click(panel.getByRole('button', { name: 'Ajouter le waypoint' }));
     expect(capturingWeatherPanel().waypoints).toHaveLength(1);
-    expect(capturingWeatherPanel().waypoints[0]).toMatchObject({ number: '1', descriptionVhf: 'Départ importé', etaMode: 'manual' });
-    expect(capturingWeatherPanel().waypoints[0].eta).toMatch(new RegExp(`^${seaOperationToday()}T\\d{2}:\\d{2}$`));
+    if (timing === 'after') {
+      expect(capturingWeatherPanel().waypoints[0]).toMatchObject({ eta: '', ukcMode: 'automatic' });
+      expect(capturingWeatherPanel().waypoints[0].etaMode).toBeUndefined();
+      fireEvent.click(stepButton(0));
+      enterDepartureTime();
+      fireEvent.click(stepButton(2));
+    }
+    expect(capturingWeatherPanel().waypoints[0]).toMatchObject({ number: '1', descriptionVhf: 'Départ importé', eta: etd, etaMode: 'manual' });
     expect(saveSeaOperation).not.toHaveBeenCalled();
+  });
+
+  it('updates the date and time of waypoint 1 when the voyage departure is entered again', async () => {
+    renderAccount();
+    await userEvent.click(await screen.findByRole('button', { name: 'Créer une opération' }));
+    fireEvent.change(formQueries().getByLabelText('ETD · date et heure de départ'), { target: { value: '2099-01-20T12:05' } });
+    fireEvent.click(stepButton(2));
+    await userEvent.click(formQueries().getByRole('button', { name: 'Ajouter un point de passage' }));
+    expect(capturingWeatherPanel().waypoints[0]).toMatchObject({ eta: '2099-01-20T12:05', etaMode: 'manual' });
+
+    fireEvent.click(stepButton(0));
+    fireEvent.change(formQueries().getByLabelText('ETD · date et heure de départ'), { target: { value: '2099-01-21T16:27' } });
+    fireEvent.click(stepButton(2));
+    expect(capturingWeatherPanel().waypoints[0]).toMatchObject({ eta: '2099-01-21T16:27', etaMode: 'manual' });
+    const eta = within(formQueries().getByRole('group', { name: 'ETA · date et heure · point 1' }));
+    expect(eta.getByRole('gridcell', { selected: true })).toHaveTextContent('21');
+    expect(eta.getByLabelText('Heures de l’ETA (Paris)')).toHaveValue('16');
+    expect(eta.getByLabelText('Minutes de l’ETA (Paris)')).toHaveValue('27');
   });
 
   it('displays SMCP coordinates without rounding stored positions or invalidating captures on focus and blur', async () => {

@@ -308,14 +308,14 @@ insert into copernicus_fixture(kind,id,payload)
 select 'go-record',(saved->>'id')::uuid,saved->'draft' from (select public.sea_operation_save(null,null,
   (select payload from copernicus_fixture where kind='go'))saved)response;
 select is((select payload#>'{waypoints,0,ukcThresholdMeters}' from copernicus_fixture where kind='go-record'),
-  '7.1'::jsonb,'GO with unavailable UKC automatically gets the threshold without a client marker');
+  '6.1'::jsonb,'GO with unavailable UKC automatically gets the required depth without a client marker');
 insert into copernicus_fixture(kind,id,payload)
 select 'fallback-record',(saved->>'id')::uuid,saved->'draft'
 from (select public.sea_operation_save(null,null,jsonb_set(jsonb_set(
   (select payload#-'{waypoints,0,ukcMode}' from copernicus_fixture where kind='go'),
   '{waypoints,0,ukcThresholdMeters}','444'),'{waypoints,0,ukcFallbackMeters}','9.1'))saved)response;
 select is((select payload#>'{waypoints,0,ukcThresholdMeters}' from copernicus_fixture where kind='fallback-record'),
-  '7.1'::jsonb,'the threshold is recomputed from the canonical draught');
+  '6.1'::jsonb,'the required depth is recomputed from the canonical draught plus two metres');
 select is((select payload#>>'{waypoints,0,ukcMode}' from copernicus_fixture where kind='fallback-record'),
   'automatic','a saved point with no mode becomes automatic');
 select ok(not (select (payload#>'{waypoints,0}') ? 'ukcFallbackMeters' from copernicus_fixture where kind='fallback-record'),
@@ -324,7 +324,7 @@ select is((select payload#>>'{waypoints,0,ukcForecast,status}' from copernicus_f
   'unavailable','the threshold remains separate from the unavailable provider result');
 select is(public.sea_operation_save(null,null,
   (select payload#-'{waypoints,0,ukcForecast}' from copernicus_fixture where kind='go'))#>'{draft,waypoints,0,ukcThresholdMeters}',
-  '7.1'::jsonb,'a provider error with no response yields the same threshold');
+  '6.1'::jsonb,'a provider error with no response yields the same required depth');
 select ok(not ((public.sea_operation_save(null,null,jsonb_set(
   (select payload from copernicus_fixture where kind='fallback-record'),'{waypoints,0,ukcMode}','"manual"'))#>'{draft,waypoints,0}') ? 'ukcThresholdMeters'),
   'manual mode removes the automatic threshold');
@@ -333,7 +333,7 @@ select throws_ok($$select public.sea_operation_sign((select id from copernicus_f
   '42501',null,'a real Marin cannot sign an operation with a threshold');
 select set_config('request.jwt.claim.sub','a6460000-0000-0000-0000-000000000001',true);
 select is(public.sea_operation_sign((select id from copernicus_fixture where kind='fallback-record'),1,'COPERNICUS TEST 1',true)#>'{draft,waypoints,0,ukcThresholdMeters}',
-  '7.1'::jsonb,'the assigned Captain can sign GO and the theoretical threshold is preserved');
+  '6.1'::jsonb,'the assigned Captain can sign GO and the required depth is preserved');
 reset role;
 update copernicus_fixture set payload=jsonb_set(payload,'{waypoints,0,ukcForecast}',
   (select payload from copernicus_fixture where kind='capture')||jsonb_build_object('draftMeters',4.1,
@@ -353,9 +353,9 @@ update public.vessels set draft_m=3.3 where name='SEA-COP-MAIN';
 set local role authenticated;
 select is(public.sea_operation_save(null,null,
   (select payload#-'{waypoints,0,ukcForecast}' from copernicus_fixture where kind='fallback-record'))#>'{draft,waypoints,0,ukcThresholdMeters}',
-  '6.3'::jsonb,'the threshold follows a changed canonical draught on new drafts');
+  '5.3'::jsonb,'the required depth follows a changed canonical draught on new drafts');
 select is(public.sea_operation_detail((select id from copernicus_fixture where kind='fallback-record'))#>'{draft,waypoints,0,ukcThresholdMeters}',
-  '7.1'::jsonb,'a change to Navires never rewrites the signed threshold');
+  '6.1'::jsonb,'a change to Navires never rewrites the signed required depth');
 reset role;
 update public.vessels set draft_m=null where name='SEA-COP-MAIN';
 set local role authenticated;

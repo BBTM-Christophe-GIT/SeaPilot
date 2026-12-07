@@ -3,7 +3,7 @@ import { seaWaypointPosition } from './seaOperationNavigation';
 import { SEA_RADIO_VERIFIED_ON, seaOperationRadioContacts } from './seaOperationRadio';
 import { hasSeaOperationForecast, isSeaOperationTransitRequestContext, isSeaOperationWaypointWeather, sameSeaOperationTransitContext, seaOperationEtaUtc, type SeaOperationTransitRequestContext, type SeaOperationWaypointWeather } from './seaOperationWeatherModel';
 import { isSeaOperationCopernicusEstimate, type SeaOperationCopernicusEstimate } from './seaOperationCopernicusModel';
-import { isVesselDraftMeters } from './seaOperationUkc';
+import { isVesselDraftMeters, seaOperationRequiredDepthMeters } from './seaOperationUkc';
 
 export interface SeaOperationWeatherCaptureContext {
   projectId: string;
@@ -141,9 +141,8 @@ export function seaOperationUkcReference(payload: SeaOperationPayload): SeaOpera
 
 /** The required theoretical threshold is separate from actual UKC. */
 export function seaOperationUkcThreshold(point: SeaOperationWaypoint, reference: SeaOperationUkcReference): number | undefined {
-  if (point.ukcMode !== 'automatic' || !isVesselDraftMeters(reference.draftMeters)
-    || waypointUkcSnapshot(point, reference)?.status === 'available') return undefined;
-  return reference.draftMeters + 3;
+  if (point.ukcMode !== 'automatic' || waypointUkcSnapshot(point, reference)?.status === 'available') return undefined;
+  return seaOperationRequiredDepthMeters(reference.draftMeters);
 }
 
 /** Historical theoretical water depth stored before the current threshold rule. */
@@ -156,7 +155,9 @@ export function seaOperationUkcFallback(point: SeaOperationWaypoint, reference: 
 export function storedSeaOperationUkcThreshold(point: SeaOperationWaypoint, reference: SeaOperationUkcReference): number | undefined {
   const threshold = seaOperationUkcThreshold(point, reference);
   const stored = point.ukcThresholdMeters;
-  return threshold !== undefined && typeof stored === 'number' && Math.abs(stored - threshold) < 1e-8 ? stored : undefined;
+  if (threshold === undefined || !isVesselDraftMeters(reference.draftMeters) || typeof stored !== 'number') return undefined;
+  const legacyThreshold = reference.draftMeters + 3;
+  return Math.abs(stored - threshold) < 1e-8 || Math.abs(stored - legacyThreshold) < 1e-8 ? stored : undefined;
 }
 
 /** Save the current threshold only after allowing all available forecasts to take precedence. */

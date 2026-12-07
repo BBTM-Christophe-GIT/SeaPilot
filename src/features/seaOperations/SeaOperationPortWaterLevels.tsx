@@ -3,12 +3,21 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatSeaPosition } from './seaOperationCoordinates';
 import { resolveSeaOperationMapPorts } from './seaOperationMapPlaces';
 import type { SeaOperationPayload } from './seaOperationModel';
+import { seaDistanceNm, seaWaypointPosition } from './seaOperationNavigation';
 import { isPortWaterLevel, PORT_WATER_LEVEL_ROLES, PORT_WATER_LEVEL_SOURCES, portWaterLevelDistanceKm, portWaterLevelInput, portWaterLevelText,
   retainedPortWaterLevel, type PortWaterLevelRole, type PortWaterLevelSnapshot } from './seaOperationPortWaterLevel';
+import { formatSeaOperationRequiredDepth, seaOperationRequiredDepthMeters } from './seaOperationUkc';
+import { seaOperationUkcReference, waypointUkcSnapshot } from './seaOperationWaypointSnapshots';
 
 const roles = { departure: 'Départ', arrival: 'Arrivée' };
 const distance = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
 const localTime = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Paris' });
+const portSources: Record<string, { authority: string; chart: string; chartNumber: string }> = {
+  FRCER: { authority: 'https://portsdenormandie.fr/fr/capitaineries/cherbourg',
+    chart: 'https://services.data.shom.fr/geonetwork/srv/api/records/CARTO_CARTES_PAPIER_7086.xml', chartNumber: '7086' },
+  FRLEH: { authority: 'https://www.haropaport.com/fr/annuaire-general/capitainerie-du-havre',
+    chart: 'https://services.data.shom.fr/geonetwork/srv/api/records/CARTO_CARTES_PAPIER_6683.xml', chartNumber: '6683' },
+};
 
 function portRequests(departurePort: string, arrivalPort: string, etd: string, eta: string) {
   const references = resolveSeaOperationMapPorts(departurePort, arrivalPort);
@@ -16,15 +25,16 @@ function portRequests(departurePort: string, arrivalPort: string, etd: string, e
   return PORT_WATER_LEVEL_ROLES.map(role => {
     const port = references.ports.find(item => item.roles.includes(role));
     const time = portWaterLevelInput(vessel, role);
-    return { role, ...time, portKey: port?.key, location: port?.location };
+    return { role, ...time, portKey: port?.key, location: port?.location, locode: port?.port.locode };
   });
 }
 
-export function SeaOperationPortWaterLevels({ client, payload, active, disabled, onCapture }: {
+export function SeaOperationPortWaterLevels({ client, payload, active, disabled, signed = false, onCapture }: {
   client: SupabaseClient;
   payload: SeaOperationPayload;
   active: boolean;
   disabled: boolean;
+  signed?: boolean;
   onCapture: (role: PortWaterLevelRole, level: PortWaterLevelSnapshot, sourceClient: SupabaseClient) => void;
 }) {
   const { vessel, planning, transit } = payload;
@@ -91,23 +101,47 @@ export function SeaOperationPortWaterLevels({ client, payload, active, disabled,
 
   if (!requests.some(request => request.portName)) return null;
   const current = statuses?.key === requestKey && statuses.client === client ? statuses.values : {};
-  return <section className="so-wide so-port-water-levels" aria-label="Hauteurs d’eau aux ports">
-    <h4>Hauteurs d’eau prévues aux ports</h4>
+  const requiredDepth = signed ? undefined : seaOperationRequiredDepthMeters(vessel.draftMeters);
+  const ukcReference = seaOperationUkcReference(payload);
+  return <section className="so-wide so-port-water-levels" aria-label="Hauteurs d’eau et UKC aux ports">
+    <h4>Hauteurs d’eau et UKC aux ports</h4>
     <dl className="so-grid">
       {requests.filter(request => request.portName).map(request => {
-        const { role, portName, etaUtc, location } = request;
+        const { role, portName, etaUtc, location, locode } = request;
         const level = retainedPortWaterLevel(vessel, role);
         const status = current[role] || (!location ? 'Port non localisé dans le catalogue.' : !etaUtc ? 'Renseignez la date et l’heure prévues.'
           : Date.parse(etaUtc) <= Date.now() || !active || !canRequest ? 'Hauteur d’eau indisponible.' : 'Recherche de la hauteur d’eau…');
+        const waypoint = role === 'departure' ? payload.waypoints[0] : payload.waypoints.length > 1 ? payload.waypoints.at(-1) : undefined;
+        const position = waypoint ? seaWaypointPosition(waypoint) : null;
+        // Proximity identifies an approach point for display; the calculation stays at its original position and time.
+        const capture = waypoint && position && location && seaDistanceNm(position, location) * 1.852 <= 2
+          ? waypointUkcSnapshot(waypoint, ukcReference) : undefined;
+        const estimate = capture?.status === 'available' && Date.parse(capture.etaUtc) === Date.parse(etaUtc) ? capture.estimate : undefined;
+        const official = locode ? portSources[locode] : undefined;
         return <div key={role}><dt><strong>{roles[role]} · {portName}</strong></dt><dd>
           {level ? <>
-            <span>{portWaterLevelText(level)} · {localTime.format(new Date(level.etaUtc))}</span>
+            <span>Hauteur d’eau · {portWaterLevelText(level)} · {localTime.format(new Date(level.etaUtc))}</span>
             <details><summary>Source et position de la prévision</summary>
               <a href={level.sourceUrl} target="_blank" rel="noreferrer">{PORT_WATER_LEVEL_SOURCES[level.source].name}</a>
               <p className="so-help">Position interrogée {formatSeaPosition({ latitude: level.sampleLatitude, longitude: level.sampleLongitude })} · à {distance.format(portWaterLevelDistanceKm(level))} km du port.<br />
                 Prévision consultée le {localTime.format(new Date(level.fetchedAt))}.</p>
             </details>
           </> : <span role="status">{status}</span>}
+          <div className="so-port-ukc">
+            <strong>UKC portuaire non vérifiée</strong>
+            {requiredDepth !== undefined && <div>{formatSeaOperationRequiredDepth(requiredDepth)}</div>}
+            {estimate && capture?.source && position && <>
+              <div>UKC statique indicative au point de passage {waypoint?.number} · ≈ {distance.format(estimate.ukcMeters)} m</div>
+              <details><summary>Source et position de l’UKC indicative</summary>
+                <a href={capture.source.sourceUrl} target="_blank" rel="noreferrer">Copernicus Marine · {capture.source.model}</a>
+                <p className="so-help">{formatSeaPosition(position)} · {localTime.format(new Date(capture.etaUtc))} (heure de Paris).</p>
+              </details>
+            </>}
+            {official && <details><summary>Données nautiques officielles</summary>
+              <a href={official.authority} target="_blank" rel="noreferrer">Capitainerie de {portName}</a>{' · '}
+              <a href={official.chart} target="_blank" rel="noreferrer">Carte SHOM {official.chartNumber}</a>
+            </details>}
+          </div>
         </dd></div>;
       })}
     </dl>

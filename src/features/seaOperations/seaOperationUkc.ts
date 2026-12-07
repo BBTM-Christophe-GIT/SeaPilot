@@ -10,10 +10,19 @@ export interface SeaOperationUkcAssessment {
 }
 
 const metres = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 20 });
+const requiredDepthFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 12 });
 
 /** Same admissible range as the Navires draft_m field. */
 export function isVesselDraftMeters(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 50;
+}
+
+export function seaOperationRequiredDepthMeters(draftMeters: number | null | undefined): number | undefined {
+  return isVesselDraftMeters(draftMeters) ? draftMeters + 2 : undefined;
+}
+
+export function formatSeaOperationRequiredDepth(depthMeters: number): string {
+  return `Profondeur requise > ${requiredDepthFormat.format(depthMeters)} m`;
 }
 
 /** Historical annotations remain plain text; never classify a partially parsed value. */
