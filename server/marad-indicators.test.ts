@@ -246,35 +246,74 @@ describe('MARAD indicators gateway', () => {
 
   it('does not send an ambiguous alias upstream even if the other vessel is outside a field account’s scope', async () => {
     const { handler, fetcher } = fixture({ role: 'marin', assigned: [17] }, { MARAD_VESSEL_NAMES: '{"17":"Vaisseau & Nórd"}' });
-    expect(await (await handler(request())).json()).toEqual({ status: 'ready', vessels: [directory[0]] });
-    const response = await handler(request('?vesselId=17'));
-    expect(response.status).toBe(502);
-    expect(await response.json()).toEqual({ status: 'unavailable' });
-    expect(fetcher).not.toHaveBeenCalled();
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      expect(await (await handler(request())).json()).toEqual({ status: 'ready', vessels: [directory[0]] });
+      const response = await handler(request('?vesselId=17'));
+      expect(response.status).toBe(502);
+      expect(await response.json()).toEqual({ status: 'unavailable' });
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(warning.mock.calls).toEqual([[JSON.stringify({ event: 'marad_gateway_failure', reason: 'ambiguous_name' })]]);
+    } finally {
+      warning.mockRestore();
+    }
   });
 
   it.each([
-    () => new Response('private upstream text', { status: 401 }),
-    () => new Response('private upstream text', { status: 200 }),
-    () => Response.json({ critical: false }),
-    () => Response.json([{ status: 'Overdue', critical: 'true' }]),
-    () => Response.json([{ status: 'OnSchedule', critical: true }]),
-  ])('does not expose malformed data, upstream errors or raw credentials', async upstream => {
+    ['HTTP error', () => new Response('private upstream text', { status: 401 }),
+      { reason: 'http_status', upstreamStatus: 401 }],
+    ['non-JSON body', () => new Response('private upstream text'),
+      { reason: 'invalid_json' }],
+    ['non-array body', () => Response.json({ private: 'job-secret' }),
+      { reason: 'not_array' }],
+    ['invalid job', () => Response.json(['job-secret']),
+      { reason: 'invalid_job' }],
+    ['alternate-case status', () => Response.json([{ Status: 'Overdue', Critical: true, id: 'job-secret' }]),
+      { reason: 'missing_status', alternateCase: true }],
+    ['missing status', () => Response.json([{ critical: true, id: 'job-secret' }]),
+      { reason: 'missing_status', alternateCase: false }],
+    ['incorrect status', () => Response.json([{ status: 'OnSchedule', critical: true, id: 'job-secret' }]),
+      { reason: 'invalid_status', statusType: 'string' }],
+    ['numeric status', () => Response.json([{ status: 12, critical: true, id: 'job-secret' }]),
+      { reason: 'invalid_status', statusType: 'number' }],
+    ['alternate-case critical', () => Response.json([{ status: 'Overdue', Critical: true, id: 'job-secret' }]),
+      { reason: 'missing_critical', alternateCase: true }],
+    ['incorrect critical', () => Response.json([{ status: 'Overdue', critical: 'true', id: 'job-secret' }]),
+      { reason: 'invalid_critical' }],
+  ] as const)('reports safe diagnostics for %s and keeps the response generic', async (_, upstream, details) => {
     const { handler, fetcher } = fixture();
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     fetcher.mockResolvedValueOnce(upstream());
-    const response = await handler(request('?vesselId=17'));
-    expect(response.status).toBe(502);
-    expect(await response.json()).toEqual({ status: 'unavailable' });
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    try {
+      const response = await handler(request('?vesselId=17'));
+      expect(response.status).toBe(502);
+      expect(await response.json()).toEqual({ status: 'unavailable' });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(warning.mock.calls).toEqual([[JSON.stringify({ event: 'marad_upstream_failure', ...details })]]);
+    } finally {
+      warning.mockRestore();
+    }
   });
 
-  it('reports a timeout without retrying', async () => {
+  it.each([
+    ['a timeout', new DOMException('private upstream timeout', 'TimeoutError'), { reason: 'timeout' }],
+    ['a known transport error', new TypeError('private upstream error', { cause: { code: 'ECONNRESET' } }),
+      { reason: 'transport', causeCode: 'ECONNRESET' }],
+    ['an unknown transport error', new TypeError('private upstream error', { cause: { code: 'test-secret' } }),
+      { reason: 'transport' }],
+  ])('reports %s without retrying or logging the raw error', async (_, error, details) => {
     const { handler, fetcher } = fixture();
-    fetcher.mockRejectedValueOnce(new DOMException('private upstream timeout', 'TimeoutError'));
-    const response = await handler(request('?vesselId=17'));
-    expect(response.status).toBe(502);
-    expect(await response.json()).toEqual({ status: 'unavailable' });
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    fetcher.mockRejectedValueOnce(error);
+    try {
+      const response = await handler(request('?vesselId=17'));
+      expect(response.status).toBe(502);
+      expect(await response.json()).toEqual({ status: 'unavailable' });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(warning.mock.calls).toEqual([[JSON.stringify({ event: 'marad_upstream_failure', ...details })]]);
+    } finally {
+      warning.mockRestore();
+    }
   });
 
   it.each([

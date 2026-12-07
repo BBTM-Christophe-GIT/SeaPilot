@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.132.1**, build **2026-12-07.002**, indique dans les journaux Vercel la cause technique des relevés MARAD indisponibles. Le diagnostic utilise des codes de réponse et de validation, sans données de maintenance ni identifiants. Aucune migration requise.
+
 La version **3.132.0**, build **2026-12-07.001**, étend **Maintenance → Marad** à la flotte accessible. Le module affiche par navire les tâches en retard et les tâches critiques tirées de `GET /api/JobOperations`. La configuration utilise une clé MARAD par société. Aucune migration requise. Voir le [guide Marad](./marad.md).
 
 La version **3.131.0**, build **2026-12-03.008**, ouvre Marad Online dans un nouvel onglet depuis **Maintenance → Marad**. Après configuration de son accès API, le module affiche à la demande les indicateurs de maintenance et de certificats du navire pilote. Consulter le [guide Marad](./marad.md) pour configurer le pilote dans Vercel.
