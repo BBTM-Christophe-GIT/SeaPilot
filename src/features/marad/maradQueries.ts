@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { MaradJobsSummary, MaradPartsSummary, MaradResource, MaradRow, MaradSnapshot, MaradValue } from './maradData';
 
 export const MARAD_PORTAL = 'https://www.marad.online/';
 
@@ -17,11 +18,16 @@ export interface MaradVessel {
 
 type MaradFailure = { status: 'unconfigured' } | { status: 'forbidden' } | { status: 'unavailable' };
 type MaradRateLimit = { status: 'rate_limited'; retryAt: number };
-export type MaradDirectory = { status: 'ready'; vessels: MaradVessel[] } | MaradFailure | MaradRateLimit;
+export type MaradDirectory =
+  | { status: 'ready'; vessels: MaradVessel[]; settings?: { vessels: MaradVessel[] } }
+  | MaradFailure
+  | MaradRateLimit;
 export type MaradReading =
   | { status: 'ready'; vesselId: number; checkedAt: string; indicators: MaradIndicators }
   | MaradFailure
   | MaradRateLimit;
+type MaradView = 'dashboard' | 'maintenance';
+export type MaradSnapshotResult = MaradSnapshot | MaradFailure | MaradRateLimit;
 
 export async function fetchMaradPortal(client: SupabaseClient, signal: AbortSignal): Promise<string> {
   const { data, error } = await client.from('useful_links')
@@ -55,7 +61,7 @@ function retryAtFrom(value: string | null): number {
     : now + 60_000;
 }
 
-async function requestMarad(client: SupabaseClient, signal: AbortSignal, vesselId?: number): Promise<
+async function requestMarad(client: SupabaseClient, signal: AbortSignal, vesselId?: number, view?: MaradView): Promise<
   { status: 'ready'; body: Record<string, unknown> } | MaradFailure | MaradRateLimit
 > {
   try {
@@ -63,7 +69,8 @@ async function requestMarad(client: SupabaseClient, signal: AbortSignal, vesselI
     const token = data.session?.access_token;
     if (error || !token) return { status: 'forbidden' };
 
-    const path = vesselId === undefined ? '/api/marad-indicators' : `/api/marad-indicators?vesselId=${vesselId}`;
+    const readingPath = vesselId === undefined ? '/api/marad-indicators' : `/api/marad-indicators?vesselId=${vesselId}`;
+    const path = view === undefined ? readingPath : `${readingPath}&view=${view}`;
     const response = await fetch(path, {
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
@@ -89,13 +96,37 @@ function isMaradVessel(value: unknown): value is MaradVessel {
     && (lengthOverall === null || typeof lengthOverall === 'string');
 }
 
+function uniqueVessels(value: unknown): value is MaradVessel[] {
+  return Array.isArray(value) && value.every(isMaradVessel)
+    && new Set(value.map(({ id }) => id)).size === value.length;
+}
+
 export async function fetchMaradDirectory(client: SupabaseClient, signal: AbortSignal): Promise<MaradDirectory> {
   const response = await requestMarad(client, signal);
   if (response.status !== 'ready') return response;
-  const { vessels } = response.body;
-  return Array.isArray(vessels) && vessels.every(isMaradVessel) && new Set(vessels.map(({ id }) => id)).size === vessels.length
-    ? { status: 'ready', vessels }
-    : { status: 'unavailable' };
+  const { vessels, settings } = response.body;
+  if (!uniqueVessels(vessels)) return { status: 'unavailable' };
+  if (settings === undefined) return { status: 'ready', vessels };
+  if (!settings || typeof settings !== 'object' || !('vessels' in settings) || !uniqueVessels(settings.vessels)) {
+    return { status: 'unavailable' };
+  }
+  const candidateIds = new Set(settings.vessels.map(({ id }) => id));
+  if (vessels.some(({ id }) => !candidateIds.has(id))) return { status: 'unavailable' };
+  return { status: 'ready', vessels, settings: { vessels: settings.vessels } };
+}
+
+export async function saveMaradVesselSettings(client: SupabaseClient, vesselIds: number[]): Promise<void> {
+  const { data, error } = await client.auth.getSession();
+  const token = data.session?.access_token;
+  if (error || !token) throw new Error('Session MARAD indisponible');
+
+  const response = await fetch('/api/marad-indicators', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ vesselIds }),
+    cache: 'no-store',
+  });
+  if (response.status !== 204) throw new Error('Enregistrement des navires MARAD impossible');
 }
 
 export async function fetchMaradReading(client: SupabaseClient, vesselId: number, signal: AbortSignal): Promise<MaradReading> {
@@ -111,4 +142,71 @@ export async function fetchMaradReading(client: SupabaseClient, vesselId: number
     || overdueCriticalTasks < 0 || overdueCriticalTasks > overdueTasks) return { status: 'unavailable' };
 
   return { status: 'ready', vesselId, checkedAt, indicators: { overdueTasks, overdueCriticalTasks } };
+}
+
+const jobSummaryFields = ['total', 'overdue', 'criticalOverdue', 'aboutToExpire', 'onSchedule', 'noInterval'] as const;
+const partSummaryFields = ['total', 'stockKnown', 'stockCompliant', 'outOfStock', 'belowMinimum', 'criticalShortages'] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isMaradRow(value: unknown): value is MaradRow {
+  return isRecord(value) && Object.values(value).every(isMaradValue);
+}
+
+function isMaradValue(value: unknown): value is MaradValue {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  return Array.isArray(value) ? value.every(isMaradValue) : isMaradRow(value);
+}
+
+function hasSummaryFields<Key extends string>(value: unknown, fields: readonly Key[]): value is Record<Key, number> {
+  return isRecord(value) && fields.every(field => {
+    const count = value[field];
+    return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0;
+  });
+}
+
+function isJobsSummary(value: unknown): value is MaradJobsSummary {
+  return hasSummaryFields(value, jobSummaryFields)
+    && value.criticalOverdue <= value.overdue
+    && value.overdue + value.aboutToExpire + value.onSchedule + value.noInterval <= value.total;
+}
+
+function isPartsSummary(value: unknown): value is MaradPartsSummary {
+  return hasSummaryFields(value, partSummaryFields)
+    && value.stockKnown <= value.total && value.stockCompliant <= value.stockKnown
+    && Math.max(value.outOfStock, value.belowMinimum, value.criticalShortages) <= value.stockKnown - value.stockCompliant;
+}
+
+function decodeMaradResource<Summary>(value: unknown, validSummary: (value: unknown) => value is Summary, view: MaradView): MaradResource<Summary> {
+  if (!isRecord(value)) return { status: 'unavailable' };
+  if (value.status === 'rate_limited') {
+    return { status: 'rate_limited', retryAfter: typeof value.retryAfter === 'string' ? value.retryAfter : null };
+  }
+  if (value.status !== 'ready' || !validSummary(value.summary)) return { status: 'unavailable' };
+  if (view === 'maintenance') return { status: 'ready', summary: value.summary };
+  if (!Array.isArray(value.rows) || !value.rows.every(isMaradRow)) return { status: 'unavailable' };
+  return { status: 'ready', summary: value.summary, rows: value.rows };
+}
+
+export async function fetchMaradSnapshot(client: SupabaseClient, vesselId: number, signal: AbortSignal, view: MaradView = 'dashboard'): Promise<MaradSnapshotResult> {
+  const response = await requestMarad(client, signal, vesselId, view);
+  if (response.status !== 'ready') return response;
+  const { checkedAt, jobs, parts } = response.body;
+  if (response.body.vesselId !== vesselId || typeof checkedAt !== 'string' || !Number.isFinite(Date.parse(checkedAt))) {
+    return { status: 'unavailable' };
+  }
+  return {
+    status: 'ready', vesselId, checkedAt,
+    jobs: decodeMaradResource(jobs, isJobsSummary, view),
+    parts: decodeMaradResource(parts, isPartsSummary, view),
+  };
+}
+
+export function maradSnapshotRetryAt(snapshot: MaradSnapshot): number | null {
+  const deadlines = [snapshot.jobs, snapshot.parts].flatMap(resource => resource.status === 'rate_limited'
+    ? [retryAtFrom(resource.retryAfter)] : []);
+  return deadlines.length ? Math.max(...deadlines) : null;
 }

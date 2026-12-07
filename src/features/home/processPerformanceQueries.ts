@@ -21,6 +21,7 @@ export interface ProcessPerformanceDashboard {
   processes: ProcessPerformance[];
   scopeLabel: string;
   entities: ProcessPerformanceEntity[];
+  maradAvailable?: boolean;
 }
 export interface ProcessPerformanceDashboardOptions {
   /** Defaults to true for existing consumers. False loads only the global view and entity catalog. */
@@ -250,6 +251,7 @@ export async function fetchProcessPerformanceDashboard(client: SupabaseClient, r
   }
   assertHomeReadRevision(client, snapshot.revision);
   const dashboard: ProcessPerformanceDashboard = { processes: base.processes, scopeLabel: base.context.scope.label,
+    maradAvailable: base.context.moduleKeys.includes('marad'),
     entities: assets.map((asset) => ({ ...asset, processes: snapshot.loadedEntities.get(asset.id) || [], processesLoaded: snapshot.loadedEntities.has(asset.id) })),
   };
   // Optional presentation adapter for isolated previews; it never grants access or changes scoring.

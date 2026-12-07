@@ -1,6 +1,10 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type {
+  MaradJobsSummary, MaradPartsSummary, MaradResource, MaradRow, MaradSnapshot, MaradValue,
+} from '../src/features/marad/maradData';
 
 const MARAD_JOBS_URL = 'https://external02.marad.ms/api/JobOperations';
+const MARAD_PARTS_URL = 'https://external02.marad.ms/api/Parts/GetPartsPerVessel';
 const OFFICE_ROLES = ['admin', 'direction', 'armement'];
 const FIELD_ROLES = ['marin', 'capitaine'];
 const HEADERS = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
@@ -21,6 +25,7 @@ interface Vessel {
 interface FleetAccess {
   vessels: Vessel[];
   assigned: Set<number> | null;
+  canManage: boolean;
 }
 
 interface Dependencies {
@@ -42,7 +47,7 @@ class MaradRateLimit extends Error {
 type MaradFailureDetails =
   | { reason: 'transport' | 'timeout' | 'aborted'; causeCode?: string }
   | { reason: 'http_status'; upstreamStatus: number }
-  | { reason: 'invalid_json' | 'not_array' | 'invalid_job' | 'invalid_critical' }
+  | { reason: 'invalid_json' | 'not_array' | 'invalid_job' | 'invalid_critical' | 'invalid_row' }
   | { reason: 'invalid_status'; statusType: string }
   | { reason: 'missing_status' | 'missing_critical' };
 
@@ -101,7 +106,7 @@ function configuredNames(getEnv: Dependencies['getEnv']): Map<number, string> | 
   return names;
 }
 
-async function authorizedFleet(actor: SupabaseClient, companyId: number, requestedId: number | null): Promise<FleetAccess | null> {
+async function authorizedFleet(actor: SupabaseClient, companyId: number, requestedId: number | null, managing: boolean): Promise<FleetAccess | null> {
   const { data: permissions, error: permissionsError } = await actor.from('role_module_permissions')
     .select('role_key').eq('module_key', 'marad').eq('is_visible', true);
   if (permissionsError || !permissions) throw new Error('Unable to verify MARAD module permissions');
@@ -114,8 +119,12 @@ async function authorizedFleet(actor: SupabaseClient, companyId: number, request
     return data === true;
   };
 
+  const office = await hasVisibleRole(OFFICE_ROLES);
+  const canManage = requestedId === null && office && await hasVisibleRole(['admin']);
+  if (managing && !canManage) return null;
+
   let assigned: Set<number> | null = null;
-  if (!await hasVisibleRole(OFFICE_ROLES)) {
+  if (!office) {
     if (!await hasVisibleRole(FIELD_ROLES)) return null;
     const { data, error } = await actor.rpc('assigned_vessel_read_scope');
     if (error || !Array.isArray(data) || !data.every(isVesselId)) throw new Error('Unable to verify assigned vessels');
@@ -142,14 +151,26 @@ async function authorizedFleet(actor: SupabaseClient, companyId: number, request
       }
       vessels.push({ id: row.id, name: row.name.trim(), lengthOverall: row.length_overall });
     }
-    if (data.length < FLEET_PAGE_SIZE) return { vessels, assigned };
+    if (data.length < FLEET_PAGE_SIZE) return { vessels, assigned, canManage };
   }
 }
 
-function readMaradJobField(job: Record<string, unknown>, key: 'status' | 'critical'): unknown {
-  if (Object.hasOwn(job, key)) return job[key];
-  const alternateKey = Object.keys(job).find(name => name.toLowerCase() === key);
-  return alternateKey === undefined ? undefined : job[alternateKey];
+async function requestedVesselIds(request: Request): Promise<number[] | null> {
+  try {
+    const body = await request.json();
+    if (!body || typeof body !== 'object' || !('vesselIds' in body)) return null;
+    const ids = body.vesselIds;
+    return Array.isArray(ids) && ids.every(isVesselId) && new Set(ids).size === ids.length ? ids : null;
+  } catch {
+    return null;
+  }
+}
+
+function readMaradField(row: Record<string, unknown>, key: string): unknown {
+  if (Object.hasOwn(row, key)) return row[key];
+  const foldedKey = key.toLowerCase();
+  const alternateKey = Object.keys(row).find(name => name.toLowerCase() === foldedKey);
+  return alternateKey === undefined ? undefined : row[alternateKey];
 }
 
 function calculateIndicators(jobs: unknown) {
@@ -160,13 +181,13 @@ function calculateIndicators(jobs: unknown) {
       throw new MaradUpstreamFailure({ reason: 'invalid_job' });
     }
     const fields = job as Record<string, unknown>;
-    const status = readMaradJobField(fields, 'status');
+    const status = readMaradField(fields, 'status');
     if (status === undefined) throw new MaradUpstreamFailure({ reason: 'missing_status' });
     if (typeof status !== 'string' || status.toLowerCase() !== 'overdue') {
       const statusType = status === null ? 'null' : Array.isArray(status) ? 'array' : typeof status;
       throw new MaradUpstreamFailure({ reason: 'invalid_status', statusType });
     }
-    const critical = readMaradJobField(fields, 'critical');
+    const critical = readMaradField(fields, 'critical');
     if (critical === undefined) throw new MaradUpstreamFailure({ reason: 'missing_critical' });
     if (typeof critical !== 'boolean') throw new MaradUpstreamFailure({ reason: 'invalid_critical' });
     if (critical) overdueCriticalTasks++;
@@ -181,12 +202,16 @@ function validRetryAfter(value: string | null): value is string {
   return Number.isFinite(time) && new Date(time).toUTCString() === value;
 }
 
-async function fetchMaradJobs(fetcher: typeof fetch, apiKey: string, vesselName: string, signal: AbortSignal) {
-  const url = new URL(MARAD_JOBS_URL);
+async function fetchMaradVesselData(
+  fetcher: typeof fetch, endpoint: typeof MARAD_JOBS_URL | typeof MARAD_PARTS_URL,
+  apiKey: string, vesselName: string, signal: AbortSignal, overdueOnly = false,
+): Promise<unknown> {
+  const url = new URL(endpoint);
   url.searchParams.set('vesselName', vesselName);
-  url.searchParams.set('status', 'Overdue');
+  if (overdueOnly) url.searchParams.set('status', 'Overdue');
   let response: Response;
   try {
+    signal.throwIfAborted();
     response = await fetcher(url, {
       method: 'GET', headers: { Accept: 'application/json', apiKey },
       cache: 'no-store', credentials: 'omit', redirect: 'error', signal,
@@ -200,23 +225,144 @@ async function fetchMaradJobs(fetcher: typeof fetch, apiKey: string, vesselName:
     throw new MaradUpstreamFailure({ reason: 'http_status', upstreamStatus: response.status });
   }
   try {
-    const jobs: unknown = await response.json();
-    return jobs;
+    return await response.json() as unknown;
   } catch (error) {
     if (error instanceof SyntaxError) throw new MaradUpstreamFailure({ reason: 'invalid_json' });
     throw maradTransportFailure(error);
   }
 }
 
+type FieldRule = 'text' | 'boolean' | 'number' | 'integer' | { fields: FieldRules } | { item: FieldRule };
+type FieldRules = Readonly<Record<string, FieldRule>>;
+
+const JOB_FIELDS: FieldRules = {
+  id: 'text', componentID: 'text', status: 'text', jobCategory: 'text', name: 'text', jobCard: 'text',
+  counterDeviceName: 'text', code: 'text', ranks: { item: 'text' }, startDate: 'text', dueDate: 'text',
+  interval: 'integer', intervalType: 'integer', startCounter: 'integer', dueCounter: 'integer',
+  maxInterval: 'integer', maxIntervalType: 'integer', beforeDue: 'integer', beforeDueType: 'integer',
+  afterDue: 'integer', afterDueType: 'integer', jobType: 'integer', reocurrenceType: 'integer', critical: 'boolean',
+};
+
+const NAMED_REFERENCE: FieldRule = { fields: { id: 'text', name: 'text' } };
+const SUPPLIER: FieldRule = { fields: {
+  id: 'text', name: 'text', supplierNo: 'text', currency: 'text', externalReferenceID: 'text', catalog: 'text',
+  page: 'text', price: 'number', discount: 'number', deliveryTime: 'integer', deliveryIntervalType: 'integer',
+  isDefault: 'boolean',
+} };
+const PART_FIELDS: FieldRules = {
+  id: 'text', name: 'text', ownNumber: 'text', manufacturerNumber: 'text', manufacturer: 'text', storage: 'text',
+  barcode: 'text', unit: 'text', size: 'text', costCode: 'text', drawingNumber: 'text', positionNumber: 'text',
+  impa: 'text', issa: 'text', hs: 'text', remarks: 'text', rob: 'number', minimum: 'number', maximum: 'number',
+  critical: 'boolean', isLibraryPart: 'boolean', allowDecimals: 'boolean', isHazardous: 'boolean',
+  interval: 'integer', intervalType: 'integer', decimalsMultiplier: 'integer', createdOn: 'text', expiryDate: 'text',
+  modifiedOn: 'text', category: NAMED_REFERENCE, components: { item: NAMED_REFERENCE }, suppliers: { item: SUPPLIER },
+};
+
+function isMaradRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function finiteMaradNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function selectMaradValue(value: unknown, rule: FieldRule): MaradValue | undefined {
+  if (value === null) return null;
+  if (typeof rule === 'object') {
+    if ('fields' in rule) return isMaradRecord(value) ? selectMaradFields(value, rule.fields) : undefined;
+    if (!Array.isArray(value)) return undefined;
+    return (value as unknown[]).flatMap(item => {
+      const selected = selectMaradValue(item, rule.item);
+      return selected === undefined || selected === null ? [] : [selected];
+    });
+  }
+  switch (rule) {
+    case 'text': return typeof value === 'string' ? value : undefined;
+    case 'boolean': return typeof value === 'boolean' ? value : undefined;
+    case 'number': return finiteMaradNumber(value) ? value : undefined;
+    case 'integer': return finiteMaradNumber(value) && Number.isInteger(value)
+      && value >= -2_147_483_648 && value <= 2_147_483_647 ? value : undefined;
+  }
+}
+
+function selectMaradFields(row: Record<string, unknown>, fields: FieldRules): MaradRow {
+  const selected: MaradRow = {};
+  for (const [field, rule] of Object.entries(fields)) {
+    const value = selectMaradValue(readMaradField(row, field), rule);
+    if (value !== undefined) selected[field.replace(/ID$/, 'Id')] = value;
+  }
+  return selected;
+}
+
+function summarizeJobs(rows: Record<string, unknown>[]): MaradJobsSummary {
+  const summary = { total: rows.length, overdue: 0, criticalOverdue: 0, aboutToExpire: 0, onSchedule: 0, noInterval: 0 };
+  for (const row of rows) {
+    const field = readMaradField(row, 'status');
+    const status = typeof field === 'string' ? field.trim().toLowerCase() : undefined;
+    switch (status) {
+      case 'overdue':
+        summary.overdue++;
+        if (readMaradField(row, 'critical') === true) summary.criticalOverdue++;
+        break;
+      case 'abouttoexpire': summary.aboutToExpire++; break;
+      case 'onschedule': summary.onSchedule++; break;
+      case 'nointerval': summary.noInterval++; break;
+    }
+  }
+  return summary;
+}
+
+function summarizeParts(rows: Record<string, unknown>[]): MaradPartsSummary {
+  const summary = { total: rows.length, stockKnown: 0, stockCompliant: 0, outOfStock: 0, belowMinimum: 0, criticalShortages: 0 };
+  for (const row of rows) {
+    const stock = readMaradField(row, 'rob');
+    if (!finiteMaradNumber(stock)) continue;
+
+    const minimum = readMaradField(row, 'minimum');
+    const outOfStock = stock <= 0;
+    const belowMinimum = finiteMaradNumber(minimum) && minimum > 0 && stock < minimum;
+    summary.stockKnown++;
+    if (outOfStock) summary.outOfStock++;
+    if (belowMinimum) summary.belowMinimum++;
+    if (!outOfStock && !belowMinimum) summary.stockCompliant++;
+    else if (readMaradField(row, 'critical') === true) summary.criticalShortages++;
+  }
+  return summary;
+}
+
+async function readMaradResource<Summary>(
+  resource: 'jobs' | 'parts', load: () => Promise<unknown>, summarize: (rows: Record<string, unknown>[]) => Summary,
+  fields?: FieldRules,
+): Promise<MaradResource<Summary>> {
+  try {
+    const rows = await load();
+    if (!Array.isArray(rows)) throw new MaradUpstreamFailure({ reason: 'not_array' });
+    if (!rows.every(isMaradRecord)) throw new MaradUpstreamFailure({ reason: 'invalid_row' });
+    const summary = summarize(rows);
+    return fields ? { status: 'ready', summary, rows: rows.map(row => selectMaradFields(row, fields)) } : { status: 'ready', summary };
+  } catch (error) {
+    if (error instanceof MaradRateLimit) {
+      return { status: 'rate_limited', retryAfter: validRetryAfter(error.retryAfter) ? error.retryAfter : null };
+    }
+    const details = error instanceof MaradUpstreamFailure ? error.details : { reason: 'internal' };
+    console.warn(JSON.stringify({ event: 'marad_upstream_failure', resource, ...details }));
+    return { status: 'unavailable' };
+  }
+}
+
 export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, now = () => new Date() }: Dependencies) {
   return async (request: Request): Promise<Response> => {
     const reply = (status: string, code = 200) => Response.json({ status }, { status: code, headers: HEADERS });
-    if (request.method !== 'GET') return new Response(null, { status: 405, headers: { ...HEADERS, Allow: 'GET' } });
+    const managing = request.method === 'PUT';
+    if (request.method !== 'GET' && !managing) return new Response(null, { status: 405, headers: { ...HEADERS, Allow: 'GET, PUT' } });
     const url = new URL(request.url);
     const origin = request.headers.get('Origin');
     const jwt = /^Bearer ([^\s]{1,16384})$/.exec(request.headers.get('Authorization') || '')?.[1];
     const vesselId = positiveId(url.searchParams.get('vesselId') || '');
-    const invalidQuery = url.search && (url.searchParams.size !== 1 || vesselId === null);
+    const view = url.searchParams.get('view');
+    const detailView = view === 'dashboard' || view === 'maintenance';
+    const invalidQuery = url.search && (managing || vesselId === null
+      || (view !== null && !detailView) || url.searchParams.size !== (detailView ? 2 : 1));
     if (!jwt || invalidQuery || (origin && origin !== url.origin) || request.headers.get('Sec-Fetch-Site') === 'cross-site') {
       return reply('forbidden', 403);
     }
@@ -232,15 +378,33 @@ export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, n
 
       const apiKey = getEnv('MARAD_API_KEY')?.trim();
       const companyId = positiveId(getEnv('MARAD_SEAPILOT_COMPANY_ID')?.trim() || '');
-      if (!apiKey || companyId === null) return reply('unconfigured');
-      const fleet = await authorizedFleet(authenticated, companyId, vesselId);
+      if (!apiKey || companyId === null) return reply('unconfigured', managing ? 503 : 200);
+      const fleet = await authorizedFleet(authenticated, companyId, vesselId, managing);
       if (!fleet) return reply('forbidden', 403);
-      if (vesselId === null) {
-        const { assigned } = fleet;
-        const vessels = assigned ? fleet.vessels.filter(vessel => assigned.has(vessel.id)) : fleet.vessels;
-        return Response.json({ status: 'ready', vessels }, { headers: HEADERS });
+      if (managing) {
+        const ids = await requestedVesselIds(request);
+        const candidates = new Set(fleet.vessels.map(({ id }) => id));
+        if (!ids || ids.some(id => !candidates.has(id))) return reply('invalid_selection', 400);
+        const { error } = await authenticated.rpc('set_marad_vessel_settings', { target_company_id: companyId, p_vessel_ids: ids });
+        if (error?.code === '42501') return reply('forbidden', 403);
+        if (error?.code === '22023') return reply('invalid_selection', 400);
+        if (error) throw new Error('Unable to save MARAD vessel settings');
+        return new Response(null, { status: 204, headers: HEADERS });
       }
 
+      const enabled = await authenticated.rpc('get_marad_vessel_settings', { target_company_id: companyId });
+      if (enabled.error?.code === '42501') return reply('forbidden', 403);
+      if (enabled.error || !Array.isArray(enabled.data) || !enabled.data.every(isVesselId)) {
+        throw new Error('Unable to verify MARAD vessel settings');
+      }
+      const enabledIds = new Set(enabled.data);
+      if (vesselId === null) {
+        const vessels = fleet.vessels.filter(({ id }) => enabledIds.has(id) && (!fleet.assigned || fleet.assigned.has(id)));
+        const settings = fleet.canManage ? { vessels: fleet.vessels } : undefined;
+        return Response.json({ status: 'ready', vessels, settings }, { headers: HEADERS });
+      }
+
+      if (!enabledIds.has(vesselId)) return reply('forbidden', 403);
       const vessel = fleet.vessels.find(candidate => candidate.id === vesselId);
       if (!vessel) return reply('forbidden', 403);
       const names = configuredNames(getEnv);
@@ -253,8 +417,23 @@ export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, n
         return reply('unavailable', 502);
       }
 
+      if (detailView) {
+        // Keep both sequential upstream attempts within the 30-second function budget.
+        const upstreamSignal = () => AbortSignal.any([request.signal, AbortSignal.timeout(8_000)]);
+        const showRows = view === 'dashboard';
+        const jobs = await readMaradResource('jobs',
+          () => fetchMaradVesselData(fetcher, MARAD_JOBS_URL, apiKey, vesselName, upstreamSignal()),
+          summarizeJobs, showRows ? JOB_FIELDS : undefined);
+        // MARAD's request limit covers both endpoints. A Jobs 429 pauses Parts as well.
+        const parts = jobs.status === 'rate_limited' ? jobs : await readMaradResource('parts',
+          () => fetchMaradVesselData(fetcher, MARAD_PARTS_URL, apiKey, vesselName, upstreamSignal()),
+          summarizeParts, showRows ? PART_FIELDS : undefined);
+        const snapshot: MaradSnapshot = { status: 'ready', vesselId, checkedAt: now().toISOString(), jobs, parts };
+        return Response.json(snapshot, { headers: HEADERS });
+      }
+
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]);
-      const jobs = await fetchMaradJobs(fetcher, apiKey, vesselName, signal);
+      const jobs = await fetchMaradVesselData(fetcher, MARAD_JOBS_URL, apiKey, vesselName, signal, true);
       const indicators = calculateIndicators(jobs);
       return Response.json({ status: 'ready', vesselId, checkedAt: now().toISOString(), indicators }, { headers: HEADERS });
     } catch (error) {
@@ -265,7 +444,7 @@ export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, n
       }
       if (error instanceof MaradUpstreamFailure) {
         console.warn(JSON.stringify({ event: 'marad_upstream_failure', ...error.details }));
-      } else if (vesselId !== null) {
+      } else {
         warnMaradGatewayFailure('internal');
       }
       return reply('unavailable', 502);

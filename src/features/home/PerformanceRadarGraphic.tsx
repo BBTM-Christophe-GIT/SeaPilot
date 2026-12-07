@@ -7,6 +7,7 @@ export interface RadarAxis {
   label: string;
   shortLabel?: string;
   score: number | null;
+  missingLabel?: string;
 }
 export interface RadarSeries {
   key: string;
@@ -33,7 +34,7 @@ const COLORS = [
 ];
 const DASHES = ['', '7 3', '2 3', '10 3 2 3', '5 2', '12 4'];
 const score = (value: number | null | undefined): number | null => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
-const valueLabel = (value: number | null) => value === null ? 'Non noté' : `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(value)} %`;
+const valueLabel = (value: number | null, missingLabel = 'Non noté') => value === null ? missingLabel : `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(value)} %`;
 const scoreTone = (value: number | null): string => value === null ? 'unknown' : value < 40 ? 'danger' : value < 75 ? 'warning' : 'success';
 const pointString = (points: Point[]) => points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
 
@@ -137,7 +138,7 @@ export function PerformanceRadarGraphic({ axes: inputAxes, series, selectedKey, 
             '--radar-mobile-label-x': `${mobileLabels[index].x}%`, '--radar-mobile-label-y': `${mobileLabels[index].y}%` } as CSSProperties;
           const singleValue = chartSeries.length === 1 ? values[0][index] : undefined;
           const toneClass = singleValue === undefined ? '' : ` is-${scoreTone(singleValue)}`;
-          const content = <><strong>{axis.shortLabel || axis.label}</strong>{singleValue !== undefined ? <span>{valueLabel(singleValue)}</span> : null}</>;
+          const content = <><strong>{axis.shortLabel || axis.label}</strong>{singleValue !== undefined ? <span>{valueLabel(singleValue, axis.missingLabel)}</span> : null}</>;
           return onSelect ? <button aria-label={`Détailler ${axis.label}`} aria-pressed={selectedKey === axis.key} className={`performance-radar-axis-label${toneClass}${selectedKey === axis.key ? ' is-selected' : ''}`} key={axis.key} onClick={() => onSelect(axis.key)} style={position} title={axis.label} type="button">{content}</button>
             : <div className={`performance-radar-axis-label${toneClass}`} key={axis.key} style={position} title={axis.label}>{content}</div>;
         })}
@@ -150,6 +151,6 @@ export function PerformanceRadarGraphic({ axes: inputAxes, series, selectedKey, 
     {chartSeries.length === 1 ? <ul aria-label="Couleurs des niveaux de performance" className="performance-radar-thresholds"><li className="is-danger"><i aria-hidden="true" />Moins de 40 %</li><li className="is-warning"><i aria-hidden="true" />40 à 74 %</li><li className="is-success"><i aria-hidden="true" />75 à 100 %</li><li className="is-unknown"><i aria-hidden="true" />Non noté</li></ul> : null}
     {!chartSeries.length ? <p className="performance-radar-note">Sélectionnez au moins une entité à comparer.</p> : missingCount ? <p className="performance-radar-note">{missingCount} valeur{missingCount > 1 ? 's' : ''} non notée{missingCount > 1 ? 's' : ''} : les lacunes ne valent pas 0 %.</p> : null}
     {axes.length < 3 ? <p className="performance-radar-note">{axes.length === 1 ? 'Un critère' : 'Deux critères'} : chaque échelle va de 0 à 100 %. {axes.length === 2 ? 'Le segment relie les deux valeurs d’une même entité.' : ''}</p> : null}
-    <details className="performance-radar-values"><summary>Consulter les valeurs du graphique</summary><div className="performance-radar-table-scroll"><table><caption>{title} — valeurs</caption><thead><tr><th scope="col">Indicateur</th>{chartSeries.map((entry) => <th key={entry.key} scope="col">{entry.label}</th>)}</tr></thead><tbody>{axes.map((axis, index) => <tr key={axis.key}><th scope="row">{axis.label}</th>{chartSeries.map((entry, seriesIndex) => <td key={entry.key}>{valueLabel(values[seriesIndex][index])}</td>)}</tr>)}</tbody></table></div></details>
+    <details className="performance-radar-values"><summary>Consulter les valeurs du graphique</summary><div className="performance-radar-table-scroll"><table><caption>{title} — valeurs</caption><thead><tr><th scope="col">Indicateur</th>{chartSeries.map((entry) => <th key={entry.key} scope="col">{entry.label}</th>)}</tr></thead><tbody>{axes.map((axis, index) => <tr key={axis.key}><th scope="row">{axis.label}</th>{chartSeries.map((entry, seriesIndex) => <td key={entry.key}>{valueLabel(values[seriesIndex][index], axis.missingLabel)}</td>)}</tr>)}</tbody></table></div></details>
   </div>;
 }

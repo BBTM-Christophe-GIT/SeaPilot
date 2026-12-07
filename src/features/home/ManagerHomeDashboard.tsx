@@ -38,6 +38,7 @@ interface ManagerHomeDashboardProps {
   personId: number | null;
   roles: RoleKey[];
   moduleKeys?: ModuleKey[];
+  allowLiveMarad?: boolean;
   children?: ReactNode;
 }
 
@@ -276,7 +277,7 @@ function QueueRow({ item, todayKey }: { item: ManagerHomeItem; todayKey: string 
   );
 }
 
-export function ManagerHomeDashboard({ client, firstName, personId, roles, moduleKeys, children }: ManagerHomeDashboardProps) {
+export function ManagerHomeDashboard({ client, firstName, personId, roles, moduleKeys, allowLiveMarad, children }: ManagerHomeDashboardProps) {
   const now = useMemo(() => new Date(), []);
   const todayKey = useMemo(() => toLocalIsoDate(now), [now]);
   const roleKey = [...roles].sort().join(',');
@@ -345,7 +346,7 @@ export function ManagerHomeDashboard({ client, firstName, personId, roles, modul
         <time dateTime={todayKey}>{new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now)}</time>
       </header>
 
-      <ProcessPerformanceRadar client={client} moduleKeys={moduleKeys} personId={personId} roles={roles} />
+      <ProcessPerformanceRadar client={client} moduleKeys={moduleKeys} personId={personId} roles={roles} allowLiveMarad={allowLiveMarad} />
 
       <section className="manager-home-workspace" aria-labelledby="manager-home-title">
         <header className="manager-home-summary">
