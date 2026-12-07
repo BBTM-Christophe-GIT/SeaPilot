@@ -359,8 +359,9 @@ describe('MaradPage', () => {
     let detail = await screen.findByRole('dialog', { name: 'Inspection 22' });
     expect(detail).toHaveTextContent('Consigner le relevé');
     expect(detail).toHaveTextContent('Mécanicien');
+    await waitFor(() => expect(within(detail).getByRole('button', { name: 'Fermer' })).toHaveFocus());
     await user.keyboard('{Escape}');
-    expect(screen.getByRole('button', { name: 'Inspection 22' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Inspection 22' })).toHaveFocus());
 
     const search = screen.getByRole('searchbox', { name: 'Rechercher une pièce' });
     await user.type(search, 'introuvable');
