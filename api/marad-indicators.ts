@@ -6,6 +6,11 @@ const FIELD_ROLES = ['marin', 'capitaine'];
 const HEADERS = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
 const FLEET_PAGE_SIZE = 200;
 const MARAD_NAME_COLLATOR = new Intl.Collator('en', { sensitivity: 'base', usage: 'search' });
+const MARAD_TRANSPORT_CODES = new Set([
+  'EAI_AGAIN', 'ENOTFOUND', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT',
+  'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET',
+  'CERT_HAS_EXPIRED', 'ERR_TLS_CERT_ALTNAME_INVALID', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+]);
 
 interface Vessel {
   id: number;
@@ -32,6 +37,35 @@ class MaradRateLimit extends Error {
     super('MARAD rate limit');
     this.retryAfter = retryAfter;
   }
+}
+
+type MaradFailureDetails =
+  | { reason: 'transport' | 'timeout' | 'aborted'; causeCode?: string }
+  | { reason: 'http_status'; upstreamStatus: number }
+  | { reason: 'invalid_json' | 'not_array' | 'invalid_job' | 'invalid_critical' }
+  | { reason: 'invalid_status'; statusType: string }
+  | { reason: 'missing_status' | 'missing_critical'; alternateCase: boolean };
+
+class MaradUpstreamFailure extends Error {
+  readonly details: MaradFailureDetails;
+
+  constructor(details: MaradFailureDetails) {
+    super('MARAD upstream failure');
+    this.details = details;
+  }
+}
+
+function maradTransportFailure(error: unknown): MaradUpstreamFailure {
+  const name = error instanceof Error ? error.name : undefined;
+  const reason = name === 'TimeoutError' ? 'timeout' : name === 'AbortError' ? 'aborted' : 'transport';
+  const cause = error instanceof Error ? error.cause : undefined;
+  const code = cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined;
+  const causeCode = typeof code === 'string' && MARAD_TRANSPORT_CODES.has(code) ? code : undefined;
+  return new MaradUpstreamFailure({ reason, causeCode });
+}
+
+function warnMaradGatewayFailure(reason: 'ambiguous_name' | 'internal') {
+  console.warn(JSON.stringify({ event: 'marad_gateway_failure', reason }));
 }
 
 function positiveId(value: string) {
@@ -113,11 +147,27 @@ async function authorizedFleet(actor: SupabaseClient, companyId: number, request
 }
 
 function calculateIndicators(jobs: unknown) {
-  if (!Array.isArray(jobs)) throw new Error('Invalid MARAD response');
+  if (!Array.isArray(jobs)) throw new MaradUpstreamFailure({ reason: 'not_array' });
   let overdueCriticalTasks = 0;
-  for (const job of jobs) {
-    if (!job || typeof job.status !== 'string' || job.status.toLowerCase() !== 'overdue' || typeof job.critical !== 'boolean') {
-      throw new Error('Invalid MARAD overdue job');
+  for (const job of jobs as unknown[]) {
+    if (!job || typeof job !== 'object' || Array.isArray(job)) {
+      throw new MaradUpstreamFailure({ reason: 'invalid_job' });
+    }
+    if (!('status' in job)) {
+      const alternateCase = Object.keys(job).some(key => key.toLowerCase() === 'status');
+      throw new MaradUpstreamFailure({ reason: 'missing_status', alternateCase });
+    }
+    const status = job.status;
+    if (typeof status !== 'string' || status.toLowerCase() !== 'overdue') {
+      const statusType = status === null ? 'null' : Array.isArray(status) ? 'array' : typeof status;
+      throw new MaradUpstreamFailure({ reason: 'invalid_status', statusType });
+    }
+    if (!('critical' in job)) {
+      const alternateCase = Object.keys(job).some(key => key.toLowerCase() === 'critical');
+      throw new MaradUpstreamFailure({ reason: 'missing_critical', alternateCase });
+    }
+    if (typeof job.critical !== 'boolean') {
+      throw new MaradUpstreamFailure({ reason: 'invalid_critical' });
     }
     if (job.critical) overdueCriticalTasks++;
   }
@@ -135,16 +185,27 @@ async function fetchMaradJobs(fetcher: typeof fetch, apiKey: string, vesselName:
   const url = new URL(MARAD_JOBS_URL);
   url.searchParams.set('vesselName', vesselName);
   url.searchParams.set('status', 'Overdue');
-  const response = await fetcher(url, {
-    method: 'GET', headers: { Accept: 'application/json', apiKey },
-    cache: 'no-store', credentials: 'omit', redirect: 'error', signal,
-  });
+  let response: Response;
+  try {
+    response = await fetcher(url, {
+      method: 'GET', headers: { Accept: 'application/json', apiKey },
+      cache: 'no-store', credentials: 'omit', redirect: 'error', signal,
+    });
+  } catch (error) {
+    throw maradTransportFailure(error);
+  }
   if (!response.ok) {
     void response.body?.cancel().catch(() => undefined);
     if (response.status === 429) throw new MaradRateLimit(response.headers.get('Retry-After'));
-    throw new Error('MARAD request failed');
+    throw new MaradUpstreamFailure({ reason: 'http_status', upstreamStatus: response.status });
   }
-  return response.json() as Promise<unknown>;
+  try {
+    const jobs: unknown = await response.json();
+    return jobs;
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new MaradUpstreamFailure({ reason: 'invalid_json' });
+    throw maradTransportFailure(error);
+  }
 }
 
 export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, now = () => new Date() }: Dependencies) {
@@ -163,7 +224,10 @@ export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, n
       const authSignal = AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]);
       const authenticated = actor(jwt, authSignal);
       const { data, error } = await authenticated.auth.getUser(jwt);
-      if (error && error.status !== 400 && error.status !== 401 && error.status !== 403) return reply('unavailable', 502);
+      if (error && error.status !== 400 && error.status !== 401 && error.status !== 403) {
+        if (vesselId !== null) warnMaradGatewayFailure('internal');
+        return reply('unavailable', 502);
+      }
       if (error || !data.user || data.user.is_anonymous) return reply('forbidden', 403);
 
       const apiKey = getEnv('MARAD_API_KEY')?.trim();
@@ -184,7 +248,10 @@ export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, n
       const vesselName = names.get(vessel.id) ?? vessel.name;
       const ambiguous = fleet.vessels.some(candidate => candidate.id !== vessel.id
         && MARAD_NAME_COLLATOR.compare(names.get(candidate.id) ?? candidate.name, vesselName) === 0);
-      if (ambiguous) return reply('unavailable', 502);
+      if (ambiguous) {
+        warnMaradGatewayFailure('ambiguous_name');
+        return reply('unavailable', 502);
+      }
 
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]);
       const jobs = await fetchMaradJobs(fetcher, apiKey, vesselName, signal);
@@ -195,6 +262,11 @@ export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, n
         const headers = new Headers(HEADERS);
         if (validRetryAfter(error.retryAfter)) headers.set('Retry-After', error.retryAfter);
         return Response.json({ status: 'rate_limited' }, { status: 429, headers });
+      }
+      if (error instanceof MaradUpstreamFailure) {
+        console.warn(JSON.stringify({ event: 'marad_upstream_failure', ...error.details }));
+      } else if (vesselId !== null) {
+        warnMaradGatewayFailure('internal');
       }
       return reply('unavailable', 502);
     }
