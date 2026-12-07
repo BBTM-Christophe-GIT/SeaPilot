@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { downloadBlob, renderElementPng } from '../../lib/elementPng';
 import type { MaradSnapshot } from './maradData';
-import { MaradPngExportButton } from './MaradPngExportButton';
+import { MaradPngExportButton, MaradTimelinePngExportButton } from './MaradPngExportButton';
 
 vi.mock('../../lib/elementPng', () => ({ downloadBlob: vi.fn(), renderElementPng: vi.fn() }));
 
@@ -42,5 +42,19 @@ describe('MARAD PNG export', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Export PNG impossible');
     expect(button).toBeEnabled();
     expect(downloadBlob).not.toHaveBeenCalled();
+  });
+
+  it('exports only the chosen timeline with its source, scope and year in the filename', async () => {
+    const image = new Blob(['image'], { type: 'image/png' });
+    vi.mocked(renderElementPng).mockResolvedValue(image);
+    render(<section data-marad-kpi-summary aria-label="Synthèse">
+      <p>Répartition du stock</p>
+      <section data-marad-timeline-export aria-label="Frise annuelle">
+        <MaradTimelinePngExportButton scopeLabel="L’Île de France" source="parts" year={2027} disabled={false} />
+      </section>
+    </section>);
+    await userEvent.click(screen.getByRole('button', { name: 'Exporter le graphique en PNG' }));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(image, 'marad-frise-expirations-l-ile-de-france-2027.png'));
+    expect(renderElementPng).toHaveBeenCalledWith(screen.getByRole('region', { name: 'Frise annuelle' }));
   });
 });

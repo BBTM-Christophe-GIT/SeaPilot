@@ -5,32 +5,32 @@ import type { MaradSnapshot } from './maradData';
 
 const exportDay = new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' });
 
-export function MaradPngExportButton({ scopeLabel, readings, expectedVesselCount }: {
-  scopeLabel: string;
-  readings: MaradSnapshot[];
-  expectedVesselCount: number;
+function maradFileScope(scopeLabel: string): string {
+  return scopeLabel.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'flotte';
+}
+
+function MaradImageExportButton({ fileName, target, label }: {
+  fileName: string | null;
+  target: string;
+  label: string;
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const pending = useRef(false);
   const errorId = useId();
   const [state, setState] = useState<'idle' | 'exporting' | 'error'>('idle');
-  const exportedReadings = readings.filter(({ jobs, parts }) => jobs.status === 'ready' || parts.status === 'ready');
-
-  async function exportIndicators() {
-    if (pending.current) return;
-    const summary = button.current?.closest<HTMLElement>('[data-marad-kpi-summary]');
-    if (!summary) {
+  async function exportImage() {
+    if (pending.current || !fileName) return;
+    const element = button.current?.closest<HTMLElement>(target);
+    if (!element) {
       setState('error');
       return;
     }
-    const newestReading = Math.max(...exportedReadings.map(({ checkedAt }) => Date.parse(checkedAt)));
-    const day = exportDay.format(new Date(newestReading));
-    const scope = scopeLabel.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     pending.current = true;
     setState('exporting');
     try {
-      const blob = await renderElementPng(summary);
-      if (button.current?.isConnected && summary.isConnected) downloadBlob(blob, `marad-indicateurs-${scope || 'flotte'}-${day}.png`);
+      const blob = await renderElementPng(element);
+      if (button.current?.isConnected && element.isConnected) downloadBlob(blob, fileName);
       setState('idle');
     } catch {
       setState('error');
@@ -45,15 +45,39 @@ export function MaradPngExportButton({ scopeLabel, readings, expectedVesselCount
         ref={button}
         className="sp-button sp-button--secondary"
         type="button"
-        disabled={!exportedReadings.length || expectedVesselCount === 0 || state === 'exporting'}
+        disabled={!fileName || state === 'exporting'}
         aria-busy={state === 'exporting' || undefined}
         aria-describedby={state === 'error' ? errorId : undefined}
-        onClick={() => void exportIndicators()}
+        onClick={() => void exportImage()}
       >
         <Download size={16} aria-hidden="true" />
-        {state === 'exporting' ? 'Export en cours…' : 'Exporter les indicateurs en PNG'}
+        {state === 'exporting' ? 'Export en cours…' : label}
       </button>
       {state === 'error' && <p id={errorId} role="alert">Export PNG impossible. Réessayez.</p>}
     </div>
   );
+}
+
+export function MaradPngExportButton({ scopeLabel, readings, expectedVesselCount }: {
+  scopeLabel: string;
+  readings: MaradSnapshot[];
+  expectedVesselCount: number;
+}) {
+  const exportedReadings = readings.filter(({ jobs, parts }) => jobs.status === 'ready' || parts.status === 'ready');
+  const newestReading = Math.max(...exportedReadings.map(({ checkedAt }) => Date.parse(checkedAt)));
+  const fileName = expectedVesselCount > 0 && Number.isFinite(newestReading)
+    ? `marad-indicateurs-${maradFileScope(scopeLabel)}-${exportDay.format(new Date(newestReading))}.png`
+    : null;
+  return <MaradImageExportButton fileName={fileName} target="[data-marad-kpi-summary]" label="Exporter les indicateurs en PNG" />;
+}
+
+export function MaradTimelinePngExportButton({ scopeLabel, source, year, disabled }: {
+  scopeLabel: string;
+  source: 'jobs' | 'parts';
+  year: number;
+  disabled: boolean;
+}) {
+  const category = source === 'jobs' ? 'echeances' : 'expirations';
+  const fileName = disabled ? null : `marad-frise-${category}-${maradFileScope(scopeLabel)}-${year}.png`;
+  return <MaradImageExportButton fileName={fileName} target="[data-marad-timeline-export]" label="Exporter le graphique en PNG" />;
 }

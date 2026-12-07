@@ -2,7 +2,7 @@
 
 Dans **Maintenance → Marad**, choisissez **Flotte** ou un navire proposé, puis chargez le tableau de bord. La synthèse montre les tâches par statut, les retards critiques et les pièces sous leur minimum ou en rupture. Les listes permettent de rechercher une tâche ou une pièce et d’ouvrir sa fiche avec les champs transmis par MARAD. L’export **Exporter les indicateurs en PNG** télécharge la synthèse du périmètre affiché, avec la date, la couverture et les graphiques. Les compteurs partiels indiquent combien de navires ont répondu.
 
-Le graphique **Échéances et expirations par mois** répartit les dates des fiches du relevé affiché sur douze mois. Sélectionnez les échéances des tâches ou les expirations des pièces. Les barres de **Répartition du stock** montrent l’état des références au moment du relevé. Les deux opérations API autorisées donnent les dates des fiches courantes, sans état du score ni des stocks à une date passée. [Inventaire des données MARAD](./marad-api-inventory.md)
+La frise **Échéances et expirations** affiche chaque mois de janvier à décembre pour l’année sélectionnée. Choisissez les échéances des tâches ou les expirations des pièces. **Exporter le graphique en PNG** télécharge la frise de l’année, de la source et du périmètre affichés. Les barres de **Répartition du stock** montrent l’état des références au moment du relevé. Les dates proviennent des fiches courantes de l’API MARAD. [Inventaire des données MARAD](./marad-api-inventory.md)
 
 ## Score Maintenance
 
