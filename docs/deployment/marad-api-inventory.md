@@ -62,5 +62,5 @@ Cette lecture fournit un état du stock permettant de comparer `rob` avec `minim
 
 | Lecture | Résultat observé en production |
 | --- | --- |
-| `GET /api/JobOperations` | Les compteurs de tâches en retard et de tâches critiques en retard ont été relevés pour GOURY, LANDEMER, LE ROZEL et SUROIT. La réponse MARAD observée comportait des variations de casse sur les clés de statut et de criticité que SeaPilot prend en charge. La lecture complète de la flotte n’a pas été validée lors de cet essai. |
-| `GET /api/Parts/GetPartsPerVessel` | Contrat public vérifié. Réponse authentifiée avec la clé BBTM et sens des valeurs de stock sur les navires à vérifier. |
+| `GET /api/JobOperations` | Lecture authentifiée vérifiée pour GOURY, LANDEMER, LE ROZEL et SUROIT sur la version 3.134.0. Les variations de casse des champs de statut et de criticité sont prises en charge. |
+| `GET /api/Parts/GetPartsPerVessel` | Lecture authentifiée vérifiée pour les quatre mêmes navires. Le contrôle a confirmé la synthèse de stock et le calcul du score Maintenance à l’accueil. |

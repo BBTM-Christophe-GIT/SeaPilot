@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.134.1**, build **2026-12-07.006**, fiabilise le test de fermeture au clavier des fiches MARAD et documente les lectures vérifiées pour les quatre navires BBTM. Aucune migration supplémentaire n’est requise.
+
 La version **3.134.0**, build **2026-12-07.005**, réunit les tâches et le stock MARAD dans **Maintenance → Marad**, ajoute l’export PNG des indicateurs et le processus **Maintenance** dans le diagramme d’accueil. Le score repose à 75 % sur les tâches et à 25 % sur le stock. Appliquer `20261207090314_marad_vessel_settings.sql` si la sélection **Navires suivis** n’est pas encore déployée. [Guide MARAD](./marad.md)
 
 La version **3.133.0**, build **2026-12-07.004**, ajoute **Navires suivis** dans **Maintenance → Marad**. Un administrateur gère la sélection de la société. BBTM commence avec GOURY, LANDEMER, LE ROZEL et SUROIT. Appliquer `20261207090314_marad_vessel_settings.sql` avant le frontend. [Guide MARAD](./marad.md) · [Inventaire des données API](./marad-api-inventory.md)
