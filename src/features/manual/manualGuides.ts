@@ -306,7 +306,7 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
       { title: 'Lire le nom complet d’une mission', detail: 'Dans la vue Flotte ou Projet, le nom complet d’une mission d’une journée s’affiche sous sa barre colorée et peut déborder sur les colonnes voisines. Si deux noms se chevauchent, la mission suivante descend d’une ligne avec sa barre.' },
       { title: 'Demander des congés ou des RTT', detail: 'Cliquez sur Demander des congés. Vérifiez votre nom et votre solde, choisissez le type Congés ou RTT, renseignez les dates de début et de fin et un motif si nécessaire, puis cliquez sur Envoyer la demande.' },
       { title: 'Suivre la décision', detail: 'Consultez le statut de votre demande. Une demande en attente n’est pas encore une absence approuvée.' },
-      { title: 'Générer une crew list', detail: 'Utilisez Générer une crew list, choisissez le navire et la date demandés, puis vérifiez les personnes proposées avant de générer le document.' },
+      { title: 'Générer une crew list', detail: 'Utilisez Générer une crew list, choisissez la date, le navire et la bordée, puis sélectionnez le format Excel, PDF ou CSV. La colonne Country of birth utilise le code pays à deux lettres, par exemple FR pour la France. Une information manquante ou un pays indéterminé laisse la cellule vide.' },
     ],
     reminders: ['Pour corriger une affectation, contactez l’Armement.', 'Vérifiez les dates de début et de fin avant d’envoyer une demande.', 'Pour Christophe MINASSIAN et Sophie HAMEL, les compteurs Congés et RTT affichent les droits de la période moins les jours validés. Les demandes en attente restent séparées. Administration, Direction et Armement peuvent saisir les droits et les dates de période dans le formulaire.'],
   },

@@ -3,7 +3,7 @@ import { getAllPlanningCrewEvents, normalizePlanningText } from './planningModel
 import { planningEventFunctionOnDate } from './planningFunctions';
 import { formatCrewName } from './planningCrewPreferences';
 
-export type PlanningCrewListFormat = 'xlsx' | 'pdf';
+export type PlanningCrewListFormat = 'xlsx' | 'pdf' | 'csv';
 
 export interface PlanningCrewListInput {
   vesselId: number;
@@ -56,82 +56,59 @@ interface CrewListCandidate {
 
 const SHIP_OWNER_NAME = 'Benjamin BON';
 
-const COUNTRY_ALIASES: Record<string, string> = {
-  algerie: 'Algeria',
-  belgique: 'Belgium',
-  benin: 'Benin',
-  bresil: 'Brazil',
-  cameroun: 'Cameroon',
-  canada: 'Canada',
-  rdcongo: 'Democratic Republic of the Congo',
-  republiquedemocratiqueducongo: 'Democratic Republic of the Congo',
-  congo: 'Republic of the Congo',
-  cotedivoire: 'Ivory Coast',
-  espagne: 'Spain',
-  etatsunis: 'United States',
-  france: 'France',
-  gabon: 'Gabon',
-  guinee: 'Guinea',
-  italie: 'Italy',
-  madagascar: 'Madagascar',
-  mali: 'Mali',
-  maroc: 'Morocco',
-  maurice: 'Mauritius',
-  mauritanie: 'Mauritania',
-  paysbas: 'Netherlands',
-  portugal: 'Portugal',
-  royaumeuni: 'United Kingdom',
-  senegal: 'Senegal',
-  suisse: 'Switzerland',
-  togo: 'Togo',
-  tunisie: 'Tunisia',
-};
+// ISO 3166-1 assigned alpha-2 codes. Intl.DisplayNames alone also accepts non-country regions.
+const BIRTH_COUNTRY_CODES = new Set(`AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ
+BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ
+DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY
+HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY
+MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM
+PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ
+TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW`.split(/\s+/));
 
-const FOREIGN_BIRTH_CITY_COUNTRIES: Record<string, string> = {
-  abidjan: 'Ivory Coast',
-  alger: 'Algeria',
-  antananarivo: 'Madagascar',
-  bamako: 'Mali',
-  barcelone: 'Spain',
-  bruxelles: 'Belgium',
-  casablanca: 'Morocco',
-  conakry: 'Guinea',
-  cotonou: 'Benin',
-  dakar: 'Senegal',
-  douala: 'Cameroon',
-  geneve: 'Switzerland',
-  kinshasa: 'Democratic Republic of the Congo',
-  libreville: 'Gabon',
-  lisbonne: 'Portugal',
-  lome: 'Togo',
-  londres: 'United Kingdom',
-  madrid: 'Spain',
-  monaco: 'Monaco',
-  montreal: 'Canada',
-  oran: 'Algeria',
-  ouagadougou: 'Burkina Faso',
-  rabat: 'Morocco',
-  rome: 'Italy',
-  sfax: 'Tunisia',
-  tunis: 'Tunisia',
-  yaounde: 'Cameroon',
-};
+const BIRTH_COUNTRY_NAMES = new Map<string, string>();
+for (const locale of ['fr', 'en']) {
+  const displayNames = new Intl.DisplayNames(locale, { type: 'region' });
+  for (const code of BIRTH_COUNTRY_CODES) {
+    const name = displayNames.of(code);
+    if (name) BIRTH_COUNTRY_NAMES.set(normalizedLookupValue(name), code);
+  }
+}
+const LEGACY_COUNTRY_LABELS = new Map([
+  ['angleterre', 'GB'], ['congo', 'CG'], ['etats unis d amerique', 'US'], ['federation de russie', 'RU'],
+  ['ivory coast', 'CI'], ['rd congo', 'CD'], ['republique democratique du congo', 'CD'],
+  ['republic of the congo', 'CG'], ['democratic republic of the congo', 'CD'], ['usa', 'US'],
+]);
+
+const BIRTH_CITY_COUNTRIES = new Map([
+  ['abidjan', 'CI'], ['alger', 'DZ'], ['antananarivo', 'MG'], ['bamako', 'ML'], ['barcelone', 'ES'],
+  ['bruxelles', 'BE'], ['caen', 'FR'], ['casablanca', 'MA'], ['cherbourg', 'FR'], ['cherbourg en cotentin', 'FR'],
+  ['cherbourg octeville', 'FR'], ['conakry', 'GN'], ['cotonou', 'BJ'], ['dakar', 'SN'], ['douala', 'CM'],
+  ['fecamp', 'FR'], ['geneve', 'CH'], ['granville', 'FR'], ['kinshasa', 'CD'], ['le havre', 'FR'],
+  ['libreville', 'GA'], ['lisbonne', 'PT'], ['lome', 'TG'], ['londres', 'GB'], ['madrid', 'ES'],
+  ['monaco', 'MC'], ['montreal', 'CA'], ['oran', 'DZ'], ['ouagadougou', 'BF'], ['paris', 'FR'],
+  ['rabat', 'MA'], ['rome', 'IT'], ['rouen', 'FR'], ['saint lo', 'FR'], ['sfax', 'TN'], ['tunis', 'TN'],
+  ['yaounde', 'CM'],
+]);
 
 function normalizedLookupValue(value: string): string {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('fr-FR').replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
 export function inferPlanningBirthCountry(birthPlace: string): string {
-  const normalized = normalizedLookupValue(birthPlace);
-  if (!normalized) return '';
-  const compact = normalized.replaceAll(' ', '');
-  for (const [country, englishName] of Object.entries(COUNTRY_ALIASES)) {
-    if (compact.includes(country)) return englishName;
+  const parts = birthPlace.split(/[,;()[\]]|\s+[-–—]\s+/u).map(normalizedLookupValue).filter(Boolean);
+  const last = parts.at(-1);
+  if (!last) return '';
+  const explicitCode = last.toUpperCase();
+  if (BIRTH_COUNTRY_CODES.has(explicitCode)) return explicitCode;
+  const words = last.split(' ');
+  for (let offset = 0; offset < words.length; offset += 1) {
+    const suffix = words.slice(offset).join(' ');
+    const code = LEGACY_COUNTRY_LABELS.get(suffix) ?? BIRTH_COUNTRY_NAMES.get(suffix);
+    if (code) return code;
   }
-  for (const [city, country] of Object.entries(FOREIGN_BIRTH_CITY_COUNTRIES)) {
-    if (normalized === city || normalized.startsWith(`${city} `) || normalized.endsWith(` ${city}`)) return country;
-  }
-  return 'France';
+  // A suffix other than a department/postal code may disambiguate a city, e.g. Paris (Texas).
+  const city = parts.length === 1 ? last : /^\d{2,5}$/.test(last) ? parts.at(-2) : undefined;
+  return BIRTH_CITY_COUNTRIES.get(city?.replace(/\s+\d{2,5}$/, '') ?? '') ?? '';
 }
 
 export function planningIdentityDocumentLabel(value: string): string {
@@ -228,8 +205,8 @@ export function planningCrewListWatchDetails(
     }));
 }
 
-function personMissingCrewListData(person: PlanningPerson): boolean {
-  return !person.birthDate || !person.birthPlace || !person.identityDocumentType || !person.identityDocumentNumber;
+function personMissingCrewListData(person: PlanningPerson, birthCountry: string): boolean {
+  return !person.birthDate || !person.birthPlace || !birthCountry || !person.identityDocumentType || !person.identityDocumentNumber;
 }
 
 export function buildPlanningCrewList(overview: PlanningCrewListOverview, input: PlanningCrewListInput): PlanningCrewListDocument {
@@ -246,14 +223,15 @@ export function buildPlanningCrewList(overview: PlanningCrewListOverview, input:
   const incompleteProfiles: string[] = [];
   const rows = uniqueAssignments.map((assignment) => {
     const person = assignment.personId ? peopleById.get(assignment.personId) : undefined;
-    if (!person || personMissingCrewListData(person)) incompleteProfiles.push(person ? `${person.firstName} ${person.lastName}`.trim() : assignment.crewName);
+    const birthCountry = inferPlanningBirthCountry(person?.birthPlace || '');
+    if (!person || personMissingCrewListData(person, birthCountry)) incompleteProfiles.push(person ? `${person.firstName} ${person.lastName}`.trim() : assignment.crewName);
     return {
       familyName: person?.lastName || assignment.crewName.split(' ').slice(-1)[0] || '',
       firstName: person?.firstName || assignment.crewName.split(' ').slice(0, -1).join(' '),
       nationality: 'FR',
       birthDate: person?.birthDate || '',
       birthPlace: person?.birthPlace || '',
-      birthCountry: inferPlanningBirthCountry(person?.birthPlace || ''),
+      birthCountry,
       identityDocumentType: planningIdentityDocumentLabel(person?.identityDocumentType || ''),
       identityDocumentNumber: person?.identityDocumentNumber || '',
       rank: assignment.assignmentRole,
@@ -304,25 +282,25 @@ function signatureDrawingXml(signatureRow: number): string {
 </xdr:wsDr>`;
 }
 
-function worksheetXml(document: PlanningCrewListDocument): string {
-  const headers = [
-    'No', 'Family name', 'First name', 'Nationality', 'Date of birth', 'Place of birth',
-    'Country of birth', 'Nature of identity document', 'Number of identity document',
-    'Rank or rating', 'Visa/Residence Permit number',
+const CREW_LIST_HEADERS = [
+  'No', 'Family name', 'First name', 'Nationality', 'Date of birth', 'Place of birth',
+  'Country of birth', 'Nature of identity document', 'Number of identity document',
+  'Rank or rating', 'Visa/Residence Permit number',
+];
+
+function crewListRowValues(row: PlanningCrewListRow, index: number): Array<string | number> {
+  return [
+    index + 1, row.familyName, row.firstName, row.nationality,
+    row.birthDate ? row.birthDate.split('-').reverse().join('/') : '', row.birthPlace,
+    row.birthCountry, row.identityDocumentType, row.identityDocumentNumber, row.rank, row.visaNumber,
   ];
-  const bodyRows = document.rows.map((item, index) => rowXml(index + 4, [
-    inlineCell(`A${index + 4}`, index + 1, 5),
-    inlineCell(`B${index + 4}`, item.familyName, 6),
-    inlineCell(`C${index + 4}`, item.firstName, 7),
-    inlineCell(`D${index + 4}`, item.nationality, 7),
-    inlineCell(`E${index + 4}`, item.birthDate ? item.birthDate.split('-').reverse().join('/') : '', 7),
-    inlineCell(`F${index + 4}`, item.birthPlace, 7),
-    inlineCell(`G${index + 4}`, item.birthCountry, 7),
-    inlineCell(`H${index + 4}`, item.identityDocumentType, 7),
-    inlineCell(`I${index + 4}`, item.identityDocumentNumber, 7),
-    inlineCell(`J${index + 4}`, item.rank, 7),
-    inlineCell(`K${index + 4}`, item.visaNumber, 7),
-  ], 23)).join('');
+}
+
+function worksheetXml(document: PlanningCrewListDocument): string {
+  const firstColumnStyles = [5, 6];
+  const bodyRows = document.rows.map((item, index) => rowXml(index + 4, crewListRowValues(item, index).map((value, column) =>
+    inlineCell(`${String.fromCharCode(65 + column)}${index + 4}`, value, firstColumnStyles[column] ?? 7),
+  ), 23)).join('');
   const signatureRow = Math.max(20, document.rows.length + 7);
   const printEndRow = signatureRow + 7;
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -335,7 +313,7 @@ function worksheetXml(document: PlanningCrewListDocument): string {
   <sheetData>
     ${rowXml(1, [inlineCell('A1', 'IMO CREW LIST', 1), inlineCell('D1', document.vesselName, 2), inlineCell('H1', document.watchGroup || 'Toutes les bordées', 3), inlineCell('J1', 'DATE', 2), inlineCell('K1', document.date.split('-').reverse().join('/'), 3)], 30)}
     ${rowXml(2, [], 10)}
-    ${rowXml(3, headers.map((header, index) => inlineCell(`${String.fromCharCode(65 + index)}3`, header, 4)), 38)}
+    ${rowXml(3, CREW_LIST_HEADERS.map((header, index) => inlineCell(`${String.fromCharCode(65 + index)}3`, header, 4)), 38)}
     ${bodyRows}
     ${rowXml(signatureRow, [inlineCell(`B${signatureRow}`, 'Ship owner:', 8)], 22)}
     ${rowXml(signatureRow + 1, [inlineCell(`B${signatureRow + 1}`, document.shipOwnerName, 9)], 22)}
@@ -397,11 +375,7 @@ async function crewListPdfBlob(document: PlanningCrewListDocument, signature: Ui
       'No', 'Family name', 'First name', 'Nationality', 'Date of birth', 'Place of birth',
       'Country of birth', 'Identity document', 'Document number', 'Rank or rating', 'Visa / permit',
     ]],
-    body: document.rows.map((row, index) => [
-      index + 1, row.familyName, row.firstName, row.nationality,
-      row.birthDate ? row.birthDate.split('-').reverse().join('/') : '', row.birthPlace,
-      row.birthCountry, row.identityDocumentType, row.identityDocumentNumber, row.rank, row.visaNumber,
-    ]),
+    body: document.rows.map(crewListRowValues),
     theme: 'grid',
     styles: { font: 'helvetica', fontSize: 6.5, cellPadding: 1.5, fillColor: [255, 255, 255], lineColor: [0, 0, 0], lineWidth: 0.15, textColor: [0, 0, 0], valign: 'middle' },
     headStyles: { fillColor: [255, 255, 255], textColor: [0, 0, 0], fontStyle: 'bold', halign: 'center' },
@@ -431,9 +405,23 @@ function safeFilePart(value: string): string {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
 }
 
-export async function generatePlanningCrewList(document: PlanningCrewListDocument, format: PlanningCrewListFormat, signature: Uint8Array): Promise<PlanningGeneratedCrewList> {
-  if (!signature.length) throw new Error('La signature privée est indisponible.');
-  const blob = format === 'xlsx' ? await crewListXlsxBlob(document, signature) : await crewListPdfBlob(document, signature);
+function crewListCsvCell(value: string | number): string {
+  const text = String(value);
+  // Spreadsheet readers can treat profile fields as formulas even when those fields are quoted.
+  const safe = /^(?:[\t\r\n]|\s*[=+@-])/.test(text.normalize('NFKC')) ? `'${text}` : text;
+  return `"${safe.replaceAll('"', '""')}"`;
+}
+
+function crewListCsvBlob(document: PlanningCrewListDocument): Blob {
+  const lines = [CREW_LIST_HEADERS, ...document.rows.map(crewListRowValues)].map((row) => row.map(crewListCsvCell).join(','));
+  return new Blob(['\ufeff', lines.join('\r\n'), '\r\n'], { type: 'text/csv;charset=utf-8' });
+}
+
+export async function generatePlanningCrewList(document: PlanningCrewListDocument, format: PlanningCrewListFormat, signature?: Uint8Array): Promise<PlanningGeneratedCrewList> {
   const board = document.watchGroup ? `-${safeFilePart(document.watchGroup)}` : '';
-  return { blob, fileName: `crew-list-${safeFilePart(document.vesselName)}${board}-${document.date}.${format}` };
+  const fileName = `crew-list-${safeFilePart(document.vesselName)}${board}-${document.date}.${format}`;
+  if (format === 'csv') return { blob: crewListCsvBlob(document), fileName };
+  if (!signature?.length) throw new Error('La signature privée est indisponible.');
+  const blob = format === 'xlsx' ? await crewListXlsxBlob(document, signature) : await crewListPdfBlob(document, signature);
+  return { blob, fileName };
 }

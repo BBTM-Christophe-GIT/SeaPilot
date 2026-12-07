@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.135.3**, build **2026-12-07.010**, ajoute le format CSV à la crew list du Planning. Le pays de naissance est exporté en code ISO 3166-1 alpha-2, comme prévu par le modèle FAL 5. Le CSV reprend les colonnes d’équipage de la crew list en UTF-8. Aucune migration n’est requise.
+
 La version **3.135.2**, build **2026-12-07.009**, reporte la date et l’heure de départ au premier waypoint. Les missions Hors projet du Planning retrouvent la météo à l’ETA, les cartes SHOM et les hauteurs d’eau aux ports. Quand l’UKC reste à vérifier, le Passage Plan affiche le seuil chiffré de profondeur requise. Déployer le client avant d’appliquer `20261207110127_sea_operation_ukc_required_depth.sql`. [Opérations en mer](./sea-operations.md) · [Calcul et seuil UKC](./sea-operation-copernicus-ukc.md)
 
 La version **3.135.1**, build **2026-12-07.008**, présente les échéances et expirations MARAD sur une frise annuelle de janvier à décembre. Un export PNG dédié reprend la source, l’année et le périmètre choisis. Aucune migration n’est requise. [Guide MARAD](./marad.md)
