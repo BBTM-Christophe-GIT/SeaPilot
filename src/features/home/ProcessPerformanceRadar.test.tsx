@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { StrictMode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ProcessPerformancePanel, ProcessPerformanceRadar } from './ProcessPerformanceRadar';
 import type { ProcessPerformance } from './processPerformance';
@@ -41,8 +42,8 @@ function maradSnapshot(vesselId: number): MaradSnapshot {
   };
 }
 
-function renderMaradRadar() {
-  return render(<MemoryRouter><ProcessPerformancePanel processes={[process()]} entities={[...radarCatalogue]} maradClient={maradClient} /></MemoryRouter>);
+function maradRadar(entities = radarCatalogue) {
+  return <StrictMode><MemoryRouter><ProcessPerformancePanel processes={[process()]} entities={entities} maradClient={maradClient} /></MemoryRouter></StrictMode>;
 }
 
 describe('interactive process radar', () => {
@@ -162,104 +163,159 @@ describe('interactive process radar', () => {
 });
 
 describe('MARAD on the Home radar', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date('2026-12-07T10:00:00Z'));
+    vi.mocked(fetchMaradDirectory).mockReset();
+    vi.mocked(fetchMaradSnapshot).mockReset();
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  async function advance(milliseconds: number) {
+    await act(async () => { await vi.advanceTimersByTimeAsync(milliseconds); });
+  }
+
+  function chooseMenuItem(scope: string, label: string) {
+    fireEvent.click(screen.getByRole('button', { name: `Périmètre du radar : ${scope}` }));
+    fireEvent.click(screen.getByRole('menuitem', { name: label }));
+  }
+
   it('only exposes Maintenance to the current account with MARAD module access', async () => {
     vi.mocked(fetchProcessPerformanceDashboard).mockReset().mockResolvedValue({ processes: [process()], scopeLabel: 'Périmètre compagnie', entities: [...radarCatalogue] });
-    vi.mocked(fetchMaradDirectory).mockReset();
     render(<MemoryRouter><ProcessPerformanceRadar client={maradClient} roles={['marin']} personId={1} moduleKeys={['humanResources']} /></MemoryRouter>);
-    expect(await screen.findByRole('button', { name: 'Détailler Ressources humaines' })).toBeVisible();
+    await advance(500);
+    expect(screen.getByRole('button', { name: 'Détailler Ressources humaines' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Détailler Maintenance' })).toBeNull();
     expect(fetchMaradDirectory).not.toHaveBeenCalled();
   });
 
-  it('only loads live maintenance at the user’s request and intersects the enabled directory with the radar scope', async () => {
-    const user = userEvent.setup();
-    vi.mocked(fetchMaradDirectory).mockReset().mockResolvedValue({ status: 'ready', vessels: [maradVessel(1), maradVessel(3), maradVessel(9)] });
-    vi.mocked(fetchMaradSnapshot).mockReset().mockResolvedValue(maradSnapshot(1));
-    renderMaradRadar();
+  it('does not make automatic MARAD requests from a preview', async () => {
+    vi.mocked(fetchProcessPerformanceDashboard).mockReset().mockResolvedValue({ processes: [process()], scopeLabel: 'Périmètre compagnie', entities: [...radarCatalogue], maradAvailable: true });
+    render(<MemoryRouter><ProcessPerformanceRadar client={maradClient} roles={['admin']} personId={1} moduleKeys={['marad']} allowLiveMarad={false} /></MemoryRouter>);
+    await advance(500);
+    expect(screen.queryByRole('button', { name: 'Détailler Maintenance' })).toBeNull();
+    expect(fetchMaradDirectory).not.toHaveBeenCalled();
+  });
+
+  it('automatically reads only enabled vessels once in StrictMode and keeps manual refresh available', async () => {
+    vi.mocked(fetchMaradDirectory).mockResolvedValue({ status: 'ready', vessels: [maradVessel(1), maradVessel(3), maradVessel(9)] });
+    const updated = maradSnapshot(1);
+    vi.mocked(fetchMaradSnapshot).mockResolvedValueOnce(maradSnapshot(1)).mockResolvedValueOnce({ ...updated, parts: {
+      status: 'ready', summary: { total: 14, stockKnown: 10, stockCompliant: 8, outOfStock: 1, belowMinimum: 1, criticalShortages: 1 },
+    } });
+    const { rerender } = render(maradRadar());
 
     expect(screen.getByRole('button', { name: 'Détailler Maintenance' })).toHaveTextContent('N/D');
-    await user.click(screen.getByRole('button', { name: 'Détailler Maintenance' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Détailler Maintenance' }));
     expect(screen.getByText('Poids : 75 %')).toBeVisible();
     expect(screen.getByText('Poids : 25 %')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Ouvrir le module' })).toHaveAttribute('href', '/modules/marad');
+    await advance(299);
     expect(fetchMaradDirectory).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Charger les données MARAD' }));
+    await advance(1);
 
-    expect(await screen.findByRole('heading', { name: 'Maintenance 70 %' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Maintenance 70 %' })).toBeVisible();
     expect(screen.getByRole('progressbar', { name: 'Tâches de maintenance' })).toHaveAttribute('value', '80');
     expect(screen.getByRole('progressbar', { name: 'Pièces en stock' })).toHaveAttribute('value', '40');
     expect(fetchMaradSnapshot).toHaveBeenCalledExactlyOnceWith(maradClient, 1, expect.any(AbortSignal), 'maintenance');
-    await user.click(screen.getByRole('button', { name: 'Vue globale' }));
-    expect(screen.getByRole('button', { name: 'Détailler Maintenance' })).toHaveTextContent('70 %');
+    rerender(maradRadar([...radarCatalogue].reverse()));
+    await advance(600);
+    expect(fetchMaradDirectory).toHaveBeenCalledTimes(1);
+    expect(fetchMaradSnapshot).toHaveBeenCalledTimes(1);
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Actualiser les données MARAD' })); });
+    expect(screen.getByRole('heading', { name: 'Maintenance 80 %' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Vue globale' }));
+    expect(screen.getByRole('button', { name: 'Détailler Maintenance' })).toHaveTextContent('80 %');
     expect(screen.getByRole('button', { name: 'Détailler Ressources humaines' })).toHaveTextContent('60 %');
+
+    chooseMenuItem('Périmètre compagnie', 'GOURY');
+    expect(screen.getByRole('button', { name: 'Détailler Maintenance' })).toHaveTextContent('80 %');
+    await advance(300);
+    expect(fetchMaradSnapshot).toHaveBeenCalledTimes(2);
   });
 
   it('isolates a selected vessel and never calls MARAD for an office or a vessel with no enabled link', async () => {
-    const user = userEvent.setup();
-    vi.mocked(fetchMaradDirectory).mockReset().mockResolvedValue({ status: 'ready', vessels: [maradVessel(1), maradVessel(9)] });
-    vi.mocked(fetchMaradSnapshot).mockReset();
-    renderMaradRadar();
+    vi.mocked(fetchMaradDirectory).mockResolvedValue({ status: 'ready', vessels: [maradVessel(1), maradVessel(9)] });
+    render(maradRadar());
 
-    await user.click(screen.getByRole('button', { name: 'Périmètre du radar : Périmètre compagnie' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Bureau Cherbourg' }));
-    await user.click(screen.getByRole('button', { name: 'Détailler Maintenance' }));
-    expect(screen.getByRole('button', { name: 'Charger les données MARAD' })).toBeDisabled();
+    chooseMenuItem('Périmètre compagnie', 'Bureau Cherbourg');
+    fireEvent.click(screen.getByRole('button', { name: 'Détailler Maintenance' }));
+    expect(screen.getByRole('button', { name: 'Actualiser les données MARAD' })).toBeDisabled();
+    await advance(500);
     expect(fetchMaradDirectory).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'Périmètre du radar : Bureau Cherbourg' }));
-    await user.click(screen.getByRole('menuitem', { name: 'LANDEMER' }));
-    await user.click(screen.getByRole('button', { name: 'Détailler Maintenance' }));
-    await user.click(screen.getByRole('button', { name: 'Charger les données MARAD' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Aucun navire avec un accès MARAD actif');
+    chooseMenuItem('Bureau Cherbourg', 'LANDEMER');
+    fireEvent.click(screen.getByRole('button', { name: 'Détailler Maintenance' }));
+    await advance(300);
+    expect(screen.getByRole('status')).toHaveTextContent('Aucun navire avec un accès MARAD actif');
     expect(fetchMaradDirectory).toHaveBeenCalledTimes(1);
     expect(fetchMaradSnapshot).not.toHaveBeenCalled();
   });
 
   it('keeps N/D during a partial read and resumes only at the throttled vessel', async () => {
-    const user = userEvent.setup();
-    vi.mocked(fetchMaradDirectory).mockReset().mockResolvedValue({ status: 'ready', vessels: [maradVessel(1), maradVessel(2)] });
-    vi.mocked(fetchMaradSnapshot).mockReset()
+    vi.mocked(fetchMaradDirectory).mockResolvedValue({ status: 'ready', vessels: [maradVessel(1), maradVessel(2)] });
+    vi.mocked(fetchMaradSnapshot)
       .mockResolvedValueOnce(maradSnapshot(1))
       .mockResolvedValueOnce({ ...maradSnapshot(2), parts: { status: 'rate_limited', retryAfter: '2' } })
       .mockResolvedValueOnce(maradSnapshot(2));
-    renderMaradRadar();
-    await user.click(screen.getByRole('button', { name: 'Détailler Maintenance' }));
+    render(maradRadar());
+    fireEvent.click(screen.getByRole('button', { name: 'Détailler Maintenance' }));
 
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
-    try {
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Charger les données MARAD' })); });
-      expect(screen.getByRole('heading', { name: 'Maintenance N/D' })).toBeVisible();
-      expect(screen.getByRole('status')).toHaveTextContent('Lecture suspendue par MARAD');
-      const resume = screen.getByRole('button', { name: 'Reprendre la lecture MARAD' });
-      expect(resume).toBeDisabled();
-      act(() => vi.advanceTimersByTime(2_000));
-      expect(resume).toBeEnabled();
-      await act(async () => { fireEvent.click(resume); });
-      expect(screen.getByRole('heading', { name: 'Maintenance 70 %' })).toBeVisible();
-      expect(vi.mocked(fetchMaradSnapshot).mock.calls.map(([, id]) => id)).toEqual([1, 2, 2]);
-    } finally {
-      vi.useRealTimers();
-    }
+    await advance(300);
+    expect(screen.getByRole('heading', { name: 'Maintenance N/D' })).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent('Lecture suspendue par MARAD');
+    const resume = screen.getByRole('button', { name: 'Reprendre la lecture MARAD' });
+    expect(resume).toBeDisabled();
+    await advance(2_000);
+    expect(resume).toBeEnabled();
+    expect(fetchMaradSnapshot).toHaveBeenCalledTimes(2);
+    await act(async () => { fireEvent.click(resume); });
+    expect(screen.getByRole('heading', { name: 'Maintenance 70 %' })).toBeVisible();
+    expect(vi.mocked(fetchMaradSnapshot).mock.calls.map(([, id]) => id)).toEqual([1, 2, 2]);
   });
 
   it('cancels the old scope before reading another vessel', async () => {
-    const user = userEvent.setup();
-    vi.mocked(fetchMaradDirectory).mockReset().mockResolvedValue({ status: 'ready', vessels: [maradVessel(1), maradVessel(2)] });
+    vi.mocked(fetchMaradDirectory).mockResolvedValue({ status: 'ready', vessels: [maradVessel(1), maradVessel(2)] });
     let finishFirst!: (result: MaradSnapshot) => void;
-    vi.mocked(fetchMaradSnapshot).mockReset().mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve; }))
+    vi.mocked(fetchMaradSnapshot).mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve; }))
       .mockResolvedValueOnce(maradSnapshot(2));
-    renderMaradRadar();
-    await user.click(screen.getByRole('button', { name: 'Détailler Maintenance' }));
-    await user.click(screen.getByRole('button', { name: 'Charger les données MARAD' }));
+    render(maradRadar());
+    await advance(300);
     const firstSignal = vi.mocked(fetchMaradSnapshot).mock.calls[0][2];
-    await user.click(screen.getByRole('button', { name: 'Périmètre du radar : Périmètre compagnie' }));
-    await user.click(screen.getByRole('menuitem', { name: 'LANDEMER' }));
+    chooseMenuItem('Périmètre compagnie', 'LANDEMER');
     expect(firstSignal.aborted).toBe(true);
-    await user.click(screen.getByRole('button', { name: 'Détailler Maintenance' }));
-    await user.click(screen.getByRole('button', { name: 'Charger les données MARAD' }));
-    expect(await screen.findByRole('heading', { name: 'Maintenance 70 %' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Détailler Maintenance' }));
+    await advance(300);
+    expect(screen.getByRole('heading', { name: 'Maintenance 70 %' })).toBeVisible();
     await act(async () => { finishFirst(maradSnapshot(1)); });
     expect(vi.mocked(fetchMaradSnapshot).mock.calls.map(([, id]) => id)).toEqual([1, 2]);
     expect(screen.getByRole('status')).toHaveTextContent('1 / 1 navire avec les deux relevés');
+  });
+
+  it('debounces the fleet scope and goes directly to a quickly selected vessel', async () => {
+    vi.mocked(fetchMaradDirectory).mockResolvedValue({ status: 'ready', vessels: [maradVessel(1), maradVessel(2)] });
+    vi.mocked(fetchMaradSnapshot).mockResolvedValue(maradSnapshot(2));
+    render(maradRadar());
+    chooseMenuItem('Périmètre compagnie', 'LANDEMER');
+    await advance(300);
+    expect(fetchMaradSnapshot).toHaveBeenCalledExactlyOnceWith(maradClient, 2, expect.any(AbortSignal), 'maintenance');
+    expect(screen.getByRole('button', { name: 'Détailler Maintenance' })).toHaveTextContent('70 %');
+  });
+
+  it('allows at most seven two-request snapshots in the rolling minute even across scope changes', async () => {
+    const vessels = Array.from({ length: 8 }, (_, index) => maradVessel(index + 1));
+    vi.mocked(fetchMaradDirectory).mockResolvedValue({ status: 'ready', vessels });
+    vi.mocked(fetchMaradSnapshot).mockImplementation(async (_client, id) => maradSnapshot(id));
+    render(maradRadar(vessels.map(({ id, name }) => ({ id, name, assetKind: 'vessel', processes: [process()] }))));
+    await advance(300);
+    expect(fetchMaradSnapshot).toHaveBeenCalledTimes(7);
+    chooseMenuItem('Périmètre compagnie', 'Navire 8');
+    await advance(59_999);
+    expect(fetchMaradSnapshot).toHaveBeenCalledTimes(7);
+    await advance(1);
+    expect(fetchMaradSnapshot).toHaveBeenCalledTimes(8);
+    expect(fetchMaradSnapshot).toHaveBeenLastCalledWith(maradClient, 8, expect.any(AbortSignal), 'maintenance');
   });
 });

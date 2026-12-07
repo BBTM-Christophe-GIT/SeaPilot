@@ -1,0 +1,197 @@
+.marad-dashboard__charts {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(14rem, 1fr);
+  gap: var(--sp-space-4);
+  min-width: 0;
+}
+
+.marad-chart {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: var(--sp-space-3);
+  color: var(--sp-text);
+}
+
+.marad-chart h3 {
+  margin: 0;
+  color: var(--sp-heading);
+  font-size: 1rem;
+}
+
+.marad-chart p {
+  margin: 0;
+  color: var(--sp-muted);
+  font-size: var(--sp-subtitle-size);
+}
+
+.marad-chart__header,
+.marad-chart__period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-space-2) var(--sp-space-3);
+}
+
+.marad-chart__filter {
+  display: grid;
+  max-width: 100%;
+  gap: var(--sp-space-1);
+  font-size: var(--sp-subtitle-size);
+}
+
+.marad-chart__filter select {
+  width: 100%;
+  min-height: var(--sp-control-height);
+  padding-inline: var(--sp-space-2);
+  font: inherit;
+  color: var(--sp-text);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-control-radius);
+  background: var(--sp-surface);
+}
+
+.marad-chart__period strong {
+  color: var(--sp-heading);
+  font-size: var(--sp-subtitle-size);
+}
+
+.marad-chart__period strong span {
+  display: block;
+  color: var(--sp-muted);
+  font-weight: 400;
+}
+
+.marad-chart__arrows {
+  display: flex;
+  gap: var(--sp-space-1);
+}
+
+.marad-chart__arrows button {
+  min-width: var(--sp-control-height);
+  padding-inline: var(--sp-space-2);
+}
+
+.marad-chart__scroll {
+  overflow: auto;
+  min-width: 0;
+}
+
+.marad-chart__scroll:focus-visible,
+.marad-chart__filter select:focus-visible {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: -2px;
+}
+
+.marad-chart__columns {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--sp-space-1);
+  min-width: 28rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+  font-size: var(--sp-subtitle-size);
+  font-variant-numeric: tabular-nums;
+  color: var(--sp-muted);
+}
+
+.marad-chart__column {
+  display: flex;
+  flex-direction: column;
+  height: 8rem;
+  margin-block-end: var(--sp-space-1);
+  border-bottom: 1px solid var(--sp-border);
+}
+
+.marad-chart__count {
+  color: var(--sp-heading);
+  font-weight: 650;
+}
+
+.marad-chart__columns li[data-current] > span {
+  color: var(--sp-primary);
+  font-weight: 650;
+}
+
+.marad-chart__stack {
+  display: flex;
+  flex: 1;
+  flex-direction: column-reverse;
+  width: min(60%, 2.25rem);
+  margin-inline: auto;
+  padding-block-start: var(--sp-space-1);
+}
+
+.marad-chart__stack span { display: block; }
+.marad-chart [data-chart-tone="primary"] { background-color: var(--sp-primary); }
+.marad-chart [data-chart-tone="success"] { background-color: var(--sp-success); }
+.marad-chart [data-chart-tone="warning"] { background-color: var(--sp-warning); }
+.marad-chart [data-chart-tone="danger"] { background-color: var(--sp-danger); }
+.marad-chart [data-chart-tone="muted"] { background-color: var(--sp-muted); }
+
+.marad-chart__key,
+.marad-chart__stock-bars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-2) var(--sp-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--sp-subtitle-size);
+}
+
+.marad-chart__key li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-space-1);
+}
+
+.marad-chart__key i {
+  width: var(--sp-space-2);
+  height: var(--sp-space-2);
+  border-radius: var(--sp-control-radius);
+}
+
+.marad-chart__stock-bars {
+  display: grid;
+}
+
+.marad-chart__stock-bars li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-space-1) var(--sp-space-2);
+}
+
+.marad-chart__stock-bars strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.marad-chart__stock-track {
+  grid-column: 1 / -1;
+  height: var(--sp-space-2);
+  overflow: hidden;
+  border-radius: var(--sp-control-radius);
+  background: var(--sp-surface-subtle);
+}
+
+.marad-chart__stock-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+@media (max-width: 1050px) {
+  .marad-dashboard__charts { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 640px) {
+  .marad-chart__columns {
+    min-width: 0;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    row-gap: var(--sp-space-3);
+  }
+  .marad-chart__column { height: 6rem; }
+}

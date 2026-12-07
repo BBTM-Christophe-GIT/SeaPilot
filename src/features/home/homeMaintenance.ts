@@ -1,26 +1,29 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { combineMaradMaintenance, MARAD_MAINTENANCE_WEIGHTS, type MaradSnapshot } from '../marad/maradData';
 import { fetchMaradDirectory, fetchMaradSnapshot, maradSnapshotRetryAt } from '../marad/maradQueries';
 import type { ProcessPerformance } from './processPerformance';
 
-const MAX_UNPACED_VESSELS = 7;
-const LARGE_FLEET_INTERVAL = 9_000;
+const AUTO_READ_DELAY = 300;
+// Every snapshot can issue two sequential upstream requests. Seven snapshots leave room under MARAD's 15/minute limit.
+const SNAPSHOTS_PER_MINUTE = 7;
+const RATE_WINDOW = 60_000;
 const clock = new Intl.DateTimeFormat('fr-FR', { timeStyle: 'medium', timeZone: 'Europe/Paris' });
 const readingTime = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Paris' });
 
-interface Batch {
-  vesselIds: number[];
-  readings: MaradSnapshot[];
-  nextIndex: number;
+type ScopeRead = { status: 'loading'; signal: AbortSignal }
+  | { status: 'ready' | 'empty' | 'rate_limited' | 'unconfigured' | 'forbidden' | 'unavailable' };
+
+interface SessionReadings {
+  client: SupabaseClient;
+  enabledIds: ReadonlySet<number> | null;
+  readings: ReadonlyMap<number, MaradSnapshot | null>;
+  scopes: ReadonlyMap<string, ScopeRead>;
 }
 
-interface Reading {
-  client: SupabaseClient;
-  scopeKey: string;
-  signal: AbortSignal;
-  status: 'loading' | 'ready' | 'empty' | 'rate_limited' | 'unconfigured' | 'forbidden' | 'unavailable';
-  batch?: Batch;
+interface Pause {
+  retryAt: number;
+  elapsed: boolean;
 }
 
 function waitForNextReading(milliseconds: number, signal: AbortSignal): Promise<void> {
@@ -36,104 +39,142 @@ function waitForNextReading(milliseconds: number, signal: AbortSignal): Promise<
   });
 }
 
+function settled(readings: ReadonlyMap<number, MaradSnapshot | null>, id: number): boolean {
+  const reading = readings.get(id);
+  return reading === null || (reading !== undefined && reading.jobs.status !== 'rate_limited' && reading.parts.status !== 'rate_limited');
+}
+
 export function useHomeMaintenance(client: SupabaseClient | undefined, vesselIds: number[]) {
-  const [reading, setReading] = useState<Reading>();
-  const [holdUntil, setHoldUntil] = useState<number>();
+  const [session, setSession] = useState<SessionReadings>();
+  const [pause, setPause] = useState<Pause>();
   const pendingRequest = useRef<AbortController>(null);
-  const scopeKey = vesselIds.join(',');
-  const current = reading?.client === client && reading?.scopeKey === scopeKey ? reading : undefined;
-  const batch = current?.batch;
-  const result = batch ? combineMaradMaintenance(batch.readings, batch.vesselIds.length) : null;
+  const budget = useRef<Array<{ expiresAt: number }>>([]);
+  const scopeKey = [...vesselIds].sort((a, b) => a - b).join(',');
+  const current = session?.client === client ? session : undefined;
+  const scope = current?.scopes.get(scopeKey);
+  const enabledIds = current?.enabledIds;
+  const scopedIds = enabledIds ? vesselIds.filter((id) => enabledIds.has(id)) : [];
+  const declared = scopedIds.flatMap((id) => current?.readings.get(id) ?? []);
+  const result = scopedIds.length && scope?.status !== 'unavailable' ? combineMaradMaintenance(declared, scopedIds.length) : null;
+  const loading = scope?.status === 'loading' && !scope.signal.aborted;
+  const requiredResume = scope?.status === 'rate_limited' && (!current || !enabledIds || scopedIds.some((id) => !settled(current.readings, id)));
 
-  useEffect(() => () => {
-    pendingRequest.current?.abort();
-    pendingRequest.current = null;
-  }, [client, scopeKey]);
-
-  useEffect(() => {
-    if (holdUntil === undefined) return;
-    const timer = window.setTimeout(() => setHoldUntil(undefined), Math.max(0, holdUntil - Date.now()));
-    return () => window.clearTimeout(timer);
-  }, [holdUntil]);
-
-  async function load() {
-    if (!client || !vesselIds.length || pendingRequest.current || (holdUntil !== undefined && holdUntil > Date.now())) return;
+  async function load(automatic = false) {
+    if (!client || !scopeKey || pendingRequest.current || (pause && (automatic || pause.retryAt > Date.now()))) return;
+    if (automatic && current && scope && scope.status !== 'loading') {
+      const evaluated = enabledIds && scopedIds.every((id) => settled(current.readings, id));
+      if (scope.status === 'ready' || scope.status === 'empty') {
+        if (evaluated) return;
+      } else if (scope.status !== 'rate_limited' || requiredResume) return;
+    }
     const controller = new AbortController();
     const { signal } = controller;
     pendingRequest.current = controller;
-    const publish = (status: Reading['status'], next?: Batch) => {
-      if (!signal.aborted) setReading({ client, scopeKey, signal, status, batch: next });
+    const publish = (next: ScopeRead, changes?: Partial<Pick<SessionReadings, 'enabledIds' | 'readings'>>) => {
+      if (signal.aborted) return;
+      setSession((previous) => {
+        const sameSession = previous?.client === client ? previous : undefined;
+        return { client, enabledIds: sameSession?.enabledIds ?? null, readings: sameSession?.readings ?? new Map(),
+          ...changes, scopes: new Map(changes?.enabledIds === null ? undefined : sameSession?.scopes).set(scopeKey, next) };
+      });
     };
-    const pause = (retryAt: number, next?: Batch) => {
-      setHoldUntil(retryAt);
-      publish('rate_limited', next);
+    const pauseAt = (retryAt: number) => {
+      setPause({ retryAt, elapsed: false });
+      publish({ status: 'rate_limited' });
     };
-    publish('loading');
+    const resume = Boolean(pause) || requiredResume;
+    const refresh = !automatic && !resume;
+    if (pause) setPause(undefined);
+    const pending: ScopeRead = { status: 'loading', signal };
+    publish(pending);
     try {
       const directory = await fetchMaradDirectory(client, signal);
       if (signal.aborted) return;
       if (directory.status === 'rate_limited') {
-        pause(directory.retryAt, batch);
+        pauseAt(directory.retryAt);
         return;
       }
       if (directory.status !== 'ready') {
-        publish(directory.status);
+        publish({ status: directory.status }, directory.status === 'unavailable' ? undefined : { enabledIds: null, readings: new Map() });
         return;
       }
-      const enabled = new Set(directory.vessels.map(({ id }) => id));
-      const ids = vesselIds.filter((id) => enabled.has(id));
-      if (!ids.length) {
-        publish('empty');
-        return;
-      }
+      const enabledIds = new Set(directory.vessels.map(({ id }) => id));
+      const ids = vesselIds.filter((id) => enabledIds.has(id));
+      const refreshed = refresh ? new Set(ids) : null;
+      const readings = new Map([...(current?.readings ?? [])].filter(([id]) => enabledIds.has(id) && !refreshed?.has(id)));
+      publish(pending, { enabledIds, readings: new Map(readings) });
 
-      const resume = current?.status === 'rate_limited' && batch?.vesselIds.join(',') === ids.join(',');
-      const readings = new Map((resume ? batch?.readings : [])?.map((entry) => [entry.vesselId, entry]));
-      let nextStart = 0;
-      for (let index = resume ? batch.nextIndex : 0; index < ids.length; index++) {
-        if (ids.length > MAX_UNPACED_VESSELS) await waitForNextReading(nextStart - Date.now(), signal);
-        if (signal.aborted) return;
-        nextStart = Date.now() + LARGE_FLEET_INTERVAL;
-        const snapshot = await fetchMaradSnapshot(client, ids[index], signal, 'maintenance');
+      for (const id of ids) {
+        if (settled(readings, id)) continue;
+        let reservation: { expiresAt: number } | undefined;
+        while (!signal.aborted && reservation === undefined) {
+          const now = Date.now();
+          budget.current = budget.current.filter(({ expiresAt }) => expiresAt > now);
+          if (budget.current.length < SNAPSHOTS_PER_MINUTE) {
+            reservation = { expiresAt: now + RATE_WINDOW };
+            budget.current.push(reservation);
+          } else {
+            await waitForNextReading(Math.min(...budget.current.map(({ expiresAt }) => expiresAt)) - now, signal);
+          }
+        }
+        if (!reservation || signal.aborted) return;
+        const charged = reservation;
+        const snapshot = await fetchMaradSnapshot(client, id, signal, 'maintenance').finally(() => {
+          charged.expiresAt = Date.now() + RATE_WINDOW;
+        });
         if (signal.aborted) return;
         if (snapshot.status === 'forbidden' || snapshot.status === 'unconfigured') {
-          publish(snapshot.status);
+          publish({ status: snapshot.status }, { enabledIds: null, readings: new Map() });
           return;
         }
-        if (snapshot.status === 'ready') readings.set(snapshot.vesselId, snapshot);
-        const retryAt = snapshot.status === 'rate_limited' ? snapshot.retryAt
-          : snapshot.status === 'ready' ? maradSnapshotRetryAt(snapshot) : null;
+        if (snapshot.status === 'ready') readings.set(id, snapshot);
+        else if (snapshot.status !== 'rate_limited') readings.set(id, null);
+        publish(pending, { readings: new Map(readings) });
+        const retryAt = snapshot.status === 'rate_limited' ? snapshot.retryAt : snapshot.status === 'ready' ? maradSnapshotRetryAt(snapshot) : null;
         if (retryAt !== null) {
-          pause(retryAt, { vesselIds: ids, readings: [...readings.values()], nextIndex: index });
+          pauseAt(retryAt);
           return;
         }
-        publish('loading', { vesselIds: ids, readings: [...readings.values()], nextIndex: index + 1 });
       }
-      publish('ready', { vesselIds: ids, readings: [...readings.values()], nextIndex: ids.length });
+      publish({ status: ids.length ? 'ready' : 'empty' });
     } catch {
-      publish('unavailable');
+      publish({ status: 'unavailable' });
     } finally {
       if (pendingRequest.current === controller) pendingRequest.current = null;
-      if (signal.aborted) {
-        setReading((previous) => previous?.signal === signal && previous.status === 'loading' ? undefined : previous);
-      }
     }
   }
 
-  let message = 'Données MARAD à consulter à la demande dans ce périmètre.';
-  if (!vesselIds.length || current?.status === 'empty') message = 'N/D · Aucun navire avec un accès MARAD actif dans ce périmètre.';
-  else if (holdUntil !== undefined) message = `Lecture suspendue par MARAD jusqu’à ${clock.format(holdUntil)}.`;
-  else if (current?.status === 'rate_limited') message = 'Lecture MARAD interrompue. Reprenez pour lire les navires restants.';
-  else if (current?.status === 'loading') message = batch
-    ? `Lecture MARAD en cours · ${batch.nextIndex} / ${batch.vesselIds.length} navires traités.` : 'Recherche des navires avec un accès MARAD actif…';
-  else if (current?.status === 'unconfigured') message = 'N/D · L’accès API MARAD doit être configuré.';
-  else if (current?.status === 'forbidden') message = 'N/D · Les données MARAD sont inaccessibles avec ce compte.';
-  else if (current?.status === 'unavailable') message = 'N/D · Les données MARAD sont momentanément indisponibles.';
-  else if (result && batch) {
+  const startAutomatically = useEffectEvent((scheduledClient: SupabaseClient, scheduledScope: string) => {
+    if (client === scheduledClient && scopeKey === scheduledScope) void load(true);
+  });
+  useEffect(() => {
+    const timer = client && scopeKey ? window.setTimeout(() => startAutomatically(client, scopeKey), AUTO_READ_DELAY) : undefined;
+    return () => {
+      window.clearTimeout(timer);
+      pendingRequest.current?.abort();
+      pendingRequest.current = null;
+    };
+  }, [client, scopeKey]);
+
+  useEffect(() => {
+    if (!pause || pause.elapsed) return;
+    const timer = window.setTimeout(() => setPause({ ...pause, elapsed: true }), Math.max(0, pause.retryAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [pause]);
+
+  let message = 'Lecture automatique des données MARAD…';
+  if (!vesselIds.length || (!loading && enabledIds && !scopedIds.length)) message = 'N/D · Aucun navire avec un accès MARAD actif dans ce périmètre.';
+  else if (pause && !pause.elapsed) message = `Lecture suspendue par MARAD jusqu’à ${clock.format(pause.retryAt)}.`;
+  else if (pause || requiredResume) message = 'Lecture MARAD interrompue. Reprenez pour lire les navires restants.';
+  else if (loading) message = result ? `Lecture MARAD en cours · ${result.readings} / ${result.expectedVesselCount} navires relevés.` : 'Recherche des navires avec un accès MARAD actif…';
+  else if (scope?.status === 'unconfigured') message = 'N/D · L’accès API MARAD doit être configuré.';
+  else if (scope?.status === 'forbidden') message = 'N/D · Les données MARAD sont inaccessibles avec ce compte.';
+  else if (scope?.status === 'unavailable') message = 'N/D · Les données MARAD sont momentanément indisponibles.';
+  else if (result && (scope?.status === 'ready' || result.score !== null)) {
     const coverage = `${result.readings} / ${result.expectedVesselCount} ${result.expectedVesselCount === 1 ? 'navire' : 'navires'} avec les deux relevés`;
     if (result.readings !== result.expectedVesselCount) message = `N/D · ${coverage}. Relevé incomplet.`;
     else if (result.score === null) message = `N/D · ${coverage}. Ce périmètre doit contenir des tâches évaluables et des quantités de stock connues.`;
-    else message = `${coverage} · ${readingTime.format(Math.max(...batch.readings.map(({ checkedAt }) => Date.parse(checkedAt))))}.`;
+    else message = `${coverage} · ${readingTime.format(Math.max(...declared.map(({ checkedAt }) => Date.parse(checkedAt))))}.`;
   }
 
   const process: ProcessPerformance = {
@@ -147,7 +188,6 @@ export function useHomeMaintenance(client: SupabaseClient | undefined, vesselIds
     ],
   };
 
-  const loading = current?.status === 'loading';
-  const label = current?.status === 'rate_limited' ? 'Reprendre la lecture MARAD' : result ? 'Actualiser les données MARAD' : 'Charger les données MARAD';
-  return { process, load, loading, label, disabled: loading || holdUntil !== undefined || !vesselIds.length };
+  const label = pause || requiredResume ? 'Reprendre la lecture MARAD' : 'Actualiser les données MARAD';
+  return { process, load, loading, label, disabled: loading || pause?.elapsed === false || !vesselIds.length };
 }
