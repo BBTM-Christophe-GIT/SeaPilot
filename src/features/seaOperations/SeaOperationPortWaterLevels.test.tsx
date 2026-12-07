@@ -59,6 +59,36 @@ describe('port water-level snapshots', () => {
     expect(fetchLevel).toHaveBeenCalledTimes(2);
   });
 
+  it('fetches both ports for a planning occurrence without a catalogue project, using its day and vessel', async () => {
+    vi.useFakeTimers();
+    const payload = voyage();
+    payload.planning = { ...payload.planning!, operationId: '4:2', projectId: '' };
+    payload.vessel.departurePort = 'Port de Cherbourg';
+    payload.vessel.arrivalPort = 'Port du Havre';
+    const onCapture = vi.fn();
+    const fetchLevel = vi.fn(async (_url: string, request: RequestInit) => {
+      const { portKey, eta, latitude, longitude } = JSON.parse(String(request.body));
+      return Response.json({ ...level, portKey, etaUtc: seaOperationEtaUtc(eta), latitude, longitude,
+        sampleLatitude: latitude, sampleLongitude: longitude });
+    });
+    vi.stubGlobal('fetch', fetchLevel);
+
+    render(<SeaOperationPortWaterLevels client={client} payload={payload} active disabled={false} onCapture={onCapture} />);
+    await act(() => vi.advanceTimersByTimeAsync(600));
+
+    expect(fetchLevel).toHaveBeenCalledTimes(2);
+    for (const [url, options] of fetchLevel.mock.calls) {
+      expect(url).toBe('/api/sea-operation-ukc');
+      expect(options.headers).toMatchObject({ Authorization: 'Bearer captain-fixture' });
+      expect(JSON.parse(String(options.body))).toMatchObject({ purpose: 'port-water-level', projectId: '', vesselId: '2',
+        transit: { date: '2099-01-20', vesselId: '2' } });
+    }
+    expect(onCapture).toHaveBeenCalledWith('departure', expect.objectContaining({ portName: 'Port de Cherbourg' }), client);
+    expect(onCapture).toHaveBeenCalledWith('arrival', expect.objectContaining({ portName: 'Port du Havre' }), client);
+    expect(payload.transit).toBeUndefined();
+    expect(payload.planning.operationId).toBe('4:2');
+  });
+
   it('shows the computed depth separately from unavailable port UKC and links official nautical sources', () => {
     const payload = voyage();
     payload.vessel.arrivalPort = 'Le Havre';

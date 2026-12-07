@@ -91,8 +91,14 @@ export function retainSeaOperationWeather(payload: SeaOperationPayload, weather:
 }
 
 export function seaOperationWeatherReference(payload: SeaOperationPayload): Pick<SeaOperationWeatherCaptureContext, 'projectId' | 'transit'> {
-  return payload.transit ? { projectId: '', transit: { date: payload.transit.date, vesselId: payload.vessel.id } }
-    : { projectId: payload.planning?.projectId ?? '' };
+  if (payload.transit) return { projectId: '', transit: { date: payload.transit.date, vesselId: payload.vessel.id } };
+  const projectId = payload.planning?.projectId ?? '';
+  if (!projectId && payload.planning?.operationId.trim()) {
+    // The existing Transit API authorizes the vessel and day. A standalone mission uses that scope only for requests.
+    const vesselDay = { date: payload.planning.date, vesselId: payload.vessel.id };
+    if (isSeaOperationTransitRequestContext(vesselDay)) return { projectId, transit: vesselDay };
+  }
+  return { projectId };
 }
 
 /** Apply the automatic default only in edit flows, leaving historical snapshots intact. */

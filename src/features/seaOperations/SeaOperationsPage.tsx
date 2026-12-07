@@ -285,6 +285,7 @@ export function SeaOperationsPage() {
   const linkedToPlanning = Boolean(draft.planning?.operationId);
   const linkedToCaptainContext = Boolean(draft.transit || linkedToPlanning);
   const contextDate = seaOperationContextDate(draft);
+  const weatherReference = seaOperationWeatherReference(draft);
   const usesVesselContext = Boolean(draft.transit || linkedToPlanning && (!selectedMission || selectedMission.vessel.id !== draft.vessel.id));
   const matchingVesselContext = vesselContext?.client === client && vesselContext.context.date === contextDate
     && vesselContext.context.vesselId === draft.vessel.id ? vesselContext.context : null;
@@ -448,7 +449,9 @@ export function SeaOperationsPage() {
         const vessel = data?.vessels.find((source) => String(source.id) === current.vessel.id);
         const source = mission.vessel.id !== current.vessel.id || mission.vessel.weatherMatrix === undefined ? vessel : mission.vessel;
         const captureMission = (value: SeaOperationPayload) => {
-          const prepared = captureVesselDraft(captureVesselMatrix(value, source), vessel);
+          const linked = value.planning && !value.planning.projectId && mission.projectId
+            ? { ...value, planning: { ...value.planning, projectId: mission.projectId } } : value;
+          const prepared = captureVesselDraft(captureVesselMatrix(linked, source), vessel);
           const { levels, pending, unavailable } = latestNavigation.current;
           return pending || unavailable ? prepared : captureRouteEtas(prepared, data?.vessels, levels, mission.projectIsTowage);
         };
@@ -1340,7 +1343,7 @@ export function SeaOperationsPage() {
                 <SeaOperationUkcField payload={draft} point={point} index={index} disabled={!editable || signed || busy || exporting} readOnly={signed || !editable} showDraftThreshold
                   onChange={patch => waypointUpdate(index, patch)} status={signed || ukcRequests.client !== client ? undefined : ukcRequests.statuses[ukcRequestKey(seaOperationUkcReference(draft), point)]} />
                 <div role="cell" className="so-passage-field is-vhf"><span>Contacts VHF</span><p>{navigation.vhf.split('\n\n').map((contact) => contact.replace(/\n/g, ' · ')).join('\n')}</p></div>
-                {!signed && editable && <div role="cell" className="so-passage-field is-weather"><span>Météo à l’ETA</span><SeaOperationWeatherCard point={point} matrix={draft.vessel.weatherMatrix} compact variant="editor" requestStatus={(weatherRequests.client === client ? weatherRequests.statuses[weatherRequestKey(seaOperationWeatherReference(draft), point)] : undefined) || initialSeaOperationWeatherStatus(seaOperationWeatherReference(draft), point)} /></div>}
+                {!signed && editable && <div role="cell" className="so-passage-field is-weather"><span>Météo à l’ETA</span><SeaOperationWeatherCard point={point} matrix={draft.vessel.weatherMatrix} compact variant="editor" requestStatus={(weatherRequests.client === client ? weatherRequests.statuses[weatherRequestKey(weatherReference, point)] : undefined) || initialSeaOperationWeatherStatus(weatherReference, point)} /></div>}
                 <div role="cell" className="so-passage-field is-eta"><span>ETA · date et heure</span>{signed || !editable
                   ? <p className="so-passage-eta-summary" aria-label={`ETA · date et heure · point ${index + 1}`}>{navigation.eta}{point.eta.includes('T') && <small>Heure de Paris</small>}</p>
                   : <>
@@ -1358,7 +1361,7 @@ export function SeaOperationsPage() {
             {draft.waypoints.length === 0 && <div className="so-waypoint-empty" role="row"><div role="cell">Ajoutez le premier point de passage.</div></div>}
           </div>
           <button type="button" className="so-secondary sp-button sp-button--secondary" disabled={exporting} onClick={() => addWaypoint()}><Plus size={16} />Ajouter un point de passage</button>
-          <div hidden={signed || !editable}><SeaOperationWeatherPanel client={client} projectId={draft.planning?.projectId || ''} transit={draft.transit ? { date: draft.transit.date, vesselId: draft.vessel.id } : undefined} waypoints={draft.waypoints} preview={previewMode} active={editing && editable && !signed} readOnly={signed || !editable} validatedAt={record?.signedAt} observations={record?.weatherObservations} compact onWeatherLoaded={retainWeather} onStatusChange={receiveWeatherStatuses} /></div>
+          <div hidden={signed || !editable}><SeaOperationWeatherPanel client={client} {...weatherReference} waypoints={draft.waypoints} preview={previewMode} active={editing && editable && !signed} readOnly={signed || !editable} validatedAt={record?.signedAt} observations={record?.weatherObservations} compact onWeatherLoaded={retainWeather} onStatusChange={receiveWeatherStatuses} /></div>
           <SeaOperationUkcPanel client={client} payload={draft} active={editing && editable && !signed} readOnly={signed || !editable} preview={previewMode}
             onUkcLoaded={retainUkc} onStatusChange={receiveUkcStatuses} />
           </fieldset>
@@ -1374,7 +1377,7 @@ export function SeaOperationsPage() {
           <div id="sea-operation-documents-panel" className="so-documents-view" hidden={!documentsOpen}>{documentsOpen && <SeaOperationProjectDocuments client={client} projectId={draft.planning?.projectId || ''} accessKey={`${data ? recoveryKey(data) : ''}:${roles.join(',')}`} canManage={canManageProjectDocuments} disabled={busy || exporting} showWithoutProject />}</div>
           {record && step === 2 && <SeaOperationRecordedWeather record={record} hasUnsavedChanges={dirty} loading={historyLoading} onRefresh={() => void refreshWeatherHistory()} />}
           {step === 2 && <SeaOperationRadioPanel waypoints={draft.waypoints} />}
-          {step === 2 && <SeaOperationChartsPanel client={client} projectId={draft.planning?.projectId || ''} transit={draft.transit ? { date: draft.transit.date, vesselId: draft.vessel.id } : undefined} waypoints={draft.waypoints} charts={draft.charts} onChartsChange={charts => { if (canEditMap()) update({ charts }); }} canEdit={editable && !busy && !signed} preview={previewMode} active />}
+          {step === 2 && <SeaOperationChartsPanel client={client} {...weatherReference} waypoints={draft.waypoints} charts={draft.charts} onChartsChange={charts => { if (canEditMap()) update({ charts }); }} canEdit={editable && !busy && !signed} preview={previewMode} active />}
           {step === 3 && <div className="so-signature-footer">{signed ? <p><CheckCircle2 size={18} />Décision signée par {record.signedByName} le {formatDate(record.signedAt)}. Cette fiche est figée.</p> : <p>{canSign ? 'La signature enregistre votre identité et fige définitivement cette fiche.' : 'La signature est réservée au compte réel du Capitaine affecté au navire. Enregistrez la préparation pour lui transmettre la fiche.'}</p>}</div>}
         </div>
         <div className="so-editor-document-pane" hidden={compactLayout && mobilePane === 'form'}><SeaOperationPreview draft={draft} record={record} signatureImageUrl={captainSignature?.url} hasUnsavedChanges={dirty} onChangeStep={changeStep} /></div>

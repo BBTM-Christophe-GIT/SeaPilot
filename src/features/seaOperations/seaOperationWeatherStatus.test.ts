@@ -16,7 +16,7 @@ describe('inline weather acquisition status', () => {
     expect(initialSeaOperationWeatherStatus({ ...reference, transit: { ...reference.transit, vesselId: '' } }, point).loading).toBe(false);
   });
   it('identifies incomplete inputs before starting a forecast', () => {
-    expect(initialSeaOperationWeatherStatus('', point).error).toContain('projet du planning');
+    expect(initialSeaOperationWeatherStatus('', point).error).toContain('mission du Planning');
     expect(initialSeaOperationWeatherStatus('1', { ...point, latitude: '' }).error).toContain('latitude');
     expect(initialSeaOperationWeatherStatus('1', { ...point, eta: '12:00' }).error).toContain('ETA complète');
     expect(initialSeaOperationWeatherStatus('1', { ...point, eta: '2026-10-25T02:30' }).error).toBeTruthy();

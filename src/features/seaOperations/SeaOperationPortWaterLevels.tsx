@@ -7,7 +7,8 @@ import { seaDistanceNm, seaWaypointPosition } from './seaOperationNavigation';
 import { isPortWaterLevel, PORT_WATER_LEVEL_ROLES, PORT_WATER_LEVEL_SOURCES, portWaterLevelDistanceKm, portWaterLevelInput, portWaterLevelText,
   retainedPortWaterLevel, type PortWaterLevelRole, type PortWaterLevelSnapshot } from './seaOperationPortWaterLevel';
 import { formatSeaOperationRequiredDepth, seaOperationRequiredDepthMeters } from './seaOperationUkc';
-import { seaOperationUkcReference, waypointUkcSnapshot } from './seaOperationWaypointSnapshots';
+import { seaOperationUkcReference, seaOperationWeatherReference, waypointUkcSnapshot } from './seaOperationWaypointSnapshots';
+import { isSeaOperationTransitRequestContext } from './seaOperationWeatherModel';
 
 const roles = { departure: 'Départ', arrival: 'Arrivée' };
 const distance = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
@@ -37,10 +38,10 @@ export function SeaOperationPortWaterLevels({ client, payload, active, disabled,
   signed?: boolean;
   onCapture: (role: PortWaterLevelRole, level: PortWaterLevelSnapshot, sourceClient: SupabaseClient) => void;
 }) {
-  const { vessel, planning, transit } = payload;
+  const { vessel } = payload;
   const { departurePort, arrivalPort, etd, eta, id: vesselId } = vessel;
-  const projectId = planning?.projectId || '';
-  const transitDate = transit?.date;
+  const { projectId, transit } = seaOperationWeatherReference(payload);
+  const transitDate = isSeaOperationTransitRequestContext(transit) ? transit.date : undefined;
   const requests = useMemo(() => portRequests(departurePort, arrivalPort, etd, eta), [departurePort, arrivalPort, etd, eta]);
   const canRequest = Boolean(vesselId && (projectId || transitDate));
   const requestKey = JSON.stringify([projectId, transitDate, vesselId, departurePort, arrivalPort, etd, eta]);

@@ -16,7 +16,7 @@ export function initialSeaOperationWeatherStatus(reference: SeaOperationWeatherR
   const { projectId, transit } = typeof reference === 'string' ? { projectId: reference } : reference;
   const stored = waypointWeatherSnapshot(point);
   if (stored) return { loading: false };
-  if (!projectId && !isSeaOperationTransitRequestContext(transit)) return { loading: false, error: 'Sélectionnez un projet du planning ou un navire et une date de Transit pour consulter la météo.' };
+  if (!projectId && !isSeaOperationTransitRequestContext(transit)) return { loading: false, error: 'Sélectionnez une mission du Planning ou indiquez le navire et la date du Transit pour consulter la météo.' };
   if (!seaWaypointPosition(point)) return { loading: false, error: 'Renseignez la latitude et la longitude pour consulter la météo.' };
   try { seaOperationEtaUtc(point.eta); }
   catch (error) { return { loading: false, error: (error as Error).message }; }

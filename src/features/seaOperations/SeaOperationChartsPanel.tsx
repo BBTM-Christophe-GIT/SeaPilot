@@ -70,7 +70,7 @@ export function SeaOperationChartsPanel({ client, projectId, transit, waypoints,
   return <section className="so-charts-panel" aria-label="Cartes SHOM aux points de passage">
     <div className="so-weather-heading"><h3><Map size={17} aria-hidden="true" />Cartes SHOM aux points de passage</h3><button type="button" className="sp-button sp-button--secondary" disabled={!hasContext || !waypoints.length || current?.loading} onClick={() => setAttempt((value) => value + 1)}><RefreshCw size={14} aria-hidden="true" />Actualiser les cartes</button></div>
     <p className="so-help">Recherche automatique à partir de la latitude et de la longitude, sans attendre l’ETA. Les cartes sont classées de l’échelle la plus détaillée à la plus générale.</p>
-    {!hasContext ? <p>Sélectionnez le projet du planning ou le navire et la date du Transit pour rechercher les cartes.</p> : !waypoints.length ? <p>Ajoutez un point de passage avec ses coordonnées.</p> : <ul className="so-chart-points">{waypoints.map((point, index) => {
+    {!hasContext ? <p>Sélectionnez une mission du Planning ou indiquez le navire et la date du Transit pour rechercher les cartes.</p> : !waypoints.length ? <p>Ajoutez un point de passage avec ses coordonnées.</p> : <ul className="so-chart-points">{waypoints.map((point, index) => {
       const result = current?.results[`${index}:${point.id}`];
       const lookup = result?.lookup;
       return <li key={`${index}:${point.id}`}><details open={waypoints.length === 1}>

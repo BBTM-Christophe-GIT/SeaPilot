@@ -71,7 +71,7 @@ describe('waypoint weather', () => {
     expect(screen.getByText(/ETA complète/)).toBeVisible();
     expect(screen.getByText('Renseignez la latitude et la longitude.')).toBeVisible();
     view.rerender(<SeaOperationWeatherPanel client={client} projectId="" waypoints={[point]} />);
-    expect(screen.getByText(/Sélectionnez le projet/)).toBeVisible();
+    expect(screen.getByText(/Sélectionnez une mission du Planning/)).toBeVisible();
   });
   it('keeps wind when swell is not available and exposes network errors', async () => {
     vi.mocked(fetchSeaOperationWaypointWeather).mockResolvedValueOnce({ ...weather, waves: null, wavesMessage: 'Houle hors horizon.' }).mockRejectedValueOnce(new Error('Connexion météo indisponible.'));

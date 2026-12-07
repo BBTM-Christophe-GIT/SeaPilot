@@ -2159,6 +2159,59 @@ describe('Opération en Mer with authenticated server permission fixtures', () =
     expect(saveSeaOperation).not.toHaveBeenCalled();
   });
 
+  it('loads forecasts and charts for a Planning mission without a catalogue project and keeps the original mission on save', async () => {
+    const date = seaOperationToday();
+    const mission = { ...plannedMissions(date)[1], projectId: '', project: 'HP - Remorquage côtier', client: '', clientContact: '', description: '' };
+    const draft = waypointCaptureDraft(mission);
+    draft.waypoints[0].eta = `${new Date(Date.now() + 86400000).toISOString().slice(0, 10)}T14:00`;
+    const record = recordFixture(captainAccount, { draft });
+    const { client } = renderAccount(captainAccount, record, 1, [mission]);
+    vi.mocked(saveSeaOperation).mockImplementation(async (_client, saved) => ({ ...record, version: 4, draft: structuredClone(saved) }));
+
+    await openRecord(record);
+    expect(formQueries().getByLabelText('Projet')).toHaveValue(seaOperationPlanningChoiceKey({ ...mission, date }));
+    fireEvent.click(stepButton(2));
+    const reference = { projectId: '', transit: { date, vesselId: mission.vessel.id } };
+    expect(weatherPanelMock).toHaveBeenLastCalledWith(expect.objectContaining({ client, ...reference, active: true }));
+    expect(chartsPanelMock).toHaveBeenLastCalledWith(expect.objectContaining({ client, ...reference, active: true }));
+    expect(formQueries().queryByText(/Sélectionnez (?:un projet du planning|une mission du Planning)/i)).not.toBeInTheDocument();
+    expect(formQueries().getByText('Chargement des prévisions météo…')).toBeVisible();
+
+    const point = draft.waypoints[0];
+    const etaUtc = seaOperationEtaUtc(point.eta);
+    const forecast = waypointWeather();
+    const weather = { ...forecast, etaUtc, wind: { ...forecast.wind!, time: etaUtc }, waves: { ...forecast.waves!, time: etaUtc } };
+    await act(async () => capturingWeatherPanel().onWeatherLoaded!(weather, { ...waypointWeatherContext(draft), ...reference }, client));
+    expect(capturingWeatherPanel().waypoints[0].weather).toEqual(weather);
+
+    await saveDraft();
+    expect(await formQueries().findByText('Brouillon enregistré.')).toBeVisible();
+    const saved = vi.mocked(saveSeaOperation).mock.calls[0][1];
+    expect(saved.planning).toEqual(draft.planning);
+    expect(saved.transit).toBeUndefined();
+    expect(saved.waypoints[0].weather).toEqual(weather);
+  });
+
+  it('recovers the catalogue project id of an existing Planning draft without replacing entered voyage data', async () => {
+    const mission = plannedMissions()[1];
+    const draft = waypointCaptureDraft({ ...mission, projectId: '' });
+    const record = recordFixture(captainAccount, { draft });
+    const { client } = renderAccount(captainAccount, record, 1, [mission]);
+    vi.mocked(saveSeaOperation).mockImplementation(async (_client, saved) => ({ ...record, version: 4, draft: structuredClone(saved) }));
+
+    await openRecord(record);
+    await waitFor(() => expect(weatherPanelMock).toHaveBeenLastCalledWith(expect.objectContaining({ client, projectId: mission.projectId, active: true })));
+    expect(weatherPanelMock.mock.lastCall![0].transit).toBeUndefined();
+    expect(formQueries().getByLabelText('Description de l’opération')).toHaveValue(draft.description);
+    expect(capturingWeatherPanel().waypoints).toEqual(draft.waypoints);
+    await saveDraft();
+    expect(await formQueries().findByText('Brouillon enregistré.')).toBeVisible();
+    const saved = vi.mocked(saveSeaOperation).mock.calls[0][1];
+    expect(saved.planning).toEqual({ ...draft.planning, projectId: mission.projectId });
+    expect(saved.vessel).toMatchObject(draft.vessel);
+    expect(saved.waypoints).toMatchObject(draft.waypoints);
+  });
+
   it('keeps weather acquisition active across preparation steps and accepts its completion after leaving the Passage Plan', async () => {
     const draft = waypointCaptureDraft();
     const record = recordFixture(captainAccount, { draft });

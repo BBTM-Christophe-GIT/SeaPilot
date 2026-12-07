@@ -64,7 +64,7 @@ export function seaOperationForecastGrid(point: Pick<SeaOperationForecastGrid, '
   return { latitude, longitude, distanceKm: 6371.0088 * 2 * Math.asin(Math.sqrt(Math.min(1, angle))) };
 }
 
-/** The explicit business day and real vessel replace a project ID for a Transit request. */
+/** An explicit operation day and vessel authorize a request without a catalog project. */
 export function isSeaOperationTransitRequestContext(value: unknown): value is SeaOperationTransitRequestContext {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const context = value as Record<string, unknown>;
