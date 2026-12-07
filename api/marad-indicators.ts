@@ -44,7 +44,7 @@ type MaradFailureDetails =
   | { reason: 'http_status'; upstreamStatus: number }
   | { reason: 'invalid_json' | 'not_array' | 'invalid_job' | 'invalid_critical' }
   | { reason: 'invalid_status'; statusType: string }
-  | { reason: 'missing_status' | 'missing_critical'; alternateCase: boolean };
+  | { reason: 'missing_status' | 'missing_critical' };
 
 class MaradUpstreamFailure extends Error {
   readonly details: MaradFailureDetails;
@@ -146,6 +146,12 @@ async function authorizedFleet(actor: SupabaseClient, companyId: number, request
   }
 }
 
+function readMaradJobField(job: Record<string, unknown>, key: 'status' | 'critical'): unknown {
+  if (Object.hasOwn(job, key)) return job[key];
+  const alternateKey = Object.keys(job).find(name => name.toLowerCase() === key);
+  return alternateKey === undefined ? undefined : job[alternateKey];
+}
+
 function calculateIndicators(jobs: unknown) {
   if (!Array.isArray(jobs)) throw new MaradUpstreamFailure({ reason: 'not_array' });
   let overdueCriticalTasks = 0;
@@ -153,23 +159,17 @@ function calculateIndicators(jobs: unknown) {
     if (!job || typeof job !== 'object' || Array.isArray(job)) {
       throw new MaradUpstreamFailure({ reason: 'invalid_job' });
     }
-    if (!('status' in job)) {
-      const alternateCase = Object.keys(job).some(key => key.toLowerCase() === 'status');
-      throw new MaradUpstreamFailure({ reason: 'missing_status', alternateCase });
-    }
-    const status = job.status;
+    const fields = job as Record<string, unknown>;
+    const status = readMaradJobField(fields, 'status');
+    if (status === undefined) throw new MaradUpstreamFailure({ reason: 'missing_status' });
     if (typeof status !== 'string' || status.toLowerCase() !== 'overdue') {
       const statusType = status === null ? 'null' : Array.isArray(status) ? 'array' : typeof status;
       throw new MaradUpstreamFailure({ reason: 'invalid_status', statusType });
     }
-    if (!('critical' in job)) {
-      const alternateCase = Object.keys(job).some(key => key.toLowerCase() === 'critical');
-      throw new MaradUpstreamFailure({ reason: 'missing_critical', alternateCase });
-    }
-    if (typeof job.critical !== 'boolean') {
-      throw new MaradUpstreamFailure({ reason: 'invalid_critical' });
-    }
-    if (job.critical) overdueCriticalTasks++;
+    const critical = readMaradJobField(fields, 'critical');
+    if (critical === undefined) throw new MaradUpstreamFailure({ reason: 'missing_critical' });
+    if (typeof critical !== 'boolean') throw new MaradUpstreamFailure({ reason: 'invalid_critical' });
+    if (critical) overdueCriticalTasks++;
   }
   return { overdueTasks: jobs.length, overdueCriticalTasks };
 }
