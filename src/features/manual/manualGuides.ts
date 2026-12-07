@@ -346,13 +346,13 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
     reminders: ['Une note émise et un envoi réussi sont deux étapes distinctes : contrôlez leur confirmation.', 'Modifier un véhicule ne change pas les notes déjà émises.'],
   },
   marad: {
-    purpose: 'Ouvrir Marad Online et consulter les indicateurs du navire pilote.',
-    access: 'Les indicateurs sont en lecture seule. Pour les profils Marin et Capitaine, leur accès dépend des affectations au navire pilote.',
+    purpose: 'Ouvrir Marad Online et consulter les tâches de maintenance en retard sur votre flotte.',
+    access: 'Les indicateurs sont en lecture seule. Les profils Marin et Capitaine consultent les navires auxquels ils sont affectés.',
     steps: [
       { title: 'Ouvrir Marad Online', detail: 'Dans Maintenance, choisissez Marad, puis Ouvrir MARAD. L’application s’ouvre dans un nouvel onglet avec les droits de votre compte Marad.' },
-      { title: 'Consulter les indicateurs', detail: 'Si l’accès API a été configuré, choisissez Charger les indicateurs pour consulter les tâches de maintenance en retard et les échéances des certificats.' },
+      { title: 'Consulter les indicateurs', detail: 'Choisissez la flotte ou l’un des navires proposés, puis chargez les indicateurs. SeaPilot affiche le nombre de tâches en retard et, parmi elles, le nombre de tâches critiques.' },
     ],
-    reminders: ['Pour saisir une intervention ou modifier une tâche, utilisez Marad Online.'],
+    reminders: ['Une lecture partielle indique que les données de certains navires sont indisponibles.', 'Pour saisir une intervention ou modifier une tâche, utilisez Marad Online.'],
   },
   technicalDocuments: {
     purpose: 'Identifier l’espace prévu pour les documents techniques.',

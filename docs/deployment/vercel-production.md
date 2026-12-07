@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.132.0**, build **2026-12-07.001**, étend **Maintenance → Marad** à la flotte accessible. Le module affiche par navire les tâches en retard et les tâches critiques tirées de `GET /api/JobOperations`. La configuration utilise une clé MARAD par société. Aucune migration requise. Voir le [guide Marad](./marad.md).
+
 La version **3.131.0**, build **2026-12-03.008**, ouvre Marad Online dans un nouvel onglet depuis **Maintenance → Marad**. Après configuration de son accès API, le module affiche à la demande les indicateurs de maintenance et de certificats du navire pilote. Consulter le [guide Marad](./marad.md) pour configurer le pilote dans Vercel.
 
 La version **3.130.15**, build **2026-12-03.007**, ajoute **Quantité de déchets** à la collecte des déchets dans **Demande d’escale**. La valeur saisie est reprise dans l’aperçu, le mail copié et le brouillon Gmail. Aucune migration n’est requise. Voir [Demande d’escale](./port-call-requests.md).

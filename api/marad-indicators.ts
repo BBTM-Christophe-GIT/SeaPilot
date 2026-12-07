@@ -1,18 +1,21 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-const MARAD_ORIGIN = 'https://external.marad.ms';
+const MARAD_JOBS_URL = 'https://external02.marad.ms/api/JobOperations';
 const OFFICE_ROLES = ['admin', 'direction', 'armement'];
 const FIELD_ROLES = ['marin', 'capitaine'];
 const HEADERS = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
-const PARIS_DATE = new Intl.DateTimeFormat('fr-FR', {
-  timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit',
-});
+const FLEET_PAGE_SIZE = 200;
+const MARAD_NAME_COLLATOR = new Intl.Collator('en', { sensitivity: 'base', usage: 'search' });
 
-interface Pilot {
-  apiKey: string;
-  companyId: number;
-  vesselId: number;
-  maradVesselName: string;
+interface Vessel {
+  id: number;
+  name: string;
+  lengthOverall: string | null;
+}
+
+interface FleetAccess {
+  vessels: Vessel[];
+  assigned: Set<number> | null;
 }
 
 interface Dependencies {
@@ -31,17 +34,40 @@ class MaradRateLimit extends Error {
   }
 }
 
-function configuredPilot(getEnv: Dependencies['getEnv']): Pilot | null {
-  const apiKey = getEnv('MARAD_API_KEY')?.trim() || '';
-  const companyId = getEnv('MARAD_SEAPILOT_COMPANY_ID')?.trim() || '';
-  const vesselId = getEnv('MARAD_SEAPILOT_VESSEL_ID')?.trim() || '';
-  const maradVesselName = getEnv('MARAD_VESSEL_NAME')?.trim() || '';
-  const validId = (id: string) => /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id));
-  if (!apiKey || !maradVesselName || !validId(companyId) || !validId(vesselId)) return null;
-  return { apiKey, companyId: Number(companyId), vesselId: Number(vesselId), maradVesselName };
+function positiveId(value: string) {
+  const id = Number(value);
+  return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(id) ? id : null;
 }
 
-async function authorizedVessel(actor: SupabaseClient, pilot: Pilot): Promise<string | null> {
+function isVesselId(id: unknown): id is number {
+  return typeof id === 'number' && Number.isSafeInteger(id) && id > 0;
+}
+
+function configuredNames(getEnv: Dependencies['getEnv']): Map<number, string> | null {
+  const overrides = getEnv('MARAD_VESSEL_NAMES')?.trim() || '';
+  const names = new Map<number, string>();
+  if (overrides) {
+    let configured: unknown;
+    try {
+      configured = JSON.parse(overrides);
+    } catch {
+      return null;
+    }
+    if (!configured || typeof configured !== 'object' || Array.isArray(configured)) return null;
+    for (const [key, value] of Object.entries(configured)) {
+      const id = positiveId(key);
+      if (id === null || typeof value !== 'string' || !value.trim()) return null;
+      names.set(id, value.trim());
+    }
+  }
+
+  const legacyId = positiveId(getEnv('MARAD_SEAPILOT_VESSEL_ID')?.trim() || '');
+  const legacyName = getEnv('MARAD_VESSEL_NAME')?.trim();
+  if (legacyId !== null && legacyName && !names.has(legacyId)) names.set(legacyId, legacyName);
+  return names;
+}
+
+async function authorizedFleet(actor: SupabaseClient, companyId: number, requestedId: number | null): Promise<FleetAccess | null> {
   const { data: permissions, error: permissionsError } = await actor.from('role_module_permissions')
     .select('role_key').eq('module_key', 'marad').eq('is_visible', true);
   if (permissionsError || !permissions) throw new Error('Unable to verify MARAD module permissions');
@@ -49,49 +75,45 @@ async function authorizedVessel(actor: SupabaseClient, pilot: Pilot): Promise<st
   const hasVisibleRole = async (roles: string[]) => {
     const required_roles = roles.filter(role => visibleRoles.has(role));
     if (required_roles.length === 0) return false;
-    const { data, error } = await actor.rpc('has_company_role', { target_company_id: pilot.companyId, required_roles });
+    const { data, error } = await actor.rpc('has_company_role', { target_company_id: companyId, required_roles });
     if (error) throw new Error('Unable to verify company role');
     return data === true;
   };
 
+  let assigned: Set<number> | null = null;
   if (!await hasVisibleRole(OFFICE_ROLES)) {
     if (!await hasVisibleRole(FIELD_ROLES)) return null;
     const { data, error } = await actor.rpc('assigned_vessel_read_scope');
-    if (error) throw new Error('Unable to verify assigned vessels');
-    if (!Array.isArray(data) || !data.includes(pilot.vesselId)) return null;
+    if (error || !Array.isArray(data) || !data.every(isVesselId)) throw new Error('Unable to verify assigned vessels');
+    assigned = new Set(data);
+    if (requestedId !== null && !assigned.has(requestedId)) return null;
   }
 
-  const [company, vessel] = await Promise.all([
-    actor.from('companies').select('id').eq('id', pilot.companyId).eq('active', true).maybeSingle(),
-    actor.from('vessels').select('name').eq('company_id', pilot.companyId).eq('id', pilot.vesselId)
-      .eq('asset_kind', 'vessel').eq('active', true).maybeSingle(),
-  ]);
-  if (company.error || vessel.error) throw new Error('Unable to verify the configured vessel');
-  return company.data && typeof vessel.data?.name === 'string' && vessel.data.name.trim() ? vessel.data.name : null;
-}
+  const company = await actor.from('companies').select('id').eq('id', companyId).eq('active', true).maybeSingle();
+  if (company.error) throw new Error('Unable to verify the configured company');
+  if (company.data?.id !== companyId) return null;
 
-function parisDate(date: Date): string {
-  const parts = PARIS_DATE.formatToParts(date);
-  const part = (type: 'year' | 'month' | 'day') => parts.find(item => item.type === type)?.value;
-  return [part('year'), part('month'), part('day')].join('-');
-}
-
-function expirationDate(value: unknown): string {
-  const match = typeof value === 'string'
-    ? /^(\d{4}-\d{2}-\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?)?$/.exec(value)
-    : null;
-  if (!match) throw new Error('Invalid MARAD certificate date');
-  const calendarDate = new Date(match[1] + 'T00:00:00.000Z');
-  if (Number.isNaN(calendarDate.getTime()) || calendarDate.toISOString().slice(0, 10) !== match[1]) {
-    throw new Error('Invalid MARAD certificate date');
+  // Fetch the active reference fleet to detect ambiguous names even on field accounts.
+  // Never return reference vessels outside the actor's assignment scope.
+  const vessels: Vessel[] = [];
+  for (let offset = 0; ; offset += FLEET_PAGE_SIZE) {
+    const { data, error } = await actor.from('vessels').select('id,name,length_overall')
+      .eq('company_id', companyId).eq('asset_kind', 'vessel').eq('active', true)
+      .order('id').range(offset, offset + FLEET_PAGE_SIZE - 1);
+    if (error || !data) throw new Error('Unable to verify the active fleet');
+    for (const row of data) {
+      if (!isVesselId(row.id) || typeof row.name !== 'string' || !row.name.trim()
+        || (row.length_overall !== null && typeof row.length_overall !== 'string')) {
+        throw new Error('Invalid SeaPilot vessel');
+      }
+      vessels.push({ id: row.id, name: row.name.trim(), lengthOverall: row.length_overall });
+    }
+    if (data.length < FLEET_PAGE_SIZE) return { vessels, assigned };
   }
-  // An unzoned value represents the calendar date recorded in MARAD.
-  return match[2] ? parisDate(new Date(match[0])) : match[1];
 }
 
-function calculateIndicators(jobs: unknown, certificates: unknown, checkedAt: Date) {
-  if (!Array.isArray(jobs) || !Array.isArray(certificates)) throw new Error('Invalid MARAD response');
-
+function calculateIndicators(jobs: unknown) {
+  if (!Array.isArray(jobs)) throw new Error('Invalid MARAD response');
   let overdueCriticalTasks = 0;
   for (const job of jobs) {
     if (!job || typeof job.status !== 'string' || job.status.toLowerCase() !== 'overdue' || typeof job.critical !== 'boolean') {
@@ -99,24 +121,7 @@ function calculateIndicators(jobs: unknown, certificates: unknown, checkedAt: Da
     }
     if (job.critical) overdueCriticalTasks++;
   }
-
-  const today = parisDate(checkedAt);
-  const endDate = new Date(today + 'T00:00:00.000Z');
-  endDate.setUTCDate(endDate.getUTCDate() + 30);
-  const dueBy = endDate.toISOString().slice(0, 10);
-  let certificatesDueIn30Days = 0;
-  let expiredCertificates = 0;
-  for (const certificate of certificates) {
-    if (!certificate || (typeof certificate.enabled !== 'boolean' && certificate.enabled !== null)) {
-      throw new Error('Invalid MARAD certificate');
-    }
-    if (certificate.enabled !== true || certificate.expirationDate === null) continue;
-    const date = expirationDate(certificate.expirationDate);
-    if (date < today) expiredCertificates++;
-    else if (date <= dueBy) certificatesDueIn30Days++;
-  }
-
-  return { overdueTasks: jobs.length, overdueCriticalTasks, certificatesDueIn30Days, expiredCertificates };
+  return { overdueTasks: jobs.length, overdueCriticalTasks };
 }
 
 function validRetryAfter(value: string | null): value is string {
@@ -126,12 +131,12 @@ function validRetryAfter(value: string | null): value is string {
   return Number.isFinite(time) && new Date(time).toUTCString() === value;
 }
 
-async function fetchMarad(fetcher: typeof fetch, pilot: Pilot, path: '/api/JobOperations' | '/api/Certificates', signal: AbortSignal) {
-  const url = new URL(path, MARAD_ORIGIN);
-  url.searchParams.set('vesselName', pilot.maradVesselName);
-  if (path === '/api/JobOperations') url.searchParams.set('status', 'Overdue');
+async function fetchMaradJobs(fetcher: typeof fetch, apiKey: string, vesselName: string, signal: AbortSignal) {
+  const url = new URL(MARAD_JOBS_URL);
+  url.searchParams.set('vesselName', vesselName);
+  url.searchParams.set('status', 'Overdue');
   const response = await fetcher(url, {
-    method: 'GET', headers: { Accept: 'application/json', ApiKey: pilot.apiKey },
+    method: 'GET', headers: { Accept: 'application/json', apiKey },
     cache: 'no-store', credentials: 'omit', redirect: 'error', signal,
   });
   if (!response.ok) {
@@ -149,7 +154,9 @@ export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, n
     const url = new URL(request.url);
     const origin = request.headers.get('Origin');
     const jwt = /^Bearer ([^\s]{1,16384})$/.exec(request.headers.get('Authorization') || '')?.[1];
-    if (!jwt || url.search || (origin && origin !== url.origin) || request.headers.get('Sec-Fetch-Site') === 'cross-site') {
+    const vesselId = positiveId(url.searchParams.get('vesselId') || '');
+    const invalidQuery = url.search && (url.searchParams.size !== 1 || vesselId === null);
+    if (!jwt || invalidQuery || (origin && origin !== url.origin) || request.headers.get('Sec-Fetch-Site') === 'cross-site') {
       return reply('forbidden', 403);
     }
     try {
@@ -159,17 +166,30 @@ export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, n
       if (error && error.status !== 400 && error.status !== 401 && error.status !== 403) return reply('unavailable', 502);
       if (error || !data.user || data.user.is_anonymous) return reply('forbidden', 403);
 
-      const pilot = configuredPilot(getEnv);
-      if (!pilot) return reply('unconfigured');
-      const vesselName = await authorizedVessel(authenticated, pilot);
-      if (!vesselName) return reply('forbidden', 403);
+      const apiKey = getEnv('MARAD_API_KEY')?.trim();
+      const companyId = positiveId(getEnv('MARAD_SEAPILOT_COMPANY_ID')?.trim() || '');
+      if (!apiKey || companyId === null) return reply('unconfigured');
+      const fleet = await authorizedFleet(authenticated, companyId, vesselId);
+      if (!fleet) return reply('forbidden', 403);
+      if (vesselId === null) {
+        const { assigned } = fleet;
+        const vessels = assigned ? fleet.vessels.filter(vessel => assigned.has(vessel.id)) : fleet.vessels;
+        return Response.json({ status: 'ready', vessels }, { headers: HEADERS });
+      }
+
+      const vessel = fleet.vessels.find(candidate => candidate.id === vesselId);
+      if (!vessel) return reply('forbidden', 403);
+      const names = configuredNames(getEnv);
+      if (!names) return reply('unconfigured');
+      const vesselName = names.get(vessel.id) ?? vessel.name;
+      const ambiguous = fleet.vessels.some(candidate => candidate.id !== vessel.id
+        && MARAD_NAME_COLLATOR.compare(names.get(candidate.id) ?? candidate.name, vesselName) === 0);
+      if (ambiguous) return reply('unavailable', 502);
 
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]);
-      const jobs = await fetchMarad(fetcher, pilot, '/api/JobOperations', signal);
-      const certificates = await fetchMarad(fetcher, pilot, '/api/Certificates', signal);
-      const checkedAt = now();
-      const indicators = calculateIndicators(jobs, certificates, checkedAt);
-      return Response.json({ status: 'ready', vesselName, checkedAt: checkedAt.toISOString(), indicators }, { headers: HEADERS });
+      const jobs = await fetchMaradJobs(fetcher, apiKey, vesselName, signal);
+      const indicators = calculateIndicators(jobs);
+      return Response.json({ status: 'ready', vesselId, checkedAt: now().toISOString(), indicators }, { headers: HEADERS });
     } catch (error) {
       if (error instanceof MaradRateLimit) {
         const headers = new Headers(HEADERS);
