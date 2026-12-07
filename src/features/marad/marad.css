@@ -57,6 +57,42 @@
   position: absolute;
 }
 
+.marad-page__settings-options {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.marad-page__settings-options label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-space-3);
+  min-height: var(--sp-control-height);
+  padding: var(--sp-space-2);
+  border-bottom: 1px solid var(--sp-border);
+  color: var(--sp-text);
+  overflow-wrap: anywhere;
+}
+
+.marad-page__settings-options input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: var(--sp-space-4);
+  height: var(--sp-space-4);
+  margin: 0;
+  accent-color: var(--sp-primary);
+}
+
+.marad-page__settings-options input:focus-visible {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: 2px;
+}
+
+.marad-page__settings-error {
+  margin: var(--sp-space-3) 0 0;
+  color: var(--sp-danger);
+}
+
 .marad-page__table-wrap {
   min-width: 0;
   overflow: auto;

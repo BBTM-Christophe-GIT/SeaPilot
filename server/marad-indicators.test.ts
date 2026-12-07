@@ -24,6 +24,7 @@ interface ActorOptions {
   assigned?: number[];
   visible?: string[];
   activeFleet?: typeof fleet;
+  enabledFleet?: number[];
   activeCompany?: boolean;
   validUser?: boolean;
   anonymous?: boolean;
@@ -32,7 +33,7 @@ interface ActorOptions {
 function supabaseActor(options: ActorOptions = {}) {
   const {
     role = 'admin', company = 42, assigned = [17], visible = roles, activeFleet = fleet, activeCompany = true,
-    validUser = true, anonymous = false,
+    enabledFleet = activeFleet.map(({ id }) => id), validUser = true, anonymous = false,
   } = options;
   function rows(data: unknown) {
     const result = Promise.resolve({ data, error: null });
@@ -54,11 +55,13 @@ function supabaseActor(options: ActorOptions = {}) {
       if (table === 'vessels') return vessels;
       throw new Error('Unexpected table');
     }),
-    rpc: vi.fn(async (name: string, args?: { target_company_id: number; required_roles: string[] }) => {
+    rpc: vi.fn(async (name: string, args?: { target_company_id: number; required_roles?: string[]; p_vessel_ids?: number[] }) => {
       if (name === 'has_company_role') {
-        return { data: args?.target_company_id === company && args.required_roles.includes(role), error: null };
+        return { data: args?.target_company_id === company && args.required_roles?.includes(role), error: null };
       }
       if (name === 'assigned_vessel_read_scope') return { data: assigned, error: null };
+      if (name === 'get_marad_vessel_settings' && args?.target_company_id === company) return { data: enabledFleet, error: null };
+      if (name === 'set_marad_vessel_settings' && args?.target_company_id === company) return { data: args.p_vessel_ids, error: null };
       throw new Error('Unexpected RPC');
     }),
     auth: { getUser: vi.fn(async () => ({
@@ -85,13 +88,19 @@ function request(search = '', init: RequestInit = {}) {
   });
 }
 
+function saveSettings(vesselIds: unknown) {
+  return request('', { method: 'PUT', body: JSON.stringify({ vesselIds }) });
+}
+
 describe('MARAD indicators gateway', () => {
   it.each(['admin', 'direction', 'armement'])('lists the active SeaPilot fleet for %s without contacting MARAD', async role => {
     const { handler, fetcher, actor, permissions, companies, vessels } = fixture({ role, assigned: [] });
     const response = await handler(request());
     expect(response.status).toBe(200);
     expect(response.headers.get('Cache-Control')).toBe('private, no-store');
-    expect(await response.json()).toEqual({ status: 'ready', vessels: directory });
+    expect(await response.json()).toEqual(role === 'admin'
+      ? { status: 'ready', vessels: directory, settings: { vessels: directory } }
+      : { status: 'ready', vessels: directory });
     expect(actor.auth.getUser).toHaveBeenCalledWith('sea-jwt');
     expect(actor.rpc).toHaveBeenCalledWith('has_company_role', { target_company_id: 42, required_roles: ['admin', 'direction', 'armement'] });
     expect(actor.rpc).not.toHaveBeenCalledWith('assigned_vessel_read_scope');
@@ -100,6 +109,38 @@ describe('MARAD indicators gateway', () => {
     expect(vessels.select).toHaveBeenCalledWith('id,name,length_overall');
     expect(vessels.eq.mock.calls).toEqual([['company_id', 42], ['asset_kind', 'vessel'], ['active', true]]);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('only reads enabled vessels and gives the administrator every settings candidate', async () => {
+    const { handler, fetcher } = fixture({ enabledFleet: [17] });
+    const response = await handler(request());
+    expect(await response.json()).toEqual({ status: 'ready', vessels: [directory[0]], settings: { vessels: directory } });
+    expect((await handler(request('?vesselId=26'))).status).toBe(403);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect((await handler(request('?vesselId=17'))).status).toBe(200);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([[[26]], [[]]])('replaces the company selection with %j, including an empty selection', async ids => {
+    const { actor, handler, fetcher } = fixture({ enabledFleet: [] });
+    expect((await handler(saveSettings(ids))).status).toBe(204);
+    expect(actor.rpc).toHaveBeenCalledWith('set_marad_vessel_settings', { target_company_id: 42, p_vessel_ids: ids });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it.each(['direction', 'armement', 'marin', 'capitaine'])('%s cannot change the company selection', async role => {
+    const { actor, handler } = fixture({ role });
+    expect((await handler(saveSettings([17]))).status).toBe(403);
+    expect(actor.rpc.mock.calls.some(([name]) => name === 'set_marad_vessel_settings')).toBe(false);
+  });
+
+  it('rejects invalid selection payloads and foreign ids without writing settings', async () => {
+    const { actor, handler } = fixture();
+    for (const ids of [null, '17', [17, 17], ['17'], [99], [0]]) {
+      expect((await handler(saveSettings(ids))).status).toBe(400);
+    }
+    expect((await handler(request('', { method: 'PUT', body: '{' }))).status).toBe(400);
+    expect(actor.rpc.mock.calls.some(([name]) => name === 'set_marad_vessel_settings')).toBe(false);
   });
 
   it('includes every available SeaPilot vessel across database pages', async () => {
@@ -163,7 +204,7 @@ describe('MARAD indicators gateway', () => {
   });
 
   it.each(['marin', 'capitaine'])('requires the real %s profile assignment for both discovery and reading', async role => {
-    const { handler, fetcher, actor } = fixture({ role, assigned: [17, 81] });
+    const { handler, fetcher, actor } = fixture({ role, assigned: [17, 26, 81], enabledFleet: [17] });
     const listing = await handler(request());
     expect(listing.status).toBe(200);
     expect(await listing.json()).toEqual({ status: 'ready', vessels: [directory[0]] });
@@ -234,7 +275,7 @@ describe('MARAD indicators gateway', () => {
     const legacy = { MARAD_SEAPILOT_VESSEL_ID: '17', MARAD_VESSEL_NAME: 'Ancien nom' };
     const custom = fixture({}, { ...legacy, MARAD_VESSEL_NAMES: '{"17":"Nom MARAD","26":"Autre nom"}' });
     const listing = await custom.handler(request());
-    expect(await listing.json()).toEqual({ status: 'ready', vessels: directory });
+    expect(await listing.json()).toEqual({ status: 'ready', vessels: directory, settings: { vessels: directory } });
     expect(custom.fetcher).not.toHaveBeenCalled();
     expect((await custom.handler(request('?vesselId=17'))).status).toBe(200);
     expect((await custom.handler(request('?vesselId=26'))).status).toBe(200);
@@ -258,7 +299,7 @@ describe('MARAD indicators gateway', () => {
   it.each(['{', '[]', 'null', '{"0":"Nameless"}', '{"17":77}', '{"17":"   "}'])(
     'reports malformed alias configuration for a reading without hiding the directory (%s)', async mapping => {
       const { handler, fetcher } = fixture({}, { MARAD_VESSEL_NAMES: mapping });
-      expect(await (await handler(request())).json()).toEqual({ status: 'ready', vessels: directory });
+      expect(await (await handler(request())).json()).toEqual({ status: 'ready', vessels: directory, settings: { vessels: directory } });
       const response = await handler(request('?vesselId=17'));
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ status: 'unconfigured' });

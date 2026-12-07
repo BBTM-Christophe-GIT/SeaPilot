@@ -7,6 +7,7 @@ import { MaradPage } from './MaradPage';
 const portal = 'https://www.marad.online/';
 const vesselLink = `${portal}main/vessel/12345678-1234-1234-1234-123456789abc/start/administration`;
 const linkName = 'Ouvrir MARAD dans un nouvel onglet';
+const settingsLabel = 'Navires suivis';
 const directoryPath = '/api/marad-indicators';
 const vessels = [
   { id: 1, name: 'Alouette', lengthOverall: '8' },
@@ -72,6 +73,7 @@ describe('MaradPage', () => {
     const filter = await screen.findByRole('combobox', { name: 'Navire' });
     expect(within(filter).getAllByRole('option').map((option) => option.textContent)).toEqual(['Flotte', 'Zéphyr', 'GOURY', 'Alouette']);
     expect(filter).toHaveValue('fleet');
+    expect(screen.queryByRole('button', { name: settingsLabel })).not.toBeInTheDocument();
     const link = screen.getByRole('link', { name: linkName });
     await waitFor(() => expect(link).toHaveAttribute('href', vesselLink));
     expect(link).toHaveAttribute('target', '_blank');
@@ -91,6 +93,111 @@ describe('MaradPage', () => {
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([directoryPath, ...[3, 2, 1].map((id) => `${directoryPath}?vesselId=${id}`)]);
     expect(rowCells(/^GOURY/).slice(0, 2)).toEqual(['0', '0']);
     expect(rowCells(/^Total flotte/)).toEqual(['7', '3', '3 / 3 navires relevés']);
+  });
+
+  it('lets a manager save the shared selection and discards existing and in-flight readings', async () => {
+    const user = userEvent.setup();
+    let enabledIds = [2, 3];
+    let resolveReading!: (result: Response) => void;
+    const pendingReading = new Promise<Response>((resolve) => { resolveReading = resolve; });
+    const fetchMock = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(async (path, init) => {
+      if (init?.method === 'PUT') {
+        enabledIds = JSON.parse(String(init.body)).vesselIds;
+        return new Response(null, { status: 204 });
+      }
+      if (path === directoryPath) {
+        return Response.json({
+          status: 'ready',
+          vessels: vessels.filter(({ id }) => enabledIds.includes(id)),
+          settings: { vessels },
+        });
+      }
+      if (path.endsWith('vesselId=3')) return reading(3, 5, 2);
+      return pendingReading;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderMarad();
+
+    const filter = await screen.findByRole('combobox', { name: 'Navire' });
+    expect(within(filter).getAllByRole('option').map((option) => option.textContent)).toEqual(['Flotte', 'Zéphyr', 'GOURY']);
+    await user.click(screen.getByRole('button', { name: 'Charger les indicateurs' }));
+    expect(await screen.findByText('Lecture des indicateurs de GOURY…')).toBeVisible();
+    expect(rowCells(/^Zéphyr/).slice(0, 2)).toEqual(['5', '2']);
+
+    await user.click(screen.getByRole('button', { name: settingsLabel }));
+    const dialog = within(screen.getByRole('dialog', { name: settingsLabel }));
+    expect(dialog.getByText('Ce réglage s’applique à toute la société.')).toBeVisible();
+    const checkboxes = dialog.getAllByRole('checkbox');
+    expect(checkboxes[0]).toHaveAccessibleName('Zéphyr');
+    expect(checkboxes[1]).toHaveAccessibleName('GOURY');
+    expect(checkboxes[2]).toHaveAccessibleName('Alouette');
+    expect(checkboxes[0]).toBeChecked();
+    expect(checkboxes[1]).toBeChecked();
+    expect(checkboxes[2]).not.toBeChecked();
+    expect(dialog.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
+    await user.click(checkboxes[1]);
+    await user.click(checkboxes[2]);
+    await user.click(dialog.getByRole('button', { name: 'Enregistrer' }));
+
+    await waitFor(() => {
+      const options = within(screen.getByRole('combobox', { name: 'Navire' })).getAllByRole('option');
+      expect(options.map((option) => option.textContent)).toEqual(['Flotte', 'Zéphyr', 'Alouette']);
+    });
+    expect(screen.queryByRole('dialog', { name: settingsLabel })).not.toBeInTheDocument();
+    const [, save] = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT') ?? [];
+    expect(JSON.parse(String(save?.body))).toEqual({ vesselIds: [3, 1] });
+    expect(new Headers(save?.headers).get('Authorization')).toBe('Bearer fixture-token');
+    const [, read] = fetchMock.mock.calls.find(([path]) => path.endsWith('vesselId=2')) ?? [];
+    expect(read?.signal?.aborted).toBe(true);
+
+    await act(async () => { resolveReading(reading(2, 8, 3)); });
+    expect(rowCells(/^Zéphyr/)).toEqual(['—', '—', 'Non relevé']);
+    expect(rowCells(/^Alouette/)).toEqual(['—', '—', 'Non relevé']);
+    expect(screen.queryByRole('row', { name: /GOURY|Total (?:flotte|partiel)/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Charger les indicateurs' })).toBeEnabled();
+  });
+
+  it('preserves the draft after a save error and supports a saved empty selection after a directory retry', async () => {
+    const user = userEvent.setup();
+    let enabledIds = [3];
+    let saveAttempts = 0;
+    let failDirectory = false;
+    const fetchMock = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(async (_path, init) => {
+      if (init?.method === 'PUT') {
+        if (++saveAttempts === 1) return new Response(null, { status: 502 });
+        enabledIds = JSON.parse(String(init.body)).vesselIds;
+        failDirectory = true;
+        return new Response(null, { status: 204 });
+      }
+      if (failDirectory) {
+        failDirectory = false;
+        return new Response(null, { status: 502 });
+      }
+      return Response.json({
+        status: 'ready',
+        vessels: vessels.filter(({ id }) => enabledIds.includes(id)),
+        settings: { vessels },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderMarad();
+
+    await user.click(await screen.findByRole('button', { name: settingsLabel }));
+    const dialog = within(screen.getByRole('dialog', { name: settingsLabel }));
+    const vessel = dialog.getByRole('checkbox', { name: 'Zéphyr' });
+    await user.click(vessel);
+    await user.click(dialog.getByRole('button', { name: 'Enregistrer' }));
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent('L’enregistrement a échoué. Réessayez.');
+    expect(vessel).not.toBeChecked();
+    await user.click(dialog.getByRole('button', { name: 'Enregistrer' }));
+    await user.click(await screen.findByRole('button', { name: 'Recharger la liste' }));
+
+    expect(await screen.findByText('Aucun navire sélectionné pour le suivi MARAD.')).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: 'Navire' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Charger les indicateurs' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: settingsLabel }));
+    expect(within(screen.getByRole('dialog')).queryByRole('checkbox', { checked: true })).not.toBeInTheDocument();
   });
 
   it('filters the table and loads maintenance for the selected vessel only', async () => {
@@ -184,6 +291,7 @@ describe('MaradPage', () => {
 
     expect(screen.getByRole('link', { name: linkName })).toHaveAttribute('href', portal);
     expect(screen.queryByRole('button', { name: 'Charger les indicateurs' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: settingsLabel })).not.toBeInTheDocument();
     expect(client.from).not.toHaveBeenCalled();
     expect(client.auth.getSession).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();

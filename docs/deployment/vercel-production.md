@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.133.0**, build **2026-12-07.004**, ajoute **Navires suivis** dans **Maintenance → Marad**. Un administrateur gère la sélection de la société. BBTM commence avec GOURY, LANDEMER, LE ROZEL et SUROIT. Appliquer `20261207090314_marad_vessel_settings.sql` avant le frontend. [Guide MARAD](./marad.md) · [Inventaire des données API](./marad-api-inventory.md)
+
 La version **3.132.2**, build **2026-12-07.003**, lit les champs de statut et de criticité des tâches MARAD indépendamment de la casse de leurs noms. Les relevés concernés étaient affichés comme indisponibles. Aucune migration requise.
 
 La version **3.132.1**, build **2026-12-07.002**, indique dans les journaux Vercel la cause technique des relevés MARAD indisponibles. Le diagnostic utilise des codes de réponse et de validation, sans données de maintenance ni identifiants. Aucune migration requise.

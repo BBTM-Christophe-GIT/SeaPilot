@@ -17,7 +17,10 @@ export interface MaradVessel {
 
 type MaradFailure = { status: 'unconfigured' } | { status: 'forbidden' } | { status: 'unavailable' };
 type MaradRateLimit = { status: 'rate_limited'; retryAt: number };
-export type MaradDirectory = { status: 'ready'; vessels: MaradVessel[] } | MaradFailure | MaradRateLimit;
+export type MaradDirectory =
+  | { status: 'ready'; vessels: MaradVessel[]; settings?: { vessels: MaradVessel[] } }
+  | MaradFailure
+  | MaradRateLimit;
 export type MaradReading =
   | { status: 'ready'; vesselId: number; checkedAt: string; indicators: MaradIndicators }
   | MaradFailure
@@ -89,13 +92,37 @@ function isMaradVessel(value: unknown): value is MaradVessel {
     && (lengthOverall === null || typeof lengthOverall === 'string');
 }
 
+function uniqueVessels(value: unknown): value is MaradVessel[] {
+  return Array.isArray(value) && value.every(isMaradVessel)
+    && new Set(value.map(({ id }) => id)).size === value.length;
+}
+
 export async function fetchMaradDirectory(client: SupabaseClient, signal: AbortSignal): Promise<MaradDirectory> {
   const response = await requestMarad(client, signal);
   if (response.status !== 'ready') return response;
-  const { vessels } = response.body;
-  return Array.isArray(vessels) && vessels.every(isMaradVessel) && new Set(vessels.map(({ id }) => id)).size === vessels.length
-    ? { status: 'ready', vessels }
-    : { status: 'unavailable' };
+  const { vessels, settings } = response.body;
+  if (!uniqueVessels(vessels)) return { status: 'unavailable' };
+  if (settings === undefined) return { status: 'ready', vessels };
+  if (!settings || typeof settings !== 'object' || !('vessels' in settings) || !uniqueVessels(settings.vessels)) {
+    return { status: 'unavailable' };
+  }
+  const candidateIds = new Set(settings.vessels.map(({ id }) => id));
+  if (vessels.some(({ id }) => !candidateIds.has(id))) return { status: 'unavailable' };
+  return { status: 'ready', vessels, settings: { vessels: settings.vessels } };
+}
+
+export async function saveMaradVesselSettings(client: SupabaseClient, vesselIds: number[]): Promise<void> {
+  const { data, error } = await client.auth.getSession();
+  const token = data.session?.access_token;
+  if (error || !token) throw new Error('Session MARAD indisponible');
+
+  const response = await fetch('/api/marad-indicators', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ vesselIds }),
+    cache: 'no-store',
+  });
+  if (response.status !== 204) throw new Error('Enregistrement des navires MARAD impossible');
 }
 
 export async function fetchMaradReading(client: SupabaseClient, vesselId: number, signal: AbortSignal): Promise<MaradReading> {

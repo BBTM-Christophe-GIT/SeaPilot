@@ -21,6 +21,7 @@ interface Vessel {
 interface FleetAccess {
   vessels: Vessel[];
   assigned: Set<number> | null;
+  canManage: boolean;
 }
 
 interface Dependencies {
@@ -101,7 +102,7 @@ function configuredNames(getEnv: Dependencies['getEnv']): Map<number, string> | 
   return names;
 }
 
-async function authorizedFleet(actor: SupabaseClient, companyId: number, requestedId: number | null): Promise<FleetAccess | null> {
+async function authorizedFleet(actor: SupabaseClient, companyId: number, requestedId: number | null, managing: boolean): Promise<FleetAccess | null> {
   const { data: permissions, error: permissionsError } = await actor.from('role_module_permissions')
     .select('role_key').eq('module_key', 'marad').eq('is_visible', true);
   if (permissionsError || !permissions) throw new Error('Unable to verify MARAD module permissions');
@@ -114,8 +115,12 @@ async function authorizedFleet(actor: SupabaseClient, companyId: number, request
     return data === true;
   };
 
+  const office = await hasVisibleRole(OFFICE_ROLES);
+  const canManage = requestedId === null && office && await hasVisibleRole(['admin']);
+  if (managing && !canManage) return null;
+
   let assigned: Set<number> | null = null;
-  if (!await hasVisibleRole(OFFICE_ROLES)) {
+  if (!office) {
     if (!await hasVisibleRole(FIELD_ROLES)) return null;
     const { data, error } = await actor.rpc('assigned_vessel_read_scope');
     if (error || !Array.isArray(data) || !data.every(isVesselId)) throw new Error('Unable to verify assigned vessels');
@@ -142,7 +147,18 @@ async function authorizedFleet(actor: SupabaseClient, companyId: number, request
       }
       vessels.push({ id: row.id, name: row.name.trim(), lengthOverall: row.length_overall });
     }
-    if (data.length < FLEET_PAGE_SIZE) return { vessels, assigned };
+    if (data.length < FLEET_PAGE_SIZE) return { vessels, assigned, canManage };
+  }
+}
+
+async function requestedVesselIds(request: Request): Promise<number[] | null> {
+  try {
+    const body = await request.json();
+    if (!body || typeof body !== 'object' || !('vesselIds' in body)) return null;
+    const ids = body.vesselIds;
+    return Array.isArray(ids) && ids.every(isVesselId) && new Set(ids).size === ids.length ? ids : null;
+  } catch {
+    return null;
   }
 }
 
@@ -211,12 +227,13 @@ async function fetchMaradJobs(fetcher: typeof fetch, apiKey: string, vesselName:
 export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, now = () => new Date() }: Dependencies) {
   return async (request: Request): Promise<Response> => {
     const reply = (status: string, code = 200) => Response.json({ status }, { status: code, headers: HEADERS });
-    if (request.method !== 'GET') return new Response(null, { status: 405, headers: { ...HEADERS, Allow: 'GET' } });
+    const managing = request.method === 'PUT';
+    if (request.method !== 'GET' && !managing) return new Response(null, { status: 405, headers: { ...HEADERS, Allow: 'GET, PUT' } });
     const url = new URL(request.url);
     const origin = request.headers.get('Origin');
     const jwt = /^Bearer ([^\s]{1,16384})$/.exec(request.headers.get('Authorization') || '')?.[1];
     const vesselId = positiveId(url.searchParams.get('vesselId') || '');
-    const invalidQuery = url.search && (url.searchParams.size !== 1 || vesselId === null);
+    const invalidQuery = url.search && (managing || url.searchParams.size !== 1 || vesselId === null);
     if (!jwt || invalidQuery || (origin && origin !== url.origin) || request.headers.get('Sec-Fetch-Site') === 'cross-site') {
       return reply('forbidden', 403);
     }
@@ -232,15 +249,33 @@ export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, n
 
       const apiKey = getEnv('MARAD_API_KEY')?.trim();
       const companyId = positiveId(getEnv('MARAD_SEAPILOT_COMPANY_ID')?.trim() || '');
-      if (!apiKey || companyId === null) return reply('unconfigured');
-      const fleet = await authorizedFleet(authenticated, companyId, vesselId);
+      if (!apiKey || companyId === null) return reply('unconfigured', managing ? 503 : 200);
+      const fleet = await authorizedFleet(authenticated, companyId, vesselId, managing);
       if (!fleet) return reply('forbidden', 403);
-      if (vesselId === null) {
-        const { assigned } = fleet;
-        const vessels = assigned ? fleet.vessels.filter(vessel => assigned.has(vessel.id)) : fleet.vessels;
-        return Response.json({ status: 'ready', vessels }, { headers: HEADERS });
+      if (managing) {
+        const ids = await requestedVesselIds(request);
+        const candidates = new Set(fleet.vessels.map(({ id }) => id));
+        if (!ids || ids.some(id => !candidates.has(id))) return reply('invalid_selection', 400);
+        const { error } = await authenticated.rpc('set_marad_vessel_settings', { target_company_id: companyId, p_vessel_ids: ids });
+        if (error?.code === '42501') return reply('forbidden', 403);
+        if (error?.code === '22023') return reply('invalid_selection', 400);
+        if (error) throw new Error('Unable to save MARAD vessel settings');
+        return new Response(null, { status: 204, headers: HEADERS });
       }
 
+      const enabled = await authenticated.rpc('get_marad_vessel_settings', { target_company_id: companyId });
+      if (enabled.error?.code === '42501') return reply('forbidden', 403);
+      if (enabled.error || !Array.isArray(enabled.data) || !enabled.data.every(isVesselId)) {
+        throw new Error('Unable to verify MARAD vessel settings');
+      }
+      const enabledIds = new Set(enabled.data);
+      if (vesselId === null) {
+        const vessels = fleet.vessels.filter(({ id }) => enabledIds.has(id) && (!fleet.assigned || fleet.assigned.has(id)));
+        const settings = fleet.canManage ? { vessels: fleet.vessels } : undefined;
+        return Response.json({ status: 'ready', vessels, settings }, { headers: HEADERS });
+      }
+
+      if (!enabledIds.has(vesselId)) return reply('forbidden', 403);
       const vessel = fleet.vessels.find(candidate => candidate.id === vesselId);
       if (!vessel) return reply('forbidden', 403);
       const names = configuredNames(getEnv);
@@ -265,7 +300,7 @@ export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, n
       }
       if (error instanceof MaradUpstreamFailure) {
         console.warn(JSON.stringify({ event: 'marad_upstream_failure', ...error.details }));
-      } else if (vesselId !== null) {
+      } else {
         warnMaradGatewayFailure('internal');
       }
       return reply('unavailable', 502);

@@ -1,6 +1,12 @@
 # Maintenance MARAD pour la flotte
 
-Dans **Maintenance → Marad**, choisissez la flotte accessible à votre compte ou un navire proposé, puis chargez les indicateurs. SeaPilot affiche le nombre de tâches de maintenance en retard et, parmi elles, le nombre de tâches critiques. En cas de lecture partielle, le total couvre les navires pour lesquels MARAD a répondu. Une lecture indisponible est signalée séparément d’un compteur à zéro.
+Dans **Maintenance → Marad**, choisissez **Flotte** ou un navire proposé, puis chargez les indicateurs. SeaPilot affiche le nombre de tâches de maintenance en retard et, parmi elles, le nombre de tâches critiques. En cas de lecture partielle, le total couvre les navires pour lesquels MARAD a répondu. Une lecture indisponible est signalée séparément d’un compteur à zéro.
+
+## Sélection des navires suivis
+
+Avec un compte Administrateur, ouvrez **Navires suivis** dans le groupe **Configuration**, cochez les navires qui disposent d’un accès MARAD et cliquez sur **Enregistrer**. Cette sélection est partagée par la société et peut être vide. Les autres profils voient les navires suivis auxquels ils ont accès, selon leurs droits et leurs affectations. La sélection initiale de BBTM comprend **GOURY, LANDEMER, LE ROZEL et SUROIT**.
+
+Appliquer la migration `20261207090314_marad_vessel_settings.sql` avant de déployer le code qui utilise cette sélection.
 
 **Ouvrir MARAD** lance dans un nouvel onglet le lien direct si les Liens utiles de la société proposent un lien MARAD unique vers un navire. Le portail MARAD sert de destination par défaut. [Portail MARAD](https://www.marad.online/)
 
@@ -20,8 +26,8 @@ Si l’ancien couple `MARAD_SEAPILOT_VESSEL_ID` et `MARAD_VESSEL_NAME` reste ren
 
 ## Lecture et vérification
 
-`GET /api/marad-indicators` liste les navires autorisés sans appeler MARAD. Avec `?vesselId=<id>`, il appelle `GET https://external02.marad.ms/api/JobOperations` avec le nom du navire, le statut `Overdue` et la clé dans l’en-tête `apiKey`. Les compteurs utilisent le statut et le champ `critical`. SeaPilot effectue ces lectures à la demande, sans interrogation périodique ni conservation. Un HTTP 429 signale que MARAD limite la fréquence d’appel. [Schéma de l’API](https://external02.marad.ms/swagger/v1/swagger.json) · [Limites d’appels](https://external02.marad.ms/api/releasenotes) · [Conditions MARAD, article 14](https://www.marad.com/legal/terms)
+`GET /api/marad-indicators` liste les navires suivis auxquels l’utilisateur a accès. `PUT /api/marad-indicators` enregistre la sélection pour un administrateur. Ces deux requêtes se limitent à SeaPilot. Avec `?vesselId=<id>`, SeaPilot vérifie les droits et la sélection avant d’appeler `GET https://external02.marad.ms/api/JobOperations` avec le nom du navire, le statut `Overdue` et la clé dans l’en-tête `apiKey`. Les compteurs utilisent le statut et le champ `critical`. SeaPilot effectue ces lectures à la demande. Un HTTP 429 signale que MARAD limite la fréquence d’appel. [Inventaire des données MARAD](./marad-api-inventory.md) · [Limites d’appels](https://external02.marad.ms/api/releasenotes) · [Conditions MARAD, article 14](https://www.marad.com/legal/terms)
 
 1. Dans **Maintenance → Marad**, ouvrir le portail puis charger les indicateurs d’un navire. Avec la clé MARAD autorisée, comparer les deux valeurs aux tâches en retard dans MARAD, puis vérifier le total de la flotte visible.
-2. Tester un compte Administration, Direction ou Armement autorisé et des comptes réels Marin et Capitaine. Vérifier la liste de la société, les affectations embarquées et le refus d’une lecture hors périmètre.
+2. Tester un compte Administrateur, des comptes Direction et Armement autorisés et des comptes réels Marin et Capitaine. Vérifier l’enregistrement de la sélection avec l’administrateur, les affectations embarquées et le refus d’une lecture hors périmètre ou pour un navire non suivi.
 3. Vérifier qu’une réponse indisponible ou limitée apparaît comme telle et qu’un total partiel indique que des navires manquent.
