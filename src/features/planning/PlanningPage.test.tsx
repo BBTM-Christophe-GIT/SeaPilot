@@ -3028,8 +3028,15 @@ describe('PlanningPage cockpit', () => {
     expect(functionSelect).toHaveValue('Stagiaire');
   });
 
-  it('offers a date, vessel, board and Excel/PDF format for the crew list', async () => {
+  it('offers the three crew list formats and downloads CSV for the selected board', async () => {
     const user = userEvent.setup();
+    const createObjectURL = vi.fn(() => 'blob:crew-list');
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL: vi.fn() }));
+    let download = '';
+    const clickLink = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      download = this.download;
+    });
+    onTestFinished(() => { clickLink.mockRestore(); vi.unstubAllGlobals(); });
     const crewListAssignment = { ...assignmentOverviewRow, starts_on: todayPlanningDate(), ends_on: todayPlanningDate() };
     const { client } = createClient({ assignments: [crewListAssignment], periods: [] });
     render(<PlanningPage client={client as never} roles={['admin']} />);
@@ -3044,6 +3051,10 @@ describe('PlanningPage cockpit', () => {
     expect(within(dialog).getByLabelText('Format de la crew list')).toHaveValue('xlsx');
     await user.selectOptions(within(dialog).getByLabelText('Format de la crew list'), 'pdf');
     expect(within(dialog).getByRole('button', { name: 'Générer PDF' })).toBeEnabled();
+    await user.selectOptions(within(dialog).getByLabelText('Format de la crew list'), 'csv');
+    await user.click(within(dialog).getByRole('button', { name: 'Générer CSV' }));
+    await waitFor(() => expect(download).toBe(`crew-list-cotentin-affectation-${todayPlanningDate()}.csv`));
+    expect(createObjectURL).toHaveBeenCalledWith(expect.objectContaining({ type: 'text/csv;charset=utf-8' }));
   });
 
   it('pins every weekend background cell to its calendar column', async () => {
