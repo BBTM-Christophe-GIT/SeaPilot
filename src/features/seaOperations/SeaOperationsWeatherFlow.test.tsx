@@ -174,10 +174,10 @@ describe('Passage Plan weather through the real editor and preview', () => {
     expect(form().getByText('Brouillon enregistré.')).toBeVisible();
   });
 
-  it('explains a missing Planning project in the weather column instead of silently pretending the forecast is absent', async () => {
+  it('prompts for a mission when the forecast has no authorized operation context', async () => {
     await openFixture(false); await step(2); await advance(750);
     expect(fetchSeaOperationWaypointWeather).not.toHaveBeenCalled();
-    expect(editorWeather().getByText(/projet.*planning/i)).toBeVisible();
+    expect(editorWeather().getByText(/Sélectionnez une mission du Planning/)).toBeVisible();
     expect(editorWeather().queryByText(/Prévisions météo non enregistrées/)).not.toBeInTheDocument();
   });
 });
