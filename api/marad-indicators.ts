@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-const MARAD_JOBS_URL = 'https://external.marad.ms/api/JobOperations';
+const MARAD_JOBS_URL = 'https://external02.marad.ms/api/JobOperations';
 const OFFICE_ROLES = ['admin', 'direction', 'armement'];
 const FIELD_ROLES = ['marin', 'capitaine'];
 const HEADERS = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
@@ -136,7 +136,7 @@ async function fetchMaradJobs(fetcher: typeof fetch, apiKey: string, vesselName:
   url.searchParams.set('vesselName', vesselName);
   url.searchParams.set('status', 'Overdue');
   const response = await fetcher(url, {
-    method: 'GET', headers: { Accept: 'application/json', ApiKey: apiKey },
+    method: 'GET', headers: { Accept: 'application/json', apiKey },
     cache: 'no-store', credentials: 'omit', redirect: 'error', signal,
   });
   if (!response.ok) {

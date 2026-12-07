@@ -131,12 +131,12 @@ describe('MARAD indicators gateway', () => {
       indicators: { overdueTasks: 2, overdueCriticalTasks: 1 },
     });
     expect(fetcher.mock.calls.map(([url, init]) => [String(url), init?.method])).toEqual([
-      ['https://external.marad.ms/api/JobOperations?vesselName=Vaisseau+%26+Nord&status=Overdue', 'GET'],
+      ['https://external02.marad.ms/api/JobOperations?vesselName=Vaisseau+%26+Nord&status=Overdue', 'GET'],
     ]);
     const init = fetcher.mock.calls[0][1];
     expect(init).toEqual(expect.objectContaining({ cache: 'no-store', credentials: 'omit', redirect: 'error', signal: expect.any(AbortSignal) }));
     const headers = new Headers(init?.headers);
-    expect(headers.get('ApiKey')).toBe('test-secret');
+    expect(headers.get('apiKey')).toBe('test-secret');
     expect(headers.has('Authorization')).toBe(false);
   });
 
