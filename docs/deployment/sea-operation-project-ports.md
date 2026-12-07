@@ -28,6 +28,12 @@ Les réponses détail, registre et enregistrement exposent le relevé courant da
 Le lien de ce relevé est lu dans la ligne enregistrée, jamais dans un composite
 fourni par l’appelant. Il ne fait pas partie du formulaire signé ni du PDF.
 
+Une mission **Hors projet** du Planning enregistre ses ports et ses quais dans la
+fiche par la procédure normale. Elle ne crée aucun relevé de ports du catalogue.
+Les quais sont des champs libres. Les deux sont requis pour signer un **GO**.
+Si un ancien brouillon local de ce type contient un relevé avec un identifiant
+projet vide, le client reprend les saisies de la fiche en écartant ce relevé.
+
 L’exécuteur verrouille d’abord le brouillon, vérifie sa version et appelle le
 writer existant avec tous ses contrôles de préparation, capitaine, signature et
 captures. Il verrouille ensuite le seul projet lié, dans la même transaction.

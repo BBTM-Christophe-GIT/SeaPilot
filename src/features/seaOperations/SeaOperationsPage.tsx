@@ -76,8 +76,10 @@ interface DraftRecovery { draft: SeaOperationPayload; recordId: string | null; v
 interface RecordAction { kind: 'revise' | 'delete'; record: SeaOperationRecord; client: SupabaseClient; account: string }
 interface ConsumptionAction { record: SeaOperationRecord; client: SupabaseClient; accessKey: string }
 interface ProjectPortsContext { client: SupabaseClient; account: string; ports: SeaOperationProjectPorts; projectIsTowage?: boolean }
-function planningProjectPorts(choice: SeaOperationPlanningChoice): SeaOperationProjectPorts {
-  return { projectId: choice.projectId, departurePort: choice.vessel.departurePort, arrivalPort: choice.vessel.arrivalPort };
+function planningProjectPortsContext(choice: SeaOperationPlanningChoice | undefined, client: SupabaseClient, data: SeaOperationData | null): ProjectPortsContext | null {
+  if (!choice?.projectId || !data) return null;
+  return { client, account: recoveryKey(data), projectIsTowage: choice.projectIsTowage,
+    ports: { projectId: choice.projectId, departurePort: choice.vessel.departurePort, arrivalPort: choice.vessel.arrivalPort } };
 }
 function readRecovery(data: SeaOperationData): DraftRecovery | null {
   try {
@@ -86,11 +88,18 @@ function readRecovery(data: SeaOperationData): DraftRecovery | null {
     const saved = value as Partial<DraftRecovery>;
     if (!isSeaOperationPayload(saved.draft) || !Number.isInteger(saved.step) || saved.step! < 0 || saved.step! >= STEPS.length
       || !(saved.recordId === null && saved.version === null || typeof saved.recordId === 'string' && Number.isInteger(saved.version) && saved.version! > 0)) return null;
-    if (saved.projectPorts != null && (typeof saved.projectPorts !== 'object' || Array.isArray(saved.projectPorts)
-      || typeof saved.projectPorts.projectId !== 'string' || !/^[1-9]\d{0,18}$/.test(saved.projectPorts.projectId)
-      || BigInt(saved.projectPorts.projectId) > 9223372036854775807n || saved.projectPorts.projectId !== saved.draft.planning?.projectId
-      || saved.draft.transit || typeof saved.projectPorts.departurePort !== 'string' || typeof saved.projectPorts.arrivalPort !== 'string')) return null;
-    if (saved.projectIsTowage !== undefined && (typeof saved.projectIsTowage !== 'boolean' || !saved.projectPorts)) return null;
+    const ports = saved.projectPorts;
+    if (ports != null) {
+      if (typeof ports !== 'object' || Array.isArray(ports) || typeof ports.projectId !== 'string'
+        || ports.projectId !== saved.draft.planning?.projectId || saved.draft.transit
+        || typeof ports.departurePort !== 'string' || typeof ports.arrivalPort !== 'string') return null;
+      // Older editors retained an empty catalogue baseline for standalone Planning missions.
+      if (ports.projectId === '' && saved.draft.planning.operationId) {
+        return { ...saved, projectPorts: null, projectIsTowage: undefined } as DraftRecovery;
+      }
+      if (!/^[1-9]\d{0,18}$/.test(ports.projectId) || BigInt(ports.projectId) > 9223372036854775807n) return null;
+    }
+    if (saved.projectIsTowage !== undefined && (typeof saved.projectIsTowage !== 'boolean' || !ports)) return null;
     return saved as DraftRecovery;
   } catch { return null; }
 }
@@ -217,7 +226,7 @@ export function SeaOperationsPage() {
   const [step, setStep] = useState(0);
   const [documentsContext, setDocumentsContext] = useState<{ client: SupabaseClient; account: string } | null>(null);
   const documentsOpen = documentsContext?.client === client && documentsContext.account === (data ? recoveryKey(data) : '');
-  const retainedProjectContext = !draft.transit && projectPortsContext?.client === client
+  const retainedProjectContext = !draft.transit && draft.planning?.projectId && projectPortsContext?.client === client
     && projectPortsContext.account === (data ? recoveryKey(data) : '')
     && projectPortsContext.ports.projectId === draft.planning?.projectId ? projectPortsContext : undefined;
   const projectPorts = retainedProjectContext?.ports;
@@ -478,7 +487,7 @@ export function SeaOperationsPage() {
           data?.vessels.find(source => String(source.id) === result.choices[0].vessel.id)?.maxSpeedKnots, latestNavigation.current);
         const vessel = data?.vessels.find((source) => String(source.id) === selected.vessel.id);
         setPlanningDate(result.choices[0].date);
-        setProjectPortsContext(data ? { client, account: recoveryKey(data), ports: planningProjectPorts(result.choices[0]), projectIsTowage: result.choices[0].projectIsTowage } : null);
+        setProjectPortsContext(planningProjectPortsContext(result.choices[0], client, data));
         setDraft(captureVesselDraft(result.choices[0].vessel.weatherMatrix === undefined ? captureVesselMatrix(selected, vessel) : selected, vessel));
         setDirty(true);
       }
@@ -761,7 +770,7 @@ export function SeaOperationsPage() {
     if (record?.draft.client.trim() && sameClientContext(record.draft, next)) next = { ...next, client: record.draft.client,
       clientId: record.draft.clientId, clientContact: record.draft.clientContact };
     const vessel = data?.vessels.find((source) => String(source.id) === next.vessel.id);
-    setProjectPortsContext(choice && data ? { client, account: recoveryKey(data), ports: planningProjectPorts(choice), projectIsTowage: choice.projectIsTowage } : null);
+    setProjectPortsContext(planningProjectPortsContext(choice, client, data));
     if (choice) setPlanningDate(choice.date);
     setCaptainSignature(null); setVesselContext(null); setSignatureError(''); setVesselContextError('');
     setDraft(captureVesselDraft(choice?.vessel.weatherMatrix === undefined ? captureVesselMatrix(next, vessel) : next, vessel));
@@ -967,7 +976,7 @@ export function SeaOperationsPage() {
     const vessel = data?.vessels.find((source) => String(source.id) === draft.vessel.id);
     const prepared = captureSeaOperationRadios(captureSeaOperationWaypointDescriptions(captureFormRouteEtas(captureVesselDraft(captureVesselMatrix(draft, matrixSource), vessel))));
     const validation = validateSeaOperation(prepared, sign ? prepared.decision || 'GO' : 'DRAFT');
-    if (validation.length) { setIssues(validation); setDocumentsContext(null); setStep(sign ? 3 : step); revealFormFeedback(); return; }
+    if (validation.length) { setError(''); setIssues(validation); setDocumentsContext(null); setStep(sign ? 3 : step); revealFormFeedback(); return; }
     setBusy(true); setError(''); setIssues([]); setNotice('');
     const sequence = loadSequence.current;
     try {

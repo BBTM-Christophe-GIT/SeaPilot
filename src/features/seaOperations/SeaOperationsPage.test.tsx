@@ -438,6 +438,73 @@ describe('Project port selectors in operation forms', () => {
     expect(vi.mocked(saveSeaOperation).mock.lastCall![1]).toMatchObject({ project: 'Transit', vessel: expect.objectContaining({ departurePort: 'Port libre du transit' }) });
   });
 
+  it.each(['manual', 'automatic'] as const)('saves and signs voyage ports for a hors-projet mission selected by %s', async mode => {
+    const date = seaOperationToday();
+    const [linked, planned] = plannedMissions(date);
+    const captain = { ...planned.captains[0], name: captainAccount.name };
+    const mission = { ...planned, projectId: '', project: 'HP - Remorquage côtier', client: '', captains: [captain] };
+    const { client } = renderAccount(captainAccount, undefined, 1, mode === 'manual' ? [linked, mission] : [mission]);
+    vi.mocked(fetchSeaOperationCaptainSignature).mockResolvedValue(profileSignature(captain.personId));
+    let saved = recordFixture(captainAccount);
+    vi.mocked(saveSeaOperation).mockImplementation(async (_client, payload) => {
+      saved = { ...saved, draft: structuredClone(payload), version: 1 };
+      return saved;
+    });
+    vi.mocked(signSeaOperation).mockImplementation(async () => ({ ...saved, version: 2, status: 'signed', canEdit: false, canSign: false }));
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Créer une opération' }));
+    if (mode === 'manual') { await chooseMission(linked, date); await chooseMission(mission, date); }
+    await waitFor(() => expect(formQueries().getByLabelText('Projet')).toHaveValue(seaOperationPlanningChoiceKey({ ...mission, date })));
+    fireEvent.change(formQueries().getByLabelText('Port de départ'), { target: { value: 'Cherbourg' } });
+    fireEvent.change(formQueries().getByLabelText('Quai de départ'), { target: { value: 'Quai Amiral Essai' } });
+    fireEvent.change(formQueries().getByLabelText('Port d’arrivée'), { target: { value: 'Le Havre' } });
+    fireEvent.change(formQueries().getByLabelText('Quai d’arrivée'), { target: { value: 'Quai BBTM Essai' } });
+    await decisionStep();
+    await selectChoice('Décision', 'NO_GO');
+    fireEvent.change(formQueries().getByLabelText(/Risques identifiés/), { target: { value: 'Départ reporté.' } });
+    fireEvent.change(formQueries().getByLabelText('Lieu de la décision'), { target: { value: 'Cherbourg' } });
+    await userEvent.click(formQueries().getByRole('checkbox', { name: /En qualité de Capitaine/ }));
+    await waitFor(() => expect(footerQueries().getByRole('button', { name: 'Signer la décision NO GO' })).toBeEnabled());
+    await userEvent.click(footerQueries().getByRole('button', { name: 'Signer la décision NO GO' }));
+
+    expect(await formQueries().findByText('Décision du Capitaine signée et enregistrée. La fiche est figée.')).toBeInTheDocument();
+    expect(saveSeaOperation).toHaveBeenCalledExactlyOnceWith(client, expect.objectContaining({
+      planning: { date, operationId: mission.operationId, projectId: '', captainPersonId: captain.personId },
+      vessel: expect.objectContaining({ departurePort: 'Cherbourg', departureQuay: 'Quai Amiral Essai',
+        arrivalPort: 'Le Havre', arrivalQuay: 'Quai BBTM Essai' }),
+    }), undefined);
+    expect(signSeaOperation).toHaveBeenCalledExactlyOnceWith(client, saved, captain.name, true);
+  });
+
+  it('recovers unsaved hors-projet voyage ports from legacy local storage', async () => {
+    const planned = plannedMissions()[1];
+    const mission = { ...planned, projectId: '', project: 'HP - Remorquage côtier' };
+    const draft = waypointCaptureDraft(mission);
+    draft.vessel.departurePort = 'Cherbourg';
+    draft.vessel.departureQuay = 'Quai Amiral Essai';
+    draft.vessel.arrivalPort = 'Le Havre';
+    draft.vessel.arrivalQuay = 'Quai BBTM Essai';
+    sessionStorage.setItem(`seapilot:sea-operation-draft:v1:1:${captainAccount.id}`, JSON.stringify({
+      draft, recordId: null, version: null, step: 0,
+      projectPorts: { projectId: '', departurePort: '', arrivalPort: '' }, projectIsTowage: false,
+    }));
+    const { client } = renderAccount(captainAccount, undefined, 1, [mission]);
+    vi.mocked(saveSeaOperation).mockImplementation(async (_client, payload) => recordFixture(captainAccount, { draft: structuredClone(payload), version: 1 }));
+
+    expect(await screen.findByText(/Votre préparation non enregistrée a été récupérée/)).toBeInTheDocument();
+    expect(formQueries().getByLabelText('Port de départ')).toHaveValue('Cherbourg');
+    expect(formQueries().getByLabelText('Quai de départ')).toHaveValue('Quai Amiral Essai');
+    expect(formQueries().getByLabelText('Port d’arrivée')).toHaveValue('Le Havre');
+    expect(formQueries().getByLabelText('Quai d’arrivée')).toHaveValue('Quai BBTM Essai');
+    await saveDraft();
+    expect(await formQueries().findByText('Brouillon enregistré.')).toBeInTheDocument();
+    expect(saveSeaOperation).toHaveBeenCalledExactlyOnceWith(client, expect.objectContaining({
+      planning: draft.planning,
+      vessel: expect.objectContaining({ departurePort: 'Cherbourg', departureQuay: 'Quai Amiral Essai',
+        arrivalPort: 'Le Havre', arrivalQuay: 'Quai BBTM Essai' }),
+    }), undefined);
+  });
+
   it.each([false, true])('recovers unsaved port edits with their original project baseline (existing=%s)', async existing => {
     const choices = plannedMissions(), mission = choices[0];
     const projectPorts = { projectId: mission.projectId, departurePort: mission.vessel.departurePort, arrivalPort: mission.vessel.arrivalPort };
