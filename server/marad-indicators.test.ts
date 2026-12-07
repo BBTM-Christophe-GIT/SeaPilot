@@ -140,6 +140,28 @@ describe('MARAD indicators gateway', () => {
     expect(headers.has('Authorization')).toBe(false);
   });
 
+  it('counts MARAD jobs with different field casing without emitting a warning', async () => {
+    const { handler, fetcher } = fixture();
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    fetcher.mockResolvedValueOnce(Response.json([
+      { Status: 'Overdue', Critical: true },
+      { STATUS: 'OVERDUE', CRITICAL: false },
+      { sTaTuS: 'overdue', cRiTiCaL: true },
+      { Status: 'OnSchedule', Critical: true, status: 'Overdue', critical: false },
+    ]));
+    try {
+      const response = await handler(request('?vesselId=17'));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        status: 'ready',
+        indicators: { overdueTasks: 4, overdueCriticalTasks: 2 },
+      });
+      expect(warning).not.toHaveBeenCalled();
+    } finally {
+      warning.mockRestore();
+    }
+  });
+
   it.each(['marin', 'capitaine'])('requires the real %s profile assignment for both discovery and reading', async role => {
     const { handler, fetcher, actor } = fixture({ role, assigned: [17, 81] });
     const listing = await handler(request());
@@ -268,17 +290,15 @@ describe('MARAD indicators gateway', () => {
       { reason: 'not_array' }],
     ['invalid job', () => Response.json(['job-secret']),
       { reason: 'invalid_job' }],
-    ['alternate-case status', () => Response.json([{ Status: 'Overdue', Critical: true, id: 'job-secret' }]),
-      { reason: 'missing_status', alternateCase: true }],
-    ['missing status', () => Response.json([{ critical: true, id: 'job-secret' }]),
-      { reason: 'missing_status', alternateCase: false }],
+    ['missing status', () => Response.json([{ Critical: true, id: 'job-secret' }]),
+      { reason: 'missing_status' }],
     ['incorrect status', () => Response.json([{ status: 'OnSchedule', critical: true, id: 'job-secret' }]),
       { reason: 'invalid_status', statusType: 'string' }],
-    ['numeric status', () => Response.json([{ status: 12, critical: true, id: 'job-secret' }]),
+    ['numeric status', () => Response.json([{ Status: 12, Critical: true, id: 'job-secret' }]),
       { reason: 'invalid_status', statusType: 'number' }],
-    ['alternate-case critical', () => Response.json([{ status: 'Overdue', Critical: true, id: 'job-secret' }]),
-      { reason: 'missing_critical', alternateCase: true }],
-    ['incorrect critical', () => Response.json([{ status: 'Overdue', critical: 'true', id: 'job-secret' }]),
+    ['missing critical', () => Response.json([{ Status: 'Overdue', id: 'job-secret' }]),
+      { reason: 'missing_critical' }],
+    ['incorrect critical', () => Response.json([{ Status: 'Overdue', Critical: 'true', id: 'job-secret' }]),
       { reason: 'invalid_critical' }],
   ] as const)('reports safe diagnostics for %s and keeps the response generic', async (_, upstream, details) => {
     const { handler, fetcher } = fixture();
