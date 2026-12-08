@@ -21,7 +21,7 @@ Chaque mois utilise le dernier relevé complet sur une même journée en heure d
 
 La collecte quotidienne enregistre les compteurs agrégés par navire et par jour. Un relevé entre dans l’historique quand les lectures tâches et stock ont toutes deux abouti. La collecte démarre à son activation et les deux API de lecture fournissent des états courants. Les fiches détaillées restent consultables dans la synthèse du dernier relevé à la demande.
 
-Appliquer `20261207154544_marad_daily_snapshots.sql` avant le déploiement. La collecte Vercel sur `/api/marad-collection` est planifiée à 04 h 15 UTC. Elle utilise `CRON_SECRET` et `SUPABASE_SECRET_KEY` ou `SUPABASE_SERVICE_ROLE_KEY` côté serveur, avec la clé et la société MARAD déjà configurées. La lecture `GET /api/marad-indicators?view=history&year=<année>` utilise les droits et navires suivis du compte connecté. [Sécurisation des tâches Vercel](https://vercel.com/docs/cron-jobs/manage-cron-jobs)
+Appliquer `20261208084617_marad_daily_snapshots.sql` avant le déploiement. La collecte Vercel sur `/api/marad-collection` est planifiée à 04 h 15 UTC. Elle utilise `CRON_SECRET` et `SUPABASE_SECRET_KEY` ou `SUPABASE_SERVICE_ROLE_KEY` côté serveur, avec la clé et la société MARAD déjà configurées. La lecture `GET /api/marad-indicators?view=history&year=<année>` utilise les droits et navires suivis du compte connecté. [Sécurisation des tâches Vercel](https://vercel.com/docs/cron-jobs/manage-cron-jobs)
 
 ## Sélection des navires suivis
 
