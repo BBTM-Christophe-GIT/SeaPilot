@@ -79,11 +79,12 @@ function formatScore(value: number | null): string {
   return value === null ? '—' : `${scoreFormat.format(value)} %`;
 }
 
-export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel }: {
+export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel, history }: {
   vessels: MaradVessel[];
   readings: MaradVesselReadings;
   pendingVesselIds: number[];
   scopeLabel: string;
+  history: ReactNode;
 }) {
   const displayed = useMemo(() => (
     vessels.map((vessel) => ({ vessel, snapshot: displayedSnapshot(readings[vessel.id]) }))
@@ -136,6 +137,8 @@ export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel
             </p>
           )}
         </div>
+
+        {history}
 
         <div className="marad-dashboard__metrics-panels">
           <MetricsPanel title="Tâches de maintenance" id="marad-jobs-summary" icon={<Wrench size={20} aria-hidden="true" />}

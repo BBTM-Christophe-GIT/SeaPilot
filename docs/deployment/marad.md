@@ -13,6 +13,16 @@ L’axe **Maintenance** du diagramme d’accueil se renseigne automatiquement à
 
 Les numérateurs et dénominateurs sont additionnés sur les navires du périmètre avant calcul des pourcentages. Le score reste indisponible lorsqu’un des deux relevés manque pour un navire ou lorsqu’un des deux pourcentages ne peut pas être calculé.
 
+## Évolution mensuelle de la maintenance
+
+Sous les indicateurs de maintenance, le graphique **Évolution mensuelle de la maintenance** affiche par défaut les courbes du score global, de la ponctualité des tâches et de la conformité du stock sur une échelle commune de 0 à 100 %. Les valeurs exactes de janvier à décembre sont consultables pour l’année et le périmètre choisis. Le sélecteur permet d’afficher un score seul ou de suivre les tâches en retard, les retards critiques et les ruptures. L’écart par rapport au mois précédent s’affiche en points de pourcentage pour les scores et en nombre pour les compteurs. En janvier, la comparaison peut reprendre le relevé de décembre précédent. Le graphique peut être téléchargé en PNG.
+
+Chaque mois utilise le dernier relevé complet sur une même journée en heure de Paris. Si aucune journée ne couvre tous les navires, le graphique indique la couverture du relevé le plus complet et laisse la valeur du périmètre indisponible. Le mois en cours est provisoire. Les courbes s’interrompent lorsqu’un score manque, et une comparaison exige deux mois consécutifs renseignés sur le même ensemble de navires. Les dates d’échéance et d’expiration des fiches en cours restent consultables dans la frise.
+
+La collecte quotidienne enregistre les compteurs agrégés par navire et par jour. Un relevé entre dans l’historique quand les lectures tâches et stock ont toutes deux abouti. La collecte démarre à son activation et les deux API de lecture fournissent des états courants. Les fiches détaillées restent consultables dans la synthèse du dernier relevé à la demande.
+
+Appliquer `20261208084617_marad_daily_snapshots.sql` avant le déploiement. La collecte Vercel sur `/api/marad-collection` est planifiée à 04 h 15 UTC. Elle utilise `CRON_SECRET` et `SUPABASE_SECRET_KEY` ou `SUPABASE_SERVICE_ROLE_KEY` côté serveur, avec la clé et la société MARAD déjà configurées. La lecture `GET /api/marad-indicators?view=history&year=<année>` utilise les droits et navires suivis du compte connecté. [Sécurisation des tâches Vercel](https://vercel.com/docs/cron-jobs/manage-cron-jobs)
+
 ## Sélection des navires suivis
 
 Avec un compte Administrateur, ouvrez **Navires suivis** dans le groupe **Configuration**, cochez les navires qui disposent d’un accès MARAD et cliquez sur **Enregistrer**. Cette sélection est partagée par la société et peut être vide. Les autres profils voient les navires suivis auxquels ils ont accès, selon leurs droits et leurs affectations. La sélection initiale de BBTM comprend **GOURY, LANDEMER, LE ROZEL et SUROIT**.

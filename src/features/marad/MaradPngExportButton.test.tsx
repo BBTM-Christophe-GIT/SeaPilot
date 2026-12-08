@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { downloadBlob, renderElementPng } from '../../lib/elementPng';
 import type { MaradSnapshot } from './maradData';
-import { MaradPngExportButton, MaradTimelinePngExportButton } from './MaradPngExportButton';
+import { MaradHistoryPngExportButton, MaradPngExportButton, MaradTimelinePngExportButton } from './MaradPngExportButton';
 
 vi.mock('../../lib/elementPng', () => ({ downloadBlob: vi.fn(), renderElementPng: vi.fn() }));
 
@@ -21,11 +21,17 @@ describe('MARAD PNG export', () => {
     vi.mocked(renderElementPng).mockResolvedValue(image);
     render(<section data-marad-kpi-summary aria-label="Synthèse">
       <p>Stock indisponible</p>
+      <section data-marad-history-export>Évolution mensuelle</section>
       <MaradPngExportButton scopeLabel="L’Île de France" readings={[snapshot]} expectedVesselCount={1} />
     </section>);
     await userEvent.click(screen.getByRole('button', { name: 'Exporter les indicateurs en PNG' }));
     await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(image, 'marad-indicateurs-l-ile-de-france-2026-12-08.png'));
-    expect(renderElementPng).toHaveBeenCalledWith(screen.getByRole('region', { name: 'Synthèse' }));
+    const [summary, prepare] = vi.mocked(renderElementPng).mock.calls[0];
+    expect(summary).toBe(screen.getByRole('region', { name: 'Synthèse' }));
+    const clone = summary.cloneNode(true) as HTMLElement;
+    prepare?.(clone);
+    expect(clone).toHaveTextContent('Stock indisponible');
+    expect(clone).not.toHaveTextContent('Évolution mensuelle');
   });
 
   it('disables empty exports and allows retrying after an export error', async () => {
@@ -55,6 +61,17 @@ describe('MARAD PNG export', () => {
     </section>);
     await userEvent.click(screen.getByRole('button', { name: 'Exporter le graphique en PNG' }));
     await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(image, 'marad-frise-expirations-l-ile-de-france-2027.png'));
-    expect(renderElementPng).toHaveBeenCalledWith(screen.getByRole('region', { name: 'Frise annuelle' }));
+    expect(renderElementPng).toHaveBeenCalledWith(screen.getByRole('region', { name: 'Frise annuelle' }), undefined);
+  });
+
+  it('exports the historical comparison panel independently of the due-date timeline', async () => {
+    const image = new Blob(['image'], { type: 'image/png' });
+    vi.mocked(renderElementPng).mockResolvedValue(image);
+    render(<section data-marad-history-export aria-label="Évolution mensuelle">
+      <MaradHistoryPngExportButton scopeLabel="Flotte" metric="score" year={2026} disabled={false} />
+    </section>);
+    await userEvent.click(screen.getByRole('button', { name: 'Exporter l’évolution en PNG' }));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(image, 'marad-evolution-score-flotte-2026.png'));
+    expect(renderElementPng).toHaveBeenCalledWith(screen.getByRole('region', { name: 'Évolution mensuelle' }), undefined);
   });
 });

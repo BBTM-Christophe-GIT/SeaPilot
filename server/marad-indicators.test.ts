@@ -28,12 +28,14 @@ interface ActorOptions {
   activeCompany?: boolean;
   validUser?: boolean;
   anonymous?: boolean;
+  history?: unknown[];
+  historyDenied?: boolean;
 }
 
 function supabaseActor(options: ActorOptions = {}) {
   const {
     role = 'admin', company = 42, assigned = [17], visible = roles, activeFleet = fleet, activeCompany = true,
-    enabledFleet = activeFleet.map(({ id }) => id), validUser = true, anonymous = false,
+    enabledFleet = activeFleet.map(({ id }) => id), validUser = true, anonymous = false, history = [], historyDenied = false,
   } = options;
   function rows(data: unknown) {
     const result = Promise.resolve({ data, error: null });
@@ -62,6 +64,8 @@ function supabaseActor(options: ActorOptions = {}) {
       if (name === 'assigned_vessel_read_scope') return { data: assigned, error: null };
       if (name === 'get_marad_vessel_settings' && args?.target_company_id === company) return { data: enabledFleet, error: null };
       if (name === 'set_marad_vessel_settings' && args?.target_company_id === company) return { data: args.p_vessel_ids, error: null };
+      if (name === 'get_marad_monthly_history') return historyDenied || args?.target_company_id !== company
+        ? { data: null, error: { code: '42501' } } : { data: history, error: null };
       throw new Error('Unexpected RPC');
     }),
     auth: { getUser: vi.fn(async () => ({
@@ -93,6 +97,26 @@ function saveSettings(vesselIds: unknown) {
 }
 
 describe('MARAD indicators gateway', () => {
+  it.each([null, 17])('reads monthly aggregate history for scope %s through the authenticated database without calling MARAD', async vesselId => {
+    const history = [{ month: 3, observedOn: '2026-03-29', expectedVesselCount: 1, snapshots: [] }];
+    const { handler, actor, fetcher } = fixture({ role: 'capitaine', history }, { MARAD_API_KEY: undefined });
+    const response = await handler(request(`?view=history&year=2026${vesselId === null ? '' : `&vesselId=${vesselId}`}`));
+    expect(await response.json()).toEqual({ status: 'ready', year: 2026, months: history });
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(actor.rpc).toHaveBeenCalledExactlyOnceWith('get_marad_monthly_history', { target_company_id: 42, p_year: 2026, p_vessel_id: vesselId });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('preserves authenticated history scope and rejects invalid inputs before querying the database', async () => {
+    const { handler, actor, fetcher } = fixture({ historyDenied: true });
+    for (const search of ['?view=history', '?view=history&year=26', '?view=history&year=2026&vesselId=0',
+      '?view=history&year=2026&year=2025', '?view=history&year=2026&companyId=5']) {
+      expect((await handler(request(search))).status).toBe(403);
+    }
+    expect(actor.rpc).not.toHaveBeenCalled();
+    expect((await handler(request('?view=history&year=2026&vesselId=26'))).status).toBe(403);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
   it.each(['admin', 'direction', 'armement'])('lists the active SeaPilot fleet for %s without contacting MARAD', async role => {
     const { handler, fetcher, actor, permissions, companies, vessels } = fixture({ role, assigned: [] });
     const response = await handler(request());

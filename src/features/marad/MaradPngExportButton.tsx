@@ -10,10 +10,11 @@ function maradFileScope(scopeLabel: string): string {
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'flotte';
 }
 
-function MaradImageExportButton({ fileName, target, label }: {
+function MaradImageExportButton({ fileName, target, label, prepare }: {
   fileName: string | null;
   target: string;
   label: string;
+  prepare?: (clone: HTMLElement) => void;
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const pending = useRef(false);
@@ -29,7 +30,7 @@ function MaradImageExportButton({ fileName, target, label }: {
     pending.current = true;
     setState('exporting');
     try {
-      const blob = await renderElementPng(element);
+      const blob = await renderElementPng(element, prepare);
       if (button.current?.isConnected && element.isConnected) downloadBlob(blob, fileName);
       setState('idle');
     } catch {
@@ -58,6 +59,10 @@ function MaradImageExportButton({ fileName, target, label }: {
   );
 }
 
+function prepareIndicatorsPng(clone: HTMLElement) {
+  clone.querySelector('[data-marad-history-export]')?.remove();
+}
+
 export function MaradPngExportButton({ scopeLabel, readings, expectedVesselCount }: {
   scopeLabel: string;
   readings: MaradSnapshot[];
@@ -68,7 +73,8 @@ export function MaradPngExportButton({ scopeLabel, readings, expectedVesselCount
   const fileName = expectedVesselCount > 0 && Number.isFinite(newestReading)
     ? `marad-indicateurs-${maradFileScope(scopeLabel)}-${exportDay.format(new Date(newestReading))}.png`
     : null;
-  return <MaradImageExportButton fileName={fileName} target="[data-marad-kpi-summary]" label="Exporter les indicateurs en PNG" />;
+  return <MaradImageExportButton fileName={fileName} target="[data-marad-kpi-summary]" label="Exporter les indicateurs en PNG"
+    prepare={prepareIndicatorsPng} />;
 }
 
 export function MaradTimelinePngExportButton({ scopeLabel, source, year, disabled }: {
@@ -80,4 +86,14 @@ export function MaradTimelinePngExportButton({ scopeLabel, source, year, disable
   const category = source === 'jobs' ? 'echeances' : 'expirations';
   const fileName = disabled ? null : `marad-frise-${category}-${maradFileScope(scopeLabel)}-${year}.png`;
   return <MaradImageExportButton fileName={fileName} target="[data-marad-timeline-export]" label="Exporter le graphique en PNG" />;
+}
+
+export function MaradHistoryPngExportButton({ scopeLabel, metric, year, disabled }: {
+  scopeLabel: string;
+  metric: string;
+  year: number;
+  disabled: boolean;
+}) {
+  const fileName = disabled ? null : `marad-evolution-${maradFileScope(metric)}-${maradFileScope(scopeLabel)}-${year}.png`;
+  return <MaradImageExportButton fileName={fileName} target="[data-marad-history-export]" label="Exporter l’évolution en PNG" />;
 }

@@ -8,6 +8,8 @@ Les deux appels utilisent la clé MARAD dans l’en-tête `ApiKey` et peuvent de
 
 MARAD publie une limite standard de **15 requêtes par minute** qui s’applique aux deux lectures. Le périmètre du compteur et ses modalités précises ne figurent pas dans le Swagger. Les deux opérations renvoient un tableau pour un seul navire et ne documentent ni pagination, ni identifiant de navire dans la requête, ni appel groupé pour la flotte. Une lecture de dix navires sur les deux opérations représente donc vingt appels. SeaPilot a déjà reçu un HTTP 429 sur une lecture de la flotte. Les conditions MARAD soumettent la mise en cache et la conservation des données API à une autorisation expresse. [Notes de version et limites MARAD](https://external02.marad.ms/api/releasenotes) · [Conditions MARAD, article 14](https://www.marad.com/legal/terms)
 
+Pour l’évolution mensuelle, SeaPilot conserve des relevés datés des compteurs agrégés par navire après réussite des deux lectures. Les comparaisons reposent sur ces états réellement observés. [Historique des indicateurs](./marad.md#évolution-mensuelle-de-la-maintenance)
+
 ## Tâches de maintenance — `GET /api/JobOperations`
 
 | Paramètre de requête | Type | Effet documenté |

@@ -4,6 +4,12 @@ import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MaradPage } from './MaradPage';
 import type { MaradSnapshot } from './maradData';
+import { fetchMaradHistory } from './maradQueries';
+
+vi.mock('./maradQueries', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./maradQueries')>(),
+  fetchMaradHistory: vi.fn(async (_client: Parameters<typeof fetchMaradHistory>[0], year: number) => ({ status: 'ready', year, months: [] })),
+}));
 
 const portal = 'https://www.marad.online/';
 const vesselLink = `${portal}main/vessel/12345678-1234-1234-1234-123456789abc/start/administration`;
@@ -68,11 +74,26 @@ function metric(label: string, panel = 'Tâches de maintenance') {
 }
 
 afterEach(() => {
+  vi.mocked(fetchMaradHistory).mockClear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 describe('MaradPage', () => {
+  it('shows stored history before a live read, using the visibly selected vessel scope', async () => {
+    const user = userEvent.setup();
+    const liveRequests = stubReadings({});
+    const client = renderMarad();
+    const filter = await screen.findByRole('combobox', { name: 'Navire' });
+    const history = screen.getByRole('region', { name: 'Évolution mensuelle de la maintenance' });
+    expect(await within(history).findByText('Aucun relevé enregistré pour ce périmètre et cette année.')).toBeVisible();
+    expect(fetchMaradHistory).toHaveBeenLastCalledWith(client, expect.any(Number), null, expect.any(AbortSignal));
+    await user.selectOptions(filter, '2');
+    await waitFor(() => expect(fetchMaradHistory).toHaveBeenLastCalledWith(client, expect.any(Number), 2, expect.any(AbortSignal)));
+    expect(screen.getByRole('region', { name: 'Évolution mensuelle de la maintenance' })).toHaveTextContent(/GOURY · \d{4}/);
+    expect(liveRequests.mock.calls.map(([path]) => path)).toEqual([directoryPath]);
+  });
+
   it('orders the authorized fleet by length and requests each vessel serially on demand', async () => {
     const user = userEvent.setup();
     let resolveFirstReading!: (result: Response) => void;
@@ -132,6 +153,7 @@ describe('MaradPage', () => {
 
     const filter = await screen.findByRole('combobox', { name: 'Navire' });
     expect(within(filter).getAllByRole('option').map((option) => option.textContent)).toEqual(['Flotte', 'Zéphyr', 'GOURY']);
+    await waitFor(() => expect(fetchMaradHistory).toHaveBeenCalledOnce());
     await user.click(screen.getByRole('button', { name: 'Charger les indicateurs' }));
     expect(await screen.findByText('Lecture des indicateurs de GOURY…')).toBeVisible();
     expect(metric('En retard')).toBe('5');
@@ -157,6 +179,8 @@ describe('MaradPage', () => {
       expect(options.map((option) => option.textContent)).toEqual(['Flotte', 'Zéphyr', 'Alouette']);
     });
     expect(screen.queryByRole('dialog', { name: settingsLabel })).not.toBeInTheDocument();
+    await waitFor(() => expect(fetchMaradHistory).toHaveBeenCalledTimes(2));
+    expect(fetchMaradHistory).toHaveBeenLastCalledWith(expect.anything(), expect.any(Number), null, expect.any(AbortSignal));
     const [, save] = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT') ?? [];
     expect(JSON.parse(String(save?.body))).toEqual({ vesselIds: [3, 1] });
     expect(new Headers(save?.headers).get('Authorization')).toBe('Bearer fixture-token');
@@ -403,5 +427,6 @@ describe('MaradPage', () => {
     expect(client.from).not.toHaveBeenCalled();
     expect(client.auth.getSession).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMaradHistory).not.toHaveBeenCalled();
   });
 });
