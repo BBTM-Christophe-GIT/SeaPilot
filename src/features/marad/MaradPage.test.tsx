@@ -16,6 +16,7 @@ const vesselLink = `${portal}main/vessel/12345678-1234-1234-1234-123456789abc/st
 const linkName = 'Ouvrir MARAD dans un nouvel onglet';
 const settingsLabel = 'Navires suivis';
 const directoryPath = '/api/marad-indicators';
+const openingPath = `${directoryPath}?view=opening`;
 const readingPath = (id: number) => `${directoryPath}?vesselId=${id}&view=dashboard`;
 const vessels = [
   { id: 1, name: 'Alouette', lengthOverall: '8' },
@@ -53,11 +54,23 @@ function reading(vesselId: number, overdue: number, criticalOverdue: number, sou
   });
 }
 
-function stubReadings(responses: Record<number, Response | Promise<Response>>) {
+function savedReading(vesselId: number, overdue: number) {
+  return {
+    vesselId,
+    checkedAt: '2026-12-02T09:00:00.000Z',
+    jobs: { total: overdue + 1, overdue, criticalOverdue: 0, onSchedule: 1, aboutToExpire: 0, noInterval: 0 },
+    parts: { total: 1, stockKnown: 1, stockCompliant: 1, outOfStock: 0, belowMinimum: 0, criticalShortages: 0 },
+  };
+}
+
+type StubReading = Response | Promise<Response> | (() => Response | Promise<Response>);
+
+function stubReadings(responses: Record<number, StubReading>, snapshots?: ReturnType<typeof savedReading>[]) {
   const fetchMock = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(async (path) => {
-    if (path === directoryPath) return Response.json({ status: 'ready', vessels });
+    if (path === openingPath) return Response.json({ status: 'ready', vessels, snapshots });
     const vesselId = Number(new URL(path, 'https://seapilot.example').searchParams.get('vesselId'));
-    return responses[vesselId] || new Response(null, { status: 500 });
+    const response = responses[vesselId];
+    return typeof response === 'function' ? response() : response ?? new Response(null, { status: 500 });
   });
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
@@ -80,9 +93,9 @@ afterEach(() => {
 });
 
 describe('MaradPage', () => {
-  it('shows stored history before a live read, using the visibly selected vessel scope', async () => {
+  it('uses the selected vessel scope for history and saved scores without restarting the automatic read', async () => {
     const user = userEvent.setup();
-    const liveRequests = stubReadings({});
+    const liveRequests = stubReadings({ 3: new Promise<Response>(() => {}) }, [savedReading(2, 4), savedReading(3, 5)]);
     const client = renderMarad();
     const filter = await screen.findByRole('combobox', { name: 'Navire' });
     const history = screen.getByRole('region', { name: 'Évolution mensuelle de la maintenance' });
@@ -91,14 +104,17 @@ describe('MaradPage', () => {
     await user.selectOptions(filter, '2');
     await waitFor(() => expect(fetchMaradHistory).toHaveBeenLastCalledWith(client, expect.any(Number), 2, expect.any(AbortSignal)));
     expect(screen.getByRole('region', { name: 'Évolution mensuelle de la maintenance' })).toHaveTextContent(/GOURY · \d{4}/);
-    expect(liveRequests.mock.calls.map(([path]) => path)).toEqual([directoryPath]);
+    expect(metric('En retard')).toBe('4');
+    expect(screen.queryByRole('row', { name: /Zéphyr|Alouette/ })).not.toBeInTheDocument();
+    expect(liveRequests.mock.calls.map(([path]) => path)).toEqual([openingPath, readingPath(3)]);
   });
 
-  it('orders the authorized fleet by length and requests each vessel serially on demand', async () => {
-    const user = userEvent.setup();
+  it('displays saved indicators before refreshing the authorized fleet automatically in vessel order', async () => {
     let resolveFirstReading!: (result: Response) => void;
     const firstReading = new Promise<Response>((resolve) => { resolveFirstReading = resolve; });
-    const fetchMock = stubReadings({ 3: firstReading, 2: reading(2, 0, 0), 1: reading(1, 2, 1) });
+    const fetchMock = stubReadings({ 3: firstReading, 2: reading(2, 0, 0), 1: reading(1, 2, 1) }, [
+      savedReading(3, 12), savedReading(2, 5), savedReading(1, 3),
+    ]);
     renderMarad();
 
     const filter = await screen.findByRole('combobox', { name: 'Navire' });
@@ -109,22 +125,27 @@ describe('MaradPage', () => {
     await waitFor(() => expect(link).toHaveAttribute('href', vesselLink));
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([directoryPath]);
-
-    await user.click(screen.getByRole('button', { name: 'Charger les indicateurs' }));
-    expect(await screen.findByText('Lecture des indicateurs de Zéphyr…')).toBeVisible();
-    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([directoryPath, readingPath(3)]);
+    expect(await screen.findByText('Actualisation des indicateurs de Zéphyr…')).toBeVisible();
+    expect(filter).toBeEnabled();
+    expect(metric('En retard')).toBe('20');
+    expect(screen.getByText('Certaines valeurs proviennent de relevés sauvegardés.')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Indicateurs de maintenance' }).querySelector('time')).toHaveAttribute('datetime', '2026-12-02T09:00:00.000Z');
+    expect(screen.queryByRole('list', { name: 'Tâches par mois d’échéance' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('searchbox', { name: 'Rechercher une tâche' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Charger les indicateurs|Actualiser|Reprendre)$/ })).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([openingPath, readingPath(3)]);
     expect(fetchMock).toHaveBeenLastCalledWith(readingPath(3), expect.objectContaining({
       headers: { Authorization: 'Bearer fixture-token' },
       cache: 'no-store',
     }));
     resolveFirstReading(reading(3, 5, 2));
 
-    expect(await screen.findByRole('button', { name: 'Actualiser' })).toBeEnabled();
-    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([directoryPath, ...[3, 2, 1].map(readingPath)]);
+    await waitFor(() => expect(metric('En retard')).toBe('7'));
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([openingPath, ...[3, 2, 1].map(readingPath)]);
     expect(rowCells(/^GOURY/).slice(0, 2)).toEqual(['Relevé disponible', 'Relevé disponible']);
     expect(metric('En retard')).toBe('7');
     expect(metric('Critiques en retard')).toBe('3');
+    expect(screen.queryByText('Certaines valeurs proviennent de relevés sauvegardés.')).not.toBeInTheDocument();
     expect(screen.getAllByText('3 / 3 navires relevés')).toHaveLength(2);
   });
 
@@ -138,14 +159,15 @@ describe('MaradPage', () => {
         enabledIds = JSON.parse(String(init.body)).vesselIds;
         return new Response(null, { status: 204 });
       }
-      if (path === directoryPath) {
+      if (path === openingPath) {
         return Response.json({
           status: 'ready',
           vessels: vessels.filter(({ id }) => enabledIds.includes(id)),
           settings: { vessels },
         });
       }
-      if (path === readingPath(3)) return reading(3, 5, 2);
+      if (path === readingPath(3)) return reading(3, enabledIds.includes(2) ? 5 : 6, 2);
+      if (path === readingPath(1)) return reading(1, 1, 1);
       return pendingReading;
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -154,8 +176,7 @@ describe('MaradPage', () => {
     const filter = await screen.findByRole('combobox', { name: 'Navire' });
     expect(within(filter).getAllByRole('option').map((option) => option.textContent)).toEqual(['Flotte', 'Zéphyr', 'GOURY']);
     await waitFor(() => expect(fetchMaradHistory).toHaveBeenCalledOnce());
-    await user.click(screen.getByRole('button', { name: 'Charger les indicateurs' }));
-    expect(await screen.findByText('Lecture des indicateurs de GOURY…')).toBeVisible();
+    expect(await screen.findByText('Actualisation des indicateurs de GOURY…')).toBeVisible();
     expect(metric('En retard')).toBe('5');
     expect(metric('Critiques en retard')).toBe('2');
 
@@ -188,11 +209,11 @@ describe('MaradPage', () => {
     expect(read?.signal?.aborted).toBe(true);
 
     await act(async () => { resolveReading(reading(2, 8, 3)); });
-    expect(rowCells(/^Zéphyr/).slice(0, 2)).toEqual(['Non relevé', 'Non relevé']);
-    expect(rowCells(/^Alouette/).slice(0, 2)).toEqual(['Non relevé', 'Non relevé']);
-    expect(metric('En retard')).toBe('—');
+    await waitFor(() => expect(metric('En retard')).toBe('7'));
     expect(screen.queryByRole('row', { name: /GOURY/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Charger les indicateurs' })).toBeEnabled();
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
+      openingPath, readingPath(3), readingPath(2), directoryPath, openingPath, readingPath(3), readingPath(1),
+    ]);
   });
 
   it('preserves the draft after a save error and supports a saved empty selection after a directory retry', async () => {
@@ -200,13 +221,14 @@ describe('MaradPage', () => {
     let enabledIds = [3];
     let saveAttempts = 0;
     let failDirectory = false;
-    const fetchMock = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(async (_path, init) => {
+    const fetchMock = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(async (path, init) => {
       if (init?.method === 'PUT') {
         if (++saveAttempts === 1) return new Response(null, { status: 502 });
         enabledIds = JSON.parse(String(init.body)).vesselIds;
         failDirectory = true;
         return new Response(null, { status: 204 });
       }
+      if (path !== openingPath) return new Response(null, { status: 502 });
       if (failDirectory) {
         failDirectory = false;
         return new Response(null, { status: 502 });
@@ -233,48 +255,49 @@ describe('MaradPage', () => {
 
     expect(await screen.findByText('Aucun navire sélectionné pour le suivi MARAD.')).toBeVisible();
     expect(screen.queryByRole('combobox', { name: 'Navire' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Charger les indicateurs' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Charger les indicateurs' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: settingsLabel }));
     expect(within(screen.getByRole('dialog')).queryByRole('checkbox', { checked: true })).not.toBeInTheDocument();
   });
 
-  it('filters the table and loads maintenance for the selected vessel only', async () => {
+  it('filters live maintenance totals to the selected vessel without fetching it twice', async () => {
     const user = userEvent.setup();
     const fetchMock = stubReadings({ 2: reading(2, 4, 1) });
     renderMarad();
 
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Navire' }), '2');
-    await user.click(screen.getByRole('button', { name: 'Charger les indicateurs' }));
-    expect(await screen.findByRole('button', { name: 'Actualiser' })).toBeEnabled();
-    expect(metric('En retard')).toBe('4');
+    await waitFor(() => expect(metric('En retard')).toBe('4'));
     expect(metric('Critiques en retard')).toBe('1');
     expect(screen.queryByRole('row', { name: /Zéphyr|Alouette/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/certificat/i)).not.toBeInTheDocument();
-    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([directoryPath, readingPath(2)]);
+    await waitFor(() => expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([openingPath, ...[3, 2, 1].map(readingPath)]));
   });
 
-  it('reports a partial total and keeps unread and unavailable readings distinct from zero', async () => {
-    const user = userEvent.setup();
+  it('reports a partial total and keeps unavailable readings distinct from zero', async () => {
     const fetchMock = stubReadings({ 3: reading(3, 0, 0), 2: new Response(null, { status: 502 }), 1: reading(1, 2, 1) });
     renderMarad();
 
-    await screen.findByRole('combobox', { name: 'Navire' });
-    expect(rowCells(/^GOURY/).slice(0, 2)).toEqual(['Non relevé', 'Non relevé']);
-    expect(metric('En retard')).toBe('—');
-    await user.click(screen.getByRole('button', { name: 'Charger les indicateurs' }));
-    expect(await screen.findByRole('button', { name: 'Reprendre' })).toBeEnabled();
+    await waitFor(() => expect(metric('En retard')).toBe('2'));
     expect(rowCells(/^Zéphyr/).slice(0, 2)).toEqual(['Relevé disponible', 'Relevé disponible']);
     expect(rowCells(/^GOURY/).slice(0, 2)).toEqual(['Relevé indisponible', 'Relevé indisponible']);
-    expect(metric('En retard')).toBe('2');
     expect(screen.getAllByText('2 / 3 navires relevés')).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
 
-    fetchMock.mockResolvedValueOnce(reading(2, 3, 0));
-    await user.click(screen.getByRole('button', { name: 'Reprendre' }));
-    expect(await screen.findByRole('button', { name: 'Actualiser' })).toBeEnabled();
-    expect(fetchMock).toHaveBeenCalledTimes(5);
-    expect(fetchMock).toHaveBeenLastCalledWith(readingPath(2), expect.anything());
+  it('retains a saved reading after an upstream failure and clears one refused by authorization', async () => {
+    const user = userEvent.setup();
+    stubReadings({ 3: new Response(null, { status: 502 }), 2: new Response(null, { status: 403 }), 1: reading(1, 0, 0) }, [
+      savedReading(3, 5), savedReading(2, 8),
+    ]);
+    renderMarad();
+    await waitFor(() => expect(rowCells(/^GOURY/).slice(0, 2)).toEqual(['Accès refusé', 'Accès refusé']));
+    expect(rowCells(/^Zéphyr/)[0]).toContain('Relevé sauvegardé affiché');
     expect(metric('En retard')).toBe('5');
-    expect(metric('Critiques en retard')).toBe('1');
+    expect(screen.getByText(/Certaines valeurs proviennent de relevés sauvegardés/)).toBeVisible();
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Navire' }), '2');
+    expect(metric('En retard')).toBe('—');
+    expect(screen.queryByText(/Relevé sauvegardé affiché/)).not.toBeInTheDocument();
   });
 
   it.each([
@@ -282,73 +305,109 @@ describe('MaradPage', () => {
     ['HTTP-date Retry-After', 'Thu, 03 Dec 2026 11:00:02 GMT', 2_000],
     ['invalid Retry-After', '-5', 60_000],
   ])('stops at a rate limit with %s and resumes only pending vessels', async (_label, retryAfter, waitMs) => {
-    const fetchMock = stubReadings({
-      3: reading(3, 3, 1),
-      2: new Response(null, { status: 429, headers: { 'Retry-After': retryAfter } }),
-      1: reading(1, 2, 1),
-    });
-    renderMarad();
-
-    await screen.findByRole('combobox', { name: 'Navire' });
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     vi.setSystemTime(new Date('2026-12-03T11:00:00.000Z'));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Charger les indicateurs' })); });
-    expect(screen.getByText(/Lecture suspendue par MARAD/)).toBeVisible();
-    const resume = screen.getByRole('button', { name: 'Reprendre' });
-    expect(resume).toBeDisabled();
-    fireEvent.click(resume);
+    let attempts = 0;
+    const fetchMock = stubReadings({
+      3: reading(3, 3, 1),
+      2: () => (++attempts === 1
+        ? new Response(null, { status: 429, headers: { 'Retry-After': retryAfter } })
+        : reading(2, 4, 1)),
+      1: reading(1, 2, 1),
+    });
+    await act(async () => { renderMarad(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    expect(screen.getByText(/Lecture suspendue par MARAD.*Reprise automatique/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Reprendre' })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(rowCells(/^GOURY/).slice(0, 2)).toEqual(['Lecture en attente', 'Lecture en attente']);
     expect(rowCells(/^Alouette/).slice(0, 2)).toEqual(['Lecture en attente', 'Lecture en attente']);
     expect(metric('En retard')).toBe('3');
     expect(screen.getAllByText('1 / 3 navires relevés')).toHaveLength(2);
 
-    act(() => vi.advanceTimersByTime(waitMs - 1));
-    expect(resume).toBeDisabled();
-    act(() => vi.advanceTimersByTime(1));
-    expect(resume).toBeEnabled();
-    fetchMock.mockResolvedValueOnce(reading(2, 4, 1));
-    await act(async () => { fireEvent.click(resume); });
-    expect(screen.getByRole('button', { name: 'Actualiser' })).toBeEnabled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(waitMs - 1); });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(fetchMock.mock.calls.slice(3).map(([path]) => path)).toEqual([readingPath(2), readingPath(1)]);
     expect(metric('En retard')).toBe('9');
     expect(metric('Critiques en retard')).toBe('3');
   });
 
+  it('ends a repeatedly limited refresh and preserves the saved indicators', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const fetchMock = stubReadings({
+      3: () => new Response(null, { status: 429, headers: { 'Retry-After': '2' } }),
+    }, [savedReading(3, 5), savedReading(1, 2)]);
+    await act(async () => { renderMarad(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText(/Lecture suspendue par MARAD/)).toBeVisible();
+    expect(metric('En retard')).toBe('7');
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(screen.getByText('Actualisation des indicateurs interrompue.')).toBeVisible();
+    expect(metric('En retard')).toBe('7');
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([openingPath, readingPath(3), readingPath(3)]);
+  });
+
+  it('allows the failed directory to reload only after its Retry-After deadline', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '2' } }))
+      .mockResolvedValueOnce(Response.json({ status: 'ready', vessels: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    await act(async () => { renderMarad(); });
+    const retry = screen.getByRole('button', { name: 'Recharger la liste' });
+    expect(retry).toBeDisabled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_999); });
+    expect(retry).toBeDisabled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(retry).toBeEnabled();
+
+    await act(async () => { fireEvent.click(retry); });
+    expect(screen.getByText('Aucun navire accessible pour le suivi MARAD.')).toBeVisible();
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([openingPath, openingPath]);
+  });
+
   it('keeps a successful source when another is limited, then displays recovered stock with its coverage', async () => {
     const user = userEvent.setup();
+    let completeRetry!: (result: Response) => void;
+    const retryReading = new Promise<Response>((resolve) => { completeRetry = resolve; });
     const jobs: MaradSnapshot['jobs'] = {
       status: 'ready',
       summary: { total: 1, overdue: 1, criticalOverdue: 1, onSchedule: 0, aboutToExpire: 0, noInterval: 0 },
       rows: [{ id: 'job-1', name: 'Révision moteur', status: 'Overdue', critical: true }],
     };
-    const fetchMock = stubReadings({ 3: reading(3, 0, 0, { jobs, parts: { status: 'rate_limited', retryAfter: '0' } }) });
+    let sourceAttempts = 0;
+    const fetchMock = stubReadings({
+      3: () => (++sourceAttempts === 1 ? reading(3, 0, 0, { jobs, parts: { status: 'rate_limited', retryAfter: '0' } }) : retryReading),
+    });
     renderMarad();
 
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Navire' }), '3');
-    await user.click(screen.getByRole('button', { name: 'Charger les indicateurs' }));
     expect(await screen.findByRole('button', { name: 'Révision moteur' })).toBeVisible();
     expect(rowCells(/^Zéphyr/).slice(0, 2)).toEqual(['Relevé disponible', 'Limité par MARAD']);
     expect(metric('En retard')).toBe('1');
     expect(metric('Références', 'Stock de pièces')).toBe('—');
     expect(screen.getByText('Couverture partielle des relevés.')).toBeVisible();
 
-    fetchMock.mockResolvedValueOnce(reading(3, 0, 0, {
+    await act(async () => { completeRetry(reading(3, 0, 0, {
       jobs: { status: 'unavailable' },
       parts: {
         status: 'ready',
         summary: { total: 1, stockKnown: 1, stockCompliant: 1, outOfStock: 0, belowMinimum: 0, criticalShortages: 0 },
         rows: [{ id: 'part-1', name: 'Courroie', rob: 4, minimum: 2 }],
       },
-    }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Reprendre' })).toBeEnabled());
-    await user.click(screen.getByRole('button', { name: 'Reprendre' }));
+    })); });
     expect(await screen.findByRole('button', { name: 'Courroie' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Révision moteur' })).toBeVisible();
     expect(metric('Références', 'Stock de pièces')).toBe('1');
     expect(screen.getByText('Relevé précédent affiché')).toBeVisible();
     expect(screen.getByText('Certaines valeurs proviennent d’un relevé précédent.')).toBeVisible();
-    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([directoryPath, readingPath(3), readingPath(3)]);
+    await waitFor(() => expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
+      openingPath, readingPath(3), readingPath(3), readingPath(2), readingPath(1),
+    ]));
   });
 
   it('paginates tasks and searches nested stock fields, with all detail values rendered as text', async () => {
@@ -372,7 +431,6 @@ describe('MaradPage', () => {
     });
     renderMarad();
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Navire' }), '3');
-    await user.click(screen.getByRole('button', { name: 'Charger les indicateurs' }));
 
     expect(await screen.findByText('1–20 sur 22')).toBeVisible();
     const summary = within(screen.getByRole('region', { name: 'Indicateurs de maintenance' }));
@@ -413,7 +471,7 @@ describe('MaradPage', () => {
     expect(await screen.findByText(message)).toBeVisible();
     expect(screen.getByRole('link', { name: linkName })).toHaveAttribute('href', portal);
     expect(screen.queryByRole('combobox', { name: 'Navire' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Charger les indicateurs' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Charger les indicateurs' })).not.toBeInTheDocument();
   });
 
   it('provides the public portal in preview without requesting private data', () => {
