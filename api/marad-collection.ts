@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createClient } from '@supabase/supabase-js';
 import type { MaradJobsSummary, MaradPartsSummary } from '../src/features/marad/maradData';
-import { configuredMaradNames, isVesselId, loadMaradVesselResource, positiveId, readMaradVesselSnapshot, resolveMaradName } from './marad-indicators';
+import { configuredMaradNames, isVesselId, loadMaradVesselResource, positiveId, readMaradVesselSnapshot, resolveMaradName } from './marad-indicators.js';
 
 const HEADERS = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
 const COLLECTION_BUDGET_MS = 250_000;

@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.136.1**, build **2026-12-08.002**, corrige le démarrage du collecteur quotidien MARAD sur Vercel. [Guide MARAD](./marad.md)
+
 La version **3.136.0**, build **2026-12-08.001**, collecte les relevés MARAD chaque jour et affiche l’évolution mensuelle du score global, de la ponctualité des tâches et de la conformité du stock. L’historique débute au premier relevé enregistré. Appliquer `20261208084617_marad_daily_snapshots.sql` avant le déploiement. [Guide MARAD](./marad.md)
 
 La version **3.135.4**, build **2026-12-07.011**, rétablit l’enregistrement des ports et quais des missions Hors projet dans **Opérations en mer**. Elle récupère aussi les saisies des brouillons locaux associés à une ancienne référence de projet vide. Aucune migration n’est requise. [Ports du projet](./sea-operation-project-ports.md)
