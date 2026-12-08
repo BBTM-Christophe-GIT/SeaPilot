@@ -20,7 +20,7 @@ describe('MARAD opening directory', () => {
   const vessels = [{ id: 7, name: 'Alouette', lengthOverall: null }];
 
   it('hydrates authorized saved counters and leaves the regular directory request unchanged', async () => {
-    const fetcher = vi.fn(async (_path: string) => Response.json({ status: 'ready', vessels, snapshots: [snapshot] }));
+    const fetcher = vi.fn<(path: string) => Promise<Response>>(async () => Response.json({ status: 'ready', vessels, snapshots: [snapshot] }));
     vi.stubGlobal('fetch', fetcher);
     const signal = new AbortController().signal;
     expect(await fetchMaradDirectory(client, signal, true)).toEqual({ status: 'ready', vessels, snapshots: [
