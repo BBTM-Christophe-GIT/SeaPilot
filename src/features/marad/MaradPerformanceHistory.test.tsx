@@ -41,16 +41,26 @@ describe('MARAD monthly maintenance history', () => {
       ],
     });
     render(<MaradPerformanceHistory client={client} scopeLabel="Flotte" vesselId={null} />);
-    const chart = within(await screen.findByRole('list', { name: 'Résultats de janvier à décembre' }));
-    expect(chart.getAllByRole('listitem')).toHaveLength(12);
-    expect(chart.getByRole('listitem', { name: /janvier 2026 · — · Aucun relevé/ })).toBeVisible();
-    expect(chart.getByRole('listitem', { name: /octobre 2026 · — · 1 \/ 2 navires relevés/ })).toHaveTextContent('1/2 nav.');
-    expect(chart.getByRole('listitem', { name: /novembre 2026 · 52,5 % · 2 \/ 2 navires relevés/ })).toBeVisible();
-    expect(chart.getByRole('listitem', { name: /décembre 2026 · En cours · 80 %/ })).toHaveAttribute('aria-current', 'date');
+    const chart = within(await screen.findByRole('group', { name: 'Courbes des scores mensuels' }));
+    expect(chart.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Score global de maintenance', 'Ponctualité des tâches', 'Conformité du stock',
+    ]);
+    await userEvent.click(screen.getByText('Valeurs par mois'));
+    const monthly = within(screen.getByRole('table', { name: 'Résultats de janvier à décembre' }));
+    expect(monthly.getAllByRole('rowheader')).toHaveLength(12);
+    expect(monthly.getByRole('row', { name: /janvier 2026 ·?\s*— — — Aucun relevé/ })).toBeVisible();
+    expect(monthly.getByRole('row', { name: /octobre 2026 — — — .*1 \/ 2 navires relevés/ })).toBeVisible();
+    expect(monthly.getByRole('row', { name: /novembre 2026 52,5 % 50 % 60 % .*2 \/ 2 navires relevés/ })).toBeVisible();
+    expect(monthly.getByRole('rowheader', { name: 'décembre 2026 · En cours' })).toHaveAttribute('aria-current', 'date');
+    expect(monthly.getByRole('row', { name: /décembre 2026 · En cours 80 % 80 % 80 %/ })).toBeVisible();
     expect(screen.getByText('Écart sur un mois').nextElementSibling).toHaveTextContent('+27,5 pts');
     expect(screen.getByText('Dernier mois relevé').nextElementSibling).toHaveTextContent(/7 déc\. 2026 · 2 \/ 2 navires relevés/);
 
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Indicateur suivi' }), 'outOfStock');
+    const metric = screen.getByRole('combobox', { name: 'Indicateur suivi' });
+    await userEvent.selectOptions(metric, 'jobsScore');
+    expect(chart.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Ponctualité des tâches']);
+    await userEvent.selectOptions(metric, 'outOfStock');
+    expect(screen.queryByRole('group', { name: 'Courbes des scores mensuels' })).toBeNull();
     expect(screen.getByText('Écart sur un mois').nextElementSibling).toHaveTextContent(/[−-]2/);
     expect(screen.getByRole('button', { name: 'Exporter l’évolution en PNG' })).toBeEnabled();
     expect(fetchMaradHistory).toHaveBeenCalledOnce();
@@ -84,8 +94,9 @@ describe('MARAD monthly maintenance history', () => {
       months: [{ ...batch(1, [snapshot(1, 10, 10, 5, '2027-01-02T09:00:00Z')]), expectedVesselCount: 1 }],
     });
     render(<MaradPerformanceHistory client={client} scopeLabel="Goury" vesselId={1} />);
-    const chart = within(await screen.findByRole('list', { name: 'Résultats de janvier à décembre' }));
-    expect(chart.getByRole('listitem', { name: /janvier 2027 · En cours · 100 %/ })).toBeVisible();
+    await userEvent.click(await screen.findByText('Valeurs par mois'));
+    const monthly = within(screen.getByRole('table', { name: 'Résultats de janvier à décembre' }));
+    expect(monthly.getByRole('row', { name: /janvier 2027 · En cours 100 %/ })).toBeVisible();
     expect(screen.getByText('Chargement du relevé de décembre…')).toBeVisible();
     expect(screen.getByText('Écart sur un mois').nextElementSibling).toHaveTextContent('—');
     expect(screen.getByRole('button', { name: 'Exporter l’évolution en PNG' })).toBeDisabled();
@@ -98,8 +109,8 @@ describe('MARAD monthly maintenance history', () => {
     expect(await screen.findByText('+20 pts')).toBeVisible();
     expect(screen.getByText('Mois précédent').nextElementSibling).toHaveTextContent('80 %');
     expect(screen.getByRole('button', { name: 'Exporter l’évolution en PNG' })).toBeEnabled();
-    expect(chart.queryByRole('listitem', { name: /décembre 2026/ })).toBeNull();
-    expect(chart.getByRole('listitem', { name: /décembre 2027 · — · Aucun relevé/ })).toBeVisible();
+    expect(monthly.queryByRole('rowheader', { name: /décembre 2026/ })).toBeNull();
+    expect(monthly.getByRole('row', { name: /décembre 2027 — — — Aucun relevé/ })).toBeVisible();
   });
 
   it('leaves the change unscored when the authorized fleet differs between December and January', async () => {

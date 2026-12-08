@@ -138,6 +138,8 @@ export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel
           )}
         </div>
 
+        {history}
+
         <div className="marad-dashboard__metrics-panels">
           <MetricsPanel title="Tâches de maintenance" id="marad-jobs-summary" icon={<Wrench size={20} aria-hidden="true" />}
             values={jobs} metrics={jobMetrics} available={jobsRead} expected={expected} />
@@ -150,8 +152,6 @@ export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel
             coverage={{ jobs: jobsRead, parts: partsRead, expected }} />
         )}
       </section>
-
-      {history}
 
       <section className="sp-panel marad-page__panel" aria-labelledby="marad-vessel-readings">
         <h2 id="marad-vessel-readings">Relevés par navire</h2>

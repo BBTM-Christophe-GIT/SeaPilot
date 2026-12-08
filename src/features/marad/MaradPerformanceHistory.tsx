@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useEffect, useId, useState } from 'react';
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { calculateMaradMaintenance, summarizeMaradSnapshots } from './maradData';
 import { maradCalendarMonth, parisMonthIndex } from './maradMonthly';
 import { MaradHistoryPngExportButton } from './MaradPngExportButton';
@@ -14,15 +15,24 @@ const readingDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', time
 const valueFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
 const changeFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1, signDisplay: 'exceptZero' });
 
+const scoreMetrics = [
+  { key: 'score', label: 'Score global de maintenance', percent: true, color: 'var(--sp-primary)', dashes: undefined },
+  { key: 'jobsScore', label: 'Ponctualité des tâches', percent: true, color: 'var(--sp-category-contract)', dashes: '7 4' },
+  { key: 'partsScore', label: 'Conformité du stock', percent: true, color: 'var(--sp-success)', dashes: '2 4' },
+] as const;
 const metrics = [
-  { key: 'score', label: 'Score global de maintenance', percent: true },
-  { key: 'jobsScore', label: 'Ponctualité des tâches', percent: true },
-  { key: 'partsScore', label: 'Conformité du stock', percent: true },
+  ...scoreMetrics,
   { key: 'overdue', label: 'Tâches en retard', percent: false },
   { key: 'criticalOverdue', label: 'Retards critiques', percent: false },
   { key: 'outOfStock', label: 'Références en rupture', percent: false },
 ] as const;
 type Metric = typeof metrics[number];
+type ScoreMetric = typeof scoreMetrics[number];
+type MetricKey = Metric['key'] | 'scores';
+const absentValues = {
+  score: null, jobsScore: null, partsScore: null, overdue: null, criticalOverdue: null, outOfStock: null,
+};
+type MonthPoint = ReturnType<typeof monthValues> & { monthIndex: number; date: Date; batch?: MaradHistoryMonth };
 
 function monthValues(batch: MaradHistoryMonth) {
   const { jobs, parts, jobsRead, partsRead } = summarizeMaradSnapshots(batch.snapshots);
@@ -54,6 +64,74 @@ function formatValue(value: number | null, metric: Metric) {
   return value === null ? '—' : `${valueFormat.format(value)}${metric.percent ? ' %' : ''}`;
 }
 
+function MaradScoreCurves({ points, series, currentMonth, hasValues }: {
+  points: MonthPoint[];
+  series: ScoreMetric[];
+  currentMonth: number;
+  hasValues: boolean;
+}) {
+  return (
+    <>
+      {hasValues ? (
+        <div className="marad-history__curves" role="group" aria-label="Courbes des scores mensuels">
+          <ul className="marad-chart__key">
+            {series.map(({ key, label, color, dashes }) => (
+              <li key={key}>
+                <svg width="24" height="10" aria-hidden="true">
+                  <line x1="1" x2="23" y1="5" y2="5" stroke={color} strokeWidth="2.5" strokeDasharray={dashes} />
+                </svg>
+                {label}
+              </li>
+            ))}
+          </ul>
+          <ResponsiveContainer width="100%" height={240}>
+            <LineChart data={points} margin={{ top: 10, right: 12, bottom: 0, left: 0 }}>
+              <CartesianGrid vertical={false} stroke="var(--sp-border)" />
+              <XAxis dataKey="monthIndex" axisLine={false} tickLine={false} interval={0}
+                tick={{ className: 'marad-history__month-tick', fill: 'var(--sp-muted)', fontSize: 11 }}
+                tickFormatter={(index: number) => shortMonth.format(maradCalendarMonth(index)).replace('.', '')} />
+              <YAxis domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} width={46} axisLine={false} tickLine={false}
+                tick={{ fill: 'var(--sp-muted)', fontSize: 11 }} tickFormatter={(value: number) => `${value} %`} />
+              <Tooltip filterNull={false} cursor={{ stroke: 'var(--sp-border-strong)' }}
+                labelFormatter={(index) => typeof index === 'number' ? fullMonth.format(maradCalendarMonth(index)) : ''}
+                formatter={(value) => typeof value === 'number' ? formatValue(value, scoreMetrics[0]) : '—'} />
+              {series.map(({ key, label, color, dashes }) => (
+                <Line key={key} dataKey={key} name={label} stroke={color} strokeWidth={2.5} strokeDasharray={dashes}
+                  dot={{ r: 3, fill: color, stroke: 'var(--sp-surface)', strokeWidth: 1 }} connectNulls={false} isAnimationActive={false} />
+              ))}
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      ) : <p>Aucun score disponible pour ce périmètre et cette année.</p>}
+      <details className="marad-history__values">
+        <summary>Valeurs par mois</summary>
+        <div className="marad-page__table-wrap" role="region" aria-label="Valeurs mensuelles des scores" tabIndex={0}>
+          <table className="marad-page__table" aria-label="Résultats de janvier à décembre">
+            <thead>
+              <tr>
+                <th scope="col">Mois</th>
+                {series.map(({ key, label }) => <th key={key} scope="col">{label}</th>)}
+                <th scope="col">Relevé</th>
+              </tr>
+            </thead>
+            <tbody>
+              {points.map((point) => (
+                <tr key={point.monthIndex}>
+                  <th scope="row" aria-current={point.monthIndex === currentMonth ? 'date' : undefined}>
+                    {fullMonth.format(point.date)}{point.monthIndex === currentMonth && ' · En cours'}
+                  </th>
+                  {series.map((metric) => <td key={metric.key}>{formatValue(point[metric.key], metric)}</td>)}
+                  <td>{point.batch ? observationLabel(point.batch) : 'Aucun relevé'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </>
+  );
+}
+
 function useMaradHistory(client: SupabaseClient, year: number, vesselId: number | null, attempt: number, enabled = true) {
   const [response, setResponse] = useState<{ client: SupabaseClient; key: string; result: MaradHistoryResult }>();
   const key = `${vesselId ?? 'fleet'}:${year}:${attempt}`;
@@ -79,18 +157,19 @@ export function MaradPerformanceHistory({ client, scopeLabel, vesselId }: {
   const currentMonth = parisMonthIndex(new Date());
   const currentYear = Math.floor(currentMonth / monthsInYear);
   const [selectedYear, setSelectedYear] = useState<number>();
-  const [metricKey, setMetricKey] = useState<Metric['key']>('score');
+  const [metricKey, setMetricKey] = useState<MetricKey>('scores');
   const [attempt, setAttempt] = useState(0);
   const year = selectedYear ?? currentYear;
   const result = useMaradHistory(client, year, vesselId, attempt);
 
   const metric = metrics.find(({ key: candidate }) => candidate === metricKey) ?? metrics[0];
+  const series = scoreMetrics.filter(({ key }) => metricKey === 'scores' || key === metricKey);
   const years = Array.from({ length: Math.max(1, currentYear - firstHistoryYear + 1) }, (_, index) => currentYear - index);
   const batches = new Map(result?.status === 'ready' ? result.months.map((batch) => [batch.month, batch]) : []);
   const points = Array.from({ length: monthsInYear }, (_, index) => {
     const monthIndex = year * monthsInYear + index;
     const batch = batches.get(index + 1);
-    return { monthIndex, date: maradCalendarMonth(monthIndex), batch, value: batch ? monthValues(batch)[metric.key] : null };
+    return { monthIndex, date: maradCalendarMonth(monthIndex), batch, ...(batch ? monthValues(batch) : absentValues) };
   });
   const last = points.filter(({ batch }) => batch !== undefined).at(-1);
   const latestIsJanuary = last?.date.getUTCMonth() === 0;
@@ -98,17 +177,18 @@ export function MaradPerformanceHistory({ client, scopeLabel, vesselId }: {
   const priorYear = useMaradHistory(client, year - 1, vesselId, attempt, requestDecember);
   const december = priorYear?.status === 'ready' ? priorYear.months.find(({ month }) => month === 12) : undefined;
   const previous = latestIsJanuary
-    ? { date: maradCalendarMonth(year * monthsInYear - 1), batch: december, value: december ? monthValues(december)[metric.key] : null }
+    ? { date: maradCalendarMonth(year * monthsInYear - 1), batch: december, ...(december ? monthValues(december) : absentValues) }
     : last && points[last.date.getUTCMonth() - 1];
   let priorDetails = previous?.batch ? observationLabel(previous.batch) : previous ? `Aucun relevé en ${fullMonth.format(previous.date)}` : '';
   if (requestDecember && !priorYear) priorDetails = 'Chargement du relevé de décembre…';
   else if (requestDecember && priorYear?.status !== 'ready') priorDetails = 'Relevé de décembre indisponible.';
   const sameScope = last?.batch && previous?.batch && sameVessels(last.batch, previous.batch);
-  const lastValue = last?.value ?? null;
-  const previousValue = previous?.value ?? null;
+  const lastValue = last?.[metric.key] ?? null;
+  const previousValue = previous?.[metric.key] ?? null;
   const change = sameScope && lastValue !== null && previousValue !== null ? lastValue - previousValue : null;
-  const hasValues = points.some(({ value }) => value !== null);
-  const maximum = metric.percent ? 100 : Math.max(1, ...points.map(({ value }) => value ?? 0));
+  const plottedMetrics = series.length ? series : [metric];
+  const hasValues = points.some((point) => plottedMetrics.some(({ key }) => point[key] !== null));
+  const maximum = Math.max(1, ...points.map((point) => point[metric.key] ?? 0));
 
   return (
     <section className="sp-panel marad-chart" aria-labelledby={heading} data-marad-history-export>
@@ -119,7 +199,8 @@ export function MaradPerformanceHistory({ client, scopeLabel, vesselId }: {
       <div className="marad-chart__timeline-controls" data-html2canvas-ignore="true">
         <div className="marad-chart__filter">
           <label htmlFor={metricId}>Indicateur suivi</label>
-          <select id={metricId} value={metricKey} onChange={(event) => setMetricKey(event.target.value as Metric['key'])}>
+          <select id={metricId} value={metricKey} onChange={(event) => setMetricKey(event.target.value as MetricKey)}>
+            <option value="scores">Les trois scores</option>
             {metrics.map(({ key: option, label }) => <option key={option} value={option}>{label}</option>)}
           </select>
         </div>
@@ -129,8 +210,8 @@ export function MaradPerformanceHistory({ client, scopeLabel, vesselId }: {
             {years.map((option) => <option key={option} value={option}>{option}</option>)}
           </select>
         </div>
-        <MaradHistoryPngExportButton key={`${scopeLabel}:${metric.key}:${year}`} scopeLabel={scopeLabel}
-          metric={metric.key} year={year} disabled={!hasValues || (requestDecember && !priorYear)} />
+        <MaradHistoryPngExportButton key={`${scopeLabel}:${metricKey}:${year}`} scopeLabel={scopeLabel}
+          metric={metricKey} year={year} disabled={!hasValues || (requestDecember && !priorYear)} />
       </div>
       {!result ? <p role="status">Chargement de l’historique…</p> : result.status !== 'ready' ? (
         <div>
@@ -141,33 +222,38 @@ export function MaradPerformanceHistory({ client, scopeLabel, vesselId }: {
         </div>
       ) : (
         <>
-          <h4 className="marad-chart__source">{metric.label}</h4>
+          {series.length > 0 && last && (
+            <MaradScoreCurves points={points} series={series} currentMonth={currentMonth} hasValues={hasValues} />
+          )}
           {last?.batch ? (
-            <dl className="marad-history__comparison">
-              <div>
-                <dt>Dernier mois relevé</dt>
-                <dd><strong>{formatValue(last.value, metric)}</strong>
-                  <small>{observationLabel(last.batch)}</small>
-                </dd>
-              </div>
-              <div>
-                <dt>Mois précédent</dt>
-                <dd><strong>{formatValue(previousValue, metric)}</strong>
-                  <small>{priorDetails}</small>
-                </dd>
-              </div>
-              <div>
-                <dt>Écart sur un mois</dt>
-                <dd>
-                  <strong>{change !== null ? `${changeFormat.format(change)}${metric.percent ? ' pts' : ''}` : '—'}</strong>
-                  {lastValue !== null && previousValue !== null && !sameScope && <small>Périmètre différent entre les deux mois.</small>}
-                </dd>
-              </div>
-            </dl>
+            <>
+              <h4 className="marad-chart__source">Comparaison mensuelle · {metric.label}</h4>
+              <dl className="marad-history__comparison">
+                <div>
+                  <dt>Dernier mois relevé</dt>
+                  <dd><strong>{formatValue(lastValue, metric)}</strong>
+                    <small>{observationLabel(last.batch)}</small>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Mois précédent</dt>
+                  <dd><strong>{formatValue(previousValue, metric)}</strong>
+                    <small>{priorDetails}</small>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Écart sur un mois</dt>
+                  <dd>
+                    <strong>{change !== null ? `${changeFormat.format(change)}${metric.percent ? ' pts' : ''}` : '—'}</strong>
+                    {lastValue !== null && previousValue !== null && !sameScope && <small>Périmètre différent entre les deux mois.</small>}
+                  </dd>
+                </div>
+              </dl>
+            </>
           ) : <p>Aucun relevé enregistré pour ce périmètre et cette année.</p>}
-          <div className="marad-chart__timeline-content">
+          {!series.length && last && <div className="marad-chart__timeline-content">
             <ol className="marad-history__months" role="list" aria-label="Résultats de janvier à décembre">
-              {points.map(({ monthIndex, date, batch, value }) => {
+              {points.map(({ monthIndex, date, batch, [metric.key]: value }) => {
                 const inProgress = monthIndex === currentMonth;
                 const incomplete = batch && batch.snapshots.length < batch.expectedVesselCount;
                 const details = batch ? `${coverageLabel(batch)} · Relevé du ${readingDate.format(new Date(batch.observedOn))}` : 'Aucun relevé';
@@ -187,8 +273,8 @@ export function MaradPerformanceHistory({ client, scopeLabel, vesselId }: {
                 );
               })}
             </ol>
-          </div>
-          <p>Un relevé par mois, choisi selon la meilleure couverture du périmètre. Un tiret indique une valeur indisponible.</p>
+          </div>}
+          {last && <p>Un relevé par mois, choisi selon la meilleure couverture du périmètre. Un tiret indique une valeur indisponible.</p>}
         </>
       )}
     </section>

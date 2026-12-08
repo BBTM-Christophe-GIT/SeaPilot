@@ -240,6 +240,35 @@
   border-radius: inherit;
 }
 
+.marad-history__curves {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.marad-history__curves .marad-chart__key {
+  margin-bottom: var(--sp-space-2);
+}
+
+.marad-history__curves svg {
+  flex-shrink: 0;
+}
+
+.marad-history__values {
+  min-width: 0;
+}
+
+.marad-history__values summary {
+  padding-block: var(--sp-space-2);
+  color: var(--sp-primary);
+  font-size: var(--sp-subtitle-size);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.marad-history__values th[aria-current="date"] {
+  color: var(--sp-primary);
+}
+
 .marad-history__comparison {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -328,6 +357,10 @@
   .marad-chart__timeline, .marad-history__months { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .marad-chart__timeline li:nth-child(6) .marad-chart__track::before { inset-inline-end: 50%; }
   .marad-chart__timeline li:nth-child(7) .marad-chart__track::before { inset-inline-start: 50%; }
+}
+
+@container (max-width: 32rem) {
+  .marad-history__month-tick { font-size: 9px; }
 }
 
 @media (max-width: 560px) {
