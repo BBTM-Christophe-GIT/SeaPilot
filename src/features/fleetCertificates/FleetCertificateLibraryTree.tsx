@@ -14,16 +14,15 @@ import {
 } from './fleetCertificateCategories';
 import { FLEET_FINDING_STATUS_LABELS, type FleetCertificateFinding } from './fleetCertificateFindings';
 
-interface CatalogScope {
+interface VesselScope {
   name: string;
   vesselId: number;
-  categories: FleetCertificateCategoryOption[];
 }
 
 interface FleetCertificateLibraryTreeProps {
   certificates: FleetCertificateRecord[];
   categoryIndex?: FleetCertificateCategoryIndex;
-  catalogScope?: CatalogScope;
+  vesselScope?: VesselScope;
   compact?: boolean;
   formatDate: (value: string) => string;
   findingCountByCertificate: ReadonlyMap<number, number>;
@@ -76,16 +75,17 @@ export function buildFleetCertificateLibraryTree(
   certificates: FleetCertificateRecord[],
   findingCountByCertificate: ReadonlyMap<number, number>,
   categoryIndex?: FleetCertificateCategoryIndex,
-  catalogScope?: CatalogScope,
+  vesselScope?: VesselScope,
 ): FleetCertificateLibraryVesselBranch[] {
   const vessels = new Map<string, { name: string; vesselId: number | null; certificates: FleetCertificateRecord[] }>();
 
-  if (catalogScope) vessels.set(String(catalogScope.vesselId), { ...catalogScope, certificates: [] });
-
+  const scopedName = vesselScope ? normalizeFleetName(vesselScope.name) : '';
   certificates.forEach((certificate) => {
-    const vesselId = certificate.vesselId ?? (catalogScope && normalizeFleetName(catalogScope.name) === normalizeFleetName(certificate.vesselName) ? catalogScope.vesselId : null);
-    const key = vesselId ? String(vesselId) : certificate.vesselName;
-    const vessel = vessels.get(key) || { name: certificate.vesselName, vesselId, certificates: [] };
+    const vesselId = certificate.vesselId ?? (vesselScope && scopedName === normalizeFleetName(certificate.vesselName)
+      ? vesselScope.vesselId : null);
+    const name = vesselScope && vesselScope.vesselId === vesselId ? vesselScope.name : certificate.vesselName;
+    const key = vesselId ? String(vesselId) : name;
+    const vessel = vessels.get(key) || { name, vesselId, certificates: [] };
     vessel.certificates.push(certificate);
     vessels.set(key, vessel);
   });
@@ -112,10 +112,6 @@ export function buildFleetCertificateLibraryTree(
       };
       category.subcategories.push(branch);
       return { category, branch };
-    }
-    if (catalogScope && catalogScope.vesselId === vessel.vesselId) {
-      const catalogByKey = new Map(catalogScope.categories.map((category) => [category.key, category]));
-      catalogScope.categories.forEach((category) => ensureCategory(category, catalogByKey.get(category.parentKey ?? '')));
     }
     vessel.certificates.forEach((certificate) => {
       const { category: resolvedCategory, parent } = getFleetCertificateCategoryPath(certificate, categoryIndex);
@@ -168,7 +164,7 @@ function toggleKey<Key>(current: Set<Key>, key: Key): Set<Key> {
 export function FleetCertificateLibraryTree({
   certificates,
   categoryIndex,
-  catalogScope,
+  vesselScope,
   compact = false,
   formatDate,
   findingCountByCertificate,
@@ -195,8 +191,8 @@ export function FleetCertificateLibraryTree({
   onToggleSelection,
 }: FleetCertificateLibraryTreeProps) {
   const branches = useMemo(
-    () => buildFleetCertificateLibraryTree(certificates, findingCountByCertificate, categoryIndex, catalogScope),
-    [certificates, findingCountByCertificate, categoryIndex, catalogScope],
+    () => buildFleetCertificateLibraryTree(certificates, findingCountByCertificate, categoryIndex, vesselScope),
+    [certificates, findingCountByCertificate, categoryIndex, vesselScope],
   );
   const allVesselKeys = useMemo(() => branches.map((vessel) => vessel.key), [branches]);
   const allCategoryKeys = useMemo(

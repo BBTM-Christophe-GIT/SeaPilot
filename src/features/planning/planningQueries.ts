@@ -30,7 +30,7 @@ export const PLANNING_ASSIGNMENT_NOTE_SOURCE = 'seapilot-assignment-note';
 const PLANNING_PERIOD_SELECT =
   'id, person_id, vessel_id, crew_name, vessel_name, manual_vessel_name, watch_group, function_label, sailor_status, starts_on, ends_on, year_number, comments, slot365_source_id, slot365_source_key, source_label';
 const PLANNING_PROJECT_SELECT =
-  'id, catalog_project_id, title, starts_on, ends_on, description, client_name, primary_vessel_id, primary_vessel_name, secondary_vessel_id, secondary_vessel_name, event_type, responsible_name, status, cancelled_at, cancellation_reason, source_label, vessel_ids, vessel_names';
+  'id, catalog_project_id, title, starts_on, ends_on, description, client_name, primary_vessel_id, primary_vessel_name, secondary_vessel_id, secondary_vessel_name, event_type, responsible_name, status, cancelled_at, cancellation_reason, source_label, vessel_ids, vessel_names, catalog_project_billing_excluded';
 const PLANNING_PROJECT_MUTATION_SELECT =
   'id, catalog_project_id, title, starts_on, ends_on, description, client_name, primary_vessel_id, primary_vessel_name, secondary_vessel_id, secondary_vessel_name, event_type, responsible_name, status, cancelled_at, cancellation_reason, source_label';
 const PLANNING_OPERATION_DOCUMENT_SELECT =
@@ -182,6 +182,7 @@ interface PlanningProjectRow {
   event_type?: string | null;
   responsible_name?: string | null;
   status: string | null;
+  catalog_project_billing_excluded?: boolean;
   cancelled_at?: string | null;
   cancellation_reason?: string | null;
   source_label: string;
@@ -457,6 +458,7 @@ export interface PlanningPeriodRecord {
 export interface PlanningProjectRecord {
   id: number;
   catalogProjectId?: number | null;
+  catalogProjectBillingExcluded?: boolean;
   title: string;
   startsOn: string;
   endsOn: string;
@@ -1029,6 +1031,7 @@ export function mapPlanningProjectRows(rows: PlanningProjectRow[]): PlanningProj
     return {
       id: row.id,
       catalogProjectId: row.catalog_project_id ?? null,
+      catalogProjectBillingExcluded: row.catalog_project_billing_excluded,
       title: row.title,
       startsOn: textOrEmpty(row.starts_on),
       endsOn: textOrEmpty(row.ends_on || row.starts_on),

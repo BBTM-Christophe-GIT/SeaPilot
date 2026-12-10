@@ -11,6 +11,7 @@ import {
   fetchPlanningPeriods,
   fetchCachedPlanningPeriods,
   fetchPlanningOverview,
+  fetchPlanningProjects,
   fetchVessels,
   mapPlanningDayRows,
   mapPlanningAssignmentRows,
@@ -382,6 +383,24 @@ describe('planning mappers', () => {
 });
 
 describe('planning reference loading', () => {
+  it('reads the linked project’s billing flag from the operations view without changing the operation status', async () => {
+    const data = [
+      { ...planningProjectRow, catalog_project_id: 702, catalog_project_billing_excluded: true },
+      { ...planningProjectRow, id: 601, catalog_project_id: null, catalog_project_billing_excluded: false },
+    ];
+    const orderByTitle = vi.fn().mockResolvedValue({ data, error: null });
+    const orderByStart = vi.fn().mockReturnValue({ order: orderByTitle });
+    const select = vi.fn().mockReturnValue({ order: orderByStart });
+    const from = vi.fn().mockReturnValue({ select });
+
+    await expect(fetchPlanningProjects({ from } as never)).resolves.toMatchObject([
+      { id: 600, catalogProjectId: 702, catalogProjectBillingExcluded: true, status: 'Validé' },
+      { id: 601, catalogProjectId: null, catalogProjectBillingExcluded: false, status: 'Validé' },
+    ]);
+    expect(from).toHaveBeenCalledExactlyOnceWith('planning_operations_view');
+    expect(select).toHaveBeenCalledWith(expect.stringContaining('catalog_project_billing_excluded'));
+  });
+
   it('loads vessels with the centralized select and ordering', async () => {
     const order = vi.fn().mockResolvedValue({ data: [vesselRow], error: null });
     const from = vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ order }) });

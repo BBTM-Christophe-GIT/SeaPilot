@@ -17,6 +17,12 @@ fonctions métier existantes dans une transaction unique. La numérotation utili
 le compteur existant, les droits et la société sont vérifiés côté serveur et
 aucune donnée financière n'est retournée. Les anciens raccourcis restent révoqués.
 Le statut Brouillon est conservé par les normalisations serveur et client.
+Dans le volet **À facturer**, une opération validée reste exclue si son projet
+rattaché est en brouillon ou si elle a été annulée. Le compteur applique la même règle.
+
+Appliquer `20261210095246_planning_billing_project_status.sql` avant de déployer
+le client qui lit le champ `catalog_project_billing_excluded` de la vue du Planning.
+Cette migration ajoute une information en lecture seule et conserve les données existantes.
 Les dates contractuelles restent à renseigner, indépendamment du jour planifié.
 
 Vérifications : formulaire (titre seul, Entrée, erreurs, double envoi, lecture

@@ -790,10 +790,9 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
     const scopedIds = new Set(scopedCertificates.map((item) => item.id));
     return filtered.filter((item) => scopedIds.has(item.id));
   }, [filtered, scopeVesselName, scopedCertificates, unified]);
-  const catalogScope = useMemo(() => unified && scopedVessel
-    && !search.trim() && statusFilter === 'all'
-    ? { name: scopedVessel.name, vesselId: scopedVessel.id, categories: documentCategories(categoryCatalog, scopedVessel) }
-    : undefined, [categoryCatalog, scopedVessel, search, statusFilter, unified]);
+  const libraryVesselScope = useMemo(() => unified && scopedVessel && scopeVesselName
+    ? { name: scopeVesselName, vesselId: scopedVessel.id }
+    : undefined, [scopedVessel, scopeVesselName, unified]);
   const scopedCertificateIds = useMemo(
     () => new Set(scopedCertificates.map((item) => item.id)),
     [scopedCertificates],
@@ -1193,7 +1192,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
         </LibraryFilters>
         <FleetCertificateLibraryTree
           key={`${search}|${statusFilter}|${unified ? `${scopeVesselId ?? ''}:${scopeVesselName}` : ''}`}
-          canManage={manager} catalogScope={catalogScope} categoryIndex={categoryIndex} certificates={libraryCertificates} compact={unified}
+          canManage={manager} categoryIndex={categoryIndex} certificates={libraryCertificates} compact={unified} vesselScope={libraryVesselScope}
           findingCountByCertificate={findingCountByCertificate} findingsByCertificate={unified ? findingsByCertificate : undefined} formatDate={formatDate}
           onAddDocument={unified && manager ? openDocumentForm : undefined}
           onAddFinding={unified && manager ? (certificate) => openFindingForm(certificate, 'prescription') : undefined}
@@ -1203,7 +1202,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
           onSchedule={(certificate) => { setVisitCertificateId(certificate.id); setModal('visit'); }}
           onSelect={selectCertificate} onSelectCategory={selectCategoryScope} onSelectVessel={selectVesselScope}
           onToggleAllSelection={unified ? toggleAllDocumentSelection : undefined} onToggleSelection={toggleDocumentSelection}
-          revealMatches={Boolean(search.trim() || unified && scopeVesselName) || statusFilter !== 'all'}
+          revealMatches={Boolean(search.trim()) || statusFilter !== 'all'}
           selectedCertificateId={selectedCertificateId} selectedDocumentIds={selectedDocumentIds} selectedScopeCategoryKey={scopeCategoryKey} selectedScopeVesselName={scopeVesselName}
         />
         </LibraryBody>

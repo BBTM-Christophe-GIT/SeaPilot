@@ -2373,7 +2373,10 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
         const saved = await cancelPlanningProject(effectiveClient, project.id);
         if (project.catalogProjectId) {
           const projects = await fetchPlanningProjects(effectiveClient);
-          const synchronized = projects.find((item) => item.id === saved.id) || saved;
+          const synchronized = projects.find((item) => item.id === saved.id) || {
+            ...saved,
+            catalogProjectBillingExcluded: project.catalogProjectBillingExcluded,
+          };
           updateOverview((current) => ({ ...current, projects }));
           setSelectedProject((current) => current?.id === saved.id ? synchronized : current);
         } else {

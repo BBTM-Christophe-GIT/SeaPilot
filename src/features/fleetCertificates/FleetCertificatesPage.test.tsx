@@ -344,6 +344,92 @@ describe('received fleet certificate previews', () => {
 });
 
 describe('FleetCertificatesPage', () => {
+  it('affiche les catégories repliées au premier clic sur un navire dans Documents', async () => {
+    const user = userEvent.setup();
+    const { client } = createClient();
+    render(<FleetCertificatesPage client={client as never} roles={['direction']} unified />);
+
+    const library = within((await screen.findByRole('heading', { name: 'Documents' })).closest('section')!);
+    const vessel = library.getByRole('treeitem', { name: 'Navire GOURY' });
+    expect(vessel).toHaveAttribute('aria-expanded', 'false');
+    await user.click(within(vessel).getByRole('button', { name: /^GOURY/ }));
+
+    expect(library.getByRole('combobox', { name: 'Périmètre navire' })).toHaveValue('GOURY');
+    const category = library.getByRole('treeitem', { name: 'Catégorie 02 - Centre de Sécurité des Navires' });
+    expect(category).toHaveAttribute('aria-expanded', 'false');
+    expect(library.queryByRole('treeitem', { name: 'Navire SUROIT' })).not.toBeInTheDocument();
+    expect(library.queryByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' })).not.toBeInTheDocument();
+    await user.click(within(category).getByRole('button', { name: /Centre de Sécurité des Navires.*document/ }));
+    expect(library.getByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' })).toBeVisible();
+  });
+
+  it('replie les catégories au changement de navire après Tout déplier', async () => {
+    const user = userEvent.setup();
+    const lsa = { ...certificates[1], id: 44, category_key: '07-1-radeaux-hru',
+      category_label: '07.1 - Radeaux / HRU', title: 'Radeau de survie', document_title: 'Radeau de survie' };
+    const { client } = createClient(findings, undefined, [...certificates, lsa]);
+    render(<FleetCertificatesPage client={client as never} roles={['direction']} unified />);
+
+    const library = within((await screen.findByRole('heading', { name: 'Documents' })).closest('section')!);
+    expect(library.getByRole('treeitem', { name: 'Navire GOURY' })).toHaveAttribute('aria-expanded', 'false');
+    expect(library.getByRole('treeitem', { name: 'Navire SUROIT' })).toHaveAttribute('aria-expanded', 'false');
+    await user.click(library.getByRole('button', { name: 'Tout déplier' }));
+    expect(library.getByRole('button', { name: 'Prévisualiser Radeau de survie' })).toBeVisible();
+
+    await user.selectOptions(library.getByRole('combobox', { name: 'Périmètre navire' }), 'SUROIT');
+    const lsaCategory = library.getByRole('treeitem', { name: 'Catégorie 07 - LSA' });
+    const fireCategory = library.getByRole('treeitem', { name: 'Catégorie 06 - Incendie' });
+    expect(lsaCategory).toHaveAttribute('aria-expanded', 'false');
+    expect(fireCategory).toHaveAttribute('aria-expanded', 'false');
+    expect(library.queryByRole('treeitem', { name: 'Catégorie 08 - Levage' })).not.toBeInTheDocument();
+
+    await user.click(within(lsaCategory).getByRole('button', { name: /^07 - LSA/ }));
+    const child = within(lsaCategory).getByRole('treeitem', { name: 'Sous-catégorie 07.1 - Radeaux / HRU' });
+    expect(child).toHaveAttribute('aria-expanded', 'false');
+    expect(within(lsaCategory).queryByRole('treeitem', { name: 'Sous-catégorie 07.3 - Combinaison de survie' })).not.toBeInTheDocument();
+    await user.click(within(child).getByRole('button', { name: /^07\.1 - Radeaux/ }));
+    expect(within(child).getByRole('button', { name: 'Prévisualiser Radeau de survie' })).toBeVisible();
+  });
+
+  it('révèle les seuls résultats filtrés et replie les catégories après effacement', async () => {
+    const user = userEvent.setup();
+    const lsa = { ...certificates[1], id: 44, category_key: '07-1-radeaux-hru',
+      category_label: '07.1 - Radeaux / HRU', title: 'Radeau de survie', document_title: 'Radeau de survie' };
+    const { client } = createClient(findings, undefined, [...certificates, lsa]);
+    render(<FleetCertificatesPage client={client as never} roles={['direction']} unified />);
+
+    const library = within((await screen.findByRole('heading', { name: 'Documents' })).closest('section')!);
+    await user.selectOptions(library.getByRole('combobox', { name: 'Périmètre navire' }), 'SUROIT');
+    await user.click(library.getByText('Filtrer les documents', { exact: true }));
+    const query = library.getByRole('textbox', { name: 'Rechercher dans la bibliothèque documentaire' });
+    await user.type(query, 'radeau');
+    expect(library.getByRole('treeitem', { name: 'Catégorie 07 - LSA' })).toHaveAttribute('aria-expanded', 'true');
+    expect(library.getByRole('treeitem', { name: 'Sous-catégorie 07.1 - Radeaux / HRU' })).toHaveAttribute('aria-expanded', 'true');
+    expect(library.getByRole('button', { name: 'Prévisualiser Radeau de survie' })).toBeVisible();
+    expect(library.queryByRole('treeitem', { name: 'Catégorie 06 - Incendie' })).not.toBeInTheDocument();
+
+    await user.clear(query);
+    expect(library.getByRole('treeitem', { name: 'Catégorie 07 - LSA' })).toHaveAttribute('aria-expanded', 'false');
+    expect(library.getByRole('treeitem', { name: 'Catégorie 06 - Incendie' })).toHaveAttribute('aria-expanded', 'false');
+    await user.selectOptions(library.getByRole('combobox', { name: 'Périmètre navire' }), '');
+    await user.click(library.getByRole('button', { name: 'Avec actions' }));
+    expect(library.getByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' })).toBeVisible();
+    expect(library.queryByRole('treeitem', { name: 'Navire SUROIT' })).not.toBeInTheDocument();
+    await user.click(library.getByRole('button', { name: 'Tous' }));
+    expect(library.getByRole('treeitem', { name: 'Navire GOURY' })).toHaveAttribute('aria-expanded', 'false');
+    expect(library.getByRole('treeitem', { name: 'Navire SUROIT' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('ouvre le document d’un lien directement dans l’aperçu en gardant les catégories repliées', async () => {
+    const { client } = createClient();
+    render(<FleetCertificatesPage client={client as never} roles={['direction']} unified />, '/modules/certificates?certificate=42');
+
+    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('src', 'https://signed.test/document');
+    const library = within(screen.getByRole('heading', { name: 'Documents' }).closest('section')!);
+    expect(library.getByRole('treeitem', { name: 'Catégorie 02 - Centre de Sécurité des Navires' })).toHaveAttribute('aria-expanded', 'false');
+    expect(library.queryByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' })).not.toBeInTheDocument();
+  });
+
   it('scopes the document library and prefill without opening or reading the fleet registry', async () => {
     const user = userEvent.setup(); const { client } = createClient();
     render(<FleetCertificatesPage client={client as never} roles={['direction']} unified />);
@@ -356,6 +442,9 @@ describe('FleetCertificatesPage', () => {
     expect(client.from).not.toHaveBeenCalledWith('fleet_vessels');
     const library = screen.getByRole('heading', { name: 'Documents' }).closest('section')!;
     expect(within(library).queryByText('Certificat extincteurs')).not.toBeInTheDocument();
+    const category = within(library).getByRole('treeitem', { name: 'Catégorie 02 - Centre de Sécurité des Navires' });
+    expect(category).toHaveAttribute('aria-expanded', 'false');
+    await user.click(within(category).getByRole('button', { name: /Centre de Sécurité des Navires.*document/ }));
     await user.click(within(library).getByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' }));
     expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('src', 'https://signed.test/document');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -364,6 +453,13 @@ describe('FleetCertificatesPage', () => {
     const add = within(screen.getByRole('dialog', { name: 'Ajouter un document' }));
     expect(add.getByRole('combobox', { name: 'Navire' })).toHaveValue('1');
     expect(add.getByRole('combobox', { name: 'Catégorie' })).toHaveValue('02-securite');
+    await user.click(add.getByRole('button', { name: 'Annuler' }));
+    expect(within(library).queryByRole('treeitem', { name: 'Catégorie 08 - Levage' })).not.toBeInTheDocument();
+    const ribbon = within(screen.getByRole('navigation', { name: 'Menu des certificats flotte' }));
+    await user.click(ribbon.getByRole('button', { name: 'Ajouter un document' }));
+    const categorySelect = within(screen.getByRole('dialog', { name: 'Ajouter un document' })).getByRole('combobox', { name: 'Catégorie' });
+    await user.selectOptions(categorySelect, '08-1-grue');
+    expect(categorySelect).toHaveValue('08-1-grue');
   });
 
   it('opens a prescription from the document and requires a comment with optional treatment proof', async () => {
@@ -371,6 +467,8 @@ describe('FleetCertificatesPage', () => {
     render(<FleetCertificatesPage client={client as never} roles={['direction']} unified />);
 
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Périmètre navire' }), 'GOURY');
+    const category = screen.getByRole('treeitem', { name: 'Catégorie 02 - Centre de Sécurité des Navires' });
+    await user.click(within(category).getByRole('button', { name: /Centre de Sécurité des Navires.*document/ }));
     const documentButton = screen.getByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' });
     expect(documentButton).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('region', { name: 'Prescriptions de Certificat de Franc-Bord' })).not.toBeInTheDocument();
