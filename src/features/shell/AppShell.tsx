@@ -1,5 +1,6 @@
 import { SeaPilotLogo } from '../../components/SeaPilotLogo';
 import { UserAvatar } from '../../components/UserAvatar';
+import { DesignPreviewSwitch } from '../preview/DesignPreviewSwitch';
 import { PersonalPlanningCalendar } from '../planning/PersonalPlanningCalendar';
 import { MailShortcutHeader } from './MailShortcutHeader';
 import { useGmailUnreadCount } from '../mailbox/useGmailUnreadCount';
@@ -756,6 +757,7 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
             {previewMode ? <span className="preview-mode-badge">Préversion · données de démonstration</span> : null}
           </div>
 
+          {previewMode && import.meta.env.SEAPILOT_APPLE_DEMO === true ? <DesignPreviewSwitch /> : null}
           <div className="topbar-actions">
             <div className="topbar-notifications">
               <button aria-expanded={isNotificationsOpen} aria-label={`Notifications${notificationCount ? `, ${notificationCount} élément(s) à traiter` : ''}`} className="topbar-icon-button" onClick={() => { if (!isNotificationsOpen) { window.dispatchEvent(new Event(PLANNING_NOTIFICATIONS_CHANGED)); window.dispatchEvent(new Event(DISCIPLINARY_NOTIFICATIONS_CHANGED)); } setIsNotificationsOpen((open) => !open); setIsUserMenuOpen(false); }} type="button">

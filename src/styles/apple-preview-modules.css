@@ -1,0 +1,390 @@
+/* Screen-only styling for the opt-in Apple preview. */
+@media screen {
+  html[data-seapilot-design="apple"] {
+    --apple-control-fill: color-mix(in srgb, var(--sp-canvas) 75%, var(--sp-border));
+    --apple-panel-edge: inset 0 1px 0 rgb(255 255 255 / 75%);
+    --apple-segment-shadow: 0 1px 3px rgb(25 31 44 / 13%);
+    --apple-sheet-shadow: 0 18px 55px rgb(25 31 44 / 19%);
+  }
+
+  html[data-seapilot-design="apple"] :is(.sp-module-header, .fcx-compact-hero, .planning-command-header) h1 {
+    color: var(--sp-heading);
+    font-weight: 720;
+    letter-spacing: -.042em;
+  }
+
+  html[data-seapilot-design="apple"] :is(.sp-panel, .planning-board-card, .planning-side-card) {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-panel-radius);
+    background-color: var(--sp-surface);
+    box-shadow: var(--sp-shadow);
+  }
+
+  html[data-seapilot-design="apple"] :is(.sp-toolbar, .sp-filters) {
+    border-color: var(--sp-border);
+    background: var(--sp-surface-subtle);
+  }
+
+  html[data-seapilot-design="apple"] .sp-button {
+    border-radius: var(--sp-control-radius);
+    font-weight: 620;
+  }
+
+  html[data-seapilot-design="apple"] .sp-button.sp-button--secondary {
+    border-color: transparent;
+    background: var(--apple-control-fill);
+    color: var(--sp-primary);
+  }
+
+  html[data-seapilot-design="apple"] .sp-button.sp-button--secondary:hover:not(:disabled) {
+    border-color: var(--sp-border);
+    background: var(--sp-primary-soft);
+    color: var(--sp-primary-hover);
+  }
+
+  /* Keep the same ribbon grid and action order at every viewport. */
+  html[data-seapilot-design="apple"] .planning-module-toolbar {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-panel-radius);
+    background: linear-gradient(180deg, var(--sp-surface), var(--sp-surface-subtle));
+    box-shadow: var(--apple-panel-edge), var(--sp-shadow);
+  }
+
+  html[data-seapilot-design="apple"] .planning-ribbon-utility {
+    border-color: var(--sp-border);
+    background: var(--sp-surface-subtle);
+  }
+
+  html[data-seapilot-design="apple"] .planning-ribbon-scroll {
+    scrollbar-color: var(--sp-border-strong) var(--sp-surface-subtle);
+  }
+
+  html[data-seapilot-design="apple"] .planning-ribbon-scroll::-webkit-scrollbar-track {
+    background: var(--sp-surface-subtle);
+  }
+
+  html[data-seapilot-design="apple"] .planning-ribbon-scroll::-webkit-scrollbar-thumb {
+    border-color: var(--sp-surface-subtle);
+    background: var(--sp-border-strong);
+  }
+
+  html[data-seapilot-design="apple"] .planning-ribbon-group {
+    border-color: var(--sp-border);
+  }
+
+  html[data-seapilot-design="apple"] .planning-ribbon-group-label {
+    color: var(--sp-muted);
+    font-size: .625rem;
+    font-weight: 650;
+    letter-spacing: .045em;
+  }
+
+  html[data-seapilot-design="apple"] .planning-ribbon-command:not(.is-utility) {
+    grid-template-rows: 24px minmax(0, 1fr);
+    gap: 2px;
+    padding-block: 4px;
+    border-radius: calc(var(--sp-control-radius) + 2px);
+  }
+
+  html[data-seapilot-design="apple"] .planning-ribbon-command-label {
+    font-size: .66rem;
+    font-weight: 640;
+    line-height: 1.08;
+  }
+
+  html[data-seapilot-design="apple"] .planning-ribbon-command-icon {
+    color: var(--sp-primary);
+  }
+
+  html[data-seapilot-design="apple"] .planning-ribbon-command:not(:disabled):is(:hover, [aria-expanded="true"], [aria-pressed="true"], .is-active) {
+    border-color: var(--sp-border);
+    background: var(--sp-primary-soft);
+    color: var(--sp-primary-hover);
+  }
+
+  html[data-seapilot-design="apple"] :is(.sp-button, .planning-ribbon-command, .app-dialog__close, .app-context-menu button):focus-visible {
+    outline: 2px solid var(--sp-focus);
+    outline-offset: -2px;
+  }
+
+  /* Forms and transient surfaces. */
+  html[data-seapilot-design="apple"] :is(.app-dialog-backdrop, .fcx-modal-backdrop, .planning-dialog-backdrop) {
+    background: rgb(25 31 44 / 38%);
+    backdrop-filter: blur(7px);
+  }
+
+  html[data-seapilot-design="apple"] :is(.app-dialog, .fcx-modal, .fcx-visit-dialog, .planning-dialog) {
+    border-color: var(--sp-border);
+    border-radius: calc(var(--sp-panel-radius) + 5px);
+    background: var(--sp-surface);
+    box-shadow: var(--apple-sheet-shadow);
+    color: var(--sp-text);
+  }
+
+  html[data-seapilot-design="apple"] .app-dialog--drawer {
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  html[data-seapilot-design="apple"] :is(.app-dialog__header, .app-dialog__footer, .fcx-modal > header, .fcx-visit-dialog > header, .planning-dialog > header) {
+    border-color: var(--sp-border);
+    background: var(--sp-surface-subtle);
+    box-shadow: none;
+  }
+
+  html[data-seapilot-design="apple"] :is(.app-dialog__identity, .fcx-modal > header, .fcx-visit-dialog > header, .planning-dialog > header) h2 {
+    color: var(--sp-heading);
+    font-weight: 690;
+    letter-spacing: -.028em;
+  }
+
+  html[data-seapilot-design="apple"] :is(.app-dialog__identity, .fcx-modal > header, .fcx-visit-dialog > header, .planning-dialog > header) small {
+    color: var(--sp-muted);
+    font-weight: 620;
+    letter-spacing: .025em;
+  }
+
+  html[data-seapilot-design="apple"] .app-dialog__description {
+    border-color: var(--sp-border);
+    background: var(--sp-surface-subtle);
+    color: var(--sp-muted);
+  }
+
+  html[data-seapilot-design="apple"] .app-dialog__icon {
+    border-radius: calc(var(--sp-control-radius) + 2px);
+    color: var(--sp-primary);
+    background: var(--sp-primary-soft);
+  }
+
+  html[data-seapilot-design="apple"] :is(.app-dialog__close, .fcx-modal > header button, .fcx-visit-dialog > header button, .planning-dialog > header > button, .planning-side-heading > button) {
+    border-color: transparent;
+    border-radius: 50%;
+    background: var(--apple-control-fill);
+    color: var(--sp-muted);
+  }
+
+  html[data-seapilot-design="apple"] :is(.app-dialog__close, .fcx-modal > header button, .fcx-visit-dialog > header button, .planning-dialog > header > button, .planning-side-heading > button):hover {
+    background: var(--sp-primary-soft);
+    color: var(--sp-primary);
+  }
+
+  html[data-seapilot-design="apple"] .app-context-menu {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-panel-radius);
+    background: var(--sp-surface);
+    box-shadow: var(--apple-sheet-shadow);
+  }
+
+  html[data-seapilot-design="apple"] .app-context-menu button:not(.is-danger) {
+    color: var(--sp-text);
+  }
+
+  html[data-seapilot-design="apple"] .app-context-menu button:not(.is-danger):is(:hover, :focus-visible) {
+    background: var(--sp-primary-soft);
+    color: var(--sp-primary-hover);
+  }
+
+  html[data-seapilot-design="apple"] .app-context-menu__separator {
+    background: var(--sp-border);
+  }
+
+  html[data-seapilot-design="apple"] :is(.app-dialog, .fcx-form, .planning-dialog) :is(input:not([type]), input:is([type="date"], [type="email"], [type="number"], [type="search"], [type="text"]), select, textarea) {
+    border-color: var(--sp-border-strong);
+    border-radius: var(--sp-control-radius);
+    background-color: var(--sp-surface);
+    color: var(--sp-text);
+  }
+
+  html[data-seapilot-design="apple"] :is(.app-dialog, .fcx-form, .planning-dialog) :is(input, select, textarea):focus-visible {
+    outline: 2px solid var(--sp-focus);
+    outline-offset: -1px;
+  }
+
+  /* Pair the grouped search controls with the same segmented selection treatment. */
+  html[data-seapilot-design="apple"] :is(.fleet-navigator .fleet-kind-tabs, .fcx-unified-library .fcx-library-controls > div, .planning-perspective-switch, .planning-grouping-switch, .planning-billing-tabs) {
+    gap: 2px;
+    padding: 3px;
+    border-color: transparent;
+    border-radius: calc(var(--sp-control-radius) + 3px);
+    background: var(--apple-control-fill);
+    box-shadow: none;
+  }
+
+  html[data-seapilot-design="apple"] :is(.fleet-navigator .fleet-kind-tabs, .fcx-unified-library .fcx-library-controls > div, .planning-perspective-switch, .planning-grouping-switch, .planning-billing-tabs) > button {
+    border-color: transparent;
+    border-radius: var(--sp-control-radius);
+    background: transparent;
+    box-shadow: none;
+    color: var(--sp-text);
+    font-weight: 610;
+  }
+
+  html[data-seapilot-design="apple"] :is(.fleet-navigator .fleet-kind-tabs, .fcx-unified-library .fcx-library-controls > div, .planning-perspective-switch, .planning-grouping-switch, .planning-billing-tabs) > button:is(.active, .is-active, [aria-selected="true"]) {
+    border-color: transparent;
+    background: var(--sp-surface);
+    box-shadow: var(--apple-segment-shadow);
+    color: var(--sp-primary-hover);
+  }
+
+  html[data-seapilot-design="apple"] :is(.fleet-navigator .fleet-search, .fcx-unified-library .fcx-library-controls > label) {
+    border-color: var(--sp-border);
+    border-radius: calc(var(--sp-control-radius) + 1px);
+    background: var(--sp-surface-subtle);
+    color: var(--sp-muted);
+  }
+
+  html[data-seapilot-design="apple"] :is(.fleet-navigator .fleet-search, .fcx-unified-library .fcx-library-controls > label):focus-within {
+    outline: 2px solid var(--sp-focus);
+    outline-offset: -1px;
+  }
+
+  /* Unified fleet document workspace. */
+  html[data-seapilot-design="apple"] :is(.fcx-unified-library > header, .fcx-unified-preview-heading, .fcx-unified-navigator .fleet-roster > header) {
+    border-color: var(--sp-border);
+    background: var(--sp-surface);
+  }
+
+  html[data-seapilot-design="apple"] :is(.fcx-unified-library > header h2, .fcx-unified-preview-heading h2, .fcx-unified-navigator .fleet-roster > header h2, .fcx-timeline-heading h2) {
+    color: var(--sp-heading);
+    font-weight: 700;
+    letter-spacing: -.025em;
+  }
+
+  html[data-seapilot-design="apple"] .fcx-unified-filter-disclosure > summary {
+    background: var(--sp-surface-subtle);
+    color: var(--sp-primary-hover);
+  }
+
+  html[data-seapilot-design="apple"] .fcx-unified-library .fcx-tree-toolbar {
+    border-color: var(--sp-border);
+    background: var(--sp-surface);
+  }
+
+  html[data-seapilot-design="apple"] .fcx-unified-library .fcx-tree .fcx-library-row-wrap {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-control-radius);
+    background: var(--sp-canvas);
+  }
+
+  html[data-seapilot-design="apple"] .fcx-unified-library .fcx-tree .fcx-library-row-wrap.is-selected {
+    border-color: var(--sp-focus);
+    box-shadow: inset 2px 0 var(--sp-focus);
+  }
+
+  html[data-seapilot-design="apple"] .fcx-unified-library .fcx-document-findings {
+    border-color: var(--sp-border);
+    background: var(--sp-surface);
+  }
+
+  html[data-seapilot-design="apple"] .fcx-unified-workspace .fcx-preview-empty {
+    background: var(--sp-surface-subtle);
+    color: var(--sp-muted);
+  }
+
+  html[data-seapilot-design="apple"] .fcx-unified-workspace .fcx-preview-empty h3 {
+    color: var(--sp-heading);
+    font-weight: 670;
+    letter-spacing: -.015em;
+  }
+
+  html[data-seapilot-design="apple"] .fcx-unified-workspace .fcx-preview-empty > svg {
+    border-radius: var(--sp-control-radius);
+    background: var(--sp-primary-soft);
+    color: var(--sp-primary);
+  }
+
+  html[data-seapilot-design="apple"] .fcx-timeline-canvas {
+    border-radius: var(--sp-control-radius);
+    background: var(--sp-surface-subtle);
+  }
+
+  /* Planning retains its grid lines, slot sizes and project/status colors. */
+  html[data-seapilot-design="apple"] :is(.planning-board-toolbar, .planning-filter-strip, .planning-side-heading) {
+    border-color: var(--sp-border);
+    background: var(--sp-surface-subtle);
+  }
+
+  html[data-seapilot-design="apple"] .planning-command-header {
+    border-color: var(--sp-border);
+  }
+
+  html[data-seapilot-design="apple"] :is(.planning-side-heading strong, .planning-calendar-label-heading, .planning-month-segment) {
+    color: var(--sp-heading);
+    font-weight: 700;
+  }
+
+  html[data-seapilot-design="apple"] .planning-side-heading small {
+    color: var(--sp-muted);
+    font-weight: 620;
+  }
+
+  html[data-seapilot-design="apple"] .planning-side-heading > div > svg {
+    color: var(--sp-primary);
+  }
+
+  html[data-seapilot-design="apple"] :is(.planning-side-tabs, .planning-billing-queue) {
+    border-color: var(--sp-border);
+    background: var(--sp-surface-subtle);
+  }
+
+  html[data-seapilot-design="apple"] :is(.planning-side-item, .planning-unassigned-card) {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-control-radius);
+    background: var(--sp-surface);
+    box-shadow: none;
+  }
+
+  html[data-seapilot-design="apple"] .planning-side-item.is-expanded {
+    border-color: var(--sp-focus);
+  }
+
+  html[data-seapilot-design="apple"] :is(.planning-board-toolbar, .planning-filter-strip) :is(input, select) {
+    border-color: var(--sp-border-strong);
+    border-radius: var(--sp-control-radius);
+    background-color: var(--sp-surface);
+    color: var(--sp-text);
+  }
+
+  /* The manager's home cards use the same solid content surfaces. */
+  html[data-seapilot-design="apple"] .manager-home-page {
+    --manager-heading: var(--sp-heading);
+    --manager-ink: var(--sp-text);
+    --manager-muted: var(--sp-muted);
+    --manager-border: var(--sp-border);
+    --manager-navy: var(--sp-primary-hover);
+    --manager-blue: var(--sp-primary);
+  }
+
+  html[data-seapilot-design="apple"] :is(.manager-home-summary, .manager-home-queue, .manager-home-calendar) {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-panel-radius);
+    background: var(--sp-surface);
+    box-shadow: var(--sp-shadow);
+  }
+
+  html[data-seapilot-design="apple"] .manager-home-category-items {
+    border-radius: var(--sp-control-radius);
+  }
+
+  html[data-seapilot-design="apple"] .manager-home-queue-row:hover {
+    background: var(--sp-surface-subtle);
+  }
+}
+
+@media screen and (pointer: coarse) {
+  html[data-seapilot-design="apple"] :is(.app-dialog__close, .fcx-modal > header button, .fcx-visit-dialog > header button, .planning-dialog > header > button, .planning-side-heading > button) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  html[data-seapilot-design="apple"] .app-context-menu button {
+    min-height: 44px;
+  }
+}
+
+@media screen and (prefers-reduced-transparency: reduce) {
+  html[data-seapilot-design="apple"] :is(.app-dialog-backdrop, .fcx-modal-backdrop, .planning-dialog-backdrop) {
+    background: rgb(25 31 44 / 54%);
+    backdrop-filter: none;
+  }
+}

@@ -8,6 +8,17 @@ import './styles/index.css';
 import './styles/design-tokens.css';
 import './styles/module-ribbon.css';
 import './styles/module-design.css';
+import './styles/apple-preview-shell.css';
+import './styles/apple-preview-modules.css';
+import './styles/design-preview-switch.css';
+import { installDesignDemoClient } from './lib/supabaseClient';
+import { previewSupabaseClient } from './features/preview/previewSupabaseClient';
+import { applyDesignPreviewAppearance, readDesignPreviewAppearance } from './features/preview/designPreviewAppearance';
+
+if (import.meta.env.SEAPILOT_APPLE_DEMO === true) {
+  installDesignDemoClient(previewSupabaseClient);
+  applyDesignPreviewAppearance(readDesignPreviewAppearance());
+}
 
 window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault();
