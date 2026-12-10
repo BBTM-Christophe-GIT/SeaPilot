@@ -1,11 +1,11 @@
 import { compareFleetAssets, fleetAssetKind, normalizeFleetName } from '../fleet/fleetDisplay';
 import type { FleetCertificateTimelineGlyphKind } from './FleetCertificateTimelineGlyph';
 import type { FleetCertificateVessel } from './fleetCertificateCategoryQueries';
-import { normalizeFleetCertificateDocumentName, type FleetCertificateRecord } from './fleetCertificateQueries';
+import { getEffectiveFleetCertificateStatus, type FleetCertificateRecord } from './fleetCertificateQueries';
 
 const equipmentKinds: [RegExp, FleetCertificateTimelineGlyphKind][] = [
   [/\bextinctions? fixes?\b|\binstallations? fixes? d extinction\b/, 'extinction-fixe'],
-  [/\bextincteurs?\b/, 'extincteur'],
+  [/\bextincteurs?\b|\bextinctions? portati(?:f|fs|ve|ves)\b/, 'extincteur'],
   [/\bradeaux?\b/, 'radeau'],
   [/\bv ?f ?i\b|\bvetements? de flottaison individuels?\b|\bgilets? de sauvetage\b/, 'vfi'],
   [/\bappareils? respiratoires? (?:individuels?|isolants?)\b|\ba ?r ?is?\b/, 'casque-pompier'],
@@ -36,6 +36,8 @@ export function getFleetCertificateTimelineKind(category: string, title: string)
 }
 
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
+const monthFormat = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', month: 'long', year: 'numeric' });
+const monthShortFormat = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', month: 'short' });
 const todayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' });
 const shortMonths = ['Janv.', 'Avr.', 'Juil.', 'Oct.'];
 
@@ -47,13 +49,13 @@ function dateTimestamp(value: string) {
 }
 
 type TimelineOccurrence = { certificate: FleetCertificateRecord; time: number };
-interface TimelineGroup extends TimelineOccurrence {
+interface TimelineEntry extends TimelineOccurrence {
   key: string;
   title: string;
   kind: FleetCertificateTimelineGlyphKind;
-  occurrences: TimelineOccurrence[];
+  x: number;
+  y: number;
 }
-type TimelineEntry = TimelineGroup & { x: number; displayX: number; y: number };
 export interface FleetCertificateTimelineRow {
   name: string | null;
   top: number;
@@ -77,71 +79,43 @@ function documentCategory(certificate: FleetCertificateRecord) {
   return `${certificate.categoryLabel} ${certificate.categoryKey}`;
 }
 
-function summaryGroups(entries: TimelineOccurrence[], today: number): TimelineGroup[] {
-  const groups = new Map<string, { title: string; kind: FleetCertificateTimelineGlyphKind; occurrences: TimelineOccurrence[] }>();
-  for (const entry of entries) {
-    const { certificate } = entry;
-    const title = normalizeFleetCertificateDocumentName(certificate.documentTitle || certificate.title || '', [
-      certificate.vesselName, certificate.vesselAcronym ?? '',
-    ]);
-    const kind = getFleetCertificateTimelineKind(documentCategory(certificate), title);
-    const category = certificate.categoryKey && certificate.categoryKey !== 'certificate'
-      ? certificate.categoryKey : certificate.categoryLabel;
-    const key = JSON.stringify([timelineWords(title) || certificate.id, timelineWords(category ?? ''), kind]);
-    const group = groups.get(key) ?? { title: title || 'Document', kind, occurrences: [] };
-    group.occurrences.push(entry);
-    groups.set(key, group);
-  }
-  return Array.from(groups, ([key, group]) => {
-    const anchor = group.occurrences.find(entry => entry.time >= today) ?? group.occurrences[group.occurrences.length - 1];
-    return { key, ...group, ...anchor };
-  }).sort((left, right) => left.time - right.time || left.title.localeCompare(right.title, 'fr'));
-}
-
-export function fleetCertificateTimelineCountWidth(count: number) {
-  return Math.max(14, String(count).length * 6 + 6);
-}
-
-const summaryIconInset = 10;
-const summaryCountOffset = 12;
 const summaryGap = 4;
-const summaryRightExtent = (group: TimelineGroup) => summaryCountOffset + fleetCertificateTimelineCountWidth(group.occurrences.length);
+const summaryBadgeHeight = 28;
+const summaryPadding = 6;
 
-function canKeepOneSummaryBand(groups: TimelineGroup[], position: (time: number) => number, width: number) {
-  if (summaryBandWidth(groups) > width) return false;
-  let minimum = -Infinity;
-  for (const group of groups) {
-    const x = position(group.time);
-    if (x - summaryIconInset < minimum) return false;
-    minimum = x + summaryRightExtent(group) + summaryGap;
+function expiredMonthCounts(certificates: readonly FleetCertificateRecord[], today: string, year: number) {
+  const counts = Array<number>(24).fill(0);
+  const referenceDate = new Date(`${today.slice(0, 10)}T12:00:00`);
+  const start = Date.UTC(year, 0, 1);
+  const end = Date.UTC(year + 2, 0, 1);
+  for (const certificate of certificates) {
+    const time = dateTimestamp(certificate.expiresOn);
+    if (!(time >= start && time < end)) continue;
+    if (getEffectiveFleetCertificateStatus(certificate, referenceDate) !== 'expired') continue;
+    const expiresOn = new Date(time);
+    const index = (expiresOn.getUTCFullYear() - year) * 12 + expiresOn.getUTCMonth();
+    counts[index]++;
   }
-  return true;
+  return counts.flatMap((count, index) => {
+    if (!count) return [];
+    const date = Date.UTC(year, index, 1);
+    return [{
+      label: monthFormat.format(date), shortLabel: monthShortFormat.format(date), count,
+      width: Math.max(32, String(count).length * 8 + 10),
+      time: (date + Date.UTC(year, index + 1, 1)) / 2,
+    }];
+  });
 }
 
-function summaryBandWidth(groups: TimelineGroup[]) {
-  return groups.reduce((width, group, index) => width + summaryIconInset + summaryRightExtent(group)
-    + (index ? summaryGap : 0), 0);
-}
-
-function layoutSummaryRow(bands: TimelineGroup[][], position: (time: number) => number, left: number, right: number, top: number): FleetCertificateTimelineRow {
-  const markers = bands.flatMap((band, level) => {
-    let minimum = left;
-    const row = band.map((group) => {
-      const x = position(group.time);
-      const displayX = Math.max(x, minimum + summaryIconInset);
-      minimum = displayX + summaryRightExtent(group) + summaryGap;
-      return { ...group, x, displayX, y: top + 14 + level * 22 };
-    });
-    let maximum = right;
-    for (let index = row.length - 1; index >= 0; index -= 1) {
-      const marker = row[index];
-      marker.displayX = Math.min(marker.displayX, maximum - summaryRightExtent(marker));
-      maximum = marker.displayX - summaryIconInset - summaryGap;
-    }
-    return row;
-  }).sort((leftMarker, rightMarker) => leftMarker.time - rightMarker.time
-    || leftMarker.title.localeCompare(rightMarker.title, 'fr'));
-  return { name: null, top, height: Math.max(32, bands.length * 22 + 7), isSummary: true, markers };
+function requiredCounterAxisWidth(months: ReturnType<typeof expiredMonthCounts>, distance: number, period: number) {
+  let required = 0;
+  for (let index = distance; index < months.length; index++) {
+    const previous = months[index - distance];
+    const current = months[index];
+    const spacing = (previous.width + current.width) / 2 + summaryGap + 1;
+    required = Math.max(required, Math.ceil(period * spacing / (current.time - previous.time)));
+  }
+  return required;
 }
 
 function layoutTimelineRow(
@@ -160,7 +134,7 @@ function layoutTimelineRow(
     lastPositions[level] = x;
     return {
       ...entry, key: String(certificate.id), title, kind: getFleetCertificateTimelineKind(documentCategory(certificate), title),
-      occurrences: [entry], x, displayX: x, y: top + 14 + level * 22,
+      x, y: top + 14 + level * 22,
     };
   });
   return { name, top, height: Math.max(32, lastPositions.length * 22 + 7), isSummary: false, markers };
@@ -209,39 +183,47 @@ export function buildFleetCertificateTimeline({
   const year = new Date(currentDate).getUTCFullYear();
   const start = Date.UTC(year, 0, 1);
   const end = Date.UTC(year + 2, 0, 1);
-  const trackLeft = (width: number) => expanded ? Math.min(163, Math.round(width * .29)) : 13;
-  const positionAt = (width: number, time: number) => {
-    const left = trackLeft(width);
-    return Math.round(left + (time - start) / (end - start) * (width - 14 - left));
-  };
-  const entries = timelineOccurrences(certificates, start, end);
-  const isSummary = !selectedVesselName;
-  const rollup = isSummary ? summaryGroups(entries, currentDate) : [];
-  const capacity = availableWidth - 14 - trackLeft(availableWidth);
-  const bands = rollup.length > 1 && !canKeepOneSummaryBand(rollup, time => positionAt(availableWidth, time), capacity)
-    ? [rollup.filter((_, index) => index % 2 === 0), rollup.filter((_, index) => index % 2 === 1)]
-    : [rollup];
-  const required = Math.max(...bands.map(summaryBandWidth));
-  const width = required > capacity
-    ? required + 14 + (expanded ? 163 : 13) : availableWidth;
-  const left = trackLeft(width);
+  const isSummary = !selectedVesselName && !expanded;
+  const counts = isSummary ? expiredMonthCounts(certificates, today, year) : [];
+  const expiredTotal = counts.reduce((total, { count }) => total + count, 0);
+  const left = expanded ? Math.min(163, Math.round(availableWidth * .29)) : 13;
+  const margins = left + 14;
+  const twoBands = requiredCounterAxisWidth(counts, 1, end - start) > availableWidth - margins;
+  const width = twoBands ? Math.max(availableWidth, requiredCounterAxisWidth(counts, 2, end - start) + margins) : availableWidth;
   const right = width - 14;
-  const position = (time: number) => positionAt(width, time);
+  const position = (time: number) => Math.round(left + (time - start) / (end - start) * (right - left));
   const months = Array.from({ length: 24 }, (_, index) => ({
     x: position(Date.UTC(year, index, 1)),
     yearLabel: index % 12 === 0 ? String(year + index / 12) : null,
     quarterLabel: width > 620 && index % 3 === 0 ? shortMonths[(index % 12) / 3] : null,
   }));
   const headerHeight = width > 620 ? 27 : 17;
-  const firstRow = isSummary
-    ? layoutSummaryRow(bands, position, left, right, headerHeight)
-    : layoutTimelineRow(entries, position, headerHeight, null);
-  let top = firstRow.top + firstRow.height + 4;
-  const rows = [firstRow];
+  const expiredMonths = counts.map((month, index) => ({
+    ...month,
+    x: position(month.time),
+    y: headerHeight + summaryPadding + (twoBands ? index % 2 * (summaryBadgeHeight + summaryGap) : 0),
+    height: summaryBadgeHeight,
+  }));
+  const rows: FleetCertificateTimelineRow[] = [];
+  let top = headerHeight;
+  if (isSummary) {
+    const height = 2 * summaryPadding + summaryBadgeHeight + (twoBands ? summaryBadgeHeight + summaryGap : 0);
+    rows.push({ name: null, isSummary: true, markers: [], top, height });
+    top += height + 4;
+  } else if (selectedVesselName) {
+    const row = layoutTimelineRow(timelineOccurrences(certificates, start, end), position, top, null);
+    rows.push(row);
+    top += row.height + 4;
+  }
   for (const group of expanded ? vesselRows(fleetCertificates, vessels) : []) {
     const row = layoutTimelineRow(timelineOccurrences(group.certificates, start, end), position, top, group.name);
     rows.push(row);
     top += row.height + 4;
   }
-  return { year, months, width, left, right, todayX: position(currentDate), currentDate, rows, height: top };
+  if (!rows.length) {
+    const row = layoutTimelineRow([], position, top, null);
+    rows.push(row);
+    top += row.height + 4;
+  }
+  return { year, months, width, left, right, todayX: position(currentDate), currentDate, rows, height: top, isSummary, expiredMonths, expiredTotal };
 }
