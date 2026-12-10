@@ -1175,7 +1175,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
       <section className={`fcx-library fcx-workbench-library${unified ? ' fcx-unified-library sp-panel' : ''}`}>
         <header><div><h2>{unified ? 'Documents' : 'Bibliothèque documentaire'}</h2><p>{libraryCertificates.length} document(s) affiché(s) · {selectedDocuments.length} sélectionné(s)</p></div></header>
         <LibraryBody {...(unified ? { className: 'fcx-unified-library-body' } : {})}>
-        {unified && scopeVesselName ? <div className="fcx-workspace-scope"><span>Périmètre&nbsp;: <strong>{scopeLabel}</strong></span><button onClick={resetScope} type="button">Toute la flotte</button></div> : null}
+        {unified && !showFleetRegistry && scopeVesselName ? <div className="fcx-workspace-scope"><span>Périmètre&nbsp;: <strong>{scopeLabel}</strong></span><button onClick={resetScope} type="button">Toute la flotte</button></div> : null}
         {unified && !showFleetRegistry ? <div className="fcx-library-controls"><label className="fcx-certificate-vessel-filter"><Ship size={16} aria-hidden="true" /> <select aria-label="Périmètre navire" onChange={(event) => {
             const vessel = certificateVessels.find((item) => item.name === event.target.value);
             if (vessel) selectVesselScope(vessel.name, vessel.id);

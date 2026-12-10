@@ -36,7 +36,7 @@ function activateWithKeyboard(event: KeyboardEvent<SVGGElement>, action: () => v
 }
 
 function truncateText(value: string, width: number) {
-  const maxLength = Math.max(4, Math.floor((width - 13) / 5.8));
+  const maxLength = Math.max(4, Math.floor((width - 16) / 6.7));
   return value.length > maxLength ? `${value.slice(0, maxLength - 1)}…` : value;
 }
 

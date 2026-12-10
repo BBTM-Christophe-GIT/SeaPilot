@@ -1,4 +1,4 @@
-import { compareFleetAssets } from '../fleet/fleetDisplay';
+import { compareFleetAssets, normalizeFleetName } from '../fleet/fleetDisplay';
 import {
   CalendarPlus, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, FileText, Flag, Folder, Plus, RefreshCw, Ship, Trash2,
 } from 'lucide-react';
@@ -83,7 +83,7 @@ export function buildFleetCertificateLibraryTree(
   if (catalogScope) vessels.set(String(catalogScope.vesselId), { ...catalogScope, certificates: [] });
 
   certificates.forEach((certificate) => {
-    const vesselId = certificate.vesselId ?? (catalogScope?.name === certificate.vesselName ? catalogScope.vesselId : null);
+    const vesselId = certificate.vesselId ?? (catalogScope && normalizeFleetName(catalogScope.name) === normalizeFleetName(certificate.vesselName) ? catalogScope.vesselId : null);
     const key = vesselId ? String(vesselId) : certificate.vesselName;
     const vessel = vessels.get(key) || { name: certificate.vesselName, vesselId, certificates: [] };
     vessel.certificates.push(certificate);
@@ -235,7 +235,8 @@ export function FleetCertificateLibraryTree({
   }
 
   function toggleCategory(vessel: FleetCertificateLibraryVesselBranch, category: FleetCertificateLibraryCategoryBranch) {
-    setOpenCategories((current) => toggleKey(current, category.key));
+    const focusingCategory = compact && (selectedScopeCategoryKey !== category.categoryKey || selectedScopeVesselName !== vessel.name);
+    setOpenCategories((current) => focusingCategory ? new Set(current).add(category.key) : toggleKey(current, category.key));
     if (compact) onSelectCategory?.(vessel.name, category.categoryKey, category.label, vessel.vesselId);
     else onSelectCategory?.(vessel.name, category.categoryKey, category.label);
   }
