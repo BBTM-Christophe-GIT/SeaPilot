@@ -1,4 +1,4 @@
-import type { AppModule, ModuleKey } from '../permissions/moduleAccess';
+import { fleetWorkspaceNavigation, type AppModule, type ModuleKey } from '../permissions/moduleAccess';
 
 export interface ManualGuide {
   purpose: string;
@@ -188,14 +188,18 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
     reminders: ['Un résultat vide peut provenir des filtres ou de l’absence de données accessibles.', 'Actualisez après une mise à jour des données sources.'],
   },
   certificates: {
-    purpose: 'Retrouver les certificats des navires et suivre leurs dates de validité.',
-    access: 'Le Marin consulte les documents disponibles. La gestion des certificats est réservée aux profils habilités.',
+    purpose: 'Consulter les fiches de la flotte, les documents de chaque navire et leurs échéances.',
+    access: 'Le Marin consulte les documents disponibles. Les commandes dépendent des droits sur le référentiel et les documents. L’administration gère les fiches des navires.',
     steps: [
-      { title: 'Rechercher un certificat', detail: 'Utilisez la recherche et le filtre de statut, puis développez le navire et la catégorie dans la bibliothèque.' },
+      { title: 'Choisir un actif', detail: 'Sélectionnez la catégorie Navires, Bureaux ou Quais, puis recherchez l’actif souhaité.' },
+      { title: 'Consulter la fiche', detail: 'Utilisez Fiche navire pour afficher la photo, les caractéristiques et les informations disponibles.' },
+      { title: 'Conditions météo limites', detail: 'Dans chaque fiche Navire, ouvrez Conditions météo limites pour consulter sa matrice de hauteur significative de houle Hs et de période. L’administration peut la définir dans Modifier, choisir le niveau de chaque cellule et ajuster les intervalles. Appliquez les intervalles modifiés, puis utilisez Enregistrer dans la fiche du navire. Le modèle fourni pour GOURY est réservé à ce navire ; les autres matrices commencent sans niveau présumé. Sur petit écran, choisissez la tranche de période pour voir ses cellules Hs. Le Passage Plan d’Opération en Mer reprend automatiquement cette configuration pour évaluer les prévisions de chaque waypoint.' },
+      { title: 'Consulter les informations du navire', detail: 'Pour un navire, consultez sa décision d’effectif et utilisez Éditer brochure si vous avez besoin de la brochure PDF.' },
+      { title: 'Rechercher un certificat', detail: 'Sélectionnez le navire pour filtrer les documents et la frise. Recherchez le document dans sa catégorie ou cliquez sur son repère dans la frise.' },
       { title: 'Lire la fiche', detail: 'Sélectionnez le document pour consulter ses informations, son échéance et l’aperçu du fichier lorsqu’il est disponible.' },
       { title: 'Consulter les visites et télécharger', detail: 'Consultez les visites associées au périmètre sélectionné. Utilisez Télécharger le document pour récupérer le fichier disponible.' },
     ],
-    reminders: ['Vérifiez le navire, la date d’expiration et la version du document.', 'Signalez un certificat manquant ou périmé à la personne chargée de son renouvellement.'],
+    reminders: ['La brochure PDF reprend les informations enregistrées dans la fiche du navire.', 'Vérifiez le navire, la date d’expiration et la version du document.', 'Signalez un certificat manquant ou périmé à la personne chargée de son renouvellement.'],
   },
   procedures: {
     purpose: 'Lire les procédures QHSE approuvées et publiées pour préparer votre intervention.',
@@ -274,17 +278,6 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
       { title: 'Valider et consulter', detail: 'Vérifiez votre rapport complet avant de le valider. DPR des navires affiche les rapports autorisés, avec vos propres rapports. Le bouton Consulter remplace Modifier quand la modification n’est plus autorisée ; consulter le DPR d’un collègue ne donne aucun droit de correction.' },
     ],
     reminders: ['Le délai de 3 jours part de la création du rapport.', 'Le profil Marin ne dispose pas de la production PDF, de l’aperçu PDF ni des exports ZIP.', 'Si le rapport est verrouillé ou hors délai, contactez votre responsable pour une correction.'],
-  },
-  fleet: {
-    purpose: 'Consulter les caractéristiques des navires et les autres actifs de la flotte.',
-    access: 'Le Marin consulte les fiches. L’ajout, la modification et le retrait d’actifs sont réservés à l’administration.',
-    steps: [
-      { title: 'Choisir un actif', detail: 'Sélectionnez la catégorie Navires, Bureaux ou Quais, puis recherchez l’actif souhaité.' },
-      { title: 'Consulter la fiche', detail: 'Sélectionnez une ligne pour afficher la photo, les caractéristiques et les informations disponibles.' },
-      { title: 'Conditions météo limites', detail: 'Dans chaque fiche Navire, ouvrez Conditions météo limites pour consulter sa matrice de hauteur significative de houle Hs et de période. L’administration peut la définir dans Modifier, choisir le niveau de chaque cellule et ajuster les intervalles. Appliquez les intervalles modifiés, puis utilisez Enregistrer dans la fiche du navire. Le modèle fourni pour GOURY est réservé à ce navire ; les autres matrices commencent sans niveau présumé. Sur petit écran, choisissez la tranche de période pour voir ses cellules Hs. Le Passage Plan d’Opération en Mer reprend automatiquement cette configuration pour évaluer les prévisions de chaque waypoint.' },
-      { title: 'Consulter les informations du navire', detail: 'Pour un navire, consultez sa décision d’effectif et utilisez Éditer brochure si vous avez besoin de la brochure PDF.' },
-    ],
-    reminders: ['Éditer brochure génère un document ; ce bouton ne modifie pas la fiche du navire.', 'Signalez les informations incorrectes à l’administrateur.'],
   },
   purchaseRequests: {
     purpose: 'Suivre le traitement des achats et confirmer la réception des commandes à bord.',
@@ -379,7 +372,7 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
 
 export function getManualModules(visibleModules: AppModule[]): AppModule[] {
   const canOpenRegulatoryLibrary = visibleModules.some((module) => module.key === 'regulatoryLibrary');
-  return visibleModules.filter((module) => MANUAL_GUIDES[module.key]
+  return fleetWorkspaceNavigation(visibleModules).filter((module) => MANUAL_GUIDES[module.key]
     && (module.family !== 'Bibliothèque Réglementaire' || canOpenRegulatoryLibrary));
 }
 

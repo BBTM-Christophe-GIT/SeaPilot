@@ -3,7 +3,7 @@ import { CalendarDays, ClipboardCheck, Database, FolderSync, Image, MailPlus, Pa
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
-import { NAVIGATION_MODULES, type ModuleKey } from '../permissions/moduleAccess';
+import { APP_MODULES, type ModuleKey } from '../permissions/moduleAccess';
 import {
   fetchNavigationPermissions,
   setNavigationPermission,
@@ -35,6 +35,8 @@ import './adminSections.css';
 import { AdminCrewPreferences } from './AdminCrewPreferences';
 import { AdminFleetOrder } from './AdminFleetOrder';
 import { AdminApplicationLogo } from './AdminApplicationLogo';
+
+const permissionModules = APP_MODULES.filter((module) => module.navigationKind !== 'hidden' || module.key === 'fleet');
 
 const ADMIN_SECTIONS = [
   { key: 'users', label: 'Utilisateurs', icon: Users },
@@ -422,7 +424,7 @@ export function AdminPage({ client = supabase, previewMode = false }: AdminPageP
           </div>
           <div className="admin-summary" aria-label="Modules configurables">
             <PanelLeft aria-hidden="true" size={18} />
-            <strong>{NAVIGATION_MODULES.length}</strong>
+            <strong>{permissionModules.length}</strong>
           </div>
         </div>
 
@@ -439,10 +441,10 @@ export function AdminPage({ client = supabase, previewMode = false }: AdminPageP
               </tr>
             </thead>
             <tbody>
-              {NAVIGATION_MODULES.map((module) => (
+              {permissionModules.map((module) => (
                 <tr key={module.key}>
                   <th scope="row">
-                    <span className="admin-user-name">{module.label}</span>
+                    <span className="admin-user-name">{module.key === 'certificates' ? 'Certificats flotte · Documents' : module.label}</span>
                     <span className="admin-user-email">{module.family}</span>
                   </th>
                   {ROLE_KEYS.map((role) => {

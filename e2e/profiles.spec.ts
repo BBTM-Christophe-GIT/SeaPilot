@@ -9,7 +9,7 @@ const profiles = [
 ] as const;
 type Profile = typeof profiles[number];
 
-async function signIn(page: Page, profile: Profile, destination: string) {
+async function signIn(page: Page, profile: Profile, destination: string, finalDestination = destination) {
   // Acknowledge the real first-login dialog through the UI if it blocks an action.
   await page.addLocatorHandler(page.getByRole('dialog', { name: 'Note de mise à jour', exact: true }), async (dialog) => {
     await dialog.getByRole('button', { name: 'Lire plus tard', exact: true }).click();
@@ -24,7 +24,7 @@ async function signIn(page: Page, profile: Profile, destination: string) {
   await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
   const response = await authentication;
   expect(response.ok(), response.ok() ? 'Local Auth login' : await response.text()).toBe(true);
-  await expect(page).toHaveURL(new RegExp(`${destination}$`));
+  await expect(page).toHaveURL(new RegExp(`${finalDestination}$`));
   await expect(page.getByRole('button', { name: `${profile.name} ${profile.label}`, exact: true })).toBeVisible();
   await expect(page.getByText('Préversion · données de démonstration', { exact: true })).toHaveCount(0);
 }
@@ -303,17 +303,27 @@ for (const profile of profiles) {
     });
 
     test('flotte : exporter les navires du référentiel de sa société', async ({ page }) => {
-      await signIn(page, profile, '/modules/fleet');
-      await page.getByRole('button', { name: /^CI VESSEL ASSIGNED\b/ }).click();
-      const detail = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'CI VESSEL ASSIGNED', exact: true }) });
+      await signIn(page, profile, '/modules/fleet', '/modules/certificates');
+      await expect(page).toHaveURL(/\/modules\/certificates$/);
+      await expect(page.getByRole('heading', { name: 'Certificats flotte', exact: true })).toBeVisible();
+      const registry = page.getByRole('complementary', { name: 'Référentiel des actifs', exact: true });
+      const vessel = registry.getByRole('button', { name: /^CI VESSEL ASSIGNED\b/ });
+      await vessel.click();
+      await expect(vessel).toHaveAttribute('aria-pressed', 'true');
+      await expect(registry.getByRole('button', { name: 'Toute la flotte', exact: true })).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'CI VESSEL ASSIGNED', exact: true })).toHaveCount(0);
+
+      await registry.getByRole('button', { name: /^Fiche navire.*CI VESSEL ASSIGNED$/ }).click();
+      const detail = page.getByRole('dialog', { name: 'CI VESSEL ASSIGNED', exact: true });
       await expect(detail.getByRole('tab', { name: 'Vue d’ensemble', exact: true })).toHaveAttribute('aria-selected', 'true');
       await expect(detail.getByRole('heading', { name: 'Identification maritime', exact: true })).toBeVisible();
       await expect(detail.getByRole('heading', { name: 'Capacités', exact: true })).toBeVisible();
       await expect(detail.getByRole('heading', { name: 'Source BBTM - Flotte', exact: true })).toHaveCount(0);
       await expect(detail.getByRole('button', { name: 'Modifier', exact: true })).toHaveCount(0);
 
-      const menu = page.getByRole('navigation', { name: 'Menu des navires', exact: true });
-      await menu.getByRole('button', { name: 'Flotte', exact: true }).click();
+      await detail.getByRole('button', { name: 'Fermer', exact: true }).click();
+      await expect(vessel).toHaveAttribute('aria-pressed', 'true');
+      await page.getByRole('button', { name: 'Flotte', exact: true }).click();
 
       const dialog = page.getByRole('dialog', { name: 'Exporter la flotte', exact: true });
       const vessels = dialog.getByRole('group', { name: 'Navires actifs', exact: true });
@@ -433,13 +443,13 @@ for (const profile of profiles) {
       }
     });
 
-    test('planning : lire le nom complet sous la barre d’une mission diffusée sur une journée', async ({ page }) => {
+    test('planning : lire le code et le libellé diagonal d’une mission diffusée sur une journée', async ({ page }) => {
       const published = page.waitForResponse((response) => new URL(response.url()).pathname === '/rest/v1/rpc/latest_planning_release');
       await signIn(page, profile, '/modules/planning');
       expect((await published).ok()).toBe(true);
 
-      const missionTitle = 'P601 - Assistance et remorquage portuaire à Cherbourg';
-      const nextMissionTitle = 'P602 - Inspection et assistance portuaire à Cherbourg';
+      const missionName = 'Assistance et remorquage portuaire à Cherbourg';
+      const nextMissionName = 'Inspection et assistance portuaire à Cherbourg';
       const row = page.locator('[data-vessel="CI VESSEL ASSIGNED"]');
       const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
       const tomorrowDate = new Date(`${today}T12:00:00Z`);
@@ -447,41 +457,52 @@ for (const profile of profiles) {
       const tomorrow = tomorrowDate.toISOString().slice(0, 10);
       const dayCell = row.locator(`[data-planning-drop-date="${today}"]`);
       const nextDayCell = row.locator(`[data-planning-drop-date="${tomorrow}"]`);
-      const mission = row.getByRole('button', { name: new RegExp(missionTitle) });
-      const nextMission = row.getByRole('button', { name: new RegExp(nextMissionTitle) });
-      const title = row.locator('.planning-mission-caption').filter({ hasText: missionTitle });
-      const nextTitle = row.locator('.planning-mission-caption').filter({ hasText: nextMissionTitle });
+      const mission = row.getByRole('button', { name: new RegExp(`P601 - ${missionName}`) });
+      const nextMission = row.getByRole('button', { name: new RegExp(`P602 - ${nextMissionName}`) });
+      const title = mission.locator('xpath=..').locator(':scope > .planning-mission-caption');
+      const nextTitle = nextMission.locator('xpath=..').locator(':scope > .planning-mission-caption');
       await expect(page.getByRole('switch', { name: 'Afficher les noms', exact: true })).toHaveCount(0);
-      await expect(title).toHaveText(missionTitle);
+      await expect(mission.getByText('P601', { exact: true })).toBeVisible();
+      await expect(nextMission.getByText('P602', { exact: true })).toBeVisible();
+      await expect(title).toHaveText(missionName);
+      await expect(nextTitle).toHaveText(nextMissionName);
       await expect(title).toBeInViewport();
-      await expect(title).toHaveCSS('white-space', 'normal');
-      await expect.poll(() => title.evaluate((node) =>
-        node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+      await expect(title).toHaveCSS('white-space', 'nowrap');
+      await expect(title).toHaveCSS('--planning-mission-angle', '25deg');
       await expect.poll(async () => {
-        const [cell, nextCell, bar, nextBar, caption, nextCaption] = await Promise.all([
-          dayCell.boundingBox(), nextDayCell.boundingBox(), mission.boundingBox(), nextMission.boundingBox(), title.boundingBox(), nextTitle.boundingBox(),
+        const diagonals = Promise.all([title, nextTitle].map(locator => locator.evaluate(node => {
+          const browser = node.ownerDocument.defaultView;
+          const { b: sine, d: cosine } = new browser.DOMMatrixReadOnly(browser.getComputedStyle(node).transform);
+          const height = node.clientHeight;
+          const box = node.getBoundingClientRect();
+          return { x: box.x + sine * height, y: box.y, height, sine, cosine };
+        })));
+        const [cell, nextCell, bar, nextBar, caption, nextCaption, [firstDiagonal, secondDiagonal]] = await Promise.all([
+          dayCell.boundingBox(), nextDayCell.boundingBox(), mission.boundingBox(), nextMission.boundingBox(),
+          title.boundingBox(), nextTitle.boundingBox(), diagonals,
         ]);
         if (!cell || !nextCell || !bar || !nextBar || !caption || !nextCaption) return null;
         const center = (box: { x: number; width: number }) => box.x + box.width / 2;
+        // The labels’ axis-aligned boxes can overlap. Their spacing along the normal keeps the rotated text separate.
+        const perpendicularGap = Math.abs((secondDiagonal.y - firstDiagonal.y) * firstDiagonal.cosine
+          - (secondDiagonal.x - firstDiagonal.x) * firstDiagonal.sine);
         return {
           dayWidth: Math.round(cell.width),
           compactBarWidth: Math.round(bar.width),
           nextCompactBarWidth: Math.round(nextBar.width),
           barsCentered: Math.abs(center(bar) - center(cell)) <= 1 && Math.abs(center(nextBar) - center(nextCell)) <= 1,
+          barsShareTrack: Math.abs(bar.y - nextBar.y) <= 1,
           captionsUnderBars: caption.y >= bar.y + bar.height && nextCaption.y >= nextBar.y + nextBar.height,
-          captionOverflows: caption.x < cell.x && caption.x + caption.width > cell.x + cell.width,
-          captionsCentered: Math.abs(center(caption) - center(cell)) <= 1 && Math.abs(center(nextCaption) - center(nextCell)) <= 1,
-          captionsOverlapHorizontally: caption.x + caption.width > nextCaption.x,
-          captionsDoNotCollide: caption.y + caption.height <= nextBar.y,
+          captionOverflows: caption.x + caption.width > cell.x + cell.width,
+          captionsDoNotCollide: perpendicularGap >= firstDiagonal.height - 1,
         };
       }).toEqual({ dayWidth: 52, compactBarWidth: 48, nextCompactBarWidth: 48, barsCentered: true,
-        captionsUnderBars: true, captionOverflows: true, captionsCentered: true,
-        captionsOverlapHorizontally: true, captionsDoNotCollide: true });
+        barsShareTrack: true, captionsUnderBars: true, captionOverflows: true, captionsDoNotCollide: true });
       await expect(mission).toHaveAttribute('draggable', 'false');
 
       await page.getByRole('tab', { name: 'Projet', exact: true }).click();
       await expect(title).toBeInViewport();
-      await expect(title).toHaveCSS('white-space', 'normal');
+      await expect(title).toHaveCSS('--planning-mission-angle', '25deg');
     });
 
     test('planning : imprimer ses douze mois diffusés sur une page', async ({ page }) => {

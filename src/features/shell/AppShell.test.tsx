@@ -123,11 +123,8 @@ describe('AppShell', () => {
     expect(screen.getByRole('link', { name: 'Planning' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Facturation' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Éléments de facturation' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Navires' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Navires' }).closest('section')).toHaveAttribute(
-      'data-family-theme',
-      'operations',
-    );
+    expect(screen.queryByRole('link', { name: 'Navires' })).not.toBeInTheDocument();
+    expect(qhseButton.closest('section')).toContainElement(screen.getByRole('link', { name: 'Certificats flotte' }));
     expect(screen.getByRole('link', { name: 'Suivi du Temps de travail' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Levage' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Levage' })).not.toBeInTheDocument();

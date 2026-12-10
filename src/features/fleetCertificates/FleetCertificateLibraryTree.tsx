@@ -1,6 +1,6 @@
-import { compareFleetAssets } from '../fleet/fleetDisplay';
+import { compareFleetAssets, normalizeFleetName } from '../fleet/fleetDisplay';
 import {
-  CalendarPlus, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, FileText, Folder, RefreshCw, Ship, Trash2,
+  CalendarPlus, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, FileText, Flag, Folder, Plus, RefreshCw, Ship, Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
@@ -10,13 +10,24 @@ import {
 import {
   getFleetCertificateCategoryPath,
   type FleetCertificateCategoryIndex,
+  type FleetCertificateCategoryOption,
 } from './fleetCertificateCategories';
+import { FLEET_FINDING_STATUS_LABELS, type FleetCertificateFinding } from './fleetCertificateFindings';
+
+interface CatalogScope {
+  name: string;
+  vesselId: number;
+  categories: FleetCertificateCategoryOption[];
+}
 
 interface FleetCertificateLibraryTreeProps {
   certificates: FleetCertificateRecord[];
   categoryIndex?: FleetCertificateCategoryIndex;
+  catalogScope?: CatalogScope;
+  compact?: boolean;
   formatDate: (value: string) => string;
   findingCountByCertificate: ReadonlyMap<number, number>;
+  findingsByCertificate?: ReadonlyMap<number, FleetCertificateFinding[]>;
   revealMatches: boolean;
   selectedCertificateId?: number | null;
   selectedDocumentIds?: ReadonlySet<number>;
@@ -24,13 +35,18 @@ interface FleetCertificateLibraryTreeProps {
   selectedScopeVesselName?: string;
   canManage?: boolean;
   onDelete?: (certificate: FleetCertificateRecord) => void;
+  onAddDocument?: (vesselName: string, categoryKey: string, vesselId: number | null) => void;
+  onAddFinding?: (certificate: FleetCertificateRecord) => void;
   onDownload: (certificate: FleetCertificateRecord) => void;
   onRenew?: (certificate: FleetCertificateRecord) => void;
   onSchedule?: (certificate: FleetCertificateRecord) => void;
   onSelect: (certificate: FleetCertificateRecord) => void;
-  onSelectCategory?: (vesselName: string, categoryKey: string, categoryLabel: string) => void;
-  onSelectVessel?: (vesselName: string) => void;
+  onSelectCategory?: (vesselName: string, categoryKey: string, categoryLabel: string, vesselId?: number | null) => void;
+  onSelectVessel?: (vesselName: string, vesselId?: number | null) => void;
+  onOpenFinding?: (certificate: FleetCertificateRecord, findingId: number) => void;
   onDownloadSelected?: () => void;
+  onClearSelection?: () => void;
+  onToggleAllSelection?: (selected: boolean, certificateIds: number[]) => void;
   onToggleSelection?: (certificateId: number) => void;
 }
 
@@ -46,6 +62,7 @@ export interface FleetCertificateLibraryCategoryBranch {
 export interface FleetCertificateLibraryVesselBranch {
   key: string;
   name: string;
+  vesselId: number | null;
   categories: FleetCertificateLibraryCategoryBranch[];
   documentCount: number;
   expiredCount: number;
@@ -59,20 +76,23 @@ export function buildFleetCertificateLibraryTree(
   certificates: FleetCertificateRecord[],
   findingCountByCertificate: ReadonlyMap<number, number>,
   categoryIndex?: FleetCertificateCategoryIndex,
+  catalogScope?: CatalogScope,
 ): FleetCertificateLibraryVesselBranch[] {
-  const vessels = new Map<string, { name: string; certificates: FleetCertificateRecord[] }>();
+  const vessels = new Map<string, { name: string; vesselId: number | null; certificates: FleetCertificateRecord[] }>();
+
+  if (catalogScope) vessels.set(String(catalogScope.vesselId), { ...catalogScope, certificates: [] });
 
   certificates.forEach((certificate) => {
-    const key = certificate.vesselId ? String(certificate.vesselId) : certificate.vesselName;
-    const vessel = vessels.get(key) || { name: certificate.vesselName, certificates: [] };
+    const vesselId = certificate.vesselId ?? (catalogScope && normalizeFleetName(catalogScope.name) === normalizeFleetName(certificate.vesselName) ? catalogScope.vesselId : null);
+    const key = vesselId ? String(vesselId) : certificate.vesselName;
+    const vessel = vessels.get(key) || { name: certificate.vesselName, vesselId, certificates: [] };
     vessel.certificates.push(certificate);
     vessels.set(key, vessel);
   });
 
   return Array.from(vessels, ([key, vessel]) => {
     const categories = new Map<string, FleetCertificateLibraryCategoryBranch>();
-    vessel.certificates.forEach((certificate) => {
-      const { category: resolvedCategory, parent: parentCategory } = getFleetCertificateCategoryPath(certificate, categoryIndex);
+    function ensureCategory(resolvedCategory: FleetCertificateCategoryOption, parentCategory?: FleetCertificateCategoryOption | null) {
       const topLevelCategory = parentCategory || resolvedCategory;
       const category = categories.get(topLevelCategory.key) || {
         key: `${key}:${topLevelCategory.key}`,
@@ -82,31 +102,34 @@ export function buildFleetCertificateLibraryTree(
         actionCount: 0,
         subcategories: [],
       };
-      if (parentCategory) {
-        let subcategory = category.subcategories.find((item) => item.categoryKey === resolvedCategory.key);
-        if (!subcategory) {
-          subcategory = {
-            key: `${key}:${resolvedCategory.key}`,
-            categoryKey: resolvedCategory.key,
-            label: resolvedCategory.label,
-            certificates: [],
-            actionCount: 0,
-            subcategories: [],
-          };
-          category.subcategories.push(subcategory);
-        }
-        subcategory.certificates.push(certificate);
-        subcategory.actionCount += findingCountByCertificate.get(certificate.id) || 0;
-      } else {
-        category.certificates.push(certificate);
-      }
-      category.actionCount += findingCountByCertificate.get(certificate.id) || 0;
       categories.set(topLevelCategory.key, category);
+      if (!parentCategory) return { category, branch: category };
+      const current = category.subcategories.find((item) => item.categoryKey === resolvedCategory.key);
+      if (current) return { category, branch: current };
+      const branch: FleetCertificateLibraryCategoryBranch = {
+        key: `${key}:${resolvedCategory.key}`, categoryKey: resolvedCategory.key, label: resolvedCategory.label,
+        certificates: [], actionCount: 0, subcategories: [],
+      };
+      category.subcategories.push(branch);
+      return { category, branch };
+    }
+    if (catalogScope && catalogScope.vesselId === vessel.vesselId) {
+      const catalogByKey = new Map(catalogScope.categories.map((category) => [category.key, category]));
+      catalogScope.categories.forEach((category) => ensureCategory(category, catalogByKey.get(category.parentKey ?? '')));
+    }
+    vessel.certificates.forEach((certificate) => {
+      const { category: resolvedCategory, parent } = getFleetCertificateCategoryPath(certificate, categoryIndex);
+      const { branch, category } = ensureCategory(resolvedCategory, parent);
+      const actionCount = findingCountByCertificate.get(certificate.id) || 0;
+      branch.certificates.push(certificate);
+      category.actionCount += actionCount;
+      if (branch !== category) branch.actionCount += actionCount;
     });
 
     return {
       key,
       name: vessel.name,
+      vesselId: vessel.vesselId,
       categories: Array.from(categories.values())
         .map((category) => ({
           ...category,
@@ -145,14 +168,19 @@ function toggleKey(current: Set<string>, key: string): Set<string> {
 export function FleetCertificateLibraryTree({
   certificates,
   categoryIndex,
+  catalogScope,
+  compact = false,
   formatDate,
   findingCountByCertificate,
+  findingsByCertificate,
   revealMatches,
   selectedCertificateId,
   selectedDocumentIds = EMPTY_SELECTION,
   selectedScopeCategoryKey = '',
   selectedScopeVesselName = '',
   canManage = false,
+  onAddDocument,
+  onAddFinding,
   onDelete,
   onDownload,
   onRenew,
@@ -160,12 +188,15 @@ export function FleetCertificateLibraryTree({
   onSelect,
   onSelectCategory,
   onSelectVessel,
+  onOpenFinding,
   onDownloadSelected,
+  onClearSelection,
+  onToggleAllSelection,
   onToggleSelection,
 }: FleetCertificateLibraryTreeProps) {
   const branches = useMemo(
-    () => buildFleetCertificateLibraryTree(certificates, findingCountByCertificate, categoryIndex),
-    [certificates, findingCountByCertificate, categoryIndex],
+    () => buildFleetCertificateLibraryTree(certificates, findingCountByCertificate, categoryIndex, catalogScope),
+    [certificates, findingCountByCertificate, categoryIndex, catalogScope],
   );
   const allVesselKeys = useMemo(() => branches.map((vessel) => vessel.key), [branches]);
   const allCategoryKeys = useMemo(
@@ -184,6 +215,8 @@ export function FleetCertificateLibraryTree({
 
   const everythingOpen = allVesselKeys.every((key) => openVessels.has(key))
     && allCategoryKeys.every((key) => openCategories.has(key));
+  const downloadableIds = certificates.filter((certificate) => certificate.storageBucket && certificate.storagePath).map((certificate) => certificate.id);
+  const allDocumentsSelected = downloadableIds.length > 0 && downloadableIds.every((id) => selectedDocumentIds.has(id));
 
   function toggleAll() {
     if (everythingOpen) {
@@ -195,12 +228,26 @@ export function FleetCertificateLibraryTree({
     }
   }
 
+  function toggleVessel(vessel: FleetCertificateLibraryVesselBranch) {
+    setOpenVessels((current) => toggleKey(current, vessel.key));
+    if (compact) onSelectVessel?.(vessel.name, vessel.vesselId);
+    else onSelectVessel?.(vessel.name);
+  }
+
+  function toggleCategory(vessel: FleetCertificateLibraryVesselBranch, category: FleetCertificateLibraryCategoryBranch) {
+    const focusingCategory = compact && (selectedScopeCategoryKey !== category.categoryKey || selectedScopeVesselName !== vessel.name);
+    setOpenCategories((current) => focusingCategory ? new Set(current).add(category.key) : toggleKey(current, category.key));
+    if (compact) onSelectCategory?.(vessel.name, category.categoryKey, category.label, vessel.vesselId);
+    else onSelectCategory?.(vessel.name, category.categoryKey, category.label);
+  }
+
   function renderDocuments(category: FleetCertificateLibraryCategoryBranch, isSubcategory = false) {
     return <div className={`fcx-tree-documents${isSubcategory ? ' is-subcategory' : ''}`} role="group">
       {category.certificates.map((certificate) => {
         const state = getEffectiveFleetCertificateStatus(certificate);
         const actionCount = findingCountByCertificate.get(certificate.id) || 0;
         const hasFile = Boolean(certificate.storageBucket && certificate.storagePath);
+        const documentFindings = findingsByCertificate?.get(certificate.id) ?? [];
         return <div aria-label={`Document ${certificate.documentTitle}`} key={certificate.id} role="treeitem">
           <div className={`fcx-library-row-wrap${selectedCertificateId === certificate.id ? ' is-selected' : ''}`}>
           <div className="fcx-library-document-actions">
@@ -208,6 +255,7 @@ export function FleetCertificateLibraryTree({
             {canManage && onSchedule ? <button aria-label={`Programmer une visite pour ${certificate.documentTitle}`} onClick={() => onSchedule(certificate)} title="Programmer une visite" type="button"><CalendarPlus size={15} /></button> : null}
             {canManage && onDelete ? <button aria-label={`Supprimer ${certificate.documentTitle}`} className="danger" onClick={() => onDelete(certificate)} title="Supprimer" type="button"><Trash2 size={15} /></button> : null}
             {canManage && onRenew ? <button aria-label={`Renouveler ${certificate.documentTitle}`} onClick={() => onRenew(certificate)} title="Renouveler" type="button"><RefreshCw size={15} /></button> : null}
+            {canManage && onAddFinding ? <button aria-label={`Ajouter une prescription à ${certificate.documentTitle}`} onClick={() => onAddFinding(certificate)} title="Ajouter une prescription" type="button"><Flag size={15} /></button> : null}
             <button aria-label={`Télécharger ${certificate.documentTitle}`} disabled={!hasFile} onClick={() => onDownload(certificate)} title={hasFile ? 'Télécharger' : 'Aucun fichier à télécharger'} type="button"><Download size={15} /></button>
           </div>
           <button aria-label={`Prévisualiser ${certificate.documentTitle}`} className="fcx-library-row" onClick={() => onSelect(certificate)} type="button">
@@ -216,20 +264,26 @@ export function FleetCertificateLibraryTree({
             <em className={state}>{getFleetCertificateStatusLabel(state)}</em>
           </button>
           </div>
+          {onOpenFinding && documentFindings.length ? <section className="fcx-document-findings" aria-label={`Prescriptions de ${certificate.documentTitle}`}>
+            <h4>Prescriptions</h4>
+            <ul>{documentFindings.map((finding) => <li key={finding.id}><button onClick={() => onOpenFinding(certificate, finding.id)} type="button"><span>{finding.title}</span><small>{FLEET_FINDING_STATUS_LABELS[finding.status]} · {formatDate(finding.treatmentDueOn)}</small></button></li>)}</ul>
+          </section> : null}
         </div>;
       })}
     </div>;
   }
 
   if (!branches.length) {
-    return <div className="fcx-library-empty"><FileText size={20} /> Aucun document ne correspond aux filtres.</div>;
+    if (!selectedDocumentIds.size) return <div className="fcx-library-empty"><FileText size={20} /> Aucun document ne correspond aux filtres.</div>;
   }
 
   return <>
     <div className="fcx-tree-toolbar">
-      <span>Classement&nbsp;: <b>Navire</b><i>›</i><b>Catégorie</b><i>›</i><b>Sous-catégorie</b><i>›</i><b>Document</b></span>
+      {!compact ? <span>Classement&nbsp;: <b>Navire</b><i>›</i><b>Catégorie</b><i>›</i><b>Sous-catégorie</b><i>›</i><b>Document</b></span> : null}
       <div className="fcx-tree-toolbar-actions">
-        {onDownloadSelected ? <button aria-label={selectedDocumentIds.size ? `Télécharger (${selectedDocumentIds.size})` : 'Télécharger'} disabled={!selectedDocumentIds.size} onClick={onDownloadSelected} type="button"><Download size={15} /> Télécharger</button> : null}
+        {onToggleAllSelection ? <label className="fcx-select-all"><input checked={allDocumentsSelected} disabled={!downloadableIds.length} onChange={(event) => onToggleAllSelection(event.target.checked, downloadableIds)} type="checkbox" /> Sélectionner la liste</label> : null}
+        {onDownloadSelected ? <button aria-label={selectedDocumentIds.size ? `Télécharger (${selectedDocumentIds.size})` : 'Télécharger'} disabled={!selectedDocumentIds.size} onClick={onDownloadSelected} type="button"><Download size={15} /> {selectedDocumentIds.size > 1 ? 'Télécharger le ZIP' : 'Télécharger'}</button> : null}
+        {onClearSelection && selectedDocumentIds.size ? <button onClick={onClearSelection} type="button">Effacer la sélection</button> : null}
         <button onClick={toggleAll} type="button">
           {everythingOpen ? <ChevronsDownUp size={15} /> : <ChevronsUpDown size={15} />}
           {everythingOpen ? 'Tout replier' : 'Tout déplier'}
@@ -239,9 +293,9 @@ export function FleetCertificateLibraryTree({
     <div className="fcx-library-head"><span>Arborescence documentaire</span><span>Échéance</span><span>État</span><span /></div>
     <div className="fcx-tree" role="tree" aria-label="Documents classés par navire et catégorie">
       {branches.map((vessel) => {
-        const vesselOpen = openVessels.has(vessel.key);
+        const vesselOpen = (compact && Boolean(selectedScopeVesselName) && vessel.name === selectedScopeVesselName) || openVessels.has(vessel.key);
         return <div aria-label={`Navire ${vessel.name}`} className="fcx-tree-vessel" key={vessel.key} role="treeitem" aria-expanded={vesselOpen}>
-          <button className={`fcx-tree-vessel-row${selectedScopeVesselName === vessel.name && !selectedScopeCategoryKey ? ' is-scope-selected' : ''}`} onClick={() => { setOpenVessels((current) => toggleKey(current, vessel.key)); onSelectVessel?.(vessel.name); }} type="button">
+          {!(compact && selectedScopeVesselName === vessel.name) ? <button className={`fcx-tree-vessel-row${selectedScopeVesselName === vessel.name && !selectedScopeCategoryKey ? ' is-scope-selected' : ''}`} onClick={() => toggleVessel(vessel)} type="button">
             <ChevronRight className={vesselOpen ? 'is-open' : ''} size={17} />
             <span className="fcx-tree-icon vessel"><Ship size={17} /></span>
             <strong>{vessel.name}</strong>
@@ -250,7 +304,7 @@ export function FleetCertificateLibraryTree({
               {vessel.expiredCount > 0 && <em>{vessel.expiredCount} échu{vessel.expiredCount > 1 ? 's' : ''}</em>}
               <small>{vessel.documentCount} document{vessel.documentCount > 1 ? 's' : ''}</small>
             </span>
-          </button>
+          </button> : null}
           {vesselOpen && <div className="fcx-tree-children" role="group">
             {vessel.categories.map((category) => {
               const categoryOpen = openCategories.has(category.key);
@@ -259,25 +313,25 @@ export function FleetCertificateLibraryTree({
                 0,
               );
               return <div aria-label={`Catégorie ${category.label}`} className="fcx-tree-category" key={category.key} role="treeitem" aria-expanded={categoryOpen}>
-                <button className={`fcx-tree-category-row${selectedScopeVesselName === vessel.name && selectedScopeCategoryKey === category.categoryKey ? ' is-scope-selected' : ''}`} onClick={() => { setOpenCategories((current) => toggleKey(current, category.key)); onSelectCategory?.(vessel.name, category.categoryKey, category.label); }} type="button">
+                <div className="fcx-category-with-actions"><button className={`fcx-tree-category-row${selectedScopeVesselName === vessel.name && selectedScopeCategoryKey === category.categoryKey ? ' is-scope-selected' : ''}`} onClick={() => toggleCategory(vessel, category)} type="button">
                   <ChevronRight className={categoryOpen ? 'is-open' : ''} size={16} />
                   <span className="fcx-tree-icon category"><Folder size={16} /></span>
                   <strong>{category.label}</strong>
                   {category.actionCount > 0 && <em className="fcx-action-count">{category.actionCount} à traiter</em>}
                   <small>{categoryDocumentCount} document{categoryDocumentCount > 1 ? 's' : ''}</small>
-                </button>
+                </button>{onAddDocument ? <button className="fcx-category-add sp-button sp-button--secondary" aria-label={`Ajouter un document dans ${category.label}`} onClick={() => onAddDocument(vessel.name, category.categoryKey, vessel.vesselId)} type="button"><Plus size={16} aria-hidden="true" /></button> : null}</div>
                 {categoryOpen && <div role="group">
                   {category.certificates.length ? renderDocuments(category) : null}
                   {category.subcategories.map((subcategory) => {
                     const subcategoryOpen = openCategories.has(subcategory.key);
                     return <div aria-label={`Sous-catégorie ${subcategory.label}`} className="fcx-tree-subcategory" key={subcategory.key} role="treeitem" aria-expanded={subcategoryOpen}>
-                      <button className={`fcx-tree-subcategory-row${selectedScopeVesselName === vessel.name && selectedScopeCategoryKey === subcategory.categoryKey ? ' is-scope-selected' : ''}`} onClick={() => { setOpenCategories((current) => toggleKey(current, subcategory.key)); onSelectCategory?.(vessel.name, subcategory.categoryKey, subcategory.label); }} type="button">
+                      <div className="fcx-category-with-actions"><button className={`fcx-tree-subcategory-row${selectedScopeVesselName === vessel.name && selectedScopeCategoryKey === subcategory.categoryKey ? ' is-scope-selected' : ''}`} onClick={() => toggleCategory(vessel, subcategory)} type="button">
                         <ChevronRight className={subcategoryOpen ? 'is-open' : ''} size={15} />
                         <span className="fcx-tree-icon subcategory"><Folder size={15} /></span>
                         <strong>{subcategory.label}</strong>
                         {subcategory.actionCount > 0 && <em className="fcx-action-count">{subcategory.actionCount} à traiter</em>}
                         <small>{subcategory.certificates.length} document{subcategory.certificates.length > 1 ? 's' : ''}</small>
-                      </button>
+                      </button>{onAddDocument ? <button className="fcx-category-add sp-button sp-button--secondary" aria-label={`Ajouter un document dans ${subcategory.label}`} onClick={() => onAddDocument(vessel.name, subcategory.categoryKey, vessel.vesselId)} type="button"><Plus size={16} aria-hidden="true" /></button> : null}</div>
                       {subcategoryOpen ? renderDocuments(subcategory, true) : null}
                     </div>;
                   })}

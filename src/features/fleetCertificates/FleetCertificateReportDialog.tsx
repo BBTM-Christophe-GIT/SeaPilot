@@ -68,18 +68,23 @@ export function resolveFleetCertificateReportSelection(
 export function FleetCertificateReportDialog({
   certificates,
   findings,
+  initialVesselName,
   onClose,
   onGenerate,
 }: {
   certificates: FleetCertificateRecord[];
   findings: FleetCertificateFinding[];
+  initialVesselName?: string;
   onClose: () => void;
   onGenerate: (selection: FleetCertificateReportSelection) => Promise<void>;
 }) {
   const vessels = useMemo(() => Array.from(new Set(certificates.map((certificate) => certificate.vesselName)))
     .sort(compareFleetNames), [certificates]);
-  const [scope, setScope] = useState<FleetCertificateReportScope>('fleet');
-  const [path, setPath] = useState<FleetCertificateDocumentPath>(() => createDefaultFleetCertificateDocumentPath(certificates));
+  const [scope, setScope] = useState<FleetCertificateReportScope>(() => initialVesselName && vessels.includes(initialVesselName) ? 'vessel' : 'fleet');
+  const [path, setPath] = useState<FleetCertificateDocumentPath>(() => {
+    const scoped = initialVesselName ? certificates.filter((certificate) => certificate.vesselName === initialVesselName) : [];
+    return createDefaultFleetCertificateDocumentPath(scoped.length ? scoped : certificates);
+  });
   const [categoryKey, setCategoryKey] = useState(() => certificates.slice().sort((left, right) => frenchSort.compare(left.categoryLabel, right.categoryLabel))[0]?.categoryKey || '');
   const [findingId, setFindingId] = useState<number | null>(null);
   const [selectedVesselNames, setSelectedVesselNames] = useState<string[]>(() => vessels);

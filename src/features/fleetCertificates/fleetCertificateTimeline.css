@@ -1,0 +1,67 @@
+.fcx-timeline {
+  display: grid;
+  min-width: 0;
+  gap: var(--sp-space-2);
+  padding: var(--sp-space-2) var(--sp-space-3);
+}
+.fcx-timeline-header,
+.fcx-timeline-heading,
+.fcx-timeline-actions {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--sp-space-2);
+}
+.fcx-timeline-header { flex-wrap: wrap; justify-content: space-between; }
+.fcx-timeline-heading { flex-wrap: wrap; overflow-wrap: anywhere; }
+.fcx-timeline-heading h2 {
+  margin: 0;
+  color: var(--sp-heading);
+  font-size: .9375rem;
+  font-weight: 700;
+}
+.fcx-timeline-heading span,
+.fcx-timeline-message {
+  color: var(--sp-muted);
+  font-size: .8125rem;
+}
+.fcx-timeline-actions { flex-wrap: wrap; }
+.fcx-timeline-actions .sp-button {
+  min-height: var(--sp-control-height);
+  border-radius: var(--sp-control-radius);
+  font-size: .8125rem;
+}
+.fcx-timeline-actions .sp-button:disabled { opacity: .6; cursor: default; }
+.fcx-timeline-canvas {
+  min-width: 0;
+  max-height: min(28vh, 240px);
+  max-height: min(28dvh, 240px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-radius: var(--sp-control-radius);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.fcx-timeline[data-expanded='true'] .fcx-timeline-canvas {
+  max-height: min(40vh, 428px);
+  max-height: min(40dvh, 428px);
+}
+.fcx-timeline-graphic {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: pointer;
+}
+.fcx-timeline-hit { cursor: pointer; touch-action: manipulation; }
+.fcx-timeline-hit:focus-visible { outline: 2px solid var(--sp-focus); outline-offset: 1px; }
+.fcx-timeline-hit:is(:hover, :focus-visible) .fcx-timeline-hit-frame {
+  stroke: var(--sp-focus);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+.fcx-timeline-message { margin: 0; }
+.fcx-timeline-error { color: var(--sp-danger); }
+
+@media (pointer: coarse) {
+  .fcx-timeline-actions .sp-button { min-height: 44px; }
+}

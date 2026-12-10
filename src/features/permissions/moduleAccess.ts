@@ -140,7 +140,7 @@ export const APP_MODULES: AppModule[] = [
     navigationKind: 'submenu',
     allowedRoles: ['admin', 'direction'],
   },
-  { key: 'fleet', label: 'Navires', family: 'Opérations', navigationKind: 'submenu', allowedRoles: ALL_ROLES },
+  { key: 'fleet', label: 'Certificats flotte · Référentiel des navires', family: 'QHSE', navigationKind: 'hidden', allowedRoles: ALL_ROLES },
   {
     key: 'purchaseRequests',
     label: "Demande d'Achat",
@@ -225,6 +225,15 @@ export const APP_MODULES: AppModule[] = [
 ];
 
 export const NAVIGATION_MODULES = APP_MODULES.filter((module) => module.navigationKind !== 'hidden');
+
+// The two historical grants stay independent. Only the navigation destination is shared.
+export function fleetWorkspaceNavigation(grantedModules: AppModule[]): AppModule[] {
+  if (!grantedModules.some((module) => module.key === 'fleet')) return grantedModules;
+  const keys = new Set(grantedModules.map((module) => module.key));
+  keys.delete('fleet');
+  keys.add('certificates');
+  return APP_MODULES.filter((module) => keys.has(module.key));
+}
 
 export function canAccessModule(roles: RoleKey[], moduleKey: ModuleKey): boolean {
   const module = APP_MODULES.find((item) => item.key === moduleKey);

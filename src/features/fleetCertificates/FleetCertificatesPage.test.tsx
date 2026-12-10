@@ -344,6 +344,52 @@ describe('received fleet certificate previews', () => {
 });
 
 describe('FleetCertificatesPage', () => {
+  it('scopes the document library and prefill without opening or reading the fleet registry', async () => {
+    const user = userEvent.setup(); const { client } = createClient();
+    render(<FleetCertificatesPage client={client as never} roles={['direction']} unified />);
+
+    const selector = await screen.findByRole('combobox', { name: 'Périmètre navire' });
+    await user.selectOptions(selector, 'GOURY');
+    expect(screen.getByRole('heading', { name: 'Frise des échéances' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Prévisualisation' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Référentiel des navires' })).not.toBeInTheDocument();
+    expect(client.from).not.toHaveBeenCalledWith('fleet_vessels');
+    const library = screen.getByRole('heading', { name: 'Documents' }).closest('section')!;
+    expect(within(library).queryByText('Certificat extincteurs')).not.toBeInTheDocument();
+    await user.click(within(library).getByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' }));
+    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('src', 'https://signed.test/document');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await user.click(within(library).getByRole('button', { name: 'Ajouter un document dans 02 - Centre de Sécurité des Navires' }));
+    const add = within(screen.getByRole('dialog', { name: 'Ajouter un document' }));
+    expect(add.getByRole('combobox', { name: 'Navire' })).toHaveValue('1');
+    expect(add.getByRole('combobox', { name: 'Catégorie' })).toHaveValue('02-securite');
+  });
+
+  it('opens a prescription from the document and requires a comment with optional treatment proof', async () => {
+    const user = userEvent.setup(); const { attachmentInsert, client, rpc } = createClient();
+    render(<FleetCertificatesPage client={client as never} roles={['direction']} unified />);
+
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Périmètre navire' }), 'GOURY');
+    const prescriptions = screen.getByRole('region', { name: 'Prescriptions de Certificat de Franc-Bord' });
+    await user.click(within(prescriptions).getByRole('button', { name: /Corrosion du support bâbord/ }));
+    const treatment = within(screen.getByRole('dialog', { name: 'Prescriptions' }));
+    await user.click(treatment.getByRole('button', { name: 'Commentaires' }));
+    const comments = within(screen.getByRole('dialog', { name: 'Commentaires' }));
+    const save = comments.getByRole('button', { name: 'Ajouter le commentaire' });
+    expect(save).toBeDisabled();
+    await user.type(comments.getByRole('textbox', { name: 'Commentaire' }), 'Les réparations ont été contrôlées.');
+    await user.upload(comments.getByLabelText('Photos ou fichiers facultatifs'), new File(['preuve'], 'controle.pdf', { type: 'application/pdf' }));
+    await user.click(save);
+
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('save_fleet_certificate_finding_followup', {
+      p_finding_id: 81, p_progress: 60, p_note: 'Les réparations ont été contrôlées.',
+    }));
+    expect(attachmentInsert).toHaveBeenCalledWith(expect.objectContaining({ finding_id: 81, attachment_kind: 'treatment', original_file_name: 'controle.pdf' }));
+    expect(await screen.findByText('Suivi ajouté à l’historique.')).toBeInTheDocument();
+    expect(screen.getByTitle('Aperçu de Certificat de Franc-Bord')).toBeInTheDocument();
+  });
+
   it('opens the exact linked certificate preview and reacts to another certificate link', async () => {
     const user = userEvent.setup();
     const { client } = createClient();
