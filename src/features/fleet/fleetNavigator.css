@@ -1,0 +1,175 @@
+.fleet-page.fleet-navigator {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  gap: var(--sp-space-2);
+}
+
+.fleet-navigator .fleet-roster {
+  position: static;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  gap: var(--sp-space-2);
+  padding: var(--sp-space-3);
+}
+
+.fleet-navigator .fleet-roster header {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--sp-space-2);
+}
+
+.fleet-navigator .fleet-roster h2 { overflow-wrap: anywhere; }
+
+.fleet-navigator .fleet-roster .fleet-navigator-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: var(--sp-space-1) var(--sp-space-2);
+  color: var(--sp-muted);
+  font-size: .8125rem;
+  overflow-wrap: anywhere;
+}
+
+.fleet-navigator-scope-name { color: var(--sp-text); font-weight: 700; }
+.fleet-navigator .fleet-navigator-scope .sp-button { padding-inline: var(--sp-space-2); }
+
+.fleet-navigator .fleet-kind-tabs {
+  flex: none;
+  width: 100%;
+  gap: var(--sp-space-1);
+  overflow-x: auto;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.fleet-navigator .fleet-kind-tabs > button {
+  flex: 0 0 auto;
+  gap: var(--sp-space-1);
+  min-height: 40px;
+  padding: var(--sp-space-1) var(--sp-space-2);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-control-radius);
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  box-shadow: none;
+}
+
+.fleet-navigator .fleet-kind-tabs > button.is-active {
+  border-color: var(--sp-border-strong);
+  background: var(--sp-primary-soft);
+  color: var(--sp-primary);
+}
+
+.fleet-navigator .fleet-kind-tabs > button strong {
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.fleet-navigator :is(.fleet-kind-tabs, .fleet-navigator-row) > button:focus-visible {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: -2px;
+}
+
+.fleet-navigator .fleet-search {
+  margin: 0;
+  border-color: var(--sp-border);
+  border-radius: var(--sp-control-radius);
+  color: var(--sp-muted);
+  background: var(--sp-surface);
+}
+
+.fleet-navigator .fleet-search:focus-within { outline: 2px solid var(--sp-focus); }
+.fleet-navigator .fleet-search input { min-width: 0; min-height: 40px; }
+.fleet-navigator .fleet-search input:focus { outline: 0; }
+.fleet-navigator .fleet-archived-toggle { margin: 0; color: var(--sp-muted); }
+
+.fleet-navigator .fleet-vessel-list {
+  flex: 1;
+  align-content: start;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  gap: var(--sp-space-1);
+}
+
+.fleet-navigator-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-space-1);
+  min-width: 0;
+}
+
+.fleet-navigator-row > button:first-child {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: 'icon name' 'icon status';
+  align-items: center;
+  gap: 2px var(--sp-space-2);
+  min-width: 0;
+  min-height: 40px;
+  padding: var(--sp-space-1) var(--sp-space-2);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-control-radius);
+  color: var(--sp-text);
+  background: var(--sp-surface);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fleet-navigator-row > button:first-child:is(:hover, .is-active) {
+  border-color: var(--sp-border-strong);
+  background: var(--sp-primary-soft);
+}
+
+.fleet-navigator-row .fleet-list-icon {
+  grid-area: icon;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--sp-control-radius);
+  color: var(--sp-primary);
+  background: var(--sp-primary-soft);
+}
+
+.fleet-navigator-row > button:first-child > span:nth-child(2) {
+  grid-area: name;
+  font-size: .8125rem;
+  overflow-wrap: anywhere;
+}
+
+.fleet-navigator-row > button:first-child > em {
+  grid-area: status;
+  justify-self: start;
+}
+
+.fleet-navigator .fleet-navigator-profile {
+  padding-inline: var(--sp-space-2);
+  font-size: .75rem;
+  white-space: normal;
+}
+
+.fleet-page .fleet-navigator-detail {
+  min-width: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+@media (pointer: coarse) {
+  .fleet-navigator .fleet-kind-tabs > button,
+  .fleet-navigator .fleet-search input,
+  .fleet-navigator-row > button:first-child { min-height: 44px; }
+}

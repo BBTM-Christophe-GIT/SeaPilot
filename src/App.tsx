@@ -1,13 +1,12 @@
 import { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes, useMatch, useNavigate } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { ActionPlanPage } from './features/actionPlan/ActionPlanPage';
 import { AdminPage } from './features/admin/AdminPage';
 import { LoginPage } from './features/auth/LoginPage';
 import { PasswordUpdatePage } from './features/auth/PasswordUpdatePage';
 import { RequireAuth } from './features/auth/RequireAuth';
 import { DprPage } from './features/dpr/DprPage';
-import { FleetCertificatesPage } from './features/fleetCertificates/FleetCertificatesPage';
-import { FleetPage } from './features/fleet/FleetPage';
+import { FleetCertificatesRoute } from './features/fleetCertificates/FleetCertificatesRoute';
 import { HumanResourcesRoute } from './features/humanResources/HumanResourcesPage';
 import { ModulePage } from './features/modules/ModulePage';
 import { APP_MODULES } from './features/permissions/moduleAccess';
@@ -60,6 +59,11 @@ function ProjectsRoute({ previewMode }: { previewMode: boolean }) {
       onOpenQuote={isQuoteRoute ? undefined : () => navigate('/modules/projects/devis')}
     />
   );
+}
+
+function LegacyFleetRoute() {
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: '/modules/certificates', search, hash }} replace />;
 }
 
 interface AppProps {
@@ -133,11 +137,11 @@ export default function App({ previewModeOverride }: AppProps) {
                 ) : module.key === 'dpr' ? (
                   <DprPage />
                 ) : module.key === 'certificates' ? (
-                  <FleetCertificatesPage />
+                  <FleetCertificatesRoute />
                 ) : module.key === 'planning' ? (
                   <Suspense fallback={<div className="admin-state" role="status">Chargement du planning…</div>}><PlanningPage /></Suspense>
                 ) : module.key === 'fleet' ? (
-                  <FleetPage />
+                  <LegacyFleetRoute />
                 ) : module.key === 'humanResources' ? (
                   <HumanResourcesRoute />
                 ) : module.key === 'organigramme' ? (

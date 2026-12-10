@@ -4,6 +4,7 @@ import {
   RefreshCw, RotateCcw, Search, Ship, UsersRound, Warehouse, X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { useOutletContext } from 'react-router-dom';
 import { AppDialog } from '../../components/AppDialog';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
@@ -32,14 +33,27 @@ import { FleetListExportDialog } from './FleetListExportDialog';
 import { fleetFuelTankLabel, fleetMainFuelCapacityLiters, isFleetFuelTankCapacity, isFleetFuelTankName, isFleetFuelTankNames, type FleetFuelCapacity } from './fleetFuel';
 import { VesselWeatherMatrixEditor } from './VesselWeatherMatrixEditor';
 import { FleetVesselOverview } from './FleetVesselOverview';
+import { compareFleetAssets, normalizeFleetName } from './fleetDisplay';
 import {
   archiveFleetVessel, fetchFleetVessels, restoreFleetVessel,
   saveFleetVessel, uploadFleetVesselPhoto, MAX_FLEET_DRAFT_METERS, type FleetAssetKind, type FleetVessel,
   type SaveFleetVesselInput,
 } from './fleetQueries';
 import './fleetOverview.css';
+import './fleetNavigator.css';
 
 interface FleetPageProps { client?: SupabaseClient; roles?: RoleKey[] }
+
+interface FleetNavigatorOptions {
+  scopeVesselName: string;
+  onSelectVessel: (name: string, vesselId: number) => void;
+  onClearScope: () => void;
+  ribbonTarget?: HTMLElement | null;
+}
+
+export function FleetNavigatorPanel({ client, roles, ...navigator }: FleetPageProps & FleetNavigatorOptions) {
+  return <FleetPage client={client} roles={roles} navigator={navigator} />;
+}
 type FleetDetailTab = 'overview' | 'manning' | 'weather';
 type FleetVesselForm = Omit<
   SaveFleetVesselInput,
@@ -130,13 +144,15 @@ function AssetIcon({ kind, size = 18 }: { kind: FleetAssetKind; size?: number })
       : <Ship aria-hidden="true" size={size} />;
 }
 
-export function FleetPage({ client, roles }: FleetPageProps) {
+export function FleetPage({ client, roles, navigator }: FleetPageProps & { navigator?: FleetNavigatorOptions }) {
+  const integrated = Boolean(navigator);
   const context = useOutletContext<AppShellOutletContext | undefined>();
   const effectiveClient = client || context?.client || supabase;
   const effectiveRoles = roles || context?.roles || [];
   const canManage = effectiveRoles.includes('admin');
   const [vessels, setVessels] = useState<FleetVessel[]>([]);
   const [p11, setP11] = useState<PlanningP11Data>(EMPTY_P11);
+  const [manningState, setManningState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [assetKind, setAssetKind] = useState<FleetAssetKind>('vessel');
   const [detailTab, setDetailTab] = useState<FleetDetailTab>('overview');
   const [search, setSearch] = useState('');
@@ -172,26 +188,29 @@ export function FleetPage({ client, roles }: FleetPageProps) {
   const load = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [fleetRows, p11Data] = await Promise.all([fetchFleetVessels(effectiveClient), fetchPlanningP11Data(effectiveClient)]);
+      const [fleetRows, p11Data] = await Promise.all([
+        fetchFleetVessels(effectiveClient),
+        integrated ? null : fetchPlanningP11Data(effectiveClient),
+      ]);
       const companies = [...new Set(fleetRows.map(vessel => vessel.companyId))];
       const loadedLayouts = await Promise.allSettled(companies.map(async companyId =>
         [companyId, await fetchFleetLayout(effectiveClient, companyId)] as const));
       setFleetLayouts(Object.fromEntries(loadedLayouts.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])));
       setVessels(fleetRows);
-      setP11(p11Data);
+      if (p11Data) setP11(p11Data);
       setSelectedId((current) => current && fleetRows.some((vessel) => vessel.id === current)
-        ? current : fleetRows.find((vessel) => vessel.assetKind === 'vessel')?.id || fleetRows[0]?.id || null);
+        ? current : integrated ? null : fleetRows.find((vessel) => vessel.assetKind === 'vessel')?.id || fleetRows[0]?.id || null);
       setFeedback(loadedLayouts.some(result => result.status === 'rejected')
         ? { message: 'Impossible de charger la trame des brochures. Actualisez les actifs pour réessayer.', error: true }
         : null);
     } catch (error) {
       setFeedback({ message: planningErrorMessage(error, 'Impossible de charger le référentiel des actifs.'), error: true });
     } finally { setIsLoading(false); }
-  }, [effectiveClient]);
+  }, [effectiveClient, integrated]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const baseVisible = useMemo(() => vessels.filter((vessel) => includeArchived || vessel.active), [includeArchived, vessels]);
+  const baseVisible = useMemo(() => vessels.filter((vessel) => includeArchived || vessel.active).sort(compareFleetAssets), [includeArchived, vessels]);
   const exportVessels = useMemo(() => vessels.filter((vessel) => vessel.active && vessel.assetKind === 'vessel'), [vessels]);
   const counts = useMemo(() => Object.fromEntries(ASSET_KINDS.map(({ key }) => [key, baseVisible.filter((vessel) => vessel.assetKind === key).length])) as Record<FleetAssetKind, number>, [baseVisible]);
   const filtered = useMemo(() => {
@@ -206,14 +225,14 @@ export function FleetPage({ client, roles }: FleetPageProps) {
   const selectedLayout = layoutCompany == null ? undefined : fleetLayouts[layoutCompany];
 
   useEffect(() => {
-    if (!selected || selected.assetKind === assetKind) return;
+    if (integrated || !selected || selected.assetKind === assetKind) return;
     setAssetKind(selected.assetKind);
-  }, [assetKind, selected]);
+  }, [assetKind, integrated, selected]);
 
   useEffect(() => {
-    if (filtered.some((vessel) => vessel.id === selectedId)) return;
+    if (integrated || filtered.some((vessel) => vessel.id === selectedId)) return;
     setSelectedId(filtered[0]?.id || null);
-  }, [filtered, selectedId]);
+  }, [filtered, integrated, selectedId]);
 
   useEffect(() => {
     let active = true;
@@ -268,6 +287,7 @@ export function FleetPage({ client, roles }: FleetPageProps) {
   }
 
   async function toggleArchived(vessel: FleetVessel) {
+    if (!canManage || isSaving) return;
     if (!window.confirm(vessel.active ? `Retirer ${vessel.name} des listes actives ?` : `Réintégrer ${vessel.name} ?`)) return;
     setIsSaving(true);
     try {
@@ -314,46 +334,51 @@ export function FleetPage({ client, roles }: FleetPageProps) {
   function chooseKind(kind: FleetAssetKind) {
     setAssetKind(kind);
     setDetailTab('overview');
+    if (navigator) {
+      if (kind !== assetKind && navigator.scopeVesselName) navigator.onClearScope();
+      return;
+    }
     const next = baseVisible.find((vessel) => vessel.assetKind === kind);
     setSelectedId(next?.id || null);
+  }
+
+  function openProfile(vessel: FleetVessel) {
+    setSelectedId(vessel.id);
+    setDetailTab('overview');
+  }
+
+  function openManning() {
+    setDetailTab('manning');
+    if (!integrated || manningState === 'ready' || manningState === 'loading') return;
+    setManningState('loading');
+    void fetchPlanningP11Data(effectiveClient).then((data) => {
+      setP11(data);
+      setManningState('ready');
+    }).catch(() => setManningState('error'));
   }
 
   const medicalDotationKey = pharmacyDotationKey(form?.medicalDotation);
   const medicalDotationChoice = MEDICAL_DOTATIONS.find(option => option.toLowerCase() === medicalDotationKey);
 
-  return <section className="fleet-page">
-    <header className="fleet-page-heading">
-      <div><span><Anchor aria-hidden="true" size={20} /></span><div><small>Référentiel opérationnel BBTM</small><h1>Navires</h1><p>Navires, bureaux et quais issus de la liste BBTM - Flotte.</p></div></div>
-    </header>
-
-    <ModuleRibbon ariaLabel="Menu des navires" singleRow>
-      <ModuleRibbonGroup label="Référentiel">
-        {canManage ? <ModuleRibbonCommand icon={<Plus aria-hidden="true" size={22} />} label="Ajouter" onClick={() => { setForm(vesselForm()); setMatrixReady(true); setPhotoFile(null); }} /> : null}
-        {canManage ? <ModuleRibbonCommand aria-haspopup="dialog" disabled={isLoading || !selectedLayout}
-          icon={<ListOrdered aria-hidden="true" size={22} />} label="Trame des navires"
-          onClick={() => { setLayoutError(''); setLayoutEditor(layoutCompany ?? null); }} /> : null}
-        <ModuleRibbonCommand aria-label="Actualiser les actifs" disabled={isLoading} icon={<RefreshCw aria-hidden="true" size={22} />} label="Actualiser" onClick={() => void load()} />
-      </ModuleRibbonGroup>
-      <ModuleRibbonGroup label="Exports">
-        <ModuleRibbonCommand aria-haspopup="dialog" disabled={isLoading || !exportVessels.length} icon={<FileDown aria-hidden="true" size={22} />} label="Flotte" onClick={() => setShowFleetExport(true)} />
-      </ModuleRibbonGroup>
-    </ModuleRibbon>
-
+  const ribbonGroups = <>
+    <ModuleRibbonGroup label="Référentiel">
+      {canManage ? <ModuleRibbonCommand icon={<Plus aria-hidden="true" size={22} />} label="Ajouter" onClick={() => { setForm({ ...vesselForm(), assetKind: navigator ? assetKind : 'vessel' }); setMatrixReady(true); setPhotoFile(null); }} /> : null}
+      {canManage ? <ModuleRibbonCommand aria-haspopup="dialog" disabled={isLoading || !selectedLayout}
+        icon={<ListOrdered aria-hidden="true" size={22} />} label="Trame des navires"
+        onClick={() => { setLayoutError(''); setLayoutEditor(layoutCompany ?? null); }} /> : null}
+      <ModuleRibbonCommand aria-label="Actualiser les actifs" disabled={isLoading} icon={<RefreshCw aria-hidden="true" size={22} />} label="Actualiser" onClick={() => void load()} />
+    </ModuleRibbonGroup>
+    <ModuleRibbonGroup label="Exports">
+      <ModuleRibbonCommand aria-haspopup="dialog" disabled={isLoading || !exportVessels.length} icon={<FileDown aria-hidden="true" size={22} />} label="Flotte" onClick={() => setShowFleetExport(true)} />
+    </ModuleRibbonGroup>
+  </>;
+  const assetTabs = (
     <nav aria-label="Types d’actifs" className="fleet-kind-tabs">
       {ASSET_KINDS.map((kind) => <button aria-pressed={assetKind === kind.key} className={assetKind === kind.key ? 'is-active' : ''} key={kind.key} onClick={() => chooseKind(kind.key)} type="button"><AssetIcon kind={kind.key} /><span>{kind.label}</span><strong>{counts[kind.key]}</strong></button>)}
     </nav>
-
-    {feedback ? <p className={feedback.error ? 'form-error' : 'admin-success'} role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p> : null}
-
-    <div className="fleet-layout">
-      <aside className="fleet-roster">
-        <header><div><h2>{ASSET_KINDS.find((kind) => kind.key === assetKind)?.label}</h2><strong>{filtered.length}</strong></div></header>
-        <label className="fleet-search"><Search size={16} /><input aria-label="Rechercher un actif" onChange={(event) => setSearch(event.target.value)} placeholder="Nom, port, immatriculation…" type="search" value={search} /></label>
-        <label className="fleet-archived-toggle"><input checked={includeArchived} onChange={(event) => setIncludeArchived(event.target.checked)} type="checkbox" />Afficher les éléments retirés</label>
-        <div className="fleet-vessel-list">{isLoading ? <p>Chargement…</p> : filtered.length ? filtered.map((vessel) => <button className={vessel.id === selectedId ? 'is-active' : ''} key={vessel.id} onClick={() => { setSelectedId(vessel.id); setDetailTab('overview'); }} type="button"><span className="fleet-list-icon"><AssetIcon kind={vessel.assetKind} size={17} /></span><span><strong>{vessel.name}</strong><small>{[vessel.acronym, vessel.registrationNumber, vessel.imoNumber ? `IMO ${vessel.imoNumber}` : '', vessel.registrationPort].filter(Boolean).join(' · ') || vessel.unitTypeLabel || 'Référence BBTM'}</small></span><em className={vessel.active ? 'is-active' : ''}>{vessel.active ? 'Actif' : 'Retiré'}</em></button>) : <p>Aucun élément dans cette catégorie.</p>}</div>
-      </aside>
-
-      <article className="fleet-detail">{selected ? <>
+  );
+  const assetDetail = (
+    <article className={integrated ? "fleet-detail fleet-navigator-detail" : "fleet-detail"}>{selected ? <>
         <header className="fleet-asset-header">
           <div className={`fleet-asset-thumbnail${selectedPhotoUrl ? ' has-photo' : ''}`}>
             {selectedPhotoUrl ? <img alt={`Photo du navire ${selected.name}`} src={selectedPhotoUrl} onError={() =>
@@ -361,7 +386,7 @@ export function FleetPage({ client, roles }: FleetPageProps) {
               : <AssetIcon kind={selected.assetKind} size={28} />}
           </div>
           <div className="fleet-asset-identity">
-            <h2>{selected.name}</h2>
+            {!integrated ? <h2>{selected.name}</h2> : null}
             <div>
               <p>{selected.typeLabel || selected.unitTypeLabel || 'Type non renseigné'}</p>
               <span className={`fleet-status${selected.active ? ' is-active' : ''}`}>
@@ -392,7 +417,7 @@ export function FleetPage({ client, roles }: FleetPageProps) {
           <button aria-selected={detailTab === 'overview'} className={detailTab === 'overview' ? 'is-active' : ''} onClick={() => setDetailTab('overview')} role="tab" type="button">
             <LayoutGrid aria-hidden="true" size={16} />Vue d’ensemble
           </button>
-          <button aria-selected={detailTab === 'manning'} className={detailTab === 'manning' ? 'is-active' : ''} onClick={() => setDetailTab('manning')} role="tab" type="button">
+          <button aria-selected={detailTab === 'manning'} className={detailTab === 'manning' ? 'is-active' : ''} onClick={openManning} role="tab" type="button">
             <UsersRound aria-hidden="true" size={16} />Décision d’effectif
           </button>
           <button aria-selected={detailTab === 'weather'} className={detailTab === 'weather' ? 'is-active' : ''} onClick={() => setDetailTab('weather')} role="tab" type="button">
@@ -400,7 +425,9 @@ export function FleetPage({ client, roles }: FleetPageProps) {
           </button>
         </nav> : null}
 
-        {detailTab === 'weather' && selected.assetKind === 'vessel' ? <div className="fleet-weather-matrix-panel"><VesselWeatherMatrixEditor key={selected.id} value={selected.weatherMatrix} vesselName={selected.name} /></div> : detailTab === 'manning' && selected.assetKind === 'vessel' ? <div className="fleet-manning-panel"><p className="fleet-disconnected-note">Référentiel propre à ce navire. Son contrôle dans le Planning est temporairement désactivé.</p><ManningTab client={effectiveClient} data={p11} editable={canManage} fixedVesselId={selected.id} linkToPlanning={false} onReload={async () => setP11(await fetchPlanningP11Data(effectiveClient))} overview={manningOverview} range={range} setFeedback={(message, error = false) => setFeedback({ message, error })} /></div> :
+        {detailTab === 'weather' && selected.assetKind === 'vessel' ? <div className="fleet-weather-matrix-panel"><VesselWeatherMatrixEditor key={selected.id} value={selected.weatherMatrix} vesselName={selected.name} /></div> : detailTab === 'manning' && selected.assetKind === 'vessel' ? <div className="fleet-manning-panel"><p className="fleet-disconnected-note">Référentiel propre à ce navire. Son contrôle dans le Planning est temporairement désactivé.</p>{integrated && manningState === 'loading' ? <p role="status">Chargement…</p>
+          : integrated && manningState === 'error' ? <><p role="alert">Impossible de charger la décision d’effectif.</p><button className="sp-button sp-button--secondary" type="button" onClick={openManning}>Réessayer</button></>
+          : <ManningTab client={effectiveClient} data={p11} editable={canManage} fixedVesselId={selected.id} linkToPlanning={false} onReload={async () => setP11(await fetchPlanningP11Data(effectiveClient))} overview={manningOverview} range={range} setFeedback={(message, error = false) => setFeedback({ message, error })} />}</div> :
           <FleetVesselOverview
             vessel={selected}
             layout={selectedLayout}
@@ -408,7 +435,79 @@ export function FleetPage({ client, roles }: FleetPageProps) {
           />
         }
       </> : <div className="fleet-empty-detail"><MapPin size={28} /><p>Sélectionnez un élément.</p></div>}</article>
-    </div>
+  );
+  const activeScope = navigator ? normalizeFleetName(navigator.scopeVesselName) : '';
+  const assetLabel = ASSET_KINDS.find((kind) => kind.key === assetKind)?.label ?? 'Navires';
+  const roster = (
+    <aside aria-label={integrated ? "Référentiel des actifs" : undefined} className="fleet-roster">
+      <header>
+        <div><h2>{assetLabel}</h2><strong>{filtered.length}</strong></div>
+        {navigator?.scopeVesselName ? (
+          <div className="fleet-navigator-scope">
+            <span>Périmètre&nbsp;: <span className="fleet-navigator-scope-name">{navigator.scopeVesselName}</span></span>
+            <button className="sp-button sp-button--secondary" onClick={navigator.onClearScope} type="button">Toute la flotte</button>
+          </div>
+        ) : null}
+      </header>
+      {integrated ? assetTabs : null}
+      <label className="fleet-search"><Search aria-hidden="true" size={16} /><input aria-label="Rechercher un actif" onChange={(event) => setSearch(event.target.value)} placeholder="Nom, port, immatriculation…" type="search" value={search} /></label>
+      <label className="fleet-archived-toggle"><input checked={includeArchived} onChange={(event) => setIncludeArchived(event.target.checked)} type="checkbox" />Afficher les éléments retirés</label>
+      <div className="fleet-vessel-list">
+        {isLoading && !vessels.length ? <p role="status">Chargement…</p> : filtered.length ? filtered.map((vessel) => {
+          const scoped = activeScope !== '' && activeScope === normalizeFleetName(vessel.name);
+          const isActive = integrated ? scoped : vessel.id === selectedId;
+          const name = vessel.assetKind === 'vessel' ? 'Fiche navire' : 'Fiche du dossier';
+          const summary = [vessel.acronym, vessel.registrationNumber, vessel.imoNumber ? `IMO ${vessel.imoNumber}` : '', vessel.registrationPort]
+            .filter(Boolean).join(' · ') || vessel.unitTypeLabel || 'Référence BBTM';
+          const row = (
+            <button
+              aria-pressed={integrated ? scoped : undefined}
+              className={isActive ? 'is-active' : undefined}
+              key={vessel.id}
+              onClick={() => navigator ? navigator.onSelectVessel(vessel.name, vessel.id) : openProfile(vessel)}
+              type="button"
+            >
+              <span className="fleet-list-icon"><AssetIcon kind={vessel.assetKind} size={17} /></span>
+              <span><strong>{vessel.name}</strong><small>{summary}</small></span>
+              <em className={vessel.active ? 'is-active' : ''}>{vessel.active ? 'Actif' : 'Retiré'}</em>
+            </button>
+          );
+          return integrated ? (
+            <div className="fleet-navigator-row" key={vessel.id}>
+              {row}
+              <button
+                aria-haspopup="dialog"
+                aria-label={`${name} : ${vessel.name}`}
+                className="sp-button sp-button--secondary fleet-navigator-profile"
+                onClick={() => openProfile(vessel)}
+                type="button"
+              >{name}</button>
+            </div>
+          ) : row;
+        }) : <p>Aucun élément dans cette catégorie.</p>}
+      </div>
+    </aside>
+  );
+
+  return <section className={integrated ? 'fleet-page fleet-navigator' : 'fleet-page'}>
+    {!integrated ? <header className="fleet-page-heading">
+      <div><span><Anchor aria-hidden="true" size={20} /></span><div><small>Référentiel opérationnel BBTM</small><h1>Navires</h1><p>Navires, bureaux et quais issus de la liste BBTM - Flotte.</p></div></div>
+    </header> : null}
+
+    {navigator?.ribbonTarget ? createPortal(ribbonGroups, navigator.ribbonTarget)
+      : navigator?.ribbonTarget === undefined ? <ModuleRibbon ariaLabel="Menu des navires" singleRow>{ribbonGroups}</ModuleRibbon>
+      : null}
+
+    {!integrated ? assetTabs : null}
+    {feedback ? <p className={feedback.error ? 'form-error' : 'admin-success'} role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p> : null}
+
+    {integrated ? roster : <div className="fleet-layout">{roster}{assetDetail}</div>}
+    {integrated && selected && !form && !brochureVessel ? (
+      <AppDialog icon={<AssetIcon kind={selected.assetKind} size={20} />}
+        onClose={() => setSelectedId(null)} size="xl" title={selected.name}>
+        {assetDetail}
+      </AppDialog>
+    ) : null}
 
     {showFleetExport ? <FleetListExportDialog onClose={() => setShowFleetExport(false)} vessels={exportVessels} /> : null}
     {layoutEditor != null && fleetLayouts[layoutEditor] ? <FleetLayoutEditor error={layoutError} layout={fleetLayouts[layoutEditor]}

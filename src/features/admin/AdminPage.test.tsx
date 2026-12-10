@@ -476,8 +476,8 @@ describe('AdminPage', () => {
     renderAdminPage(client, 'access');
 
     const projectsForSailor = await screen.findByRole('checkbox', { name: 'Projets visible pour Marin' });
-    expect(screen.getByRole('checkbox', { name: 'Navires visible pour Admin' })).toBeChecked();
-    expect(screen.getByText('Navires')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Certificats flotte · Référentiel des navires visible pour Admin' })).toBeChecked();
+    expect(screen.getByText('Certificats flotte · Documents')).toBeInTheDocument();
     expect(projectsForSailor).not.toBeChecked();
     for (const profile of ['Armement', 'Capitaine', 'Marin']) {
       const restricted = screen.getByRole('checkbox', { name: `Sanctions Disciplinaires visible pour ${profile}` });

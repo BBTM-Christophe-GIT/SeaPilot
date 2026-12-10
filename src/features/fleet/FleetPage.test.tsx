@@ -1,9 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FleetPage } from './FleetPage';
+import { FleetNavigatorPanel, FleetPage } from './FleetPage';
 import type { FleetVessel } from './fleetQueries';
 import { fetchPlanningP11Data } from '../planning/planningP11Queries';
 import { downloadFleetBrochure } from './fleetBrochure';
@@ -51,6 +52,76 @@ describe('FleetPage', () => {
     vi.mocked(fetchFleetLayout).mockResolvedValue(DEFAULT_FLEET_LAYOUT);
     vi.mocked(saveFleetLayout).mockReset().mockImplementation(async (_client, _companyId, layout) => layout);
     vi.mocked(saveFleetVessel).mockReset();
+  });
+
+
+  describe('shared fleet navigator', () => {
+    it('orders vessels by length, scopes documents independently of the profile and preserves the profile actions', async () => {
+      const user = userEvent.setup();
+      const shortVessel = { ...baseVessel, id: 4, name: 'A NAVIRE COURT', lengthOverall: '5 m' };
+      const select = vi.fn();
+      vi.mocked(fetchFleetVessels).mockResolvedValue([shortVessel, office, quay, baseVessel]);
+      vi.mocked(fetchPlanningP11Data).mockClear();
+
+      function Harness() {
+        const [scope, setScope] = useState('');
+        return <FleetNavigatorPanel client={client} roles={['direction']} scopeVesselName={scope}
+          onSelectVessel={(name, id) => { select(name, id); setScope(name); }} onClearScope={() => setScope('')} />;
+      }
+      const client = {} as SupabaseClient;
+      render(<MemoryRouter><Harness /></MemoryRouter>);
+
+      const roster = within(await screen.findByRole('complementary', { name: 'Référentiel des actifs' }));
+      const long = await roster.findByRole('button', { name: /^GOURY/ });
+      const short = roster.getByRole('button', { name: /^A NAVIRE COURT/ });
+      expect(long.compareDocumentPosition(short) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      await user.click(long);
+      expect(select).toHaveBeenLastCalledWith('GOURY', 1);
+      expect(long).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+      await user.click(roster.getByRole('button', { name: /^Fiche navire.*A NAVIRE COURT$/ }));
+      const profile = within(await screen.findByRole('dialog', { name: 'A NAVIRE COURT' }));
+      expect(profile.getByRole('tab', { name: 'Vue d’ensemble' })).toHaveAttribute('aria-selected', 'true');
+      expect(profile.getByRole('heading', { name: 'Capacités' })).toBeVisible();
+      expect(profile.getByRole('button', { name: 'Éditer brochure' })).toBeVisible();
+      expect(profile.queryByRole('button', { name: 'Modifier' })).not.toBeInTheDocument();
+      expect(fetchPlanningP11Data).not.toHaveBeenCalled();
+      await user.click(profile.getByRole('tab', { name: 'Décision d’effectif' }));
+      await waitFor(() => expect(fetchPlanningP11Data).toHaveBeenCalledTimes(1));
+      await user.click(profile.getByRole('button', { name: 'Fermer' }));
+      expect(long).toHaveAttribute('aria-pressed', 'true');
+      expect(select).toHaveBeenCalledTimes(1);
+
+      await user.click(roster.getByRole('button', { name: 'Toute la flotte' }));
+      expect(long).toHaveAttribute('aria-pressed', 'false');
+      await user.click(roster.getByRole('button', { name: /Bureaux/ }));
+      await user.click(roster.getByRole('button', { name: /^Fiche du dossier.*Armement - Cherbourg$/ }));
+      const officeProfile = within(await screen.findByRole('dialog', { name: 'Armement - Cherbourg' }));
+      expect(officeProfile.queryByRole('tab', { name: 'Décision d’effectif' })).not.toBeInTheDocument();
+      expect(officeProfile.queryByRole('button', { name: 'Éditer brochure' })).not.toBeInTheDocument();
+    });
+
+    it('places the existing admin and export commands in the shared ribbon', async () => {
+      const user = userEvent.setup();
+      const target = document.createElement('div');
+      document.body.append(target);
+      try {
+        render(<MemoryRouter><FleetNavigatorPanel client={{} as SupabaseClient} roles={['admin']}
+          onClearScope={vi.fn()} onSelectVessel={vi.fn()} ribbonTarget={target} scopeVesselName="" /></MemoryRouter>);
+        const roster = within(await screen.findByRole('complementary', { name: 'Référentiel des actifs' }));
+        await user.click(roster.getByRole('button', { name: /Quais/ }));
+        const ribbon = within(target);
+        expect(ribbon.getByRole('button', { name: 'Trame des navires' })).toBeEnabled();
+        expect(ribbon.getByRole('button', { name: 'Flotte' })).toBeEnabled();
+        expect(screen.queryByRole('navigation', { name: 'Menu des navires' })).not.toBeInTheDocument();
+        await user.click(ribbon.getByRole('button', { name: 'Ajouter' }));
+        const form = within(screen.getByRole('dialog', { name: 'Ajouter un actif' }));
+        expect(form.getByRole('combobox', { name: 'Type d’actif' })).toHaveValue('quay');
+      } finally {
+        target.remove();
+      }
+    });
   });
 
   describe('fleet list exports', () => {

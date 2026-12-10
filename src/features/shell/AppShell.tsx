@@ -66,7 +66,7 @@ import {
   getHrDocumentExpiryWindow,
   type HrDocumentExpiryNotification,
 } from '../humanResources/hrDocumentNotifications';
-import { APP_MODULES, type AppModule, type ModuleKey } from '../permissions/moduleAccess';
+import { APP_MODULES, fleetWorkspaceNavigation, type AppModule, type ModuleKey } from '../permissions/moduleAccess';
 import { fetchVisibleModulesForRoles, getDefaultVisibleModules } from '../permissions/navigationPermissions';
 import { ROLE_KEYS, ROLE_LABELS, type RoleKey } from '../permissions/roles';
 import { fetchCurrentPersonSummary, fetchCurrentUserRoles, type CurrentPersonSummary } from '../profiles/profileQueries';
@@ -200,7 +200,8 @@ function getRequestedModule(pathname: string) {
     return undefined;
   }
 
-  return APP_MODULES.find((module) => module.key.toLowerCase() === moduleKey.toLowerCase());
+  const key = moduleKey.toLowerCase();
+  return APP_MODULES.find((module) => module.key.toLowerCase() === (key === 'fleet' ? 'certificates' : key));
 }
 
 function getInitials(displayName: string): string {
@@ -476,7 +477,7 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
   const requestedModule = getRequestedModule(location.pathname);
   const liftingSection = requestedModule?.key === 'lifting' ? LIFTING_SECTIONS.find((section) => location.pathname.replace(/\/+$/, '').endsWith(`/${section.path}`)) : undefined;
   const isManualPage = location.pathname === '/manual' || location.pathname.startsWith('/manual/');
-  const activeVisibleModules = visibleModules;
+  const activeVisibleModules = useMemo(() => fleetWorkspaceNavigation(visibleModules), [visibleModules]);
   const canOpenRegulatoryLibrary = activeVisibleModules.some((module) => module.key === 'regulatoryLibrary');
   const canCreateQuotes = roles.some((role) => role === 'admin' || role === 'direction');
   const isQuoteRoute = useMatch('/modules/projects/devis') !== null;
@@ -856,7 +857,7 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
           {isRequestedModuleDenied ? (
             <div className="auth-loading">Acces refuse pour ce module.</div>
           ) : (
-            <Outlet context={{ userId: session?.user.id, roles, client, previewMode, currentPerson, pharmacyAlerts, visibleModules: activeVisibleModules, setLiftingNavigationBlocked, liftingVesselId, setLiftingVesselId } satisfies AppShellOutletContext} />
+            <Outlet context={{ userId: session?.user.id, roles, client, previewMode, currentPerson, pharmacyAlerts, visibleModules, setLiftingNavigationBlocked, liftingVesselId, setLiftingVesselId } satisfies AppShellOutletContext} />
           )}
         </main>
       </div>

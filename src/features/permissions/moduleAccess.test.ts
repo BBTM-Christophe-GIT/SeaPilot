@@ -66,7 +66,6 @@ describe('module access', () => {
       ['Opérations', 'Demande d’escale', 'submenu'],
       ['Opérations', 'Daily Progress Report', 'submenu'],
       ['Opérations', 'Projets', 'submenu'],
-      ['Opérations', 'Navires', 'submenu'],
       ['Achats', "Demande d'Achat", 'submenu'],
       ['Achats', 'Gestion des Sous-Traitants', 'submenu'],
       ['Achats', 'Notes de frais', 'submenu'],

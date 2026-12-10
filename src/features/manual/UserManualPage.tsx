@@ -11,7 +11,7 @@ export function UserManualPage() {
   const [search, setSearch] = useState('');
   const articleRef = useRef<HTMLElement>(null);
   const modules = getManualModules(visibleModules);
-  const selectedModule = moduleKey ? modules.find((module) => module.key === moduleKey) : modules[0];
+  const selectedModule = moduleKey ? modules.find((module) => module.key === (moduleKey === 'fleet' ? 'certificates' : moduleKey)) : modules[0];
   const guide = selectedModule ? MANUAL_GUIDES[selectedModule.key] : undefined;
   const query = normalizeManualSearch(search);
   const matchingModules = modules.filter((module) => {

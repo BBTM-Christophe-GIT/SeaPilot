@@ -50,7 +50,7 @@ const navigation: { label: string; icon: LucideIcon; href: string }[] = [
   { label: 'QHSE', icon: ShieldCheck, href: '/modules/qhse' },
   { label: 'Audits', icon: ClipboardList, href: '/modules/internalAudits' },
   { label: 'Opérations', icon: CalendarDays, href: '/modules/dpr' },
-  { label: 'Navires', icon: Ship, href: '/modules/fleet' },
+  { label: 'Certificats flotte', icon: FileText, href: '/modules/certificates' },
   { label: 'Achats', icon: ShoppingCart, href: '/modules/purchaseRequests' },
   { label: 'Planning', icon: CalendarDays, href: '/modules/planning' },
   { label: 'Ressources humaines', icon: Users, href: '/modules/humanResources' },

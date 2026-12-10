@@ -144,6 +144,17 @@ describe('App', () => {
         return createNavigationPermissionsQuery();
       }
 
+      if (table === 'vessels') {
+        return { select: () => ({ order: () => ({ order: async () => ({ data: [
+          { id: 1, company_id: 1, name: 'COTENTIN', acronym: 'CTN', active: true, asset_kind: 'vessel' },
+        ], error: null }) }) }) };
+      }
+      if (table === 'fleet_vessel_layouts') {
+        return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) };
+      }
+      if (table === 'fleet_certificate_categories') {
+        return { select: async () => ({ data: [], error: null }) };
+      }
       if (table === 'fleet_certificates') {
         return {
           select: vi.fn().mockReturnValue({
@@ -228,7 +239,7 @@ describe('App', () => {
 
     render(
       <AuthProvider client={client as never}>
-        <MemoryRouter initialEntries={['/modules/certificates']}>
+        <MemoryRouter initialEntries={['/modules/fleet?certificate=42']}>
           <App />
         </MemoryRouter>
       </AuthProvider>,
@@ -236,16 +247,12 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: 'Certificats flotte' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Menu des certificats flotte' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Échéances à venir' })).toBeInTheDocument();
-    const library = screen.getByRole('heading', { name: 'Bibliothèque documentaire' }).closest('section');
-    expect(library).not.toBeNull();
-    fireEvent.click(within(library as HTMLElement).getByRole('button', { name: /COTENTIN.*1 document/ }));
-    fireEvent.click(within(library as HTMLElement).getByRole('button', { name: /Navigation/ }));
-    fireEvent.click(within(library as HTMLElement).getByRole('button', { name: 'Prévisualiser Permis de navigation COTENTIN' }));
-    expect(screen.getByRole('tab', { name: 'Aperçu du document' })).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByRole('heading', { name: 'Informations du document' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Frise des échéances' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Documents' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /Fiche navire.*COTENTIN/ })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Informations du document' })).toBeVisible();
     expect(screen.getAllByText('COTENTIN').length).toBeGreaterThanOrEqual(2);
-    expect(screen.queryByRole('button', { name: /Gérer/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Gérer les catégories' })).toBeVisible();
     expect(screen.queryByText('Module pret pour migration depuis le Dashboard BBTM.')).not.toBeInTheDocument();
   });
 

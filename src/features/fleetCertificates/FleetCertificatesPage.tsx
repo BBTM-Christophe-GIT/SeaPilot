@@ -1,13 +1,16 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
-  AlertCircle, CalendarPlus, CheckCircle2, Download,
+  AlertCircle, CalendarClock, CalendarPlus, CheckCircle2, Download,
   ExternalLink, FileCheck2, FilePlus2, FileText, Filter, Flag, FolderCog, Image,
-  Paperclip, Pencil, Plus, RefreshCw, Save, Search, Ship, Trash2, UploadCloud, UserRound, X,
+  MessageSquare, Paperclip, Pencil, Plus, RefreshCw, Save, Search, Ship, Trash2, UploadCloud, UserRound, X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
+import { AppDialog } from '../../components/AppDialog';
 import { supabase } from '../../lib/supabaseClient';
+import { FleetNavigatorPanel } from '../fleet/FleetPage';
+import { compareFleetAssets, normalizeFleetName } from '../fleet/fleetDisplay';
 import type { RoleKey } from '../permissions/roles';
 import type { AppShellOutletContext } from '../shell/AppShell';
 import {
@@ -27,7 +30,7 @@ import {
 } from './fleetCertificateCategoryQueries';
 import { FleetCertificateCategoryDialog } from './FleetCertificateCategoryDialog';
 import {
-  createFleetCertificateFinding, deleteFleetCertificateFinding,
+  compareFleetFindingsByTypeDueYearAndTitle, createFleetCertificateFinding, deleteFleetCertificateFinding,
   fetchFleetCertificateFindings, fetchFleetFindingResponsibles, FLEET_FINDING_LABELS,
   FLEET_FINDING_STATUS_LABELS, FLEET_FINDING_TYPES, openFleetFindingAttachment, saveFleetFindingFollowup, updateFleetCertificateFinding,
   uploadFleetFindingAttachment, type FleetCertificateFinding, type FleetFindingAttachment, type FleetFindingAttachmentKind,
@@ -44,6 +47,7 @@ import {
 } from './fleetCertificateVisitReport';
 import { FleetCertificateLibraryTree } from './FleetCertificateLibraryTree';
 import { FleetCertificateVersionsPanel } from './FleetCertificateVersionsPanel';
+import { FleetCertificateTimeline } from './FleetCertificateTimeline';
 import {
   FleetCertificateReportDialog,
   resolveFleetCertificateReportSelection,
@@ -59,8 +63,9 @@ import {
   fetchFleetCertificateVisits, fetchFleetServiceProviders, saveFleetCertificateVisit,
   type FleetCertificateVisit, type FleetServiceProvider, type SaveFleetCertificateVisitInput,
 } from './fleetCertificateVisits';
+import './fleetCertificatesUnified.css';
 
-interface FleetCertificatesPageProps { client?: SupabaseClient; roles?: RoleKey[] }
+interface FleetCertificatesPageProps { client?: SupabaseClient; roles?: RoleKey[]; showFleetRegistry?: boolean; unified?: boolean }
 
 const TODAY = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date());
 const TYPES = FLEET_FINDING_TYPES.map((type) => [type, FLEET_FINDING_LABELS[type]] as const);
@@ -139,9 +144,10 @@ function Modal({ title, children, onClose }: { title: string; children: ReactNod
   </div>;
 }
 
-function FindingForm({ certificate, finding, responsibles, onClose, onOpenAttachment, onSave }: {
+function FindingForm({ certificate, finding, initialType, responsibles, onClose, onOpenAttachment, onSave }: {
   certificate: FleetCertificateRecord; responsibles: FleetFindingResponsible[]; onClose: () => void;
   finding?: FleetCertificateFinding;
+  initialType?: FleetFindingType;
   onOpenAttachment: (attachment: FleetFindingAttachment) => Promise<void>;
   onSave: (values: FindingFormValues) => Promise<void>;
 }) {
@@ -190,7 +196,7 @@ function FindingForm({ certificate, finding, responsibles, onClose, onOpenAttach
   }
   return <Modal title={finding ? 'Modifier l’écart' : 'Déclarer un écart'} onClose={onClose}><form className="fcx-form fcx-finding-form" onSubmit={submit}>
     <p className="fcx-form-context"><Ship size={16} /> {certificate.vesselName} · {certificate.documentTitle}</p>
-    <label>Type<select defaultValue={finding?.findingType || TYPES[0]?.[0]} name="type">{TYPES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+    <label>Type<select defaultValue={finding?.findingType || initialType || TYPES[0]?.[0]} name="type">{TYPES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
     <label>Objet<input defaultValue={finding?.title || ''} name="title" placeholder="Ex. Corrosion du support bâbord" required /></label>
     <label>Description<textarea defaultValue={finding?.description || ''} name="description" placeholder="Décrivez le constat, son emplacement et l’action attendue…" rows={4} required /></label>
     <div className="fcx-corrective-field"><span>Action corrective</span><FleetFindingRichTextEditor onChange={setCorrectiveAction} value={correctiveAction} /><small>La mise en forme sera reprise dans le rapport PDF.</small></div>
@@ -208,7 +214,60 @@ function FindingForm({ certificate, finding, responsibles, onClose, onOpenAttach
   </form></Modal>;
 }
 
-function DocumentForm({ certificates, documentNames, vessels, catalog, onClose, onSave }: DocumentFormCatalogProps & {
+function FindingCommentForm({ finding, onClose, onSave, onUpload }: {
+  finding: FleetCertificateFinding;
+  onClose: () => void;
+  onSave: (note: string) => Promise<void>;
+  onUpload: (file: File) => Promise<void>;
+}) {
+  const [note, setNote] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!note.trim() || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      for (const file of files) {
+        await onUpload(file);
+        setFiles((pending) => pending.filter((candidate) => candidate !== file));
+      }
+      await onSave(note.trim());
+      onClose();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Impossible d’enregistrer le commentaire.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <AppDialog footer={<div className="app-dialog__actions">
+    <button className="sp-button sp-button--secondary" onClick={onClose} disabled={saving} type="button">Annuler</button>
+    <button className="sp-button sp-button--primary" disabled={saving || !note.trim()} type="submit">Ajouter le commentaire</button>
+  </div>} icon={<MessageSquare size={20} aria-hidden="true" />} isBusy={saving} onClose={onClose} onSubmit={submit} title="Commentaires">
+    <div className="fcx-form fcx-comment-form">
+      <p className="fcx-form-context">{finding.reference} · {finding.title}</p>
+      <label>Commentaire<textarea maxLength={1500} onChange={(event) => setNote(event.target.value)} required rows={4} value={note} /></label>
+      <label className="fcx-drop"><Paperclip size={18} /><span>Photos ou fichiers facultatifs · 50 Mo par fichier</span><input accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx" aria-label="Photos ou fichiers facultatifs" multiple onChange={(event) => {
+        const selected = Array.from(event.target.files ?? []);
+        event.target.value = '';
+        const oversized = selected.find((file) => file.size > 50 * 1024 * 1024);
+        if (oversized) { setError(`La pièce « ${oversized.name} » dépasse la limite de 50 Mo.`); return; }
+        setFiles(selected);
+        setError('');
+      }} type="file" /></label>
+      {files.length ? <ul>{files.map((file) => <li key={`${file.name}:${file.size}:${file.lastModified}`}>{file.name}</li>)}</ul> : null}
+      {error ? <p className="fcx-form-error" role="alert">{error}</p> : null}
+    </div>
+  </AppDialog>;
+}
+
+function DocumentForm({ certificates, documentNames, vessels, catalog, initialVesselId, initialCategoryKey, onClose, onSave }: DocumentFormCatalogProps & {
+  initialVesselId?: number | null;
+  initialCategoryKey?: string;
   onSave: (input: Omit<CreateFleetCertificateDocumentInput, 'file'>, file: File | null) => Promise<void>;
 }) {
   const [saving, setSaving] = useState(false);
@@ -218,8 +277,8 @@ function DocumentForm({ certificates, documentNames, vessels, catalog, onClose, 
   const suggestedNames = useMemo(() => Array.from(new Set([...documentNames, ...certificates.map((item) => item.documentTitle)]
     .map((name) => normalizeFleetCertificateDocumentName(name, vesselLabels)).filter(Boolean)))
     .sort((left, right) => left.localeCompare(right, 'fr')), [certificates, documentNames, vesselLabels]);
-  const [vesselId, setVesselId] = useState(String(vessels[0]?.id ?? ''));
-  const [categoryKey, setCategoryKey] = useState('');
+  const [vesselId, setVesselId] = useState(() => String(vessels.find((vessel) => vessel.id === initialVesselId)?.id ?? vessels[0]?.id ?? ''));
+  const [categoryKey, setCategoryKey] = useState(initialCategoryKey ?? '');
   const [documentTitle, setDocumentTitle] = useState('');
   const [issuedOn, setIssuedOn] = useState('');
   const [expiresOn, setExpiresOn] = useState('');
@@ -440,7 +499,7 @@ function FleetCertificateDocumentPreview({
   </div>;
 }
 
-export function FleetCertificatesPage({ client, roles }: FleetCertificatesPageProps) {
+export function FleetCertificatesPage({ client, roles, showFleetRegistry = false, unified = showFleetRegistry }: FleetCertificatesPageProps) {
   const outlet = useOutletContext<AppShellOutletContext | undefined>();
   const [searchParams] = useSearchParams();
   const certificateParameter = Number(searchParams.get('certificate'));
@@ -468,9 +527,13 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
   const [selectedDocumentIds, setSelectedDocumentIds] = useState<Set<number>>(() => new Set());
   const [selectedFindingId, setSelectedFindingId] = useState<number | null>(null);
   const [scopeVesselName, setScopeVesselName] = useState('');
+  const [scopeVesselId, setScopeVesselId] = useState<number | null>(null);
   const [scopeCategoryKey, setScopeCategoryKey] = useState('');
   const [scopeCategoryLabel, setScopeCategoryLabel] = useState('');
   const [activeTab, setActiveTab] = useState<FleetCertificateWorkspaceTab>('findings');
+  const [workspaceDialog, setWorkspaceDialog] = useState<Exclude<FleetCertificateWorkspaceTab, 'preview'> | null>(null);
+  const [fleetRibbonTarget, setFleetRibbonTarget] = useState<HTMLDivElement | null>(null);
+  const previewVisible = unified || activeTab === 'preview';
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'expired' | 'upcoming' | 'actions'>('all');
   const [isLoading, setIsLoading] = useState(true);
@@ -487,7 +550,9 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
   }, []);
   useEffect(() => releaseDownloadUrl, [effectiveClient, releaseDownloadUrl]);
   const retryDownload = preparedDownload?.client === effectiveClient ? preparedDownload : null;
-  const [modal, setModal] = useState<'finding' | 'finding-edit' | 'document' | 'metadata' | 'categories' | 'renewal' | 'report' | 'visit-target' | 'visit-document' | 'visit' | null>(null);
+  const [modal, setModal] = useState<'finding' | 'finding-edit' | 'comment' | 'document' | 'metadata' | 'categories' | 'renewal' | 'report' | 'visit-target' | 'visit-document' | 'visit' | null>(null);
+  const [documentDefaults, setDocumentDefaults] = useState<{ vesselId?: number | null; categoryKey?: string }>({});
+  const [findingFormType, setFindingFormType] = useState<FleetFindingType | undefined>();
   const [visitCertificateId, setVisitCertificateId] = useState<number | null>(null);
   const [visitVesselId, setVisitVesselId] = useState<number | null>(null);
   const [comment, setComment] = useState('');
@@ -569,8 +634,14 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
   }
 
   function openVisitTarget() {
-    setVisitVesselId(null);
+    setVisitVesselId(scopedVessel?.id ?? scopeVesselId);
     void openCatalogModal('visit-target');
+  }
+
+  function openDocumentForm(vesselName = scopeVesselName, categoryKey = scopeCategoryKey, vesselId = scopeVesselId) {
+    const vessel = vessels.find((item) => item.id === vesselId) ?? vessels.find((item) => item.name === vesselName);
+    setDocumentDefaults({ vesselId: vessel?.id ?? vesselId, categoryKey });
+    void openCatalogModal('document');
   }
 
   async function updateCategory(input: SaveFleetCertificateCategoryInput) {
@@ -602,8 +673,14 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
     setSelectedFindingId(null);
     setVersionToPreview(null);
     setModal(null);
+    if (unified && certificate) {
+      setScopeVesselName(certificate.vesselName);
+      setScopeVesselId(certificate.vesselId);
+      setScopeCategoryKey('');
+      setScopeCategoryLabel('');
+    }
     setActiveTab(certificate ? 'preview' : 'findings');
-  }, [certificates, isLoading, linkedCertificateId]);
+  }, [certificates, isLoading, linkedCertificateId, unified]);
   const selectedCertificate = certificates.find((item) => item.id === selectedCertificateId) || null;
   const renewalPreview = renewalPreviewTarget?.client === effectiveClient && renewalPreviewTarget.certificateId === selectedCertificateId
     ? renewalPreviewTarget : null;
@@ -615,7 +692,17 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
     mimeType: previewVersion.mimeType, fileSizeBytes: previewVersion.fileSizeBytes,
     issuedOn: previewVersion.issuedOn, expiresOn: previewVersion.expiresOn, currentVersionNo: previewVersion.versionNo,
   } : selectedCertificate, [previewVersion, selectedCertificate]);
-  const certificateFindings = findings.filter((item) => item.certificateId === selectedCertificateId);
+  const findingsByCertificate = useMemo(() => {
+    const groups = new Map<number, FleetCertificateFinding[]>();
+    for (const finding of findings) {
+      const entries = groups.get(finding.certificateId) ?? [];
+      entries.push(finding);
+      groups.set(finding.certificateId, entries);
+    }
+    for (const entries of groups.values()) entries.sort(compareFleetFindingsByTypeDueYearAndTitle);
+    return groups;
+  }, [findings]);
+  const certificateFindings = selectedCertificateId === null ? [] : findingsByCertificate.get(selectedCertificateId) ?? [];
   const selectedFinding = certificateFindings.find((item) => item.id === selectedFindingId) || certificateFindings[0] || null;
   useEffect(() => { if (selectedFinding && selectedFinding.id !== selectedFindingId) setSelectedFindingId(selectedFinding.id); }, [selectedFinding, selectedFindingId]);
   useEffect(() => {
@@ -623,7 +710,7 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
     setComment('');
   }, [selectedFinding?.id, selectedFinding?.progress]);
   useEffect(() => {
-    if (renewalPreview || pendingPreviewUnresolved || activeTab !== 'preview' || !previewCertificate || !previewCertificate.storageBucket || !previewCertificate.storagePath) {
+    if (renewalPreview || pendingPreviewUnresolved || !previewVisible || !previewCertificate || !previewCertificate.storageBucket || !previewCertificate.storagePath) {
       setPreviewUrl('');
       setPreviewError('');
       setIsPreviewLoading(false);
@@ -638,12 +725,12 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
       .catch((caught) => { if (!cancelled) setPreviewError(caught instanceof Error ? caught.message : 'Aperçu indisponible.'); })
       .finally(() => { if (!cancelled) setIsPreviewLoading(false); });
     return () => { cancelled = true; };
-  }, [activeTab, effectiveClient, previewCertificate, renewalPreview, pendingPreviewUnresolved]);
+  }, [effectiveClient, previewCertificate, previewVisible, renewalPreview, pendingPreviewUnresolved]);
 
   const pendingCertificateId = selectedCertificate?.status === 'pending_validation' ? selectedCertificate.id : null;
   const pendingCertificateRevision = selectedCertificate?.updatedAt;
   useEffect(() => {
-    if (activeTab !== 'preview' || pendingCertificateId === null) return;
+    if (!previewVisible || pendingCertificateId === null) return;
     const intent = previewIntent.current;
     if (intent.version?.certificateId === pendingCertificateId
       || intent.target?.client === effectiveClient && intent.target.certificateId === pendingCertificateId) return;
@@ -661,11 +748,20 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
       if (current()) setRenewalPreviewTarget({ client: effectiveClient, certificateId: pendingCertificateId, versionId: null, origin: 'existing', loading: false,
         error: 'La version reçue ne peut pas être affichée. Réessayez l’aperçu sans déposer à nouveau le fichier.' });
     });
-  }, [activeTab, effectiveClient, pendingCertificateId, pendingCertificateRevision, pendingPreviewRetry, previewVersion]);
+  }, [effectiveClient, pendingCertificateId, pendingCertificateRevision, pendingPreviewRetry, previewVersion, previewVisible]);
 
   const active = useMemo(() => certificates.filter((item) => item.isActiveFleet), [certificates]);
+  const certificateVessels = useMemo(() => {
+    const catalogByName = new Map(vessels.map((vessel) => [vessel.name, vessel]));
+    return Array.from(new Map(active.map((certificate) => [certificate.vesselName, {
+      name: certificate.vesselName,
+      id: certificate.vesselId,
+      lengthOverall: catalogByName.get(certificate.vesselName)?.lengthOverall,
+      assetKind: catalogByName.get(certificate.vesselName)?.assetKind,
+    }])).values()).sort(compareFleetAssets);
+  }, [active, vessels]);
   const upcoming = useMemo(() => active.filter((item) => item.expiresOn && daysFromToday(item.expiresOn) >= 0 && daysFromToday(item.expiresOn) <= 90), [active]);
-  const openFindings = findings.filter((item) => item.status !== 'closed');
+  const openFindings = useMemo(() => findings.filter((item) => item.status !== 'closed'), [findings]);
   const findingCountByCertificate = useMemo(() => {
     const counts = new Map<number, number>();
     openFindings.forEach((finding) => counts.set(finding.certificateId, (counts.get(finding.certificateId) || 0) + 1));
@@ -679,10 +775,25 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
     if (statusFilter === 'actions') return openFindings.some((finding) => finding.certificateId === item.id);
     return true;
   }), [active, openFindings, search, statusFilter, upcoming]);
-  const scopedCertificates = useMemo(() => active.filter((item) => (
-    (!scopeVesselName || item.vesselName === scopeVesselName)
-    && (!scopeCategoryKey || isCertificateInCategoryScope(item, scopeCategoryKey, categoryIndex))
-  )), [active, categoryIndex, scopeCategoryKey, scopeVesselName]);
+  const scopedVessel = vessels.find((item) => item.id === scopeVesselId)
+    ?? vessels.find((item) => normalizeFleetName(item.name) === normalizeFleetName(scopeVesselName));
+  const vesselCertificates = useMemo(() => {
+    const scope = normalizeFleetName(scopeVesselName);
+    return scope ? active.filter((item) => scopeVesselId !== null && item.vesselId !== null
+      ? item.vesselId === scopeVesselId : normalizeFleetName(item.vesselName) === scope) : active;
+  }, [active, scopeVesselId, scopeVesselName]);
+  const scopedCertificates = useMemo(() => scopeCategoryKey
+    ? vesselCertificates.filter((item) => isCertificateInCategoryScope(item, scopeCategoryKey, categoryIndex))
+    : vesselCertificates, [categoryIndex, scopeCategoryKey, vesselCertificates]);
+  const libraryCertificates = useMemo(() => {
+    if (!unified || !scopeVesselName) return filtered;
+    const scopedIds = new Set(scopedCertificates.map((item) => item.id));
+    return filtered.filter((item) => scopedIds.has(item.id));
+  }, [filtered, scopeVesselName, scopedCertificates, unified]);
+  const catalogScope = useMemo(() => unified && scopedVessel
+    && !search.trim() && statusFilter === 'all'
+    ? { name: scopedVessel.name, vesselId: scopedVessel.id, categories: documentCategories(categoryCatalog, scopedVessel) }
+    : undefined, [categoryCatalog, scopedVessel, search, statusFilter, unified]);
   const scopedCertificateIds = useMemo(
     () => new Set(scopedCertificates.map((item) => item.id)),
     [scopedCertificates],
@@ -710,6 +821,12 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
   }
 
   function selectCertificate(certificate: FleetCertificateRecord, tab: FleetCertificateWorkspaceTab = 'preview') {
+    if (unified && !vesselCertificates.some((item) => item.id === certificate.id)) {
+      setScopeVesselName(certificate.vesselName);
+      setScopeVesselId(certificate.vesselId);
+      setScopeCategoryKey('');
+      setScopeCategoryLabel('');
+    }
     previewRequest.current += 1;
     setRenewalPreviewTarget(null);
     setSelectedCertificateId(certificate.id);
@@ -718,25 +835,60 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
     setActiveTab(tab);
   }
 
+  function selectTimelineCertificate(certificate: FleetCertificateRecord) {
+    if (unified && !scopeVesselName) {
+      setScopeVesselName(certificate.vesselName);
+      setScopeVesselId(certificate.vesselId);
+    }
+    if (scopeCategoryKey && !isCertificateInCategoryScope(certificate, scopeCategoryKey, categoryIndex)) {
+      setScopeCategoryKey('');
+      setScopeCategoryLabel('');
+    }
+    selectCertificate(certificate);
+  }
+
+  function openFindingDetails(certificate: FleetCertificateRecord, findingId: number) {
+    if (selectedCertificateId !== certificate.id) selectCertificate(certificate, 'findings');
+    setSelectedFindingId(findingId);
+    if (unified) setWorkspaceDialog('findings');
+  }
+
+  function openFindingForm(certificate: FleetCertificateRecord, type?: FleetFindingType) {
+    if (selectedCertificateId !== certificate.id) selectCertificate(certificate, 'findings');
+    setFindingFormType(type);
+    setModal('finding');
+  }
+
+  function previewFromWorkspace(certificate: FleetCertificateRecord) {
+    selectCertificate(certificate);
+    setWorkspaceDialog(null);
+  }
+
   function clearDocumentSelectionForScope() {
     previewRequest.current += 1;
     setRenewalPreviewTarget(null);
     setSelectedCertificateId(null);
     setSelectedFindingId(null);
+    setVersionToPreview(null);
     if (activeTab === 'preview') setActiveTab('findings');
   }
 
-  function selectVesselScope(vesselName: string) {
-    const clearScope = scopeVesselName === vesselName && !scopeCategoryKey;
+  function selectVesselScope(vesselName: string, vesselId: number | null = null) {
+    const sameScope = normalizeFleetName(scopeVesselName) === normalizeFleetName(vesselName)
+      && (vesselId === null || scopeVesselId === vesselId) && !scopeCategoryKey;
+    if (sameScope && unified) return;
+    const clearScope = sameScope;
     setScopeVesselName(clearScope ? '' : vesselName);
+    setScopeVesselId(clearScope ? null : vesselId);
     setScopeCategoryKey('');
     setScopeCategoryLabel('');
     clearDocumentSelectionForScope();
   }
 
-  function selectCategoryScope(vesselName: string, categoryKey: string, categoryLabel: string) {
-    const clearCategory = scopeVesselName === vesselName && scopeCategoryKey === categoryKey;
+  function selectCategoryScope(vesselName: string, categoryKey: string, categoryLabel: string, vesselId: number | null = null) {
+    const clearCategory = scopeVesselName === vesselName && scopeCategoryKey === categoryKey && scopeVesselId === vesselId;
     setScopeVesselName(vesselName);
+    setScopeVesselId(vesselId);
     setScopeCategoryKey(clearCategory ? '' : categoryKey);
     setScopeCategoryLabel(clearCategory ? '' : categoryLabel);
     clearDocumentSelectionForScope();
@@ -744,6 +896,7 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
 
   function resetScope() {
     setScopeVesselName('');
+    setScopeVesselId(null);
     setScopeCategoryKey('');
     setScopeCategoryLabel('');
     clearDocumentSelectionForScope();
@@ -754,6 +907,17 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
       const next = new Set(current);
       if (next.has(certificateId)) next.delete(certificateId);
       else next.add(certificateId);
+      return next;
+    });
+  }
+
+  function toggleAllDocumentSelection(selected: boolean, certificateIds: number[]) {
+    setSelectedDocumentIds((current) => {
+      const next = new Set(current);
+      for (const id of certificateIds) {
+        if (selected) next.add(id);
+        else next.delete(id);
+      }
       return next;
     });
   }
@@ -793,9 +957,12 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
   }
 
   function renewCertificate(certificate: FleetCertificateRecord) {
-    previewRequest.current += 1;
-    setRenewalPreviewTarget(null);
-    setSelectedCertificateId(certificate.id);
+    if (unified && selectedCertificateId !== certificate.id) selectCertificate(certificate);
+    else {
+      previewRequest.current += 1;
+      setRenewalPreviewTarget(null);
+      setSelectedCertificateId(certificate.id);
+    }
     setModal('renewal');
   }
 
@@ -935,9 +1102,43 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
     }
   }
 
+  function renderWorkspace(tab: FleetCertificateWorkspaceTab) {
+    return <>
+    {tab === 'findings' ? <div className="fcx-command-actions">
+      <header className="fcx-command-actions-head"><div><span>Pilotage du traitement</span><h2>{selectedCertificate ? selectedCertificate.documentTitle : 'Écarts & actions flotte'}</h2><p>{selectedCertificate ? `${selectedCertificate.vesselName} · ${selectedCertificate.categoryLabel}` : 'Constats, prescriptions et conditions à lever'}</p></div>{manager && selectedCertificate ? <button className="fcx-primary" onClick={() => openFindingForm(selectedCertificate)} type="button"><Plus size={16} /> Nouvel écart</button> : null}</header>
+      <div className="fcx-finding-summary"><span><b>{workspaceFindings.filter((item) => item.status !== 'closed').length}</b> ouverts</span><span className="red"><b>{workspaceFindings.filter((item) => item.findingType === 'major_non_conformity' && item.status !== 'closed').length}</b> majeurs</span><span className="amber"><b>{workspaceFindings.filter(isOverdue).length}</b> en retard</span><span className="green"><b>{workspaceFindings.length ? Math.round(workspaceFindings.reduce((sum, item) => sum + item.progress, 0) / workspaceFindings.length) : 0}%</b> traités</span></div>
+      {selectedCertificate ? <div className="fcx-finding-workspace"><div className="fcx-finding-list"><div className="fcx-finding-columns"><span>Écart</span><span>Échéance</span><span>Responsable</span><span>Avancement</span></div>{certificateFindings.map((finding) => <button className={selectedFinding?.id === finding.id ? 'selected' : ''} key={finding.id} onClick={() => setSelectedFindingId(finding.id)}><span className="fcx-finding-name"><i className={typeTone(finding.findingType)}>{typeShortLabel(finding.findingType)}</i><span><b>{finding.title}</b><small>{finding.reference} · {FLEET_FINDING_LABELS[finding.findingType]}</small></span></span><em className={isOverdue(finding) ? 'late' : ''}>{formatDate(finding.treatmentDueOn)}</em><span className="fcx-person"><UserRound size={14} />{finding.responsibleName}</span><span className="fcx-progress"><i><u style={{ width: `${finding.progress}%` }} /></i><small>{finding.progress}%</small></span></button>)}{!certificateFindings.length && <div className="fcx-empty"><CheckCircle2 /> Aucun écart rattaché à ce certificat.</div>}</div>
+        <aside className="fcx-finding-detail">{selectedFinding ? <><header><div><span className={`fcx-badge ${typeTone(selectedFinding.findingType)}`}>{FLEET_FINDING_LABELS[selectedFinding.findingType]}</span><small>{selectedFinding.reference}</small><h2>{selectedFinding.title}</h2></div>{manager ? <div className="fcx-finding-actions"><button className="fcx-finding-edit" onClick={() => setModal('finding-edit')} type="button"><Pencil size={15} /> Modifier</button><button aria-label="Supprimer l’écart" title="Supprimer l’écart" onClick={() => window.confirm('Supprimer cet écart et ses preuves ?') && run(() => deleteFleetCertificateFinding(effectiveClient, selectedFinding.id), 'Écart supprimé.')} type="button"><Trash2 size={17} /></button></div> : null}</header><p className="fcx-description">{selectedFinding.description}</p>{selectedFinding.correctiveAction ? <section className="fcx-corrective-preview"><h3>Action corrective</h3><div dangerouslySetInnerHTML={{ __html: sanitizeFleetFindingActionHtml(selectedFinding.correctiveAction) }} /></section> : null}
+          <div className="fcx-detail-grid"><label>État<select value={selectedFinding.status} onChange={(event) => run(() => updateFleetCertificateFinding(effectiveClient, selectedFinding.id, { status: event.target.value as FleetFindingStatus }), 'État mis à jour.')}><option value="declared">À affecter</option><option value="assigned">Assigné</option><option value="in_progress">En cours</option><option value="pending_validation">À valider</option><option value="closed">Clôturé</option></select></label><label>Responsable<select value={selectedFinding.responsiblePersonId || ''} onChange={(event) => { const id = Number(event.target.value) || null; const person = responsibles.find((item) => item.id === id); run(() => updateFleetCertificateFinding(effectiveClient, selectedFinding.id, { responsiblePersonId: id, responsibleName: person?.name || 'Non assigné' }), 'Responsable mis à jour.'); }}><option value="">Non assigné</option>{responsibles.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label><label>Échéance<input type="date" value={selectedFinding.treatmentDueOn} onChange={(event) => run(() => updateFleetCertificateFinding(effectiveClient, selectedFinding.id, { treatmentDueOn: event.target.value }), 'Échéance mise à jour.')} /></label><label>Avancement <b>{progressDraft}%</b><input aria-label="Avancement" min="0" max="100" step="10" type="range" value={progressDraft} onChange={(event) => setProgressDraft(Number(event.target.value))} /><small className={progressDraft !== selectedFinding.progress ? 'fcx-progress-draft is-pending' : 'fcx-progress-draft'}>{progressDraft !== selectedFinding.progress ? unified ? 'À enregistrer avec « Commentaires »' : 'À enregistrer avec « Ajouter »' : 'Enregistré'}</small></label></div>
+          <section className="fcx-evidence"><header><div><h3>Constat & preuves</h3><p>Photos ou documents liés à l’écart</p></div></header><div className="fcx-evidence-grid">{(['finding', 'treatment'] as FleetFindingAttachmentKind[]).map((kind) => <div key={kind}><strong>{kind === 'finding' ? 'Constat initial' : 'Preuve du traitement'}</strong>{selectedFinding.attachments.filter((item) => item.kind === kind).map((attachment) => <button key={attachment.id} onClick={() => run(() => openFleetFindingAttachment(effectiveClient, attachment), 'Pièce ouverte.')}><span className="fcx-thumb">{attachment.mimeType.startsWith('image/') ? <Image size={22} /> : <FileText size={22} />}</span><span><b>{attachment.originalFileName}</b><small>{formatDate(attachment.createdAt)}</small></span><ExternalLink size={14} /></button>)}<button className="fcx-add-proof" onClick={() => { setUploadKind(kind); fileInput.current?.click(); }}><Plus size={15} /> Ajouter {kind === 'finding' ? 'une pièce' : 'une preuve'}</button></div>)}</div><input ref={fileInput} hidden accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx" type="file" onChange={(event) => { const file = event.target.files?.[0]; if (file) run(() => uploadFleetFindingAttachment(effectiveClient, selectedFinding, selectedCertificate.vesselAcronym, uploadKind, file), 'Pièce ajoutée.'); event.target.value = ''; }} /></section>
+          <section className="fcx-followup"><h3>Suivi du traitement</h3>{unified ? <button className="fcx-secondary" onClick={() => setModal('comment')} type="button"><MessageSquare size={16} /> Commentaires</button> : <form onSubmit={submitFindingFollowup}><input aria-label="Note de suivi" onChange={(event) => setComment(event.target.value)} placeholder="Ajouter une note de suivi…" value={comment} /><button className="fcx-primary" disabled={isSavingFollowup || (progressDraft === selectedFinding.progress && !comment.trim())}><Plus size={15} /> {isSavingFollowup ? 'Ajout…' : 'Ajouter'}</button></form>}<div>{selectedFinding.events.map((event) => <p key={event.id}><i /><span><b>{event.note || FLEET_FINDING_STATUS_LABELS[selectedFinding.status]}</b><small><strong>{event.authorName}</strong> · {new Date(event.createdAt).toLocaleString('fr-FR')}</small></span></p>)}</div></section>
+        </> : <div className="fcx-empty"><Flag /> Sélectionnez un écart.</div>}</aside></div> : <FleetCertificateFindingsByScope certificates={scopedCertificates} findings={scopedOpenFindings} formatDate={formatDate} isOverdue={isOverdue} onSelectFinding={(certificateId, findingId) => { const certificate = certificates.find((item) => item.id === certificateId); if (certificate) openFindingDetails(certificate, findingId); }} typeTone={typeTone} />}
+    </div> : null}
+
+    {tab === 'deadlines' ? <div className="fcx-deadline-workspace"><header><div><span>Échéances à venir</span><h2>Documents à renouveler</h2><p>Documents échus ou arrivant à échéance dans les 90 jours</p></div><strong>{deadlineCertificates.length}</strong></header><FleetCertificateDeadlinesByScope certificates={deadlineCertificates} daysFromToday={daysFromToday} formatDate={formatDate} onSelectDocument={previewFromWorkspace} /></div> : null}
+
+    {tab === 'visits' ? <FleetCertificateVisitCalendar embedded canManage={manager} onSchedule={openVisitTarget} onSelectDocument={(certificateId) => { const certificate = certificates.find((item) => item.id === certificateId); if (certificate) previewFromWorkspace(certificate); }} visits={scopedVisits} /> : null}
+
+    {tab === 'preview' ? <>{renewalPreview || pendingPreviewUnresolved ? <section className="fcx-preview-status" aria-label="Aperçu du document reçu">
+        {!renewalPreview || renewalPreview.loading ? <p role="status">Document reçu. Chargement de sa nouvelle version…</p> : <p role="alert">{renewalPreview.error}</p>}
+        {renewalPreview && !renewalPreview.loading && (renewalPreview.versionId !== null || renewalPreview.origin === 'existing') ? <button className="fcx-secondary" onClick={retrySubmittedPreview} type="button"><RefreshCw size={14} /> Réessayer l’aperçu</button> : null}
+      </section> : <FleetCertificateDocumentPreview canEdit={manager && (!previewVersion || previewVersion.isCurrent)} certificate={previewCertificate} error={previewError} isLoading={isPreviewLoading} onDownload={(certificate) => downloadDocuments([certificate])} onEdit={() => void openCatalogModal('metadata')} onRenew={() => selectedCertificate && renewCertificate(selectedCertificate)} previewUrl={previewUrl} previewVersion={previewVersion} />}
+      {selectedCertificate ? <FleetCertificateVersionsPanel key={`${selectedCertificate.id}:${versionListRefresh}`} canValidate={manager} certificate={selectedCertificate} client={effectiveClient}
+        onPreview={(version) => { previewRequest.current += 1; setRenewalPreviewTarget(null); setVersionToPreview({ certificateId: selectedCertificate.id, version }); }}
+        onValidated={async () => { const certificateId = selectedCertificate.id; const request = ++previewRequest.current;
+          const current = () => isPreviewContextCurrent(certificateId, request);
+          await load(current);
+          if (current()) { setVersionToPreview(null); setRenewalPreviewTarget(null); setMessage('Version validée et document disponible.'); }
+        }} /> : null}
+    </> : null}
+    </>;
+  }
+
   if (isLoading) return <main className="fcx-page fcx-loading"><RefreshCw className="spin" /> Chargement du registre certificats…</main>;
 
-  return <main className="fcx-page">
+  const LibraryBody = unified ? 'div' : Fragment;
+  const LibraryFilters = unified ? 'details' : Fragment;
+  return <main className={unified ? 'fcx-page fcx-unified-page' : 'fcx-page'}>
     {(error || message || retryDownload) && <div className={`fcx-toast ${error ? 'is-error' : ''}`}>
       <div>
         <span role={error ? 'alert' : 'status'}>{error || message || 'Téléchargement demandé.'}</span>
@@ -947,29 +1148,71 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
         setError(''); setMessage(''); setPreparedDownload(null); releaseDownloadUrl();
       }} type="button"><X size={16} /></button>
     </div>}
-    <header className="fcx-hero fcx-compact-hero"><div><span className="fcx-eyebrow">CONFORMITÉ · FLOTTE</span><h1>Certificats flotte</h1><p>Bibliothèque, échéances, visites et traitement documentaire dans un espace unique.</p></div></header>
+    <header className="fcx-hero fcx-compact-hero"><div>{!unified ? <span className="fcx-eyebrow">CONFORMITÉ · FLOTTE</span> : null}<h1>Certificats flotte</h1>{!unified ? <p>Bibliothèque, échéances, visites et traitement documentaire dans un espace unique.</p> : null}</div></header>
     <ModuleRibbon ariaLabel="Menu des certificats flotte" className="fcx-certificates-ribbon" singleRow>
+      {showFleetRegistry ? <div ref={setFleetRibbonTarget} style={{ display: 'contents' }} /> : null}
       <ModuleRibbonGroup label="Gestion documentaire">
-        {manager ? <ModuleRibbonCommand disabled={catalogLoading} icon={<FilePlus2 aria-hidden="true" size={22} />} label="Ajouter un document" onClick={() => void openCatalogModal('document')} /> : null}
+        {manager ? <ModuleRibbonCommand disabled={catalogLoading} icon={<FilePlus2 aria-hidden="true" size={22} />} label="Ajouter un document" onClick={() => openDocumentForm()} /> : null}
         {manager ? <ModuleRibbonCommand disabled={catalogLoading} icon={<FolderCog aria-hidden="true" size={22} />} label="Gérer les catégories" onClick={() => void openCatalogModal('categories')} /> : null}
         {manager ? <ModuleRibbonCommand disabled={catalogLoading} icon={<CalendarPlus aria-hidden="true" size={22} />} label="Programmer une visite" onClick={openVisitTarget} /> : null}
       </ModuleRibbonGroup>
       <ModuleRibbonGroup label="Rapports">
         <ModuleRibbonCommand icon={<FileText aria-hidden="true" size={22} />} label="Générer un rapport" onClick={() => setModal('report')} />
       </ModuleRibbonGroup>
+      {unified ? <ModuleRibbonGroup label="Suivi documentaire">
+        <ModuleRibbonCommand icon={<Flag aria-hidden="true" size={22} />} label="Prescriptions" onClick={() => setWorkspaceDialog('findings')} />
+        <ModuleRibbonCommand icon={<CalendarClock aria-hidden="true" size={22} />} label="Échéances" onClick={() => setWorkspaceDialog('deadlines')} />
+        <ModuleRibbonCommand icon={<CalendarPlus aria-hidden="true" size={22} />} label="Visites prestataires" onClick={() => setWorkspaceDialog('visits')} />
+      </ModuleRibbonGroup> : null}
     </ModuleRibbon>
 
-    <section className="fcx-workbench">
-      <section className="fcx-library fcx-workbench-library">
-        <header><div><h2>Bibliothèque documentaire</h2><p>{filtered.length} document(s) affiché(s) · {selectedDocuments.length} sélectionné(s)</p></div></header>
+    {unified ? <FleetCertificateTimeline certificates={libraryCertificates} fleetCertificates={filtered} onSelectDocument={selectTimelineCertificate} onSelectVessel={selectVesselScope} selectedCertificateId={selectedCertificateId} selectedVesselName={scopeVesselName} vessels={vessels} /> : null}
+
+    <section className={unified ? 'fcx-unified-grid' : 'fcx-workbench'}>
+      {showFleetRegistry ? <section className="fcx-unified-navigator sp-panel" aria-label="Référentiel des navires">
+        <FleetNavigatorPanel client={effectiveClient} onClearScope={resetScope} onSelectVessel={selectVesselScope} ribbonTarget={fleetRibbonTarget} roles={effectiveRoles} scopeVesselName={scopeVesselName} />
+      </section> : null}
+      <section className={`fcx-library fcx-workbench-library${unified ? ' fcx-unified-library sp-panel' : ''}`}>
+        <header><div><h2>{unified ? 'Documents' : 'Bibliothèque documentaire'}</h2><p>{libraryCertificates.length} document(s) affiché(s) · {selectedDocuments.length} sélectionné(s)</p></div></header>
+        <LibraryBody {...(unified ? { className: 'fcx-unified-library-body' } : {})}>
+        {unified && scopeVesselName ? <div className="fcx-workspace-scope"><span>Périmètre&nbsp;: <strong>{scopeLabel}</strong></span><button onClick={resetScope} type="button">Toute la flotte</button></div> : null}
+        {unified && !showFleetRegistry ? <div className="fcx-library-controls"><label className="fcx-certificate-vessel-filter"><Ship size={16} aria-hidden="true" /> <select aria-label="Périmètre navire" onChange={(event) => {
+            const vessel = certificateVessels.find((item) => item.name === event.target.value);
+            if (vessel) selectVesselScope(vessel.name, vessel.id);
+            else resetScope();
+          }} value={scopeVesselName}>
+            <option value="">Toute la flotte</option>
+            {certificateVessels.map((vessel) => <option key={vessel.name} value={vessel.name}>{getFleetCertificateVesselLabel(vessel.name)}</option>)}
+          </select></label></div> : null}
+        <LibraryFilters {...(unified ? { className: 'fcx-unified-filter-disclosure' } : {})}>
+        {unified ? <summary>Filtrer les documents</summary> : null}
         <div className="fcx-library-controls">
           <label><Search size={18} /><input aria-label="Rechercher dans la bibliothèque documentaire" onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher un certificat, un navire…" value={search} /></label>
           <div aria-label="Filtrer la bibliothèque"><Filter size={16} /><button className={statusFilter === 'all' ? 'active' : ''} onClick={() => setStatusFilter('all')}>Tous</button><button className={statusFilter === 'expired' ? 'active' : ''} onClick={() => setStatusFilter('expired')}>Échus</button><button className={statusFilter === 'upcoming' ? 'active' : ''} onClick={() => setStatusFilter('upcoming')}>À venir</button><button className={statusFilter === 'actions' ? 'active' : ''} onClick={() => setStatusFilter('actions')}>Avec actions</button></div>
         </div>
-        <FleetCertificateLibraryTree key={`${search}|${statusFilter}`} canManage={manager} categoryIndex={categoryIndex} certificates={filtered} findingCountByCertificate={findingCountByCertificate} formatDate={formatDate} onDelete={deleteCertificate} onDownload={(certificate) => downloadDocuments([certificate])} onDownloadSelected={() => downloadDocuments(selectedDocuments)} onRenew={renewCertificate} onSchedule={(certificate) => { setVisitCertificateId(certificate.id); setModal('visit'); }} onSelect={selectCertificate} onSelectCategory={selectCategoryScope} onSelectVessel={selectVesselScope} onToggleSelection={toggleDocumentSelection} revealMatches={Boolean(search.trim()) || statusFilter !== 'all'} selectedCertificateId={selectedCertificateId} selectedDocumentIds={selectedDocumentIds} selectedScopeCategoryKey={scopeCategoryKey} selectedScopeVesselName={scopeVesselName} />
+        </LibraryFilters>
+        <FleetCertificateLibraryTree
+          key={`${search}|${statusFilter}|${unified ? `${scopeVesselId ?? ''}:${scopeVesselName}` : ''}`}
+          canManage={manager} catalogScope={catalogScope} categoryIndex={categoryIndex} certificates={libraryCertificates} compact={unified}
+          findingCountByCertificate={findingCountByCertificate} findingsByCertificate={unified ? findingsByCertificate : undefined} formatDate={formatDate}
+          onAddDocument={unified && manager ? openDocumentForm : undefined}
+          onAddFinding={unified && manager ? (certificate) => openFindingForm(certificate, 'prescription') : undefined}
+          onClearSelection={unified ? () => setSelectedDocumentIds(new Set()) : undefined}
+          onDelete={deleteCertificate} onDownload={(certificate) => downloadDocuments([certificate])} onDownloadSelected={() => downloadDocuments(selectedDocuments)}
+          onOpenFinding={unified ? openFindingDetails : undefined} onRenew={renewCertificate}
+          onSchedule={(certificate) => { setVisitCertificateId(certificate.id); setModal('visit'); }}
+          onSelect={selectCertificate} onSelectCategory={selectCategoryScope} onSelectVessel={selectVesselScope}
+          onToggleAllSelection={unified ? toggleAllDocumentSelection : undefined} onToggleSelection={toggleDocumentSelection}
+          revealMatches={Boolean(search.trim() || unified && scopeVesselName) || statusFilter !== 'all'}
+          selectedCertificateId={selectedCertificateId} selectedDocumentIds={selectedDocumentIds} selectedScopeCategoryKey={scopeCategoryKey} selectedScopeVesselName={scopeVesselName}
+        />
+        </LibraryBody>
       </section>
 
-      <section className="fcx-workspace-card">
+      {unified ? <section className="fcx-workspace-card fcx-unified-workspace sp-panel">
+        <header className="fcx-unified-preview-heading"><h2>Prévisualisation</h2></header>
+        <div className="fcx-workspace-panel">{renderWorkspace('preview')}</div>
+      </section> : <section className="fcx-workspace-card">
         <div aria-label="Navigation du suivi documentaire" className="fcx-workspace-tabs" role="tablist">
           <button aria-selected={activeTab === 'findings'} className={activeTab === 'findings' ? 'active' : ''} onClick={() => setActiveTab('findings')} role="tab">Pilotage du traitement</button>
           <button aria-selected={activeTab === 'deadlines'} className={activeTab === 'deadlines' ? 'active' : ''} onClick={() => setActiveTab('deadlines')} role="tab">Échéances à venir</button>
@@ -979,38 +1222,17 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
         <div className="fcx-workspace-scope"><span>Périmètre&nbsp;: <strong>{scopeLabel}</strong></span>{scopeVesselName ? <button onClick={resetScope} type="button">Afficher toute la flotte</button> : null}</div>
 
         <div className="fcx-workspace-panel" role="tabpanel">
-          {activeTab === 'findings' ? <div className="fcx-command-actions">
-            <header className="fcx-command-actions-head"><div><span>Pilotage du traitement</span><h2>{selectedCertificate ? selectedCertificate.documentTitle : 'Écarts & actions flotte'}</h2><p>{selectedCertificate ? `${selectedCertificate.vesselName} · ${selectedCertificate.categoryLabel}` : 'Constats, prescriptions et conditions à lever'}</p></div>{manager && selectedCertificate ? <button className="fcx-primary" onClick={() => setModal('finding')}><Plus size={16} /> Nouvel écart</button> : null}</header>
-            <div className="fcx-finding-summary"><span><b>{workspaceFindings.filter((item) => item.status !== 'closed').length}</b> ouverts</span><span className="red"><b>{workspaceFindings.filter((item) => item.findingType === 'major_non_conformity' && item.status !== 'closed').length}</b> majeurs</span><span className="amber"><b>{workspaceFindings.filter(isOverdue).length}</b> en retard</span><span className="green"><b>{workspaceFindings.length ? Math.round(workspaceFindings.reduce((sum, item) => sum + item.progress, 0) / workspaceFindings.length) : 0}%</b> traités</span></div>
-            {selectedCertificate ? <div className="fcx-finding-workspace"><div className="fcx-finding-list"><div className="fcx-finding-columns"><span>Écart</span><span>Échéance</span><span>Responsable</span><span>Avancement</span></div>{certificateFindings.map((finding) => <button className={selectedFinding?.id === finding.id ? 'selected' : ''} key={finding.id} onClick={() => setSelectedFindingId(finding.id)}><span className="fcx-finding-name"><i className={typeTone(finding.findingType)}>{typeShortLabel(finding.findingType)}</i><span><b>{finding.title}</b><small>{finding.reference} · {FLEET_FINDING_LABELS[finding.findingType]}</small></span></span><em className={isOverdue(finding) ? 'late' : ''}>{formatDate(finding.treatmentDueOn)}</em><span className="fcx-person"><UserRound size={14} />{finding.responsibleName}</span><span className="fcx-progress"><i><u style={{ width: `${finding.progress}%` }} /></i><small>{finding.progress}%</small></span></button>)}{!certificateFindings.length && <div className="fcx-empty"><CheckCircle2 /> Aucun écart rattaché à ce certificat.</div>}</div>
-              <aside className="fcx-finding-detail">{selectedFinding ? <><header><div><span className={`fcx-badge ${typeTone(selectedFinding.findingType)}`}>{FLEET_FINDING_LABELS[selectedFinding.findingType]}</span><small>{selectedFinding.reference}</small><h2>{selectedFinding.title}</h2></div>{manager ? <div className="fcx-finding-actions"><button className="fcx-finding-edit" onClick={() => setModal('finding-edit')} type="button"><Pencil size={15} /> Modifier</button><button aria-label="Supprimer l’écart" title="Supprimer l’écart" onClick={() => window.confirm('Supprimer cet écart et ses preuves ?') && run(() => deleteFleetCertificateFinding(effectiveClient, selectedFinding.id), 'Écart supprimé.')} type="button"><Trash2 size={17} /></button></div> : null}</header><p className="fcx-description">{selectedFinding.description}</p>{selectedFinding.correctiveAction ? <section className="fcx-corrective-preview"><h3>Action corrective</h3><div dangerouslySetInnerHTML={{ __html: sanitizeFleetFindingActionHtml(selectedFinding.correctiveAction) }} /></section> : null}
-                <div className="fcx-detail-grid"><label>État<select value={selectedFinding.status} onChange={(event) => run(() => updateFleetCertificateFinding(effectiveClient, selectedFinding.id, { status: event.target.value as FleetFindingStatus }), 'État mis à jour.')}><option value="declared">À affecter</option><option value="assigned">Assigné</option><option value="in_progress">En cours</option><option value="pending_validation">À valider</option><option value="closed">Clôturé</option></select></label><label>Responsable<select value={selectedFinding.responsiblePersonId || ''} onChange={(event) => { const id = Number(event.target.value) || null; const person = responsibles.find((item) => item.id === id); run(() => updateFleetCertificateFinding(effectiveClient, selectedFinding.id, { responsiblePersonId: id, responsibleName: person?.name || 'Non assigné' }), 'Responsable mis à jour.'); }}><option value="">Non assigné</option>{responsibles.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label><label>Échéance<input type="date" value={selectedFinding.treatmentDueOn} onChange={(event) => run(() => updateFleetCertificateFinding(effectiveClient, selectedFinding.id, { treatmentDueOn: event.target.value }), 'Échéance mise à jour.')} /></label><label>Avancement <b>{progressDraft}%</b><input aria-label="Avancement" min="0" max="100" step="10" type="range" value={progressDraft} onChange={(event) => setProgressDraft(Number(event.target.value))} /><small className={progressDraft !== selectedFinding.progress ? 'fcx-progress-draft is-pending' : 'fcx-progress-draft'}>{progressDraft !== selectedFinding.progress ? 'À enregistrer avec « Ajouter »' : 'Enregistré'}</small></label></div>
-                <section className="fcx-evidence"><header><div><h3>Constat & preuves</h3><p>Photos ou documents liés à l’écart</p></div></header><div className="fcx-evidence-grid">{(['finding', 'treatment'] as FleetFindingAttachmentKind[]).map((kind) => <div key={kind}><strong>{kind === 'finding' ? 'Constat initial' : 'Preuve du traitement'}</strong>{selectedFinding.attachments.filter((item) => item.kind === kind).map((attachment) => <button key={attachment.id} onClick={() => run(() => openFleetFindingAttachment(effectiveClient, attachment), 'Pièce ouverte.')}><span className="fcx-thumb">{attachment.mimeType.startsWith('image/') ? <Image size={22} /> : <FileText size={22} />}</span><span><b>{attachment.originalFileName}</b><small>{formatDate(attachment.createdAt)}</small></span><ExternalLink size={14} /></button>)}<button className="fcx-add-proof" onClick={() => { setUploadKind(kind); fileInput.current?.click(); }}><Plus size={15} /> Ajouter {kind === 'finding' ? 'une pièce' : 'une preuve'}</button></div>)}</div><input ref={fileInput} hidden accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx" type="file" onChange={(event) => { const file = event.target.files?.[0]; if (file) run(() => uploadFleetFindingAttachment(effectiveClient, selectedFinding, selectedCertificate.vesselAcronym, uploadKind, file), 'Pièce ajoutée.'); event.target.value = ''; }} /></section>
-                <section className="fcx-followup"><h3>Suivi du traitement</h3><form onSubmit={submitFindingFollowup}><input aria-label="Note de suivi" onChange={(event) => setComment(event.target.value)} placeholder="Ajouter une note de suivi…" value={comment} /><button className="fcx-primary" disabled={isSavingFollowup || (progressDraft === selectedFinding.progress && !comment.trim())}><Plus size={15} /> {isSavingFollowup ? 'Ajout…' : 'Ajouter'}</button></form><div>{selectedFinding.events.slice(0, 5).map((event) => <p key={event.id}><i /><span><b>{event.note || FLEET_FINDING_STATUS_LABELS[selectedFinding.status]}</b><small><strong>{event.authorName}</strong> · {new Date(event.createdAt).toLocaleString('fr-FR')}</small></span></p>)}</div></section>
-              </> : <div className="fcx-empty"><Flag /> Sélectionnez un écart.</div>}</aside></div> : <FleetCertificateFindingsByScope certificates={scopedCertificates} findings={scopedOpenFindings} formatDate={formatDate} isOverdue={isOverdue} onSelectFinding={(certificateId, findingId) => { setSelectedCertificateId(certificateId); setSelectedFindingId(findingId); }} typeTone={typeTone} />}
-          </div> : null}
-
-          {activeTab === 'deadlines' ? <div className="fcx-deadline-workspace"><header><div><span>Échéances à venir</span><h2>Documents à renouveler</h2><p>Documents échus ou arrivant à échéance dans les 90 jours</p></div><strong>{deadlineCertificates.length}</strong></header><FleetCertificateDeadlinesByScope certificates={deadlineCertificates} daysFromToday={daysFromToday} formatDate={formatDate} onSelectDocument={selectCertificate} /></div> : null}
-
-          {activeTab === 'visits' ? <FleetCertificateVisitCalendar embedded canManage={manager} onSchedule={openVisitTarget} onSelectDocument={(certificateId) => { const certificate = certificates.find((item) => item.id === certificateId); if (certificate) selectCertificate(certificate); }} visits={scopedVisits} /> : null}
-
-          {activeTab === 'preview' ? <>{renewalPreview || pendingPreviewUnresolved ? <section className="fcx-preview-status" aria-label="Aperçu du document reçu">
-              {!renewalPreview || renewalPreview.loading ? <p role="status">Document reçu. Chargement de sa nouvelle version…</p> : <p role="alert">{renewalPreview.error}</p>}
-              {renewalPreview && !renewalPreview.loading && (renewalPreview.versionId !== null || renewalPreview.origin === 'existing') ? <button className="fcx-secondary" onClick={retrySubmittedPreview} type="button"><RefreshCw size={14} /> Réessayer l’aperçu</button> : null}
-            </section> : <FleetCertificateDocumentPreview canEdit={manager && (!previewVersion || previewVersion.isCurrent)} certificate={previewCertificate} error={previewError} isLoading={isPreviewLoading} onDownload={(certificate) => downloadDocuments([certificate])} onEdit={() => void openCatalogModal('metadata')} onRenew={() => selectedCertificate && renewCertificate(selectedCertificate)} previewUrl={previewUrl} previewVersion={previewVersion} />}
-            {selectedCertificate ? <FleetCertificateVersionsPanel key={`${selectedCertificate.id}:${versionListRefresh}`} canValidate={manager} certificate={selectedCertificate} client={effectiveClient}
-              onPreview={(version) => { previewRequest.current += 1; setRenewalPreviewTarget(null); setVersionToPreview({ certificateId: selectedCertificate.id, version }); }}
-              onValidated={async () => { const certificateId = selectedCertificate.id; const request = ++previewRequest.current;
-                const current = () => isPreviewContextCurrent(certificateId, request);
-                await load(current);
-                if (current()) { setVersionToPreview(null); setRenewalPreviewTarget(null); setMessage('Version validée et document disponible.'); }
-              }} /> : null}
-          </> : null}
+          {renderWorkspace(activeTab)}
         </div>
-      </section>
+      </section>}
     </section>
+    {workspaceDialog && !modal ? <AppDialog
+      onClose={() => setWorkspaceDialog(null)} size="xl"
+      title={{ findings: 'Prescriptions', deadlines: 'Échéances à venir', visits: 'Visites prestataires' }[workspaceDialog]}
+    ><div className="fcx-workspace-panel fcx-workflow-dialog">{renderWorkspace(workspaceDialog)}</div></AppDialog> : null}
     {modal === 'finding' && selectedCertificate && <FindingForm
       certificate={selectedCertificate}
+      initialType={findingFormType}
       onClose={() => setModal(null)}
       onOpenAttachment={(attachment) => openFleetFindingAttachment(effectiveClient, attachment)}
       onSave={async (values) => {
@@ -1065,12 +1287,24 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
       }}
       responsibles={responsibles}
     />}
+    {modal === 'comment' && selectedCertificate && selectedFinding ? <FindingCommentForm
+      finding={selectedFinding}
+      onClose={() => setModal(null)}
+      onUpload={(file) => uploadFleetFindingAttachment(effectiveClient, selectedFinding, selectedCertificate.vesselAcronym, 'treatment', file)}
+      onSave={async (note) => {
+        await saveFleetFindingFollowup(effectiveClient, selectedFinding.id, progressDraft, note);
+        setError(''); setMessage('Suivi ajouté à l’historique.');
+        try { await load(); } catch { setError('Le commentaire est enregistré. La liste n’a pas pu être actualisée.'); }
+      }}
+    /> : null}
     {manager && modal === 'categories' && <FleetCertificateCategoryDialog
       categories={categoryCatalog} companyId={categoryCatalog[0]?.companyId ?? vessels[0]?.companyId}
       onClose={() => setModal(null)} onSave={updateCategory}
     />}
     {manager && (modal === 'document' || modal === 'visit-document') && <DocumentForm
       catalog={categoryCatalog} certificates={certificates} documentNames={documentNames}
+      initialCategoryKey={modal === 'document' ? documentDefaults.categoryKey : undefined}
+      initialVesselId={modal === 'document' ? documentDefaults.vesselId : visitVesselId}
       onClose={() => setModal(modal === 'visit-document' ? 'visit-target' : null)} onSave={addDocument}
       vessels={modal === 'visit-document' ? vessels.filter((vessel) => vessel.id === visitVesselId) : vessels}
     />}
@@ -1083,7 +1317,7 @@ export function FleetCertificatesPage({ client, roles }: FleetCertificatesPagePr
       }} vessels={vessels}
     />}
     {modal === 'renewal' && selectedCertificate && <RenewalForm certificate={selectedCertificate} onClose={() => setModal(null)} onSave={(form) => submitRenewal(selectedCertificate, form)} />}
-    {modal === 'report' && <FleetCertificateReportDialog certificates={active} findings={findings} onClose={() => setModal(null)} onGenerate={generateReport} />}
+    {modal === 'report' && <FleetCertificateReportDialog certificates={active} findings={findings} initialVesselName={unified ? scopeVesselName : undefined} onClose={() => setModal(null)} onGenerate={generateReport} />}
     {manager && modal === 'visit-target' && <FleetCertificateVisitTargetForm
       certificates={active} vessels={vessels} initialVesselId={visitVesselId}
       onClose={() => setModal(null)}

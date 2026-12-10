@@ -55,7 +55,7 @@ function renderManual({ role = 'marin', route = '/manual', hidden = [], signedIn
 describe('Manuel d’utilisation', () => {
   it('covers every module permitted by the Marin catalog, including the documentary route', () => {
     const modules = APP_MODULES.filter((module) => module.allowedRoles.includes('marin'));
-    expect(getManualModules(modules).map((module) => module.key)).toEqual(modules.map((module) => module.key));
+    expect(getManualModules(modules).map((module) => module.key)).toEqual(modules.filter((module) => module.key !== 'fleet').map((module) => module.key));
     expect(MANUAL_GUIDES.marad?.access).toContain('lecture seule');
     expect(MANUAL_GUIDES.technicalDocuments?.access).toContain('attente de migration');
   });
@@ -75,7 +75,7 @@ describe('Manuel d’utilisation', () => {
     expect(client.from).toHaveBeenCalledWith('user_roles');
     expect(client.from).toHaveBeenCalledWith('role_module_permissions');
     const navigation = screen.getByRole('navigation', { name: 'Modules du manuel' });
-    for (const module of APP_MODULES.filter((item) => item.allowedRoles.includes('marin'))) {
+    for (const module of APP_MODULES.filter((item) => item.allowedRoles.includes('marin') && item.key !== 'fleet')) {
       expect(within(navigation).getByRole('link', { name: module.label })).toHaveAttribute('href', `/manual/${module.key}`);
     }
     expect(within(navigation).queryByRole('link', { name: 'Administration' })).not.toBeInTheDocument();
