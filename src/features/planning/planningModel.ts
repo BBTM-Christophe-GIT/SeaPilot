@@ -1178,6 +1178,8 @@ export function getBillablePlanningProjects(overview: PlanningOverview, year: nu
   return overview.projects.filter(
     (project) =>
       !isPlanningOutOfProject(project) &&
+      !project.cancelledAt &&
+      !project.catalogProjectBillingExcluded &&
       project.startsOn &&
       rangesOverlap(project.startsOn, project.endsOn || project.startsOn, range.start, range.end) &&
       normalizePlanningText(project.status) === 'VALIDE',

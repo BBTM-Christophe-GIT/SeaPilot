@@ -2196,6 +2196,36 @@ function previewPlanningProjectsQuery(): object {
   });
 }
 
+function previewPlanningOperationsQuery(): object {
+  const excludedStatuses = new Set(['brouillon', 'draft', 'annulé', 'annule', 'annulée', 'annulee', 'cancelled', 'canceled']);
+  const excludedProjectIds = new Set(previewRows('projects').filter((project) =>
+    excludedStatuses.has(String(project.status ?? '').trim().toLowerCase()),
+  ).map((project) => project.id));
+  const data = previewRows('planning_projects').map((occurrence) => ({
+    id: occurrence.id,
+    catalog_project_id: occurrence.catalog_project_id,
+    catalog_project_billing_excluded: excludedProjectIds.has(occurrence.catalog_project_id),
+    title: occurrence.title,
+    starts_on: occurrence.starts_on,
+    ends_on: occurrence.ends_on,
+    description: occurrence.description,
+    client_name: occurrence.client_name,
+    primary_vessel_id: occurrence.primary_vessel_id,
+    primary_vessel_name: occurrence.primary_vessel_name,
+    secondary_vessel_id: occurrence.secondary_vessel_id,
+    secondary_vessel_name: occurrence.secondary_vessel_name,
+    event_type: occurrence.event_type,
+    responsible_name: occurrence.responsible_name,
+    status: occurrence.status,
+    cancelled_at: occurrence.cancelled_at,
+    cancellation_reason: occurrence.cancellation_reason,
+    source_label: occurrence.source_label,
+    vessel_ids: [occurrence.primary_vessel_id, occurrence.secondary_vessel_id].filter(Boolean),
+    vessel_names: [occurrence.primary_vessel_name, occurrence.secondary_vessel_name].filter(Boolean),
+  }));
+  return createPreviewQuery({ data, error: null }, true);
+}
+
 function savePreviewProjectWithLocation(args: Record<string, unknown>): PreviewResult {
   const projects = previewRows('projects');
   const contracts = previewRows('project_contracts');
@@ -3779,6 +3809,7 @@ export const previewSupabaseClient = {
     ? createPreviewQuery({ data: visiblePreviewRows('people'), error: null })
     : table === 'fleet_vessel_layouts' ? previewFleetLayoutTable()
     : table === 'fleet_certificate_categories' ? previewFleetCertificateCategoryTable()
+    : table === 'planning_operations_view' ? previewPlanningOperationsQuery()
     : table === 'vessels' ? createPreviewVesselQuery() : table === 'planning_projects' ? previewPlanningProjectsQuery() : table in PREVIEW_ROWS
     ? createPreviewQuery({ data: visiblePreviewRows(table), error: null }, table === 'useful_links' || table === 'useful_link_categories')
     : createPreviewQuery({ data: null, error: PREVIEW_WRITE_ERROR })),

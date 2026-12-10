@@ -558,19 +558,29 @@ describe('planning hierarchy and side panels', () => {
     ).toEqual([2]);
   });
 
-  it('builds the 90-day certificate/RH alarms and keeps only validated projects to bill', () => {
+  it('builds the 90-day certificate and HR alarms', () => {
+    expect(buildPlanningCertificateAlerts(overview, '2026-07-12')[0]).toMatchObject({ title: 'Franc-bord', tone: 'danger' });
+    expect(buildPlanningHrAlerts(overview, '2026-07-12')[0]).toMatchObject({ title: 'Anne CAPITAINE', tone: 'warning' });
+  });
+
+  it('keeps only active, validated projects that overlap the billing year', () => {
+    const project = overview.projects[0];
     const overviewWithEveryBillingStatus: PlanningOverview = {
       ...overview,
       projects: [
         ...overview.projects,
-        { ...overview.projects[0], id: 22, title: 'Mission non validée', status: 'Non validé' },
-        { ...overview.projects[0], id: 23, title: 'Mission météo', status: 'Stand-by météo' },
-        { ...overview.projects[0], id: 24, title: 'HP - Entretien', status: 'Validé', sourceLabel: PLANNING_OUT_OF_PROJECT_SOURCE },
+        { ...project, id: 22, title: 'Mission non validée', status: 'Non validé' },
+        { ...project, id: 23, title: 'Mission météo', status: 'Stand-by météo' },
+        { ...project, id: 24, title: 'HP - Entretien', sourceLabel: PLANNING_OUT_OF_PROJECT_SOURCE },
+        { ...project, id: 25, catalogProjectId: 701, title: 'Mission sous contrat' },
+        { ...project, id: 26, catalogProjectId: 701, title: 'Mission brouillon', status: 'Brouillon' },
+        { ...project, id: 27, catalogProjectId: 701, title: 'Mission annulée', cancelledAt: '2026-07-01T10:00:00Z' },
+        { ...project, id: 28, catalogProjectId: 702, title: 'Opération validée d’un projet brouillon', catalogProjectBillingExcluded: true },
+        { ...project, id: 29, title: 'Mission annulée importée', status: 'Annulé' },
+        { ...project, id: 30, title: 'Mission hors période', startsOn: '2027-01-01', endsOn: '2027-01-01' },
       ],
     };
 
-    expect(buildPlanningCertificateAlerts(overview, '2026-07-12')[0]).toMatchObject({ title: 'Franc-bord', tone: 'danger' });
-    expect(buildPlanningHrAlerts(overview, '2026-07-12')[0]).toMatchObject({ title: 'Anne CAPITAINE', tone: 'warning' });
-    expect(getBillablePlanningProjects(overviewWithEveryBillingStatus, 2026).map((project) => project.title)).toEqual(['Mission A']);
+    expect(getBillablePlanningProjects(overviewWithEveryBillingStatus, 2026).map((project) => project.title)).toEqual(['Mission A', 'Mission sous contrat']);
   });
 });

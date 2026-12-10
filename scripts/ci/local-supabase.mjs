@@ -110,6 +110,7 @@ const assertionTests = [
   'port_call_projects_test.sql',
   'planning_sedentary_leave_test.sql',
   'planning_hors_projet_test.sql',
+  'planning_billing_project_status_test.sql',
   'fleet_certificate_vessel_categories_test.sql',
   'fleet_vessel_capacities_test.sql',
   'fleet_vessel_measurements_test.sql',

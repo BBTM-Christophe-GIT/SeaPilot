@@ -43,6 +43,56 @@ describe('fleet certificate library tree', () => {
     });
   });
 
+  it('garde le parent des documents filtrés sans créer de lignes pour les catégories vides du catalogue', () => {
+    const scoped = { name: 'SUROIT', vesselId: 7 };
+    const catalog = indexFleetCertificateCategories([
+      { id: 1, companyId: 1, vesselType: 'maritime', key: '07-lsa', label: 'LSA', isActive: true },
+      { id: 2, companyId: 1, vesselType: 'maritime', key: '07-1-radeaux-hru', label: 'Radeaux', parentKey: '07-lsa', isActive: true },
+      { id: 3, companyId: 1, vesselType: 'maritime', key: '07-3-combinaison-survie', label: 'Combinaisons', parentKey: '07-lsa', isActive: true },
+      { id: 4, companyId: 1, vesselType: 'maritime', key: '06-incendie', label: 'Incendie', isActive: true },
+    ]);
+    const visible = { ...certificate, companyId: 1 };
+    const legacy = { ...visible, id: 43, vesselId: null, vesselName: 'Suroît' };
+    const tree = buildFleetCertificateLibraryTree([visible, legacy], new Map(), catalog, scoped);
+
+    expect(tree).toHaveLength(1);
+    expect(tree[0]).toMatchObject({ name: 'SUROIT', vesselId: 7, documentCount: 2 });
+    expect(tree[0].categories).toEqual([
+      expect.objectContaining({ label: 'LSA', certificates: [], subcategories: [
+        expect.objectContaining({ label: 'Radeaux', certificates: [visible, legacy] }),
+      ] }),
+    ]);
+    expect(buildFleetCertificateLibraryTree([], new Map(), catalog, scoped)).toEqual([]);
+  });
+
+  it('part de l’arbre intégralement replié et déplie manuellement chaque niveau', async () => {
+    const user = userEvent.setup();
+    render(<FleetCertificateLibraryTree
+      certificates={[certificate]}
+      compact
+      findingCountByCertificate={new Map([[42, 1]])}
+      findingsByCertificate={new Map([[42, [prescription]]])}
+      formatDate={(value) => value}
+      onDownload={vi.fn()}
+      onOpenFinding={vi.fn()}
+      onSelect={vi.fn()}
+      revealMatches={false}
+    />);
+
+    const vessel = screen.getByRole('treeitem', { name: 'Navire SUROIT' });
+    expect(vessel).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('treeitem', { name: 'Catégorie 07 - LSA' })).not.toBeInTheDocument();
+    await user.click(within(vessel).getByRole('button', { name: /SUROIT/ }));
+    const category = within(vessel).getByRole('treeitem', { name: 'Catégorie 07 - LSA' });
+    expect(category).toHaveAttribute('aria-expanded', 'false');
+    await user.click(within(category).getByRole('button', { name: /07 - LSA/ }));
+    const child = within(category).getByRole('treeitem', { name: 'Sous-catégorie 07.1 - Radeaux / HRU' });
+    expect(child).toHaveAttribute('aria-expanded', 'false');
+    await user.click(within(child).getByRole('button', { name: /07\.1 - Radeaux/ }));
+    expect(within(child).getByRole('button', { name: 'Prévisualiser Radeau de survie bâbord' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(child).queryByRole('region', { name: /Prescriptions de/ })).not.toBeInTheDocument();
+  });
+
   it('places an LSA subcategory beneath its parent category', () => {
     const tree = buildFleetCertificateLibraryTree([certificate], new Map([[42, 2]]));
 

@@ -1255,6 +1255,9 @@ describe('PlanningPage cockpit', () => {
         { ...planningProjectRow, id: 601, title: 'Mission en attente', status: 'Non validé' },
         { ...planningProjectRow, id: 602, title: 'Mission météo', status: 'Stand-by météo' },
         { ...planningProjectRow, id: 603, title: 'Mission terminée', status: 'Facturé' },
+        { ...planningProjectRow, id: 604, catalog_project_id: 701, title: 'Mission brouillon', status: 'Brouillon' },
+        { ...planningProjectRow, id: 605, catalog_project_id: 701, title: 'Mission annulée', status: 'Validé', cancelled_at: '2026-07-07T10:00:00Z' },
+        { ...planningProjectRow, id: 606, catalog_project_id: 702, title: 'Projet commercial en brouillon', status: 'Validé', catalog_project_billing_excluded: true },
       ],
       updatedProject: { ...planningProjectRow, id: 600, title: 'Mission facturable', status: 'Facturé' },
     });
@@ -1269,6 +1272,12 @@ describe('PlanningPage cockpit', () => {
     expect(within(billingPanel).queryByText('Mission en attente')).not.toBeInTheDocument();
     expect(within(billingPanel).queryByText('Mission météo')).not.toBeInTheDocument();
     expect(within(billingPanel).queryByText('Mission terminée')).not.toBeInTheDocument();
+    expect(within(billingPanel).queryByText('Mission brouillon')).not.toBeInTheDocument();
+    expect(within(billingPanel).queryByText('Mission annulée')).not.toBeInTheDocument();
+    expect(within(billingPanel).queryByText('Projet commercial en brouillon')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Transit Mission brouillon, Brouillon,/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Transit Mission annulée, Validé, annulée,/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Transit Projet commercial en brouillon, Validé,/ })).toBeVisible();
     expect(within(billingPanel).getByText('Période')).toBeInTheDocument();
     expect(within(billingPanel).getByText('08/07/2026 – 10/07/2026')).toBeInTheDocument();
     expect(within(billingPanel).getByText('Navire')).toBeInTheDocument();
