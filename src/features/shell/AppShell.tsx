@@ -350,7 +350,9 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
   }, [location.key, location.pathname]);
 
   useEffect(() => {
-    if (designPreview && isMobileNavigationOpen) mobileNavigationClose.current?.focus({ preventScroll: true });
+    if (!designPreview || !isMobileNavigationOpen) return;
+    const frame = window.requestAnimationFrame(() => mobileNavigationClose.current?.focus({ preventScroll: true }));
+    return () => window.cancelAnimationFrame(frame);
   }, [designPreview, isMobileNavigationOpen]);
 
   useEffect(() => {

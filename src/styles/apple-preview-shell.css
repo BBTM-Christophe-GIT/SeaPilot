@@ -393,7 +393,7 @@ html[data-seapilot-design="apple"] .app-shell .content-area {
 
 @media (prefers-reduced-motion: reduce) {
   html[data-seapilot-design="apple"] .app-shell,
-  html[data-seapilot-design="apple"] .app-shell :is(.sidebar, .sidebar-backdrop, .navigation-family-button, .navigation-direct-link, .navigation-family-links a) {
+  html[data-seapilot-design="apple"] .app-shell :is(.sidebar, .sidebar *, .sidebar-backdrop) {
     transition: none;
   }
 }
