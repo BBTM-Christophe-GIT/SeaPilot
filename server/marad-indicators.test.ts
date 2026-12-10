@@ -30,12 +30,15 @@ interface ActorOptions {
   anonymous?: boolean;
   history?: unknown[];
   historyDenied?: boolean;
+  savedSnapshots?: unknown[];
+  savedSnapshotsError?: string;
 }
 
 function supabaseActor(options: ActorOptions = {}) {
   const {
     role = 'admin', company = 42, assigned = [17], visible = roles, activeFleet = fleet, activeCompany = true,
     enabledFleet = activeFleet.map(({ id }) => id), validUser = true, anonymous = false, history = [], historyDenied = false,
+    savedSnapshots = [], savedSnapshotsError,
   } = options;
   function rows(data: unknown) {
     const result = Promise.resolve({ data, error: null });
@@ -66,6 +69,10 @@ function supabaseActor(options: ActorOptions = {}) {
       if (name === 'set_marad_vessel_settings' && args?.target_company_id === company) return { data: args.p_vessel_ids, error: null };
       if (name === 'get_marad_monthly_history') return historyDenied || args?.target_company_id !== company
         ? { data: null, error: { code: '42501' } } : { data: history, error: null };
+      if (name === 'get_marad_latest_snapshots') {
+        const code = args?.target_company_id === company ? savedSnapshotsError : '42501';
+        return code ? { data: savedSnapshots, error: { code } } : { data: savedSnapshots, error: null };
+      }
       throw new Error('Unexpected RPC');
     }),
     auth: { getUser: vi.fn(async () => ({
@@ -97,6 +104,58 @@ function saveSettings(vesselIds: unknown) {
 }
 
 describe('MARAD indicators gateway', () => {
+  it('opens with scoped saved readings even without an upstream API key', async () => {
+    const saved = {
+      vesselId: 17, checkedAt: '2026-03-28T08:00:00Z',
+      jobs: { total: 1, overdue: 0, criticalOverdue: 0, aboutToExpire: 0, onSchedule: 1, noInterval: 0 },
+      parts: { total: 1, stockKnown: 1, stockCompliant: 1, outOfStock: 0, belowMinimum: 0, criticalShortages: 0 },
+    };
+    const { handler, actor, fetcher } = fixture({
+      role: 'capitaine', savedSnapshots: [saved, { ...saved, vesselId: 26 }],
+    }, { MARAD_API_KEY: undefined });
+    const response = await handler(request('?view=opening'));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(await response.json()).toEqual({ status: 'ready', vessels: [directory[0]], snapshots: [saved] });
+    expect(actor.rpc).toHaveBeenCalledWith('get_marad_latest_snapshots', { target_company_id: 42 });
+    expect(await (await handler(request())).json()).toEqual({ status: 'unconfigured' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('preserves the administrator directory when stored readings cannot be loaded', async () => {
+    const { handler, fetcher } = fixture({ savedSnapshots: [{ vesselId: 17 }], savedSnapshotsError: 'PGRST202' });
+    const response = await handler(request('?view=opening'));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'ready', vessels: directory, settings: { vessels: directory } });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('discards saved readings if the database refuses their scope', async () => {
+    const { handler } = fixture({ savedSnapshots: [{ vesselId: 17 }], savedSnapshotsError: '42501' });
+    const response = await handler(request('?view=opening'));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ status: 'forbidden' });
+  });
+
+  it('returns an empty opening directory without a saved-reading lookup', async () => {
+    const { handler, actor, fetcher } = fixture({ role: 'marin', assigned: [17], enabledFleet: [26] });
+    expect(await (await handler(request('?view=opening'))).json()).toEqual({ status: 'ready', vessels: [] });
+    expect(actor.rpc.mock.calls.some(([name]) => name === 'get_marad_latest_snapshots')).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('requires an authenticated GET and accepts no additional opening query parameters', async () => {
+    const { handler, actor } = fixture();
+    for (const search of ['?view=opening&vesselId=17', '?view=opening&year=2026',
+      '?view=opening&companyId=42', '?view=opening&view=opening']) {
+      expect((await handler(request(search))).status).toBe(403);
+    }
+    expect((await handler(request('?view=opening', { method: 'PUT' }))).status).toBe(403);
+    expect((await handler(request('?view=opening', { headers: {} }))).status).toBe(403);
+    expect(actor.auth.getUser).not.toHaveBeenCalled();
+    expect(actor.rpc).not.toHaveBeenCalled();
+  });
+
   it.each([null, 17])('reads monthly aggregate history for scope %s through the authenticated database without calling MARAD', async vesselId => {
     const history = [{ month: 3, observedOn: '2026-03-29', expectedVesselCount: 1, snapshots: [] }];
     const { handler, actor, fetcher } = fixture({ role: 'capitaine', history }, { MARAD_API_KEY: undefined });

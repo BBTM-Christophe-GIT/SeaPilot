@@ -380,12 +380,15 @@ export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, n
     const view = url.searchParams.get('view');
     const detailView = view === 'dashboard' || view === 'maintenance';
     const historyView = view === 'history';
+    const openingView = view === 'opening';
     const year = Number(url.searchParams.get('year'));
     const hasVessel = url.searchParams.has('vesselId');
-    const invalidQuery = url.search && (managing || (historyView
-      ? !/^[1-9]\d{3}$/.test(url.searchParams.get('year') || '') || (hasVessel && vesselId === null)
-        || url.searchParams.size !== (hasVessel ? 3 : 2)
-      : vesselId === null || (view !== null && !detailView) || url.searchParams.size !== (detailView ? 2 : 1)));
+    const invalidQuery = url.search && (managing || (openingView
+      ? url.searchParams.size !== 1
+      : historyView
+        ? !/^[1-9]\d{3}$/.test(url.searchParams.get('year') || '') || (hasVessel && vesselId === null)
+          || url.searchParams.size !== (hasVessel ? 3 : 2)
+        : vesselId === null || (view !== null && !detailView) || url.searchParams.size !== (detailView ? 2 : 1)));
     if (!jwt || invalidQuery || (origin && origin !== url.origin) || request.headers.get('Sec-Fetch-Site') === 'cross-site') {
       return reply('forbidden', 403);
     }
@@ -412,8 +415,8 @@ export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, n
         return Response.json({ status: 'ready', year, months: history.data }, { headers: HEADERS });
       }
 
-      const apiKey = getEnv('MARAD_API_KEY')?.trim();
-      if (!apiKey) return reply('unconfigured', managing ? 503 : 200);
+      const apiKey = getEnv('MARAD_API_KEY')?.trim() ?? '';
+      if (!apiKey && !openingView) return reply('unconfigured', managing ? 503 : 200);
       const fleet = await authorizedFleet(authenticated, companyId, vesselId, managing);
       if (!fleet) return reply('forbidden', 403);
       if (managing) {
@@ -435,8 +438,22 @@ export function createMaradIndicatorsGateway({ getEnv, actor, fetcher = fetch, n
       const enabledIds = new Set(enabled.data);
       if (vesselId === null) {
         const vessels = fleet.vessels.filter(({ id }) => enabledIds.has(id) && (!fleet.assigned || fleet.assigned.has(id)));
-        const settings = fleet.canManage ? { vessels: fleet.vessels } : undefined;
-        return Response.json({ status: 'ready', vessels, settings }, { headers: HEADERS });
+        const settings = fleet.canManage && apiKey ? { vessels: fleet.vessels } : undefined;
+        const directory = { status: 'ready', vessels, settings };
+        if (openingView && vessels.length) {
+          try {
+            const saved = await authenticated.rpc('get_marad_latest_snapshots', { target_company_id: companyId });
+            if (saved.error?.code === '42501') return reply('forbidden', 403);
+            if (!saved.error && Array.isArray(saved.data)) {
+              const eligibleIds = new Set(vessels.map(({ id }) => id));
+              const snapshots = saved.data.filter((snapshot) => snapshot && eligibleIds.has(snapshot.vesselId));
+              return Response.json({ ...directory, snapshots }, { headers: HEADERS });
+            }
+          } catch {
+            // Opening can still list vessels when the saved readings are temporarily unavailable.
+          }
+        }
+        return Response.json(directory, { headers: HEADERS });
       }
 
       if (!enabledIds.has(vesselId)) return reply('forbidden', 403);

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchMaradHistory } from './maradQueries';
+import { fetchMaradDirectory, fetchMaradHistory } from './maradQueries';
 
 const client = { auth: { getSession: async () => ({ data: { session: { access_token: 'fixture-token' } }, error: null }) } } as unknown as SupabaseClient;
 const jobs = { total: 1, overdue: 0, criticalOverdue: 0, aboutToExpire: 0, onSchedule: 1, noInterval: 0 };
@@ -15,6 +15,26 @@ function response(months: unknown[]) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe('MARAD opening directory', () => {
+  const vessels = [{ id: 7, name: 'Alouette', lengthOverall: null }];
+
+  it('hydrates authorized saved counters and leaves the regular directory request unchanged', async () => {
+    const fetcher = vi.fn<(path: string) => Promise<Response>>(async () => Response.json({ status: 'ready', vessels, snapshots: [snapshot] }));
+    vi.stubGlobal('fetch', fetcher);
+    const signal = new AbortController().signal;
+    expect(await fetchMaradDirectory(client, signal, true)).toEqual({ status: 'ready', vessels, snapshots: [
+      { ...snapshot, status: 'ready', jobs: { status: 'ready', summary: jobs }, parts: { status: 'ready', summary: parts } },
+    ] });
+    expect(await fetchMaradDirectory(client, signal)).toEqual({ status: 'ready', vessels });
+    expect(fetcher.mock.calls.map(([path]) => path)).toEqual(['/api/marad-indicators?view=opening', '/api/marad-indicators']);
+  });
+
+  it('excludes returned snapshots outside the directory scope while leaving live refresh possible', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ status: 'ready', vessels, snapshots: [{ ...snapshot, vesselId: 8 }] })));
+    expect(await fetchMaradDirectory(client, new AbortController().signal, true)).toEqual({ status: 'ready', vessels });
+  });
+});
 
 describe('MARAD historical snapshot decoding', () => {
   it('keeps Paris observation dates, partial fleet coverage and actual zeroes without fabricating months', async () => {
