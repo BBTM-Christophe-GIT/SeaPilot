@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { FleetCertificateRecord } from './fleetCertificateQueries';
+import type { FleetCertificateFinding } from './fleetCertificateFindings';
 import { indexFleetCertificateCategories } from './fleetCertificateCategories';
 import {
   buildFleetCertificateLibraryTree,
@@ -16,6 +18,11 @@ const certificate = {
   documentTitle: 'Radeau de survie bâbord',
   expiresOn: '2027-08-19',
 } as FleetCertificateRecord;
+
+const prescription = {
+  id: 8, findingType: 'prescription', title: 'Remplacer la sangle', status: 'assigned', treatmentDueOn: '2027-07-14',
+} as FleetCertificateFinding;
+const observation = { ...prescription, id: 9, findingType: 'observation', title: 'Vérifier le support' } as const;
 
 describe('fleet certificate library tree', () => {
   it('shows a renamed archived category and its parent from the document’s own vessel catalog', () => {
@@ -53,6 +60,83 @@ describe('fleet certificate library tree', () => {
       certificates: [expect.objectContaining({ id: 42 })],
       actionCount: 2,
     });
+  });
+
+  it('déplie les écarts depuis le document en prévisualisant celui-ci sans basculer depuis les autres commandes', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const onDownload = vi.fn();
+    const onToggleSelection = vi.fn();
+    const onOpenFinding = vi.fn();
+    const downloadable = { ...certificate, storageBucket: 'documents', storagePath: 'fleet/certificate.pdf' };
+    const other = { ...certificate, id: 43, documentTitle: 'Radeau de survie tribord' };
+    render(<FleetCertificateLibraryTree
+      certificates={[downloadable, other]}
+      compact
+      findingCountByCertificate={new Map([[42, 2]])}
+      findingsByCertificate={new Map([[42, [prescription, observation]]])}
+      formatDate={(value) => value}
+      onDownload={onDownload}
+      onOpenFinding={onOpenFinding}
+      onSelect={onSelect}
+      onToggleSelection={onToggleSelection}
+      revealMatches
+    />);
+
+    const row = screen.getByRole('button', { name: 'Prévisualiser Radeau de survie bâbord' });
+    const unrelatedRow = screen.getByRole('button', { name: 'Prévisualiser Radeau de survie tribord' });
+    const groupName = 'Prescriptions de Radeau de survie bâbord';
+    const groupId = row.getAttribute('aria-controls');
+    expect(groupId).toBeTruthy();
+    expect(document.getElementById(groupId!)).toHaveAttribute('hidden');
+    expect(row).toHaveAttribute('aria-expanded', 'false');
+    expect(unrelatedRow).not.toHaveAttribute('aria-expanded');
+
+    await user.click(screen.getByRole('checkbox', { name: 'Sélectionner Radeau de survie bâbord' }));
+    await user.click(screen.getByRole('button', { name: 'Télécharger Radeau de survie bâbord' }));
+    expect(onToggleSelection).toHaveBeenCalledWith(downloadable.id);
+    expect(onDownload).toHaveBeenCalledWith(downloadable);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(row).toHaveAttribute('aria-expanded', 'false');
+
+    row.focus();
+    await user.keyboard('{Enter}');
+    const group = screen.getByRole('region', { name: groupName });
+    expect(group).toHaveAttribute('id', groupId);
+    expect(row).toHaveAttribute('aria-expanded', 'true');
+    expect(onSelect).toHaveBeenNthCalledWith(1, downloadable);
+    expect(within(group).getByRole('button', { name: /Vérifier le support/ })).toBeVisible();
+    await user.click(within(group).getByRole('button', { name: /Remplacer la sangle/ }));
+    expect(onOpenFinding).toHaveBeenCalledWith(downloadable, prescription.id);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(row).toHaveAttribute('aria-expanded', 'true');
+
+    await user.click(row);
+    expect(onSelect).toHaveBeenNthCalledWith(2, downloadable);
+    expect(row).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('region', { name: groupName })).not.toBeInTheDocument();
+    expect(document.getElementById(groupId!)).toHaveAttribute('hidden');
+  });
+
+  it('garde le rendu des écarts dans le mode historique', () => {
+    const onSelect = vi.fn();
+    render(<FleetCertificateLibraryTree
+      certificates={[certificate]}
+      findingCountByCertificate={new Map([[42, 1]])}
+      findingsByCertificate={new Map([[42, [prescription]]])}
+      formatDate={(value) => value}
+      onDownload={vi.fn()}
+      onOpenFinding={vi.fn()}
+      onSelect={onSelect}
+      revealMatches
+    />);
+    const group = screen.getByRole('region', { name: 'Prescriptions de Radeau de survie bâbord' });
+    expect(within(group).getByRole('button', { name: /Remplacer la sangle/ })).toBeVisible();
+    const row = screen.getByRole('button', { name: 'Prévisualiser Radeau de survie bâbord' });
+    expect(row).not.toHaveAttribute('aria-expanded');
+    fireEvent.click(row);
+    expect(onSelect).toHaveBeenCalledWith(certificate);
+    expect(group).toBeVisible();
   });
 
   it('renders the subcategory and its document inside the parent category', () => {

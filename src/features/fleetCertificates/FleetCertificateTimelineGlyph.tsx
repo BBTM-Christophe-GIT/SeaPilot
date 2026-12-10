@@ -23,11 +23,11 @@ const glyphs = {
     <path d="M12 9v11.2" fill="none" stroke="#7f441d" strokeWidth="1.3"/>
     <path d="M6.9 14.8h3.6m3 0h3.6" fill="none" stroke="#fff" strokeWidth="1.65" strokeLinecap="round"/>
   </>,
-  "ari": <>
-    <path d="M17 6.2V4.1h2.3M8 13.1v3.6c0 2 1.6 3.4 3.5 3.4h4.1" fill="none" stroke="#284b62" strokeWidth="1.5" strokeLinecap="round"/>
-    <rect x="14.8" y="6.1" width="5.6" height="14.1" rx="2.5" fill="#bed9e9" stroke="#284b62" strokeWidth="1.45"/>
-    <path d="M5.7 5.6h4.6l2 2.3-.9 4.4-1.6 2H6.2l-1.6-2-.9-4.4z" fill="#e2eff5" stroke="#284b62" strokeWidth="1.45" strokeLinejoin="round"/>
-    <path d="M5.8 9h4.4M7.4 11.7h1.2" fill="none" stroke="#284b62" strokeWidth="1.4" strokeLinecap="round"/>
+  "casque-pompier": <>
+    <path d="M4.6 15.1v4.7l3.6 1.1 1-4.1" fill="#424952" stroke="#382c30" strokeWidth="1.25" strokeLinejoin="round"/>
+    <path d="M4 14.8C3.9 9 6.7 5.3 10.1 4.7l.5-1.6h2.7l.7 1.6c3.5.8 5.9 4.9 6.1 9.2l2 .9-.3 1.9c-6.7-1.4-12.8-.7-19.8 2l-.4-2.1z" fill="#c63737" stroke="#702a2c" strokeWidth="1.45" strokeLinejoin="round"/>
+    <path d="m12 6.2 3.2 1.1-.4 3.6c-.2 1.1-1.5 2-2.8 2.6-1.4-.7-2.6-1.5-2.8-2.6l-.4-3.6z" fill="#ffda74" stroke="#7b402b" strokeWidth="1"/>
+    <path d="M4.7 15.4c4.8-1.7 10.2-2.1 15-1.3" fill="none" stroke="#ffda74" strokeWidth="1.25" strokeLinecap="round"/>
   </>,
   "combinaison": <>
     <path d="m8 8.5-5.2 3.4-.7 3.1 2.5.9 2.9-3.3.4 3.5-1.6 5h3.5l2.2-4.4 2.2 4.4h3.5l-1.6-5 .4-3.5 2.9 3.3 2.5-.9-.7-3.1L16 8.5z" fill="#f3b84b" stroke="#825216" strokeWidth="1.25" strokeLinejoin="round"/>

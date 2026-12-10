@@ -89,7 +89,7 @@ function createClient(
   }> = certificates,
   versionRows: Array<Record<string, unknown>> = [],
 ) {
-  const rpc = vi.fn().mockImplementation(async (name: string, _args?: Record<string, unknown>) => ({
+  const rpc = vi.fn().mockImplementation(async (name: string) => ({
     data: name === 'list_fleet_certificate_vessels' ? vesselRows : 42, error: null,
   }));
   const catalog = categoryRows.map((row) => ({ ...row }));
@@ -350,7 +350,7 @@ describe('FleetCertificatesPage', () => {
 
     const selector = await screen.findByRole('combobox', { name: 'Périmètre navire' });
     await user.selectOptions(selector, 'GOURY');
-    expect(screen.getByRole('heading', { name: 'Frise des échéances' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Calendrier des Visites' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Prévisualisation' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Référentiel des navires' })).not.toBeInTheDocument();
     expect(client.from).not.toHaveBeenCalledWith('fleet_vessels');
@@ -371,6 +371,12 @@ describe('FleetCertificatesPage', () => {
     render(<FleetCertificatesPage client={client as never} roles={['direction']} unified />);
 
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Périmètre navire' }), 'GOURY');
+    const documentButton = screen.getByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' });
+    expect(documentButton).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('region', { name: 'Prescriptions de Certificat de Franc-Bord' })).not.toBeInTheDocument();
+    await user.click(documentButton);
+    expect(documentButton).toHaveAttribute('aria-expanded', 'true');
+    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toBeInTheDocument();
     const prescriptions = screen.getByRole('region', { name: 'Prescriptions de Certificat de Franc-Bord' });
     await user.click(within(prescriptions).getByRole('button', { name: /Corrosion du support bâbord/ }));
     const treatment = within(screen.getByRole('dialog', { name: 'Prescriptions' }));
