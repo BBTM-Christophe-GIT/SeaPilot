@@ -46,9 +46,9 @@
   max-height: min(40vh, 428px);
   max-height: min(40dvh, 428px);
 }
-.fcx-timeline[data-summary='true'] .fcx-timeline-canvas { overflow-x: auto; }
-.fcx-timeline[data-summary='true'][data-expanded='false'] .fcx-timeline-canvas {
-  max-height: 104px;
+.fcx-timeline[data-summary='true'] .fcx-timeline-canvas {
+  max-height: none;
+  overflow-x: auto;
   overflow-y: hidden;
 }
 .fcx-timeline-canvas:focus-visible { outline: 2px solid var(--sp-focus); outline-offset: 1px; }

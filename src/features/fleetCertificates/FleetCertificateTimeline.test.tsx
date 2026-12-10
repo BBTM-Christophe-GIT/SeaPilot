@@ -5,7 +5,7 @@ import type { FleetCertificateRecord } from './fleetCertificateQueries';
 import { FleetCertificateTimeline } from './FleetCertificateTimeline';
 import { buildFleetCertificateTimeline, getFleetCertificateTimelineKind } from './fleetCertificateTimelineModel';
 
-const exportPng = vi.hoisted(() => vi.fn(async () => {}));
+const exportPng = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<void>>().mockResolvedValue(undefined));
 vi.mock('./fleetCertificateTimelineImage', () => ({ exportFleetCertificateTimelinePng: exportPng }));
 
 const goury = { id: 1, name: 'GOURY', companyId: 1, acronym: 'GRY', lengthOverall: '30.62', vesselType: 'maritime', assetKind: 'vessel' } satisfies FleetCertificateVessel;
@@ -41,6 +41,10 @@ describe('Calendrier des Visites de la flotte', () => {
   it.each([
     ['Incendie', 'Installation fixe d’extinction', 'extinction-fixe'],
     ['Incendie', 'Contrôle des extincteurs', 'extincteur'],
+    ['Incendie', 'Extinction portative', 'extincteur'],
+    ['Incendie', 'Extinction portatif', 'extincteur'],
+    ['Incendie', 'EXTÍNCTIONS PORTATIVES', 'extincteur'],
+    ['Incendie', 'Extinctions portatifs', 'extincteur'],
     ['LSA', 'Contrôle du radeau', 'radeau'],
     ['LSA', 'V.F.I.', 'vfi'],
     ['Incendie', 'Appareil Respiratoire Individuel', 'casque-pompier'],
@@ -74,7 +78,7 @@ describe('Calendrier des Visites de la flotte', () => {
       certificates: documents, fleetCertificates: documents,
       vessels: vesselList, today, width: 350, expanded: true,
     });
-    const [, ...lanes] = model.rows;
+    const lanes = model.rows;
     expect(lanes.map(lane => lane.name)).toEqual([goury.name, suroit.name]);
     expect(model.months.flatMap(month => month.yearLabel ?? [])).toEqual(['2026', '2027']);
     const [port, starboard] = lanes[1].markers;
@@ -83,71 +87,120 @@ describe('Calendrier des Visites de la flotte', () => {
     expect(port.y).toBeLessThan(starboard.y);
   });
 
-  it('regroupe les occurrences d’un même document sur toute la période avec le type et la catégorie', () => {
+  it('compte seulement les documents effectivement échus de la période, au mois de leur date', () => {
     const distinctTitle = { ...waterReport, id: 63, documentTitle: 'Analyse d’eau – Contrôle' };
-    const distinctCategory = { ...waterReport, id: 64, categoryKey: 'contre-analyse-eau', categoryLabel: 'Contre-analyse de l’eau' };
+    const distinctCategory = { ...raft, id: 64, expiresOn: '2026-01-30' };
     const documents = [
       ...waterReports, distinctTitle, distinctCategory,
       { ...waterReport, id: 65, expiresOn: '2025-12-31' },
       { ...waterReport, id: 66, expiresOn: '2028-01-01' },
       { ...waterReport, id: 67, expiresOn: '' },
+      { ...waterReport, id: 68, expiresOn: today, status: 'expired' as const },
+      { ...waterReport, id: 69, expiresOn: '2026-02-02', status: 'missing' as const },
+      { ...waterReport, id: 70, expiresOn: '2026-02-03', status: 'pending_validation' as const },
+      { ...waterReport, id: 71, expiresOn: '2026-11-30' },
+      { ...waterReport, id: 72, expiresOn: '2026-12-01', status: 'valid' as const },
+      { ...waterReport, id: 73, expiresOn: '2026-12-11', status: 'expired' as const },
     ];
     const model = buildFleetCertificateTimeline({
       certificates: documents, fleetCertificates: documents,
       vessels: vesselList, today, width: 350, expanded: false,
     });
-    const [summary] = model.rows;
-    expect(summary.isSummary).toBe(true);
-    expect(summary.markers).toHaveLength(3);
-    const group = summary.markers.find(marker => marker.occurrences.length === 3);
-    expect(group?.occurrences.map(({ certificate }) => certificate.id)).toEqual([60, 61, 62]);
-    expect(summary.markers.filter(marker => marker.occurrences.length === 1).map(marker => marker.certificate.id).sort())
-      .toEqual([63, 64]);
-    expect(summary.markers.every(marker => marker.x >= model.left && marker.x <= model.right)).toBe(true);
+    expect(model.rows).toEqual([expect.objectContaining({ isSummary: true, markers: [] })]);
+    expect(model.expiredTotal).toBe(5);
+    expect(model.expiredMonths.map(({ label, count }) => [label, count])).toEqual([
+      ['janvier 2026', 3], ['novembre 2026', 1], ['décembre 2026', 1],
+    ]);
+    for (const [resultIndex, monthIndex] of [0, 10, 11].entries()) {
+      expect(model.expiredMonths[resultIndex].x).toBeGreaterThan(model.months[monthIndex].x);
+      expect(model.expiredMonths[resultIndex].x).toBeLessThan(model.months[monthIndex + 1].x);
+    }
   });
 
-  it('borne la hauteur de synthèse lorsque beaucoup de documents distincts arrivent à la même date', () => {
+  it('garde la synthèse compacte avec beaucoup de documents et des mois rapprochés', () => {
     const dense = Array.from({ length: 600 }, (_, index) => ({
       ...waterReport, id: 100 + index, documentTitle: `Bulletin d’analyse ${index + 1}`,
+      expiresOn: `2026-${String(index % 12 + 1).padStart(2, '0')}-01`,
     }));
     const model = (certificates: readonly FleetCertificateRecord[]) => buildFleetCertificateTimeline({
-      certificates, fleetCertificates: certificates, vessels: vesselList, today, width: 350, expanded: false,
+      certificates, fleetCertificates: certificates, vessels: vesselList, today, width: 290, expanded: false,
     });
-    const single = model([waterReport]);
     const packed = model(dense.slice(0, 60));
     const full = model(dense);
-    expect(full.rows[0].markers).toHaveLength(dense.length);
+    expect(full.expiredMonths).toHaveLength(12);
+    expect(full.expiredMonths.every(month => month.count === 50)).toBe(true);
     expect(full.rows[0].height).toBe(packed.rows[0].height);
-    expect(full.rows[0].height).toBeLessThanOrEqual(single.rows[0].height + 22);
-    expect(new Set(full.rows[0].markers.map(marker => marker.y)).size).toBeLessThanOrEqual(2);
+    const levels = new Set(full.expiredMonths.map(month => month.y));
+    expect(levels.size).toBeLessThanOrEqual(2);
+    for (const level of levels) {
+      const months = full.expiredMonths.filter(month => month.y === level);
+      for (const [index, month] of months.slice(1).entries()) {
+        expect(month.x - month.width / 2).toBeGreaterThan(months[index].x + months[index].width / 2);
+      }
+    }
   });
 
-  it.each(['clic', 'Entrée'])('ouvre les lignes de toute la flotte depuis la synthèse par %s', (trigger) => {
+  it.each(['clic sur le compteur', 'Entrée', 'Espace', 'clic sur la frise'])('ouvre les lignes de toute la flotte depuis la synthèse par %s', (trigger) => {
     const onSelectDocument = vi.fn();
     const onSelectVessel = vi.fn();
-    render(<FleetCertificateTimeline certificates={waterReports} fleetCertificates={[...waterReports, raft]}
+    const { container } = render(<FleetCertificateTimeline certificates={waterReports} fleetCertificates={[...waterReports, raft]}
       onSelectDocument={onSelectDocument} onSelectVessel={onSelectVessel}
       selectedCertificateId={null} selectedVesselName="" today={today} vessels={vesselList} />);
 
-    const marker = screen.getByRole('button', { name: /Analyse d[’']eau.*3 occurrences/i });
-    expect(screen.getAllByRole('button', { name: /3 occurrences/ })).toHaveLength(1);
-    expect(marker).toHaveAttribute('data-icon', 'eau');
-    expect(marker.querySelector('[data-occurrence-count]')).toHaveTextContent('3');
-    expect(marker.querySelector('title')?.textContent).toEqual(expect.stringContaining('1 janvier 2026 · GOURY'));
-    expect(marker.querySelector('title')?.textContent).toEqual(expect.stringContaining('21 janvier 2027 · SUROIT'));
-    expect(marker.querySelector('title')?.textContent).toEqual(expect.stringContaining('31 décembre 2027 · GOURY'));
+    const marker = screen.getByRole('button', { name: 'janvier 2026 · 1 document échu' });
+    expect(marker).toHaveAttribute('data-expired-month', '1');
+    expect(marker).toHaveTextContent('janv.');
+    expect(container.querySelector('[data-icon]')).toBeNull();
     expect(marker).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('button', { name: suroit.name })).not.toBeInTheDocument();
 
-    if (trigger === 'clic') fireEvent.click(marker);
-    else fireEvent.keyDown(marker, { key: 'Enter' });
+    if (trigger === 'clic sur le compteur') fireEvent.click(marker);
+    else if (trigger === 'Entrée') fireEvent.keyDown(marker, { key: 'Enter' });
+    else if (trigger === 'Espace') fireEvent.keyDown(marker, { key: ' ' });
+    else fireEvent.click(container.querySelector('[data-timeline-background]')!);
 
     expect(screen.getByRole('button', { name: 'Réduire' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Réduire' })).toHaveFocus();
     expect(screen.getByRole('button', { name: goury.name })).toBeVisible();
     expect(screen.getByRole('button', { name: suroit.name })).toBeVisible();
     expect(screen.getByRole('button', { name: /Radeau de survie.*SUROIT/ })).toBeVisible();
+    expect(container.querySelector('[data-expired-month]')).toBeNull();
     expect(onSelectDocument).not.toHaveBeenCalled();
     expect(onSelectVessel).not.toHaveBeenCalled();
+  });
+
+  it('affiche et exporte le calendrier sans échéances échues dans la sélection filtrée', async () => {
+    exportPng.mockClear();
+    render(<FleetCertificateTimeline certificates={[]} fleetCertificates={[waterReport]}
+      onSelectDocument={vi.fn()} onSelectVessel={vi.fn()}
+      selectedCertificateId={null} selectedVesselName="" today={today} vessels={vesselList} />);
+
+    expect(screen.getByText('Aucun document échu sur la période')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /janvier 2026/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Exporter PNG' }));
+    await waitFor(() => expect(exportPng).toHaveBeenCalled());
+    expect(exportPng.mock.lastCall?.at(2)).toBe('Toute la flotte · Documents échus par mois · 2026–2027');
+    const exported = exportPng.mock.lastCall?.at(0) as SVGSVGElement | undefined;
+    expect(exported).toHaveAttribute('data-expired-summary', 'true');
+    expect(exported?.querySelector('[data-expired-summary-empty]')).toHaveTextContent('Aucun document échu sur la période');
+  });
+
+  it('retrouve la synthèse après avoir quitté le périmètre d’un navire, même après un rechargement', () => {
+    const props = { onSelectDocument: vi.fn(), onSelectVessel: vi.fn(), selectedCertificateId: null, today, vessels: vesselList };
+    const documents = [raft, waterReport];
+    const { rerender } = render(<FleetCertificateTimeline {...props} certificates={documents}
+      fleetCertificates={documents} selectedVesselName="" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Par navire' }));
+    rerender(<FleetCertificateTimeline {...props} certificates={[waterReport]}
+      fleetCertificates={documents} selectedVesselName={goury.name} />);
+    expect(screen.getByRole('button', { name: 'Réduire' })).toBeVisible();
+    rerender(<FleetCertificateTimeline {...props} certificates={[{ ...waterReport }]}
+      fleetCertificates={[...documents]} selectedVesselName={goury.name} />);
+    expect(screen.getByRole('button', { name: 'Réduire' })).toBeVisible();
+    rerender(<FleetCertificateTimeline {...props} certificates={documents}
+      fleetCertificates={documents} selectedVesselName="" />);
+    expect(screen.getByRole('button', { name: 'janvier 2026 · 1 document échu' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Par navire' })).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('affiche les documents anciens rattachés par nom seul', () => {

@@ -73,8 +73,12 @@ describe('fleet certificate library tree', () => {
       findingCountByCertificate={new Map([[42, 1]])}
       findingsByCertificate={new Map([[42, [prescription]]])}
       formatDate={(value) => value}
+      onAddFinding={vi.fn()}
+      onDelete={vi.fn()}
       onDownload={vi.fn()}
       onOpenFinding={vi.fn()}
+      onRenew={vi.fn()}
+      onSchedule={vi.fn()}
       onSelect={vi.fn()}
       revealMatches={false}
     />);
@@ -89,8 +93,12 @@ describe('fleet certificate library tree', () => {
     const child = within(category).getByRole('treeitem', { name: 'Sous-catégorie 07.1 - Radeaux / HRU' });
     expect(child).toHaveAttribute('aria-expanded', 'false');
     await user.click(within(child).getByRole('button', { name: /07\.1 - Radeaux/ }));
-    expect(within(child).getByRole('button', { name: 'Prévisualiser Radeau de survie bâbord' })).toHaveAttribute('aria-expanded', 'false');
-    expect(within(child).queryByRole('region', { name: /Prescriptions de/ })).not.toBeInTheDocument();
+    const document = within(child).getByRole('treeitem', { name: 'Document Radeau de survie bâbord' });
+    const preview = within(document).getByRole('button', { name: 'Prévisualiser Radeau de survie bâbord' });
+    const download = within(document).getByRole('button', { name: 'Télécharger Radeau de survie bâbord' });
+    expect(preview).toHaveAttribute('aria-expanded', 'false');
+    expect(within(document).getAllByRole('button')).toEqual([preview, download]);
+    expect(within(document).queryByRole('region', { name: /Prescriptions de/ })).not.toBeInTheDocument();
   });
 
   it('places an LSA subcategory beneath its parent category', () => {
@@ -118,16 +126,25 @@ describe('fleet certificate library tree', () => {
     const onDownload = vi.fn();
     const onToggleSelection = vi.fn();
     const onOpenFinding = vi.fn();
-    const downloadable = { ...certificate, storageBucket: 'documents', storagePath: 'fleet/certificate.pdf' };
+    const onSchedule = vi.fn();
+    const onDelete = vi.fn();
+    const onRenew = vi.fn();
+    const onAddFinding = vi.fn();
+    const downloadable = { ...certificate, status: 'pending_validation' as const, storageBucket: 'documents', storagePath: 'fleet/certificate.pdf' };
     const other = { ...certificate, id: 43, documentTitle: 'Radeau de survie tribord' };
     render(<FleetCertificateLibraryTree
+      canManage
       certificates={[downloadable, other]}
       compact
       findingCountByCertificate={new Map([[42, 2]])}
       findingsByCertificate={new Map([[42, [prescription, observation]]])}
       formatDate={(value) => value}
+      onAddFinding={onAddFinding}
+      onDelete={onDelete}
       onDownload={onDownload}
       onOpenFinding={onOpenFinding}
+      onRenew={onRenew}
+      onSchedule={onSchedule}
       onSelect={onSelect}
       onToggleSelection={onToggleSelection}
       revealMatches
@@ -141,11 +158,26 @@ describe('fleet certificate library tree', () => {
     expect(document.getElementById(groupId!)).toHaveAttribute('hidden');
     expect(row).toHaveAttribute('aria-expanded', 'false');
     expect(unrelatedRow).not.toHaveAttribute('aria-expanded');
+    expect(row).toHaveAccessibleDescription('À valider 2027-08-19');
+    expect(row.querySelector('svg.lucide-file-text')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('checkbox', { name: 'Sélectionner Radeau de survie bâbord' }));
-    await user.click(screen.getByRole('button', { name: 'Télécharger Radeau de survie bâbord' }));
+    const checkbox = screen.getByRole('checkbox', { name: 'Sélectionner Radeau de survie bâbord' });
+    const header = row.parentElement!;
+    const actions = [
+      ['Programmer une visite pour', onSchedule], ['Supprimer', onDelete], ['Renouveler', onRenew],
+      ['Ajouter une prescription à', onAddFinding], ['Télécharger', onDownload],
+    ] as const;
+    const download = within(header).getByRole('button', { name: 'Télécharger Radeau de survie bâbord' });
+    expect([...header.children]).toEqual([checkbox.parentElement, row, download.parentElement]);
+    expect(screen.getByRole('checkbox', { name: 'Sélectionner Radeau de survie tribord' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Télécharger Radeau de survie tribord' })).toBeDisabled();
+
+    await user.click(checkbox);
     expect(onToggleSelection).toHaveBeenCalledWith(downloadable.id);
-    expect(onDownload).toHaveBeenCalledWith(downloadable);
+    for (const [label, action] of actions) {
+      await user.click(within(header).getByRole('button', { name: `${label} Radeau de survie bâbord` }));
+      expect(action).toHaveBeenCalledWith(downloadable);
+    }
     expect(onSelect).not.toHaveBeenCalled();
     expect(row).toHaveAttribute('aria-expanded', 'false');
 
@@ -153,6 +185,7 @@ describe('fleet certificate library tree', () => {
     await user.keyboard('{Enter}');
     const group = screen.getByRole('region', { name: groupName });
     expect(group).toHaveAttribute('id', groupId);
+    expect(group.parentElement).toBe(header.parentElement);
     expect(row).toHaveAttribute('aria-expanded', 'true');
     expect(onSelect).toHaveBeenNthCalledWith(1, downloadable);
     expect(within(group).getByRole('button', { name: /Vérifier le support/ })).toBeVisible();
@@ -184,6 +217,8 @@ describe('fleet certificate library tree', () => {
     expect(within(group).getByRole('button', { name: /Remplacer la sangle/ })).toBeVisible();
     const row = screen.getByRole('button', { name: 'Prévisualiser Radeau de survie bâbord' });
     expect(row).not.toHaveAttribute('aria-expanded');
+    expect(row.querySelector('svg.lucide-file-text')).toBeInTheDocument();
+    expect(group.parentElement).toBe(row.parentElement?.parentElement);
     fireEvent.click(row);
     expect(onSelect).toHaveBeenCalledWith(certificate);
     expect(group).toBeVisible();

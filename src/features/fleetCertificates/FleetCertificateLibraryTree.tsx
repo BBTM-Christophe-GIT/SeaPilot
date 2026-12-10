@@ -250,18 +250,34 @@ export function FleetCertificateLibraryTree({
         const expandable = compact && hasFindings;
         const findingsOpen = !expandable || openDocuments.has(certificate.id);
         const documentFindingsId = `${findingsId}-${certificate.id}`;
-        return <div aria-label={`Document ${certificate.documentTitle}`} key={certificate.id} role="treeitem">
-          <div className={`fcx-library-row-wrap${selectedCertificateId === certificate.id ? ' is-selected' : ''}`}>
+        const documentStatusId = compact ? `${documentFindingsId}-status` : undefined;
+        const documentFileId = compact && certificate.fileName ? `${documentFindingsId}-file` : undefined;
+        const documentExpiryId = compact && certificate.expiresOn ? `${documentFindingsId}-expiry` : undefined;
+        const expiryDate = formatDate(certificate.expiresOn);
+        const selectionControl = onToggleSelection ? (
+          <input
+            aria-label={`Sélectionner ${certificate.documentTitle}`}
+            checked={selectedDocumentIds.has(certificate.id)}
+            disabled={!hasFile}
+            onChange={() => onToggleSelection(certificate.id)}
+            title={hasFile ? 'Sélectionner pour le téléchargement' : 'Aucun fichier à télécharger'}
+            type="checkbox"
+          />
+        ) : null;
+        const actions = (
           <div className="fcx-library-document-actions">
-            {onToggleSelection ? <input aria-label={`Sélectionner ${certificate.documentTitle}`} checked={selectedDocumentIds.has(certificate.id)} disabled={!hasFile} onChange={() => onToggleSelection(certificate.id)} title={hasFile ? 'Sélectionner pour le téléchargement' : 'Aucun fichier à télécharger'} type="checkbox" /> : null}
+            {!compact ? selectionControl : null}
             {canManage && onSchedule ? <button aria-label={`Programmer une visite pour ${certificate.documentTitle}`} onClick={() => onSchedule(certificate)} title="Programmer une visite" type="button"><CalendarPlus size={15} /></button> : null}
             {canManage && onDelete ? <button aria-label={`Supprimer ${certificate.documentTitle}`} className="danger" onClick={() => onDelete(certificate)} title="Supprimer" type="button"><Trash2 size={15} /></button> : null}
             {canManage && onRenew ? <button aria-label={`Renouveler ${certificate.documentTitle}`} onClick={() => onRenew(certificate)} title="Renouveler" type="button"><RefreshCw size={15} /></button> : null}
             {canManage && onAddFinding ? <button aria-label={`Ajouter une prescription à ${certificate.documentTitle}`} onClick={() => onAddFinding(certificate)} title="Ajouter une prescription" type="button"><Flag size={15} /></button> : null}
             <button aria-label={`Télécharger ${certificate.documentTitle}`} disabled={!hasFile} onClick={() => onDownload(certificate)} title={hasFile ? 'Télécharger' : 'Aucun fichier à télécharger'} type="button"><Download size={15} /></button>
           </div>
+        );
+        const preview = (
           <button
             aria-controls={expandable ? documentFindingsId : undefined}
+            aria-describedby={compact ? [documentStatusId, documentFileId, documentExpiryId].filter(Boolean).join(' ') : undefined}
             aria-expanded={expandable ? findingsOpen : undefined}
             aria-label={`Prévisualiser ${certificate.documentTitle}`}
             className="fcx-library-row"
@@ -269,31 +285,55 @@ export function FleetCertificateLibraryTree({
               if (expandable) setOpenDocuments((current) => toggleKey(current, certificate.id));
               onSelect(certificate);
             }}
+            title={compact ? [certificate.documentTitle, certificate.fileName, certificate.expiresOn && expiryDate].filter(Boolean).join('\n') : undefined}
             type="button"
           >
-            <span>{expandable ? <ChevronRight aria-hidden="true" className="fcx-document-disclosure" size={14} /> : null}<FileText size={17} /><span><b>{certificate.documentTitle}</b><small>{certificate.fileName || (certificate.status === 'pending_validation' ? 'Document reçu · À valider' : 'Aucun fichier joint')}</small><small className="fcx-mobile-doc-meta">{formatDate(certificate.expiresOn)} · {getFleetCertificateStatusLabel(state)}</small></span>{actionCount > 0 && <i className="fcx-action-count">{actionCount} à traiter</i>}</span>
-            <span>{formatDate(certificate.expiresOn)}</span>
-            <em className={state}>{getFleetCertificateStatusLabel(state)}</em>
+            <span>
+              {expandable ? <ChevronRight aria-hidden="true" className="fcx-document-disclosure" size={14} /> : null}
+              {!compact ? <FileText size={17} /> : null}
+              <span>
+                <b>{certificate.documentTitle}</b>
+                <small className={compact ? 'fcx-document-filename' : undefined} id={documentFileId}>{certificate.fileName || (certificate.status === 'pending_validation' ? 'Document reçu · À valider' : 'Aucun fichier joint')}</small>
+                <small className="fcx-mobile-doc-meta" id={documentExpiryId}>{expiryDate}{!compact ? ` · ${getFleetCertificateStatusLabel(state)}` : null}</small>
+              </span>
+              {actionCount > 0 && <i className="fcx-action-count">{actionCount} à traiter</i>}
+            </span>
+            <span>{expiryDate}</span>
+            <em className={state} id={documentStatusId}>{getFleetCertificateStatusLabel(state)}</em>
           </button>
+        );
+        const findings = hasFindings ? (
+          <section aria-label={`Prescriptions de ${certificate.documentTitle}`} className="fcx-document-findings"
+            hidden={!findingsOpen} id={documentFindingsId}>
+            {findingsOpen ? (
+              <>
+                <h4>Prescriptions</h4>
+                <ul>{documentFindings.map((finding) => (
+                  <li key={finding.id}>
+                    <button onClick={() => onOpenFinding?.(certificate, finding.id)} type="button">
+                      <span>{finding.title}</span>
+                      <small>{FLEET_FINDING_STATUS_LABELS[finding.status]} · {formatDate(finding.treatmentDueOn)}</small>
+                    </button>
+                  </li>
+                ))}</ul>
+              </>
+            ) : null}
+          </section>
+        ) : null;
+        return <div aria-label={`Document ${certificate.documentTitle}`} key={certificate.id} role="treeitem">
+          <div className={`fcx-library-row-wrap${selectedCertificateId === certificate.id ? ' is-selected' : ''}`}>
+            {compact ? (
+              <>
+                <div className="fcx-library-document-header">
+                  {selectionControl ? <label className="fcx-library-document-check">{selectionControl}</label> : null}
+                  {preview}
+                  {actions}
+                </div>
+                {findings}
+              </>
+            ) : <>{actions}{preview}</>}
           </div>
-          {hasFindings ? (
-            <section aria-label={`Prescriptions de ${certificate.documentTitle}`} className="fcx-document-findings"
-              hidden={!findingsOpen} id={documentFindingsId}>
-              {findingsOpen ? (
-                <>
-                  <h4>Prescriptions</h4>
-                  <ul>{documentFindings.map((finding) => (
-                    <li key={finding.id}>
-                      <button onClick={() => onOpenFinding?.(certificate, finding.id)} type="button">
-                        <span>{finding.title}</span>
-                        <small>{FLEET_FINDING_STATUS_LABELS[finding.status]} · {formatDate(finding.treatmentDueOn)}</small>
-                      </button>
-                    </li>
-                  ))}</ul>
-                </>
-              ) : null}
-            </section>
-          ) : null}
+          {!compact ? findings : null}
         </div>;
       })}
     </div>;

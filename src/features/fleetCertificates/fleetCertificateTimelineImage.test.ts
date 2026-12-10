@@ -1,4 +1,7 @@
+import { createElement } from 'react';
+import { render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FleetCertificateTimeline } from './FleetCertificateTimeline';
 import { downloadBlob } from '../../lib/elementPng';
 import type { FleetCertificateVessel } from './fleetCertificateCategoryQueries';
 import type { FleetCertificateRecord } from './fleetCertificateQueries';
@@ -82,9 +85,8 @@ function chart(expanded: boolean, selectedVesselName = '') {
   svg.setAttribute('data-axis-end', String(Date.UTC(model.year + 2, 0, 1)));
   svg.innerHTML = model.rows.map(row => `<g data-timeline-track>
     <rect data-track-background x="${model.left}" y="${row.top}" width="${model.right - model.left}" height="${row.height}"/>
-    ${row.markers.map(marker => `<g data-icon="${marker.kind}" transform="translate(${marker.displayX} ${marker.y})">
+    ${row.markers.map(marker => `<g data-icon="${marker.kind}" transform="translate(${marker.x} ${marker.y})">
       <svg x="-8" y="-8" width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>
-      ${row.isSummary ? `<text data-occurrence-count="${marker.occurrences.length}">${marker.occurrences.length}</text>` : ''}
     </g>`).join('')}
   </g>`).join('');
   return { svg, model };
@@ -96,7 +98,8 @@ const compactText = (value: string | null | undefined) => value?.replace(/\s+/g,
 
 describe('Noms placés dans le calendrier PNG', () => {
   it.each([
-    { mode: 'Flotte', expanded: false, vessel: '' },
+    { mode: 'Toute la flotte dépliée', expanded: true, vessel: '' },
+    { mode: 'Navire sélectionné', expanded: false, vessel: goury.name },
     { mode: 'Par navire', expanded: true, vessel: goury.name },
   ])('inscrit chaque nom au niveau de son pictogramme en mode $mode', ({ expanded, vessel }) => {
     const { svg, model } = chart(expanded, vessel);
@@ -120,16 +123,35 @@ describe('Noms placés dans le calendrier PNG', () => {
         expect(compactText(label?.textContent)).toBe(compactText(longName));
       }
     });
-    if (!expanded) {
-      expect(prepared.querySelector('[data-occurrence-count="2"]')).toHaveTextContent('2');
-    }
     expect(prepared.textContent).not.toContain('Documents et échéances');
+  });
+
+  it('conserve les compteurs mensuels du calendrier replié à leur place dans le PNG', () => {
+    const certificates = [
+      { ...report, expiresOn: '2026-03-01' },
+      { ...reportOtherVessel, expiresOn: '2026-03-20' },
+      { ...longReport, expiresOn: '2026-09-10' },
+      { ...report, id: 99, expiresOn: '2027-01-21' },
+    ];
+    const { container } = render(createElement(FleetCertificateTimeline, {
+      certificates, fleetCertificates: certificates, vessels: [goury, suroit], today: '2026-12-10',
+      selectedCertificateId: null, selectedVesselName: '', onSelectDocument: vi.fn(), onSelectVessel: vi.fn(),
+    }));
+    const svg = container.querySelector<SVGSVGElement>('svg[data-expired-summary="true"]')!;
+    expect(svg).toBeTruthy();
+    const counts = (element: SVGSVGElement) => [...element.querySelectorAll('[data-expired-month]')].map(node => node.outerHTML);
+    const prepared = createFleetCertificateTimelineExportSvg(svg, [], () => { throw new Error('Une synthèse ne mesure pas de titres'); });
+    expect(counts(svg)).toHaveLength(2);
+    expect(counts(prepared)).toEqual(counts(svg));
+    expect(prepared.getAttribute('viewBox')).toBe(svg.getAttribute('viewBox'));
+    expect(prepared.querySelector('[data-icon], [data-export-document-title]')).toBeNull();
+    expect(prepared.textContent).not.toContain('Analyse d’eau');
   });
 
   it('sépare les titres autour de repères de même date et agrandit leur piste', () => {
     const { svg, model } = chart(true, goury.name);
     const gouryTrack = model.rows.findIndex(row => row.name === goury.name);
-    expect(gouryTrack).toBeGreaterThan(0);
+    expect(gouryTrack).toBeGreaterThanOrEqual(0);
     const markers = model.rows[gouryTrack].markers;
     expect(markers).toHaveLength(2);
     expect(markers[0].x).toBe(markers[1].x);

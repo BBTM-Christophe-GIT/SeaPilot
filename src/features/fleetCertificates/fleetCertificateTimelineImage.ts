@@ -1,6 +1,6 @@
 import { downloadBlob } from '../../lib/elementPng';
 import type { FleetCertificateRecord } from './fleetCertificateQueries';
-import { fleetCertificateTimelineCountWidth, type FleetCertificateTimelineRow } from './fleetCertificateTimelineModel';
+import type { FleetCertificateTimelineRow } from './fleetCertificateTimelineModel';
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const documentExtension = /\.(?:tar\.(?:gz|bz2|xz)|pdf|doc[xm]?|dot[xm]?|xls[xmb]?|xlt[xm]?|ppt[xm]?|pps[xm]?|od[fgpst]|rtf|txt|md|csv|tsv|jpe?g|jfif|png|gif|webp|tiff?|bmp|heic|heif|avif|svg|zip|7z|rar|tar|gz|bz2|xz|eml|msg|ics|kml|kmz|gpx|geojson|xml|json|html?|dwg|dxf)$/i;
@@ -70,7 +70,7 @@ function measureRows(rows: readonly FleetCertificateTimelineRow[], measure: (tex
   return rows.map(row => row.markers.map(marker => {
     const title = fleetCertificatePngDocumentTitle(marker.certificate);
     const lines = wrapFleetCertificatePngLine(title, titleWidth, measure);
-    const labelOffset = row.isSummary ? 17 + fleetCertificateTimelineCountWidth(marker.occurrences.length) : 15;
+    const labelOffset = 15;
     return {
       sourceX: marker.x, time: marker.time, title, lines, labelOffset,
       rightExtent: labelOffset + Math.max(0, ...lines.map(measure)),
@@ -192,12 +192,14 @@ export function createFleetCertificateTimelineExportSvg(
   rows: readonly FleetCertificateTimelineRow[],
   measure: (text: string) => number,
 ): SVGSVGElement {
-  const layout = layoutExport(svg, rows, measure);
   const clone = svg.cloneNode(true) as SVGSVGElement;
   clone.removeAttribute('style');
   for (const token of Array.from(svg.style)) {
     if (token.startsWith('--sp-')) clone.style.setProperty(token, svg.style.getPropertyValue(token));
   }
+  // Monthly counts already have their final positions. Only individual documents need label layout.
+  if (svg.dataset.expiredSummary === 'true') return clone;
+  const layout = layoutExport(svg, rows, measure);
   setSvgNumber(clone, 'width', layout.width);
   setSvgNumber(clone, 'height', layout.height);
   clone.setAttribute('viewBox', `0 0 ${layout.width} ${layout.height}`);
@@ -238,7 +240,6 @@ export function createFleetCertificateTimelineExportSvg(
       setSvgNumber(frame, 'height', position.height - 4);
     }
     for (const label of track.querySelectorAll('[data-track-label]')) setSvgNumber(label, 'y', position.top + 19);
-    for (const leader of track.querySelectorAll('[data-timeline-leader]')) leader.remove();
     const markers = track.querySelectorAll<SVGGElement>('g[data-icon]');
     if (markers.length !== position.markers.length) throw new Error('Impossible d’associer les repères aux documents.');
     markers.forEach((marker, index) => addMarkerTitle(marker, position.markers[index]));
