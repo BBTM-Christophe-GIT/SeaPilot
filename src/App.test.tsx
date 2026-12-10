@@ -247,7 +247,7 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: 'Certificats flotte' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Menu des certificats flotte' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Frise des échéances' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Calendrier des Visites' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Documents' })).toBeVisible();
     expect(await screen.findByRole('button', { name: /Fiche navire.*COTENTIN/ })).toBeVisible();
     expect(await screen.findByRole('heading', { name: 'Informations du document' })).toBeVisible();
