@@ -21,6 +21,16 @@ function memoryStore(initial: ReleaseNoteState[] = []) {
 }
 
 describe('ReleaseNotes', () => {
+  it('lets visitors open updates manually in the visual demo without marking them read', async () => {
+    const store = memoryStore();
+    render(<ReleaseNotes client={{} as never} openOnLoad={false} storeOverride={store} notes={[newer]} />);
+    const trigger = await screen.findByRole('button', { name: /Notes de mise à jour.*1 non lue/ });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(store.save).not.toHaveBeenCalled();
+    await userEvent.click(trigger);
+    expect(await screen.findByRole('dialog')).toHaveTextContent(newer.title);
+  });
+
   it.each<RoleKey>(['admin', 'direction', 'armement', 'capitaine', 'marin'])('shows the latest relevant update first to the %s profile', async (role) => {
     const store = memoryStore();
     render(<ReleaseNotes client={{} as never} roles={[role]} storeOverride={store} />);

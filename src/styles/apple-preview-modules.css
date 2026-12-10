@@ -7,7 +7,7 @@
     --apple-sheet-shadow: 0 18px 55px rgb(25 31 44 / 19%);
   }
 
-  html[data-seapilot-design="apple"] :is(.sp-module-header, .fcx-compact-hero, .planning-command-header) h1 {
+  html[data-seapilot-design="apple"] .app-shell .content-area :is(.sp-module-header, .fcx-compact-hero, .planning-command-header, .manager-home-intro) h1 {
     color: var(--sp-heading);
     font-weight: 720;
     letter-spacing: -.042em;
@@ -20,7 +20,7 @@
     box-shadow: var(--sp-shadow);
   }
 
-  html[data-seapilot-design="apple"] :is(.sp-toolbar, .sp-filters) {
+  html[data-seapilot-design="apple"] .app-shell .content-area :is(.sp-toolbar, .sp-filters) {
     border-color: var(--sp-border);
     background: var(--sp-surface-subtle);
   }
@@ -43,7 +43,7 @@
   }
 
   /* Keep the same ribbon grid and action order at every viewport. */
-  html[data-seapilot-design="apple"] .planning-module-toolbar {
+  html[data-seapilot-design="apple"] .app-shell .content-area .planning-module-toolbar {
     border-color: var(--sp-border);
     border-radius: var(--sp-panel-radius);
     background: linear-gradient(180deg, var(--sp-surface), var(--sp-surface-subtle));
@@ -79,7 +79,7 @@
     letter-spacing: .045em;
   }
 
-  html[data-seapilot-design="apple"] .planning-ribbon-command:not(.is-utility) {
+  html[data-seapilot-design="apple"] .app-shell .content-area .planning-ribbon-command:not(.is-utility) {
     grid-template-rows: 24px minmax(0, 1fr);
     gap: 2px;
     padding-block: 4px;
@@ -96,7 +96,7 @@
     color: var(--sp-primary);
   }
 
-  html[data-seapilot-design="apple"] .planning-ribbon-command:not(:disabled):is(:hover, [aria-expanded="true"], [aria-pressed="true"], .is-active) {
+  html[data-seapilot-design="apple"] .app-shell .content-area .planning-ribbon-command:not(:disabled):is(:hover, [aria-expanded="true"], [aria-pressed="true"], .is-active) {
     border-color: var(--sp-border);
     background: var(--sp-primary-soft);
     color: var(--sp-primary-hover);
@@ -219,11 +219,39 @@
     font-weight: 610;
   }
 
-  html[data-seapilot-design="apple"] :is(.fleet-navigator .fleet-kind-tabs, .fcx-unified-library .fcx-library-controls > div, .planning-perspective-switch, .planning-grouping-switch, .planning-billing-tabs) > button:is(.active, .is-active, [aria-selected="true"]) {
+  html[data-seapilot-design="apple"] .app-shell .content-area :is(.fleet-navigator .fleet-kind-tabs, .fcx-unified-library .fcx-library-controls > div, .planning-perspective-switch, .planning-grouping-switch, .planning-billing-tabs) > button:is(.active, .is-active, [aria-selected="true"]) {
     border-color: transparent;
     background: var(--sp-surface);
     box-shadow: var(--apple-segment-shadow);
     color: var(--sp-primary-hover);
+  }
+
+  html[data-seapilot-design="apple"] .fcx-unified-navigator .fleet-kind-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  html[data-seapilot-design="apple"] .fcx-unified-navigator .fleet-kind-tabs > button {
+    min-width: 0;
+    justify-content: center;
+    gap: 2px;
+    padding-inline: 1px;
+    font-size: .75rem;
+  }
+
+  html[data-seapilot-design="apple"] .fcx-unified-navigator .fleet-kind-tabs > button svg {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .content-area .fcx-unified-navigator .fleet-kind-tabs > button strong {
+    min-width: 0;
+    padding-inline: 2px;
+    background: transparent;
+    color: var(--sp-muted);
+    font-size: .6875rem;
+    font-variant-numeric: tabular-nums;
   }
 
   html[data-seapilot-design="apple"] :is(.fleet-navigator .fleet-search, .fcx-unified-library .fcx-library-controls > label) {
@@ -368,6 +396,22 @@
 
   html[data-seapilot-design="apple"] .manager-home-queue-row:hover {
     background: var(--sp-surface-subtle);
+  }
+}
+
+@container app-content (max-width: 800px) {
+  html[data-seapilot-design="apple"] .fcx-unified-grid:has(.fcx-unified-navigator) {
+    grid-template-rows: minmax(min(210px, 25dvh), 1.35fr) minmax(76px, 1fr) minmax(54px, 1fr);
+  }
+
+  html[data-seapilot-design="apple"] .fcx-unified-navigator .fleet-navigator > .fleet-roster {
+    gap: var(--sp-space-1);
+  }
+}
+
+@media screen and (max-width: 380px) {
+  html[data-seapilot-design="apple"] .fcx-unified-navigator .fleet-roster > header {
+    position: static;
   }
 }
 

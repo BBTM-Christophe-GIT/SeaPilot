@@ -29,7 +29,7 @@ export function installDesignDemoClient(client: SupabaseClient): void {
 
 export function getSupabaseClient(): SupabaseClient {
   if (import.meta.env.SEAPILOT_APPLE_DEMO === true && !cachedClient) {
-    throw new Error('Le client de démonstration SeaPilot est indisponible.');
+    throw new Error('Le client de dÃ©monstration SeaPilot est indisponible.');
   }
   if (!cachedClient) {
     cachedClient = createSupabaseBrowserClient();
