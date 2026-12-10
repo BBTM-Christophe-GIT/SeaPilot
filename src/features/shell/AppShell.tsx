@@ -1,5 +1,6 @@
 import { SeaPilotLogo } from '../../components/SeaPilotLogo';
 import { UserAvatar } from '../../components/UserAvatar';
+import { DesignPreviewSwitch } from '../preview/DesignPreviewSwitch';
 import { PersonalPlanningCalendar } from '../planning/PersonalPlanningCalendar';
 import { MailShortcutHeader } from './MailShortcutHeader';
 import { useGmailUnreadCount } from '../mailbox/useGmailUnreadCount';
@@ -51,7 +52,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, NavLink, Outlet, useLocation, useMatch } from 'react-router-dom';
 import { ReleaseNotes } from '../releaseNotes/ReleaseNotes';
 import { LIFTING_SECTIONS } from '../lifting/liftingSections';
@@ -218,6 +219,10 @@ function getInitials(displayName: string): string {
 }
 
 export function AppShell({ rolesOverride, client = supabase, previewMode = false }: AppShellProps) {
+  const designPreview = previewMode && import.meta.env.SEAPILOT_APPLE_DEMO === true;
+  const mobileNavigationId = useId();
+  const mobileNavigationTrigger = useRef<HTMLButtonElement>(null);
+  const mobileNavigationClose = useRef<HTMLButtonElement>(null);
   const { session, signOut } = useAuth();
   const location = useLocation();
   const sessionUserId = session?.user.id;
@@ -343,6 +348,12 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
     setIsUserMenuOpen(false);
     setIsNotificationsOpen(false);
   }, [location.key, location.pathname]);
+
+  useEffect(() => {
+    if (!designPreview || !isMobileNavigationOpen) return;
+    const frame = window.requestAnimationFrame(() => mobileNavigationClose.current?.focus({ preventScroll: true }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [designPreview, isMobileNavigationOpen]);
 
   useEffect(() => {
     if (previewMode) {
@@ -565,6 +576,29 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
     });
   }
 
+  function closeMobileNavigation() {
+    setIsMobileNavigationOpen(false);
+    if (designPreview) mobileNavigationTrigger.current?.focus({ preventScroll: true });
+  }
+
+  function handleMobileNavigationKey(event: KeyboardEvent<HTMLElement>) {
+    if (event.defaultPrevented || !mobileNavigationClose.current?.getClientRects().length) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeMobileNavigation();
+    } else if (event.key === 'Tab') {
+      const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), a[href]:not([aria-disabled="true"])',
+      )).filter(control => control.getClientRects().length > 0);
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (event.shiftKey ? event.target === first : event.target === last) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    }
+  }
+
   if (isLoadingRoles || isLoadingPerson) {
     return <div className="auth-loading">Chargement des droits...</div>;
   }
@@ -591,16 +625,19 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
       <button
         aria-label="Fermer la navigation"
         className={`sidebar-backdrop${isMobileNavigationOpen ? ' is-visible' : ''}`}
-        onClick={() => setIsMobileNavigationOpen(false)}
+        onClick={closeMobileNavigation}
         type="button"
       />
-      <aside className={`sidebar${isMobileNavigationOpen ? ' is-mobile-open' : ''}`}>
+      <aside className={`sidebar${isMobileNavigationOpen ? ' is-mobile-open' : ''}`}
+        id={designPreview ? mobileNavigationId : undefined}
+        onKeyDown={designPreview && isMobileNavigationOpen ? handleMobileNavigationKey : undefined}>
         <div className="brand-block">
           <SeaPilotLogo />
           <button
             aria-label="Fermer le menu"
             className="sidebar-mobile-close"
-            onClick={() => setIsMobileNavigationOpen(false)}
+            onClick={closeMobileNavigation}
+            ref={mobileNavigationClose}
             type="button"
           >
             <X aria-hidden="true" size={20} />
@@ -722,7 +759,7 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
         </nav>
 
         <div className="sidebar-footer">
-          <ReleaseNotes key={`${previewMode ? 'preview' : sessionUserId}-${roles.join(',')}`} client={client} userId={sessionUserId} previewMode={previewMode} roles={roles} />
+          <ReleaseNotes openOnLoad={import.meta.env.SEAPILOT_APPLE_DEMO !== true} key={`${previewMode ? 'preview' : sessionUserId}-${roles.join(',')}`} client={client} userId={sessionUserId} previewMode={previewMode} roles={roles} />
           <button
             aria-label={isSidebarCollapsed ? 'Agrandir le menu' : 'Réduire le menu'}
             className="sidebar-collapse-button"
@@ -743,9 +780,12 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
         <header className="topbar">
           <div className="topbar-context">
             <button
+              aria-controls={designPreview ? mobileNavigationId : undefined}
+              aria-expanded={designPreview ? isMobileNavigationOpen : undefined}
               aria-label="Ouvrir la navigation"
               className="topbar-menu-button"
               onClick={() => setIsMobileNavigationOpen(true)}
+              ref={mobileNavigationTrigger}
               type="button"
             >
               <Menu aria-hidden="true" size={20} />
@@ -756,6 +796,7 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
             {previewMode ? <span className="preview-mode-badge">Préversion · données de démonstration</span> : null}
           </div>
 
+          {designPreview ? <DesignPreviewSwitch /> : null}
           <div className="topbar-actions">
             <div className="topbar-notifications">
               <button aria-expanded={isNotificationsOpen} aria-label={`Notifications${notificationCount ? `, ${notificationCount} élément(s) à traiter` : ''}`} className="topbar-icon-button" onClick={() => { if (!isNotificationsOpen) { window.dispatchEvent(new Event(PLANNING_NOTIFICATIONS_CHANGED)); window.dispatchEvent(new Event(DISCIPLINARY_NOTIFICATIONS_CHANGED)); } setIsNotificationsOpen((open) => !open); setIsUserMenuOpen(false); }} type="button">

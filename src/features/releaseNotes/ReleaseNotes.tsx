@@ -15,12 +15,13 @@ interface Props {
   client: SupabaseClient;
   userId?: string;
   previewMode?: boolean;
+  openOnLoad?: boolean;
   notes?: readonly ReleaseNote[];
   roles?: readonly RoleKey[];
   storeOverride?: ReleaseNoteStore;
 }
 
-export function ReleaseNotes({ client, userId, previewMode = false, notes = RELEASE_NOTES, roles = NO_ROLES, storeOverride }: Props) {
+export function ReleaseNotes({ client, userId, previewMode = false, openOnLoad = true, notes = RELEASE_NOTES, roles = NO_ROLES, storeOverride }: Props) {
   const store = useMemo(() => storeOverride || (previewMode ? createPreviewReleaseNoteStore() : userId ? createReleaseNoteStore(client, userId) : null), [client, userId, previewMode, storeOverride]);
   const [states, setStates] = useState<ReleaseNoteState[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -43,7 +44,7 @@ export function ReleaseNotes({ client, userId, previewMode = false, notes = RELE
         const rows = await store!.load();
         if (cancelled || pending.current || request !== requestId.current) return;
         setStates(rows); setLoaded(true); setError('');
-        if (ordered.some((note) => !rows.some((row) => row.note_id === note.id))) {
+        if (openOnLoad && ordered.some((note) => !rows.some((row) => row.note_id === note.id))) {
           setOpenedNotes((current) => current || ordered.filter((note) => !rows.some((row) => row.note_id === note.id && row.read_at)));
         }
       } catch {
@@ -53,7 +54,7 @@ export function ReleaseNotes({ client, userId, previewMode = false, notes = RELE
     void load();
     window.addEventListener('focus', load);
     return () => { cancelled = true; window.removeEventListener('focus', load); };
-  }, [store, ordered]);
+  }, [store, ordered, openOnLoad]);
 
   async function openNotes() {
     if (!store || pending.current) return;

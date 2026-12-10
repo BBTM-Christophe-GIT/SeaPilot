@@ -3815,6 +3815,10 @@ export const previewSupabaseClient = {
     : createPreviewQuery({ data: null, error: PREVIEW_WRITE_ERROR })),
   rpc: (functionName: string, args?: Record<string, unknown>) => previewRpc(functionName, args),
   auth: {
+    // The design demo also mounts AuthProvider. It never needs a live session.
+    getSession: async () => ({ data: { session: null }, error: null }),
+    onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+    signOut: async () => ({ error: null }),
     getUser: () => Promise.resolve({ data: { user: { id: 'preview-user', email: 'preview@bbtm.local' } }, error: null }),
   },
   functions: {
