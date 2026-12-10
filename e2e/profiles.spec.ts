@@ -469,16 +469,17 @@ for (const profile of profiles) {
       await expect(title).toBeInViewport();
       await expect(title).toHaveCSS('white-space', 'nowrap');
       await expect(title).toHaveCSS('--planning-mission-angle', '25deg');
-      const diagonal = (node: Element) => {
-        const { b: sine, d: cosine } = new DOMMatrixReadOnly(getComputedStyle(node).transform);
-        const height = (node as HTMLElement).offsetHeight;
-        const box = node.getBoundingClientRect();
-        return { x: box.x + sine * height, y: box.y, height, sine, cosine };
-      };
       await expect.poll(async () => {
-        const [cell, nextCell, bar, nextBar, caption, nextCaption, firstDiagonal, secondDiagonal] = await Promise.all([
+        const diagonals = Promise.all([title, nextTitle].map(locator => locator.evaluate(node => {
+          const browser = node.ownerDocument.defaultView;
+          const { b: sine, d: cosine } = new browser.DOMMatrixReadOnly(browser.getComputedStyle(node).transform);
+          const height = node.clientHeight;
+          const box = node.getBoundingClientRect();
+          return { x: box.x + sine * height, y: box.y, height, sine, cosine };
+        })));
+        const [cell, nextCell, bar, nextBar, caption, nextCaption, [firstDiagonal, secondDiagonal]] = await Promise.all([
           dayCell.boundingBox(), nextDayCell.boundingBox(), mission.boundingBox(), nextMission.boundingBox(),
-          title.boundingBox(), nextTitle.boundingBox(), title.evaluate(diagonal), nextTitle.evaluate(diagonal),
+          title.boundingBox(), nextTitle.boundingBox(), diagonals,
         ]);
         if (!cell || !nextCell || !bar || !nextBar || !caption || !nextCaption) return null;
         const center = (box: { x: number; width: number }) => box.x + box.width / 2;
