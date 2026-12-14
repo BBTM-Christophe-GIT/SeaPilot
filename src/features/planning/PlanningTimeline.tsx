@@ -1247,7 +1247,7 @@ function PlanningCrewTimelineRowContent({
         const placement = dateGridPlacement(absence.startsOn, absence.endsOn, days);
         if (!placement) return null;
         const pluralLabel = planningAbsenceUsesPluralLabel(absence.absenceType);
-        const movable = canMoveApprovedAbsences && absence.status === 'approved' && ['leave', 'rtt'].includes(absence.absenceType);
+        const movable = !absence.simulated && canMoveApprovedAbsences && absence.status === 'approved' && ['leave', 'rtt'].includes(absence.absenceType);
         const statusLabel = absence.status === 'approved'
           ? pluralLabel ? 'Validés' : 'Validée'
           : absence.status === 'rejected'

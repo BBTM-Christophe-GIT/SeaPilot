@@ -381,11 +381,7 @@ function createClient(options: {
       return { select: vi.fn().mockReturnValue({ order: vesselOrder }) };
     }
     if (table === 'people') {
-      return {
-        select: vi.fn().mockReturnValue({
-          order: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: options.people ?? [captainRow, crewRow], error: null }) }),
-        }),
-      };
+      return pagedPeopleRead(() => options.people ?? [captainRow, crewRow], vi.fn());
     }
     if (table === 'planning_crew_balance_checkpoints') {
       return { select: vi.fn().mockReturnValue({ order: vi.fn().mockReturnValue({ range: vi.fn().mockResolvedValue({ data: [], error: null }) }) }) };
@@ -446,10 +442,14 @@ function createClient(options: {
       return { select: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: options.derogations ?? [], error: null }) }) };
     }
     if (table === 'planning_absences') {
-      return { select: vi.fn().mockReturnValue({ order: vi.fn().mockImplementation(() => {
-        const response = nextAuxiliaryResponse('absences', options.absences);
-        return Object.assign(response, { eq: () => response });
-      }) }) };
+      const response = nextAuxiliaryResponse('absences', options.absences);
+      return { select: () => Object.assign(response, {
+        order: () => response,
+        eq: () => response,
+        range: (start: number, end: number) => response.then(result => ({
+          ...result, data: result.data?.slice(start, end + 1) ?? null,
+        })),
+      }) };
     }
     if (table === 'service_providers') {
       return { select: () => ({ eq: () => ({ order: () => nextAuxiliaryResponse('providers') }) }) };
@@ -1540,6 +1540,9 @@ describe('PlanningPage cockpit', () => {
     const menu = screen.getByRole('navigation', { name: 'Menu du planning' });
     expect(within(menu).getByRole('group', { name: 'ARMEMENT' })).toBeInTheDocument();
     expect(within(menu).getByRole('group', { name: 'Gestion des congés' })).toHaveClass('is-centered');
+    expect(within(menu).getByRole('group', { name: 'Gestion des congés' })).toContainElement(
+      within(menu).getByRole('button', { name: 'Statut collectif' }),
+    );
     expect(within(menu).queryByRole('group', { name: 'NAVIRES' })).not.toBeInTheDocument();
     expect(within(menu).getByRole('group', { name: 'Aide à la décision' })).toBeInTheDocument();
     expect(within(menu).getByRole('group', { name: 'Documents' })).toBeInTheDocument();
@@ -1955,6 +1958,7 @@ describe('PlanningPage cockpit', () => {
     render(<PlanningPage client={client as never} roles={['marin']} />);
 
     await screen.findByRole('heading', { name: 'Planning' });
+    expect(screen.queryByRole('button', { name: 'Statut collectif' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Export SILAE' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Équipages' })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Flotte' })).toHaveAttribute('aria-selected', 'true');
@@ -2014,6 +2018,7 @@ describe('PlanningPage cockpit', () => {
     render(<PlanningPage client={client as never} roles={['capitaine']} />);
 
     await screen.findByRole('heading', { name: 'Planning' });
+    expect(screen.queryByRole('button', { name: 'Statut collectif' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Équipages' })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Flotte' })).toHaveAttribute('aria-selected', 'true');
     expect(client.from).not.toHaveBeenCalledWith('planning_crew_balance_checkpoints');

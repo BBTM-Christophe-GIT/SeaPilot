@@ -15,6 +15,7 @@ import type {
 } from './planningP12';
 import { assertPlanningDateTimeRange, planningEntityId } from './planningValidation';
 
+const ABSENCE_PAGE_SIZE = 1_000;
 const ABSENCE_SELECT = 'id, person_id, absence_type, starts_at, ends_at, reason, status, requested_by, reviewed_by, reviewed_at, review_comment, created_at, updated_at';
 const CONFLICT_CASE_SELECT = 'id, conflict_key, conflict_type, severity, title, description, person_id, vessel_id, assignment_id, project_id, handover_id, absence_id, starts_on, ends_on, owner_id, owner_name, priority, status, last_comment, derogation_id, first_seen_at, last_seen_at, resolved_at, updated_at';
 const CONFLICT_HISTORY_SELECT = 'id, case_id, action, comment, payload, changed_by, changed_by_name, changed_at';
@@ -124,14 +125,19 @@ export function mapPlanningAbsenceRows(rows: AbsenceRow[]): PlanningAbsenceRecor
 }
 
 export async function fetchPlanningAbsences(client: SupabaseClient, personId?: number | null): Promise<PlanningAbsenceRecord[]> {
-  let query = client
-    .from('planning_absences')
-    .select(ABSENCE_SELECT)
-    .order('starts_at', { ascending: false });
-  if (personId !== undefined) query = query.eq('person_id', personId ?? -1);
-  const { data, error } = await query;
-  if (error) throwPlanningDataError('load-planning-absences', 'Impossible de charger les demandes de congés.', error);
-  return mapPlanningAbsenceRows((data || []) as AbsenceRow[]);
+  const rows: AbsenceRow[] = [];
+  for (let start = 0; ; start += ABSENCE_PAGE_SIZE) {
+    let query = client.from('planning_absences').select(ABSENCE_SELECT);
+    if (personId !== undefined) query = query.eq('person_id', personId ?? -1);
+    const { data, error } = await query
+      .order('starts_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(start, start + ABSENCE_PAGE_SIZE - 1);
+    if (error) throwPlanningDataError('load-planning-absences', 'Impossible de charger les demandes de congés.', error);
+    const page = (data || []) as AbsenceRow[];
+    rows.push(...page);
+    if (page.length < ABSENCE_PAGE_SIZE) return mapPlanningAbsenceRows(rows);
+  }
 }
 
 export function mapPlanningConflictCaseRows(rows: ConflictCaseRow[]): PlanningConflictCaseRecord[] {
@@ -180,10 +186,8 @@ export async function fetchPlanningP12Data(
   client: SupabaseClient,
   options: { absencePersonId?: number | null; absencesOnly?: boolean } = {},
 ): Promise<PlanningP12Data> {
-  let absenceQuery = client.from('planning_absences').select(ABSENCE_SELECT).order('starts_at', { ascending: false });
-  if (options.absencePersonId !== undefined) absenceQuery = absenceQuery.eq('person_id', options.absencePersonId ?? -1);
-  const [absencesResult, casesResult, historyResult, matrices] = await Promise.all([
-    absenceQuery,
+  const [absences, casesResult, historyResult, matrices] = await Promise.all([
+    fetchPlanningAbsences(client, options.absencePersonId),
     options.absencesOnly
       ? Promise.resolve({ data: [], error: null })
       : client.from('planning_conflict_cases').select(CONFLICT_CASE_SELECT).order('last_seen_at', { ascending: false }),
@@ -192,10 +196,10 @@ export async function fetchPlanningP12Data(
       : client.from('planning_conflict_case_history').select(CONFLICT_HISTORY_SELECT).order('changed_at', { ascending: false }),
     options.absencesOnly ? Promise.resolve([]) : fetchPlanningManningMatrices(client),
   ]);
-  const failed = [absencesResult, casesResult, historyResult].find((result) => result.error);
+  const failed = [casesResult, historyResult].find((result) => result.error);
   if (failed?.error) throwPlanningDataError('load-planning-p12', 'Impossible de charger les absences et conflits.', failed.error);
   return {
-    absences: mapPlanningAbsenceRows((absencesResult.data || []) as AbsenceRow[]),
+    absences,
     conflictCases: mapPlanningConflictCaseRows((casesResult.data || []) as ConflictCaseRow[]),
     conflictHistory: mapPlanningConflictHistoryRows((historyResult.data || []) as ConflictHistoryRow[]),
     matrices,

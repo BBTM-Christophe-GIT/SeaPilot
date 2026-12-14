@@ -1,6 +1,6 @@
 # SeaPilot — architecture et audit du module Planning
 
-Dernière mise à jour : 14 juillet 2026
+Dernière mise à jour le 14 décembre 2026
 Périmètre audité : route `/modules/planning`, composants React, accès Supabase, migrations SQL, RLS, rôles, tests et rendu responsive.
 
 ## 1. Synthèse
@@ -10,6 +10,16 @@ Le Planning SeaPilot est un cockpit React/Vite connecté aux données réelles S
 Le socle existant est fonctionnel pour consulter et corriger le planning : vues Jour/Semaine/Deux semaines/Mois/An, filtres métier, zoom, plein écran, création, modification, duplication, glisser-déposer, changement de navire, redimensionnement, formulaires rapide/complet, export CSV, alertes documentaires et audit des écritures. Les mutations simples mettent à jour l’instantané React sans recharger l’ensemble du Planning et restaurent la valeur précédente si Supabase refuse l’écriture. P0.4 sépare désormais préparation, validation, publication, administration et lecture dans une matrice d’actions appliquée à la fois par React, les RPC et les politiques RLS.
 
 Le premier lot P0 du 13 juillet 2026 a ajouté le moteur central de contrôle des affectations, ses niveaux configurables et le centre de conflits. Le lot de publication qui suit ajoute un workflow administrateur Soumettre → Valider → Publier, un verrou PostgreSQL couvrant les quatre sources d’événements existantes et un instantané immuable à chaque version publiée. Les règles utilisent les données Planning et RH existantes ; aucune donnée fictive et aucune table d’événements concurrente n’ont été créées.
+
+### Statut collectif
+
+Dans **Planning → Flotte → Gestion des congés → Statut collectif**, les profils Admin, Direction et Armement choisissent Congés, RTT, Formation ou Récupération et une période de 1 à 366 jours inclus. Le motif est facultatif. **Voir l’aperçu** présente les dates proposées et les dates préservées pour chaque salarié. Une journée correspond ici à un salarié et une date, avant application des règles habituelles des compteurs.
+
+Le calcul inclut les salariés actifs de la société, y compris les sédentaires et les personnes sans navire, dans les limites de leur contrat, indépendamment des filtres. Les fiches génériques d’équipage sans fonction sont exclues. Une affectation même provisoire, un travail enregistré même partiel, un statut journalier, une période déjà renseignée ou une absence demandée ou approuvée protège le jour concerné. Sur une fermeture du lundi au vendredi, une mission le mercredi laisse donc deux périodes disponibles, lundi et mardi puis jeudi et vendredi. Les jours sont calendaires, dans le fuseau Europe/Paris.
+
+La migration `20261214120000_planning_collective_status.sql` doit précéder l’activation du bouton sur une base réelle. Le premier appel de `planning_collective_status` avec `p_expected` nul reste en lecture seule. La confirmation renvoie le détail des plages. Le serveur recalcule ce détail sous verrou et refuse une sélection périmée ou une écriture concurrente. La transaction appelle `save_planning_absence` puis `review_planning_absence` pour chaque plage libre et valide immédiatement les absences. Toute erreur annule le lot. Les écritures concurrentes sur les tables sources peuvent attendre pendant la transaction, y compris pour les autres sociétés. Les règles individuelles d’historique, de notification et de décompte restent en vigueur.
+
+La démonstration utilise uniquement des données fictives en mémoire. Un rechargement de la page efface la simulation. Les tests de la base isolée figurent dans `supabase/tests/planning_collective_status_test.sql`.
 
 ### Phase P0.1 — stabilisation des fondations
 

@@ -1256,15 +1256,20 @@ export async function fetchVessels(client: SupabaseClient, vesselId?: number): P
 
 export async function fetchPlanningPeople(client: SupabaseClient, personIds?: readonly number[]): Promise<PlanningPerson[]> {
   if (personIds && !personIds.length) return [];
-  let query = client.from('people').select(PLANNING_PERSON_SELECT);
-  if (personIds) query = query.in('id', personIds);
-  const { data, error } = await query
-    .order('last_name', { ascending: true })
-    .order('first_name', { ascending: true });
-
-  if (error) throwPlanningDataError('load-people', 'Impossible de charger les marins.', error);
-
-  return mapPlanningPeopleRows((data || []) as PlanningPersonRow[]);
+  const rows: PlanningPersonRow[] = [];
+  for (let start = 0; ; start += PLANNING_READ_PAGE_SIZE) {
+    let query = client.from('people').select(PLANNING_PERSON_SELECT);
+    if (personIds) query = query.in('id', personIds);
+    const { data, error } = await query
+      .order('last_name', { ascending: true })
+      .order('first_name', { ascending: true })
+      .order('id', { ascending: true })
+      .range(start, start + PLANNING_READ_PAGE_SIZE - 1);
+    if (error) throwPlanningDataError('load-people', 'Impossible de charger les marins.', error);
+    const page = (data || []) as PlanningPersonRow[];
+    rows.push(...page);
+    if (page.length < PLANNING_READ_PAGE_SIZE) return mapPlanningPeopleRows(rows);
+  }
 }
 
 export async function fetchPlanningBoardRows(client: SupabaseClient): Promise<PlanningBoardRowRecord[]> {
