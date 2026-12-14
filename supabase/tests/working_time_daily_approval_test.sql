@@ -2,6 +2,29 @@ begin;
 
 select no_plan();
 
+select ok(
+  public.working_time_captain_approval_date_allowed(
+    (statement_timestamp() at time zone 'Europe/Paris')::date - 730
+  ),
+  'captain approval has no lookback limit even after the manual entry cutoff'
+);
+select ok(
+  public.working_time_captain_approval_date_allowed(
+    (statement_timestamp() at time zone 'Europe/Paris')::date
+  ),
+  'captains may validate work dated today in Paris'
+);
+select ok(
+  not public.working_time_captain_approval_date_allowed(
+    (statement_timestamp() at time zone 'Europe/Paris')::date + 1
+  ),
+  'captains cannot validate future work dates'
+);
+select ok(
+  not public.working_time_captain_approval_date_allowed(null),
+  'a missing work date does not authorise captain validation'
+);
+
 select has_table(
   'public', 'working_time_day_approvals',
   'daily work-time workflow state is stored independently from the monthly register'
