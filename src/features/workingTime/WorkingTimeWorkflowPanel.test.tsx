@@ -193,14 +193,14 @@ describe('WorkingTimeWorkflowPanel', () => {
     vi.mocked(fetchWorkingTimeDayContext).mockResolvedValue(defaultDayContext);
   });
 
-  function renderDayPlanner(canEdit = true) {
+  function renderDayPlanner(canEdit = true, canModifyRecordedData = false) {
     const data = workspace('draft');
     data.signatures = [];
     data.intervals[0] = {
       ...data.intervals[0], startsAt: '2026-08-03T05:00:00Z', endsAt: '2026-08-03T10:00:00Z',
     };
     data.policies[0] = { ...data.policies[0], nightStartsAt: '20:00:00', nightEndsAt: '06:00:00' };
-    vi.mocked(fetchWorkingTimeDayContext).mockResolvedValue({ ...defaultDayContext, canEdit });
+    vi.mocked(fetchWorkingTimeDayContext).mockResolvedValue({ ...defaultDayContext, canEdit, canModifyRecordedData });
     vi.mocked(fetchWorkingTimeAssignmentAnalysis).mockResolvedValueOnce(analysisResult({
       assignmentCoverage: [{
         assignmentId: 1, scopeStartsAt: '2026-08-03T00:00:00Z', scopeEndsAt: '2026-08-04T00:00:00Z',
@@ -208,7 +208,7 @@ describe('WorkingTimeWorkflowPanel', () => {
         uncoveredRanges: [],
       }],
     }));
-    renderPanel(['capitaine'], data, currentPerson, '2026-08-03', undefined, false);
+    renderPanel([canModifyRecordedData ? 'admin' : 'capitaine'], data, currentPerson, '2026-08-03', undefined, false);
   }
 
   function expectPlannerDidNotWrite() {
@@ -260,7 +260,7 @@ describe('WorkingTimeWorkflowPanel', () => {
     { state: 'read-only access', reason: /déjà soumise ou en lecture seule/i },
   ])('does not propose hours with $state', async ({ state, reason }) => {
     const user = userEvent.setup();
-    renderDayPlanner(state !== 'read-only access');
+    renderDayPlanner(state !== 'read-only access', state === 'a local draft');
     await screen.findByText('Affectation couverte sans interruption');
     if (state === 'another date') {
       await user.click(screen.getByRole('tab', { name: /mar 04 août/ }));
@@ -410,8 +410,8 @@ describe('WorkingTimeWorkflowPanel', () => {
     renderPanel(['marin'], workspace('draft'));
 
     await user.click(screen.getByRole('tab', { name: /lun 03 août/ }));
-    expect(screen.getByRole('button', { name: 'Enregistrer le brouillon' })).toBeInTheDocument();
-    const submitButton = screen.getByRole('button', { name: 'Valider' });
+    const submitButton = await screen.findByRole('button', { name: 'Valider' });
+    expect(screen.queryByRole('button', { name: 'Enregistrer le brouillon' })).not.toBeInTheDocument();
     expect(submitButton).toBeEnabled();
     await user.click(submitButton);
 
@@ -432,6 +432,7 @@ describe('WorkingTimeWorkflowPanel', () => {
   it('lets a Marin save their own periods as a draft without validating the day', async () => {
     const user = userEvent.setup();
     const data = workspace('draft');
+    data.intervals = [];
     data.readablePeople[0].functionLabel = 'Matelot';
     data.editablePeople[0].functionLabel = 'Matelot';
     data.registers[0].functionLabel = 'Matelot';
@@ -515,7 +516,8 @@ describe('WorkingTimeWorkflowPanel', () => {
     const data = workspace('draft');
     data.intervals[0].startsAt = new Date('2026-08-03T08:00').toISOString();
     data.intervals[0].endsAt = new Date('2026-08-03T16:00').toISOString();
-    renderPanel(['marin'], data, { ...currentPerson, functionLabel: 'Matelot' });
+    vi.mocked(fetchWorkingTimeDayContext).mockResolvedValue({ ...defaultDayContext, canEdit: true, canModifyRecordedData: true });
+    renderPanel(['admin'], data);
     await user.click(screen.getByRole('tab', { name: /lun 03 août/ }));
     await screen.findByText(/Affectation Planning appliquée/);
     await user.click(screen.getByRole('gridcell', { name: /08:00, travail enregistré/ }));
@@ -566,7 +568,9 @@ describe('WorkingTimeWorkflowPanel', () => {
     expect(submitWorkingTimeDay).not.toHaveBeenCalled(); expect(reload).not.toHaveBeenCalled();
   });
   it('does not retain a removal confirmation after the selected day changes', async () => {
-    const user = userEvent.setup(); renderPanel(['marin'], workspace('draft'), { ...currentPerson, functionLabel: 'Matelot' });
+    const user = userEvent.setup();
+    vi.mocked(fetchWorkingTimeDayContext).mockResolvedValue({ ...defaultDayContext, canEdit: true, canModifyRecordedData: true });
+    renderPanel(['admin'], workspace('draft'));
     await user.click(screen.getByRole('tab', { name: /lun 03 août/ }));
     await screen.findByText(/Affectation Planning appliquée/);
     fireEvent.contextMenu(screen.getByRole('gridcell', { name: /08:00, travail enregistré/ }));
@@ -590,7 +594,9 @@ describe('WorkingTimeWorkflowPanel', () => {
 
   it.each(['admin', 'armement'] as const)('lets %s save an editable day as a draft', async (role) => {
     const user = userEvent.setup();
-    renderPanel([role], workspace('draft', 20));
+    const data = workspace('draft', 20);
+    data.intervals = [];
+    renderPanel([role], data);
 
     expect(screen.getByText('Saisie assistée')).toBeInTheDocument();
     await user.click(await screen.findByRole('tab', { name: /lun 03 août/ }));
@@ -997,7 +1003,7 @@ describe('WorkingTimeWorkflowPanel', () => {
     expect(validateWorkingTimeDay).not.toHaveBeenCalled();
   });
 
-  it('keeps validation disabled until every non-compliant day has a saved captain comment', async () => {
+  it('validates a non-compliant day with its cause and operational context', async () => {
     const user = userEvent.setup();
     const pending = deferred<number>();
     vi.mocked(validateWorkingTimeDayWithComment).mockReturnValueOnce(pending.promise);
@@ -1033,31 +1039,32 @@ describe('WorkingTimeWorkflowPanel', () => {
     renderPanel(['capitaine'], data);
     await user.click(screen.getByRole('tab', { name: /lun 03 août/ }));
 
-    expect(screen.getByRole('button', { name: 'Valider la saisie des heures et la justification' })).toBeDisabled();
+    const validate = screen.getByRole('button', { name: 'Valider la saisie des heures et la justification' });
+    const context = screen.getByLabelText('Contexte opérationnel - Obligatoire');
+    expect(validate).toBeDisabled();
+    expect(context).toBeRequired();
+    expect(screen.getByText('- Obligatoire', { selector: 'em' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Action immédiate')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Repos compensateur prévu')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Commentaire obligatoire')).not.toBeInTheDocument();
     expect(screen.getByText(/Justification de non-conformité incomplète/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Catégorie de cause'), { target: { value: 'safety_emergency' } });
-    fireEvent.change(screen.getByLabelText('Contexte opérationnel'), { target: { value: 'Opération de sécurité prolongée.' } });
-    fireEvent.change(screen.getByLabelText('Action immédiate'), { target: { value: 'Relève organisée.' } });
-    fireEvent.change(screen.getByLabelText('Repos compensateur prévu'), { target: { value: 'Repos planifié demain.' } });
-    fireEvent.change(screen.getByLabelText('Commentaire obligatoire'), { target: { value: 'Écart documenté par le capitaine.' } });
-    await user.dblClick(screen.getByRole('button', { name: 'Valider la saisie des heures et la justification' }));
+    expect(validate).toBeDisabled();
+    fireEvent.change(context, { target: { value: 'Opération de sécurité prolongée.' } });
+    await user.dblClick(validate);
 
     expect(validateWorkingTimeDayWithComment).toHaveBeenCalledOnce();
     expect(validateWorkingTimeDayWithComment).toHaveBeenCalledWith(client, 502, {
       causeCategory: 'safety_emergency',
       operationalContext: 'Opération de sécurité prolongée.',
-      immediateAction: 'Relève organisée.',
-      compensatoryRestPlan: 'Repos planifié demain.',
-      comment: 'Écart documenté par le capitaine.',
     });
     expect(validateWorkingTimeDay).not.toHaveBeenCalledWith(client, 502);
-    for (const label of ['Catégorie de cause', 'Contexte opérationnel', 'Action immédiate', 'Repos compensateur prévu', 'Commentaire obligatoire']) {
-      expect(screen.getByLabelText(label)).toBeDisabled();
-    }
-    await user.type(screen.getByLabelText('Commentaire obligatoire'), 'Modification tardive');
-    expect(screen.getByLabelText('Commentaire obligatoire')).toHaveValue('Écart documenté par le capitaine.');
+    expect(screen.getByLabelText('Catégorie de cause')).toBeDisabled();
+    expect(context).toBeDisabled();
+    await user.type(context, 'Modification tardive');
+    expect(context).toHaveValue('Opération de sécurité prolongée.');
     await act(async () => { pending.resolve(1); await pending.promise; });
-    await waitFor(() => expect(screen.getByLabelText('Contexte opérationnel')).toBeEnabled());
+    await waitFor(() => expect(screen.getByLabelText('Contexte opérationnel - Obligatoire')).toBeEnabled());
   });
 
   it('locks only the validated day without offering a month-level reopen action', async () => {
@@ -1107,7 +1114,7 @@ describe('WorkingTimeWorkflowPanel', () => {
     let data = workspace('validated');
     data.intervals[0] = { ...data.intervals[0], startsAt: new Date('2026-08-03T08:00').toISOString(), endsAt: new Date('2026-08-03T16:00').toISOString() };
     data.dayApprovals = [dayApproval('validated')];
-    vi.mocked(fetchWorkingTimeDayContext).mockResolvedValue({ ...defaultDayContext, canEdit: true });
+    vi.mocked(fetchWorkingTimeDayContext).mockResolvedValue({ ...defaultDayContext, canEdit: true, canModifyRecordedData: true });
     renderPanel(['admin'], data, currentPerson, '2026-08-03');
     vi.mocked(useWorkingTimeWorkspace).mockImplementation(() => ({ workspace: data, isLoading: false, errorMessage: null, reload }));
     reload.mockImplementationOnce(async () => {
@@ -1154,7 +1161,7 @@ describe('WorkingTimeWorkflowPanel', () => {
     expect(screen.getByText('Ajoutez d’abord votre signature numérisée dans votre profil utilisateur pour valider cette journée.')).toBeInTheDocument();
   });
 
-  it('lets the assigned Capitaine confirm a Marin period withdrawal without entering a reason', async () => {
+  it('lets the authorized administrator confirm a Marin period withdrawal without entering a reason', async () => {
     const user = userEvent.setup();
     const data = workspace('draft', 20);
     data.intervals[0] = {
@@ -1162,8 +1169,8 @@ describe('WorkingTimeWorkflowPanel', () => {
       startsAt: new Date('2026-08-03T08:00').toISOString(),
       endsAt: new Date('2026-08-03T16:00').toISOString(),
     };
-    vi.mocked(fetchWorkingTimeDayContext).mockResolvedValue({ ...defaultDayContext, approverPersonId: 10, canEdit: true });
-    renderPanel(['capitaine'], data, currentPerson, '2026-08-03', { personId: 20, date: '2026-08-03' });
+    vi.mocked(fetchWorkingTimeDayContext).mockResolvedValue({ ...defaultDayContext, canEdit: true, canModifyRecordedData: true });
+    renderPanel(['admin'], data, currentPerson, '2026-08-03', { personId: 20, date: '2026-08-03' });
 
     const cell = await screen.findByRole('gridcell', { name: /08:00, travail enregistré/ });
     await waitFor(() => expect(cell).toBeEnabled());
@@ -1175,6 +1182,25 @@ describe('WorkingTimeWorkflowPanel', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Retirer' }));
     expect(voidWorkingTimeInterval).toHaveBeenCalledExactlyOnceWith(client, 200);
     expect(await screen.findByText('Le créneau a été retiré sans effacer son historique.')).toBeInTheDocument();
+  });
+
+  it.each(['admin', 'capitaine', 'marin'] as const)('locks recorded hours for %s when the server withholds the grant while retaining signature', async (role) => {
+    const user = userEvent.setup();
+    const data = workspace('draft');
+    const person = role === 'marin' ? { ...currentPerson, functionLabel: 'Matelot' } : currentPerson;
+    vi.mocked(fetchWorkingTimeDayContext).mockResolvedValue({ ...defaultDayContext, canEdit: true, canModifyRecordedData: false, dayHasRecordedData: true });
+    renderPanel([role], data, person, '2026-08-03');
+
+    expect(await screen.findByText('Les heures déjà saisies sont en lecture seule pour votre compte.')).toBeInTheDocument();
+    expect(screen.getByRole('grid')).toHaveAttribute('aria-readonly', 'true');
+    const cell = screen.getByRole('gridcell', { name: /08:00, travail enregistré/ });
+    expect(cell).toBeDisabled();
+    fireEvent.contextMenu(cell);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Enregistrer le brouillon' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Valider' }));
+    expect(submitWorkingTimeDay).toHaveBeenCalledExactlyOnceWith(client, { registerId: 100, localWorkDate: '2026-08-03' });
+    expect(saveWorkingTimePhases).not.toHaveBeenCalled();
   });
 
   it.each((['admin', 'direction', 'armement', 'marin', 'capitaine'] as const).flatMap(role =>
@@ -1197,7 +1223,8 @@ describe('WorkingTimeWorkflowPanel', () => {
 
   it('preserves separate day drafts across the graphical month view without writing or changing official totals', async () => {
     const user = userEvent.setup();
-    renderPanel(['marin'], workspace('draft'), { ...currentPerson, functionLabel: 'Matelot' }, '2026-08-03');
+    vi.mocked(fetchWorkingTimeDayContext).mockResolvedValue({ ...defaultDayContext, canEdit: true, canModifyRecordedData: true });
+    renderPanel(['admin'], workspace('draft'), currentPerson, '2026-08-03');
     await waitFor(() => expect(screen.getAllByRole('gridcell')[36]).toBeEnabled());
     fireEvent.keyDown(screen.getAllByRole('gridcell')[36], { key: 'Enter' });
     expect(screen.getByRole('button', { name: 'Ajuster le début de la période 1, 18:00' })).toBeInTheDocument();
@@ -1284,7 +1311,9 @@ describe('WorkingTimeWorkflowPanel', () => {
 
   it('preserves another month’s draft without sending it to the current month analysis', async () => {
     const person = { ...currentPerson, functionLabel: 'Matelot' };
-    const { rerender } = renderPanel(['marin'], workspace('draft'), person, '2026-08-03');
+    const august = workspace('draft');
+    august.intervals = [];
+    const { rerender } = renderPanel(['marin'], august, person, '2026-08-03');
     await waitFor(() => expect(screen.getAllByRole('gridcell')[36]).toBeEnabled());
     fireEvent.keyDown(screen.getAllByRole('gridcell')[36], { key: 'Enter' });
     await waitFor(() => expect(fetchWorkingTimeAssignmentAnalysis).toHaveBeenLastCalledWith(client, expect.objectContaining({ phases: [
@@ -1309,7 +1338,9 @@ describe('WorkingTimeWorkflowPanel', () => {
       const firstResponse = deferred<WorkingTimeEntryRecommendation>();
       const analysis = vi.mocked(fetchWorkingTimeAssignmentAnalysis);
       analysis.mockReturnValueOnce(firstResponse.promise);
-      renderPanel(['marin'], workspace('draft'), { ...currentPerson, functionLabel: 'Matelot' }, '2026-08-03');
+      const data = workspace('draft');
+      data.intervals = [];
+      renderPanel(['marin'], data, { ...currentPerson, functionLabel: 'Matelot' }, '2026-08-03');
       await act(async () => {});
       const cells = screen.getAllByRole('gridcell');
 

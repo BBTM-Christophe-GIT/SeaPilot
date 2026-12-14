@@ -35,6 +35,7 @@ import './adminSections.css';
 import { AdminCrewPreferences } from './AdminCrewPreferences';
 import { AdminFleetOrder } from './AdminFleetOrder';
 import { AdminApplicationLogo } from './AdminApplicationLogo';
+import { AdminWorkingTimeEditSettings } from './AdminWorkingTimeEditSettings';
 
 const permissionModules = APP_MODULES.filter((module) => module.navigationKind !== 'hidden' || module.key === 'fleet');
 
@@ -484,7 +485,12 @@ export function AdminPage({ client = supabase, previewMode = false }: AdminPageP
       </section>
 
       {activeSection === 'documents' ? <AdminGoogleDriveSetup client={client} previewMode={previewMode} /> : null}
-      {activeSection === 'planning' ? <AdminFleetOrder client={client} /> : null}
+      {activeSection === 'planning' ? (
+        <>
+          <AdminWorkingTimeEditSettings client={client} />
+          <AdminFleetOrder client={client} />
+        </>
+      ) : null}
       {activeSection === 'branding' ? <AdminApplicationLogo client={client} previewMode={previewMode} /> : null}
 
       <section className="admin-panel admin-action-plan-settings" hidden={activeSection !== 'action-plan' || isLoading} aria-label="Réglages du Plan d'action">

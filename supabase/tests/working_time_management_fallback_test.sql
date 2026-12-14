@@ -115,18 +115,31 @@ select is((select count(*) from public.working_time_day_approvals where register
   8::bigint, 'Direction reads the company approval queue through RLS');
 select lives_ok(format('select public.working_time_day_context(%s, %L::date)', (select person_id from wt_target), '2026-09-01'),
   'Direction can open the fallback day context');
-select lives_ok(format($sql$select public.save_working_time_phases(%s,
+select throws_ok(format($sql$select public.save_working_time_phases(%s,
   '[{"starts_at":"2026-09-01T10:00:00+02","ends_at":"2026-09-01T11:00:00+02"}]', 'Europe/Paris')$sql$,
-  (select register_id from wt_target)), 'Direction can correct a submitted fallback day with server compliance calculation');
+  (select register_id from wt_target)), '42501', 'WORKING_TIME_RECORDED_DATA_EDIT_DISABLED.',
+  'Direction can approve a submitted fallback day but cannot change recorded hours');
 select lives_ok(format('select public.validate_working_time_day(%s)', (select approval_id from wt_days where work_date = '2026-09-01')),
   'Direction validates a compliant fallback day');
 select throws_ok(format('select public.validate_working_time_day(%s)', (select approval_id from wt_days where work_date = '2026-09-08')),
   '42501', 'WORKING_TIME_PERMISSION_DENIED: validation de la journee.', 'Direction does not take a day assigned to a captain');
 select throws_ok(format('select public.validate_working_time_day(%s)', (select approval_id from wt_days where work_date = '2026-09-07')),
-  '23514', 'WORKING_TIME_NON_COMPLIANCE_DETAILS_REQUIRED.', 'fallback approval still requires the complete non-compliance justification');
-select lives_ok(format($sql$select public.validate_working_time_day_with_comment(%s,
+  '23514', 'WORKING_TIME_NON_COMPLIANCE_DETAILS_REQUIRED.', 'fallback approval still requires the non-compliance justification');
+select lives_ok(format($sql$select public.save_working_time_day_comment(%s, '2026-09-07',
   'safety_emergency', 'Intervention urgente', 'Relève organisée', 'Repos compensateur planifié', 'Écart documenté')$sql$,
-  (select approval_id from wt_days where work_date = '2026-09-07')), 'Direction can justify and validate a non-compliant fallback day');
+  (select register_id from wt_target)), 'the legacy client can still save the full justification');
+select throws_ok(format($sql$select public.save_working_time_day_comment(%s, '2026-09-07',
+  'unexpected_operation', 'Modification refusée', null, null, null)$sql$,
+  (select register_id from wt_target)), '42501', 'WORKING_TIME_RECORDED_DATA_EDIT_DISABLED.',
+  'Direction cannot change the recorded justification while the permission is disabled');
+select lives_ok(format($sql$select public.validate_working_time_day_with_comment(%s,
+  'safety_emergency', 'Intervention urgente', null, null, null)$sql$,
+  (select approval_id from wt_days where work_date = '2026-09-07')), 'Direction can approve with an unchanged justification');
+select ok(exists(select 1 from public.working_time_day_comments
+  where register_id = (select register_id from wt_target) and local_work_date = '2026-09-07'
+    and immediate_action = 'Relève organisée'
+    and compensatory_rest_plan = 'Repos compensateur planifié' and comment = 'Écart documenté'),
+  'the current client preserves all previously recorded legacy details');
 
 select set_config('request.jwt.claim.sub', (select user_id::text from wt_actors where label = 'admin'), true);
 select lives_ok(format('select public.validate_working_time_day(%s)', (select approval_id from wt_days where work_date = '2026-09-02')),

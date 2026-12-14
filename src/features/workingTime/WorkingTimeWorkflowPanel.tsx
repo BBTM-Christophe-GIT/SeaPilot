@@ -103,9 +103,6 @@ function isVisibleForPersonnelFilter(person: { departedOn?: string | null; activ
 interface NonComplianceDraft {
   causeCategory: WorkingTimeNonComplianceCause | '';
   operationalContext: string;
-  immediateAction: string;
-  compensatoryRestPlan: string;
-  comment: string;
 }
 
 interface EntryDraft {
@@ -142,9 +139,6 @@ interface SignatureEvidence {
 const EMPTY_NON_COMPLIANCE: NonComplianceDraft = {
   causeCategory: '',
   operationalContext: '',
-  immediateAction: '',
-  compensatoryRestPlan: '',
-  comment: '',
 };
 
 const NON_COMPLIANCE_CAUSES: Array<{ value: WorkingTimeNonComplianceCause; label: string }> = [
@@ -182,11 +176,7 @@ function frozenSignatureEvidence(signature: WorkingTimeSignatureSnapshot | null 
 }
 
 function nonComplianceComplete(value: NonComplianceDraft | undefined): boolean {
-  return Boolean(value?.causeCategory
-    && value.operationalContext.trim().length >= 2
-    && value.immediateAction.trim().length >= 2
-    && value.compensatoryRestPlan.trim().length >= 2
-    && value.comment.trim().length >= 2);
+  return Boolean(value?.causeCategory && value.operationalContext.trim().length >= 2);
 }
 
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -426,6 +416,7 @@ export function WorkingTimeWorkflowPanel({
     () => selectedIntervals.filter((interval) => interval.localWorkDate === selectedDay),
     [selectedDay, selectedIntervals],
   );
+  const hasSelectedRegisterPeriods = selectedDayIntervals.some((interval) => interval.registerId === selectedRegister?.id);
   const selectedCalculations = useMemo(() => workspace?.calculations.filter((calculation) => calculation.personId === selectedPersonId) || [], [selectedPersonId, workspace?.calculations]);
   const selectedCalculation = useMemo(
     () => workingTimeStatusCalculation(selectedCalculations, selectedIntervals, selectedDay),
@@ -599,16 +590,21 @@ export function WorkingTimeWorkflowPanel({
         && (isOwnRegister || hasManagementValidationRole || isAssignedCaptainForSelectedDay)
         && visibleEditablePeople.some((person) => person.personId === selectedRegister.personId))
     ));
-  const canEdit = Boolean(!isLoading && !errorMessage && activeDayContext && selectedRegister
+  const canEditDay = Boolean(!isLoading && !errorMessage && activeDayContext && selectedRegister
     && (typeof activeDayContext.canEdit === 'boolean' ? activeDayContext.canEdit : legacyCanEdit));
-  const isDayLocked = Boolean(selectedRangeLoaded && activeDayContext && !canEdit);
+  const canModifyRecordedData = activeDayContext?.canModifyRecordedData === true;
+  const hasRecordedDay = activeDayContext?.dayHasRecordedData ?? (selectedDayIntervals.length > 0 || !isDraftDay);
+  const canEdit = canEditDay && (canModifyRecordedData || !hasRecordedDay);
+  const canEditRecorded = canEdit && canModifyRecordedData;
+  const canSubmit = !demoRegisters && canEditDay && isDraftDay && (isOwnRegister || isAssignedCaptainForSelectedDay);
+  const isDayLocked = Boolean(selectedRangeLoaded && activeDayContext && !canEditDay);
   const dayKind = planningDayKind(activeDayContext?.statusLabel);
   const rollingEvidence = useMemo(() => selectedRangeLoaded
     ? rollingWorkEvidence(selectedDay, selectedIntervals) : [], [selectedDay, selectedIntervals, selectedRangeLoaded]);
   const plannerBlock = () => {
     if (!selectedRangeLoaded || !selectedRegister || isDayContextLoading || isSaving) return 'Attendez le chargement complet du registre.';
     if (selectedDay !== localToday) return 'Sélectionnez le jour actuel dans le registre pour organiser la journée.';
-    if (!isDraftDay || !canEdit) return 'Cette journée est déjà soumise ou en lecture seule.';
+    if (!isDraftDay || !canEditDay) return 'Cette journée est déjà soumise ou en lecture seule.';
     if (!activeDayContext?.assignmentId || !dayKind) return 'Une affectation confirmée En mer ou À terre est nécessaire.';
     if (monthPendingPhases.length || monthEditingIntervalIds.length) return 'Terminez la saisie en cours. Seules les plages déjà enregistrées sont prises en compte.';
     if (assignmentAnalysisLoading || assignmentAnalysisError || !selectedAssignmentCoverages?.length
@@ -639,24 +635,16 @@ export function WorkingTimeWorkflowPanel({
   const subjectSignatureEvidence = frozenSignatureEvidence(sailorSignatureSnapshot) || activeSignatureEvidence(subjectSignature);
   const validatorSignatureEvidence = frozenSignatureEvidence(validatorSignatureSnapshot)
     || activeSignatureEvidence(currentSignature);
-  const persistedCommentDates = new Set((workspace?.dayComments || [])
-    .filter((comment) => comment.registerId === selectedRegister?.id && nonComplianceComplete({
-      causeCategory: comment.causeCategory || '',
-      operationalContext: comment.operationalContext,
-      immediateAction: comment.immediateAction,
-      compensatoryRestPlan: comment.compensatoryRestPlan,
-      comment: comment.comment,
-    }))
-    .map((comment) => comment.localWorkDate));
-  const missingCaptainComments = nonCompliantDates.filter((date) => date === selectedDay && (
-    !persistedCommentDates.has(date) && !nonComplianceComplete(dayResponses[date])
-  ));
+  const savedDayComments = useMemo(() => new Map((workspace?.dayComments || [])
+    .filter((comment) => comment.registerId === selectedRegister?.id)
+    .map((comment) => [comment.localWorkDate, comment])), [selectedRegister?.id, workspace?.dayComments]);
+  const missingCaptainComment = nonCompliantDates.includes(selectedDay) && !nonComplianceComplete(dayResponses[selectedDay]);
   const canValidate = Boolean(
     !isLoading && !errorMessage && activeDayContext && selectedDayApproval?.status === 'submitted'
       && (canManageApproval(selectedDayApproval)
         || (hasCaptainRole && selectedDayApproval.approverPersonId === currentPersonId))
       && currentSignature
-      && missingCaptainComments.length === 0,
+      && !missingCaptainComment,
   );
   const actionContext = useMemo(() => ({ client, workspaceScope, start: range.start, end: range.end, selectedPersonId, selectedDay }),
     [client, range.end, range.start, selectedDay, selectedPersonId, workspaceScope]);
@@ -739,20 +727,11 @@ export function WorkingTimeWorkflowPanel({
   }, [approvalNavigationTarget, range.end, range.start]);
 
   useEffect(() => {
-    if (!workspace || !selectedRegister) {
-      setDayResponses({});
-      return;
-    }
-    setDayResponses(Object.fromEntries(workspace.dayComments
-      .filter((comment) => comment.registerId === selectedRegister.id)
-      .map((comment) => [comment.localWorkDate, {
-        causeCategory: comment.causeCategory || '',
-        operationalContext: comment.operationalContext,
-        immediateAction: comment.immediateAction,
-        compensatoryRestPlan: comment.compensatoryRestPlan,
-        comment: comment.comment,
-      }])));
-  }, [selectedRegister?.id, workspace]);
+    setDayResponses(Object.fromEntries(Array.from(savedDayComments, ([date, comment]) => [date, {
+      causeCategory: comment.causeCategory || '',
+      operationalContext: comment.operationalContext,
+    }])));
+  }, [savedDayComments]);
 
   useEffect(() => {
     if (!selectedRegister || !selectedDay) {
@@ -910,6 +889,7 @@ export function WorkingTimeWorkflowPanel({
   }
 
   function editInterval(interval: WorkingTimeInterval) {
+    if (!canEditRecorded) return;
     const targetKey = `${selectedPersonId}:${interval.localWorkDate}`;
     setEntryDrafts((current) => ({ ...current, [targetKey]: {
       pending: [], editingIntervalId: interval.id, startsAt: dateTimeLocal(interval.startsAt),
@@ -919,7 +899,7 @@ export function WorkingTimeWorkflowPanel({
   }
 
   function removeInterval(interval: WorkingTimeInterval) {
-    if (!canEdit) return;
+    if (!canEditRecorded) return;
     void runAction(async () => {
       try {
         await voidWorkingTimeInterval(client, interval.id);
@@ -932,6 +912,9 @@ export function WorkingTimeWorkflowPanel({
 
   function handleEntryAction(phases: WorkingTimePhaseInput[], intent: 'save-correction' | 'save-draft' | 'submit-day' | 'validate-day') {
     if (!selectedRegister) return;
+    if (phases.length && (!canEdit || (editingIntervalId && !canEditRecorded))) return;
+    if (intent === 'submit-day' && !canSubmit) return;
+    if (intent === 'validate-day' && (!canValidate || phases.length)) return;
     if (!phases.length && (intent === 'save-draft' || intent === 'save-correction')) return;
     const submittedPhases = phases.map((phase) => ({ ...phase }));
     const successMessage = intent === 'save-correction'
@@ -1124,6 +1107,8 @@ export function WorkingTimeWorkflowPanel({
                     previewGraph={entryAnalysis?.graph}
                     approverName={activeDayContext?.captainCandidates.find((candidate) => candidate.personId === activeDayContext.approverPersonId)?.name || null}
                     canEdit={canEdit}
+                    canEditRecorded={canEditRecorded}
+                    readOnlyReason={canEditDay && hasRecordedDay && !canModifyRecordedData ? 'Les heures déjà saisies sont en lecture seule pour votre compte.' : undefined}
                     client={client}
                     comment={intervalComment}
                     editingIntervalId={editingIntervalId}
@@ -1131,7 +1116,7 @@ export function WorkingTimeWorkflowPanel({
                     intervals={selectedIntervals}
                     isSaving={isSaving}
                     minimumRestHours={entryPolicy?.minConsecutiveRestHours}
-                    hasRecordedPeriods={selectedDayIntervals.length > 0}
+                    hasRecordedPeriods={hasSelectedRegisterPeriods}
                     onCancelEdit={resetIntervalForm}
                     onCommentChange={setIntervalComment}
                     onEndsAtChange={setEndsAt}
@@ -1153,10 +1138,8 @@ export function WorkingTimeWorkflowPanel({
                     rollingWindow={coverageByDay || assignmentAnalysisLoading || assignmentAnalysisError ? null : selectedRollingWindow}
                     startsAt={startsAt}
                     selectedDay={selectedDay}
-                    showSaveDraft={canEdit && isDraftDay}
-                    showSubmitToCaptain={!demoRegisters && canEdit
-                      && isDraftDay
-                      && (isOwnRegister || isAssignedCaptainForSelectedDay)}
+                    showSaveDraft={canEdit && (isDraftDay || canModifyRecordedData)}
+                    showSubmitToCaptain={canSubmit}
                     showValidate={!demoRegisters && selectedDayApproval?.status === 'submitted'
                       && !nonCompliantDates.includes(selectedDay)
                       && ((hasCaptainRole && selectedDayApproval.approverPersonId === currentPersonId) || canManageApproval(selectedDayApproval))}
@@ -1166,7 +1149,7 @@ export function WorkingTimeWorkflowPanel({
                     />
                     {!selectedIntervals.some((interval) => interval.localWorkDate >= range.start && interval.localWorkDate <= range.end) ? <p className="working-time-empty">Aucune heure saisie.</p> : null}
 
-                    {voidCandidate && canEdit ? (
+                    {voidCandidate && canEditRecorded ? (
                     <AppConfirmDialog
                       confirmLabel="Retirer"
                       description={`Le créneau du ${entryBounds(voidCandidate)} sera retiré du registre. Son historique restera consultable.`}
@@ -1196,7 +1179,7 @@ export function WorkingTimeWorkflowPanel({
                 {nonCompliantDates.length ? (
                   <section className="working-time-non-compliance" aria-label="Journées non conformes">
                     <div className="working-time-subheading"><h4><AlertTriangle aria-hidden="true" size={17} />Journées non conformes</h4><span>{nonCompliantDates.length}</span></div>
-                    <p>Le commentaire et les mesures prises documentent l’écart sans jamais rendre la journée conforme. Les cinq champs sont obligatoires avant validation.</p>
+                    <p>Renseignez la catégorie de cause et le contexte opérationnel pour documenter l’écart avant validation.</p>
                     {nonCompliantDates.map((date) => {
                       const response = dayResponses[date] || EMPTY_NON_COMPLIANCE;
                       const violationDetails = coverageByDay ? [] : workingTimeViolationDetails(selectedCalculations, selectedIntervals, date, workspace.policies);
@@ -1204,7 +1187,12 @@ export function WorkingTimeWorkflowPanel({
                       const canRespond = Boolean(dateApproval?.status === 'submitted'
                         && (canManageApproval(dateApproval)
                           || (hasCaptainRole && dateApproval.approverPersonId === currentPersonId)));
-                      const disabled = !canRespond || isSaving;
+                      const savedResponse = savedDayComments.get(date);
+                      const canEditResponse = canRespond
+                        && (!savedResponse || (date === selectedDay && canModifyRecordedData));
+                      const changedResponse = !savedResponse || response.causeCategory !== savedResponse.causeCategory
+                        || response.operationalContext.trim() !== savedResponse.operationalContext;
+                      const disabled = !canEditResponse || isSaving;
                       const update = (field: keyof NonComplianceDraft, value: string) => setDayResponses((current) => ({
                         ...current,
                         [date]: { ...(current[date] || EMPTY_NON_COMPLIANCE), [field]: value },
@@ -1224,24 +1212,23 @@ export function WorkingTimeWorkflowPanel({
                           </div>
                           <div className="working-time-non-compliance-fields">
                             <label>Catégorie de cause
-                              <select disabled={disabled} onChange={(event) => update('causeCategory', event.target.value)} value={response.causeCategory}>
+                              <select disabled={disabled} onChange={(event) => update('causeCategory', event.target.value)} required value={response.causeCategory}>
                                 <option value="">Sélectionner…</option>
                                 {NON_COMPLIANCE_CAUSES.map((cause) => <option key={cause.value} value={cause.value}>{cause.label}</option>)}
                               </select>
                             </label>
-                            <label>Contexte opérationnel<textarea disabled={disabled} onChange={(event) => update('operationalContext', event.target.value)} value={response.operationalContext} /></label>
-                            <label>Action immédiate<textarea disabled={disabled} onChange={(event) => update('immediateAction', event.target.value)} value={response.immediateAction} /></label>
-                            <label>Repos compensateur prévu<textarea disabled={disabled} onChange={(event) => update('compensatoryRestPlan', event.target.value)} value={response.compensatoryRestPlan} /></label>
-                            <label className="is-wide">Commentaire obligatoire<textarea disabled={disabled} onChange={(event) => update('comment', event.target.value)} value={response.comment} /></label>
+                            <label>
+                              <span>Contexte opérationnel<em> - Obligatoire</em></span>
+                              <textarea disabled={disabled} maxLength={4000} onChange={(event) => update('operationalContext', event.target.value)} required value={response.operationalContext} />
+                            </label>
                           </div>
                           {canRespond && dateApproval ? <button disabled={isSaving || !currentSignature || !nonComplianceComplete(response)} onClick={() => void runAction(
-                            () => validateWorkingTimeDayWithComment(client, dateApproval.id, {
-                              causeCategory: response.causeCategory as WorkingTimeNonComplianceCause,
-                              operationalContext: response.operationalContext,
-                              immediateAction: response.immediateAction,
-                              compensatoryRestPlan: response.compensatoryRestPlan,
-                              comment: response.comment,
-                            }),
+                            () => changedResponse
+                              ? validateWorkingTimeDayWithComment(client, dateApproval.id, {
+                                  causeCategory: response.causeCategory as WorkingTimeNonComplianceCause,
+                                  operationalContext: response.operationalContext,
+                                })
+                              : validateWorkingTimeDay(client, dateApproval.id),
                             `La saisie des heures et la justification du ${date} sont validées.`,
                           )} type="button">Valider la saisie des heures et la justification</button> : null}
                         </div>
@@ -1250,7 +1237,7 @@ export function WorkingTimeWorkflowPanel({
                   </section>
                 ) : null}
 
-                {missingCaptainComments.length > 0 && selectedDayApproval?.status === 'submitted' ? <p className="working-time-message is-error">Justification de non-conformité incomplète pour le {selectedDay}.</p> : null}
+                {missingCaptainComment && selectedDayApproval?.status === 'submitted' ? <p className="working-time-message is-error">Justification de non-conformité incomplète pour le {selectedDay}.</p> : null}
                 {!currentSignature && isOwnRegister && isDraftDay ? <p className="working-time-message is-error">Ajoutez d’abord votre signature numérisée dans votre profil utilisateur pour valider cette journée.</p> : null}
                 {!subjectSignature && isAssignedCaptainForSelectedDay && isDraftDay ? <p className="working-time-message is-error">Le titulaire doit disposer d’une signature de profil active avant que le capitaine puisse valider sa journée.</p> : null}
                 {!currentSignature && isAssignedCaptainForSelectedDay && isDraftDay ? <p className="working-time-message is-error">Ajoutez d’abord votre signature numérisée dans votre profil utilisateur pour valider cette journée.</p> : null}

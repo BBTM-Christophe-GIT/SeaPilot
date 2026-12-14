@@ -3,7 +3,7 @@
 -- rather than the postgres maintenance bypass. Do not run against production.
 begin;
 
-select plan(21);
+select plan(33);
 insert into public.companies(code,name) values
   ('wt-signed-entry-test','Synthetic signed entry'),
   ('wt-signed-entry-other','Synthetic other signed entry');
@@ -71,9 +71,30 @@ select ok(
   and not (current_setting('test.signed_boundary')::jsonb->'violation_codes' ? 'rest_24h'),
   'the real recommendation rejects five hours fifty-nine minutes continuous despite ten cumulative hours');
 select lives_ok($$select public.save_working_time_phases(current_setting('test.signed_register')::bigint,
-  jsonb_build_array(jsonb_build_object('starts_at',current_setting('test.signed_day')||'T04:00:00Z',
-  'ends_at',current_setting('test.signed_day')||'T12:00:00Z')),'UTC',null,null,'Synthetic draft')$$,
-  'a real Marin role can save their own draft without a signature or Planning');
+  jsonb_build_array(
+    jsonb_build_object('starts_at',current_setting('test.signed_day')||'T04:00:00Z',
+      'ends_at',current_setting('test.signed_day')||'T08:00:00Z'),
+    jsonb_build_object('starts_at',current_setting('test.signed_day')||'T09:00:00Z',
+      'ends_at',current_setting('test.signed_day')||'T12:00:00Z')),'UTC',null,null,'Synthetic draft')$$,
+  'a real Marin can save both initial phases in one draft without a signature or Planning');
+select set_config('test.signed_interval',(select id::text from public.working_time_intervals
+  where register_id=current_setting('test.signed_register')::bigint order by starts_at limit 1),true);
+select is((public.working_time_day_context(
+  current_setting('test.signed_person')::bigint,current_setting('test.signed_day')::date)->>'day_has_recorded_data')::boolean,
+  true,'the day context identifies work phases once recorded');
+select throws_ok($$select public.save_working_time_interval(current_setting('test.signed_register')::bigint,
+  (current_setting('test.signed_day')||'T04:00:00Z')::timestamptz,
+  (current_setting('test.signed_day')||'T08:30:00Z')::timestamptz,
+  'UTC',null,null,null,current_setting('test.signed_interval')::bigint)$$,
+  '42501','WORKING_TIME_RECORDED_DATA_EDIT_DISABLED.','direct interval correction is refused while the switch is off');
+select throws_ok($$select public.void_working_time_interval(current_setting('test.signed_interval')::bigint,'Synthetic removal')$$,
+  '42501','WORKING_TIME_RECORDED_DATA_EDIT_DISABLED.','direct interval removal is refused while the switch is off');
+select throws_ok($$select public.save_working_time_phases(current_setting('test.signed_register')::bigint,
+  jsonb_build_array(jsonb_build_object('starts_at',current_setting('test.signed_day')||'T13:00:00Z',
+  'ends_at',current_setting('test.signed_day')||'T14:00:00Z')),'UTC',null,null,'Additional phase')$$,
+  '42501','WORKING_TIME_RECORDED_DATA_EDIT_DISABLED.','a later non-overlapping addition is also a modification');
+select throws_ok($$select public.working_time_save_edit_settings(true)$$,
+  '42501','WORKING_TIME_PERMISSION_DENIED: administration du reglage.','a Marin cannot enable the administrative switch');
 select throws_ok($$select public.submit_working_time_day(current_setting('test.signed_register')::bigint,current_setting('test.signed_day')::date)$$,
   '23514','WORKING_TIME_ACTIVE_SIGNATURE_REQUIRED.','submission still requires an active subject signature');
 reset role;
@@ -152,6 +173,30 @@ select lives_ok($$select public.validate_working_time_day(current_setting('test.
   'the assigned Capitaine can validate the signed conforming peer day');
 select is((select status from public.working_time_day_approvals where id=current_setting('test.signed_peer_approval')::bigint),
   'validated','the assigned approval records a validated state');
+select set_config('request.jwt.claim.sub','99515000-0000-4000-8000-000000000003',true);
+select set_config('request.jwt.claims','{"sub":"99515000-0000-4000-8000-000000000003","role":"authenticated"}',true);
+select is((public.working_time_get_edit_settings()->>'unrestricted_editing_enabled')::boolean,
+  false,'an unconfigured company defaults to locked recorded data');
+select is((public.working_time_save_edit_settings(true)->>'can_use_unrestricted_editing')::boolean,
+  true,'the first linked company administrator can acquire the correction right');
+select lives_ok($$select public.save_working_time_interval(current_setting('test.signed_register')::bigint,
+  (current_setting('test.signed_day')||'T04:00:00Z')::timestamptz,
+  (current_setting('test.signed_day')||'T08:30:00Z')::timestamptz,
+  'UTC',null,null,null,current_setting('test.signed_interval')::bigint)$$,
+  'the configured administrator can correct a signed day');
+select is((select status from public.working_time_day_approvals where id=current_setting('test.signed_approval')::bigint),
+  'draft','correcting signed work invalidates the register day signature');
+select ok(exists (
+  select 1 from public.working_time_day_approval_events
+  where day_approval_id=current_setting('test.signed_approval')::bigint
+    and event_type='unrestricted_edit_reset'
+    and approval_snapshot->'subject_signature_snapshot'->>'signer_person_id'=current_setting('test.signed_person')
+    and approval_snapshot->'approver_signature_snapshot'->>'signature_id' is not null
+),'the correction retains both original signatures in immutable audit history');
+select is((public.working_time_save_edit_settings(false)->>'can_use_unrestricted_editing')::boolean,
+  false,'disabling the switch immediately removes correction capability');
+select throws_ok($$select public.void_working_time_interval(current_setting('test.signed_interval')::bigint,'Synthetic removal')$$,
+  '42501','WORKING_TIME_RECORDED_DATA_EDIT_DISABLED.','the same administrator cannot remove entered time after disabling');
 reset role;
 reset session authorization;
 

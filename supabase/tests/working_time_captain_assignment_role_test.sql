@@ -309,13 +309,14 @@ select set_config('test.correction_interval', public.save_working_time_interval(
   (current_setting('test.correction_date')::date + time '08:00') at time zone 'Europe/Paris',
   (current_setting('test.correction_date')::date + time '09:00') at time zone 'Europe/Paris',
   'Europe/Paris', null, null, 'Saisie initiale')::text, true);
-select lives_ok(
+select throws_ok(
   $$select public.save_working_time_interval(
     current_setting('test.correction_register')::bigint,
     (current_setting('test.correction_date')::date + time '04:00') at time zone 'Europe/Paris',
     (current_setting('test.correction_date')::date + time '20:00') at time zone 'Europe/Paris',
     'Europe/Paris', null, null, null, current_setting('test.correction_interval')::bigint)$$,
-  'the Captain can correct an existing period without a comment even when it has a compliance alert'
+  '42501', 'WORKING_TIME_RECORDED_DATA_EDIT_DISABLED.',
+  'the Captain cannot correct entered hours without the register permission'
 );
 
 reset role;
@@ -349,32 +350,28 @@ where assignment.source_label = 'captain_optional_correction_test'
   and assignment.crew_person_id = assignment.captain_person_id;
 set local session authorization authenticator;
 set local role authenticated;
-select is(
-  public.void_working_time_interval(current_setting('test.correction_interval')::bigint, null),
-  current_setting('test.correction_interval')::bigint,
-  'the same-watch Captain can withdraw the existing period without giving a reason'
-);
 select throws_ok(
   $$select public.void_working_time_interval(current_setting('test.correction_interval')::bigint, null)$$,
-  '23503', 'WORKING_TIME_INTERVAL_NOT_FOUND.',
-  'a withdrawn period cannot be withdrawn a second time'
+  '42501', 'WORKING_TIME_RECORDED_DATA_EDIT_DISABLED.',
+  'the same-watch Captain cannot remove a recorded period'
+);
+select is(
+  (select voided_at from public.working_time_intervals
+   where id = current_setting('test.correction_interval')::bigint),
+  null::timestamptz,
+  'the rejected removal leaves the existing period active'
 );
 reset role;
 reset session authorization;
 select ok(
-  exists (
+  not exists (
     select 1
-    from public.working_time_intervals work_interval
-    join public.working_time_audit_events audit on audit.entity_kind = 'interval' and audit.entity_id = work_interval.id
-    where work_interval.id = current_setting('test.correction_interval')::bigint
-      and work_interval.voided_at is not null
-      and work_interval.voided_by = '78900000-0000-0000-0000-000000000001'
-      and work_interval.void_reason = 'Retrait depuis le registre'
-      and audit.action = 'update' and audit.actor_user_id = work_interval.voided_by
-      and audit.before_data->>'voided_at' is null
-      and audit.after_data->>'void_reason' = work_interval.void_reason
+    from public.working_time_audit_events audit
+    where audit.entity_kind = 'interval'
+      and audit.entity_id = current_setting('test.correction_interval')::bigint
+      and audit.action = 'update'
   ),
-  'withdrawal retains the interval, its audit trail and the Captain actor'
+  'rejected corrections leave the interval audit trail intact'
 );
 
 select * from finish();

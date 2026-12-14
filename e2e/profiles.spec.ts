@@ -7,7 +7,8 @@ const profiles = [
   { role: 'marin', label: 'Marin', name: 'CI MARIN' },
   { role: 'capitaine', label: 'Capitaine', name: 'CI CAPITAINE' },
 ] as const;
-type Profile = typeof profiles[number];
+const administrator = { role: 'admin', label: 'Admin', name: 'CI ADMIN' } as const;
+type Profile = typeof profiles[number] | typeof administrator;
 
 async function signIn(page: Page, profile: Profile, destination: string, finalDestination = destination) {
   // Acknowledge the real first-login dialog through the UI if it blocks an action.
@@ -121,6 +122,46 @@ test.beforeEach(async ({ page }) => {
 
 test.afterEach(async ({ page }) => {
   expect(browserErrors.get(page), 'Browser errors and non-local API requests').toEqual([]);
+});
+
+test('registre du travail : le réglage Planning ouvre puis referme la correction administrative', async ({ page }) => {
+  const settingsPath = '/modules/admin?section=planning';
+  await signIn(page, administrator, '/modules/admin');
+  await page.getByRole('navigation', { name: 'Sections de l’administration' }).getByRole('link', { name: 'Planning', exact: true }).click();
+  const toggle = page.getByRole('checkbox', { name: 'Modification des datas du registre', exact: true });
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).not.toBeChecked();
+
+  try {
+    await toggle.click();
+    await expect(page.getByText('Modification du registre activée.', { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(toggle).toBeChecked();
+
+    await page.goto('/modules/workingTime');
+    const catalog = page.getByRole('navigation', { name: 'Registres accessibles', exact: true });
+    await catalog.getByRole('button', { name: /^Matelot\b/ }).click();
+    await catalog.getByRole('button', { name: /^CI MARIN\b/ }).click();
+    const { grid } = await openWorkingTimeDay(page, 2);
+    const recordedPeriod = grid.getByRole('gridcell', { name: /^16:00, travail enregistré/ });
+    await expect(grid).toHaveAttribute('aria-readonly', 'false');
+    await expect(recordedPeriod).toHaveAttribute('aria-haspopup', 'menu');
+    await recordedPeriod.press('Shift+F10');
+    const menu = page.getByRole('menu', { name: 'Actions de la plage enregistrée', exact: true });
+    await expect(menu.getByRole('menuitem', { name: 'Corriger', exact: true })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Retirer', exact: true })).toBeVisible();
+  } finally {
+    await page.goto(settingsPath);
+    await expect(toggle).toBeEnabled();
+    if (await toggle.isChecked()) {
+      await toggle.click();
+      await expect(page.getByText('Modification du registre désactivée.', { exact: true })).toBeVisible();
+    }
+  }
+
+  await page.reload();
+  await expect(toggle).not.toBeChecked();
+  await test.info().attach('modification-du-registre', { body: await toggle.locator('..').screenshot(), contentType: 'image/png' });
 });
 
 for (const profile of profiles) {
@@ -549,7 +590,7 @@ for (const profile of profiles) {
       }
     });
 
-    test('registre du travail : amplitude calée sur les heures enregistrées et actualisée pendant la saisie', async ({ page, isMobile }) => {
+    test('registre du travail : amplitude enregistrée et première saisie sans droit de correction', async ({ page, isMobile }) => {
       await signIn(page, profile, '/modules/workingTime');
       // Desktop and mobile exercise independent days for each real account.
       const { board } = await openWorkingTimeDay(page, isMobile ? 1 : 0);
@@ -569,15 +610,8 @@ for (const profile of profiles) {
       const markerPosition = (kind: 'normal' | 'maximum') => inlinePercent(guide.locator(`.working-time-amplitude-marker.is-${kind}`), 'left');
       expect(await markerPosition('normal')).toBeCloseTo(20 / 24 * 100);
       expect(await markerPosition('maximum')).toBeCloseTo(22 / 24 * 100);
-
-      await board.getByRole('gridcell', { name: /^19:30, repos/ }).press('Shift+ArrowRight');
-      await expect(liveMeter).toHaveAttribute('aria-valuetext', '12 h 30');
-      await expect(guide).toContainText('Renseignez un commentaire pour justifier le dépassement de 12h00.');
-
-      await board.getByRole('gridcell', { name: /^20:00, repos, sélectionné/ }).press('Enter');
-      const comment = board.getByRole('textbox', { name: 'Commentaire obligatoire', exact: true });
-      await expect(comment).toHaveAttribute('aria-required', 'true');
-      await comment.fill('Intervention de sécurité');
+      await expect(board.getByRole('grid')).toHaveAttribute('aria-readonly', 'true');
+      await expect(board.getByRole('button', { name: 'Enregistrer le brouillon', exact: true })).toHaveCount(0);
       const [panelBounds, readingBounds] = await Promise.all([
         timelinePanel.boundingBox(),
         guide.locator('.working-time-amplitude-reading').boundingBox(),
@@ -586,69 +620,36 @@ for (const profile of profiles) {
         && readingBounds.x + readingBounds.width <= panelBounds.x + panelBounds.width + 1).toBe(true);
       await test.info().attach('jauge-amplitude', { body: await timelinePanel.screenshot(), contentType: 'image/png' });
 
+      if (isMobile) await page.reload();
+      const { grid: emptyGrid } = await openWorkingTimeDay(page, isMobile ? 5 : 4);
+      await expect(emptyGrid).toHaveAttribute('aria-readonly', 'false');
+      await emptyGrid.getByRole('gridcell', { name: /^08:00, repos/ }).press('Shift+ArrowRight');
+      await expect(liveMeter).toHaveAttribute('aria-valuetext', '1 h 00');
+      await emptyGrid.getByRole('gridcell', { name: /^08:30, repos, sélectionné/ }).press('Enter');
       const saved = page.waitForResponse((response) => new URL(response.url()).pathname === '/rest/v1/rpc/save_working_time_phases'
         && response.request().method() === 'POST');
       await board.getByRole('button', { name: 'Enregistrer le brouillon', exact: true }).click();
       const response = await saved;
       expect(response.ok(), await response.text()).toBe(true);
-      expect(response.request().postDataJSON()).toMatchObject({ p_comment: 'Intervention de sécurité' });
-      await expect(board.getByRole('gridcell', { name: /^20:00, travail enregistré/ })).toBeVisible();
-      await expect(savedMeter).toHaveAttribute('aria-valuetext', '12 h 30');
+      await expect(emptyGrid.getByRole('gridcell', { name: /^08:00, travail enregistré/ })).toBeVisible();
+      await expect(emptyGrid).toHaveAttribute('aria-readonly', 'true');
+      await expect(savedMeter).toHaveAttribute('aria-valuetext', '1 h 00');
       await expect(page.locator('vite-error-overlay')).toHaveCount(0);
     });
 
     if (profile.role === 'capitaine') {
-      test('registre d’un marin affecté : corriger et retirer un créneau sans commentaire', async ({ page, isMobile }) => {
+      test('registre d’un marin affecté : heures enregistrées en lecture seule', async ({ page, isMobile }) => {
         await signIn(page, profile, '/modules/workingTime');
         const catalog = page.getByRole('navigation', { name: 'Registres accessibles', exact: true });
         await catalog.getByRole('button', { name: /^Matelot\b/ }).click();
         await catalog.getByRole('button', { name: /^CI MARIN\b/ }).click();
-        // These dates are separate from the owner's amplitude entry test.
         const { board, grid } = await openWorkingTimeDay(page, isMobile ? 3 : 2);
-        await expect(grid).toHaveAttribute('aria-readonly', 'false');
+        await expect(grid).toHaveAttribute('aria-readonly', 'true');
         const recordedPeriod = grid.getByRole('gridcell', { name: /^16:00, travail enregistré/ });
-
-        if (!isMobile) {
-          await recordedPeriod.click({ button: 'right' });
-          const menu = page.getByRole('menu', { name: 'Actions de la plage enregistrée', exact: true });
-          const edit = menu.getByRole('menuitem', { name: 'Corriger', exact: true });
-          await expect(edit).toBeVisible();
-          await expect(menu.getByRole('menuitem', { name: 'Retirer', exact: true })).toBeVisible();
-          await edit.press('Escape');
-          await expect(menu).toHaveCount(0);
-        }
-
-        if (isMobile) await recordedPeriod.tap();
-        else await recordedPeriod.click();
-        const comment = board.getByRole('textbox', { name: 'Commentaire', exact: true });
-        await expect(comment).toHaveValue('');
-        await grid.getByRole('gridcell', { name: /^19:30, repos/ }).press('Shift+ArrowRight');
-        await expect(board.getByRole('meter', { name: 'Amplitude prévue', exact: true })).toHaveAttribute('aria-valuetext', '12 h 30');
-        await expect(comment).not.toHaveAttribute('aria-required', 'true');
-
-        const corrected = page.waitForResponse((response) => new URL(response.url()).pathname === '/rest/v1/rpc/save_working_time_interval'
-          && response.request().method() === 'POST');
-        await board.getByRole('button', { name: 'Enregistrer la correction', exact: true }).click();
-        const correction = await corrected;
-        expect(correction.ok(), await correction.text()).toBe(true);
-        expect(correction.request().postDataJSON()).toMatchObject({ p_comment: null });
-        const correctedSlot = grid.getByRole('gridcell', { name: /^20:00, travail enregistré/ });
-        await expect(correctedSlot).toBeVisible();
-
-        if (isMobile) await correctedSlot.tap();
-        else await correctedSlot.click();
-        await board.getByRole('button', { name: 'Retirer la période sélectionnée', exact: true }).click();
-        const confirmation = page.getByRole('dialog', { name: 'Retirer le créneau', exact: true });
-        await expect(confirmation.getByRole('textbox')).toHaveCount(0);
-        const removed = page.waitForResponse((response) => new URL(response.url()).pathname === '/rest/v1/rpc/void_working_time_interval'
-          && response.request().method() === 'POST');
-        await confirmation.getByRole('button', { name: 'Retirer', exact: true }).click();
-        const removal = await removed;
-        expect(removal.ok(), await removal.text()).toBe(true);
-        expect(removal.request().postDataJSON()).toMatchObject({ p_reason: null });
-        await expect(grid.getByRole('gridcell', { name: /^20:00, repos/ })).toBeVisible();
-        await expect(grid.getByRole('gridcell', { name: /^08:00, travail enregistré/ })).toBeVisible();
-        await expect(board.getByRole('meter', { name: 'Amplitude enregistrée', exact: true })).toHaveAttribute('aria-valuetext', '4 h 00');
+        await expect(recordedPeriod).toBeDisabled();
+        await expect(recordedPeriod).not.toHaveAttribute('aria-haspopup', 'menu');
+        await expect(board.getByRole('button', { name: 'Enregistrer la correction', exact: true })).toHaveCount(0);
+        await expect(board.getByRole('meter', { name: 'Amplitude enregistrée', exact: true })).toHaveAttribute('aria-valuetext', '11 h 30');
       });
     }
 

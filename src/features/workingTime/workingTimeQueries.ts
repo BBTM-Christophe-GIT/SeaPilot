@@ -111,7 +111,7 @@ interface CommentRow {
   operational_context: string | null;
   immediate_action: string | null;
   compensatory_rest_plan: string | null;
-  comment: string;
+  comment: string | null;
   authored_by: string | null;
   authored_by_person_id: number | string | null;
   updated_at: string;
@@ -206,6 +206,8 @@ export interface WorkingTimeCaptainCandidate {
 
 export interface WorkingTimeDayContext {
   canEdit?: boolean;
+  canModifyRecordedData?: boolean;
+  dayHasRecordedData?: boolean;
   assignmentId: number | null;
   vesselId: number | null;
   watchGroup: string | null;
@@ -366,9 +368,6 @@ export interface SaveWorkingTimeDayCommentInput {
   localWorkDate: string;
   causeCategory: WorkingTimeNonComplianceCause;
   operationalContext: string;
-  immediateAction: string;
-  compensatoryRestPlan: string;
-  comment: string;
 }
 
 export type WorkingTimeRecommendationStatus = 'conforme' | 'alerte' | 'non_conforme' | 'sans_politique';
@@ -830,7 +829,7 @@ export async function fetchWorkingTimeWorkspace(
       operationalContext: comment.operational_context || '',
       immediateAction: comment.immediate_action || '',
       compensatoryRestPlan: comment.compensatory_rest_plan || '',
-      comment: comment.comment,
+      comment: comment.comment || '',
       authoredBy: comment.authored_by,
       authoredByPersonId: numberOrNull(comment.authored_by_person_id),
       updatedAt: comment.updated_at,
@@ -908,6 +907,8 @@ export async function fetchWorkingTimeDayContext(
   }
   return {
     ...(canEdit === undefined ? {} : { canEdit }),
+    ...(typeof value.actor_can_modify_recorded_data === 'boolean' ? { canModifyRecordedData: value.actor_can_modify_recorded_data } : {}),
+    ...(typeof value.day_has_recorded_data === 'boolean' ? { dayHasRecordedData: value.day_has_recorded_data } : {}),
     assignmentId: numberOrNull(value.assignment_id as number | string | null),
     vesselId: numberOrNull(value.vessel_id as number | string | null),
     watchGroup: value.watch_group ? String(value.watch_group) : null,
@@ -1063,9 +1064,9 @@ export async function saveWorkingTimeDayComment(
     p_local_work_date: input.localWorkDate,
     p_cause_category: input.causeCategory,
     p_operational_context: input.operationalContext,
-    p_immediate_action: input.immediateAction,
-    p_compensatory_rest_plan: input.compensatoryRestPlan,
-    p_comment: input.comment,
+    p_immediate_action: null,
+    p_compensatory_rest_plan: null,
+    p_comment: null,
   });
   assertResult(error, 'Impossible d’enregistrer le commentaire capitaine.');
   return Number(data);
@@ -1129,9 +1130,9 @@ export async function validateWorkingTimeDayWithComment(
     p_day_approval_id: dayApprovalId,
     p_cause_category: input.causeCategory,
     p_operational_context: input.operationalContext,
-    p_immediate_action: input.immediateAction,
-    p_compensatory_rest_plan: input.compensatoryRestPlan,
-    p_comment: input.comment,
+    p_immediate_action: null,
+    p_compensatory_rest_plan: null,
+    p_comment: null,
   });
   assertResult(error, 'Impossible de valider les heures et leur justification.');
   return Number(data);
@@ -1176,9 +1177,10 @@ const WORKING_TIME_ERROR_MESSAGES: Array<[string, string]> = [
   ['WORKING_TIME_EMPTY_DAY', 'Saisissez au moins une période de travail avant de soumettre la journée.'],
   ['WORKING_TIME_ENTRY_WINDOW_CLOSED', 'La saisie de ce mois est clôturée depuis le 6 du mois suivant.'],
   ['WORKING_TIME_DAY_LOCKED', 'Cette journée a déjà été validée et est en lecture seule.'],
+  ['WORKING_TIME_RECORDED_DATA_EDIT_DISABLED', 'Les heures déjà saisies sont en lecture seule pour votre compte.'],
   ['WORKING_TIME_SUBMITTED_DAY_MOVE_FORBIDDEN', 'Une journée soumise ne peut pas être déplacée vers une autre date.'],
   ['WORKING_TIME_ALERT_COMMENT_REQUIRED', 'Le commentaire est obligatoire lorsqu’une alerte ou une non-conformité est détectée.'],
-  ['WORKING_TIME_NON_COMPLIANCE_DETAILS_REQUIRED', 'Chaque journée non conforme exige une cause, un contexte, une action immédiate, un repos compensateur et un commentaire capitaine.'],
+  ['WORKING_TIME_NON_COMPLIANCE_DETAILS_REQUIRED', 'Chaque journée non conforme exige une catégorie de cause et un contexte opérationnel.'],
   ['WORKING_TIME_SUBJECT_SIGNATURE_REQUIRED', 'Le titulaire doit disposer d’une signature de profil active avant que le capitaine puisse valider sa journée.'],
   ['WORKING_TIME_ACTIVE_SIGNATURE_REQUIRED', 'Une signature de profil active est obligatoire.'],
   ['WORKING_TIME_REGISTER_LOCKED', 'Ce registre validé est verrouillé. Réouvrez-le avec un motif pour le corriger.'],
