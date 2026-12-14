@@ -4,6 +4,8 @@ import type { rollingWorkEvidence } from './workingTimeDayPlan';
 import { workingTimeRangeTouchesDate } from './workingTimeCoverage';
 import type { WorkingTimeAssignmentCoverage, WorkingTimePolicyThresholds } from './workingTimeQueries';
 
+const BBTM_WEEKLY_CAP = 84;
+
 export function WorkingTimeEntryCompliance({ policy, coverages, availableSlots, selectedDay, timezone, evidence = [], loading = false, error, canManagePolicy, onOpenPolicy }: {
   evidence?: ReturnType<typeof rollingWorkEvidence>;
   selectedDay?: string;
@@ -24,7 +26,9 @@ export function WorkingTimeEntryCompliance({ policy, coverages, availableSlots, 
   const uncertain = coverages?.some(scope => scope.status === 'unknown' || scope.status === 'projected'
     || (scope.status === 'uncovered' && !scope.uncoveredRanges.length));
   const daySlots = availableSlots?.filter(touchesDay);
-  const status = known && uncovered ? 'deviation' : known && !uncertain && !elsewhere && !evidence.length ? 'ok' : 'unknown';
+  const weeklyCapExceeded = evidence.some(item => item.limit === BBTM_WEEKLY_CAP && item.hours > BBTM_WEEKLY_CAP);
+  const status = weeklyCapExceeded || (known && uncovered) ? 'deviation'
+    : known && !uncertain && !elsewhere && !evidence.length ? 'ok' : 'unknown';
   const Icon = status === 'deviation' ? AlertTriangle : status === 'ok' ? CheckCircle2 : Clock3;
   const rules = policy ? [
     { label: 'Travail maximal sur 24 h', limit: policy.maxWork24h, maximum: true },
@@ -40,20 +44,31 @@ export function WorkingTimeEntryCompliance({ policy, coverages, availableSlots, 
   return <section className="working-time-live-compliance" aria-label="Couverture des affectations">
     <p className={`working-time-live-status is-${status}`} role="status">
       <Icon aria-hidden="true" size={17} />
-      {error ? 'Analyse indisponible'
-        : loading ? 'Recherche des combinaisons compatibles…'
-          : known && uncovered ? 'Affectation non couverte intégralement'
-            : known && uncertain ? 'Couverture à confirmer'
-              : evidence.length ? 'Cumul glissant à vérifier'
-              : known && elsewhere ? 'Écart sur une autre journée de l’affectation'
-              : known ? 'Affectation couverte sans interruption'
-                : policy ? 'Affectation à analyser' : 'Politique requise'}
+      {weeklyCapExceeded ? 'Dépassement du plafond BBTM de 84 h sur 7 jours'
+        : error ? 'Analyse indisponible'
+          : loading ? 'Recherche des combinaisons compatibles…'
+            : known && uncovered ? 'Affectation non couverte intégralement'
+              : known && uncertain ? 'Couverture à confirmer'
+                : evidence.length ? 'Cumul glissant à vérifier'
+                : known && elsewhere ? 'Écart sur une autre journée de l’affectation'
+                : known ? 'Affectation couverte sans interruption'
+                  : policy ? 'Affectation à analyser' : 'Politique requise'}
     </p>
-    {evidence.map(item => <article className="working-time-message is-warning" key={item.limit}>
-      <strong>Travail enregistré · {entryDuration(item.hours)} sur {item.limit === 14 ? '24 h' : '7 jours'}</strong>
-      <p>{entryBounds(item)}</p>
-      <small>Limite ordinaire de {item.limit} h. Vérifiez le régime applicable et les éventuelles dérogations avec l’armement.</small>
-    </article>)}
+    {weeklyCapExceeded && error ? <small>Analyse de la couverture indisponible.</small> : null}
+    {weeklyCapExceeded && loading ? <small>Recherche des combinaisons compatibles…</small> : null}
+    {evidence.map(item => {
+      const daily = item.limit === 14;
+      const aboveWeeklyCap = item.limit === BBTM_WEEKLY_CAP && item.hours > BBTM_WEEKLY_CAP;
+      const duration = entryDuration(item.hours);
+      return <article className={`working-time-message ${aboveWeeklyCap ? 'is-error' : 'is-warning'}`} key={item.limit}>
+        <strong>Travail enregistré · {aboveWeeklyCap && duration === entryDuration(BBTM_WEEKLY_CAP) ? 'plus de 84 h' : duration} sur {daily ? '24 h' : '7 jours'}</strong>
+        <p>{entryBounds(item)}</p>
+        <small>{daily ? 'Limite ordinaire de 14 h. Vérifiez le régime applicable et les éventuelles dérogations avec l’armement.'
+          : aboveWeeklyCap ? 'Le cumul dépasse le plafond BBTM. Vérifiez les heures enregistrées avec l’armement.'
+            : item.hours === BBTM_WEEKLY_CAP ? 'Plafond BBTM de 84 h atteint. Vérifiez le cycle de travail au regard du repère de 72 h en moyenne.'
+              : 'Le cumul dépasse le repère de 72 h en moyenne. Vérifiez le cycle de travail. Le plafond BBTM est de 84 h sur 7 jours.'}</small>
+      </article>;
+    })}
     {known ? coverages?.map((coverage) => <div className={`working-time-compatible-window${coverage.status === 'uncovered' && coverage.uncoveredRanges.some(touchesDay) ? ' is-uncovered' : ''}`} key={`${coverage.assignmentId}:${coverage.scopeStartsAt}:${coverage.scopeEndsAt}`}>
       <strong>{entryBounds({ startsAt: coverage.scopeStartsAt, endsAt: coverage.scopeEndsAt })}</strong>
       {coverage.windows.length ? <details><summary>{coverage.windows.length} fenêtre{coverage.windows.length > 1 ? 's' : ''} de 24 h compatible{coverage.windows.length > 1 ? 's' : ''}</summary>

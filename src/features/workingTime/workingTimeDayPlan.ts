@@ -7,7 +7,7 @@ type DayKind = 'sea' | 'shore';
 // Fixed synthetic assumptions, independent of the selected employee and production policy.
 export const exampleDayPolicy: WorkingTimePolicyThresholds = {
   id: 0, name: 'Exemple de journée', maxWork24h: 12, minRest24h: 10,
-  maxWork7d: 72, minRest7d: 77, minConsecutiveRestHours: 6, maxRestPeriods24h: 2,
+  maxWork7d: 84, minRest7d: 77, minConsecutiveRestHours: 6, maxRestPeriods24h: 2,
   maxNightWork24h: 0, nightStartsAt: '20:00', nightEndsAt: '06:00',
 };
 
@@ -21,6 +21,13 @@ interface PlanInput {
   requestedMinutes: number;
   historyConfirmed: boolean;
   weeklyRestConfirmed: boolean;
+  cycle?: {
+    startsOn: string;
+    weeks: number;
+    // Entire cycle, including registered and planned work, before this addition.
+    totalMinutes: number;
+    confirmed: boolean;
+  };
 }
 
 interface DayPlan {
@@ -32,6 +39,7 @@ interface DayPlan {
   todayMinutes: number;
   addedMinutes: number;
   totalWeekMinutes: number;
+  cycleMinutesLeft?: number;
   amplitudeMinutes: number;
   restUntil: string | null;
 }
@@ -39,6 +47,8 @@ interface DayPlan {
 const HOUR = 60;
 const DAY = 24 * HOUR;
 const WEEK = 7 * DAY;
+const BBTM_WEEK_HOURS = 84;
+const AVERAGE_WEEK_HOURS = 72;
 const STEP = 15;
 const PAUSE = 30; // Planning margin, not a legal definition of a short break.
 const MAX_BLOCK = 5.5 * HOUR;
@@ -102,7 +112,7 @@ export function rollingWorkEvidence(date: string, intervals: PlanInput['interval
     if (tail && piece.start <= tail.end) tail.end = Math.max(tail.end, piece.end);
     else ranges.push(piece);
   }
-  return [{ duration: DAY, limit: 14 }, { duration: WEEK, limit: 72 }].flatMap(({ duration, limit }) => {
+  return [{ duration: DAY, limit: 14 }, { duration: WEEK, limit: AVERAGE_WEEK_HOURS }].flatMap(({ duration, limit }) => {
     let maximum = limit * HOUR * MINUTE_MS;
     let witness: number | undefined;
     for (const range of ranges) {
@@ -112,7 +122,8 @@ export function rollingWorkEvidence(date: string, intervals: PlanInput['interval
       if (total > maximum) { maximum = total; witness = end; }
     }
     return witness === undefined ? [] : [{
-      limit, hours: maximum / (HOUR * MINUTE_MS),
+      limit: duration === WEEK && maximum > BBTM_WEEK_HOURS * HOUR * MINUTE_MS ? BBTM_WEEK_HOURS : limit,
+      hours: maximum / (HOUR * MINUTE_MS),
       startsAt: new Date(witness - duration * MINUTE_MS).toISOString(),
       endsAt: new Date(witness).toISOString(),
     }];
@@ -183,7 +194,7 @@ export function suggestDayPlan(input: PlanInput): DayPlan {
   const nightEnd = clock(policy.nightEndsAt);
   if (nightStart === null || nightEnd === null || nightStart <= nightEnd) return stop('Plage de nuit à vérifier avec l’armement.');
   const dailyCap = Math.min(12, policy.maxWork24h, 24 - policy.minRest24h) * HOUR;
-  const weekCap = Math.min(72, policy.maxWork7d, 168 - Math.max(77, policy.minRest7d)) * HOUR;
+  const weekCap = Math.min(BBTM_WEEK_HOURS, policy.maxWork7d, 168 - Math.max(77, policy.minRest7d)) * HOUR;
   const continuous = Math.max(6, policy.minConsecutiveRestHours) * HOUR;
   const rest = Math.max(10 * HOUR, policy.minRest24h * HOUR, continuous);
   const amplitude = Math.min(kind === 'sea' ? 14 : 10, policy.maxAmplitudeHours ?? 14,
@@ -204,8 +215,27 @@ export function suggestDayPlan(input: PlanInput): DayPlan {
   const following = recorded.find(item => item.start >= DAY);
   if (previous && existing.length && first - previous.end < rest) return stop('Repos insuffisant pour proposer une nouvelle plage après le service précédent. Faites vérifier les deux journées.', 'blocked');
   const target = kind === 'sea' ? 11 : 8;
-  const allowance = Math.floor(Math.min(target * HOUR, dailyCap) - result.todayMinutes);
-  if (allowance <= 0) return stop('Repère de planification atteint. Vérifiez la moyenne applicable avant toute prolongation.', 'blocked');
+  const dailyAllowance = Math.floor(Math.min(target * HOUR, dailyCap) - result.todayMinutes);
+  if (dailyAllowance <= 0) return stop('Repère de planification atteint. Vérifiez la moyenne applicable avant toute prolongation.', 'blocked');
+  // BBTM §3.2.4 and decree 2005-305 art. 7: an 84 h rolling ceiling
+  // and a separate 72 h weekly average across the applicable cycle.
+  const cycle = input.cycle;
+  if (cycle) {
+    if (!isPlanningDate(cycle.startsOn) || !Number.isInteger(cycle.weeks) || cycle.weeks < 1 || cycle.weeks > 6) {
+      return stop('Renseignez le début du cycle et sa durée de 1 à 6 semaines entières.');
+    }
+    const afterCycle = addPlanningDays(cycle.startsOn, cycle.weeks * 7);
+    if (cycle.startsOn > date || afterCycle <= date) return stop('La journée à organiser doit appartenir au cycle.');
+    const from = (Date.parse(planningLocalDateTimeToUtc(cycle.startsOn + 'T00:00')) - midnight) / MINUTE_MS;
+    const until = (Date.parse(planningLocalDateTimeToUtc(afterCycle + 'T00:00')) - midnight) / MINUTE_MS;
+    if (!Number.isSafeInteger(cycle.totalMinutes) || cycle.totalMinutes < worked(recorded, until, until - from)) {
+      return stop('Indiquez le total du cycle, en incluant toutes les heures déjà enregistrées et prévues.');
+    }
+    if (!cycle.confirmed) return stop('Confirmez le régime du cycle, les heures prévues, les compensations et le repos.');
+    result.cycleMinutesLeft = cycle.weeks * AVERAGE_WEEK_HOURS * HOUR - cycle.totalMinutes;
+    if (result.cycleMinutesLeft <= 0) return stop('La moyenne de 72 h par semaine sur le cycle ne permet aucun ajout.', 'blocked');
+  }
+  const allowance = Math.min(dailyAllowance, result.cycleMinutesLeft ?? Infinity);
   const earliest = Math.max(earliestMinute, at, nightEnd, previous ? previous.end + rest : 0, existing.length ? last + PAUSE : 0);
   const limit = Math.min(requestedMinutes, allowance);
   let reason = 'Aucun créneau de jour ne préserve l’amplitude, les pauses et le repos requis.';
@@ -220,7 +250,13 @@ export function suggestDayPlan(input: PlanInput): DayPlan {
       const combined = [...recorded, ...proposed].sort((a, b) => a.start - b.start);
       const week = peak(combined, WEEK, start, end + WEEK);
       if (week > weekCap) {
-        reason = 'Le cumul glissant sur sept jours ne permet pas la durée demandée.';
+        reason = weekCap === BBTM_WEEK_HOURS * HOUR
+          ? 'Le plafond de 84 h sur 7 jours glissants limite la durée possible.'
+          : 'La limite de travail ou de repos du profil sur 7 jours est plus stricte.';
+        continue;
+      }
+      if (!cycle && week > AVERAGE_WEEK_HOURS * HOUR) {
+        reason = 'Au-delà de 72 h, renseignez le cycle pour vérifier sa moyenne. Le plafond reste de 84 h sur 7 jours glissants.';
         continue;
       }
       if (peak(combined, DAY, start, end + DAY) > dailyCap
@@ -230,14 +266,17 @@ export function suggestDayPlan(input: PlanInput): DayPlan {
       }
       const notes = [
         'Service de jour en heure de Paris. Nouvelle simulation nécessaire si le repos est interrompu ou si la relève change.',
-        'Hypothèses prudentes de calcul : 72 h de travail sur 7 jours et repos quotidien protégé. Aucune dérogation appliquée.',
+        cycle ? 'Moyenne vérifiée sur le total déclaré du cycle, avec les heures proposées.'
+          : 'Sans cycle confirmé, la proposition reste dans la limite ordinaire de 72 h sur 7 jours.',
       ];
       if (proposed.length > 1) notes.unshift('Prévoir une heure libre entre les deux périodes proposées.');
       if (existing.length) notes.unshift('Garder au moins 30 min de pause avant la nouvelle plage.');
       return {
         ...result, status: amount === requestedMinutes ? 'ready' : 'partial',
         reason: amount === requestedMinutes ? 'La durée demandée tient dans les limites simulées.'
-          : amount === allowance ? 'Durée réduite au repère de planification ou au plafond de la politique.' : reason,
+          : amount === result.cycleMinutesLeft ? 'Durée réduite pour préserver la moyenne de 72 h par semaine sur le cycle.'
+            : amount === dailyAllowance ? 'Durée réduite au repère de planification ou au plafond de la politique.' : reason,
+        cycleMinutesLeft: result.cycleMinutesLeft === undefined ? undefined : result.cycleMinutesLeft - amount,
         proposed, todayMinutes: result.todayMinutes + amount, addedMinutes: amount, notes, amplitudeMinutes: end - beginning,
         totalWeekMinutes: worked(combined, end, WEEK), restUntil: new Date(midnight + resume * MINUTE_MS).toISOString(),
       };

@@ -2,7 +2,7 @@ import { CalendarClock } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AppDialog } from '../../components/AppDialog';
-import { formatPlanningDate, formatPlanningDateTime, planningLocalDateTimeToUtc, utcToPlanningLocalDateTime } from '../planning/planningDates';
+import { addPlanningDays, formatPlanningDate, formatPlanningDateTime, planningLocalDateTimeToUtc, utcToPlanningLocalDateTime } from '../planning/planningDates';
 import { suggestDayPlan } from './workingTimeDayPlan';
 import type { WorkingTimePolicyThresholds } from './workingTimeQueries';
 import './WorkingTimeDayPlanner.css';
@@ -85,6 +85,15 @@ function DayPlanTimeline({ plan, demo }: { plan?: Plan; demo: boolean }) {
   );
 }
 
+function examplePeriods(date: string, busy: boolean) {
+  const range = (day: string, from: string, until: string) => ({
+    startsAt: planningLocalDateTimeToUtc(day + 'T' + from),
+    endsAt: planningLocalDateTimeToUtc(day + 'T' + until),
+  });
+  const days = busy ? Array.from({ length: 6 }, (_, index) => addPlanningDays(date, index - 6)) : [];
+  return [...days.flatMap(day => [range(day, '07:00', '12:30'), range(day, '13:30', '19:00')]), range(date, '07:00', '12:00')];
+}
+
 function DayPlanForm({ date, kind, intervals, policy, demo }: Omit<WorkingTimeDayPlannerProps, 'personName' | 'blockedReason'>) {
   const modeName = useId();
   const earliestId = useId();
@@ -97,6 +106,12 @@ function DayPlanForm({ date, kind, intervals, policy, demo }: Omit<WorkingTimeDa
   const [requestedHours, setRequestedHours] = useState('4');
   const [historyConfirmed, setHistoryConfirmed] = useState(demo);
   const [weeklyRestConfirmed, setWeeklyRestConfirmed] = useState(demo);
+  const [busyDemo, setBusyDemo] = useState(false);
+  const [useCycle, setUseCycle] = useState(false);
+  const [cycleStart, setCycleStart] = useState(demo ? addPlanningDays(date, -6) : '');
+  const [cycleWeeks, setCycleWeeks] = useState(demo ? '2' : '');
+  const [cycleHours, setCycleHours] = useState(demo ? '5' : '');
+  const [cycleConfirmed, setCycleConfirmed] = useState(false);
   const [clock, setClock] = useState(() => new Date());
 
   useEffect(() => {
@@ -113,20 +128,17 @@ function DayPlanForm({ date, kind, intervals, policy, demo }: Omit<WorkingTimeDa
   const validDuration = enteredHours >= 1 / 60 && enteredHours <= 24;
   const plan = useMemo(() => {
     if (!selectedKind || !validDuration) return undefined;
-    if (demo) {
-      return suggestDayPlan({
-        date, kind: selectedKind, policy, earliestMinute, requestedMinutes, historyConfirmed, weeklyRestConfirmed,
-        now: new Date(planningLocalDateTimeToUtc(`${date}T12:00`)),
-        intervals: [{
-          startsAt: planningLocalDateTimeToUtc(`${date}T07:00`),
-          endsAt: planningLocalDateTimeToUtc(`${date}T12:00`),
-        }],
-      });
-    }
     return suggestDayPlan({
-      date, kind: selectedKind, intervals, policy, now: clock, earliestMinute, requestedMinutes, historyConfirmed, weeklyRestConfirmed,
+      date, kind: selectedKind, policy, earliestMinute, requestedMinutes, historyConfirmed, weeklyRestConfirmed,
+      now: demo ? new Date(planningLocalDateTimeToUtc(date + 'T12:00')) : clock,
+      intervals: demo ? examplePeriods(date, busyDemo) : intervals,
+      cycle: useCycle ? {
+        startsOn: cycleStart, weeks: Number(cycleWeeks), confirmed: cycleConfirmed,
+        totalMinutes: cycleHours === '' ? NaN : Math.ceil(Number(cycleHours) * 60),
+      } : undefined,
     });
-  }, [clock, date, demo, earliestMinute, historyConfirmed, intervals, policy, requestedMinutes, selectedKind, validDuration, weeklyRestConfirmed]);
+  }, [busyDemo, clock, cycleConfirmed, cycleHours, cycleStart, cycleWeeks, date, demo, earliestMinute,
+    historyConfirmed, intervals, policy, requestedMinutes, selectedKind, useCycle, validDuration, weeklyRestConfirmed]);
 
   return (
     <div className="working-time-day-planner">
@@ -142,6 +154,7 @@ function DayPlanForm({ date, kind, intervals, policy, demo }: Omit<WorkingTimeDa
         </fieldset>
       )}
       <p className="working-time-day-planner__reference">Repère journalier BBTM · 11 h en mer · 8 h à terre</p>
+      <p><strong>Plafond BBTM de 84 h sur 7 jours glissants</strong> · 72 h par semaine en moyenne sur le cycle.</p>
       <div className="working-time-day-planner__fields">
         <div>
           <label htmlFor={earliestId}>Heure au plus tôt</label>
@@ -172,6 +185,16 @@ function DayPlanForm({ date, kind, intervals, policy, demo }: Omit<WorkingTimeDa
       </div>
       <fieldset className="working-time-day-planner__assumptions">
         <legend>Hypothèses de la simulation</legend>
+        {demo ? (
+          <label>
+            <input checked={busyDemo} onChange={(event) => {
+              setBusyDemo(event.target.checked);
+              setCycleHours(event.target.checked ? '71' : '5');
+              setCycleConfirmed(false);
+            }} type="checkbox" />
+            <span>Simuler 66 h sur les six jours précédents, soit 71 h à midi.</span>
+          </label>
+        ) : null}
         <label>
           <input checked={historyConfirmed} onChange={(event) => setHistoryConfirmed(event.target.checked)} type="checkbox" />
           <span>Les 7 derniers jours sont complets et les périodes libres sont du repos effectif.</span>
@@ -180,6 +203,43 @@ function DayPlanForm({ date, kind, intervals, policy, demo }: Omit<WorkingTimeDa
           <input checked={weeklyRestConfirmed} onChange={(event) => setWeeklyRestConfirmed(event.target.checked)} type="checkbox" />
           <span>Le repos hebdomadaire est assuré et la reprise suivante est compatible.</span>
         </label>
+        <label>
+          <input checked={useCycle} onChange={(event) => {
+            setUseCycle(event.target.checked);
+            setCycleConfirmed(false);
+          }} type="checkbox" />
+          <span>Vérifier la moyenne du cycle pour simuler au-delà de 72 h.</span>
+        </label>
+        {useCycle ? (
+          <>
+            <div className="working-time-day-planner__fields">
+              <div><label>Début du cycle
+                <input type="date" max={date} value={cycleStart} onChange={(event) => {
+                  setCycleStart(event.target.value);
+                  setCycleConfirmed(false);
+                }} />
+              </label></div>
+              <div><label>Durée en semaines
+                <input type="number" min={1} max={6} step={1} value={cycleWeeks} onChange={(event) => {
+                  setCycleWeeks(event.target.value);
+                  setCycleConfirmed(false);
+                }} />
+              </label></div>
+              <div><label>Total du cycle en heures
+                <input type="number" min={0} step="any" value={cycleHours} onChange={(event) => {
+                  setCycleHours(event.target.value);
+                  setCycleConfirmed(false);
+                }} />
+              </label></div>
+            </div>
+            <p className="working-time-day-planner__reference">Inclure toutes les heures réalisées et prévues sur le cycle, hors ajout simulé.</p>
+            <label>
+              <input checked={cycleConfirmed} onChange={(event) => setCycleConfirmed(event.target.checked)} type="checkbox" />
+              <span>{demo ? 'Supposer un cycle autorisé avec total vérifié, repos et compensations prévus.'
+                : 'L’armement a confirmé le cycle autorisé, le total des heures, les repos et les compensations.'}</span>
+            </label>
+          </>
+        ) : null}
       </fieldset>
       <DayPlanTimeline demo={demo} plan={plan} />
       <section aria-labelledby={resultTitle} className="working-time-day-planner__result">
@@ -197,6 +257,8 @@ function DayPlanForm({ date, kind, intervals, policy, demo }: Omit<WorkingTimeDa
                     <div><dt>Travail sur 7 jours</dt><dd>{duration(plan.totalWeekMinutes)}</dd></div>
                     <div><dt>Amplitude de la journée</dt><dd>{duration(plan.amplitudeMinutes)}</dd></div>
                   </dl>
+                  <p>Marge sous le plafond de 84 h à la fin de la plage proposée <strong>· {duration(84 * 60 - plan.totalWeekMinutes)}</strong></p>
+                  {plan.cycleMinutesLeft !== undefined ? <p>Marge restante sur le cycle à 72 h par semaine en moyenne <strong>· {duration(plan.cycleMinutesLeft)}</strong></p> : null}
                   {plan.restUntil ? <p><strong>Repos prévu jusqu’au {formatPlanningDateTime(plan.restUntil)}</strong></p> : null}
                 </>
               ) : null}

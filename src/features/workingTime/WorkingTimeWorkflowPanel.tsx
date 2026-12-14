@@ -613,7 +613,7 @@ export function WorkingTimeWorkflowPanel({
     if (assignmentAnalysisLoading || assignmentAnalysisError || !selectedAssignmentCoverages?.length
       || selectedAssignmentCoverages.some(item => item.status === 'unknown')) return 'La couverture de cette journée reste à vérifier.';
     if (coverageByDay?.[selectedDay] === 'uncovered') return 'Examinez le défaut de couverture du jour avec le capitaine avant de prolonger le service.';
-    if (rollingEvidence.length) return 'Un dépassement des limites ordinaires est à examiner dans le volet Conformité.';
+    if (rollingEvidence.some(item => item.limit !== 72)) return 'Un dépassement des limites ordinaires est à examiner dans le volet Conformité.';
     return undefined;
   };
 

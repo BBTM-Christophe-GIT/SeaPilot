@@ -76,6 +76,12 @@
     min-inline-size: 0;
   }
 
+  .working-time-day-planner__fields > div > label {
+    display: grid;
+    gap: var(--sp-space-1);
+    min-inline-size: 0;
+  }
+
   .working-time-day-planner__fields input {
     inline-size: 100%;
     min-inline-size: 0;

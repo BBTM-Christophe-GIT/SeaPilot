@@ -15,6 +15,7 @@ const coverage: WorkingTimeAssignmentCoverage = {
     { startsAt: '2026-10-13T22:00:00Z', endsAt: '2026-10-14T22:00:00Z' },
   ], uncoveredRanges: [],
 };
+const rollingWeek = { startsAt: '2026-10-06T08:00:00Z', endsAt: '2026-10-13T08:00:00Z' };
 
 describe('whole-assignment compatibility panel', () => {
   it('keeps an independent rolling-work warning even if the assignment is covered', () => {
@@ -22,6 +23,36 @@ describe('whole-assignment compatibility panel', () => {
       evidence={[{ limit: 14, hours: 18, startsAt: '2026-10-12T08:00:00Z', endsAt: '2026-10-13T08:00:00Z' }]} />);
     expect(screen.getByRole('status')).toHaveTextContent('Cumul glissant à vérifier');
     expect(screen.getByText('Travail enregistré · 18 h 00 sur 24 h')).toBeInTheDocument();
+  });
+
+  it('asks for a cycle review above the 72 h average reference without reporting a deviation', () => {
+    render(<WorkingTimeEntryCompliance policy={policy} coverages={[coverage]} canManagePolicy={false}
+      evidence={[{ ...rollingWeek, limit: 72, hours: 79 }]} />);
+
+    expect(screen.getByRole('status')).toHaveClass('is-unknown');
+    expect(screen.getByRole('status')).toHaveTextContent('Cumul glissant à vérifier');
+    expect(screen.getByText(/repère de 72 h en moyenne/i)).toHaveTextContent('Le plafond BBTM est de 84 h sur 7 jours.');
+    expect(screen.getByText('Travail enregistré · 79 h 00 sur 7 jours').closest('article')).toHaveClass('is-warning');
+  });
+
+  it('marks exactly 84 h as the cap reached without reporting a deviation', () => {
+    render(<WorkingTimeEntryCompliance policy={policy} coverages={[coverage]} canManagePolicy={false}
+      evidence={[{ ...rollingWeek, limit: 72, hours: 84 }]} />);
+
+    expect(screen.getByRole('status')).toHaveClass('is-unknown');
+    expect(screen.getByText('Travail enregistré · 84 h 00 sur 7 jours')).toBeInTheDocument();
+    expect(screen.getByText(/plafond BBTM de 84 h atteint/i)).toBeInTheDocument();
+    expect(screen.queryByText(/dépassement du plafond BBTM/i)).not.toBeInTheDocument();
+  });
+
+  it('reports the recorded weekly deviation even when coverage is still loading', () => {
+    render(<WorkingTimeEntryCompliance policy={policy} loading canManagePolicy={false}
+      evidence={[{ ...rollingWeek, limit: 84, hours: 85 }]} />);
+
+    expect(screen.getByRole('status')).toHaveClass('is-deviation');
+    expect(screen.getByRole('status')).toHaveTextContent('Dépassement du plafond BBTM de 84 h sur 7 jours');
+    expect(screen.getByText('Travail enregistré · 85 h 00 sur 7 jours').closest('article')).toHaveClass('is-error');
+    expect(screen.getByText('Recherche des combinaisons compatibles…')).toBeInTheDocument();
   });
 
   it('distinguishes a gap on another day from a gap that actually intersects this day', () => {

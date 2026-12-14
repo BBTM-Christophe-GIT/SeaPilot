@@ -22,7 +22,44 @@ describe('today planning, independent from saved compliance', () => {
   it('does not drop the earlier week when the date changes', () => {
     const shifts = Array.from({ length: 7 }, (_, index) => period('08:00', '20:00', index + 7));
     const evidence = rollingWorkEvidence(input.date, [...shifts, period('02:00', '14:00')]);
-    expect(evidence).toMatchObject([{ limit: 14, hours: 18 }, { limit: 72, hours: 90 }]);
+    expect(evidence).toMatchObject([{ limit: 14, hours: 18 }, { limit: 84, hours: 90 }]);
+  });
+  it('distinguishes the review threshold, the 84 h ceiling and one minute beyond it', () => {
+    const shifts = Array.from({ length: 6 }, (_, index) => period('07:00', '19:00', index + 8));
+    const evidence = (end: string) => rollingWorkEvidence(input.date, [...shifts, period('07:00', end)]);
+    expect(rollingWorkEvidence(input.date, shifts.slice(1).concat(period('07:00', '19:00')))).toEqual([]);
+    expect(evidence('07:01')[0].limit).toBe(72);
+    expect(evidence('19:00')).toMatchObject([{ limit: 72, hours: 84 }]);
+    expect(evidence('19:01')[0].limit).toBe(84);
+  });
+  it('plans above 72 h only for a confirmed cycle and preserves the 72 h weekly average', () => {
+    const week = Array.from({ length: 6 }, (_, i) =>
+      [period('07:00', '12:30', 8 + i), period('13:30', '19:00', 8 + i)]).flat();
+    const busy = { ...input, intervals: [...week, ...input.intervals] };
+    const cycle = { startsOn: '2026-12-08', weeks: 2, totalMinutes: 71 * 60, confirmed: true };
+    expect(suggestDayPlan(busy)).toMatchObject({ status: 'partial', addedMinutes: 60, totalWeekMinutes: 72 * 60 });
+    expect(suggestDayPlan({ ...busy, cycle })).toMatchObject({
+      status: 'ready', addedMinutes: 240, totalWeekMinutes: 75 * 60, cycleMinutesLeft: 69 * 60,
+    });
+    expect(suggestDayPlan({ ...busy, cycle: { ...cycle, totalMinutes: 143 * 60 } }))
+      .toMatchObject({ addedMinutes: 60, cycleMinutesLeft: 0 });
+    expect(suggestDayPlan({ ...busy, cycle: { ...cycle, totalMinutes: 144 * 60 } }))
+      .toMatchObject({ status: 'blocked', proposed: [] });
+    expect(suggestDayPlan({ ...busy, cycle, policy: { ...input.policy, maxWork7d: 73 } }))
+      .toMatchObject({ addedMinutes: 120, totalWeekMinutes: 73 * 60 });
+    for (const change of [{ startsOn: '2026-12-15' }, { startsOn: '2026-11-30' }, { weeks: 7 }, { weeks: 0 },
+      { weeks: 1.1 }, { confirmed: false }, { totalMinutes: 70 * 60 }, { totalMinutes: NaN }]) {
+      expect(suggestDayPlan({ ...busy, cycle: { ...cycle, ...change } })).toMatchObject({ status: 'unconfirmed', proposed: [] });
+    }
+  });
+  it('never plans past 84 h even if the policy or the cycle total would allow it', () => {
+    const week = Array.from({ length: 6 }, (_, i) => period('07:00', '19:00', 8 + i));
+    const plan = suggestDayPlan({
+      ...input, intervals: [period('17:00', '22:00', 7), ...week, ...input.intervals],
+      policy: { ...input.policy, maxWork7d: 96, nightStartsAt: '17:00' },
+      cycle: { startsOn: '2026-12-07', weeks: 2, totalMinutes: 82 * 60, confirmed: true },
+    });
+    expect(plan).toMatchObject({ addedMinutes: 120, totalWeekMinutes: 84 * 60 });
   });
   it('requests a review rather than counting a short interruption as qualifying rest', () => {
     expect(suggestDayPlan({ ...input, intervals: [period('07:00', '09:00'), period('09:05', '12:00')] }))

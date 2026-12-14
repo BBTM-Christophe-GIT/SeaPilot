@@ -104,6 +104,25 @@ describe('WorkingTimeDayPlanner', () => {
     expect(mockPlan).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'shore' }));
   });
 
+  it('requires an explicit cycle confirmation and clears it when the cycle changes', () => {
+    render(<WorkingTimeDayPlanner date="2026-12-14" demo intervals={[]} kind="sea" personName="" policy={policy} />);
+    const dialog = within(open());
+    fireEvent.click(dialog.getByLabelText(/Simuler 66 h/));
+    fireEvent.click(dialog.getByLabelText(/Vérifier la moyenne du cycle/));
+    expect(dialog.getByLabelText(/Total du cycle/)).toHaveValue(71);
+    const confirm = dialog.getByLabelText(/Supposer un cycle autorisé/);
+    expect(confirm).not.toBeChecked();
+    fireEvent.click(confirm);
+    expect(mockPlan).toHaveBeenLastCalledWith(expect.objectContaining({
+      cycle: { startsOn: '2026-12-08', weeks: 2, totalMinutes: 4260, confirmed: true },
+    }));
+    fireEvent.change(dialog.getByLabelText(/Total du cycle/), { target: { value: '143' } });
+    expect(confirm).not.toBeChecked();
+    expect(mockPlan).toHaveBeenLastCalledWith(expect.objectContaining({
+      cycle: expect.objectContaining({ totalMinutes: 8580, confirmed: false }),
+    }));
+  });
+
   it('shows the blocking reason without calling the engine when the day is out of scope', () => {
     render(<WorkingTimeDayPlanner blockedReason="Journée hors périmètre." date="2026-12-14" demo={false} intervals={intervals} kind="sea" personName="Marin fictif" policy={policy} />);
     const dialog = within(open());
