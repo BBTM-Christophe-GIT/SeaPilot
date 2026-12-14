@@ -1,6 +1,6 @@
 # SeaPilot — architecture et audit du module Planning
 
-Dernière mise à jour : 14 juillet 2026
+Dernière mise à jour le 14 décembre 2026
 Périmètre audité : route `/modules/planning`, composants React, accès Supabase, migrations SQL, RLS, rôles, tests et rendu responsive.
 
 ## 1. Synthèse
@@ -10,6 +10,14 @@ Le Planning SeaPilot est un cockpit React/Vite connecté aux données réelles S
 Le socle existant est fonctionnel pour consulter et corriger le planning : vues Jour/Semaine/Deux semaines/Mois/An, filtres métier, zoom, plein écran, création, modification, duplication, glisser-déposer, changement de navire, redimensionnement, formulaires rapide/complet, export CSV, alertes documentaires et audit des écritures. Les mutations simples mettent à jour l’instantané React sans recharger l’ensemble du Planning et restaurent la valeur précédente si Supabase refuse l’écriture. P0.4 sépare désormais préparation, validation, publication, administration et lecture dans une matrice d’actions appliquée à la fois par React, les RPC et les politiques RLS.
 
 Le premier lot P0 du 13 juillet 2026 a ajouté le moteur central de contrôle des affectations, ses niveaux configurables et le centre de conflits. Le lot de publication qui suit ajoute un workflow administrateur Soumettre → Valider → Publier, un verrou PostgreSQL couvrant les quatre sources d’événements existantes et un instantané immuable à chaque version publiée. Les règles utilisent les données Planning et RH existantes ; aucune donnée fictive et aucune table d’événements concurrente n’ont été créées.
+
+### Statut collectif
+
+Les profils Admin, Direction et Armement disposent de **Planning → Flotte → Gestion des congés → Statut collectif**. Saisir un libellé de 1 à 100 caractères et les dates de début et de fin incluses. Une bande couvre de 1 à 366 jours calendaires. La liste donne accès aux périodes en dehors du mois affiché. Cliquer sur le libellé pour modifier ou supprimer une bande. La suppression nécessite une confirmation.
+
+Les bandes verticales gris anthracite figurent dans les vues Flotte, Équipages et Projet. Les profils Marin et Capitaine peuvent consulter les libellés de leur société. Les périodes de travail et les absences individuelles restent au premier plan et gardent leurs droits d’édition habituels. Le statut collectif ne crée aucune absence et ne modifie ni les soldes, ni les calculs de paie, ni la diffusion des affectations.
+
+La migration `20261214141500_planning_collective_bands.sql` crée la table `planning_collective_bands` et les fonctions d’écriture `save_planning_collective_band` et `delete_planning_collective_band`. Le serveur isole les sociétés, empêche les chevauchements et refuse les changements sur une révision obsolète. La démonstration conserve les bandes en mémoire jusqu’au rechargement de la page. Les tests de droits et de persistance se trouvent dans `supabase/tests/planning_collective_status_test.sql`.
 
 ### Phase P0.1 — stabilisation des fondations
 

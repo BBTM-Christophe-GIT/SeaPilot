@@ -368,6 +368,9 @@ function createClient(options: {
   options.vesselResponses?.forEach((response) => vesselOrder.mockResolvedValueOnce(response));
   vesselOrder.mockResolvedValue({ data: options.vessels ?? [vesselRow], error: null });
   const from = vi.fn().mockImplementation((table: string) => {
+    if (table === 'planning_collective_bands') {
+      return { select: () => ({ order: () => ({ range: async () => ({ data: [], error: null }) }) }) };
+    }
     if (table === 'planning_fleet_display_settings') {
       return { select: () => ({ maybeSingle: async () => ({ data: { function_order: options.fleetFunctionOrder || [] }, error: null }) }) };
     }
@@ -1540,6 +1543,7 @@ describe('PlanningPage cockpit', () => {
     const menu = screen.getByRole('navigation', { name: 'Menu du planning' });
     expect(within(menu).getByRole('group', { name: 'ARMEMENT' })).toBeInTheDocument();
     expect(within(menu).getByRole('group', { name: 'Gestion des congés' })).toHaveClass('is-centered');
+    expect(within(menu).getByRole('button', { name: 'Statut collectif' })).toHaveAttribute('aria-haspopup', 'dialog');
     expect(within(menu).queryByRole('group', { name: 'NAVIRES' })).not.toBeInTheDocument();
     expect(within(menu).getByRole('group', { name: 'Aide à la décision' })).toBeInTheDocument();
     expect(within(menu).getByRole('group', { name: 'Documents' })).toBeInTheDocument();
@@ -1955,6 +1959,8 @@ describe('PlanningPage cockpit', () => {
     render(<PlanningPage client={client as never} roles={['marin']} />);
 
     await screen.findByRole('heading', { name: 'Planning' });
+    expect(screen.queryByRole('button', { name: 'Statut collectif' })).not.toBeInTheDocument();
+    expect(client.from).toHaveBeenCalledWith('planning_collective_bands');
     expect(screen.queryByRole('button', { name: 'Export SILAE' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Équipages' })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Flotte' })).toHaveAttribute('aria-selected', 'true');
@@ -2014,6 +2020,8 @@ describe('PlanningPage cockpit', () => {
     render(<PlanningPage client={client as never} roles={['capitaine']} />);
 
     await screen.findByRole('heading', { name: 'Planning' });
+    expect(screen.queryByRole('button', { name: 'Statut collectif' })).not.toBeInTheDocument();
+    expect(client.from).toHaveBeenCalledWith('planning_collective_bands');
     expect(screen.queryByRole('tab', { name: 'Équipages' })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Flotte' })).toHaveAttribute('aria-selected', 'true');
     expect(client.from).not.toHaveBeenCalledWith('planning_crew_balance_checkpoints');

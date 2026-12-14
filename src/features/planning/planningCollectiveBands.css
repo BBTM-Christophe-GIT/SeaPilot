@@ -1,0 +1,116 @@
+.planning-column-highlights.has-collective-bands {
+  --planning-band-color: color-mix(in srgb, var(--sp-text) 60%, var(--sp-muted));
+}
+
+.has-collective-bands .planning-calendar-days {
+  grid-template-rows: minmax(51px, auto) auto;
+}
+
+.has-collective-bands .planning-calendar-days :is(.planning-band-heading, .planning-band-label) {
+  grid-row: 2;
+  min-height: 28px;
+  min-width: 0;
+  font-size: .6875rem;
+  font-weight: 700;
+}
+
+.has-collective-bands .planning-band-heading {
+  display: flex;
+  align-items: center;
+  padding-inline: var(--sp-space-3);
+  background: var(--sp-canvas);
+  color: var(--sp-muted);
+  border-top: 1px solid var(--sp-border);
+}
+
+/* The frozen column stays readable even when the period is cut by the viewport. */
+.has-collective-bands .planning-band-heading[data-preview]::after {
+  content: attr(data-preview);
+  display: flex;
+  align-items: center;
+  position: absolute;
+  inset: 0 0 auto;
+  min-height: 100%;
+  box-sizing: border-box;
+  padding: var(--sp-space-1) var(--sp-space-3);
+  background: var(--planning-band-color);
+  color: var(--sp-surface);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.has-collective-bands .planning-band-label {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  border-inline-end: 1px solid var(--sp-border);
+  border-radius: var(--sp-space-1) var(--sp-space-1) 0 0;
+  background: var(--planning-band-color);
+  color: var(--sp-surface);
+  font-family: var(--sp-font);
+  cursor: pointer;
+}
+
+.has-collective-bands .planning-band-label span {
+  position: sticky;
+  left: var(--planning-label-width);
+  width: min(100%, 240px, max(92px, 100vw - var(--planning-label-width) - 72px));
+  min-width: 0;
+  overflow: hidden;
+  padding-inline: var(--sp-space-1);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+
+.has-collective-bands .planning-band-label.is-single-day span {
+  position: relative;
+  left: auto;
+  flex: none;
+  width: max-content;
+  min-width: 100%;
+  max-width: min(calc(var(--planning-label-days) * var(--planning-day-width) - 2px), max(64px, 100vw - var(--planning-label-width) - 48px));
+  padding-block: 2px;
+  border-radius: 0 var(--sp-space-1) var(--sp-space-1) 0;
+  background: inherit;
+}
+
+.has-collective-bands .planning-band-label:hover { background: var(--sp-heading); }
+.has-collective-bands .planning-band-label:focus-visible {
+  outline: 2px solid var(--sp-surface);
+  outline-offset: -3px;
+}
+
+.has-collective-bands .planning-timeline-row::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 var(--planning-label-width);
+  z-index: 1;
+  background-image: var(--planning-band-fill);
+  mask-image: repeating-linear-gradient(to right, var(--sp-shell) 0 calc(var(--planning-day-width) - 1px), transparent calc(var(--planning-day-width) - 1px) var(--planning-day-width));
+  opacity: .84;
+  pointer-events: none;
+}
+
+.has-collective-bands .planning-mission-caption {
+  text-shadow: 0 0 3px var(--sp-surface), 0 0 2px var(--sp-surface);
+}
+
+.planning-band-detail { overflow-wrap: anywhere; }
+
+@media (pointer: coarse) {
+  .has-collective-bands .planning-calendar-days .planning-band-label { min-height: var(--sp-control-height); }
+}
+
+@media (max-width: 600px) {
+  .has-collective-bands .planning-band-label span {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

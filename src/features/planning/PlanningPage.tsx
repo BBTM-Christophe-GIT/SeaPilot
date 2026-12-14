@@ -19,6 +19,7 @@ import {
   Bell,
   CalendarOff,
   CalendarDays,
+  CalendarRange,
   CalendarPlus,
   ClipboardCheck,
   ChevronDown,
@@ -181,6 +182,8 @@ import { PlanningP11Panel } from './PlanningP11Panel';
 import { PlanningVisitsPanel } from './PlanningVisitsPanel';
 import { planningAbsenceTypeLabel, type PlanningAbsenceRecord, type PlanningDetectedConflict } from './planningP12';
 import { fetchPlanningAbsences, movePlanningApprovedAbsence } from './planningP12Queries';
+import type { PlanningCollectiveBand } from './planningCollectiveStatus';
+import { usePlanningCollectiveBands } from './usePlanningCollectiveBands';
 import {
   fetchPlanningServiceProviders,
   fetchPlanningVesselVisits,
@@ -401,6 +404,7 @@ const SIDE_TABS: Array<{ key: SideTab; label: string }> = [
 
 const PlanningP12Panel = lazy(() => import('./PlanningP12Panel').then((module) => ({ default: module.PlanningP12Panel })));
 const PlanningAbsenceRequestDialog = lazy(() => import('./PlanningAbsenceRequestDialog').then((module) => ({ default: module.PlanningAbsenceRequestDialog })));
+const PlanningCollectiveStatusDialog = lazy(() => import('./PlanningCollectiveStatusDialog').then((module) => ({ default: module.PlanningCollectiveStatusDialog })));
 const PlanningP13Panel = lazy(() => import('./PlanningP13Panel').then((module) => ({ default: module.PlanningP13Panel })));
 const PlanningExportDialog = lazy(() => import('./PlanningExportDialog').then((module) => ({ default: module.PlanningExportDialog })));
 const PlanningPersonalPrintDialog = lazy(() => import('./PlanningPersonalPrintDialog').then((module) => ({ default: module.PlanningPersonalPrintDialog })));
@@ -655,6 +659,8 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
   const [isP11Open, setIsP11Open] = useState(false);
   const [isP12Open, setIsP12Open] = useState(false);
   const [isAbsenceRequestOpen, setIsAbsenceRequestOpen] = useState(false);
+  const collective = usePlanningCollectiveBands(effectiveClient, readPermissions.canRead, previewMode);
+  const [bandDialog, setBandDialog] = useState<{ selected?: PlanningCollectiveBand } | null>(null);
   const [p12Launch, setP12Launch] = useState<{
     tab: 'absences' | 'conflicts' | 'replacements';
     absenceId: number | null;
@@ -863,6 +869,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
     permissions.canBeAssistantPilot,
   );
   const canEditPlanning = permissions.canEditEvents;
+  const canSetCollectiveStatus = canEditPlanning && !isPersonalPlanningView;
   const latestRelease = overview.versions[0] || null;
   const todayDate = todayPlanningDate();
   const hasContractDepartureControl = permissions.canViewContractDepartures && perspective !== 'projects';
@@ -2493,6 +2500,24 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
     updateOverview((current) => ({ ...current, handovers }));
   }
 
+  function focusCollectiveBand(band: PlanningCollectiveBand) {
+    setBandDialog(null);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setAnchorDate(band.startsOn);
+    setCalendarFocusVersion(value => value + 1);
+    window.requestAnimationFrame(() => {
+      const calendar = calendarScrollRef.current;
+      if (!calendar) return;
+      const labelWidth = Number.parseFloat(getComputedStyle(calendar).getPropertyValue('--planning-label-width')) || 0;
+      const dayArea = calendar.clientWidth - labelWidth;
+      if (dayArea < 280) calendar.scrollLeft += Math.max(0, (dayArea - effectiveDayWidth) / 2);
+      if (calendar.getBoundingClientRect().top > window.innerHeight - 220) {
+        calendar.scrollIntoView({ block: 'start', inline: 'nearest' });
+      }
+    });
+  }
+
   async function handleP12AuditChange() {
     const [history] = await Promise.all([
       permissions.canViewHistory ? fetchPlanningHistory(effectiveClient) : Promise.resolve(overview.history),
@@ -2677,12 +2702,13 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
         </div>
       </header>
 
-      {statusMessage || errorMessage || loadErrorMessage || isRefreshing ? (
+      {statusMessage || errorMessage || loadErrorMessage || collective.error || isRefreshing ? (
         <div className="planning-notices" aria-live="polite">
           {isRefreshing ? <p className="admin-state">Actualisation du planning...</p> : null}
           {statusMessage ? <p className="admin-success">{statusMessage}</p> : null}
           {errorMessage ? <p className="form-error" role="alert">{errorMessage}</p> : null}
           {loadErrorMessage ? <p className="form-error" role="alert">{loadErrorMessage}</p> : null}
+          {collective.error && <p className="form-error" role="alert">{collective.error}</p>}
         </div>
       ) : null}
 
@@ -2709,6 +2735,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
 
             <PlanningRibbonGroup className="is-centered" label="Gestion des congés">
               {permissions.canRequestAbsences ? <PlanningRibbonButton icon={<CalendarOff aria-hidden="true" size={22} />} label="Demander des congés" onClick={() => openP12({ tab: 'absences', openAbsenceForm: true })} /> : null}
+              {canSetCollectiveStatus && <PlanningRibbonButton aria-haspopup="dialog" icon={<CalendarRange aria-hidden="true" size={22} />} label="Statut collectif" onClick={() => setBandDialog({})} />}
             </PlanningRibbonGroup>
 
             <PlanningRibbonGroup label="Aide à la décision">
@@ -2773,7 +2800,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
               <button aria-expanded={isFiltersOpen} className={`planning-filter-toggle${isFiltersOpen ? ' is-active' : ''}`} onClick={() => setIsFiltersOpen((value) => !value)} type="button">
                 <SlidersHorizontal aria-hidden="true" size={17} />Filtres{activeFilterCount ? <span>{activeFilterCount}</span> : null}
               </button>
-              <button aria-busy={isRefreshing} className="planning-filter-toggle planning-refresh-button" disabled={isRefreshing} onClick={() => { setBalanceRevision((value) => value + 1); void Promise.all([loadPlanning(), loadAbsences(), loadVesselVisits(), loadPlanningAudits()]); }} type="button">
+              <button aria-busy={isRefreshing} className="planning-filter-toggle planning-refresh-button" disabled={isRefreshing} onClick={() => { setBalanceRevision((value) => value + 1); void Promise.all([loadPlanning(), loadAbsences(), loadVesselVisits(), loadPlanningAudits(), collective.reload()]); }} type="button">
                 <RefreshCw aria-hidden="true" size={17} />{isRefreshing ? 'Actualisation…' : 'Actualiser'}
               </button>
               <div className="planning-toolbar-spacer" />
@@ -2839,6 +2866,8 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
               })}
             </div>
             <PlanningColumnHighlights
+              collectiveBands={collective.bands}
+              onEditCollectiveBand={canSetCollectiveStatus ? selected => setBandDialog({ selected }) : undefined}
               days={days}
               today={todayDate}
               label={perspective === 'projects' ? 'Navires · Projets' : perspective === 'fleet' ? 'Navires · Bordées · Marins' : crewGrouping === 'teams' ? 'Équipes' : 'Marins'}
@@ -3011,6 +3040,22 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
       {selectedEvent && eventForm ? <PlanningEventDialog activeVessels={activeVessels} controls={selectedEventControls} editable={canEditPlanning} event={selectedEvent} form={eventForm} functionOptions={PLANNING_ASSIGNMENT_FUNCTIONS} isSaving={isSaving} onChange={setEventForm} onClose={() => { setSelectedEvent(null); setEventForm(null); }} onDelete={() => void removeEvent(selectedEvent)} onDuplicate={duplicateSelectedEvent} onSave={() => void saveEvent(selectedEvent, eventForm)} watchGroupOptions={watchGroupOptions} /> : null}
       {isHandoverOpen ? <PlanningHandoverDialog editable={permissions.canManageHandovers} handover={selectedHandover} isSaving={isSaving} onClose={() => { setIsHandoverOpen(false); setSelectedHandover(null); }} onSave={(input) => void handleSaveHandover(input)} overview={overview} /> : null}
       {isP11Open ? <PlanningP11Panel canManageRotations={permissions.canManageRotations} canManageTemplates={permissions.canManageTemplates} client={effectiveClient} onClose={() => setIsP11Open(false)} onOperationalChange={handleP11OperationalChange} overview={overview} /> : null}
+      {canSetCollectiveStatus && bandDialog && (
+        <Suspense fallback={<div className="app-dialog-backdrop"><div className="admin-state" role="status">Chargement du statut collectif…</div></div>}>
+          <PlanningCollectiveStatusDialog
+            initialDate={anchorDate}
+            selected={bandDialog.selected}
+            preview={previewMode}
+            bands={collective.bands}
+            onClose={() => setBandDialog(null)}
+            onSave={async (input, current) => focusCollectiveBand(await collective.save(input, current))}
+            onRemove={async current => {
+              await collective.remove(current);
+              setBandDialog(null);
+            }}
+          />
+        </Suspense>
+      )}
       {isAbsenceRequestOpen ? <Suspense fallback={<div className="app-dialog-backdrop"><div className="admin-state" role="status">Chargement de la demande de congés…</div></div>}><PlanningAbsenceRequestDialog canManageBalances={canEditPlanning} client={effectiveClient} currentPerson={outletContext?.currentPerson ?? null} onClose={() => setIsAbsenceRequestOpen(false)} onSaved={async () => { await handleP12AuditChange(); setStatusMessage('Demande de congés envoyée.'); }} people={overview.people} personalOnly={isPersonalPlanningView} range={creationRange} /></Suspense> : null}
       {isP12Open ? <Suspense fallback={<div className="app-dialog-backdrop"><div className="admin-state" role="status">Chargement du centre de conflits…</div></div>}><PlanningP12Panel canDeleteAbsences={permissions.canDeleteAbsences} canManageConflictCases={permissions.canManageConflictCases} canPrepareReplacements={permissions.canPrepareReplacements} canRequestAbsences={permissions.canRequestAbsences} canReviewAbsences={permissions.canReviewAbsences} client={effectiveClient} creationDate={creationRange.start} initialAbsenceId={p12Launch.absenceId} initialTab={p12Launch.tab} onAuditChange={handleP12AuditChange} onClose={() => setIsP12Open(false)} onOpenSource={openP12Source} onPrepareReplacement={prepareManualReplacement} overview={overview} personalOnly={isPersonalPlanningView} personalPersonId={currentPersonId} range={range} requestedOnly={p12Launch.requestedOnly} /></Suspense> : null}
       {visitDialog ? <PlanningVisitsPanel canDelete={permissions.canDeleteAbsences} canEdit={canEditPlanning} canManageProviders={effectiveRoles.includes('admin') || effectiveRoles.includes('direction')} client={effectiveClient} onClose={() => setVisitDialog(null)} onSaved={async () => { await loadVesselVisits(); if (permissions.canViewHistory) { const history = await fetchPlanningHistory(effectiveClient); updateOverview((current) => ({ ...current, history })); } }} providers={serviceProviders} vessel={visitDialog.vessel} visit={visitDialog.visit} /> : null}
