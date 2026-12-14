@@ -136,9 +136,22 @@ select set_config('seapilot.assignment_coverage_workflow_cache','{"non_compliant
 select throws_ok($$select public.validate_working_time_day(current_setting('test.coverage_gap_approval')::bigint)$$,
  '23514','WORKING_TIME_NON_COMPLIANCE_DETAILS_REQUIRED.',
  'a caller-controlled GUC cannot bypass the gap justification');
+select throws_ok($$select public.validate_working_time_day_with_comment(current_setting('test.coverage_gap_approval')::bigint,
+ null,'Synthetic operational context',null,null,null)$$,
+ '22023','WORKING_TIME_NON_COMPLIANCE_DETAILS_REQUIRED.',
+ 'the simplified justification still requires a cause category');
+select throws_ok($$select public.validate_working_time_day_with_comment(current_setting('test.coverage_gap_approval')::bigint,
+ 'unexpected_operation',' ',null,null,null)$$,
+ '22023','WORKING_TIME_NON_COMPLIANCE_DETAILS_REQUIRED.',
+ 'the simplified justification still requires operational context');
 select lives_ok($$select public.validate_working_time_day_with_comment(current_setting('test.coverage_gap_approval')::bigint,
- 'unexpected_operation','Synthetic operational context','Synthetic immediate action','Synthetic compensation','Synthetic captain response')$$,
- 'the assigned captain can document and approve the actual gap');
+ 'unexpected_operation','Synthetic operational context',null,null,null)$$,
+ 'the assigned captain can document and approve the actual gap with those two fields');
+select ok(exists(select 1 from public.working_time_day_comments
+  where register_id=current_setting('test.coverage_register')::bigint and local_work_date=current_date-1
+    and cause_category='unexpected_operation' and operational_context='Synthetic operational context'
+    and immediate_action is null and compensatory_rest_plan is null and comment is null),
+ 'the justification is stored without filler for the old fields');
 select ok((select exists(select 1 from jsonb_array_elements(non_compliance_snapshot) e where e->>'analysis_kind'='assignment_coverage_gap')
  from public.working_time_day_approvals where id=current_setting('test.coverage_gap_approval')::bigint),
  'new non-compliance evidence records the exact assignment gaps');

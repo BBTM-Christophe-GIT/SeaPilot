@@ -1,6 +1,6 @@
 begin;
 
-select plan(53);
+select plan(55);
 
 select has_table('public', 'working_time_import_batches', 'annual XLSM import batches are audited');
 select has_table('public', 'working_time_import_rows', 'detected and corrected import rows are retained');
@@ -108,6 +108,10 @@ from public.companies company
 join public.people person on person.company_id = company.id and person.sailor_number = 'IMP-MARIN'
 join public.profiles admin on admin.id = '78700000-0000-0000-0000-000000000001';
 
+-- Seed the existing periods through the fixture administrator so the same
+-- register guards remain active during setup.
+select set_config('request.jwt.claim.sub', '78700000-0000-0000-0000-000000000001', true);
+select public.working_time_save_edit_settings(true);
 insert into public.working_time_intervals (
   company_id, register_id, person_id, local_work_date, starts_at, ends_at,
   timezone_name, utc_offset_minutes, vessel_id, author_user_id, author_person_id,
@@ -160,6 +164,7 @@ where period_kind = 'weekly'
   and period_start = '2026-01-03'
   and person_id = (select id from public.people where sailor_number = 'IMP-MARIN');
 
+select public.working_time_save_edit_settings(false);
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '78700000-0000-0000-0000-000000000003', true);
 select throws_ok(
@@ -295,6 +300,13 @@ select is(
   'ready',
   'a different validated day becomes ready for approved replacement'
 );
+select throws_ok(
+  $$select public.commit_working_time_import(current_setting('test.import.batch_id')::bigint)$$,
+  '42501', 'WORKING_TIME_RECORDED_DATA_EDIT_DISABLED.',
+  'an import cannot replace entered hours while the correction switch is off'
+);
+select is((public.working_time_save_edit_settings(true)->>'can_use_unrestricted_editing')::boolean,
+  true, 'the assigned administrator enables replacement before the import');
 select lives_ok(
   $$select public.commit_working_time_import(current_setting('test.import.batch_id')::bigint)$$,
   'the administrator commits the approved XLSM without another manual validation'
@@ -380,6 +392,7 @@ select throws_ok(
   '55000', null, 'an imported batch cannot be committed twice'
 );
 
+select public.working_time_save_edit_settings(false);
 select set_config(
   'test.import.annual_batch_id',
   (public.working_time_import_upload_context(
@@ -438,7 +451,7 @@ select is(
 select set_config('test.import.commit_started_at', clock_timestamp()::text, true);
 select lives_ok(
   $$select public.commit_working_time_import(current_setting('test.import.annual_batch_id')::bigint)$$,
-  'the approved 104-day workbook commits without a statement timeout'
+  'an approved workbook that only adds new days can commit while the switch is off'
 );
 select ok(
   clock_timestamp() - current_setting('test.import.commit_started_at')::timestamptz < interval '8 seconds',

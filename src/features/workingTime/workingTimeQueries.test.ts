@@ -162,6 +162,14 @@ describe('working-time workflow queries', () => {
     const client = { rpc: vi.fn().mockResolvedValue({ data: { actor_can_edit_day: true, register_id: 99 }, error: null }) } as unknown as SupabaseClient;
     await expect(fetchWorkingTimeDayContext(client, { personId: 42, registerId: 10, localWorkDate: '2026-08-03' })).rejects.toThrow('ne correspond plus au registre');
   });
+  it('distinguishes entry and signature access from the grant to modify already recorded data', async () => {
+    const client = { rpc: vi.fn().mockResolvedValue({ data: {
+      actor_can_edit_day: true, actor_can_modify_recorded_data: false, day_has_recorded_data: true, register_id: 10,
+    }, error: null }) } as unknown as SupabaseClient;
+    await expect(fetchWorkingTimeDayContext(client, { personId: 42, registerId: 10, localWorkDate: '2026-08-03' })).resolves.toMatchObject({
+      canEdit: true, canModifyRecordedData: false, dayHasRecordedData: true,
+    });
+  });
   it('loads every historical validation for the visible registers beyond the global row cap', async () => {
     const { client, rows, queryCalls } = workspaceClient();
     const event = rows.working_time_validations[0] as Record<string, unknown>;
@@ -379,9 +387,6 @@ describe('working-time workflow queries', () => {
       localWorkDate: '2026-08-04',
       causeCategory: 'unexpected_operation',
       operationalContext: 'Opération prolongée',
-      immediateAction: 'Relève organisée',
-      compensatoryRestPlan: 'Repos le lendemain',
-      comment: 'Dépassement expliqué',
     });
     await transitionWorkingTimeRegister(client, { registerId: 99, action: 'captain_validate' });
 
@@ -393,9 +398,9 @@ describe('working-time workflow queries', () => {
       p_local_work_date: '2026-08-04',
       p_cause_category: 'unexpected_operation',
       p_operational_context: 'Opération prolongée',
-      p_immediate_action: 'Relève organisée',
-      p_compensatory_rest_plan: 'Repos le lendemain',
-      p_comment: 'Dépassement expliqué',
+      p_immediate_action: null,
+      p_compensatory_rest_plan: null,
+      p_comment: null,
     });
     expect(rpc).toHaveBeenNthCalledWith(3, 'transition_working_time_register', {
       p_register_id: 99, p_action: 'captain_validate', p_comment: null,
@@ -442,7 +447,7 @@ describe('working-time workflow queries', () => {
     expect(workingTimeErrorMessage(new Error('WORKING_TIME_CAPTAIN_NOT_IN_WATCH.')))
       .toBe('Sélectionnez un capitaine affecté à votre bordée pour cette journée.');
     expect(workingTimeErrorMessage(new Error('WORKING_TIME_NON_COMPLIANCE_DETAILS_REQUIRED.')))
-      .toBe('Chaque journée non conforme exige une cause, un contexte, une action immédiate, un repos compensateur et un commentaire capitaine.');
+      .toBe('Chaque journée non conforme exige une catégorie de cause et un contexte opérationnel.');
     expect(workingTimeErrorMessage(new Error('WORKING_TIME_ENTRY_WINDOW_CLOSED.')))
       .toBe('La saisie de ce mois est clôturée depuis le 6 du mois suivant.');
     expect(workingTimeErrorMessage(new Error('WORKING_TIME_DRAFT_DISCARD_FORBIDDEN.')))

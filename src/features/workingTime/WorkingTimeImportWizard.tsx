@@ -20,6 +20,7 @@ import {
   type WorkingTimeImportRowStatus,
 } from './workingTimeImportQueries';
 import { workingTimeErrorMessage } from './workingTimeQueries';
+import { fetchWorkingTimeEditSettings } from './workingTimeEditSettings';
 
 interface WorkingTimeImportWizardProps {
   client: SupabaseClient;
@@ -87,7 +88,8 @@ export function WorkingTimeImportWizard({ client, roles, onImported, parseWorkbo
   const [rows, setRows] = useState<EditableRow[]>([]);
   const [personId, setPersonId] = useState<number>(0);
   const [timezoneName, setTimezoneName] = useState('Europe/Paris');
-  const [replaceExistingDays, setReplaceExistingDays] = useState(true);
+  const [requestReplacement, setRequestReplacement] = useState(true);
+  const [replacementAccess, setReplacementAccess] = useState<{ client: SupabaseClient; allowed: boolean } | null>(null);
   const [batchId, setBatchId] = useState<number | null>(null);
   const [preview, setPreview] = useState<WorkingTimeImportPreviewResult | null>(null);
   const [previewStale, setPreviewStale] = useState(false);
@@ -113,14 +115,22 @@ export function WorkingTimeImportWizard({ client, roles, onImported, parseWorkbo
     if (!canImport) return;
     let active = true;
     void fetchWorkingTimeImportPeople(client).then((items) => { if (active) setPeople(items); }).catch((caught) => { if (active) setError(workingTimeImportErrorMessage(caught)); });
+    void fetchWorkingTimeEditSettings(client).then((settings) => {
+      if (active) setReplacementAccess({ client, allowed: settings.canModifyRecordedData });
+    }).catch(() => {
+      if (active) setReplacementAccess({ client, allowed: false });
+    });
     return () => { active = false; };
   }, [canImport, client]);
 
+  const isReplacementAccessLoaded = replacementAccess?.client === client;
+  const canReplaceExistingDays = isReplacementAccessLoaded && replacementAccess.allowed;
+  const replaceExistingDays = canReplaceExistingDays && requestReplacement;
   const rowStatus = useMemo(() => new Map(preview?.rows.map((row) => [row.localWorkDate, row])), [preview]);
   const localErrors = rows.filter((row) => row.localError).length;
   const localWarnings = rows.filter((row) => row.localWarning).length;
   const canCommit = Boolean(!commitUncertain && preview?.status === 'preview_ready' && !previewStale && preview.summary.readyRows > 0 && preview.summary.inconsistentRows === 0 && !busy);
-  const canControl = Boolean(!commitUncertain && personId && !localErrors && !busy && preview?.status !== 'imported');
+  const canControl = Boolean(isReplacementAccessLoaded && !commitUncertain && personId && !localErrors && !busy && preview?.status !== 'imported');
   const actionMessage = !personId
     ? 'Sélectionnez la personne RH associée avant de lancer le contrôle.'
       : localErrors
@@ -133,7 +143,7 @@ export function WorkingTimeImportWizard({ client, roles, onImported, parseWorkbo
             ? `${localWarnings} écart(s) de total seront analysés par le serveur. Vous pouvez lancer le contrôle.`
             : replaceExistingDays
               ? 'Les journées différentes seront remplacées par le XLSM approuvé. Les journées strictement identiques seront ignorées.'
-              : 'Les journées existantes sont comparées côté serveur. Activez le remplacement pour appliquer les différences du XLSM approuvé.';
+              : 'Les journées déjà saisies seront conservées.';
 
   if (!canImport) return null;
 
@@ -157,7 +167,7 @@ export function WorkingTimeImportWizard({ client, roles, onImported, parseWorkbo
     setPreviewStale(false);
     setError('');
     setSuccess('');
-    setReplaceExistingDays(true);
+    setRequestReplacement(true);
     setCommitUncertain(false);
     if (!selected) return;
     if (!selected.name.toLowerCase().endsWith('.xlsm') || selected.size > 20 * 1024 * 1024) {
@@ -203,7 +213,7 @@ export function WorkingTimeImportWizard({ client, roles, onImported, parseWorkbo
   };
 
   const controlImport = async () => {
-    if (busyRef.current || commitUncertain || !file || !workbook || !personId || localErrors || preview?.status === 'imported') return;
+    if (busyRef.current || !canControl || !file || !workbook) return;
     const currentOperation = ++operationId.current;
     const controlledRevision = revision.current;
     busyRef.current = true;
@@ -316,13 +326,15 @@ export function WorkingTimeImportWizard({ client, roles, onImported, parseWorkbo
           <label>
             <input
               checked={replaceExistingDays}
-              disabled={committing || preview?.status === 'imported'}
-              onChange={(event) => { setReplaceExistingDays(event.target.checked); markChanged(); }}
+              disabled={!canReplaceExistingDays || committing || preview?.status === 'imported'}
+              onChange={(event) => { setRequestReplacement(event.target.checked); markChanged(); }}
               type="checkbox"
             />
             <span><Replace aria-hidden="true" size={18} /><strong>Remplacer les journées existantes différentes</strong></span>
           </label>
-          <p>Le fichier XLSM est considéré comme déjà approuvé. Le serveur ignore les journées strictement identiques et remplace les différences, quel que soit le statut du registre, sans réouverture ni justification. Chaque remplacement reste automatiquement tracé.</p>
+          <p>{!isReplacementAccessLoaded ? 'Vérification du droit de modification…' : canReplaceExistingDays
+            ? 'Les journées différentes peuvent être remplacées par le fichier XLSM approuvé. Chaque remplacement est tracé.'
+            : 'Les heures déjà saisies sont en lecture seule pour votre compte. L’import reste disponible pour les nouvelles journées.'}</p>
         </div>
       ) : null}
 
