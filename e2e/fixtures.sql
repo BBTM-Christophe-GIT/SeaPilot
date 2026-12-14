@@ -21,7 +21,7 @@ from (values
   ('c1b00000-0000-4000-8000-000000000002'::uuid, 'capitaine@seapilot-ci.example.invalid', 'CI CAPITAINE'),
   ('c1b00000-0000-4000-8000-000000000003'::uuid, 'outsider@seapilot-ci.example.invalid', 'CI OUTSIDER'),
   ('c1b00000-0000-4000-8000-000000000004'::uuid, 'foreign@seapilot-ci.example.invalid', 'CI FOREIGN'),
-  ('c1b00000-0000-4000-8000-000000000005'::uuid, 'admin@seapilot-ci.example.invalid', 'CI ADMIN')
+  ('c1b00000-0000-4000-8000-000000000006'::uuid, 'admin@seapilot-ci.example.invalid', 'CI ADMIN')
 ) fixture(id, email, display_name)
 on conflict (id) do update set encrypted_password = excluded.encrypted_password, email_confirmed_at = excluded.email_confirmed_at;
 
@@ -49,13 +49,13 @@ on conflict (company_id, user_id) do update set active = true;
 delete from public.user_roles where user_id::text like 'c1b00000-0000-4000-8000-%';
 insert into public.user_roles (user_id, company_id, role_key)
 select id, active_company_id, case right(id::text, 1)
-  when '2' then 'capitaine' when '5' then 'admin' else 'marin' end
+  when '2' then 'capitaine' when '6' then 'admin' else 'marin' end
 from public.profiles where id::text like 'c1b00000-0000-4000-8000-%'
 on conflict do nothing;
 
 insert into public.people (company_id, user_id, first_name, last_name, function_label, sailor_number, hired_on, active)
 select active_company_id, id, 'CI', split_part(display_name, ' ', 2),
-  case right(id::text, 1) when '2' then 'Capitaine' when '5' then 'Administration' else 'Matelot' end,
+  case right(id::text, 1) when '2' then 'Capitaine' when '6' then 'Administration' else 'Matelot' end,
   'CI-BROWSER-' || right(id::text, 1), current_date - 730, true
 from public.profiles where id::text like 'c1b00000-0000-4000-8000-%'
 on conflict (user_id) do nothing;
