@@ -1,0 +1,393 @@
+/* Management workspaces use the shared preview palette. Export surfaces retain their own styles. */
+@media screen {
+  html[data-seapilot-design="apple"] .app-shell .content-area :is(
+    .hr-command-header,
+    .annual-review-command-header,
+    .disciplinary-page-header,
+    .expense-header,
+    .org-header,
+    .project-module-header,
+    .purchase-workspace > header,
+    .service-providers-command-header,
+    .admin-page-heading
+  ) {
+    padding: clamp(14px, 2cqi, 24px);
+    border: 1px solid var(--sp-border);
+    border-radius: var(--sp-panel-radius);
+    background: var(--sp-surface);
+    box-shadow: var(--sp-shadow);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .content-area :is(
+    .hr-command-header, .annual-review-command-header, .disciplinary-page-header, .expense-header, .org-header,
+    .project-module-header, .purchase-workspace > header, .service-providers-command-header, .admin-page-heading
+  ) h1:not(.sr-only) {
+    color: var(--sp-heading);
+    font-size: clamp(1.5rem, 3.2cqi, 2.25rem);
+    font-weight: 720;
+    letter-spacing: -.042em;
+    line-height: 1.14;
+    overflow-wrap: anywhere;
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .content-area :is(
+    .hr-command-header, .annual-review-command-header, .disciplinary-page-header, .expense-header, .org-header,
+    .project-module-header, .purchase-workspace > header, .service-providers-command-header, .admin-page-heading
+  ) :is(.module-family, .expense-eyebrow, h1 ~ p, h1 ~ span) {
+    color: var(--sp-muted);
+  }
+
+  /* The workbooks keep their column widths; only their frames and navigation change. */
+  html[data-seapilot-design="apple"] .app-shell .content-area :is(
+    .hr-roster-panel, .hr-profile-card,
+    .annual-review-list-panel, .annual-review-workspace,
+    .disciplinary-people, .disciplinary-main, .disciplinary-procedure,
+    .working-time-register-list, .working-time-register-detail, .working-time-signatures,
+    .expense-vessel, .expense-stats > div,
+    .org-canvas-panel, .org-inspector,
+    .project-production :is(.project-list-panel, .project-contract-sheet.project-dossier, .project-insights, .project-dossier-empty),
+    .purchase-list-panel, .purchase-detail-panel,
+    .service-provider-directory, .service-provider-profile,
+    .admin-page > .admin-panel
+  ) {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-panel-radius);
+    background-color: var(--sp-surface);
+    box-shadow: var(--sp-shadow);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell :is(
+    .hr-roster-heading, .hr-profile-header, .hr-group-heading,
+    .annual-review-list-panel > header, .annual-review-response-header,
+    .disciplinary-selected, .disciplinary-people > h2,
+    .working-time-roster-title, .working-time-register-header, .working-time-subheading,
+    .expense-vessel > header, .expense-person > h3,
+    .org-canvas-toolbar, .org-inspector-heading,
+    .project-contract-list-heading, .project-sheet-header, .project-billing-section-header,
+    .purchase-list-head, .purchase-detail-header,
+    .service-provider-profile-header, .service-provider-section-heading,
+    .admin-panel > .admin-header
+  ) {
+    border-color: var(--sp-border);
+    background: var(--sp-surface-subtle);
+    color: var(--sp-heading);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell :is(
+    .hr-roster-heading > h2, .hr-profile-name-row h2, .annual-review-list-panel > header strong,
+    .disciplinary-people > h2, .disciplinary-selected h2, .working-time-roster-title h3,
+    .expense-vessel > header h2, .org-inspector-heading h2, .project-contract-list-heading h2,
+    .project-sheet-header h2, .purchase-detail-header h2, .service-provider-profile-header h2,
+    .admin-header h2
+  ) {
+    color: var(--sp-heading);
+    font-weight: 700;
+    letter-spacing: -.025em;
+  }
+
+  html[data-seapilot-design="apple"] .app-shell :is(
+    .hr-filter-panel, .annual-review-summary, .annual-review-response-area,
+    .disciplinary-search, .working-time-register-search, .working-time-roster-filters,
+    .expense-filters, .org-document-toolbar, .org-inspector-section,
+    .projects-filter-panel, .project-documents-filters, .project-billing-raw-toolbar,
+    .billing-elements-selection, .project-quote-voyage-options,
+    .purchase-modern-filters, .service-provider-search, .service-provider-filters,
+    .admin-population
+  ) {
+    border-color: var(--sp-border);
+    border-radius: calc(var(--sp-control-radius) + 2px);
+    background-color: var(--sp-canvas);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell :is(.expense-filters, .org-document-toolbar, .service-provider-filters) {
+    padding: var(--sp-space-3);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .annual-review-summary {
+    background: var(--sp-canvas);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .annual-review-summary :is(dt, p) {
+    color: var(--sp-muted);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .annual-review-summary dl > div {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-control-radius);
+    background: var(--sp-surface);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell :is(
+    .hr-filter-fields, .hr-profile-form,
+    .annual-review-form, .annual-review-editor, .disciplinary-form,
+    .working-time-roster-filters, .working-time-interval-form,
+    .expense-filters, .expense-form, .org-inspector, .org-document-toolbar,
+    .projects-filter-panel, .project-documents-filters, .project-assistant-layout > main, .billing-elements-primary-filters,
+    .purchase-modern-filters, .purchase-form-grid,
+    .service-provider-filters, .service-provider-form, .service-provider-contact-form,
+    .admin-population, .admin-invite-form
+  ) :is(input:not([type]), input:is([type="date"], [type="email"], [type="month"], [type="number"], [type="search"], [type="text"], [type="time"]), select, textarea) {
+    max-width: 100%;
+    border-color: var(--sp-border-strong);
+    border-radius: var(--sp-control-radius);
+    background-color: var(--sp-surface);
+    color: var(--sp-text);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell :is(
+    .hr-search-field, .disciplinary-search, .working-time-register-search,
+    .service-provider-search, .project-portfolio-toolbar
+  ):focus-within {
+    outline: 2px solid var(--sp-focus);
+    outline-offset: -2px;
+  }
+
+  /* Keep the native tab and button semantics, with a persistent selection. */
+  html[data-seapilot-design="apple"] .app-shell .content-area :is(
+    .hr-profile-tabs, .annual-review-tabs, .disciplinary-tabs,
+    .working-time-view-toggle, .working-time-side-tabs,
+    .org-document-tabs, .org-view-tabs, .project-detail-tabs,
+    .project-billing-workspace-tabs, .purchase-tabs
+  ) {
+    gap: 3px;
+    padding: 3px;
+    border-color: var(--sp-border);
+    border-radius: calc(var(--sp-control-radius) + 3px);
+    background: var(--apple-control-fill, var(--sp-canvas));
+    box-shadow: none;
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .content-area :is(
+    .hr-profile-tabs, .annual-review-tabs, .disciplinary-tabs,
+    .working-time-view-toggle, .working-time-side-tabs,
+    .org-document-tabs, .org-view-tabs, .project-detail-tabs,
+    .project-billing-workspace-tabs, .purchase-tabs
+  ) :is(button, [role="tab"]):not(:disabled) {
+    border-color: transparent;
+    border-radius: var(--sp-control-radius);
+    background: transparent;
+    box-shadow: none;
+    color: var(--sp-text);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .content-area :is(
+    .hr-profile-tabs, .annual-review-tabs, .disciplinary-tabs,
+    .working-time-view-toggle, .working-time-side-tabs,
+    .org-document-tabs, .org-view-tabs, .project-detail-tabs,
+    .project-billing-workspace-tabs, .purchase-tabs
+  ) :is(button, [role="tab"]):is(.active, .is-active, [aria-selected="true"], [aria-pressed="true"]) {
+    border-color: var(--sp-border);
+    background: var(--sp-surface);
+    box-shadow: var(--apple-segment-shadow, var(--sp-shadow));
+    color: var(--sp-primary-hover);
+    font-weight: 660;
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .content-area :is(.hr-profile-tabs, .purchase-tabs) button::after {
+    background: transparent;
+  }
+
+  /* Inset lists retain their row geometry and the status indicators alongside their labels. */
+  html[data-seapilot-design="apple"] .app-shell :is(
+    .hr-person-compact-row, .annual-review-list-panel > div > button,
+    .disciplinary-person, .disciplinary-case-list > button,
+    .working-time-register-card, .service-provider-group > button
+  ) {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-control-radius);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .content-area :is(
+    .hr-person-compact-row, .annual-review-list-panel > div > button,
+    .disciplinary-person, .disciplinary-case-list > button,
+    .working-time-register-card, .purchase-list-row, .service-provider-group > button
+  ):is(.active, .is-active, .is-selected, [aria-pressed="true"]) {
+    background: var(--sp-primary-soft);
+    box-shadow: inset 0 0 0 1px var(--sp-focus);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell :is(
+    .hr-group-heading, .service-provider-group > header
+  ) :is(b, small) {
+    color: var(--sp-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .content-area .working-time-command-bar {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-panel-radius);
+    background: var(--sp-surface);
+    box-shadow: var(--sp-shadow);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .expense-stats > div {
+    padding: var(--sp-space-4);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .expense-stats > div > strong {
+    color: var(--sp-heading);
+    font-size: clamp(1.35rem, 2.6cqi, 1.875rem);
+    letter-spacing: -.04em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .expense-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell :is(.expense-vessel, .expense-person, .expense-table-scroll) {
+    min-width: 0;
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .expense-table-scroll {
+    position: relative;
+  }
+
+  html[data-seapilot-design="apple"] .app-shell :is(
+    .expense-table-scroll, .admin-table-wrap, .project-billing-table-scroll, .project-operations-table-scroll
+  ) {
+    border-radius: var(--sp-control-radius);
+    scrollbar-color: var(--sp-border-strong) var(--sp-canvas);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell :is(
+    .expense-table-scroll, .admin-table-wrap, .project-billing-table-scroll,
+    .project-operations-table-scroll, .org-contact-table
+  ) thead :is(th, td) {
+    border-color: var(--sp-border);
+    background: var(--sp-canvas);
+    color: var(--sp-heading);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell :is(
+    .expense-table-scroll, .admin-table-wrap, .project-operations-table-scroll, .org-contact-table
+  ) tbody td {
+    border-color: var(--sp-border);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell :is(
+    .expense-table-scroll, .admin-table-wrap, .project-operations-table-scroll
+  ) tbody tr:nth-child(even):not(:hover) {
+    background-color: var(--sp-surface-subtle);
+  }
+
+  /* The project portfolio is a collection; the dossier and invoice keep their own tools. */
+  html[data-seapilot-design="apple"] .app-shell .project-production .project-portfolio-row {
+    border-color: var(--sp-border);
+    border-radius: calc(var(--sp-control-radius) + 3px);
+    background: var(--sp-surface-subtle);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .project-production .project-portfolio-row.is-selected {
+    border-color: var(--sp-focus);
+    background: var(--sp-primary-soft);
+    box-shadow: inset 0 0 0 1px var(--sp-focus);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .project-production .project-card-modify {
+    border-color: var(--sp-border);
+    background: var(--sp-surface);
+    color: var(--sp-primary-hover);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .project-production .project-portfolio-scopes > button {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-control-radius);
+    background: var(--sp-surface-subtle);
+    color: var(--sp-text);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .project-production .project-portfolio-scopes > button[aria-pressed="true"] {
+    border-color: var(--sp-focus);
+    background: var(--sp-primary-soft);
+    color: var(--sp-primary-hover);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .project-editor.is-project-assistant {
+    border-color: var(--sp-border);
+    border-radius: calc(var(--sp-panel-radius) + 5px);
+    background: var(--sp-canvas);
+    box-shadow: var(--apple-sheet-shadow, var(--sp-shadow));
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .project-editor.is-project-assistant > header {
+    border-color: var(--sp-border);
+    background: var(--sp-surface);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .project-editor.is-project-assistant > header h2 {
+    color: var(--sp-heading);
+    letter-spacing: -.032em;
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .project-assistant-layout > aside {
+    border-color: var(--sp-border);
+    background: var(--sp-canvas);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .project-assistant-layout > aside button {
+    border-radius: var(--sp-control-radius);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .project-editor.is-project-assistant .project-assistant-layout > aside button[aria-current="step"] {
+    border-color: var(--sp-border-strong);
+    background: var(--sp-surface);
+    box-shadow: var(--apple-segment-shadow, var(--sp-shadow));
+    color: var(--sp-primary-hover);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .project-assistant-layout :is(.project-assistant-summary, main > fieldset) {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-panel-radius);
+    background: var(--sp-surface);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell :is(.project-detail-section, .project-billing-card, .project-offer-summary, .purchase-wizard-card) {
+    border-color: var(--sp-border);
+    border-radius: calc(var(--sp-control-radius) + 2px);
+    background-color: var(--sp-surface);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell :is(
+    .service-provider-metrics > span, .service-provider-profile-content section,
+    .service-provider-contacts li, .service-provider-specialties li
+  ) {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-control-radius);
+    background-color: var(--sp-surface-subtle);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .service-provider-profile-content section {
+    padding: var(--sp-space-3);
+    border: 1px solid var(--sp-border);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .admin-section-menu a {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-panel-radius);
+    background: var(--sp-surface);
+    box-shadow: var(--sp-shadow);
+    color: var(--sp-text);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .admin-section-menu a[aria-current="page"] {
+    border-color: var(--sp-focus);
+    background: var(--sp-primary-soft);
+    box-shadow: inset 0 0 0 1px var(--sp-focus);
+    color: var(--sp-primary-hover);
+  }
+
+  html[data-seapilot-design="apple"] .app-shell .admin-section-menu a svg {
+    color: var(--sp-primary);
+  }
+}
+
+@media screen and (pointer: coarse) {
+  html[data-seapilot-design="apple"] .app-shell :is(
+    .hr-profile-tabs, .annual-review-tabs, .disciplinary-tabs,
+    .working-time-view-toggle, .working-time-side-tabs, .org-document-tabs, .org-view-tabs,
+    .project-detail-tabs, .project-billing-workspace-tabs, .purchase-tabs
+  ) :is(button, [role="tab"]) {
+    min-height: 44px;
+  }
+}

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { previewQuoteSupabaseClient, previewSupabaseClient } from './previewSupabaseClient';
+import { loadWorkPermits, saveWorkPermit } from '../workPermits/workPermitQueries';
+import { fetchPortCallProjects } from '../portCalls/portCallData';
+import { fetchPlanningVesselVisits } from '../planning/planningVisitQueries';
+import { fetchSeaOperationFleetFuel, fetchSeaOperationFleetFuelHistory } from '../seaOperations/seaOperationFleetFuelQuery';
+import { fetchDprDashboard, fetchDprDetail } from '../dpr/dprQueries';
+import { todayPlanningDate } from '../planning/planningDates';
+import { buildQhseDocumentMetrics, fetchQhseDocuments } from '../qhseDocuments/qhseDocumentQueries';
 import { fetchPlanningAbsenceBalanceContext, savePlanningLeaveRightsPeriod } from '../planning/planningAbsenceBalanceQueries';
 import { fetchFleetVessels, saveFleetVessel } from '../fleet/fleetQueries';
 import { fetchSeaOperationData, fetchSeaOperationDetail, fetchSeaOperationPlanning, saveSeaOperation } from '../seaOperations/seaOperationQueries';
@@ -13,6 +20,54 @@ import { fetchProjectSeaOperationDocuments, saveProjectSeaOperationDocuments } f
 import { deleteProjectDocument, fetchProjectDocumentDeletionSnapshot } from '../projects/projectDocumentDeletion';
 
 describe('previewSupabaseClient', () => {
+  it('loads the port call picker, planning visit and vessel fuel panel with the demonstration client', async () => {
+    const [projects, visits, fuel] = await Promise.all([
+      fetchPortCallProjects(previewSupabaseClient),
+      fetchPlanningVesselVisits(previewSupabaseClient),
+      fetchSeaOperationFleetFuel(previewSupabaseClient),
+    ]);
+    expect(projects).toContainEqual(expect.objectContaining({ label: 'Escale de démonstration' }));
+    expect(visits).toContainEqual(expect.objectContaining({ vesselId: 1, visitType: 'water_analysis' }));
+    expect(fuel[0]).toMatchObject({ vesselId: 9901, fuelLiters: 13500 });
+    const history = await fetchSeaOperationFleetFuelHistory(previewSupabaseClient, 9901, new Date().getFullYear());
+    expect(history.months).toHaveLength(12);
+  });
+  it('loads the demonstration DPR dashboard and the figures for each report in read-only mode', async () => {
+    const { reports, references } = await fetchDprDashboard(previewSupabaseClient);
+    expect(reports).toContainEqual(expect.objectContaining({ status: 'validated', reportDate: todayPlanningDate(), fuelConsumedLiters: 265 }));
+    expect(reports.every(({ canManage }) => !canManage)).toBe(true);
+    expect(references.vessels.map(({ name }) => name)).toContain('GOURY');
+    const report = reports.find(({ number }) => number === 1061)!;
+    expect(report).toMatchObject({
+      projectCode: 'P901', fuelConsumedLiters: 780, incidentCount: 1,
+      description: 'Mobilisation et essais des équipements.',
+    });
+    const { payload } = await fetchDprDetail(previewSupabaseClient, report);
+    expect(payload.metrics).toEqual({ fuelConsumedLiters: '780', fuelOnBoardLiters: '7050' });
+    expect(payload.incidents).toContainEqual({ category: 'equipment', level: 'T1', notes: 'Zone balisée et briefing repris.' });
+    await expect(fetchDprDetail(previewSupabaseClient, reports.find(({ number }) => number === 1062)!))
+      .resolves.toMatchObject({ payload: { metrics: { fuelConsumedLiters: '420', fuelOnBoardLiters: '6400' } } });
+  });
+
+  it('reads the demonstration records from all legacy QHSE libraries', async () => {
+    const documents = await fetchQhseDocuments(previewSupabaseClient);
+    expect(documents).toContainEqual(expect.objectContaining({
+      tableKey: 'work_permits', title: 'Vérification du balisage du pont', vesselName: 'GOURY',
+    }));
+    expect(buildQhseDocumentMetrics(documents)).toEqual({
+      documentCount: 4, dueDocumentCount: 1, openPermitCount: 1, safetyAlertCount: 1,
+    });
+  });
+
+  it('displays the demonstration permit on its vessel and keeps it read-only', async () => {
+    const { locations, permits } = await loadWorkPermits(previewSupabaseClient);
+    const vessel = locations.find(({ name }) => name === 'GOURY');
+    expect(vessel).toMatchObject({ can_sign: false });
+    const permit = permits.find(({ vessel_id }) => vessel_id === vessel?.id);
+    expect(permit).toMatchObject({ status: 'open', title: 'Contrôle des luminaires du pont' });
+    await expect(saveWorkPermit(previewSupabaseClient, vessel!.id, { title: 'Modification' }, permit)).rejects.toThrow();
+    expect((await loadWorkPermits(previewSupabaseClient)).permits).toEqual(permits);
+  });
   it('keeps a draft quote and its commercial terms in the project catalogue across export retries', async () => {
     const projectRows = (await previewSupabaseClient.from('projects').select('*')).data!;
     const contractRows = (await previewSupabaseClient.from('project_contracts').select('*')).data!;

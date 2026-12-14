@@ -2,7 +2,7 @@
 
 Cette branche propose une comparaison interactive de deux apparences sur les écrans de SeaPilot. Elle utilise les données de démonstration existantes. Les deux boutons de la barre supérieure changent le rendu immédiatement. Le filtre, la sélection et les panneaux ouverts sont conservés. Le choix reste dans l’onglet après un rechargement.
 
-Pour une revue, ouvrir `/modules/certificates`, sélectionner un navire et déplier une catégorie. Comparer les deux rendus, puis ouvrir `/modules/planning`. La navigation et les composants partagés utilisent également le nouveau style dans les autres modules. Les couleurs de statut, les pictogrammes métier et les règles de visibilité des profils sont conservés. Le jeu de données et les opérations disponibles restent ceux de la démonstration.
+Pour une revue, ouvrir `/modules/certificates`, sélectionner un navire et déplier une catégorie. Comparer les deux rendus, puis ouvrir `/modules/planning`. Dans RH / Brevets, comparer la liste du personnel et la fiche d’un salarié. Dans Projets, comparer le portefeuille et la fiche projet. Dans les registres et les audits, comparer les groupes, les lignes de données et les en-têtes de section. Documents Techniques affiche sa page de migration. La démonstration MARAD affiche son panneau d’information.
 
 ## Exécution
 

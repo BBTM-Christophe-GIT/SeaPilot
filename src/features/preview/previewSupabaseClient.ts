@@ -20,6 +20,7 @@ import { parseProjectLocationPlan } from '../projects/projectLocation';
 import { DEFAULT_PROJECT_DOCUMENT_CATEGORIES, validateProjectDocumentCategories } from '../projects/projectDocumentCategories';
 import { configurePerformancePreviewAssets, performancePreviewRpc, performancePreviewTable, resolvePerformancePreviewDashboardLinks } from './previewProcessPerformanceFixtures';
 import { createEmploymentContractPreview } from './employmentContractPreview';
+import type { WorkPermit } from '../workPermits/workPermitQueries';
 
 const PREVIEW_WRITE_ERROR = {
   message: 'Les données de cette préversion sont démonstratives et ne peuvent pas être enregistrées.',
@@ -387,7 +388,51 @@ function createPreviewFleetFindingEvents(): unknown[] {
   ];
 }
 
+const previewSessionDate = new Date();
+const previewSessionIso = previewSessionDate.toISOString();
+const previewQhseDocument = {
+  person_id: null, person_sharepoint_item_id: null, person_name: null,
+  vessel_id: null, vessel_sharepoint_item_id: null, vessel_name: null,
+  expires_on: null, revision_label: null, source_label: 'Démonstration',
+  source_sharepoint_id: null, file_url: null, notes: null,
+};
+
 const PREVIEW_ROWS: Record<string, unknown[]> = {
+  work_permits: [
+    { ...previewQhseDocument, id: 9601, title: 'Vérification du balisage du pont', vessel_id: 1, vessel_name: 'GOURY',
+      category_key: 'Sécurité du pont', document_date: '2026-12-03', status: 'Ouvert' },
+  ],
+  safety_alerts: [
+    { ...previewQhseDocument, id: 9602, title: 'Contrôle des accès avant intervention',
+      category_key: 'Prévention', document_date: '2026-12-02', status: 'Publie' },
+  ],
+  technical_documents: [
+    { ...previewQhseDocument, id: 9603, title: 'Consignes de vérification des équipements',
+      category_key: 'Maintenance', document_date: '2026-11-27', revision_label: 'R01', status: 'Valide' },
+  ],
+  lifting_reports: [
+    { ...previewQhseDocument, id: 9604, title: 'Rapport de contrôle du matériel de levage', vessel_id: 1, vessel_name: 'GOURY',
+      category_key: 'Contrôle annuel', document_date: '2026-11-19', expires_on: '2027-11-19', status: 'Valide' },
+  ],
+  fleet_documents: [],
+  service_notes: [],
+  shared_documents: [],
+  vessel_equipment_documents: [],
+  qhse_work_permits: [
+    {
+      id: 'preview-permit-goury', vessel_id: 1, title: 'Contrôle des luminaires du pont',
+      permit_type: 'electrique', status: 'open', zone: 'Pont principal', plan_key: 'pont-principal',
+      point_x: .42, point_y: .55, starts_at: previewSessionIso, ends_at: null,
+      paused_at: null, paused_seconds: 0, pause_history: [], exclusion_zones: [],
+      checklist_answers: {}, closing_answers: {}, captain_signed_at: previewSessionIso,
+      captain_signer_name: 'Capitaine Démo', closed_at: null, updated_at: previewSessionIso,
+    },
+  ] satisfies WorkPermit[],
+  vessel_visits: [{
+    id: 71301, vessel_id: 1, visit_type: 'water_analysis', provider_id: null, provider: null,
+    comments: 'Visite de démonstration', created_at: previewSessionIso, updated_at: previewSessionIso,
+    occurrences: [{ id: 71302, scheduled_at: previewSessionIso }], attachments: [],
+  }],
   project_document_categories: [...DEFAULT_PROJECT_DOCUMENT_CATEGORIES,
     { active: true, displayOrder: 50, key: 'project_document', label: 'Documents du projet', parentKey: null },
   ].map((category, index) => ({ id: index + 1, company_id: 1, category_key: category.key, parent_key: category.parentKey,
@@ -1169,46 +1214,52 @@ const PREVIEW_ROWS: Record<string, unknown[]> = {
     { id: 9972, purchase_request_id: 9951, event_type: 'information_requested', status_label: 'Envoyée pour approbation', actor_name: 'Julien LECOCQ', comment: null, effective_on: '2026-07-29', created_at: '2026-07-29T17:40:00Z' },
   ],
   dpr_reports: [
+    {
+      id: 9914, dpr_number: 1066, status: 'validated', report_date: todayPlanningDate(),
+      project_id: 144, unlisted_project_name: null, vessel_id: 1,
+      issuer_name_snapshot: 'Arthur DEMO', description: 'Exercice de démonstration et contrôle des équipements à bord.',
+      qhse_note: 'RAS', created_by: 'preview-user', updated_at: `${todayPlanningDate()}T16:00:00Z`, deleted_at: null,
+    },
     ...[
-      { id: 9911, dpr_number: 1063, report_date: '2026-09-10', project_id: null, unlisted_project_name: 'Navire à quai' },
-      { id: 9912, dpr_number: 1064, report_date: '2026-09-11', project_id: null, unlisted_project_name: 'Navire en transit' },
       { id: 9913, dpr_number: 1065, report_date: '2026-09-12', project_id: 9001, unlisted_project_name: null },
+      { id: 9912, dpr_number: 1064, report_date: '2026-09-11', project_id: null, unlisted_project_name: 'Navire en transit' },
+      { id: 9911, dpr_number: 1063, report_date: '2026-09-10', project_id: null, unlisted_project_name: 'Navire à quai' },
     ].map((report) => ({ ...report, vessel_id: 1, status: 'validated', issuer_name_snapshot: 'Arthur DEMO', description: 'Activité de démonstration pour le portefeuille projet.', qhse_note: 'RAS', created_by: 'preview-user', updated_at: `${report.report_date}T18:00:00Z`, deleted_at: null })),
     {
       id: 9908, dpr_number: 1062, status: 'validated', report_date: '2026-08-01',
       project_id: 9002, unlisted_project_name: null, vessel_id: 9202,
-      issuer_name_snapshot: 'Arthur DEMO', description: 'Inspection sous-marine et relevÃ©s cÃ´tiers.',
+      issuer_name_snapshot: 'Arthur DEMO', description: 'Inspection sous-marine et relevés côtiers.',
       qhse_note: 'RAS', created_by: 'preview-user', updated_at: '2026-08-01T18:00:00Z', deleted_at: null,
     },
     {
       id: 9907, dpr_number: 1061, status: 'submitted', report_date: '2026-08-01',
       project_id: 9001, unlisted_project_name: null, vessel_id: 9201,
-      issuer_name_snapshot: 'Arthur DEMO', description: 'Mobilisation et essais des Ã©quipements.',
+      issuer_name_snapshot: 'Arthur DEMO', description: 'Mobilisation et essais des équipements.',
       qhse_note: 'Point de vigilance lors du levage.', created_by: 'preview-user', updated_at: '2026-08-01T17:30:00Z', deleted_at: null,
     },
     {
       id: 9906, dpr_number: 1060, status: 'draft', report_date: '2026-07-31',
       project_id: 9001, unlisted_project_name: null, vessel_id: 9201,
-      issuer_name_snapshot: 'Arthur DEMO', description: 'PrÃ©paration du pont et contrÃ´les avant appareillage.',
+      issuer_name_snapshot: 'Arthur DEMO', description: 'Préparation du pont et contrôles avant appareillage.',
       qhse_note: 'RAS', created_by: 'preview-user', updated_at: '2026-07-31T16:00:00Z', deleted_at: null,
     },
     {
       id: 9905, dpr_number: 1059, status: 'validated', report_date: '2026-07-30',
       project_id: 9002, unlisted_project_name: null, vessel_id: 9202,
-      issuer_name_snapshot: 'Arthur DEMO', description: 'Transit vers la zone dâ€™inspection.',
+      issuer_name_snapshot: 'Arthur DEMO', description: 'Transit vers la zone d’inspection.',
       qhse_note: 'RAS', created_by: 'preview-user', updated_at: '2026-07-30T18:00:00Z', deleted_at: null,
     },
     {
       id: 9904, dpr_number: 1058, status: 'validated', report_date: '2026-07-29',
       project_id: 9001, unlisted_project_name: null, vessel_id: 9201,
-      issuer_name_snapshot: 'Arthur DEMO', description: 'OpÃ©rations de positionnement et mesures.',
+      issuer_name_snapshot: 'Arthur DEMO', description: 'Opérations de positionnement et mesures.',
       qhse_note: 'RAS', created_by: 'preview-user', updated_at: '2026-07-29T18:00:00Z', deleted_at: null,
     },
     {
       id: 9903, dpr_number: 1057, status: 'submitted', report_date: '2026-07-28',
       project_id: 9001, unlisted_project_name: null, vessel_id: 9201,
-      issuer_name_snapshot: 'Arthur DEMO', description: 'Maintenance prÃ©ventive et attente mÃ©tÃ©o.',
-      qhse_note: 'Brief sÃ©curitÃ© rÃ©alisÃ©.', created_by: 'preview-user', updated_at: '2026-07-28T18:00:00Z', deleted_at: null,
+      issuer_name_snapshot: 'Arthur DEMO', description: 'Maintenance préventive et attente météo.',
+      qhse_note: 'Brief sécurité réalisé.', created_by: 'preview-user', updated_at: '2026-07-28T18:00:00Z', deleted_at: null,
     },
     {
       id: 9901, dpr_number: 1056, status: 'validated', report_date: '2026-07-21',
@@ -1252,6 +1303,7 @@ const PREVIEW_ROWS: Record<string, unknown[]> = {
     },
   ],
   dpr_daily_metrics: [
+    { dpr_id: 9914, fuel_consumed_liters: 265, fuel_on_board_liters: 6900 },
     { dpr_id: 9908, fuel_consumed_liters: 420, fuel_on_board_liters: 6400 },
     { dpr_id: 9907, fuel_consumed_liters: 780, fuel_on_board_liters: 7050 },
     { dpr_id: 9906, fuel_consumed_liters: 510, fuel_on_board_liters: 7730 },
@@ -1284,7 +1336,7 @@ const PREVIEW_ROWS: Record<string, unknown[]> = {
   ],
   dpr_crew_members: [], dpr_other_people: [],
   dpr_incidents: [
-    { id: 9981, dpr_id: 9907, level: 'T1', title: 'Quasi-accident lors du levage', description: 'Zone balisÃ©e et briefing repris.' },
+    { id: 9981, dpr_id: 9907, category: 'equipment', level: 'T1', notes: 'Zone balisée et briefing repris.' },
   ],
   dpr_hse_actions: [],
   dpr_emergency_exercises: [], dpr_port_calls: [], dpr_supplies: [], dpr_waste_records: [],
@@ -1953,6 +2005,21 @@ function previewRows(table: string): Array<Record<string, unknown>> {
   return (PREVIEW_ROWS[table] || []) as Array<Record<string, unknown>>;
 }
 
+function previewDprQuery(rows: Array<Record<string, unknown>>): object {
+  const builder = createPreviewQuery({ data: rows, error: null }, true);
+  const query = new Proxy(builder, {
+    get(target, property, receiver) {
+      if (property === 'select') return () => query;
+      if (property === 'eq' || property === 'is') return (column: string, value: unknown) =>
+        previewDprQuery(rows.filter((row) => row[column] === value));
+      if (property === 'in') return (column: string, values: unknown[]) =>
+        previewDprQuery(rows.filter((row) => values.includes(row[column])));
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  return query;
+}
+
 // Preview-only preferences: no production request, storage location or ID alias.
 const previewProjectDocumentSelections = new Map<number, ReadonlySet<string>>();
 const previewProjectDocumentCategories = new Map([
@@ -2562,6 +2629,38 @@ function previewQhsePolicyRpc(functionName: string, args: Record<string, unknown
 }
 
 function previewRpc(functionName: string, args: Record<string, unknown> = {}): object {
+  if (functionName === 'sea_operation_fleet_fuel') {
+    return createPreviewQuery({ data: [{
+      vesselId: 9901, vesselName: 'M/V Démonstration', lengthOverall: null, maxSpeedKnots: null,
+      capacityLiters: 20000, fuelLiters: 13500, measuredAt: previewSessionIso, source: 'baseline',
+      baselineDate: previewSessionIso.slice(0, 10), baselineFuelLiters: 13500, deductedFuelLiters: 0,
+      refuelLiters: 0, canSetBaseline: false, assignedToday: false, rateLitersPerHour: null, rateSampleCount: 0,
+    }], error: null });
+  }
+  if (functionName === 'sea_operation_fleet_fuel_history') {
+    const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, liters: null, costEuros: null, unpricedLiters: 0 }));
+    return createPreviewQuery({ data: { years: [previewSessionDate.getFullYear()], months }, error: null });
+  }
+  if (functionName === 'port_call_projects') {
+    const today = previewSessionIso.slice(0, 10);
+    return createPreviewQuery({ data: [{
+      id: 71303, label: 'Escale de démonstration', starts_on: today, ends_on: today,
+      departure_port: 'Cherbourg', arrival_port: 'Dieppe',
+      vessels: [{ id: 1, name: 'GOURY', lengthOverall: '30.62 m', phone: '', email: '' }],
+    }], error: null });
+  }
+  if (functionName === 'port_call_towed_characteristics' || functionName === 'port_call_captain_contact') {
+    return createPreviewQuery({ data: [], error: null });
+  }
+  if (functionName === 'port_call_harbour_email') return createPreviewQuery({ data: '', error: null });
+  if (functionName === 'list_work_permit_locations_with_lengths') {
+    const data = previewRows('vessels')
+      .filter(({ asset_kind }) => asset_kind === 'vessel' || asset_kind === 'quay')
+      .map(({ id, name, asset_kind, length_overall }) => ({
+        id, name, asset_kind, length_overall, can_sign: false,
+      }));
+    return createPreviewQuery({ data, error: null });
+  }
   const employmentResult = employmentContractPreview.rpc(functionName, args);
   if (employmentResult) return createPreviewQuery(employmentResult);
   const performanceResult = performancePreviewRpc(functionName, args);
@@ -3553,6 +3652,9 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
   if (functionName === 'dpr_report_projects') {
     return Promise.resolve({ data: previewRows('projects').map(({ id, project_code, title, archived_at }) => ({ id, project_code, title, archived_at: archived_at ?? null })), error: null });
   }
+  if (functionName === 'dpr_manageable_report_ids') {
+    return Promise.resolve({ data: [], error: null });
+  }
   if (functionName === 'dpr_entry_context') {
     const reportDate = String(args.target_date || '2026-08-01');
     const requestedVesselId = args.target_vessel_id === null || args.target_vessel_id === undefined ? 9201 : Number(args.target_vessel_id);
@@ -3810,8 +3912,9 @@ export const previewSupabaseClient = {
     : table === 'fleet_vessel_layouts' ? previewFleetLayoutTable()
     : table === 'fleet_certificate_categories' ? previewFleetCertificateCategoryTable()
     : table === 'planning_operations_view' ? previewPlanningOperationsQuery()
+    : table.startsWith('dpr_') && table in PREVIEW_ROWS ? previewDprQuery(previewRows(table))
     : table === 'vessels' ? createPreviewVesselQuery() : table === 'planning_projects' ? previewPlanningProjectsQuery() : table in PREVIEW_ROWS
-    ? createPreviewQuery({ data: visiblePreviewRows(table), error: null }, table === 'useful_links' || table === 'useful_link_categories')
+    ? createPreviewQuery({ data: visiblePreviewRows(table), error: null }, ['useful_links', 'useful_link_categories', 'qhse_work_permits', 'vessel_visits'].includes(table))
     : createPreviewQuery({ data: null, error: PREVIEW_WRITE_ERROR })),
   rpc: (functionName: string, args?: Record<string, unknown>) => previewRpc(functionName, args),
   auth: {
