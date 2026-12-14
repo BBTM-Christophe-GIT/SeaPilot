@@ -140,8 +140,12 @@ test('registre du travail : le réglage Planning ouvre puis referme la correctio
 
     await page.goto('/modules/workingTime');
     const catalog = page.getByRole('navigation', { name: 'Registres accessibles', exact: true });
-    await catalog.getByRole('button', { name: /^Matelot\b/ }).click();
-    await catalog.getByRole('button', { name: /^CI MARIN\b/ }).click();
+    const sailors = catalog.getByRole('button', { name: /^Matelot\b/ });
+    await expect(sailors).toBeVisible();
+    if (await sailors.getAttribute('aria-expanded') === 'false') await sailors.click();
+    const sailor = catalog.getByRole('button', { name: /^CI MARIN Matelot\b/ });
+    await expect(sailor).toBeVisible();
+    await sailor.click();
     const { grid } = await openWorkingTimeDay(page, 2);
     const recordedPeriod = grid.getByRole('gridcell', { name: /^16:00, travail enregistré/ });
     await expect(grid).toHaveAttribute('aria-readonly', 'false');
