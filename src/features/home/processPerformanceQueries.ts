@@ -19,6 +19,7 @@ export interface ProcessPerformanceEntity extends ProcessPerformanceAsset {
   processesLoaded?: boolean;
 }
 export interface ProcessPerformanceDashboard {
+  readAt?: string;
   processes: ProcessPerformance[];
   scopeLabel: string;
   entities: ProcessPerformanceEntity[];
@@ -105,6 +106,7 @@ interface BaseSnapshot {
   processes: ProcessPerformance[];
 }
 interface PerformanceSnapshot {
+  readAt: string;
   revision: number;
   context: Promise<SnapshotContext>;
   base: Promise<BaseSnapshot | null>;
@@ -193,7 +195,7 @@ function createSnapshot(client: SupabaseClient, roles: RoleKey[], personId: numb
       };
     });
   const registerCache = createRegisterPerformanceCache();
-  return { revision: homeReadRevision(client), context, registerCache,
+  return { readAt: new Date().toISOString(), revision: homeReadRevision(client), context, registerCache,
     base: context.then((value) => loadBaseSnapshot(client, value, registerCache)),
     entityProcesses: new Map(), loadedEntities: new Map(),
   };
@@ -258,7 +260,7 @@ export async function fetchProcessPerformanceDashboard(client: SupabaseClient, r
     await Promise.all(requested.map((asset) => loadEntity(client, snapshot, base, asset)));
   }
   assertHomeReadRevision(client, snapshot.revision);
-  const dashboard: ProcessPerformanceDashboard = { processes: base.processes, scopeLabel: base.context.scope.label,
+  const dashboard: ProcessPerformanceDashboard = { readAt: snapshot.readAt, processes: base.processes, scopeLabel: base.context.scope.label,
     maradAvailable: base.context.moduleKeys.includes('marad'),
     entities: assets.map((asset) => ({ ...asset, processes: snapshot.loadedEntities.get(asset.id) || [], processesLoaded: snapshot.loadedEntities.has(asset.id) })),
   };

@@ -47,6 +47,12 @@ function maradRadar(entities = radarCatalogue) {
 }
 
 describe('interactive process radar', () => {
+  it('shows the snapshot time in Paris on every workstation', () => {
+    const readAt = '2026-12-14T09:10:33Z';
+    render(<MemoryRouter><ProcessPerformancePanel processes={[process({})]} readAt={readAt} /></MemoryRouter>);
+    expect(screen.getByText(/14\/12\/2026.*10:10:33/)).toHaveAttribute('datetime', readAt);
+  });
+
   it('shows the specific roster in the ranking and the focused chart, including after selecting a vessel', async () => {
     const user = userEvent.setup();
     const vessel = process({ scopeNote: 'Affectations du jour · 5 personnes' });

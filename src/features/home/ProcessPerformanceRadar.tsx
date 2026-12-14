@@ -40,8 +40,11 @@ function PerformanceTask({ task }: { task: ProcessPerformanceTask }) {
   </Link>;
 }
 
-export function ProcessPerformancePanel({ processes: companyProcesses, entities = NO_ENTITIES, scopeLabel, onRefresh, onRequestEntities, entitiesLoading = false, entitiesError = false, refreshing = false, today = performanceToday(), maradClient }: {
+const readTime = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'medium' });
+
+export function ProcessPerformancePanel({ processes: companyProcesses, readAt, entities = NO_ENTITIES, scopeLabel, onRefresh, onRequestEntities, entitiesLoading = false, entitiesError = false, refreshing = false, today = performanceToday(), maradClient }: {
   processes: ProcessPerformance[];
+  readAt?: string;
   entities?: ProcessPerformanceEntity[];
   scopeLabel?: string;
   onRefresh?: () => void;
@@ -114,7 +117,8 @@ export function ProcessPerformancePanel({ processes: companyProcesses, entities 
 
   return <section aria-labelledby={headingId} className="process-performance-panel sp-panel" aria-busy={refreshing || loading}>
     <header className="process-performance-header"><div><span className="process-performance-eyebrow"><Radar size={15} />Pilotage des processus</span>
-      <h2 id={headingId}>Où agir en priorité ?</h2><p>La situation, les actions engagées et les prochaines échéances au même endroit.</p>
+      <h2 id={headingId}>Où agir en priorité ?</h2>
+      {readAt && <p>Dernière lecture le <time dateTime={readAt}>{readTime.format(new Date(readAt))}</time> (heure de Paris)</p>}
       <div className="process-performance-controls"><ProcessScopeSelect aggregateLabel={aggregateLabel} entities={entities} onChange={chooseEntity} value={entity ? String(entity.id) : 'all'} />
         {entities.length ? <button aria-pressed={comparing} className="process-compare-toggle" onClick={showUnits} type="button"><Layers size={14} />Comparer les unités</button> : null}
       </div></div>
@@ -228,5 +232,5 @@ export function ProcessPerformanceRadar({ client, roles, personId = null, module
     maradClient={allowLiveMarad && state.dashboard?.maradAvailable ? client : undefined}
     onRequestEntities={(ids) => { setEntitiesError(false); setRequested({ contextKey, value: ids === undefined ? 'all' : ids.join(',') }); }}
     onRefresh={() => { invalidateProcessPerformanceCache(client); setRefreshing(true); setEntitiesError(false); setRefreshToken((value) => value + 1); }}
-    processes={state.dashboard?.processes || []} refreshing={refreshing} scopeLabel={state.dashboard?.scopeLabel} today={today} />;
+    readAt={state.dashboard?.readAt} processes={state.dashboard?.processes || []} refreshing={refreshing} scopeLabel={state.dashboard?.scopeLabel} today={today} />;
 }

@@ -18,7 +18,7 @@ Les tests couvrent les entités navire/quai/bureau, le tri, les RH non affectés
 
 ## Comparer deux comptes sur le même navire
 
-Choisir le même navire dans le sélecteur **Périmètre du radar**, puis actualiser la performance sur les deux postes. Les filtres de la file des priorités agissent séparément. La légende près de chaque indicateur précise les restrictions utiles à la comparaison.
+Choisir le même navire dans le sélecteur **Périmètre du radar**, puis actualiser la performance sur les deux postes. L’heure de lecture affichée est celle du début du chargement des données, en heure de Paris. Elle est conservée pendant la réutilisation des mêmes données. Les filtres de la file des priorités agissent séparément. La légende près de chaque indicateur précise les restrictions utiles à la comparaison.
 
 - **Audits ISM**. Le bureau et les comptes embarqués ayant accès à la totalité du site utilisent les mêmes critères. La campagne annuelle pèse 75 % et le traitement des écarts 25 % quand les deux critères sont applicables. Pour un compte embarqué, seules les campagnes des sites de type navire avec un identifiant présent dans `assigned_vessel_read_scope` sont évaluées. Un site visible grâce à un écart individuel ne suffit pas. Si la vérification échoue, seuls les écarts visibles sont pris en compte et le radar le signale. Une campagne terminée avec tous ses écarts ouverts peut ainsi donner 75 % sur le navire et 0 % sur le seul traitement des écarts.
 - **RH**. Le filtre bureau utilise les affectations du jour. Le capitaine conserve le périmètre de sa bordée actuelle et le marin son propre dossier. Le nombre de personnes tient compte des règles de visibilité et des périodes d’emploi. Les entretiens restent soumis aux droits individuels.
