@@ -53,6 +53,10 @@ export interface ProcessPerformance {
   unavailableSources: string[];
   scopeLabel?: string;
   scopeNote?: string;
+  vesselScore?: boolean;
+  detailsUnavailable?: boolean;
+  evaluatedPeople?: number;
+  exerciseTotals?: { covered: number; closed: number };
   exercisePresence?: ExerciseCrewPresenceData;
 }
 export interface ProcessPerformanceOptions {
@@ -261,7 +265,7 @@ function humanResources(sources: ProcessPerformanceSources, today: string, optio
   const scopeNote = options.hrScope && !unavailableSources.length
     ? [hrScopes[options.hrScope], options.hrScope !== 'self' && `${people.length} personne${people.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ')
     : undefined;
-  return finish({ key: 'humanResources', label: 'Ressources humaines', shortLabel: 'RH', to: '/modules/humanResources', scopeNote,
+  return finish({ key: 'humanResources', label: 'Ressources humaines', shortLabel: 'RH', to: '/modules/humanResources', scopeNote, evaluatedPeople: people.length,
     summary: `${options.includeReviews === false || !reviewPeople.length ? '' : `${options.reviewPersonIds === undefined ? '' : 'Entretiens accessibles : '}${completedReviews} entretien${completedReviews > 1 ? 's' : ''} réalisé${completedReviews > 1 ? 's' : ''} · ${plannedReviews} planifié${plannedReviews > 1 ? 's' : ''} · `}${options.includeDocuments === false ? 'Suivis autorisés uniquement' : `${dueDocuments.length} document${dueDocuments.length > 1 ? 's' : ''} à traiter`}`,
     unavailableSources, tasks,
     criteria: [

@@ -8,6 +8,7 @@ import type { HrActionRecord } from '../humanResources/hrActionPlanning';
 import { buildProcessPerformance, performanceToday, type ProcessPerformance, type ProcessPerformanceSources, type PerformanceAuditSite, type PerformanceAudit, type PerformanceFinding } from './processPerformance';
 import { buildProcessPerformanceScope, buildPerformanceEntityScope, canViewCompanyPerformance, currentPerformanceAssignments, filterProcessPerformanceSources, performanceAssets, performanceVisibilityAllowed, type PerformanceAssignment, type ProcessPerformanceAsset, type ProcessPerformanceScope } from './processPerformanceScope';
 import { createRegisterPerformanceCache, loadRegisterPerformance, type RegisterPerformanceCache } from './processPerformanceRegisters';
+import { withVesselRadarScores } from './vesselRadarScores';
 import { assertHomeReadRevision, cachedHomeRead, discardHomeRead, homeReadContext, homeReadRevision, invalidateHomeReadCache } from './homeReadCache';
 
 export { buildProcessPerformanceScope, canViewCompanyPerformance, filterProcessPerformanceSources } from './processPerformanceScope';
@@ -20,6 +21,7 @@ export interface ProcessPerformanceEntity extends ProcessPerformanceAsset {
 }
 export interface ProcessPerformanceDashboard {
   readAt?: string;
+  singleVesselId?: number;
   processes: ProcessPerformance[];
   scopeLabel: string;
   entities: ProcessPerformanceEntity[];
@@ -248,7 +250,8 @@ export async function fetchProcessPerformance(client: SupabaseClient, roles: Rol
   return base?.processes || [];
 }
 
-export async function fetchProcessPerformanceDashboard(client: SupabaseClient, roles: RoleKey[], today = performanceToday(), personId: number | null = null, authorizedModuleKeys?: ModuleKey[], options: ProcessPerformanceDashboardOptions = {}): Promise<ProcessPerformanceDashboard> {
+/** Authorized per-session details, including the private action lists. */
+export async function fetchProcessPerformanceDetails(client: SupabaseClient, roles: RoleKey[], today = performanceToday(), personId: number | null = null, authorizedModuleKeys?: ModuleKey[], options: ProcessPerformanceDashboardOptions = {}): Promise<ProcessPerformanceDashboard> {
   if (!roles.length || authorizedModuleKeys?.length === 0) return { ...EMPTY_DASHBOARD };
   if (options.forceRefresh) invalidateProcessPerformanceCache(client);
   const snapshot = snapshotFor(client, roles, personId, authorizedModuleKeys, today);
@@ -261,6 +264,7 @@ export async function fetchProcessPerformanceDashboard(client: SupabaseClient, r
   }
   assertHomeReadRevision(client, snapshot.revision);
   const dashboard: ProcessPerformanceDashboard = { readAt: snapshot.readAt, processes: base.processes, scopeLabel: base.context.scope.label,
+    singleVesselId: !base.context.office && base.context.scope.vesselIds.length === 1 ? base.context.scope.vesselIds[0] : undefined,
     maradAvailable: base.context.moduleKeys.includes('marad'),
     entities: assets.map((asset) => ({ ...asset, processes: snapshot.loadedEntities.get(asset.id) || [], processesLoaded: snapshot.loadedEntities.has(asset.id) })),
   };
@@ -271,4 +275,13 @@ export async function fetchProcessPerformanceDashboard(client: SupabaseClient, r
   const resolved = typeof resolver === 'function' ? await resolver(dashboard) : dashboard;
   assertHomeReadRevision(client, snapshot.revision);
   return resolved;
+}
+
+export async function fetchProcessPerformanceDashboard(client: SupabaseClient, roles: RoleKey[], today = performanceToday(),
+  personId: number | null = null, authorizedModuleKeys?: ModuleKey[], options: ProcessPerformanceDashboardOptions = {}): Promise<ProcessPerformanceDashboard> {
+  const details = await fetchProcessPerformanceDetails(client, roles, today, personId, authorizedModuleKeys, options);
+  const revision = homeReadRevision(client);
+  const dashboard = await withVesselRadarScores(client, details, roles.includes('admin'));
+  assertHomeReadRevision(client, revision);
+  return dashboard;
 }

@@ -185,7 +185,8 @@ export function buildExercisePerformance(snapshot: ExercisePerformanceSnapshot, 
   const scopeNote = scope.kind === 'self' || snapshot.scope === 'self' ? 'Mes exercices'
     : [snapshot.scope === 'watch' ? 'Bordées accessibles' : 'Toutes les bordées',
       scoredPeople.size && `${scoredPeople.size} personne${scoredPeople.size > 1 ? 's' : ''} évaluée${scoredPeople.size > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
-  const result = { scopeNote, key: 'emergencyExercises' as const, label: 'Exercices d’urgence', shortLabel: 'Exercices', to: '/modules/emergencyExercises',
+  const result = { scopeNote, evaluatedPeople: scoredPeople.size, exerciseTotals: { covered, closed },
+    key: 'emergencyExercises' as const, label: 'Exercices d’urgence', shortLabel: 'Exercices', to: '/modules/emergencyExercises',
     score: closed ? Math.round(100 * covered / closed) : null,
     summary: covered + '/' + closed + ' obligations closes couvertes · ' + tasks.filter((task) => task.state === 'overdue').length
       + ' à régulariser · ' + tasks.filter((task) => task.state === 'unplanned').length + ' à organiser · ' + bonusTbt + ' participation(s) TBT en complément, sans points',

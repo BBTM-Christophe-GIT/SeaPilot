@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mapHrDocumentRows, mapPersonRows, type HrVisibilityRule } from '../humanResources/peopleQueries';
 import { buildProcessPerformance, type ProcessPerformance, type ProcessPerformanceSources } from './processPerformance';
 import { buildProcessPerformanceScope, filterProcessPerformanceSources } from './processPerformanceScope';
-import { fetchProcessPerformance, fetchProcessPerformanceDashboard, type ProcessPerformanceDashboard } from './processPerformanceQueries';
+import { fetchProcessPerformance, fetchProcessPerformanceDetails, type ProcessPerformanceDashboard } from './processPerformanceQueries';
 
 vi.mock('./processPerformanceRegisters', () => ({ createRegisterPerformanceCache: () => new Map(), loadRegisterPerformance: vi.fn(async () => []) }));
 
@@ -209,14 +209,14 @@ describe('ISM campaign visibility on the same vessel', () => {
 
   it.each(profiles)('scores LE ROZEL identically for office and $role with confirmed vessel read access', async ({ role, personId }) => {
     const office = auditFixture([]);
-    const officeDashboard = await fetchProcessPerformanceDashboard(office.client, ['direction'], TODAY, null, ['internalAudits'], { entityIds: [vesselId] });
+    const officeDashboard = await fetchProcessPerformanceDetails(office.client, ['direction'], TODAY, null, ['internalAudits'], { entityIds: [vesselId] });
     const officeVessel = vesselIsm(officeDashboard);
     expect(officeVessel?.score).toBe(75);
     expect(criteria(officeVessel)).toEqual(fullCriteria);
     expect(office.rpc).not.toHaveBeenCalled();
 
     const vesselProfile = auditFixture([vesselId]);
-    const dashboard = await fetchProcessPerformanceDashboard(vesselProfile.client, [role], TODAY, personId, ['internalAudits']);
+    const dashboard = await fetchProcessPerformanceDetails(vesselProfile.client, [role], TODAY, personId, ['internalAudits']);
     expect(vesselProfile.rpc.mock.calls.map(([name]) => name)).toEqual(['assigned_vessel_read_scope']);
     expect(dashboard.entities.map(({ id }) => id)).toEqual([vesselId]);
     for (const process of [ism(dashboard.processes), vesselIsm(dashboard)]) {
@@ -234,7 +234,7 @@ describe('ISM campaign visibility on the same vessel', () => {
     { reason: 'fails', value: new Error('RPC unavailable') },
   ])('keeps already visible findings without creating a campaign when the scope RPC $reason', async ({ value }) => {
     const { client, rpc } = auditFixture(value);
-    const dashboard = await fetchProcessPerformanceDashboard(client, ['marin'], TODAY, 2, ['internalAudits']);
+    const dashboard = await fetchProcessPerformanceDetails(client, ['marin'], TODAY, 2, ['internalAudits']);
     expect(rpc.mock.calls.map(([name]) => name)).toEqual(['assigned_vessel_read_scope']);
     expect(dashboard.entities.map(({ id }) => id)).toEqual([vesselId]);
     for (const process of [ism(dashboard.processes), vesselIsm(dashboard)]) {
@@ -247,7 +247,7 @@ describe('ISM campaign visibility on the same vessel', () => {
 
   it('only weights the campaign for vessels covered by the scope RPC, even with multiple current assignments', async () => {
     const { client } = auditFixture([vesselId], { twoCurrentVessels: true });
-    const dashboard = await fetchProcessPerformanceDashboard(client, ['capitaine'], TODAY, 1, ['internalAudits']);
+    const dashboard = await fetchProcessPerformanceDetails(client, ['capitaine'], TODAY, 1, ['internalAudits']);
     expect(dashboard.entities.map(({ id }) => id).sort()).toEqual([vesselId, secondVesselId]);
     const aggregate = ism(dashboard.processes);
     expect(aggregate?.score).toBe(75);
@@ -263,7 +263,7 @@ describe('ISM campaign visibility on the same vessel', () => {
 
   it('keeps visible findings from a legacy site matched by name without rating its campaign', async () => {
     const { client } = auditFixture([vesselId], { legacyRozelSite: true });
-    const dashboard = await fetchProcessPerformanceDashboard(client, ['marin'], TODAY, 2, ['internalAudits']);
+    const dashboard = await fetchProcessPerformanceDetails(client, ['marin'], TODAY, 2, ['internalAudits']);
     for (const process of [ism(dashboard.processes), vesselIsm(dashboard)]) {
       expect(process?.score).toBe(0);
       expect(criteria(process)).toEqual(restrictedCriteria);
@@ -274,7 +274,7 @@ describe('ISM campaign visibility on the same vessel', () => {
 
   it('does not request audit scope or audit records when the module is hidden', async () => {
     const { client, rpc, calls } = auditFixture([vesselId]);
-    const dashboard = await fetchProcessPerformanceDashboard(client, ['marin'], TODAY, 2, ['purchaseRequests']);
+    const dashboard = await fetchProcessPerformanceDetails(client, ['marin'], TODAY, 2, ['purchaseRequests']);
     expect(ism(dashboard.processes)).toBeUndefined();
     expect(rpc).not.toHaveBeenCalled();
     expect(calls.some(({ table }) => table.startsWith('internal_audit'))).toBe(false);

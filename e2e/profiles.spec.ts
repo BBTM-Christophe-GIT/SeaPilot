@@ -362,6 +362,7 @@ for (const profile of profiles) {
       await menu.getByRole('menuitem', { name: 'CI VESSEL ASSIGNED', exact: true }).click();
       await expect(scope).toContainText('CI VESSEL ASSIGNED');
       const rh = radar.getByRole('group', { name: 'Sélectionner un processus', exact: true }).getByRole('button', { name: /Ressources humaines/ });
+      await expect(rh).toContainText('Toutes les bordées');
       await rh.click();
       await expect(rh).toHaveAttribute('aria-pressed', 'true');
       await expect(radar.getByText('Composantes · Ressources humaines', { exact: true })).toBeVisible();
@@ -371,6 +372,7 @@ for (const profile of profiles) {
       await expect(rh).toHaveAttribute('aria-pressed', 'false');
       await expect(radar.getByText('Vue globale des processus', { exact: true })).toBeVisible();
       const exercises = radar.getByRole('group', { name: 'Sélectionner un processus', exact: true }).getByRole('button', { name: /Exercices d’urgence/ });
+      await expect(exercises).toContainText('Toutes les bordées');
       await exercises.click();
       const presence = radar.getByRole('region', { name: 'Présence au planning', exact: true });
       await expect(presence).toBeVisible();
