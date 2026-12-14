@@ -29,6 +29,22 @@ function setup(preview = false) {
 const button = (name: string) => screen.getByRole('button', { name });
 
 describe('statut collectif', () => {
+  it('restores focus to the ribbon button after closing the preview with Escape', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<button type="button">Statut collectif</button>);
+    const trigger = button('Statut collectif');
+    trigger.focus();
+    const close = () => rerender(<button type="button">Statut collectif</button>);
+    rerender(<><button type="button">Statut collectif</button><PlanningCollectiveStatusDialog
+      client={{} as SupabaseClient} initialDate={initialDate} overview={overview} previewAbsences={[]}
+      onApplied={vi.fn()} onClose={close}
+    /></>);
+    await user.click(button('Voir l’aperçu'));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
   it('sends the exact reviewed days only after confirmation, preserving partial work and prior statuses', async () => {
     const { user, rpc, onApplied } = setup();
     await user.selectOptions(screen.getByRole('combobox'), 'rtt');

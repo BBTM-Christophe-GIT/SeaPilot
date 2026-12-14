@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { CalendarCheck, ShieldCheck, UsersRound } from 'lucide-react';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppDialog } from '../../components/AppDialog';
 import { buildCollectivePreview, createCollectivePreviewAbsences } from './planningCollectivePreview';
 import {
@@ -50,7 +50,8 @@ export function PlanningCollectiveStatusDialog({ client, initialDate, overview, 
   const status = planningAbsenceTypeLabel(input.absenceType);
   const recipients = summary && `${summary.affected} salarié${summary.affected > 1 ? 's' : ''}`;
 
-  useLayoutEffect(() => {
+  // AppDialog records the trigger for focus restoration in its mount effect.
+  useEffect(() => {
     const content = panel.current?.parentElement;
     if (content) content.scrollTop = 0;
     panel.current?.focus({ preventScroll: true });
