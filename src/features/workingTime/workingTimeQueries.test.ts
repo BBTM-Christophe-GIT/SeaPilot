@@ -132,11 +132,14 @@ describe('working-time workflow queries', () => {
       ...(rows.planning_work_rest_policies[0] as Record<string, unknown>),
       max_amplitude_hours: '15.5',
       max_interval_between_rests_hours: 13.25,
+      night_starts_at: '20:00:00',
+      night_ends_at: '06:00:00',
     }];
 
     const result = await fetchWorkingTimeWorkspace(client, { start: '2026-08-01', end: '2026-08-31' });
 
-    expect(result.policies[0]).toMatchObject({ maxAmplitudeHours: 15.5, maxIntervalBetweenRestsHours: 13.25 });
+    expect(result.policies[0]).toMatchObject({ maxAmplitudeHours: 15.5, maxIntervalBetweenRestsHours: 13.25,
+      nightStartsAt: '20:00:00', nightEndsAt: '06:00:00' });
     const select = queryCalls.find((call) => call.table === 'planning_work_rest_policies' && call.method === 'select');
     expect(String(select?.args[0]).split(',')).toEqual(expect.arrayContaining(['max_amplitude_hours', 'max_interval_between_rests_hours']));
   });
