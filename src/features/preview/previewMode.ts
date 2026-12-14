@@ -11,6 +11,7 @@ export function isSeaPilotLocalPreview(hostname: string, search: string): boolea
 
 export function isSeaPilotPreviewDeployment(): boolean {
   return typeof window !== 'undefined'
-    && (isSeaPilotPreviewHostname(window.location.hostname)
+    && (import.meta.env.SEAPILOT_APPLE_DEMO === true
+      || isSeaPilotPreviewHostname(window.location.hostname)
       || isSeaPilotLocalPreview(window.location.hostname, window.location.search));
 }

@@ -4,6 +4,15 @@ import { fileURLToPath } from "node:url";
 
 export default defineConfig({
   plugins: [react()],
+  define: {
+    // Only the dedicated preview branch on Vercel (or an explicit local run).
+    // No browser URL or stored preference can enable the demo in a live build.
+    'import.meta.env.SEAPILOT_APPLE_DEMO': JSON.stringify(
+      process.env.VERCEL_ENV === 'preview'
+        ? process.env.VERCEL_GIT_COMMIT_REF === 'codex/preversion-apple-design'
+        : !process.env.VERCEL_ENV && process.env.SEAPILOT_APPLE_DEMO === '1',
+    ),
+  },
   build: {
     rollupOptions: {
       input: {

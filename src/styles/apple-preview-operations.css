@@ -1,0 +1,263 @@
+/* Grouped content surfaces for the design demo. Keep report output and document canvases independent. */
+@media screen {
+  html[data-seapilot-design="apple"] .app-shell .content-area {
+    /* Fleet split view. A vessel and its disclosure action form a single list row. */
+    & .fcx-unified-navigator .fleet-roster,
+    & .fcx-unified-navigator .fleet-roster > header {
+      background: var(--sp-canvas);
+    }
+
+    & .fcx-unified-navigator .fleet-vessel-list {
+      gap: 0;
+      border-radius: var(--sp-panel-radius);
+      background: var(--sp-surface);
+    }
+
+    & .fcx-unified-navigator .fleet-navigator-row {
+      gap: 2px;
+      padding-inline: var(--sp-space-1);
+      border-bottom: 1px solid var(--sp-border);
+      background: transparent;
+    }
+
+    & .fcx-unified-navigator .fleet-navigator-row:last-child { border-bottom-color: transparent; }
+
+    & .fcx-unified-navigator .fleet-navigator-row > button:first-child {
+      border-color: transparent;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    & .fcx-unified-navigator .fleet-navigator-row > button:first-child:hover {
+      background: var(--sp-primary-soft);
+    }
+
+    & .fcx-unified-navigator .fleet-navigator-row:has([aria-pressed="true"]) {
+      border-radius: var(--sp-control-radius);
+      background: var(--sp-primary-soft);
+      box-shadow: inset 3px 0 var(--sp-primary);
+    }
+
+    & .fcx-unified-navigator .fleet-navigator-profile {
+      min-width: 0;
+      padding-inline: var(--sp-space-1);
+      border-color: transparent;
+      background: transparent;
+      color: var(--sp-primary);
+    }
+
+    & .fcx-unified-library .fcx-tree {
+      padding: var(--sp-space-2);
+      background: var(--sp-canvas);
+    }
+
+    & .fcx-unified-library .fcx-tree-vessel {
+      margin-block-end: var(--sp-space-1);
+      border: 1px solid var(--sp-border);
+      border-radius: var(--sp-control-radius);
+      background: var(--sp-surface);
+    }
+
+    & .fcx-unified-library .fcx-tree-vessel-row {
+      border: 0;
+      border-radius: var(--sp-control-radius);
+      background: var(--sp-surface);
+    }
+
+    & .fcx-unified-library .fcx-tree-vessel-row:hover,
+    & .fcx-unified-library .fcx-tree-vessel[aria-expanded="true"] > .fcx-tree-vessel-row {
+      background: var(--sp-primary-soft);
+    }
+
+    & .fcx-unified-library .fcx-tree-icon.vessel,
+    & .fcx-unified-navigator .fleet-list-icon {
+      border-radius: var(--sp-control-radius);
+      background: var(--sp-primary);
+      color: var(--sp-surface);
+    }
+
+    & .fcx-unified-library .fcx-tree-category-row strong,
+    & .fcx-unified-library .fcx-tree-vessel-row strong { text-transform: none; }
+
+    & .fcx-unified-workspace .fcx-preview-empty {
+      min-height: min(250px, 26vh);
+      background: var(--sp-canvas);
+      border-bottom: 1px solid var(--sp-border);
+    }
+
+    & .fcx-unified-workspace .fcx-preview-empty > svg {
+      width: 44px;
+      height: 44px;
+      padding: 9px;
+      border-radius: 12px;
+      color: var(--sp-primary);
+      background: var(--sp-surface);
+      box-shadow: var(--sp-shadow);
+    }
+
+    /* Calendar grid and the operational colors stay owned by Planning. */
+    & .planning-side-list {
+      gap: var(--sp-space-2);
+      background: var(--sp-canvas);
+    }
+
+    & :is(.planning-side-item, .planning-billing-item) {
+      border-radius: var(--sp-panel-radius);
+      background-color: var(--sp-surface);
+      box-shadow: var(--sp-shadow);
+    }
+
+    & .planning-billing-item-heading strong {
+      color: var(--sp-heading);
+      text-transform: none;
+      font-size: .88rem;
+      letter-spacing: -.015em;
+    }
+
+    & .planning-calendar-label-heading {
+      background: var(--sp-canvas);
+      color: var(--sp-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* The dashboard's figures are separate reading targets within the summary. */
+    & .manager-home-metrics { gap: var(--sp-space-1); }
+    & .manager-home-metrics > div {
+      border: 0;
+      border-radius: var(--sp-control-radius);
+      padding: var(--sp-space-2) var(--sp-space-3);
+      background: var(--sp-canvas);
+    }
+
+    & .manager-home-calendar-grid button { border-radius: 999px; }
+    & .manager-home-queue-list { background: var(--sp-canvas); }
+    & .manager-home-queue-row {
+      border-radius: var(--sp-control-radius);
+      background: var(--sp-surface);
+    }
+
+    /* Operational lists and the draft editor use solid, inset groups. */
+    & :is(.so-register-tree, .dpr-native__list) { background: var(--sp-canvas); }
+    & .so-page .so-register-tree .so-tree-disclosure,
+    & .dpr-group > header {
+      border: 0;
+      border-radius: var(--sp-control-radius);
+      background: var(--sp-surface);
+      color: var(--sp-heading);
+      box-shadow: var(--sp-shadow);
+    }
+
+    & .so-page .so-tree-disclosure[aria-expanded="true"],
+    & .so-page .so-tree-chip[data-selected="true"] {
+      background: var(--sp-primary-soft);
+      box-shadow: inset 3px 0 var(--sp-primary);
+    }
+
+    & :is(.so-tree-branch-label, .dpr-group > header > span) {
+      font-weight: 680;
+      letter-spacing: -.015em;
+    }
+
+    & :is(.so-tree-count, .dpr-group > header small) {
+      border-radius: 999px;
+      padding-inline: .5em;
+      background: var(--sp-primary-soft);
+      color: var(--sp-primary-hover);
+      font-variant-numeric: tabular-nums;
+    }
+
+    & :is(.so-check-section, .dpr-card, .dpr-preview, .port-call-card, .marad-dashboard__metrics, .manual-article) {
+      border-color: var(--sp-border);
+      border-radius: var(--sp-panel-radius);
+      background: var(--sp-surface);
+      box-shadow: var(--sp-shadow);
+    }
+
+    & .dpr-preview__empty { background: var(--sp-canvas); }
+    & .dpr-native__filters,
+    & .port-call-card .port-call-location,
+    & .marad-dashboard__metrics dl > div {
+      border: 0;
+      border-radius: var(--sp-control-radius);
+      padding: var(--sp-space-2) var(--sp-space-3);
+      background: var(--sp-canvas);
+    }
+
+    & .port-call-card > h2, & .marad-dashboard__metrics h3 {
+      font-size: 1.125rem;
+      font-weight: 700;
+      letter-spacing: -.03em;
+      color: var(--sp-heading);
+    }
+
+    & .port-call-field :is(input:not([type="checkbox"]), select, textarea) {
+      border: 1px solid var(--sp-border-strong);
+      border-radius: var(--sp-control-radius);
+      background: var(--sp-surface-subtle);
+      color: var(--sp-heading);
+    }
+
+    & .marad-page__panel > p,
+    & .marad-page__settings-options label {
+      padding: var(--sp-space-3);
+      border-radius: var(--sp-control-radius);
+      background: var(--sp-canvas);
+      color: var(--sp-muted);
+    }
+
+    & .marad-dashboard__records thead th {
+      background: var(--sp-canvas);
+      color: var(--sp-muted);
+      letter-spacing: .02em;
+    }
+
+    /* Link groups and help articles keep their original names and destinations. */
+    & .useful-links__group {
+      padding: var(--sp-space-3);
+      border-radius: var(--sp-panel-radius);
+      background: var(--sp-surface);
+      box-shadow: var(--sp-shadow);
+    }
+
+    & .useful-links__card {
+      border-color: transparent;
+      border-radius: var(--sp-control-radius);
+      background: var(--sp-canvas);
+    }
+
+    & .useful-links__icon, & .manual-header-icon {
+      color: var(--sp-primary);
+      background-color: var(--sp-primary-soft);
+    }
+
+    & .useful-links__filters button[aria-pressed="true"],
+    & .manual-family a.is-selected {
+      background: var(--sp-primary);
+      color: var(--sp-surface);
+    }
+
+    & .manual-family a.is-selected svg { color: currentColor; }
+    & .manual-article .manual-purpose, & .manual-reminders {
+      padding: var(--sp-space-3);
+      border: 0;
+      border-radius: var(--sp-control-radius);
+      background: var(--sp-canvas);
+      color: var(--sp-text);
+    }
+
+    & > .module-page {
+      padding: var(--sp-space-5);
+      border: 1px solid var(--sp-border);
+      border-radius: var(--sp-panel-radius);
+      background: var(--sp-surface);
+      box-shadow: var(--sp-shadow);
+    }
+
+    & > .module-page > p:last-child {
+      padding: var(--sp-space-3);
+      border-radius: var(--sp-control-radius);
+      background: var(--sp-canvas);
+      color: var(--sp-muted);
+    }
+  }
+}

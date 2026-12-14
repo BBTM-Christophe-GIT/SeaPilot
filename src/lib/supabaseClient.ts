@@ -22,7 +22,15 @@ export function createSupabaseBrowserClient(source?: EnvSource): SupabaseClient 
   return client;
 }
 
+// The comparison build injects its in-memory fixture before mounting React.
+export function installDesignDemoClient(client: SupabaseClient): void {
+  if (import.meta.env.SEAPILOT_APPLE_DEMO === true) cachedClient = client;
+}
+
 export function getSupabaseClient(): SupabaseClient {
+  if (import.meta.env.SEAPILOT_APPLE_DEMO === true && !cachedClient) {
+    throw new Error('Le client de démonstration SeaPilot est indisponible.');
+  }
   if (!cachedClient) {
     cachedClient = createSupabaseBrowserClient();
   }

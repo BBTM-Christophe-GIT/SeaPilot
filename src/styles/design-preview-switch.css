@@ -1,0 +1,23 @@
+/* This control is mounted only in a dedicated design preview, in either appearance. */
+.topbar:has(> .design-preview-control) { column-gap: 12px; }
+.topbar .design-preview-control, .design-preview-segments { display: flex; align-items: center; }
+.topbar .design-preview-control { flex: none; gap: 8px; margin-inline-start: auto; }
+.design-preview-caption { font-size: .75rem; font-weight: 550; color: #d1d1d6; }
+.design-preview-segments { padding: 3px; border: 1px solid #55565a; border-radius: 10px; background: #222326; }
+.topbar .design-preview-segments button { min-width: 53px; min-height: 28px; padding: 2px 8px; border: 0; border-radius: 7px; background: transparent; color: #eeeef0; font: 600 .78rem/1.2 system-ui, sans-serif; cursor: pointer; }
+.topbar .design-preview-segments button[aria-pressed="true"] { background: white; color: #141518; }
+.topbar .design-preview-segments button:focus-visible { outline: 2px solid #86c9ff; outline-offset: 2px; }
+@media (max-width: 1150px) { .design-preview-caption { display: none; } }
+@media (max-width: 660px) {
+  .topbar:has(> .design-preview-control) { flex-wrap: wrap; row-gap: 0; padding-block-end: 4px; }
+  .topbar:has(> .design-preview-control) > .topbar-context { flex: 1; }
+  .topbar > .design-preview-control { order: 3; width: 100%; justify-content: center; }
+  .design-preview-caption { display: inline; }
+  .topbar .design-preview-segments button { min-width: 64px; min-height: 36px; }
+}
+@media (pointer: coarse) {
+  .topbar .design-preview-segments button { min-height: 44px; }
+}
+@media (forced-colors: active) {
+  .topbar .design-preview-segments button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -3px; }
+}
