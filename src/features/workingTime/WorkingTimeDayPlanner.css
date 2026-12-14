@@ -28,12 +28,6 @@
     color: var(--sp-heading);
   }
 
-  .working-time-day-planner__regime > div {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--sp-space-3);
-  }
-
   .working-time-day-planner__regime label,
   .working-time-day-planner__assumptions label {
     display: flex;
@@ -62,8 +56,7 @@
   }
 
   .working-time-day-planner__fields,
-  .working-time-day-planner__legend,
-  .working-time-day-planner__totals {
+  .working-time-day-planner__legend {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
     gap: var(--sp-space-3);
@@ -108,100 +101,325 @@
     margin-block-start: 2px;
   }
 
-  .working-time-day-planner__timeline {
+  .working-time-day-planner__controls,
+  .working-time-day-planner__result {
     display: grid;
-    gap: var(--sp-space-1);
-    padding: var(--sp-space-3);
+    gap: var(--sp-space-3);
     min-inline-size: 0;
-    border: 1px solid var(--sp-border);
-    border-radius: var(--sp-panel-radius);
-    background-color: var(--sp-surface-subtle);
+    align-content: start;
   }
 
+  .working-time-day-planner__controls { grid-area: inputs; }
+  .working-time-day-planner__assumptions { grid-area: checks; }
+  .working-time-day-planner__result { grid-area: output; }
+
+  .working-time-day-planner__regime > div {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: var(--sp-space-1);
+    padding: var(--sp-space-1);
+    margin-block-start: var(--sp-space-1);
+    border-radius: var(--sp-icon-radius);
+    background-color: var(--sp-control-fill);
+  }
+
+  .working-time-day-planner__regime label,
+  p.working-time-day-planner__regime {
+    display: flex;
+    position: relative;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: var(--sp-space-2);
+    border-radius: var(--sp-control-radius);
+    min-block-size: var(--sp-control-height);
+    font-weight: 600;
+    color: var(--sp-muted);
+  }
+
+  .working-time-day-planner__regime label:has(:checked),
+  p.working-time-day-planner__regime {
+    background: var(--sp-surface);
+    color: var(--sp-primary);
+    box-shadow: var(--sp-segment-shadow);
+  }
+
+  .working-time-day-planner__regime label:has(:focus-visible) {
+    outline: 2px solid var(--sp-focus);
+    outline-offset: 2px;
+  }
+
+  .working-time-day-planner__regime input[type=radio] {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .working-time-day-planner__slider input {
+    width: 100%;
+    height: 24px;
+    margin: 0;
+    accent-color: var(--sp-primary);
+    cursor: pointer;
+  }
+
+  .working-time-day-planner__slider > div {
+    display: flex;
+    justify-content: space-between;
+    color: var(--sp-muted);
+    font-size: .8rem;
+  }
+
+  .working-time-day-planner__slider strong { color: var(--sp-primary); }
+  .working-time-day-planner__assumptions > label { font-size: .86rem; line-height: 1.4; }
+  .working-time-day-planner__assumptions .working-time-day-planner__fields { grid-template-columns: 1fr 1fr; }
+  .working-time-day-planner__assumptions .working-time-day-planner__fields > :first-child { grid-column: 1 / -1; }
+  .working-time-day-planner__assumptions .working-time-day-planner__fields label { padding: 0; }
+  .working-time-day-planner__assumptions .working-time-day-planner__reference { font-size: .82rem; padding-block-start: var(--sp-space-2); }
+
+  .working-time-day-planner__summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--sp-space-2);
+    padding: var(--sp-space-4);
+    background-color: var(--sp-warning-soft);
+    color: var(--sp-warning);
+    border-radius: var(--sp-panel-radius);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .working-time-day-planner__summary.is-ready {
+    background-color: var(--sp-primary-soft);
+    color: var(--sp-primary);
+  }
+
+  .working-time-day-planner__summary.is-blocked {
+    background-color: color-mix(in srgb, var(--sp-danger) 7%, var(--sp-surface));
+    color: var(--sp-danger);
+  }
+
+  .working-time-day-planner__summary > :first-child { flex: 1 1 16rem; }
+  .working-time-day-planner__summary strong,
+  .working-time-day-planner__hours {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-space-2);
+  }
+
+  .working-time-day-planner__hours {
+    line-height: 1.2;
+    margin-block-start: var(--sp-space-1);
+  }
+
+  .working-time-day-planner__hours b {
+    color: var(--sp-heading);
+    font-size: clamp(1.35rem, 2.4vw, 2rem);
+    letter-spacing: -.035em;
+    white-space: nowrap;
+  }
+
+  .working-time-day-planner__hours span {
+    padding: var(--sp-space-1) var(--sp-space-2);
+    background: var(--sp-surface);
+    border-radius: var(--sp-pill-radius);
+    font-weight: 650;
+    white-space: nowrap;
+  }
+
+  .working-time-day-planner__summary p { color: var(--sp-text); margin-block-start: var(--sp-space-1); font-size: .84rem; }
+  .working-time-day-planner__rest {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: var(--sp-space-2);
+    align-items: center;
+    color: var(--sp-text);
+  }
+  .working-time-day-planner__rest span { font-size: .8rem; color: var(--sp-muted); }
+  .working-time-day-planner__rest svg { grid-row: span 2; color: var(--sp-primary); }
+
+  .working-time-day-planner__timeline {
+    display: grid;
+    min-inline-size: 0;
+    gap: var(--sp-space-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .working-time-day-planner__timeline figcaption {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--sp-space-1);
+  }
+
+  .working-time-day-planner__timeline figcaption span { font-size: .8rem; color: var(--sp-warning); }
   .working-time-day-planner__axis {
     display: grid;
     grid-template-columns: .5fr 1fr 1fr 1fr .5fr;
-    align-items: end;
     color: var(--sp-muted);
     font-size: .75rem;
-    font-variant-numeric: tabular-nums;
     text-align: center;
   }
 
   .working-time-day-planner__axis span:first-child { text-align: start; }
   .working-time-day-planner__axis span:last-child { text-align: end; }
-
   .working-time-day-planner__track {
     position: relative;
-    block-size: 1.25rem;
-    border: 1px solid var(--sp-border-strong);
+    block-size: 3.25rem;
     border-radius: var(--sp-control-radius);
-    overflow: hidden;
-    background: repeating-linear-gradient(to right, var(--sp-control-fill) 0, var(--sp-control-fill) calc(25% - 1px), var(--sp-border-strong) calc(25% - 1px), var(--sp-border-strong) 25%);
+    background: repeating-linear-gradient(to right, var(--sp-control-fill) 0, var(--sp-control-fill) calc(100% / 24 - 1px), var(--sp-border-strong) calc(100% / 24 - 1px), var(--sp-border-strong) calc(100% / 24));
   }
 
   .working-time-day-planner__period {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sp-space-1);
     position: absolute;
     inset-block: 0;
     min-inline-size: 1px;
+    border-radius: var(--sp-control-radius);
+    overflow: hidden;
+    white-space: nowrap;
+    color: var(--sp-surface);
+    font-size: .8rem;
   }
-
-  .working-time-day-planner__timeline .is-existing { background-color: var(--sp-muted); }
+  .working-time-day-planner__timeline .is-existing { background-color: var(--sp-category-marine); }
   .working-time-day-planner__timeline .is-proposed { background-color: var(--sp-primary); }
-
-  .working-time-day-planner__legend {
-    row-gap: var(--sp-space-1);
-    padding-block-start: var(--sp-space-2);
+  .working-time-day-planner__timeline .is-rest {
+    background: repeating-linear-gradient(130deg,var(--sp-primary-soft) 0 5px, color-mix(in srgb, var(--sp-primary) 16%, var(--sp-surface)) 5px 7px);
+    color: var(--sp-primary-hover);
   }
 
+  .working-time-day-planner__now {
+    position: absolute;
+    inset-block: -4px;
+    inline-size: 2px;
+    background: var(--sp-warning);
+    outline: 1px solid var(--sp-surface);
+  }
+  .working-time-day-planner__now::before {
+    content: "";
+    position: absolute;
+    inset-block-start: -2px;
+    inset-inline-start: -3px;
+    inline-size: 8px;
+    block-size: 8px;
+    border-radius: 50%;
+    background: var(--sp-warning);
+  }
+
+  .working-time-day-planner__legend { gap: var(--sp-space-2); }
   .working-time-day-planner__legend dt {
     display: flex;
     align-items: center;
     gap: var(--sp-space-1);
+    color: var(--sp-muted);
+    font-size: .82rem;
   }
 
   .working-time-day-planner__legend i {
     inline-size: .65rem;
     block-size: .65rem;
-    border-radius: var(--sp-pill-radius);
+    border-radius: 50%;
     flex: none;
   }
 
-  .working-time-day-planner__legend dd,
-  .working-time-day-planner__totals dd {
-    margin-inline-start: 0;
-    font-variant-numeric: tabular-nums;
+  .working-time-day-planner__legend i.is-rest { border: 1px solid var(--sp-primary); }
+  .working-time-day-planner__legend dd {
+    margin: var(--sp-space-1) 0 0;
     font-weight: 650;
+    font-size: .94rem;
   }
 
-  .working-time-day-planner__result {
+  .working-time-day-planner__meters {
     display: grid;
     gap: var(--sp-space-2);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    padding-block: var(--sp-space-3);
+    border-block: 1px solid var(--sp-border);
   }
 
-  .working-time-day-planner__result > div {
+  .working-time-day-planner__meter {
     display: grid;
-    gap: var(--sp-space-2);
-  }
-
-  .working-time-day-planner__result h3 {
+    gap: var(--sp-space-1);
+    justify-items: center;
+    font-size: .84rem;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    font-weight: 600;
     color: var(--sp-heading);
-    font-size: 1rem;
+    --meter-color: var(--sp-primary);
   }
 
-  .working-time-day-planner__result ul {
-    margin: 0;
-    padding-inline-start: var(--sp-space-5);
+  .working-time-day-planner__meter:nth-child(2) { --meter-color: var(--sp-category-marine); }
+  .working-time-day-planner__meter:nth-child(3) { --meter-color: var(--sp-primary-hover); }
+  .working-time-day-planner__meter:nth-child(4) { --meter-color: var(--sp-muted); }
+  .working-time-day-planner__meters .is-full { --meter-color: var(--sp-warning); }
+  .working-time-day-planner__meter > div { position: relative; display: grid; place-items: center; }
+  .working-time-day-planner__meter svg { inline-size: 5.25rem; block-size: 5.25rem; transform: rotate(-90deg); }
+  .working-time-day-planner__meter circle { fill: none; stroke-width: 8; stroke: var(--sp-control-fill); }
+  .working-time-day-planner__meter circle + circle { stroke: var(--meter-color); stroke-linecap: round; }
+  .working-time-day-planner__meter strong { position: absolute; font-size: .94rem; letter-spacing: -.025em; white-space: nowrap; }
+  .working-time-day-planner__meter small { font-size: .78rem; color: var(--sp-muted); font-weight: 400; }
+  .working-time-day-planner__meter b { color: var(--meter-color); font-weight: 600; }
+
+  .working-time-day-planner__limits,
+  .working-time-day-planner__notice {
+    display: flex;
+    align-items: start;
+    gap: var(--sp-space-2);
+    color: var(--sp-muted);
+    font-size: .84rem;
+    line-height: 1.4;
   }
-
-  .working-time-day-planner__result-title.is-ready { color: var(--sp-primary); }
-  .working-time-day-planner__result-title:is(.is-partial, .is-unconfirmed) { color: var(--sp-warning); }
-  .working-time-day-planner__result-title.is-blocked { color: var(--sp-danger); }
-
+  .working-time-day-planner__limits svg,
+  .working-time-day-planner__notice svg { flex: none; }
   .working-time-day-planner__notice {
     padding: var(--sp-space-3);
     border-radius: var(--sp-control-radius);
-    background-color: var(--sp-warning-soft);
+    background: var(--sp-surface-subtle);
+    border: 1px solid var(--sp-border);
     color: var(--sp-text);
+  }
+  .working-time-day-planner__notice summary { cursor: pointer; color: var(--sp-primary); font-weight: 600; }
+  .working-time-day-planner__notice ul { margin-block: var(--sp-space-2) 0; padding-inline-start: var(--sp-space-5); }
+
+  @media (min-width: 920px) {
+    .working-time-day-planner {
+      grid-template-areas: "inputs output" "checks output" ". output";
+      grid-template-columns: minmax(19rem, 33%) minmax(0, 1fr);
+      grid-template-rows: auto auto 1fr;
+      column-gap: var(--sp-space-5);
+    }
+    .working-time-day-planner__result {
+      padding-inline-start: var(--sp-space-5);
+      border-inline-start: 1px solid var(--sp-border);
+    }
+  }
+
+  @media (max-width: 919px) {
+    .working-time-day-planner { grid-template-areas: "inputs" "checks" "output"; grid-template-columns: minmax(0,1fr); }
+    .working-time-day-planner.is-demo { grid-template-areas: "inputs" "output" "checks"; }
+  }
+
+  @media (max-width: 610px) {
+    .working-time-day-planner__period b { display: none; }
+    .working-time-day-planner__meters { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .working-time-day-planner__meters:has(> :nth-child(4)) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .working-time-day-planner__meter { font-size: .75rem; }
+    .working-time-day-planner__meter svg { inline-size: 4.45rem; block-size: 4.45rem; }
+    .working-time-day-planner__meter strong { font-size: .78rem; }
+    .working-time-day-planner__legend { grid-template-columns: 1fr; }
+    .working-time-day-planner__legend > div { display: flex; justify-content: space-between; gap: var(--sp-space-2); }
+    .working-time-day-planner__legend dd { margin: 0; text-align: end; font-size: .84rem; }
+    .working-time-day-planner__summary { padding: var(--sp-space-3); }
+    .working-time-day-planner__fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
   }
 }

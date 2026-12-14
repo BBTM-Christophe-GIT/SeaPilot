@@ -40,6 +40,7 @@ interface DayPlan {
   addedMinutes: number;
   totalWeekMinutes: number;
   cycleMinutesLeft?: number;
+  limits?: { day: number; amplitude: number; week: number };
   amplitudeMinutes: number;
   restUntil: string | null;
 }
@@ -273,6 +274,7 @@ export function suggestDayPlan(input: PlanInput): DayPlan {
       if (existing.length) notes.unshift('Garder au moins 30 min de pause avant la nouvelle plage.');
       return {
         ...result, status: amount === requestedMinutes ? 'ready' : 'partial',
+        limits: { day: Math.min(target * HOUR, dailyCap), amplitude, week: weekCap },
         reason: amount === requestedMinutes ? 'La durée demandée tient dans les limites simulées.'
           : amount === result.cycleMinutesLeft ? 'Durée réduite pour préserver la moyenne de 72 h par semaine sur le cycle.'
             : amount === dailyAllowance ? 'Durée réduite au repère de planification ou au plafond de la politique.' : reason,

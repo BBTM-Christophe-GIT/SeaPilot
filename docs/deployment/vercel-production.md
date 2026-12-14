@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.139.0**, build **2026-12-14.002**, ajoute la simulation graphique **Organiser aujourd’hui** et la lecture des cumuls glissants dans le suivi du temps de travail. La démonstration dispose de registres mensuels en mémoire. Aucune migration ni modification des seuils serveur. [Suivi du temps de travail](../WORKING_TIME.md)
+
 La version **3.136.1**, build **2026-12-08.002**, corrige le démarrage du collecteur quotidien MARAD sur Vercel. [Guide MARAD](./marad.md)
 
 La version **3.136.0**, build **2026-12-08.001**, collecte les relevés MARAD chaque jour et affiche l’évolution mensuelle du score global, de la ponctualité des tâches et de la conformité du stock. L’historique débute au premier relevé enregistré. Appliquer `20261208084617_marad_daily_snapshots.sql` avant le déploiement. [Guide MARAD](./marad.md)

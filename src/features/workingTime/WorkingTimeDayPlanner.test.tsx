@@ -100,6 +100,27 @@ describe('WorkingTimeDayPlanner', () => {
       intervals: [{ startsAt: '2026-12-14T06:00:00.000Z', endsAt: '2026-12-14T11:00:00.000Z' }],
     }));
 
+    for (const [name, minutes, maximum] of [
+      ['Travail du jour', '540', '660'],
+      ['Amplitude', '600', '840'],
+      ['7 jours glissants', '540', '5040'],
+    ]) {
+      const meter = dialog.getByRole('meter', { name });
+      expect(meter).toHaveAttribute('aria-valuenow', minutes);
+      expect(meter).toHaveAttribute('aria-valuemax', maximum);
+    }
+
+    const slider = dialog.getByRole('slider', { name: 'Durée à ajouter' });
+    const duration = dialog.getByRole('spinbutton', { name: 'Travail à ajouter (en heures)' });
+    expect(slider).toHaveAttribute('step', '0.25');
+    expect(slider).toHaveValue('4');
+    fireEvent.change(slider, { target: { value: '4.25' } });
+    expect(duration).toHaveValue(4.25);
+    expect(mockPlan).toHaveBeenLastCalledWith(expect.objectContaining({ requestedMinutes: 255 }));
+    fireEvent.change(duration, { target: { value: '3.5' } });
+    expect(slider).toHaveValue('3.5');
+    expect(mockPlan).toHaveBeenLastCalledWith(expect.objectContaining({ requestedMinutes: 210 }));
+
     fireEvent.click(dialog.getByRole('radio', { name: 'À terre' }));
     expect(mockPlan).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'shore' }));
   });

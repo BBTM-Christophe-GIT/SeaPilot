@@ -1,6 +1,10 @@
 # Suivi du Temps de Travail
 
-## Préversion du 14 décembre 2026
+## Organisation du jour · 3.139.0 · 14 décembre 2026
+
+Dans **Aide à la décision**, le bouton **Organiser aujourd’hui** affiche les horaires proposés, les heures déjà saisies, la fin prévue du repos et les marges sur la journée, l’amplitude, sept jours glissants et le cycle renseigné. Le curseur ajuste la durée par pas de 15 minutes. La saisie au clavier reste disponible. Les jauges indiquent des marges propres à chaque critère. La proposition combine les contraintes. Sans confirmation, le simulateur indique les vérifications nécessaires.
+
+Le Planning fournit le régime du jour. Une affectation identifiée peut être provisoire. Avant toute proposition, confirmer l’affectation du jour, l’historique, le repos effectif, le repos hebdomadaire et la compatibilité de la prochaine prise de service. Le simulateur n’enregistre aucune heure et ne modifie ni les seuils ni les validations du registre.
 
 Le client de démonstration prépare un registre mensuel pour chaque marin de l’équipage dès la lecture du mois demandé. Les exemples historiques d’août sont conservés. Les heures de démonstration sont modifiables dans les brouillons ouverts et restent en mémoire dans l’onglet jusqu’au rechargement. Les signatures et validations réelles restent désactivées. Le volet Conformité présente une projection locale sur les seules heures connues. Il ne valide aucune période de repos.
 
