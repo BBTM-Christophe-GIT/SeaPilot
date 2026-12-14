@@ -62,6 +62,8 @@ import {
 import { WorkingTimeEntryBoard, type WorkingTimeRollingWindowMarker } from './WorkingTimeEntryBoard';
 import { buildWorkingTimeEntryAnalysis, entryBounds, entryDuration } from './workingTimeEntryAnalysis';
 import { WorkingTimeEntryCompliance } from './WorkingTimeEntryCompliance';
+import { WorkingTimeDayPlanner } from './WorkingTimeDayPlanner';
+import { exampleDayPolicy, planningDayKind, rollingWorkEvidence } from './workingTimeDayPlan';
 import './workingTimeEntryAnalysis.css';
 import { workingTimeCoverageDayStatuses, workingTimeRangeTouchesDate } from './workingTimeCoverage';
 import {
@@ -599,6 +601,21 @@ export function WorkingTimeWorkflowPanel({
   const canEdit = Boolean(!isLoading && !errorMessage && activeDayContext && selectedRegister
     && (typeof activeDayContext.canEdit === 'boolean' ? activeDayContext.canEdit : legacyCanEdit));
   const isDayLocked = Boolean(selectedRangeLoaded && activeDayContext && !canEdit);
+  const dayKind = planningDayKind(activeDayContext?.statusLabel);
+  const rollingEvidence = useMemo(() => selectedRangeLoaded
+    ? rollingWorkEvidence(selectedDay, selectedIntervals) : [], [selectedDay, selectedIntervals, selectedRangeLoaded]);
+  const plannerBlock = () => {
+    if (!selectedRangeLoaded || !selectedRegister || isDayContextLoading || isSaving) return 'Attendez le chargement complet du registre.';
+    if (selectedDay !== localToday) return 'Sélectionnez le jour actuel dans le registre pour organiser la journée.';
+    if (!isDraftDay || !canEdit) return 'Cette journée est déjà soumise ou en lecture seule.';
+    if (!activeDayContext?.assignmentId || !dayKind) return 'Une affectation confirmée En mer ou À terre est nécessaire.';
+    if (monthPendingPhases.length || monthEditingIntervalIds.length) return 'Terminez la saisie en cours. Seules les plages déjà enregistrées sont prises en compte.';
+    if (assignmentAnalysisLoading || assignmentAnalysisError || !selectedAssignmentCoverages?.length
+      || selectedAssignmentCoverages.some(item => item.status === 'unknown')) return 'La couverture de cette journée reste à vérifier.';
+    if (coverageByDay?.[selectedDay] === 'uncovered') return 'Examinez le défaut de couverture du jour avec le capitaine avant de prolonger le service.';
+    if (rollingEvidence.length) return 'Un dépassement des limites ordinaires est à examiner dans le volet Conformité.';
+    return undefined;
+  };
 
   const nonCompliantDates = useMemo(() => {
     if (!selectedRegister) return [];
@@ -960,6 +977,16 @@ export function WorkingTimeWorkflowPanel({
         <div className="working-time-command-group">
           <span>Aide à la décision</span>
           <div>
+            <WorkingTimeDayPlanner
+              key={previewMode ? 'demo' : entryKey}
+              date={localToday}
+              demo={previewMode}
+              blockedReason={previewMode ? undefined : plannerBlock()}
+              intervals={previewMode ? [] : selectedIntervals}
+              kind={previewMode ? null : dayKind}
+              personName={previewMode ? '' : selectedRegister?.personName ?? 'Registre'}
+              policy={previewMode ? exampleDayPolicy : entryPolicy}
+            />
             {onOpenHse ? <button onClick={onOpenHse} type="button"><BarChart3 aria-hidden="true" size={21} /><small>Exposition HSE / IMCA</small></button> : null}
             {onOpenWorkRest ? <button onClick={() => onOpenWorkRest()} type="button"><ShieldCheck aria-hidden="true" size={21} /><small>Contrôles travail et repos</small></button> : null}
           </div>
@@ -1049,6 +1076,8 @@ export function WorkingTimeWorkflowPanel({
                   </div>
                   {rightPanelTab === 'compliance' ? <>
                     <WorkingTimeEntryCompliance policy={entryPolicy}
+                      evidence={rollingEvidence}
+                      selectedDay={selectedDay} timezone={coverageTimezone}
                       coverages={selectedAssignmentCoverages} error={assignmentAnalysisError}
                       availableSlots={currentAssignmentAnalysis?.result?.availableSlots}
                       loading={assignmentAnalysisLoading}

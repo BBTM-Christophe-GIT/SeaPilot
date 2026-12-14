@@ -17,6 +17,26 @@ const coverage: WorkingTimeAssignmentCoverage = {
 };
 
 describe('whole-assignment compatibility panel', () => {
+  it('keeps an independent rolling-work warning even if the assignment is covered', () => {
+    render(<WorkingTimeEntryCompliance policy={policy} coverages={[coverage]} canManagePolicy={false}
+      evidence={[{ limit: 14, hours: 18, startsAt: '2026-10-12T08:00:00Z', endsAt: '2026-10-13T08:00:00Z' }]} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Cumul glissant à vérifier');
+    expect(screen.getByText('Travail enregistré · 18 h 00 sur 24 h')).toBeInTheDocument();
+  });
+
+  it('distinguishes a gap on another day from a gap that actually intersects this day', () => {
+    const gap = { startsAt: '2026-10-14T05:00:00Z', endsAt: '2026-10-14T07:00:00Z' };
+    const props = { policy, timezone: 'Europe/Paris', canManagePolicy: false,
+      coverages: [{ ...coverage, status: 'uncovered' as const, uncoveredRanges: [gap] }] };
+    const { rerender } = render(<WorkingTimeEntryCompliance {...props} selectedDay="2026-10-13" />);
+    expect(screen.getByRole('status')).toHaveTextContent('autre journée');
+    expect(screen.getByRole('status')).not.toHaveClass('is-deviation');
+    expect(screen.getByText('Écarts des autres jours')).toBeInTheDocument();
+    rerender(<WorkingTimeEntryCompliance {...props} selectedDay="2026-10-14" />);
+    expect(screen.getByRole('status')).toHaveClass('is-deviation');
+    expect(screen.getByText('Intervalle sans couverture compatible :')).toBeInTheDocument();
+  });
+
   it('shows the continuous chain rather than asserting compatibility from independent work periods', () => {
     const { container } = render(<WorkingTimeEntryCompliance policy={policy} coverages={[coverage]} canManagePolicy={false} />);
     expect(screen.getByRole('status')).toHaveTextContent('Affectation couverte sans interruption');

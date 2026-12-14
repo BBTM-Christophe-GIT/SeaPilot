@@ -1,8 +1,13 @@
 import { AlertTriangle, CheckCircle2, Clock3 } from 'lucide-react';
-import { entryBounds } from './workingTimeEntryAnalysis';
+import { entryBounds, entryDuration } from './workingTimeEntryAnalysis';
+import type { rollingWorkEvidence } from './workingTimeDayPlan';
+import { workingTimeRangeTouchesDate } from './workingTimeCoverage';
 import type { WorkingTimeAssignmentCoverage, WorkingTimePolicyThresholds } from './workingTimeQueries';
 
-export function WorkingTimeEntryCompliance({ policy, coverages, availableSlots, loading = false, error, canManagePolicy, onOpenPolicy }: {
+export function WorkingTimeEntryCompliance({ policy, coverages, availableSlots, selectedDay, timezone, evidence = [], loading = false, error, canManagePolicy, onOpenPolicy }: {
+  evidence?: ReturnType<typeof rollingWorkEvidence>;
+  selectedDay?: string;
+  timezone?: string;
   policy: WorkingTimePolicyThresholds | null;
   coverages?: WorkingTimeAssignmentCoverage[];
   availableSlots?: { startsAt: string; endsAt: string }[];
@@ -12,9 +17,14 @@ export function WorkingTimeEntryCompliance({ policy, coverages, availableSlots, 
   onOpenPolicy?: () => void;
 }) {
   const known = Boolean(coverages?.length && !loading && !error);
-  const uncovered = coverages?.some((coverage) => coverage.status === 'uncovered');
-  const uncertain = coverages?.some((coverage) => coverage.status === 'unknown' || coverage.status === 'projected');
-  const status = known && uncovered ? 'deviation' : known && !uncertain ? 'ok' : 'unknown';
+  const touchesDay = (range: { startsAt: string; endsAt: string }) =>
+    !selectedDay || !timezone || workingTimeRangeTouchesDate(range, selectedDay, timezone);
+  const uncovered = coverages?.some(scope => scope.status === 'uncovered' && scope.uncoveredRanges.some(touchesDay));
+  const elsewhere = coverages?.some(scope => scope.status === 'uncovered' && scope.uncoveredRanges.some(gap => !touchesDay(gap)));
+  const uncertain = coverages?.some(scope => scope.status === 'unknown' || scope.status === 'projected'
+    || (scope.status === 'uncovered' && !scope.uncoveredRanges.length));
+  const daySlots = availableSlots?.filter(touchesDay);
+  const status = known && uncovered ? 'deviation' : known && !uncertain && !elsewhere && !evidence.length ? 'ok' : 'unknown';
   const Icon = status === 'deviation' ? AlertTriangle : status === 'ok' ? CheckCircle2 : Clock3;
   const rules = policy ? [
     { label: 'Travail maximal sur 24 h', limit: policy.maxWork24h, maximum: true },
@@ -34,22 +44,33 @@ export function WorkingTimeEntryCompliance({ policy, coverages, availableSlots, 
         : loading ? 'Recherche des combinaisons compatibles…'
           : known && uncovered ? 'Affectation non couverte intégralement'
             : known && uncertain ? 'Couverture à confirmer'
+              : evidence.length ? 'Cumul glissant à vérifier'
+              : known && elsewhere ? 'Écart sur une autre journée de l’affectation'
               : known ? 'Affectation couverte sans interruption'
                 : policy ? 'Affectation à analyser' : 'Politique requise'}
     </p>
-    {known ? coverages?.map((coverage) => <div className={`working-time-compatible-window${coverage.status === 'uncovered' ? ' is-uncovered' : ''}`} key={`${coverage.assignmentId}:${coverage.scopeStartsAt}:${coverage.scopeEndsAt}`}>
+    {evidence.map(item => <article className="working-time-message is-warning" key={item.limit}>
+      <strong>Travail enregistré · {entryDuration(item.hours)} sur {item.limit === 14 ? '24 h' : '7 jours'}</strong>
+      <p>{entryBounds(item)}</p>
+      <small>Limite ordinaire de {item.limit} h. Vérifiez le régime applicable et les éventuelles dérogations avec l’armement.</small>
+    </article>)}
+    {known ? coverages?.map((coverage) => <div className={`working-time-compatible-window${coverage.status === 'uncovered' && coverage.uncoveredRanges.some(touchesDay) ? ' is-uncovered' : ''}`} key={`${coverage.assignmentId}:${coverage.scopeStartsAt}:${coverage.scopeEndsAt}`}>
       <strong>{entryBounds({ startsAt: coverage.scopeStartsAt, endsAt: coverage.scopeEndsAt })}</strong>
       {coverage.windows.length ? <details><summary>{coverage.windows.length} fenêtre{coverage.windows.length > 1 ? 's' : ''} de 24 h compatible{coverage.windows.length > 1 ? 's' : ''}</summary>
         <ol>{coverage.windows.map((window) => <li key={`${window.startsAt}:${window.endsAt}`}>{entryBounds(window)}</li>)}</ol>
       </details> : null}
-      {coverage.status === 'uncovered' ? <><span>Intervalle sans couverture compatible :</span>
-        <ul>{coverage.uncoveredRanges.map((range) => <li key={`${range.startsAt}:${range.endsAt}`}>{entryBounds(range)}</li>)}</ul>
+      {coverage.status === 'uncovered' && coverage.uncoveredRanges.some(touchesDay) ? <><span>Intervalle sans couverture compatible :</span>
+        <ul>{coverage.uncoveredRanges.filter(touchesDay).map((range) => <li key={`${range.startsAt}:${range.endsAt}`}>{entryBounds(range)}</li>)}</ul>
       </> : null}
+      {coverage.status === 'uncovered' && coverage.uncoveredRanges.some(gap => !touchesDay(gap)) ? <details>
+        <summary>Écarts des autres jours</summary>
+        <ul>{coverage.uncoveredRanges.filter(gap => !touchesDay(gap)).map(range => <li key={range.startsAt}>{entryBounds(range)}</li>)}</ul>
+      </details> : null}
       {coverage.status === 'projected' || coverage.status === 'unknown' ? <small>Les périodes futures ou l’historique doivent encore être confirmés.</small> : null}
     </div>) : null}
-    {known && availableSlots?.length ? <details className="working-time-compatible-window"><summary>Créneaux de travail disponibles</summary>
-      <ul>{availableSlots.map((slot) => <li key={`${slot.startsAt}:${slot.endsAt}`}>{entryBounds(slot)}</li>)}</ul>
-      <small>Chaque créneau conserve une couverture compatible avec les autres heures saisies.</small>
+    {known && daySlots?.length ? <details className="working-time-compatible-window"><summary>Créneaux indicatifs de couverture</summary>
+      <ul>{daySlots.map((slot) => <li key={`${slot.startsAt}:${slot.endsAt}`}>{entryBounds(slot)}</li>)}</ul>
+      <small>Ces créneaux sont testés séparément. Vérifiez le cumul de travail et les repos avant de les associer.</small>
     </details> : null}
     <div className="working-time-live-policy"><strong>{policy?.name || 'Seuils de conformité'}</strong>
       {onOpenPolicy ? <button type="button" className="sp-button sp-button--secondary" onClick={onOpenPolicy}>{canManagePolicy ? 'Modifier les seuils' : 'Consulter les seuils'}</button> : null}
@@ -59,6 +80,6 @@ export function WorkingTimeEntryCompliance({ policy, coverages, availableSlots, 
         <small>{rule.maximum ? 'maximum' : 'minimum'}</small>
       </div>
     </article>)}
-    <small>Les fenêtres compatibles se chevauchent ou se touchent et couvrent toute l’affectation. Toutes les heures avant et après restent prises en compte.</small>
+    <small>La couverture regroupe des fenêtres compatibles. Elle ne garantit pas le respect de chaque période glissante de 24 h et de 7 jours.</small>
   </section>;
 }

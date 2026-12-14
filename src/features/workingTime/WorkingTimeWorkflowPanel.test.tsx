@@ -161,6 +161,7 @@ function renderPanel(
   person = currentPerson,
   referenceDate = '2026-09-01',
   navigationTarget?: { personId: number; date: string },
+  previewMode = true,
 ) {
   vi.mocked(useWorkingTimeWorkspace).mockReturnValue({
     workspace: data,
@@ -173,7 +174,7 @@ function renderPanel(
       client={client}
       currentPerson={person}
       navigationTarget={navigationTarget}
-      previewMode
+      previewMode={previewMode}
       range={{ start: '2026-08-01', end: '2026-08-31' }}
       referenceDate={referenceDate}
       onOpenHse={onOpenHse}
@@ -190,6 +191,91 @@ describe('WorkingTimeWorkflowPanel', () => {
     vi.clearAllMocks();
     reload.mockResolvedValue(true);
     vi.mocked(fetchWorkingTimeDayContext).mockResolvedValue(defaultDayContext);
+  });
+
+  function renderDayPlanner(canEdit = true) {
+    const data = workspace('draft');
+    data.signatures = [];
+    data.intervals[0] = {
+      ...data.intervals[0], startsAt: '2026-08-03T05:00:00Z', endsAt: '2026-08-03T10:00:00Z',
+    };
+    data.policies[0] = { ...data.policies[0], nightStartsAt: '20:00:00', nightEndsAt: '06:00:00' };
+    vi.mocked(fetchWorkingTimeDayContext).mockResolvedValue({ ...defaultDayContext, canEdit });
+    vi.mocked(fetchWorkingTimeAssignmentAnalysis).mockResolvedValueOnce(analysisResult({
+      assignmentCoverage: [{
+        assignmentId: 1, scopeStartsAt: '2026-08-03T00:00:00Z', scopeEndsAt: '2026-08-04T00:00:00Z',
+        status: 'covered', windows: [{ startsAt: '2026-08-03T00:00:00Z', endsAt: '2026-08-04T00:00:00Z' }],
+        uncoveredRanges: [],
+      }],
+    }));
+    renderPanel(['capitaine'], data, currentPerson, '2026-08-03', undefined, false);
+  }
+
+  function expectPlannerDidNotWrite() {
+    expect(saveWorkingTimePhases).not.toHaveBeenCalled();
+    expect(saveWorkingTimeInterval).not.toHaveBeenCalled();
+    expect(voidWorkingTimeInterval).not.toHaveBeenCalled();
+    expect(submitWorkingTimeDay).not.toHaveBeenCalled();
+    expect(validateWorkingTimeDay).not.toHaveBeenCalled();
+  }
+
+  it('simulates today using saved hours and the applicable Planning regime without writing to the register', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-03T10:00:00Z'));
+    try {
+      const user = userEvent.setup();
+      renderDayPlanner();
+      await screen.findByText('Affectation couverte sans interruption');
+      await user.click(screen.getByRole('button', { name: 'Organiser aujourd’hui' }));
+
+      const dialog = within(screen.getByRole('dialog', { name: 'Organiser aujourd’hui' }));
+      const timeline = dialog.getByRole('figure', { name: 'Frise de la journée' });
+      expect(dialog.getByText('Régime en mer')).toBeInTheDocument();
+      expect(dialog.queryByRole('radio')).toBeNull();
+      expect(timeline).toHaveTextContent('07:00–12:00');
+      expect(dialog.queryByText('Horaires proposés')).toBeNull();
+
+      fireEvent.change(dialog.getByLabelText('Heure au plus tôt'), { target: { value: '13:00' } });
+      await user.click(dialog.getByRole('checkbox', { name: /les 7 derniers jours/i }));
+      expect(dialog.queryByText('Horaires proposés')).toBeNull();
+      await user.click(dialog.getByRole('checkbox', { name: /le repos hebdomadaire/i }));
+
+      expect(dialog.getByText('Horaires proposés')).toBeInTheDocument();
+      expect(timeline).toHaveTextContent('13:00–17:00');
+      expect(dialog.getByText(/repos prévu jusqu’au/i)).toBeInTheDocument();
+      fireEvent.change(dialog.getByLabelText('Heure au plus tôt'), { target: { value: '20:00' } });
+      expect(dialog.getByText('Aucun créneau proposé')).toBeInTheDocument();
+      expect(timeline).not.toHaveTextContent('13:00–17:00');
+      await user.click(dialog.getByRole('button', { name: 'Terminer la simulation' }));
+      expect(screen.queryByRole('dialog', { name: 'Organiser aujourd’hui' })).toBeNull();
+      expectPlannerDidNotWrite();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    { state: 'another date', reason: /sélectionnez le jour actuel/i },
+    { state: 'a local draft', reason: /terminez la saisie en cours/i },
+    { state: 'read-only access', reason: /déjà soumise ou en lecture seule/i },
+  ])('does not propose hours with $state', async ({ state, reason }) => {
+    const user = userEvent.setup();
+    renderDayPlanner(state !== 'read-only access');
+    await screen.findByText('Affectation couverte sans interruption');
+    if (state === 'another date') {
+      await user.click(screen.getByRole('tab', { name: /mar 04 août/ }));
+      await screen.findByText(/Affectation Planning appliquée/);
+    }
+    if (state === 'a local draft') {
+      fireEvent.keyDown(screen.getAllByRole('gridcell')[36], { key: 'Enter' });
+      expect(await screen.findByLabelText('Périodes à enregistrer')).toBeInTheDocument();
+    }
+    await user.click(screen.getByRole('button', { name: 'Organiser aujourd’hui' }));
+
+    const dialog = within(screen.getByRole('dialog', { name: 'Organiser aujourd’hui' }));
+    expect(dialog.getByRole('status')).toHaveTextContent(reason);
+    expect(dialog.queryByRole('figure', { name: 'Frise de la journée' })).toBeNull();
+    expectPlannerDidNotWrite();
   });
 
   it.each(['amplitude', 'rest_interval', 'future_server_rule'].flatMap((code) => (
