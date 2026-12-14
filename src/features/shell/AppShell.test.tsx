@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useOutletContext } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import { RequireAuth } from '../auth/RequireAuth';
 import { ModulePage } from '../modules/ModulePage';
 import { APP_MODULES } from '../permissions/moduleAccess';
 import type { RoleKey } from '../permissions/roles';
+import { RELEASE_NOTES } from '../releaseNotes/releaseNotesCatalog';
 import { AppShell, type AppShellOutletContext } from './AppShell';
 
 function RoleProbe() {
@@ -40,18 +41,76 @@ function renderQuoteRoute(role: RoleKey, projectsVisible: boolean, path = '/modu
       if (table === 'user_roles') return { select: vi.fn().mockResolvedValue({ data: [{ role_key: role }], error: null }) };
       if (table === 'role_module_permissions') return { select: () => ({ in: permissionsForRole }) };
       if (table === 'people') return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) };
+      if (table === 'user_release_note_states') return {
+        select: () => ({ eq: async () => ({ data: RELEASE_NOTES.map(({ id }) => ({ note_id: id, read_at: '2026-01-01' })), error: null }) }),
+        upsert: async () => ({ error: null }),
+      };
       throw new Error(`Unexpected table: ${table}`);
     }),
   };
   render(<AuthProvider client={client as never}><MemoryRouter initialEntries={[path]}><Routes>
     <Route element={<RequireAuth />}><Route element={<AppShell client={client as never} />}>
       <Route path="modules/projects/devis" element={<RoleProbe />} />
+      <Route path="modules/planning" element={<div>Module Planning</div>} />
     </Route></Route>
   </Routes></MemoryRouter></AuthProvider>);
   return permissionsForRole;
 }
 
 describe('AppShell', () => {
+  it('keeps focus in the mobile menu and lets release notes handle their own Escape', async () => {
+    const user = userEvent.setup();
+    const visibleArea = [new DOMRect(0, 0, 44, 44)] as unknown as DOMRectList;
+    const geometry = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('sidebar-collapse-button') ? [] as unknown as DOMRectList : visibleArea;
+    });
+    try {
+      renderQuoteRoute('admin', true);
+      const opener = await screen.findByRole('button', { name: 'Ouvrir la navigation' });
+      const close = screen.getByRole('button', { name: 'Fermer le menu' });
+      const backdrop = screen.getByRole('button', { name: 'Fermer la navigation' });
+      const sidebar = screen.getByRole('navigation', { name: 'Navigation principale' }).closest('aside');
+      expect(sidebar).toHaveAttribute('id', opener.getAttribute('aria-controls'));
+      expect(opener).toHaveAttribute('aria-expanded', 'false');
+      expect(backdrop).toHaveAttribute('tabindex', '-1');
+
+      opener.focus();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(close).toHaveFocus());
+      expect(opener).toHaveAttribute('aria-expanded', 'true');
+      const notes = screen.getByRole('button', { name: /^Notes de mise à jour/ });
+      expect(fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })).toBe(false);
+      const focusedControl = document.activeElement as HTMLElement;
+      expect(sidebar).toContainElement(focusedControl);
+      expect(close).not.toHaveFocus();
+      expect(fireEvent.keyDown(focusedControl, { key: 'Tab' })).toBe(false);
+      expect(close).toHaveFocus();
+
+      await user.click(notes);
+      const dialog = await screen.findByRole('dialog', { name: 'Note de mise à jour' });
+      await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      expect(notes).toHaveFocus();
+      expect(opener).toHaveAttribute('aria-expanded', 'true');
+
+      await user.keyboard('{Escape}');
+      expect(opener).toHaveFocus();
+      expect(opener).toHaveAttribute('aria-expanded', 'false');
+      await user.click(opener);
+      await user.click(backdrop);
+      expect(opener).toHaveFocus();
+      expect(opener).toHaveAttribute('aria-expanded', 'false');
+
+      await user.click(opener);
+      await user.click(within(sidebar!).getByRole('link', { name: 'Planning' }));
+      expect(await screen.findByText('Module Planning')).toBeInTheDocument();
+      expect(opener).toHaveAttribute('aria-expanded', 'false');
+    } finally {
+      geometry.mockRestore();
+    }
+  });
+
   it.each(['admin', 'direction'] as const)('shows Devis under Opérations for %s with access to Projets', async (role) => {
     const permissionsForRole = renderQuoteRoute(role, true);
     expect(await screen.findByTestId('effective-roles')).toHaveTextContent(role);

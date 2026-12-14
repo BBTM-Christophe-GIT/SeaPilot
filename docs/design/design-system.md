@@ -1,54 +1,60 @@
-# Règles de design SeaPilot
+# Charte graphique de SeaPilot · Thème Apple
 
-Le design de chaque module doit reprendre le même socle visuel. Les besoins métier déterminent la disposition du contenu ; ils ne créent pas une nouvelle charte graphique.
+L’interface SeaPilot applique par défaut la charte Apple sur ordinateur, tablette et mobile. Cette charte s’impose à toute création ou modification d’interface, y compris les contenus existants, l’accueil, la navigation, les boîtes de dialogue, les menus et les variantes liées aux droits, à la taille de l’écran ou à l’état d’un contrôle. Les versions de production et de prévisualisation partagent la même apparence. Les besoins métier déterminent la disposition des données et des commandes dans ce cadre.
 
 ## Sources communes
 
-- `src/styles/design-tokens.css` : valeurs de référence `--sp-*`.
-- `src/styles/module-ribbon.css` : dessin commun des rubans de commandes, issu du Planning.
-- `src/styles/module-design.css` : composants visuels et adaptations des modules existants.
-- `ModuleRibbon`, `AppDialog`, `AppContextMenu` et `UserAvatar` : composants existants à réutiliser.
-- [Audit de tous les modules](./module-design-audit.md) : inventaire et périmètre des corrections.
+- `src/styles/design-system.css` charge les feuilles communes depuis un point d’entrée unique. Les entrées autonomes qui utilisent les composants SeaPilot chargent ce même socle.
+- `src/styles/design-tokens.css` définit directement les valeurs de référence `--sp-*`.
+- `src/styles/module-ribbon.css` et `src/styles/module-design.css` définissent le ruban et les classes d’interface communes.
+- `src/styles/apple-shell.css` couvre le cadre, la navigation et la marque. `src/styles/apple-modules.css` couvre les composants partagés, l’accueil, Certificats flotte et Planning.
+- `src/styles/apple-operations.css`, `src/styles/apple-management.css` et `src/styles/apple-qhse.css` adaptent les familles Opérations, Gestion et QHSE aux mêmes composants et tokens.
+- Réutiliser `ModuleRibbon`, `AppDialog`, `AppContextMenu` et `UserAvatar` pour leurs usages respectifs.
 
-Les feuilles communes sont chargées après les styles historiques dans `src/main.tsx`. Les règles d'adaptation ont une spécificité explicite pour rester applicables après le chargement différé d'un module. Une entrée autonome, comme la préversion Projets, charge également les tokens et les styles de ruban lorsqu'elle utilise ces composants.
+Ajouter toute règle commune au socle et limiter les feuilles d’un module à la composition ou aux besoins de ce module. Les feuilles `apple-*.css` s’appliquent à l’écran. Pour les adaptations des anciens sélecteurs, cibler les composants concernés avec une spécificité qui reste valable après un chargement différé. L’[audit historique](./module-design-audit.md) recense les surfaces, sélecteurs et cas de test existants.
 
 ## Valeurs obligatoires pour l'interface
 
 | Élément | Règle |
 | --- | --- |
-| Sidebar, barre supérieure, fond du logo | `--sp-shell` = `#000000`, fond uni |
-| Fond de travail | `--sp-canvas` = `#f3f6f9` |
-| Panneaux | `--sp-surface` = blanc, bordure `--sp-border`, rayon 8 px |
-| Texte / titre / texte secondaire | `--sp-text` / `--sp-heading` / `--sp-muted` |
-| Action principale | `--sp-primary` = `#0c5598`, texte blanc |
+| Barre latérale, barre supérieure, fond du logo | `--sp-shell` = `#000000`, fond uni et logo SeaPilot |
+| Fond de travail | `--sp-canvas` = `#f5f5f7` |
+| Surfaces | `--sp-surface` = `#ffffff`, `--sp-surface-subtle` = `#fafafc` |
+| Bordures | `--sp-border` = `#dedee4`, `--sp-border-strong` = `#c7c7cf` |
+| Panneau ordinaire | `--sp-panel-radius` = 14 px, bordure commune et ombre discrète `--sp-shadow` |
+| Texte, titres et texte secondaire | `--sp-text` = `#25252a`, `--sp-heading` = `#1d1d1f`, `--sp-muted` = `#575760` |
+| Action principale | `--sp-primary` = `#0058c9`, texte blanc |
 | Vert partagé | `--sp-success` = `#25815f`, texte `--sp-surface` pour les pastilles |
-| Survol / sélection / focus | `--sp-primary-hover` / `--sp-primary-soft` / `--sp-focus` |
-| Typographie d'interface | `--sp-font`, pile Inter et polices système |
-| Titre de module visible | 28 px, 24 px sous 720 px ; interligne 1,25 |
-| Description du module | 14 px, interligne 1,5 |
-| Bouton ou champ ordinaire | hauteur minimale 40 px, 44 px au pointeur tactile ; rayon 6 px |
-| Espacement | multiples de 4 px ; intervalles habituels 8, 12, 16, 20 et 24 px |
-| Ombre | `--sp-shadow`, discrète ; pas d'ombre décorative forte |
+| Survol, sélection et focus | `--sp-primary-hover` = `#00469f`, `--sp-primary-soft` = `#eaf3ff`, `--sp-focus` = `#0063d8` |
+| Fond neutre des actions secondaires et sélecteurs groupés | `--sp-control-fill` |
+| Relief des sélecteurs actifs et des fenêtres | `--sp-segment-shadow` et `--sp-sheet-shadow` |
+| Typographie d’interface | `--sp-font` utilise les polices système `-apple-system`, `BlinkMacSystemFont`, `system-ui` et `Segoe UI` |
+| Titre de module visible | `--sp-title-size` = 1,875 rem, ramené à 1,5 rem dans le cadre applicatif jusqu’à 720 px. Interligne 1,25 |
+| Description du module | `--sp-subtitle-size` = 0,875 rem. Interligne 1,5 |
+| Bouton ou champ ordinaire | `--sp-control-height` = 40 px, porté à 44 px au pointeur tactile. `--sp-control-radius` = 8 px |
+| Espacement | Échelle commune de 4 px, avec des intervalles habituels de 8, 12, 16, 20 et 24 px |
 
-Une action identique a la même couleur d'un module à l'autre. Les actions secondaires restent sur fond blanc ; les onglets et filtres actifs utilisent la même famille bleue. Les états désactivés restent visibles. Le focus clavier est toujours visible.
+Une action identique garde la même représentation d’un module à l’autre. Réserver le bleu plein à l’action principale du contexte. Utiliser les surfaces opaques du socle pour les panneaux, les listes, les fiches et les tableaux. Appliquer les bordures et séparateurs communs pour faciliter la lecture. Un éventuel effet de flou reste limité à la couche transitoire et respecte la préférence de réduction de la transparence.
+
+Regrouper les choix de même niveau dans un contrôle segmenté lorsque le composant s’y prête. Donner au choix actif un relief discret sur fond clair et un libellé lisible. Reprendre le focus commun au clavier et exposer l’état réel avec `aria-selected`, `aria-pressed` ou `aria-current` selon le rôle du composant. Associer les couleurs d’état à un libellé, une icône ou un autre indice perceptible.
 
 ## Boutons et menus dans toutes les pages
 
-Le ruban du module Planning est la référence pour les commandes de module. Cette règle s'applique à toute nouvelle page et à toute barre de commandes retravaillée. Elle ne déclenche pas une refonte automatique des modules existants et ne modifie pas les dimensions du Planning.
+Le ruban partagé reprend l’organisation des commandes du Planning. Toute création ou modification de barre de commandes utilise ce composant et les tokens de la charte. Les deux rangées du Planning conservent leurs dimensions.
 
-### Commandes de module : un ruban commun
+### Ruban des commandes du module
 
 Regrouper les commandes de même niveau dans une seule barre placée sous le titre du module, en privilégiant toujours une seule rangée de boutons pour les nouvelles utilisations et les barres retravaillées. Utiliser `ModuleRibbon` avec la propriété `singleRow`, `ModuleRibbonGroup` et `ModuleRibbonCommand` ; ne pas créer une famille de boutons propre à chaque page. Un groupe correspond à une famille métier de commandes, par exemple « Catalogue », la gestion du projet ou les documents. Les onglets de navigation et les filtres conservent leurs composants dédiés.
 
 | Élément | Règle du ruban Planning |
 | --- | --- |
-| Barre | Fond blanc `--sp-surface`, bordure fine de 1 px `--sp-border`, rayon de panneau `--sp-panel-radius`, ombre discrète `--sp-shadow` |
+| Barre | Dégradé discret entre `--sp-surface` et `--sp-surface-subtle`, bordure fine de 1 px `--sp-border`, rayon `--sp-panel-radius` et ombre discrète |
 | Groupes | Séparateur vertical de 1 px ; aucun séparateur après le dernier groupe ; espacement de base 3 px en haut et 4 px sur les côtés |
-| Commande | Icône centrée au-dessus du texte ; fond transparent et bordure transparente au repos ; rayon `--sp-control-radius` ; aucune tuile pleine bleue dans le ruban |
-| Dimensions de référence | Colonne de 78 px, commande d'au moins 65 px de haut ; zone d'icône de 28 × 25 px avec pictogramme de 22 px dans Planning |
+| Commande | Icône centrée au-dessus du texte, fond et bordure transparents au repos. Le rayon dérive de `--sp-control-radius` |
+| Dimensions de référence | Colonne de 78 px, commande d’au moins 65 px de haut et pictogramme de 22 px dans Planning |
 | Texte de commande | Libellé visible, centré, court, pouvant occuper jusqu'à trois lignes ; reprendre la typographie du composant commun |
 | Nom de groupe | Sous les commandes, sur une ligne de 20 px ; centré, en capitales, couleur secondaire `--sp-muted` |
-| Couleurs | Icônes `--sp-primary`, texte de la charte ; survol et sélection `--sp-primary-soft` avec bordure `--sp-border-strong` |
+| Couleurs | Icônes `--sp-primary` et texte de la charte. Le survol et la sélection utilisent `--sp-primary-soft` et la bordure du composant |
 | Organisation | Une rangée de 65 px avec `singleRow`, dans une barre d'au moins 90 px ; conserver les deux rangées existantes du Planning et les exceptions justifiées par les besoins métier |
 
 L'icône aide à reconnaître la commande ; elle ne remplace pas son libellé. Conserver les pictogrammes existants lorsqu'ils représentent déjà la bonne action. Le badge de compteur reste attaché à l'icône et conserve son sens métier ; il ne sert pas de décoration.
@@ -59,11 +65,17 @@ Une commande qui ouvre un menu garde le même dessin que les autres commandes du
 
 ### Actions dans le contenu et les formulaires
 
-Réserver `sp-button` aux actions du contenu, aux formulaires et aux confirmations : enregistrer une fenêtre, annuler, confirmer une opération ou agir sur une ligne. Utiliser `sp-button--primary` pour l'action principale de ce contexte, en bleu `--sp-primary` avec texte blanc ; utiliser `sp-button--secondary` pour les actions secondaires sur fond blanc avec bordure. Garder une hauteur minimale de 40 px, 44 px au pointeur tactile, et le rayon `--sp-control-radius`.
+Réserver `sp-button` aux actions du contenu, des formulaires et des confirmations. Utiliser `sp-button--primary` pour l’action principale du contexte, en bleu `--sp-primary` avec texte blanc. Utiliser `sp-button--secondary` pour les actions secondaires, avec le fond neutre du composant et un texte d’accent. Garder une hauteur minimale de 40 px, 44 px au pointeur tactile, et le rayon `--sp-control-radius`.
 
 Les barres d'actions locales, comme celle de la facturation mensuelle, gardent leur disposition compacte horizontale. Privilégier également une seule ligne de boutons et, si nécessaire, un défilement horizontal contenu sur petit écran. Le ruban organise les commandes du module ; il ne remplace pas chaque barre d'actions située dans son contenu.
 
-Un bouton du contenu peut placer une icône à gauche du texte. Les actions destructrices gardent leur traitement et leur confirmation existants. Les boutons qui n'affichent qu'une icône sont réservés aux actions locales déjà explicites dans leur contexte ; ils ont un nom accessible et une cible de taille suffisante. Les onglets et cellules du Planning conservent leur rôle métier ; une pastille de statut interactive suit l'exception explicite du portefeuille Projets ci-dessous.
+Un bouton du contenu peut placer une icône à gauche du texte. Les actions destructrices gardent leur traitement et leur confirmation existants. Réserver les boutons avec icône seule aux actions locales déjà explicites dans leur contexte et assurer un nom accessible et une cible de taille suffisante. Les onglets et cellules du Planning conservent leur rôle métier. Une pastille de statut interactive suit l’exception du portefeuille Projets ci-dessous.
+
+### Boîtes de dialogue et menus contextuels
+
+Utiliser `AppDialog` pour un dialogue et `AppContextMenu` pour un menu contextuel. Donner au dialogue un titre qui nomme la tâche et placer les actions principales et secondaires dans le pied prévu par le composant. Le contenu doit pouvoir défiler sur petit écran avec un accès à la commande de fermeture. Les menus gardent leur ordre métier et leur ancrage au déclencheur.
+
+À l’ouverture, déplacer le focus au contrôle approprié. Dans un dialogue modal, garder la navigation clavier dans le dialogue puis rendre le focus à son déclencheur à la fermeture. Dans un menu, vérifier les flèches, Échap et le retour du focus.
 
 ### Actions contextuelles des cartes Projet
 
@@ -83,15 +95,22 @@ Le choix reprend les cinq statuts métier existants et une commande Clôturer, c
 - Sur petit écran, conserver la rangée unique, les groupes, leurs noms et l'ordre des commandes ; faire défiler le ruban horizontalement dans son propre conteneur sans élargir la page. Les exceptions existantes, dont les deux rangées du Planning, gardent leur organisation. Ne pas compacter en supprimant les libellés ou en rétrécissant les cibles tactiles.
 - Vérifier les commandes au repos, au survol, au focus, désactivées et avec un menu ouvert sur desktop et mobile. Une harmonisation visuelle préserve les gestionnaires d'action, les données, les confirmations, les droits et les règles métier.
 
-## Modules futurs
+## Appliquer et vérifier la charte
 
 1. Réutiliser le shell et sa marge extérieure ; ne pas cumuler des marges de page propres au module.
 2. Utiliser `sp-module-header` pour l'en-tête, `sp-panel` pour un panneau, `sp-filters` pour les filtres et `sp-toolbar` pour une barre simple. Utiliser `ModuleRibbon` avec `singleRow` pour les commandes regroupées et `AppDialog` pour les fenêtres.
 3. Utiliser `sp-button` avec `sp-button--primary` ou `sp-button--secondary` pour une action ordinaire. Consommer les tokens `--sp-*` dans les styles spécifiques. Ne pas recopier une palette, police, ombre ou rayon indépendant pour l'interface.
 4. Conserver la même hiérarchie : titre et description, commandes existantes, filtres, contenu. La densité, le positionnement et les dimensions des rubans, grilles et frises peuvent répondre aux besoins métier.
-5. Vérifier un écran desktop et mobile, le clavier, les actions désactivées, le chargement, les états vide/erreur et les vrais profils concernés avant livraison.
+5. Pour chaque changement d’interface, exécuter `pnpm check:design` pour vérifier l’intégration des styles et les tokens. Vérifier aussi les tests concernés et le build de production.
+6. Vérifier le rendu réel sur ordinateur et mobile, y compris le clavier, le focus, le contraste, le zoom et les préférences de réduction des animations et de la transparence lorsque pertinentes. Tester les états sélectionné, désactivé, chargement, vide et erreur, ainsi que l’ouverture des menus et dialogues sans couper une commande ou élargir la page. Pour un parcours Marin ou Capitaine, utiliser les fixtures du compte réel correspondant.
 
 Les adaptations des anciens sélecteurs sont une transition. Un nouveau module doit utiliser les composants/classes communs directement au lieu d'ajouter une nouvelle liste d'exceptions.
+
+### Contrôle automatique des contributions
+
+La validation GitHub exécute `pnpm check:design` à chaque proposition de modification. Elle vérifie les imports communs, les couleurs de référence documentées et les nouvelles déclarations CSS ou valeurs littérales des attributs JSX `style`. Elle signale les couleurs, polices, rayons et ombres indépendants du socle. Le contrôle visuel reste nécessaire pour la composition, le contraste et les styles calculés dynamiquement.
+
+Les règles `@media print` sont exclues de ce contrôle. Pour une couleur métier ou une contrainte documentaire précise, placer un commentaire immédiatement avant la seule déclaration CSS concernée, par exemple `/* charte-metier: couleur réglementaire de la balise */` ou `/* charte-document: reproduction du formulaire A4 */`. Réutiliser les variables existantes dès qu’elles conviennent.
 
 ## Exceptions métier à préserver
 

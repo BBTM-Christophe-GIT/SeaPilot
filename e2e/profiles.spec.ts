@@ -307,6 +307,9 @@ for (const profile of profiles) {
       await expect(page).toHaveURL(/\/modules\/certificates$/);
       await expect(page.getByRole('heading', { name: 'Certificats flotte', exact: true })).toBeVisible();
       const registry = page.getByRole('complementary', { name: 'Référentiel des actifs', exact: true });
+      await expect(page.locator('.app-shell > .content-shell > .topbar')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+      await expect(page.locator('.app-shell > .content-shell')).toHaveCSS('background-color', 'rgb(245, 245, 247)');
+      await expect(registry).toHaveCSS('border-radius', '14px');
       const vessel = registry.getByRole('button', { name: /^CI VESSEL ASSIGNED\b/ });
       await vessel.click();
       await expect(vessel).toHaveAttribute('aria-pressed', 'true');

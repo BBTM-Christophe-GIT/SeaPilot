@@ -51,7 +51,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, NavLink, Outlet, useLocation, useMatch } from 'react-router-dom';
 import { ReleaseNotes } from '../releaseNotes/ReleaseNotes';
 import { LIFTING_SECTIONS } from '../lifting/liftingSections';
@@ -218,6 +218,9 @@ function getInitials(displayName: string): string {
 }
 
 export function AppShell({ rolesOverride, client = supabase, previewMode = false }: AppShellProps) {
+  const mobileNavigationId = useId();
+  const mobileNavigationTrigger = useRef<HTMLButtonElement>(null);
+  const mobileNavigationClose = useRef<HTMLButtonElement>(null);
   const { session, signOut } = useAuth();
   const location = useLocation();
   const sessionUserId = session?.user.id;
@@ -343,6 +346,12 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
     setIsUserMenuOpen(false);
     setIsNotificationsOpen(false);
   }, [location.key, location.pathname]);
+
+  useEffect(() => {
+    if (!isMobileNavigationOpen) return;
+    const frame = window.requestAnimationFrame(() => mobileNavigationClose.current?.focus({ preventScroll: true }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [isMobileNavigationOpen]);
 
   useEffect(() => {
     if (previewMode) {
@@ -565,6 +574,35 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
     });
   }
 
+  function closeMobileNavigation() {
+    setIsMobileNavigationOpen(false);
+    mobileNavigationTrigger.current?.focus({ preventScroll: true });
+  }
+
+  function handleMobileNavigationKey(event: KeyboardEvent<HTMLElement>) {
+    const { currentTarget, defaultPrevented, key, shiftKey, target } = event;
+    // Portals, including release notes, manage their own keyboard interactions.
+    if (defaultPrevented || !(target instanceof HTMLElement) || !currentTarget.contains(target) ||
+      !mobileNavigationClose.current?.getClientRects().length) return;
+    if (key === 'Escape') {
+      event.preventDefault();
+      closeMobileNavigation();
+    } else if (key === 'Tab') {
+      const controls = Array.from(currentTarget.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), a[href]:not([aria-disabled="true"])',
+      )).filter((control) => {
+        const visibility = getComputedStyle(control).visibility;
+        return control.tabIndex >= 0 && control.getClientRects().length > 0 && visibility !== 'hidden' && visibility !== 'collapse';
+      });
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (shiftKey ? target === first : target === last) {
+        event.preventDefault();
+        (shiftKey ? last : first)?.focus();
+      }
+    }
+  }
+
   if (isLoadingRoles || isLoadingPerson) {
     return <div className="auth-loading">Chargement des droits...</div>;
   }
@@ -591,16 +629,22 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
       <button
         aria-label="Fermer la navigation"
         className={`sidebar-backdrop${isMobileNavigationOpen ? ' is-visible' : ''}`}
-        onClick={() => setIsMobileNavigationOpen(false)}
+        onClick={closeMobileNavigation}
+        tabIndex={-1}
         type="button"
       />
-      <aside className={`sidebar${isMobileNavigationOpen ? ' is-mobile-open' : ''}`}>
+      <aside
+        className={`sidebar${isMobileNavigationOpen ? ' is-mobile-open' : ''}`}
+        id={mobileNavigationId}
+        onKeyDown={isMobileNavigationOpen ? handleMobileNavigationKey : undefined}
+      >
         <div className="brand-block">
           <SeaPilotLogo />
           <button
             aria-label="Fermer le menu"
             className="sidebar-mobile-close"
-            onClick={() => setIsMobileNavigationOpen(false)}
+            onClick={closeMobileNavigation}
+            ref={mobileNavigationClose}
             type="button"
           >
             <X aria-hidden="true" size={20} />
@@ -743,9 +787,12 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
         <header className="topbar">
           <div className="topbar-context">
             <button
+              aria-controls={mobileNavigationId}
+              aria-expanded={isMobileNavigationOpen}
               aria-label="Ouvrir la navigation"
               className="topbar-menu-button"
               onClick={() => setIsMobileNavigationOpen(true)}
+              ref={mobileNavigationTrigger}
               type="button"
             >
               <Menu aria-hidden="true" size={20} />

@@ -1,0 +1,362 @@
+/* Keep enough specificity to outrank styles in lazy-loaded modules. */
+html:root .app-shell :is(.sidebar, .sidebar-footer, .topbar, .brand-block, .seapilot-logo) {
+  background: var(--sp-shell);
+}
+
+html:root .app-shell > .sidebar {
+  color: var(--sp-shell-text);
+  border-color: var(--sp-shell-line);
+}
+
+html:root .sidebar > .brand-block {
+  min-height: var(--sp-shell-bar-height);
+  border-bottom-color: var(--sp-shell-line);
+  padding-inline: var(--sp-space-4);
+}
+
+html:root .sidebar-navigation {
+  gap: var(--sp-space-1);
+  padding-block: var(--sp-space-2);
+  scrollbar-color: var(--sp-shell-line) transparent;
+}
+
+html:root .sidebar-navigation .navigation-family {
+  gap: 2px;
+  border-bottom: 0;
+  padding-block: 0;
+}
+
+html:root .sidebar-navigation :is(.navigation-family-button, .navigation-direct-link, .navigation-family-links a, .navigation-regulatory-toggle),
+html:root .sidebar :is(.sidebar-mobile-close, .sidebar-collapse-button, .release-notes-trigger) {
+  border-radius: var(--sp-control-radius);
+}
+
+html:root .sidebar-navigation :is(.navigation-family-button, .navigation-direct-link) {
+  min-height: 38px;
+  color: var(--sp-shell-text);
+  font-size: .875rem;
+  font-weight: 600;
+}
+
+html:root .sidebar-navigation :is(.navigation-icon-tile, .navigation-chevron, .navigation-direct-chevron, .navigation-regulatory-toggle) {
+  color: var(--sp-shell-muted);
+}
+
+html:root .sidebar-navigation .navigation-family-links {
+  gap: 2px;
+  padding-bottom: 2px;
+}
+
+html:root .sidebar-navigation .navigation-family-links a {
+  min-height: 32px;
+  color: var(--sp-shell-muted);
+}
+
+html:root .sidebar-navigation :is(.navigation-family-button, .navigation-direct-link, .navigation-family-links a, .navigation-regulatory-toggle):hover,
+html:root .sidebar :is(.sidebar-mobile-close, .sidebar-collapse-button, .release-notes-trigger):hover:not(:disabled) {
+  color: var(--sp-shell-text);
+  background: var(--sp-shell-hover);
+}
+
+html:root .sidebar-navigation :is(.navigation-direct-link, .navigation-family-links a):is(.active, [aria-current="page"]) {
+  color: var(--sp-shell-text);
+  background: var(--sp-shell-selected);
+  box-shadow: none;
+  font-weight: 650;
+}
+
+html:root .sidebar-navigation .navigation-family:has(a.active) .navigation-icon-tile,
+html:root .sidebar-navigation :is(.navigation-direct-link, .navigation-family-links a):is(.active, [aria-current="page"]) > svg {
+  color: var(--sp-shell-accent);
+}
+
+html:root .sidebar-footer {
+  gap: var(--sp-space-1);
+  border-top-color: var(--sp-shell-line);
+  padding-block: var(--sp-space-1);
+}
+
+html:root .sidebar-footer :is(.sidebar-collapse-button, .release-notes-trigger) {
+  color: var(--sp-shell-muted);
+}
+
+html:root .content-shell > .topbar {
+  min-height: var(--sp-shell-bar-height);
+  gap: var(--sp-space-3);
+  border-bottom-color: var(--sp-shell-line);
+  padding-inline: var(--sp-shell-workspace-gutter);
+}
+
+html:root .topbar-context {
+  gap: var(--sp-space-2);
+  color: var(--sp-shell-muted);
+  font-weight: 500;
+}
+
+html:root .topbar-context > span:not(.preview-mode-badge) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html:root .topbar-context > svg {
+  flex-shrink: 0;
+}
+
+html:root .topbar-context > strong {
+  color: var(--sp-shell-text);
+  font-size: .9375rem;
+  font-weight: 650;
+}
+
+html:root .topbar .preview-mode-badge {
+  flex: none;
+  border-color: var(--sp-shell-line);
+  color: var(--sp-shell-muted);
+  background: var(--sp-shell-hover);
+  font-weight: 600;
+}
+
+html:root .topbar-actions {
+  flex: none;
+  gap: var(--sp-space-1);
+}
+
+html:root .topbar :is(.topbar-menu-button, .topbar-icon-button, .user-menu-trigger) {
+  min-width: var(--sp-control-height);
+  min-height: var(--sp-control-height);
+  justify-content: center;
+  align-items: center;
+  border-radius: var(--sp-pill-radius);
+  color: var(--sp-shell-text);
+}
+
+html:root .topbar :is(.topbar-menu-button, .topbar-icon-button, .user-menu-trigger):is(:hover:not(:disabled), [aria-expanded="true"], [aria-current="page"]) {
+  background: var(--sp-shell-hover);
+}
+
+html:root .topbar .user-menu-trigger {
+  gap: var(--sp-space-2);
+}
+
+html:root .topbar .user-avatar {
+  width: 32px;
+  height: 32px;
+  font-weight: 700;
+}
+
+html:root .topbar .user-identity small {
+  color: var(--sp-shell-muted);
+}
+
+html:root .topbar .topbar-notification-badge {
+  border-color: var(--sp-shell);
+  background: var(--sp-danger);
+}
+
+html:root .app-shell :is(.topbar, .sidebar) :is(a, button):focus-visible {
+  outline: 2px solid var(--sp-shell-accent);
+  outline-offset: -2px;
+}
+
+html:root .topbar :is(.topbar-notification-popover, .user-menu-popover) {
+  border-color: var(--sp-border);
+  border-radius: var(--sp-panel-radius);
+  color: var(--sp-text);
+  background: var(--sp-surface);
+  box-shadow: var(--sp-shell-popover-shadow);
+}
+
+html:root .topbar-notification-popover > header {
+  border-bottom: 1px solid var(--sp-border);
+  color: var(--sp-heading);
+  background: var(--sp-surface);
+}
+
+html:root .topbar-notification-popover > header strong {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+html:root .topbar-notification-popover :is(header span, .topbar-notification-empty, .topbar-notification-group small, .topbar-notification-group h4),
+html:root .topbar .user-menu-popover > span {
+  color: var(--sp-muted);
+}
+
+html:root .topbar-notification-popover .topbar-notification-group + .topbar-notification-group,
+html:root .topbar-notification-popover .topbar-notification-group > a,
+html:root .topbar-notification-popover .topbar-notification-footer a + a {
+  border-color: var(--sp-border);
+}
+
+html:root .topbar-notification-popover .topbar-notification-group + .topbar-notification-group {
+  border-top-width: 1px;
+}
+
+html:root .topbar-notification-popover .topbar-notification-group h4 {
+  background: var(--sp-surface-subtle);
+  font-size: .75rem;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+html:root .topbar-notification-popover :is(.topbar-notification-group strong, .topbar-notification-group p) {
+  color: var(--sp-text);
+}
+
+html:root .topbar-notification-popover :is(.topbar-notification-group em, .topbar-notification-footer a) {
+  color: var(--sp-primary);
+}
+
+html:root .topbar-notification-popover .topbar-notification-footer {
+  border-top: 1px solid var(--sp-border);
+  background: var(--sp-surface-subtle);
+}
+
+html:root .topbar :is(.topbar-notification-popover, .user-menu-popover) :is(a, button):hover:not(:disabled) {
+  background: var(--sp-primary-soft);
+}
+
+html:root .topbar :is(.topbar-notification-popover, .user-menu-popover) :is(a, button):focus-visible {
+  outline-color: var(--sp-focus);
+}
+
+html:root .topbar .user-menu-popover button {
+  min-height: var(--sp-control-height);
+  border-radius: var(--sp-control-radius);
+  color: var(--sp-text);
+  background: var(--sp-surface-subtle);
+}
+
+html:root .app-shell .content-area {
+  padding: var(--sp-shell-workspace-gutter);
+}
+
+@media (min-width: 1101px) {
+  html:root .app-shell {
+    grid-template-columns: var(--sp-shell-rail-width) minmax(0, 1fr);
+  }
+
+  html:root .app-shell.sidebar-is-collapsed {
+    grid-template-columns: var(--sp-shell-rail-compact-width) minmax(0, 1fr);
+  }
+
+  html:root .app-shell > .sidebar {
+    width: var(--sp-shell-rail-width);
+    height: 100dvh;
+  }
+
+  html:root .app-shell.sidebar-is-collapsed > .sidebar {
+    width: var(--sp-shell-rail-compact-width);
+  }
+}
+
+@media (max-width: 1100px) {
+  html:root {
+    --sp-shell-workspace-gutter: var(--sp-space-4);
+  }
+
+  html:root .app-shell > .sidebar {
+    --sp-mobile-menu-top: max(var(--sp-space-2), env(safe-area-inset-top));
+    --sp-mobile-menu-bottom: max(var(--sp-space-2), env(safe-area-inset-bottom));
+    --sp-mobile-menu-start: max(var(--sp-space-2), env(safe-area-inset-left));
+    top: var(--sp-mobile-menu-top);
+    left: var(--sp-mobile-menu-start);
+    visibility: hidden;
+    width: min(320px, calc(100vw - var(--sp-mobile-menu-start) - var(--sp-space-6)));
+    height: calc(100dvh - var(--sp-mobile-menu-top) - var(--sp-mobile-menu-bottom));
+    border: 1px solid var(--sp-shell-line);
+    border-radius: var(--sp-drawer-radius);
+    transform: translateX(calc(-100% - var(--sp-mobile-menu-start)));
+  }
+
+  html:root .app-shell > .sidebar.is-mobile-open {
+    visibility: visible;
+    box-shadow: var(--sp-shell-popover-shadow);
+    transform: translateX(0);
+  }
+
+  html:root .sidebar-is-collapsed .sidebar .seapilot-logo {
+    width: 144px;
+    height: auto;
+    aspect-ratio: 3.2;
+  }
+
+  html:root .sidebar-is-collapsed .sidebar .seapilot-logo img {
+    width: 112%;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+  }
+
+  html:root .sidebar :is(.sidebar-mobile-close, .navigation-regulatory-toggle),
+  html:root .topbar :is(.topbar-menu-button, .topbar-icon-button, .user-menu-trigger) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  html:root .sidebar :is(.navigation-family-button, .navigation-direct-link, .navigation-family-links a),
+  html:root .sidebar-footer .release-notes-trigger,
+  html:root .topbar :is(.user-menu-popover button, .topbar-notification-footer a) {
+    min-height: 44px;
+  }
+
+  html:root .sidebar .sidebar-mobile-close {
+    justify-content: center;
+    align-items: center;
+    color: var(--sp-shell-text);
+  }
+
+  html:root .sidebar .sidebar-navigation :is(.navigation-label, .navigation-link-label) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  html:root .topbar .topbar-notifications {
+    position: static;
+  }
+
+  html:root .topbar .topbar-notification-popover {
+    position: absolute;
+    top: calc(100% + var(--sp-space-1));
+  }
+}
+
+@media (max-width: 720px) {
+  html:root {
+    --sp-shell-workspace-gutter: var(--sp-space-3);
+  }
+
+  html:root .content-shell > .topbar {
+    gap: var(--sp-space-1);
+    padding-inline: max(var(--sp-space-2), env(safe-area-inset-left)) max(var(--sp-space-2), env(safe-area-inset-right));
+  }
+
+  html:root .topbar-context > :is(span, svg) {
+    display: none;
+  }
+
+  html:root .topbar .user-menu-trigger {
+    padding-inline: var(--sp-space-1);
+  }
+
+  html:root .topbar .user-menu-trigger > svg {
+    display: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  html:root .sidebar-navigation a[aria-current="page"] {
+    outline: 1px solid var(--sp-shell-accent);
+    outline-offset: -1px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:root .app-shell,
+  html:root .app-shell :is(.sidebar, .sidebar *, .sidebar-backdrop) {
+    transition: none;
+  }
+}
