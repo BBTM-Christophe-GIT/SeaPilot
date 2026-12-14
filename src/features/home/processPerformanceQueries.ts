@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { RoleKey } from '../permissions/roles';
 import type { ModuleKey } from '../permissions/moduleAccess';
+import { fetchAssignedVesselReadScope } from '../permissions/assignedVesselScope';
 import { fetchVisibleModulesForRoles } from '../permissions/navigationPermissions';
 import { fetchHrVisibilityRules, mapHrDocumentRows, mapPersonRows } from '../humanResources/peopleQueries';
 import type { HrActionRecord } from '../humanResources/hrActionPlanning';
@@ -65,7 +66,7 @@ function mapAction(row: Record<string, unknown>): HrActionRecord {
 }
 
 async function loadAudits(client: SupabaseClient, office: boolean, vesselIds: number[], names: string[] = []) {
-  const siteSelect = 'id,name,anniversary_on,vessel_id';
+  const siteSelect = 'id,name,anniversary_on,vessel_id,kind';
   const auditSelect = 'id,site_id,year,status,planned_on,performed_on';
   const findingSelect = 'id,audit_id,description,due_on,status';
   if (office) {
@@ -98,6 +99,7 @@ interface BaseSnapshot {
   context: SnapshotContext;
   rules: Awaited<ReturnType<typeof fetchHrVisibilityRules>>;
   raw: ProcessPerformanceSources;
+  annualAuditVesselIds?: number[];
   includeDocuments: boolean;
   includeReviews: boolean;
   processes: ProcessPerformance[];
@@ -121,7 +123,8 @@ function buildSnapshotProcesses(base: BaseSnapshot, scope: ProcessPerformanceSco
   const sources = filterProcessPerformanceSources(raw, scope, roles, rules, includeReviews);
   if (!membershipKnown && moduleKeys.includes('humanResources')) { sources.people = null; sources.documents = null; sources.actions = null; sources.reviews = null; }
   const modules = { humanResources: 'humanResources', purchases: 'purchaseRequests', internalAudits: 'internalAudits', fleet: 'certificates', procedures: 'procedures' } as const;
-  const core = buildProcessPerformance(sources, today, { includeReviews, includeAnnualAuditCycles: office,
+  const core = buildProcessPerformance(sources, today, { includeReviews, annualAuditVesselIds: base.annualAuditVesselIds,
+    hrScope: office && scope.kind !== 'company' ? 'unit' : scope.kind,
     reviewPersonIds: office ? undefined : [...new Set((sources.reviews || []).filter((review) => review.review_year === Number(today.slice(0, 4))).map((review) => review.employee_person_id))],
     includeDocuments, includeMedical: performanceVisibilityAllowed(rules, roles, 'document_type', 'medical_visit'),
   }).filter((process) => moduleKeys.includes(modules[process.key as keyof typeof modules]));
@@ -155,16 +158,21 @@ async function loadBaseSnapshot(client: SupabaseClient, context: SnapshotContext
       office ? {} : { ids: { column: 'vessel_name', values: scope.vesselNames } }) : skip(),
   };
   const keys = Object.keys(tasks) as Array<keyof typeof tasks>;
-  const [results, auditResult, registers, rules] = await Promise.all([
+  const [results, auditResult, registers, rules, annualAuditVesselIds] = await Promise.all([
     Promise.allSettled(keys.map((key) => tasks[key])),
     has('internalAudits') ? loadAudits(client, office, scope.vesselIds, scope.vesselNames).catch(() => ({ auditSites: null, audits: null, findings: null })) : Promise.resolve({ auditSites: [], audits: [], findings: [] }),
     loadRegisterPerformance(client, moduleKeys, scope, today, registerCache), rulesPromise,
+    // A site may be readable through a single finding. Only the vessel read window
+    // guarantees access to the whole campaign. Resolve it once per snapshot.
+    !office && has('internalAudits') && scope.vesselIds.length
+      ? fetchAssignedVesselReadScope(client).catch(() => [])
+      : office ? undefined : [],
   ]);
   const raw = { ...Object.fromEntries(keys.map((key, index) => {
     const result = results[index];
     return [key, result.status === 'fulfilled' ? result.value : null];
   })), ...auditResult } as unknown as ProcessPerformanceSources;
-  const base: BaseSnapshot = { context, rules, raw,
+  const base: BaseSnapshot = { context, rules, raw, annualAuditVesselIds,
     includeDocuments: await allowedDocuments, includeReviews: await allowedReviews, processes: [], };
   base.processes = buildSnapshotProcesses(base, scope, registers);
   return base;

@@ -57,6 +57,7 @@ describe('authorized entity radar comparisons', () => {
     ], hr_documents: [11, 12, 13].map((id) => ({ id, person_id: id, title: `Certificat ${id}`, category_key: 'certificate', status: 'expired', expires_on: '2026-01-01' })) });
     const result = await fetchProcessPerformanceDashboard(data.client, ['direction'], TODAY, 99, ['humanResources']);
     expect(result.scopeLabel).toBe('Périmètre compagnie');
+    expect(result.entities.find((entity) => entity.id === 1)?.processes[0].scopeNote).toBe('Affectations du jour · 1 personne');
     expect(result.entities.map((entity) => [entity.id, entity.assetKind])).toEqual([[2, 'vessel'], [1, 'vessel'], [3, 'quay'], [4, 'office']]);
     expect(result.processes[0].tasks.some((task) => task.title === 'Certificat 13')).toBe(true);
     expect(result.entities.find((entity) => entity.id === 1)?.processes[0].tasks.filter((task) => task.id.startsWith('hr-document')).map((task) => task.title)).toEqual(['Certificat 11']);
@@ -94,6 +95,7 @@ describe('authorized entity radar comparisons', () => {
     });
     const result = await fetchProcessPerformanceDashboard(data.client, ['capitaine'], TODAY, 1, ['humanResources', 'medicalLogbook']);
     expect(result.entities.map((entity) => entity.id)).toEqual([1]);
+    expect(result.entities[0].processes[0].scopeNote).toBe('Bordée actuelle · 2 personnes');
     expect(result.entities[0].processes[0].tasks.map((task) => task.title)).toEqual(['Bordée autorisée']);
     expect(JSON.stringify(result)).not.toContain('SECRET');
     expect(result.entities[0].processes[0].criteria.some((criterion) => criterion.id === 'medical')).toBe(false);
@@ -108,6 +110,7 @@ describe('authorized entity radar comparisons', () => {
     });
     const result = await fetchProcessPerformanceDashboard(data.client, ['marin'], TODAY, 2, ['humanResources', 'annualReviews']);
     expect(result.entities).toHaveLength(1);
+    expect(result.entities[0].processes[0].scopeNote).toBe('Mon dossier');
     expect(result.entities[0].processes[0].tasks.filter((task) => task.id.startsWith('hr-document')).map((task) => task.title)).toEqual(['Personne 2']);
     expect(data.calls.map((call) => call.table)).not.toContain('annual_reviews');
   });

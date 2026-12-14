@@ -47,6 +47,19 @@ function maradRadar(entities = radarCatalogue) {
 }
 
 describe('interactive process radar', () => {
+  it('shows the specific roster in the ranking and the focused chart, including after selecting a vessel', async () => {
+    const user = userEvent.setup();
+    const vessel = process({ scopeNote: 'Affectations du jour · 5 personnes' });
+    render(<MemoryRouter><ProcessPerformancePanel processes={[process({ scopeNote: 'Compagnie · 17 personnes' })]}
+      entities={[{ id: 2, name: 'LE ROZEL', assetKind: 'vessel', processes: [vessel] }]} /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: /Ressources humaines.*Compagnie · 17 personnes/ })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: /Périmètre du radar/ }));
+    await user.click(screen.getByRole('menuitem', { name: /LE ROZEL/ }));
+    await user.click(screen.getByRole('button', { name: /Ressources humaines.*Affectations du jour · 5 personnes/ }));
+    expect(screen.getByText('LE ROZEL · Affectations du jour · 5 personnes')).toBeVisible();
+    expect(screen.queryByText('Compagnie · 17 personnes')).not.toBeInTheDocument();
+  });
+
   it('removes previously privileged data immediately when the real profile or permissions change', async () => {
     const client = {} as SupabaseClient;
     const oldProcess = process({ summary: 'SECRET compagnie', tasks: [{ ...process().tasks[0], title: 'SECRET collaborateur' }] });

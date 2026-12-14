@@ -122,7 +122,7 @@ export function ProcessPerformancePanel({ processes: companyProcesses, entities 
     </header>
     <div className="process-performance-overview"><div className="process-performance-map" ref={graphicRef}>
       <div className="process-radar-view-heading"><div><strong>{comparing ? 'Performance globale des unités' : focusedProcess ? `Composantes · ${focusedProcess.label}` : 'Vue globale des processus'}</strong>
-        <small>{comparing ? `${units.length} unités · cliquez sur une unité pour voir ses processus` : activeScopeLabel}</small></div>
+        <small>{comparing ? `${units.length} unités · cliquez sur une unité pour voir ses processus` : [activeScopeLabel, focusedProcess?.scopeNote].filter(Boolean).join(' · ')}</small></div>
         {focusedProcess ? <button onClick={() => { setSelectedKey(''); setTaskLimit(5); }} type="button"><ArrowLeft size={13} />Vue globale</button>
           : backToUnits && !comparing ? <button onClick={returnToUnits} type="button"><ArrowLeft size={13} />Toutes les unités</button> : null}
       </div>
@@ -142,12 +142,14 @@ export function ProcessPerformancePanel({ processes: companyProcesses, entities 
         <span className="process-ranking-number">{String(index + 1).padStart(2, '0')}</span><span className="process-ranking-copy"><strong>{unit.name}</strong><small>{unit.processesLoaded === false ? 'Calcul à la demande…' : `${unit.performance.ratedCount}/${unit.performance.totalCount} processus renseignés`}</small><span className="process-ranking-track"><i style={{ width: `${unit.performance.score ?? 0}%` }} /></span></span>
         <span className="process-ranking-score">{unit.processesLoaded === false ? '…' : scoreLabel(unit.performance.score)}<small>{unit.processesLoaded === false ? 'Chargement' : unit.performance.unavailableCount ? 'Données indisponibles' : 'Note globale'}</small></span>
       </button>) : ranked.map((process, index) => <button aria-controls={detailId} aria-pressed={focusedProcess?.key === process.key} className={`process-ranking-row is-${tone(process.score)} ${focusedProcess?.key === process.key ? 'is-selected' : ''}`} key={process.key} onClick={() => selectProcess(process.key)} type="button">
-        <span className="process-ranking-number">{String(index + 1).padStart(2, '0')}</span><span className="process-ranking-copy"><strong>{process.label}</strong><small>{process.unavailableSources.length ? 'Données indisponibles' : process.summary}</small><span className="process-ranking-track"><i style={{ width: `${process.score ?? 0}%` }} /></span></span>
+        <span className="process-ranking-number">{String(index + 1).padStart(2, '0')}</span><span className="process-ranking-copy"><strong>{process.label}</strong>
+          {process.scopeNote && <small className="process-ranking-scope">{process.scopeNote}</small>}
+          <small>{process.unavailableSources.length ? 'Données indisponibles' : process.summary}</small><span className="process-ranking-track"><i style={{ width: `${process.score ?? 0}%` }} /></span></span>
         <span className="process-ranking-score">{processScoreLabel(process)}<small>{process.score === null ? process.unavailableSources.length ? 'Indisponible' : 'Non noté' : process.score < 40 ? 'Prioritaire' : process.score < 75 ? 'À renforcer' : 'Sous contrôle'}</small></span>
       </button>)}
     </div></div>
     {!comparing && selected && !entityPending ? <div className={`process-performance-detail is-${tone(selected.score)}`} id={detailId}>
-      <header><div><span className="process-performance-eyebrow">Comprendre le score · {activeScopeLabel}</span><h3>{selected.label} <span>{processScoreLabel(selected)}</span></h3>{selected.key !== 'maintenance' ? <p>{selected.unavailableSources.length ? 'La lecture est incomplète ; les compteurs et les actions seront actualisés au chargement des sources.' : selected.summary}</p> : null}</div><Link className="process-open-module" to={selected.to}>Ouvrir le module <ArrowUpRight size={16} /></Link></header>
+      <header><div><span className="process-performance-eyebrow">Comprendre le score · {[activeScopeLabel, selected.scopeNote].filter(Boolean).join(' · ')}</span><h3>{selected.label} <span>{processScoreLabel(selected)}</span></h3>{selected.key !== 'maintenance' ? <p>{selected.unavailableSources.length ? 'La lecture est incomplète ; les compteurs et les actions seront actualisés au chargement des sources.' : selected.summary}</p> : null}</div><Link className="process-open-module" to={selected.to}>Ouvrir le module <ArrowUpRight size={16} /></Link></header>
       {selected.unavailableSources.length ? <p className="process-unavailable" role="status"><TriangleAlert size={17} />Sources indisponibles : {selected.unavailableSources.join(', ')}. Le score sera calculé après leur chargement.</p> : null}
       {selected.key === 'maintenance' ? <>
         <div className="process-maintenance-controls" aria-busy={maintenance.loading}><p role="status">{selected.summary}</p><button className="sp-button sp-button--secondary" disabled={maintenance.disabled} onClick={() => void maintenance.load()} type="button">{maintenance.label}</button></div>

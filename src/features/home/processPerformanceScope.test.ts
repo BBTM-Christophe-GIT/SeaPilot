@@ -1,9 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import { mapHrDocumentRows, mapPersonRows, type HrVisibilityRule } from '../humanResources/peopleQueries';
-import { buildProcessPerformance, type ProcessPerformanceSources } from './processPerformance';
+import { buildProcessPerformance, type ProcessPerformance, type ProcessPerformanceSources } from './processPerformance';
 import { buildProcessPerformanceScope, filterProcessPerformanceSources } from './processPerformanceScope';
-import { fetchProcessPerformance } from './processPerformanceQueries';
+import { fetchProcessPerformance, fetchProcessPerformanceDashboard, type ProcessPerformanceDashboard } from './processPerformanceQueries';
 
 vi.mock('./processPerformanceRegisters', () => ({ createRegisterPerformanceCache: () => new Map(), loadRegisterPerformance: vi.fn(async () => []) }));
 
@@ -22,7 +22,7 @@ function sources(): ProcessPerformanceSources {
   return { people, documents: docs, actions: [], reviews: [], purchases: [], auditSites: [], audits: [], findings: [], fleetDocuments: [], procedures: [] };
 }
 
-function queryClient(data: Record<string, unknown[]>) {
+function queryClient(data: Record<string, unknown[]>, auditReadScope: number[] | Error = []) {
   const calls: Array<{ table: string; columns: string; filters: Array<[string, unknown]> }> = [];
   const from = vi.fn((table: string) => {
     const call = { table, columns: '', filters: [] as Array<[string, unknown]> };
@@ -35,7 +35,11 @@ function queryClient(data: Record<string, unknown[]>) {
     };
     return query;
   });
-  return { client: { from } as unknown as SupabaseClient, calls };
+  const rpc = vi.fn(async (name: string) => {
+    if (name !== 'assigned_vessel_read_scope') throw new Error('Unexpected RPC: ' + name);
+    return auditReadScope instanceof Error ? { data: null, error: auditReadScope } : { data: auditReadScope, error: null };
+  });
+  return { client: { from, rpc } as unknown as SupabaseClient, calls, rpc };
 }
 
 describe('real-profile radar scope fixtures', () => {
@@ -151,5 +155,128 @@ describe('real-profile radar scope fixtures', () => {
     expect(result.map((process) => process.key)).toEqual(['purchases']);
     expect(calls.map((call) => call.table)).toContain('role_module_permissions');
     expect(calls.map((call) => call.table)).not.toContain('people');
+  });
+});
+
+describe('ISM campaign visibility on the same vessel', () => {
+  const vesselId = 21;
+  const secondVesselId = 22;
+  const thirdVesselId = 23;
+  const profiles = [{ role: 'marin', personId: 2 }, { role: 'capitaine', personId: 1 }] as const;
+  const fullCriteria = [{ id: 'cycles', score: 100 }, { id: 'findings', score: 0 }];
+  const restrictedCriteria = [{ id: 'findings', score: 0 }];
+  const rozelFindingIds = Array.from({ length: 11 }, (_, i) => 'rozel-' + String(i + 1).padStart(2, '0'));
+
+  function auditFixture(auditReadScope: number[] | Error, { twoCurrentVessels = false, legacyRozelSite = false } = {}) {
+    const currentPeriod = { starts_on: '2026-10-25', ends_on: '2026-11-08', confirmation_status: 'confirmed' };
+    return queryClient({
+      planning_assignments: [
+        { ...assignments[0], id: 1, vessel_id: vesselId, vessels: { name: 'LE ROZEL' }, ...currentPeriod },
+        { ...assignments[twoCurrentVessels ? 0 : 3], id: 2, vessel_id: secondVesselId, vessels: { name: 'GOURY' }, ...currentPeriod },
+      ],
+      vessels: [
+        { id: vesselId, name: 'LE ROZEL', asset_kind: 'vessel', active: true },
+        { id: secondVesselId, name: 'GOURY', asset_kind: 'vessel', active: true },
+        { id: thirdVesselId, name: 'CELAN', asset_kind: 'vessel', active: true },
+      ],
+      internal_audit_sites: [
+        { id: 'rozel-site', name: 'LE ROZEL', kind: 'vessel', vessel_id: legacyRozelSite ? null : vesselId },
+        { id: 'goury-site', name: 'GOURY', kind: 'vessel', vessel_id: secondVesselId },
+        { id: 'celan-site', name: 'CELAN', kind: 'vessel', vessel_id: thirdVesselId },
+        { id: 'shore-site', name: 'ATELIER DU ROZEL', kind: 'shore', vessel_id: null },
+      ],
+      internal_audits: [
+        { id: 'rozel-audit', site_id: 'rozel-site', year: 2026, status: 'completed', performed_on: '2026-10-12' },
+        { id: 'goury-audit', site_id: 'goury-site', year: 2026, status: 'in_progress', planned_on: '2026-10-12' },
+        { id: 'celan-audit', site_id: 'celan-site', year: 2026, status: 'completed', performed_on: '2026-10-13' },
+        { id: 'shore-audit', site_id: 'shore-site', year: 2026, status: 'completed', performed_on: '2026-10-14' },
+      ],
+      internal_audit_findings: [
+        ...rozelFindingIds.map((id) => ({ id, audit_id: 'rozel-audit', description: id, due_on: '2026-12-01', status: 'open' })),
+        { id: 'goury-open', audit_id: 'goury-audit', description: 'GOURY', due_on: '2026-12-01', status: 'open' },
+        { id: 'celan-resolved', audit_id: 'celan-audit', description: 'CELAN', status: 'resolved' },
+        { id: 'shore-resolved', audit_id: 'shore-audit', description: 'Atelier', status: 'resolved' },
+      ],
+    }, auditReadScope);
+  }
+
+  const ism = (processes: ProcessPerformance[] = []) => processes.find(({ key }) => key === 'internalAudits');
+  const vesselIsm = (dashboard: ProcessPerformanceDashboard, id = vesselId) => ism(
+    dashboard.entities.find((entity) => entity.id === id)?.processes,
+  );
+  const criteria = (process: ProcessPerformance | undefined) => process?.criteria.map(({ id, score }) => ({ id, score }));
+  const rozelTasks = rozelFindingIds.map((id) => 'audit-finding-' + id);
+
+  it.each(profiles)('scores LE ROZEL identically for office and $role with confirmed vessel read access', async ({ role, personId }) => {
+    const office = auditFixture([]);
+    const officeDashboard = await fetchProcessPerformanceDashboard(office.client, ['direction'], TODAY, null, ['internalAudits'], { entityIds: [vesselId] });
+    const officeVessel = vesselIsm(officeDashboard);
+    expect(officeVessel?.score).toBe(75);
+    expect(criteria(officeVessel)).toEqual(fullCriteria);
+    expect(office.rpc).not.toHaveBeenCalled();
+
+    const vesselProfile = auditFixture([vesselId]);
+    const dashboard = await fetchProcessPerformanceDashboard(vesselProfile.client, [role], TODAY, personId, ['internalAudits']);
+    expect(vesselProfile.rpc.mock.calls.map(([name]) => name)).toEqual(['assigned_vessel_read_scope']);
+    expect(dashboard.entities.map(({ id }) => id)).toEqual([vesselId]);
+    for (const process of [ism(dashboard.processes), vesselIsm(dashboard)]) {
+      expect(process?.score).toBe(officeVessel?.score);
+      expect(process?.scopeNote).toBe('Campagne 2026 · 1 site');
+      expect(process?.summary).toContain('11 écarts à suivre');
+      expect(criteria(process)).toEqual(fullCriteria);
+      expect(process?.tasks.map(({ id }) => id).sort()).toEqual(rozelTasks);
+    }
+  });
+
+  it.each([
+    { reason: 'returns an empty scope', value: [] },
+    { reason: 'returns a different vessel', value: [secondVesselId] },
+    { reason: 'fails', value: new Error('RPC unavailable') },
+  ])('keeps already visible findings without creating a campaign when the scope RPC $reason', async ({ value }) => {
+    const { client, rpc } = auditFixture(value);
+    const dashboard = await fetchProcessPerformanceDashboard(client, ['marin'], TODAY, 2, ['internalAudits']);
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual(['assigned_vessel_read_scope']);
+    expect(dashboard.entities.map(({ id }) => id)).toEqual([vesselId]);
+    for (const process of [ism(dashboard.processes), vesselIsm(dashboard)]) {
+      expect(process?.score).toBe(0);
+      expect(criteria(process)).toEqual(restrictedCriteria);
+      expect(process?.scopeNote).toBe('Écarts visibles uniquement');
+      expect(process?.tasks.map(({ id }) => id).sort()).toEqual(rozelTasks);
+    }
+  });
+
+  it('only weights the campaign for vessels covered by the scope RPC, even with multiple current assignments', async () => {
+    const { client } = auditFixture([vesselId], { twoCurrentVessels: true });
+    const dashboard = await fetchProcessPerformanceDashboard(client, ['capitaine'], TODAY, 1, ['internalAudits']);
+    expect(dashboard.entities.map(({ id }) => id).sort()).toEqual([vesselId, secondVesselId]);
+    const aggregate = ism(dashboard.processes);
+    expect(aggregate?.score).toBe(75);
+    expect(criteria(aggregate)).toEqual(fullCriteria);
+    expect(aggregate?.tasks.map(({ id }) => id).sort()).toEqual(['audit-finding-goury-open', ...rozelTasks]);
+    expect(vesselIsm(dashboard)?.score).toBe(75);
+    const secondVessel = vesselIsm(dashboard, secondVesselId);
+    expect(secondVessel?.score).toBe(0);
+    expect(criteria(secondVessel)).toEqual(restrictedCriteria);
+    expect(secondVessel?.scopeNote).toBe('Écarts visibles uniquement');
+    expect(secondVessel?.tasks.map(({ id }) => id)).toEqual(['audit-finding-goury-open']);
+  });
+
+  it('keeps visible findings from a legacy site matched by name without rating its campaign', async () => {
+    const { client } = auditFixture([vesselId], { legacyRozelSite: true });
+    const dashboard = await fetchProcessPerformanceDashboard(client, ['marin'], TODAY, 2, ['internalAudits']);
+    for (const process of [ism(dashboard.processes), vesselIsm(dashboard)]) {
+      expect(process?.score).toBe(0);
+      expect(criteria(process)).toEqual(restrictedCriteria);
+      expect(process?.scopeNote).toBe('Écarts visibles uniquement');
+      expect(process?.tasks.map(({ id }) => id).sort()).toEqual(rozelTasks);
+    }
+  });
+
+  it('does not request audit scope or audit records when the module is hidden', async () => {
+    const { client, rpc, calls } = auditFixture([vesselId]);
+    const dashboard = await fetchProcessPerformanceDashboard(client, ['marin'], TODAY, 2, ['purchaseRequests']);
+    expect(ism(dashboard.processes)).toBeUndefined();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(calls.some(({ table }) => table.startsWith('internal_audit'))).toBe(false);
   });
 });

@@ -433,15 +433,7 @@ export function buildPurchaseRequestMetrics(requests: PurchaseRequestRecord[]): 
   };
 }
 
-export async function fetchAssignedPurchaseVesselIds(client: SupabaseClient): Promise<number[]> {
-  const { data, error } = await client.rpc('assigned_vessel_read_scope');
-  if (error) throw error;
-  if (!Array.isArray(data) || data.some((value) => (typeof value !== 'number' && typeof value !== 'string')
-    || !Number.isSafeInteger(Number(value)) || Number(value) <= 0)) {
-    throw new Error('Impossible de vérifier les navires accessibles. Réessayez.');
-  }
-  return [...new Set(data.map(Number))];
-}
+export { fetchAssignedVesselReadScope as fetchAssignedPurchaseVesselIds } from '../permissions/assignedVesselScope';
 
 export async function fetchPurchaseRequests(client: SupabaseClient, vesselIds?: number[]): Promise<PurchaseRequestRecord[]> {
   if (vesselIds) {
