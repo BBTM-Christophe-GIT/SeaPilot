@@ -122,9 +122,14 @@ describe('progressive performance reads', () => {
   it('expires retained reads and bounds contexts without persisting private values', async () => {
     vi.useFakeTimers(); const data = fixture();
     const read = (personId = 99) => fetchProcessPerformanceDashboard(data.client, ['admin'], TODAY, personId, modules(), { includeEntities: false });
-    await read(); await read(); expect(data.count('people')).toBe(1);
+    const first = await read();
+    expect(first.readAt).toBe(new Date().toISOString());
+    await vi.advanceTimersByTimeAsync(1000);
+    expect((await read()).readAt).toBe(first.readAt);
+    expect(data.count('people')).toBe(1);
     await vi.advanceTimersByTimeAsync(HOME_READ_CACHE_TTL_MS + 1);
-    await read(); expect(data.count('people')).toBe(2);
+    expect((await read()).readAt).not.toBe(first.readAt);
+    expect(data.count('people')).toBe(2);
     for (let id = 100; id < 108; id += 1) await read(id);
     await read(); expect(data.count('people')).toBe(11);
   });

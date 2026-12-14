@@ -120,6 +120,7 @@ export function buildExercisePerformance(snapshot: ExercisePerformanceSnapshot, 
     }];
   });
   const tasks: ProcessPerformanceTask[] = [];
+  const scoredPeople = new Set<number>();
   const totals: Array<{ key: string; label: string; cadence: 1 | 2; covered: number; closed: number; open: number }> = [];
   for (const type of snapshot.exerciseTypes) {
     const obligations = new Map<string, Obligation>();
@@ -136,7 +137,11 @@ export function buildExercisePerformance(snapshot: ExercisePerformanceSnapshot, 
     for (const obligation of obligations.values()) {
       const dueOn = endOfMonth(snapshot.year, obligation.lastMonth);
       const isClosed = dueOn < asOf;
-      if (isClosed) { closed += 1; if (obligation.covered) covered += 1; }
+      if (isClosed) {
+        scoredPeople.add(obligation.personId);
+        closed += 1;
+        if (obligation.covered) covered += 1;
+      }
       if (obligation.covered) continue;
       if (!isClosed) open += 1;
       const query = new URLSearchParams({ year: String(snapshot.year), person: String(obligation.personId) });
@@ -175,7 +180,13 @@ export function buildExercisePerformance(snapshot: ExercisePerformanceSnapshot, 
   // A fleet/watch daily aggregate cannot be transformed into personal days without inventing them.
   const days = scope.kind === 'self' && snapshot.scope !== 'self' ? []
     : snapshot.crewDays.filter((day) => vesselNames.has(day.vesselId) && day.on <= horizon);
-  const result = { key: 'emergencyExercises' as const, label: 'Exercices d’urgence', shortLabel: 'Exercices', to: '/modules/emergencyExercises',
+  // A vessel selected by the office also has scope.kind === 'watch'. The RPC
+  // distinguishes its full roster from a captain's authorized crew.
+  const scopeNote = scope.kind === 'self' || snapshot.scope === 'self' ? 'Mes exercices'
+    : [snapshot.scope === 'watch' ? 'Bordées accessibles' : 'Toutes les bordées',
+      scoredPeople.size && `${scoredPeople.size} personne${scoredPeople.size > 1 ? 's' : ''} évaluée${scoredPeople.size > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
+  const result = { scopeNote, evaluatedPeople: scoredPeople.size, exerciseTotals: { covered, closed },
+    key: 'emergencyExercises' as const, label: 'Exercices d’urgence', shortLabel: 'Exercices', to: '/modules/emergencyExercises',
     score: closed ? Math.round(100 * covered / closed) : null,
     summary: covered + '/' + closed + ' obligations closes couvertes · ' + tasks.filter((task) => task.state === 'overdue').length
       + ' à régulariser · ' + tasks.filter((task) => task.state === 'unplanned').length + ' à organiser · ' + bonusTbt + ' participation(s) TBT en complément, sans points',

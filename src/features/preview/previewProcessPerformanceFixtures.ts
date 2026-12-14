@@ -95,7 +95,7 @@ function directRows(): Record<string, Row[]> {
       location: 'Centre de formation de démonstration', owner_name: 'Équipe RH de démonstration', notes: 'Réservation fictive pour illustrer le suivi partagé.' }],
     internal_audit_sites: audit.sites.flatMap((site) => {
       const asset = dashboardAsset(site.name);
-      return asset ? [{ id: site.id, name: String(asset.name), anniversary_on: site.anniversaryOn, vessel_id: Number(asset.id) }] : [];
+      return asset ? [{ id: site.id, kind: site.kind, name: String(asset.name), anniversary_on: site.anniversaryOn, vessel_id: Number(asset.id) }] : [];
     }),
     internal_audits: audit.audits.map((item) => ({ id: item.id, site_id: item.siteId, year: item.year, status: item.status, planned_on: item.plannedOn, performed_on: item.performedOn })),
     internal_audit_findings: audit.findings.map((finding) => ({ id: finding.id, audit_id: finding.auditId, description: finding.description, due_on: finding.dueOn, status: finding.status })),

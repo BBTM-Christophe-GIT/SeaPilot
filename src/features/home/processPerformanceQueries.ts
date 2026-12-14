@@ -1,12 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { RoleKey } from '../permissions/roles';
 import type { ModuleKey } from '../permissions/moduleAccess';
+import { fetchAssignedVesselReadScope } from '../permissions/assignedVesselScope';
 import { fetchVisibleModulesForRoles } from '../permissions/navigationPermissions';
 import { fetchHrVisibilityRules, mapHrDocumentRows, mapPersonRows } from '../humanResources/peopleQueries';
 import type { HrActionRecord } from '../humanResources/hrActionPlanning';
 import { buildProcessPerformance, performanceToday, type ProcessPerformance, type ProcessPerformanceSources, type PerformanceAuditSite, type PerformanceAudit, type PerformanceFinding } from './processPerformance';
 import { buildProcessPerformanceScope, buildPerformanceEntityScope, canViewCompanyPerformance, currentPerformanceAssignments, filterProcessPerformanceSources, performanceAssets, performanceVisibilityAllowed, type PerformanceAssignment, type ProcessPerformanceAsset, type ProcessPerformanceScope } from './processPerformanceScope';
 import { createRegisterPerformanceCache, loadRegisterPerformance, type RegisterPerformanceCache } from './processPerformanceRegisters';
+import { withVesselRadarScores } from './vesselRadarScores';
 import { assertHomeReadRevision, cachedHomeRead, discardHomeRead, homeReadContext, homeReadRevision, invalidateHomeReadCache } from './homeReadCache';
 
 export { buildProcessPerformanceScope, canViewCompanyPerformance, filterProcessPerformanceSources } from './processPerformanceScope';
@@ -18,6 +20,8 @@ export interface ProcessPerformanceEntity extends ProcessPerformanceAsset {
   processesLoaded?: boolean;
 }
 export interface ProcessPerformanceDashboard {
+  readAt?: string;
+  singleVesselId?: number;
   processes: ProcessPerformance[];
   scopeLabel: string;
   entities: ProcessPerformanceEntity[];
@@ -65,7 +69,7 @@ function mapAction(row: Record<string, unknown>): HrActionRecord {
 }
 
 async function loadAudits(client: SupabaseClient, office: boolean, vesselIds: number[], names: string[] = []) {
-  const siteSelect = 'id,name,anniversary_on,vessel_id';
+  const siteSelect = 'id,name,anniversary_on,vessel_id,kind';
   const auditSelect = 'id,site_id,year,status,planned_on,performed_on';
   const findingSelect = 'id,audit_id,description,due_on,status';
   if (office) {
@@ -98,11 +102,13 @@ interface BaseSnapshot {
   context: SnapshotContext;
   rules: Awaited<ReturnType<typeof fetchHrVisibilityRules>>;
   raw: ProcessPerformanceSources;
+  annualAuditVesselIds?: number[];
   includeDocuments: boolean;
   includeReviews: boolean;
   processes: ProcessPerformance[];
 }
 interface PerformanceSnapshot {
+  readAt: string;
   revision: number;
   context: Promise<SnapshotContext>;
   base: Promise<BaseSnapshot | null>;
@@ -121,7 +127,8 @@ function buildSnapshotProcesses(base: BaseSnapshot, scope: ProcessPerformanceSco
   const sources = filterProcessPerformanceSources(raw, scope, roles, rules, includeReviews);
   if (!membershipKnown && moduleKeys.includes('humanResources')) { sources.people = null; sources.documents = null; sources.actions = null; sources.reviews = null; }
   const modules = { humanResources: 'humanResources', purchases: 'purchaseRequests', internalAudits: 'internalAudits', fleet: 'certificates', procedures: 'procedures' } as const;
-  const core = buildProcessPerformance(sources, today, { includeReviews, includeAnnualAuditCycles: office,
+  const core = buildProcessPerformance(sources, today, { includeReviews, annualAuditVesselIds: base.annualAuditVesselIds,
+    hrScope: office && scope.kind !== 'company' ? 'unit' : scope.kind,
     reviewPersonIds: office ? undefined : [...new Set((sources.reviews || []).filter((review) => review.review_year === Number(today.slice(0, 4))).map((review) => review.employee_person_id))],
     includeDocuments, includeMedical: performanceVisibilityAllowed(rules, roles, 'document_type', 'medical_visit'),
   }).filter((process) => moduleKeys.includes(modules[process.key as keyof typeof modules]));
@@ -155,16 +162,21 @@ async function loadBaseSnapshot(client: SupabaseClient, context: SnapshotContext
       office ? {} : { ids: { column: 'vessel_name', values: scope.vesselNames } }) : skip(),
   };
   const keys = Object.keys(tasks) as Array<keyof typeof tasks>;
-  const [results, auditResult, registers, rules] = await Promise.all([
+  const [results, auditResult, registers, rules, annualAuditVesselIds] = await Promise.all([
     Promise.allSettled(keys.map((key) => tasks[key])),
     has('internalAudits') ? loadAudits(client, office, scope.vesselIds, scope.vesselNames).catch(() => ({ auditSites: null, audits: null, findings: null })) : Promise.resolve({ auditSites: [], audits: [], findings: [] }),
     loadRegisterPerformance(client, moduleKeys, scope, today, registerCache), rulesPromise,
+    // A site may be readable through a single finding. Only the vessel read window
+    // guarantees access to the whole campaign. Resolve it once per snapshot.
+    !office && has('internalAudits') && scope.vesselIds.length
+      ? fetchAssignedVesselReadScope(client).catch(() => [])
+      : office ? undefined : [],
   ]);
   const raw = { ...Object.fromEntries(keys.map((key, index) => {
     const result = results[index];
     return [key, result.status === 'fulfilled' ? result.value : null];
   })), ...auditResult } as unknown as ProcessPerformanceSources;
-  const base: BaseSnapshot = { context, rules, raw,
+  const base: BaseSnapshot = { context, rules, raw, annualAuditVesselIds,
     includeDocuments: await allowedDocuments, includeReviews: await allowedReviews, processes: [], };
   base.processes = buildSnapshotProcesses(base, scope, registers);
   return base;
@@ -185,7 +197,7 @@ function createSnapshot(client: SupabaseClient, roles: RoleKey[], personId: numb
       };
     });
   const registerCache = createRegisterPerformanceCache();
-  return { revision: homeReadRevision(client), context, registerCache,
+  return { readAt: new Date().toISOString(), revision: homeReadRevision(client), context, registerCache,
     base: context.then((value) => loadBaseSnapshot(client, value, registerCache)),
     entityProcesses: new Map(), loadedEntities: new Map(),
   };
@@ -238,7 +250,8 @@ export async function fetchProcessPerformance(client: SupabaseClient, roles: Rol
   return base?.processes || [];
 }
 
-export async function fetchProcessPerformanceDashboard(client: SupabaseClient, roles: RoleKey[], today = performanceToday(), personId: number | null = null, authorizedModuleKeys?: ModuleKey[], options: ProcessPerformanceDashboardOptions = {}): Promise<ProcessPerformanceDashboard> {
+/** Authorized per-session details, including the private action lists. */
+export async function fetchProcessPerformanceDetails(client: SupabaseClient, roles: RoleKey[], today = performanceToday(), personId: number | null = null, authorizedModuleKeys?: ModuleKey[], options: ProcessPerformanceDashboardOptions = {}): Promise<ProcessPerformanceDashboard> {
   if (!roles.length || authorizedModuleKeys?.length === 0) return { ...EMPTY_DASHBOARD };
   if (options.forceRefresh) invalidateProcessPerformanceCache(client);
   const snapshot = snapshotFor(client, roles, personId, authorizedModuleKeys, today);
@@ -250,7 +263,8 @@ export async function fetchProcessPerformanceDashboard(client: SupabaseClient, r
     await Promise.all(requested.map((asset) => loadEntity(client, snapshot, base, asset)));
   }
   assertHomeReadRevision(client, snapshot.revision);
-  const dashboard: ProcessPerformanceDashboard = { processes: base.processes, scopeLabel: base.context.scope.label,
+  const dashboard: ProcessPerformanceDashboard = { readAt: snapshot.readAt, processes: base.processes, scopeLabel: base.context.scope.label,
+    singleVesselId: !base.context.office && base.context.scope.vesselIds.length === 1 ? base.context.scope.vesselIds[0] : undefined,
     maradAvailable: base.context.moduleKeys.includes('marad'),
     entities: assets.map((asset) => ({ ...asset, processes: snapshot.loadedEntities.get(asset.id) || [], processesLoaded: snapshot.loadedEntities.has(asset.id) })),
   };
@@ -261,4 +275,13 @@ export async function fetchProcessPerformanceDashboard(client: SupabaseClient, r
   const resolved = typeof resolver === 'function' ? await resolver(dashboard) : dashboard;
   assertHomeReadRevision(client, snapshot.revision);
   return resolved;
+}
+
+export async function fetchProcessPerformanceDashboard(client: SupabaseClient, roles: RoleKey[], today = performanceToday(),
+  personId: number | null = null, authorizedModuleKeys?: ModuleKey[], options: ProcessPerformanceDashboardOptions = {}): Promise<ProcessPerformanceDashboard> {
+  const details = await fetchProcessPerformanceDetails(client, roles, today, personId, authorizedModuleKeys, options);
+  const revision = homeReadRevision(client);
+  const dashboard = await withVesselRadarScores(client, details, roles.includes('admin'));
+  assertHomeReadRevision(client, revision);
+  return dashboard;
 }

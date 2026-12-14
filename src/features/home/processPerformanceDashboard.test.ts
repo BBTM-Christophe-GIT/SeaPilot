@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
-import { fetchProcessPerformanceDashboard } from './processPerformanceQueries';
+import { fetchProcessPerformanceDetails, fetchProcessPerformanceDashboard } from './processPerformanceQueries';
 
 const TODAY = '2026-11-02';
 type Row = Record<string, unknown>;
@@ -55,8 +55,9 @@ describe('authorized entity radar comparisons', () => {
       assignment(4, 4, 13, null, { starts_on: '2027-01-01', ends_on: '2027-12-31' }),
       assignment(5, 2, 13, null, { confirmation_status: 'cancelled' }),
     ], hr_documents: [11, 12, 13].map((id) => ({ id, person_id: id, title: `Certificat ${id}`, category_key: 'certificate', status: 'expired', expires_on: '2026-01-01' })) });
-    const result = await fetchProcessPerformanceDashboard(data.client, ['direction'], TODAY, 99, ['humanResources']);
+    const result = await fetchProcessPerformanceDetails(data.client, ['direction'], TODAY, 99, ['humanResources']);
     expect(result.scopeLabel).toBe('Périmètre compagnie');
+    expect(result.entities.find((entity) => entity.id === 1)?.processes[0].scopeNote).toBe('Affectations du jour · 1 personne');
     expect(result.entities.map((entity) => [entity.id, entity.assetKind])).toEqual([[2, 'vessel'], [1, 'vessel'], [3, 'quay'], [4, 'office']]);
     expect(result.processes[0].tasks.some((task) => task.title === 'Certificat 13')).toBe(true);
     expect(result.entities.find((entity) => entity.id === 1)?.processes[0].tasks.filter((task) => task.id.startsWith('hr-document')).map((task) => task.title)).toEqual(['Certificat 11']);
@@ -75,7 +76,7 @@ describe('authorized entity radar comparisons', () => {
       { id: 'partial', name: 'BUREAUX CHERBOURG ANNEXE', vessel_id: null },
       { id: 'foreign', name: 'BUREAUX CHERBOURG', vessel_id: 999 },
     ] });
-    const result = await fetchProcessPerformanceDashboard(data.client, ['admin'], TODAY, 99, ['internalAudits']);
+    const result = await fetchProcessPerformanceDetails(data.client, ['admin'], TODAY, 99, ['internalAudits']);
     const office = result.entities.find((entity) => entity.id === 4)!.processes[0];
     const quay = result.entities.find((entity) => entity.id === 3)!.processes[0];
     expect(office.tasks.map((task) => task.id)).toEqual(['audit-cycle-office']);
@@ -92,8 +93,9 @@ describe('authorized entity radar comparisons', () => {
         { id: 12, person_id: 3, category_key: 'certificate', title: 'AUTRE BORDÉE SECRET', status: 'expired', expires_on: '2026-01-01' },
         { id: 13, person_id: 2, category_key: 'medical_visit', title: 'MEDICAL SECRET', status: 'expired', expires_on: '2026-01-01' }],
     });
-    const result = await fetchProcessPerformanceDashboard(data.client, ['capitaine'], TODAY, 1, ['humanResources', 'medicalLogbook']);
+    const result = await fetchProcessPerformanceDetails(data.client, ['capitaine'], TODAY, 1, ['humanResources', 'medicalLogbook']);
     expect(result.entities.map((entity) => entity.id)).toEqual([1]);
+    expect(result.entities[0].processes[0].scopeNote).toBe('Bordée actuelle · 2 personnes');
     expect(result.entities[0].processes[0].tasks.map((task) => task.title)).toEqual(['Bordée autorisée']);
     expect(JSON.stringify(result)).not.toContain('SECRET');
     expect(result.entities[0].processes[0].criteria.some((criterion) => criterion.id === 'medical')).toBe(false);
@@ -106,8 +108,9 @@ describe('authorized entity radar comparisons', () => {
     const data = fixture({ vessels: assets, planning_assignments: [assignment(1, 1, 2, 1)], people: [person(1), person(2)],
       hr_documents: [1, 2].map((id) => ({ id, person_id: id, title: `Personne ${id}`, category_key: 'certificate', status: 'expired', expires_on: '2026-01-01' })),
     });
-    const result = await fetchProcessPerformanceDashboard(data.client, ['marin'], TODAY, 2, ['humanResources', 'annualReviews']);
+    const result = await fetchProcessPerformanceDetails(data.client, ['marin'], TODAY, 2, ['humanResources', 'annualReviews']);
     expect(result.entities).toHaveLength(1);
+    expect(result.entities[0].processes[0].scopeNote).toBe('Mon dossier');
     expect(result.entities[0].processes[0].tasks.filter((task) => task.id.startsWith('hr-document')).map((task) => task.title)).toEqual(['Personne 2']);
     expect(data.calls.map((call) => call.table)).not.toContain('annual_reviews');
   });
@@ -117,7 +120,7 @@ describe('authorized entity radar comparisons', () => {
       assignment(1, 1, 2, 1), assignment(2, 2, 5, 6),
       assignment(3, 2, 2, 1, { ends_on: '2026-10-31' }),
     ] });
-    const result = await fetchProcessPerformanceDashboard(data.client, [role], TODAY, personId, ['marad'], { includeEntities: false });
+    const result = await fetchProcessPerformanceDetails(data.client, [role], TODAY, personId, ['marad'], { includeEntities: false });
     expect(result.maradAvailable).toBe(true);
     expect(result.entities.map(({ id }) => id)).toEqual([1]);
     expect(data.calls.find(({ table }) => table === 'vessels')?.filters).toContainEqual(['in', 'id', [1]]);
@@ -125,17 +128,99 @@ describe('authorized entity radar comparisons', () => {
 
   it('marks entity RH unavailable when assignment membership fails instead of copying company personnel', async () => {
     const data = fixture({ vessels: assets, people: [person(1)] }, 'planning_assignments');
-    const result = await fetchProcessPerformanceDashboard(data.client, ['direction'], TODAY, 99, ['humanResources']);
+    const result = await fetchProcessPerformanceDetails(data.client, ['direction'], TODAY, 99, ['humanResources']);
     expect(result.entities[0].processes[0].score).toBeNull();
     expect(result.entities[0].processes[0].unavailableSources).toContain('Collaborateurs');
   });
 
   it('does not query entity catalogs for unauthorized modules or profiles without an active assignment', async () => {
     const data = fixture({ vessels: assets, planning_assignments: [] });
-    expect(await fetchProcessPerformanceDashboard(data.client, [], TODAY, 99, ['humanResources'])).toEqual({ processes: [], scopeLabel: '', entities: [] });
-    const result = await fetchProcessPerformanceDashboard(data.client, ['marin'], TODAY, 2, ['purchaseRequests']);
+    expect(await fetchProcessPerformanceDetails(data.client, [], TODAY, 99, ['humanResources'])).toEqual({ processes: [], scopeLabel: '', entities: [] });
+    const result = await fetchProcessPerformanceDetails(data.client, ['marin'], TODAY, 2, ['purchaseRequests']);
     expect(result.entities).toEqual([]);
     expect(data.calls.map((call) => call.table)).not.toContain('vessels');
     expect(data.calls.map((call) => call.table)).not.toContain('people');
+  });
+});
+
+describe('shared ship scores and separate RLS detail lists', () => {
+  function shipFixture() {
+    const data = fixture({ vessels: assets, people: [person(1), person(2), person(3)],
+      planning_assignments: [assignment(1, 1, 2, 1), assignment(2, 1, 3, null, { watch_group: 'Rouge' })] });
+    data.rpc.mockImplementation(async (name: string) => {
+      if (name === 'emergency_exercises_performance') return { data: {
+        schemaVersion: 2, year: 2026, asOf: TODAY, scope: 'self', personMonths: [], crewDays: [],
+        vessels: [{ id: 1, name: 'SUROIT' }],
+        exerciseTypes: [{ key: 'fire-protection', label: 'Incendie', cadenceMonths: 1 },
+          { key: 'abandon-ship', label: 'Abandon', cadenceMonths: 1 }],
+      } };
+      if (name === 'assigned_vessel_read_scope') return { data: [1] };
+      return { data: { 1: {
+        humanResources: { score: 69, people: 3 },
+        emergencyExercises: { score: 20, covered: 96, closed: 482, people: 17, tbt: 193,
+          criteria: { 'fire-protection': 44, 'abandon-ship': 38 }, weights: { 'fire-protection': 16.6, 'abandon-ship': 16.6 } },
+        internalAudits: { score: 75, criteria: { cycles: 100, findings: 0 } },
+        fleet: { score: 73, criteria: { documents: 73 } },
+        purchases: { score: 94, criteria: { workflow: 94 } },
+        procedures: { score: 100, criteria: { reviews: 100 } },
+      }, 2: { humanResources: { score: null, people: 0 } } } };
+    });
+    return data;
+  }
+
+  it.each(['admin', 'direction', 'armement', 'capitaine', 'marin'] as const)('uses the same ship KPIs for %s', async (role) => {
+    const { client, rpc } = shipFixture();
+    const aboard = role === 'capitaine' || role === 'marin';
+    const id = role === 'marin' ? 2 : 1;
+    const result = await fetchProcessPerformanceDashboard(client, [role], TODAY, id,
+      ['humanResources', 'emergencyExercises', 'internalAudits', 'procedures', 'purchaseRequests', 'certificates'], { entityIds: [1] });
+    const ship = result.entities.find((entity) => entity.id === 1)!;
+    const scores = (items: typeof ship.processes) => Object.fromEntries(items.map((item) => [item.key, item.score]));
+    expect(scores(ship.processes)).toEqual({ humanResources: 69, emergencyExercises: 20, internalAudits: 75,
+      fleet: 73, purchases: 94, procedures: 100 });
+    const exercise = ship.processes.find((item) => item.key === 'emergencyExercises')!;
+    expect(exercise.scopeNote).toBe('Toutes les bordées · 17 personnes évaluées');
+    expect(exercise.summary).toContain('96/482');
+    expect(exercise.criteria[0]).toMatchObject({ score: 44, weight: 16.6 });
+    expect(rpc.mock.calls.filter(([name]) => name === 'vessel_radar_scores')).toEqual([
+      ['vessel_radar_scores', { target_vessel_ids: [1] }],
+    ]);
+    if (aboard) {
+      expect(result.scopeLabel).toBe('Votre périmètre · SUROIT · Toutes les bordées');
+      expect(scores(result.processes)).toEqual(scores(ship.processes));
+      expect(JSON.stringify(result)).not.toContain('Personne 3');
+      expect(ship.processes[0].criteria.map((criterion) => criterion.id)).toEqual(['crew']);
+      const firstView = await fetchProcessPerformanceDashboard(client, [role], TODAY, id,
+        ['humanResources', 'emergencyExercises'], { includeEntities: false });
+      expect(scores(firstView.processes)).toEqual({ humanResources: 69, emergencyExercises: 20 });
+    } else {
+      expect(result.scopeLabel).toBe('Périmètre compagnie');
+      expect(result.processes[0].vesselScore).toBeUndefined();
+    }
+  });
+
+  it('batches selected ships, preserves shore scores and does not retrieve the fleet for a company view', async () => {
+    const { client, rpc } = shipFixture();
+    await fetchProcessPerformanceDashboard(client, ['admin'], TODAY, null, ['humanResources'], { includeEntities: false });
+    expect(rpc).not.toHaveBeenCalled();
+    const result = await fetchProcessPerformanceDashboard(client, ['admin'], TODAY, null, ['humanResources']);
+    expect(rpc.mock.calls).toEqual([['vessel_radar_scores', { target_vessel_ids: [2, 1] }]]);
+    const item = (id: number) => result.entities.find((entity) => entity.id === id)!.processes[0];
+    expect(item(1).score).toBe(69);
+    expect(item(2).score).toBeNull();
+    expect(item(2).unavailableSources).toEqual([]);
+    expect(item(3).vesselScore).toBeUndefined();
+    expect(item(4).vesselScore).toBeUndefined();
+  });
+
+  it('never presents a private percentage as the ship score when the server cannot confirm access', async () => {
+    const { client, rpc } = shipFixture();
+    rpc.mockResolvedValue({ error: new Error('denied') });
+    const result = await fetchProcessPerformanceDashboard(client, ['marin'], TODAY, 2, ['humanResources']);
+    for (const item of [result.processes[0], result.entities[0].processes[0]]) {
+      expect(item.score).toBeNull();
+      expect(item.criteria).toEqual([]);
+      expect(item.unavailableSources).toEqual(['Indicateurs du navire']);
+    }
   });
 });

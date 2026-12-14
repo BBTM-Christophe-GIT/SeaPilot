@@ -2567,6 +2567,12 @@ function previewQhsePolicyRpc(functionName: string, args: Record<string, unknown
 }
 
 function previewRpc(functionName: string, args: Record<string, unknown> = {}): object {
+  if (functionName === 'vessel_radar_scores') {
+    // The isolated demo has no SQL server. Project its fictional all-crew
+    // fixtures through the same score-only contract, never a live client.
+    return import('./previewVesselRadar').then(({ previewVesselRadar }) =>
+      previewVesselRadar(previewSupabaseClient, args.target_vessel_ids));
+  }
   const employmentResult = employmentContractPreview.rpc(functionName, args);
   if (employmentResult) return createPreviewQuery(employmentResult);
   const performanceResult = performancePreviewRpc(functionName, args);
