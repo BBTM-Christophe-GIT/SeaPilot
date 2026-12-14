@@ -2,6 +2,10 @@
 
 ## Préversion du 14 décembre 2026
 
+Le client de démonstration prépare un registre mensuel pour chaque marin de l’équipage dès la lecture du mois demandé. Les exemples historiques d’août sont conservés. Les heures de démonstration sont modifiables dans les brouillons ouverts et restent en mémoire dans l’onglet jusqu’au rechargement. Les signatures et validations réelles restent désactivées. Le volet Conformité présente une projection locale sur les seules heures connues. Il ne valide aucune période de repos.
+
+Sur le mois courant, « Organiser aujourd’hui » reprend les heures du registre de démonstration sélectionné à midi fictif. Le scénario de 66 h sur les six jours précédents remplace temporairement ces heures par le cas témoin. En dehors du mois courant, le simulateur ouvre l’exemple indépendant à midi.
+
 **Organiser aujourd’hui** ouvre une simulation en lecture seule. La démonstration utilise un exemple fictif à midi. Hors démonstration, le calcul se limite au registre sélectionné, à la journée courante modifiable et à l’affectation du Planning. Toute modification en attente doit être terminée. Les propositions restent à l’écran et ne sont jamais ajoutées aux heures réelles, aux signatures ou aux exports.
 
 Le simulateur utilise les heures enregistrées, y compris les sept jours de part et d’autre disponibles dans le registre. Il attend la confirmation de l’historique, du repos effectif et du repos hebdomadaire. Il exclut les services de nuit et les propositions traversant minuit. Il renvoie une durée réduite ou explique pourquoi il ne propose rien. Les jours de changement d’heure à Paris sont renvoyés au contrôle manuel.

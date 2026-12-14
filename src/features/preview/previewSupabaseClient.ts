@@ -20,6 +20,9 @@ import { parseProjectLocationPlan } from '../projects/projectLocation';
 import { DEFAULT_PROJECT_DOCUMENT_CATEGORIES, validateProjectDocumentCategories } from '../projects/projectDocumentCategories';
 import { configurePerformancePreviewAssets, performancePreviewRpc, performancePreviewTable, resolvePerformancePreviewDashboardLinks } from './previewProcessPerformanceFixtures';
 import { createEmploymentContractPreview } from './employmentContractPreview';
+import { previewWorkingTimeRpc } from './workingTimePreview';
+import { editWorkingTimePreview, workingTimePreviewTable } from './workingTimePreviewRows';
+import { PREVIEW_DEMO_POLICY } from '../workingTime/preview/workingTimePreviewProjection';
 
 const PREVIEW_WRITE_ERROR = {
   message: 'Les données de cette préversion sont démonstratives et ne peuvent pas être enregistrées.',
@@ -1316,12 +1319,14 @@ const PREVIEW_ROWS: Record<string, unknown[]> = {
     effective_from: '2026-01-01',
     effective_to: null,
     max_work_24h: 12,
-    min_rest_24h: 11,
-    max_work_7d: 72,
-    min_rest_7d: 96,
+    min_rest_24h: PREVIEW_DEMO_POLICY.minRest24Hours,
+    max_work_7d: PREVIEW_DEMO_POLICY.maxWork7DaysHours,
+    min_rest_7d: PREVIEW_DEMO_POLICY.minRest7DaysHours,
+    max_amplitude_hours: PREVIEW_DEMO_POLICY.maxAmplitudeHours,
+    max_interval_between_rests_hours: PREVIEW_DEMO_POLICY.maxIntervalBetweenRestsHours,
     min_consecutive_rest_hours: 6,
     max_rest_periods_24h: 2,
-    night_starts_at: '22:00:00',
+    night_starts_at: '20:00:00',
     night_ends_at: '06:00:00',
     max_night_work_24h: 8,
     include_handover: true,
@@ -3425,26 +3430,11 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
   if (functionName === 'refresh_planning_notifications' || functionName === 'refresh_working_time_notifications') {
     return createPreviewQuery({ data: 0, error: null });
   }
-  if (functionName === 'ensure_working_time_registers_for_period') {
-    return createPreviewQuery({ data: 0, error: null });
-  }
-  if (functionName === 'working_time_entry_context') {
-    return createPreviewQuery({
-      data: {
-        current_person_id: 9301,
-        readable_people: [
-          { person_id: 9301, first_name: 'Arthur', last_name: 'DEMO', function_label: 'Capitaine', is_self: true },
-          { person_id: 9303, first_name: 'Luc', last_name: 'MARTIN', function_label: 'Chef mécanicien', is_self: false },
-          { person_id: 9304, first_name: 'Hugo', last_name: 'BERNARD', function_label: 'Matelot', is_self: false },
-        ],
-        editable_people: [
-          { person_id: 9301, first_name: 'Arthur', last_name: 'DEMO', function_label: 'Capitaine', is_self: true },
-          { person_id: 9303, first_name: 'Luc', last_name: 'MARTIN', function_label: 'Chef mécanicien', is_self: false },
-          { person_id: 9304, first_name: 'Hugo', last_name: 'BERNARD', function_label: 'Matelot', is_self: false },
-        ],
-      },
-      error: null,
-    });
+  if (functionName.includes('working_time')) {
+    const data = previewWorkingTimeRpc(functionName, args, previewRows);
+    if (data !== undefined) return createPreviewQuery({ data, error: null });
+    const edit = editWorkingTimePreview(functionName, args, PREVIEW_ROWS);
+    if (edit) return createPreviewQuery(edit);
   }
   if (functionName === 'working_time_interval_recommendation' || functionName === 'working_time_phases_recommendation') {
     const phases = Array.isArray(args.p_phases) ? args.p_phases as Array<{ starts_at: string; ends_at: string }> : [{ starts_at: String(args.p_proposed_start || ''), ends_at: String(args.p_proposed_end || '') }];
@@ -3457,11 +3447,11 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     return createPreviewQuery({
       data: {
         status,
-        policy_id: 9501,
+        policy_id: 9701,
         policy_name: 'Politique démo datée',
         already_non_compliant: false,
         available_24h_seconds: available24hSeconds,
-        available_7d_seconds: Math.max(0, 72 * 3600 - (28 * 3600 + proposedSeconds)),
+        available_7d_seconds: Math.max(0, PREVIEW_DEMO_POLICY.maxWork7DaysHours * 3600 - (28 * 3600 + proposedSeconds)),
         work_24h_seconds: work24hSeconds,
         work_7d_seconds: 28 * 3600 + proposedSeconds,
         rest_24h_seconds: 24 * 3600 - work24hSeconds,
@@ -3804,8 +3794,9 @@ function previewFleetLayoutTable() {
 }
 
 export const previewSupabaseClient = {
+  workingTimeDemo: true,
   resolveProcessPerformanceTaskLinks: resolvePerformancePreviewDashboardLinks,
-  from: (table: string) => employmentContractPreview.from(table) || performancePreviewTable(table) || (table === 'admin_people_directory'
+  from: (table: string) => workingTimePreviewTable(table, PREVIEW_ROWS) || employmentContractPreview.from(table) || performancePreviewTable(table) || (table === 'admin_people_directory'
     ? createPreviewQuery({ data: visiblePreviewRows('people'), error: null })
     : table === 'fleet_vessel_layouts' ? previewFleetLayoutTable()
     : table === 'fleet_certificate_categories' ? previewFleetCertificateCategoryTable()

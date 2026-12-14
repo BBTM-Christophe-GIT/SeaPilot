@@ -14,6 +14,7 @@ interface WorkingTimeDayPlannerProps {
   intervals: { startsAt: string; endsAt: string }[];
   policy: WorkingTimePolicyThresholds | null;
   demo: boolean;
+  demoRegister?: boolean;
   blockedReason?: string;
 }
 
@@ -94,7 +95,7 @@ function examplePeriods(date: string, busy: boolean) {
   return [...days.flatMap(day => [range(day, '07:00', '12:30'), range(day, '13:30', '19:00')]), range(date, '07:00', '12:00')];
 }
 
-function DayPlanForm({ date, kind, intervals, policy, demo }: Omit<WorkingTimeDayPlannerProps, 'personName' | 'blockedReason'>) {
+function DayPlanForm({ date, kind, intervals, policy, demo, demoRegister }: Omit<WorkingTimeDayPlannerProps, 'personName' | 'blockedReason'>) {
   const modeName = useId();
   const earliestId = useId();
   const earliestHelp = useId();
@@ -110,7 +111,7 @@ function DayPlanForm({ date, kind, intervals, policy, demo }: Omit<WorkingTimeDa
   const [useCycle, setUseCycle] = useState(false);
   const [cycleStart, setCycleStart] = useState(demo ? addPlanningDays(date, -6) : '');
   const [cycleWeeks, setCycleWeeks] = useState(demo ? '2' : '');
-  const [cycleHours, setCycleHours] = useState(demo ? '5' : '');
+  const [cycleHours, setCycleHours] = useState(demo && !demoRegister ? '5' : '');
   const [cycleConfirmed, setCycleConfirmed] = useState(false);
   const [clock, setClock] = useState(() => new Date());
 
@@ -131,13 +132,13 @@ function DayPlanForm({ date, kind, intervals, policy, demo }: Omit<WorkingTimeDa
     return suggestDayPlan({
       date, kind: selectedKind, policy, earliestMinute, requestedMinutes, historyConfirmed, weeklyRestConfirmed,
       now: demo ? new Date(planningLocalDateTimeToUtc(date + 'T12:00')) : clock,
-      intervals: demo ? examplePeriods(date, busyDemo) : intervals,
+      intervals: demo && (!demoRegister || busyDemo) ? examplePeriods(date, busyDemo) : intervals,
       cycle: useCycle ? {
         startsOn: cycleStart, weeks: Number(cycleWeeks), confirmed: cycleConfirmed,
         totalMinutes: cycleHours === '' ? NaN : Math.ceil(Number(cycleHours) * 60),
       } : undefined,
     });
-  }, [busyDemo, clock, cycleConfirmed, cycleHours, cycleStart, cycleWeeks, date, demo, earliestMinute,
+  }, [busyDemo, clock, cycleConfirmed, cycleHours, cycleStart, cycleWeeks, date, demo, demoRegister, earliestMinute,
     historyConfirmed, intervals, policy, requestedMinutes, selectedKind, useCycle, validDuration, weeklyRestConfirmed]);
 
   return (
@@ -189,10 +190,10 @@ function DayPlanForm({ date, kind, intervals, policy, demo }: Omit<WorkingTimeDa
           <label>
             <input checked={busyDemo} onChange={(event) => {
               setBusyDemo(event.target.checked);
-              setCycleHours(event.target.checked ? '71' : '5');
+              setCycleHours(event.target.checked ? '71' : demoRegister ? '' : '5');
               setCycleConfirmed(false);
             }} type="checkbox" />
-            <span>Simuler 66 h sur les six jours précédents, soit 71 h à midi.</span>
+            <span>Simuler 66 h sur les six jours précédents, soit 71 h à midi.{demoRegister ? ' Cet exemple remplace temporairement les heures du registre.' : ''}</span>
           </label>
         ) : null}
         <label>
@@ -274,7 +275,7 @@ function DayPlanForm({ date, kind, intervals, policy, demo }: Omit<WorkingTimeDa
   );
 }
 
-export function WorkingTimeDayPlanner({ date, personName, kind, intervals, policy, demo, blockedReason }: WorkingTimeDayPlannerProps) {
+export function WorkingTimeDayPlanner({ date, personName, kind, intervals, policy, demo, demoRegister, blockedReason }: WorkingTimeDayPlannerProps) {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   return (
@@ -284,7 +285,7 @@ export function WorkingTimeDayPlanner({ date, personName, kind, intervals, polic
       </button>
       {open ? createPortal(
         <AppDialog
-          description={<><strong>{demo ? 'Exemple fictif' : personName} · {formatPlanningDate(date)}</strong><br />Tout calcul reste dans cette simulation. Aucun horaire enregistré.</>}
+          description={<><strong>{demo ? demoRegister ? `${personName} · Démo à midi` : 'Exemple fictif' : personName} · {formatPlanningDate(date)}</strong><br />Tout calcul reste dans cette simulation. Aucun horaire enregistré.</>}
           eyebrow="Simulation"
           footer={<button className="sp-button sp-button--secondary" onClick={close} type="button">Terminer la simulation</button>}
           icon={<CalendarClock aria-hidden="true" size={20} />}
@@ -293,7 +294,7 @@ export function WorkingTimeDayPlanner({ date, personName, kind, intervals, polic
           title="Organiser aujourd’hui"
         >
           {blockedReason ? <p className="working-time-day-planner__notice" role="status">{blockedReason}</p> : (
-            <DayPlanForm date={date} demo={demo} intervals={intervals} key={`${date}:${personName}:${kind}:${demo}`} kind={kind} policy={policy} />
+            <DayPlanForm date={date} demo={demo} demoRegister={demoRegister} intervals={intervals} key={`${date}:${personName}:${kind}:${demo}`} kind={kind} policy={policy} />
           )}
         </AppDialog>,
         document.body,
