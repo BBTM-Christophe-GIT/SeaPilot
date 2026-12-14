@@ -175,7 +175,6 @@
 
     & .dpr-preview__empty { background: var(--sp-canvas); }
     & .dpr-native__filters,
-    & .port-call-card .port-call-location,
     & .marad-dashboard__metrics dl > div {
       border: 0;
       border-radius: var(--sp-control-radius);
