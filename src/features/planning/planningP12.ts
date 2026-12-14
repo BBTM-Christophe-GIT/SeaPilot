@@ -24,7 +24,6 @@ export type PlanningConflictPriority = 'low' | 'normal' | 'high' | 'critical';
 export type PlanningConflictStatus = 'open' | 'in_progress' | 'resolved' | 'dismissed' | 'derogated';
 
 export interface PlanningAbsenceRecord {
-  simulated?: boolean;
   id: number;
   personId: number;
   absenceType: PlanningAbsenceType;

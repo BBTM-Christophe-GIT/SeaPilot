@@ -1,17 +1,29 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { AppDialog } from '../../components/AppDialog';
+import type { PlanningCollectiveBand } from './planningCollectiveStatus';
 import { formatPlanningDate } from './planningDates';
-import type { PlanningTimelineDay } from './planningModel';
+import { dateGridPlacement, type PlanningTimelineDay } from './planningModel';
 import './planningColumnHighlights.css';
+import './planningCollectiveBands.css';
 
 const WEEKDAY_LABELS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 
-// Local state only: no persistence, and no rerender of the operational rows on selection.
-export function PlanningColumnHighlights({ days, today, label, children }: {
+function bandDates(band: PlanningCollectiveBand) {
+  return band.startsOn === band.endsOn
+    ? formatPlanningDate(band.startsOn)
+    : `Du ${formatPlanningDate(band.startsOn)} au ${formatPlanningDate(band.endsOn)} inclus`;
+}
+
+export function PlanningColumnHighlights({ days, today, label, children, collectiveBands = [], onEditCollectiveBand }: {
   days: PlanningTimelineDay[];
   today: string;
   label: string;
   children: ReactNode;
+  collectiveBands?: PlanningCollectiveBand[];
+  onEditCollectiveBand?: (band: PlanningCollectiveBand) => void;
 }) {
+  const [detail, setDetail] = useState<PlanningCollectiveBand | null>(null);
+  const [previewId, setPreviewId] = useState<number | null>(null);
   const [selectedDates, setSelectedDates] = useState<ReadonlySet<string>>(() => new Set());
   const drag = useRef<{ start: number; selected: boolean } | null>(null);
   const suppressClick = useRef(false);
@@ -37,11 +49,25 @@ export function PlanningColumnHighlights({ days, today, label, children }: {
     });
   }
 
-  const bands = days.flatMap((day, index) => selectedDates.has(day.date) ? [
+  const highlights = days.flatMap((day, index) => selectedDates.has(day.date) ? [
     `linear-gradient(to right, transparent calc(${index} * var(--planning-day-width)), rgb(65 145 240 / 18%) calc(${index} * var(--planning-day-width)), rgb(65 145 240 / 18%) calc(${index + 1} * var(--planning-day-width)), transparent calc(${index + 1} * var(--planning-day-width)))`,
   ] : []);
 
-  return <div className="planning-column-highlights" style={{ '--planning-column-highlight': bands.join(', ') || 'none' } as CSSProperties}>
+  const bands = collectiveBands.flatMap(band => {
+    const placement = dateGridPlacement(band.startsOn, band.endsOn, days);
+    return placement ? [{ band, ...placement }] : [];
+  }).sort((left, right) => left.start - right.start);
+  // One shared background across the rows, placed below the operational bars.
+  const fills = bands.map(({ start, span }) => {
+    const left = `calc(${start - 1} * var(--planning-day-width))`;
+    const right = `calc(${start - 1 + span} * var(--planning-day-width))`;
+    return `linear-gradient(to right, transparent ${left}, var(--planning-band-color) ${left} ${right}, transparent ${right})`;
+  });
+
+  return <div className={`planning-column-highlights${bands.length ? ' has-collective-bands' : ''}`} style={{
+    '--planning-column-highlight': highlights.join(', ') || 'none',
+    '--planning-band-fill': fills.join(', ') || 'none',
+  } as CSSProperties}>
     <div className="planning-calendar-grid planning-calendar-days">
       <div className="planning-calendar-corner planning-calendar-label-heading">{label}</div>
       {days.map((day, index) => <button
@@ -75,7 +101,38 @@ export function PlanningColumnHighlights({ days, today, label, children }: {
         title="Cliquer pour surligner ou retirer la surbrillance. Glisser pour sélectionner plusieurs jours."
         type="button"
       ><span>{WEEKDAY_LABELS[day.weekday]}</span><strong>{day.day}</strong></button>)}
+      {bands.length > 0 && <>
+        <div className="planning-calendar-corner planning-band-heading" data-preview={bands.find(({ band }) => band.id === previewId)?.band.label}>Statut collectif</div>
+        {bands.map(({ band, start, span }, index) => {
+          // A one-day label can borrow empty header space, never another date's band.
+          const labelDays = Math.min(5, (bands[index + 1]?.start ?? days.length + 1) - start);
+          return <button
+            aria-haspopup="dialog"
+            aria-label={`${onEditCollectiveBand ? 'Modifier' : 'Consulter'} le statut collectif · ${band.label} · ${bandDates(band)}`}
+            className={`planning-band-label${span === 1 && labelDays > 1 ? ' is-single-day' : ''}`}
+            key={band.id}
+            onBlur={() => setPreviewId(null)}
+            onFocus={() => setPreviewId(band.id)}
+            onKeyDown={event => { if (event.key === 'Escape') setPreviewId(null); }}
+            onClick={() => {
+              setPreviewId(null);
+              if (onEditCollectiveBand) onEditCollectiveBand(band);
+              else setDetail(band);
+            }}
+            onPointerDown={event => event.stopPropagation()}
+            onPointerEnter={event => { if (event.pointerType === 'mouse') setPreviewId(band.id); }}
+            onPointerLeave={() => setPreviewId(null)}
+            style={{ gridColumn: `${start + 1} / span ${span}` }}
+            title={`${band.label} · ${bandDates(band)}`}
+            type="button"
+          ><span style={span === 1 ? { '--planning-label-days': labelDays } as CSSProperties : undefined}>{band.label}</span></button>;
+        })}
+      </>}
     </div>
     <div className="planning-calendar-body">{children}</div>
+    {detail && <AppDialog title="Statut collectif" size="sm" onClose={() => setDetail(null)}>
+      <strong className="planning-band-detail">{detail.label}</strong>
+      <p>{bandDates(detail)}</p>
+    </AppDialog>}
   </div>;
 }

@@ -1,115 +1,83 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-import { CalendarCheck, ShieldCheck, UsersRound } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { CalendarRange, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
 import { AppDialog } from '../../components/AppDialog';
-import { buildCollectivePreview, createCollectivePreviewAbsences } from './planningCollectivePreview';
 import {
-  collectiveDateError, collectiveStatuses, requestCollectiveStatus, summarizeCollectiveStatus,
-  type PlanningCollectiveInput, type PlanningCollectiveRange,
+  collectiveBandError, type PlanningCollectiveBand, type PlanningCollectiveInput,
 } from './planningCollectiveStatus';
-import { formatPlanningDate } from './planningDates';
+import { daysBetween, formatPlanningDate, isPlanningDate } from './planningDates';
 import { planningErrorMessage } from './planningErrors';
-import { planningAbsenceTypeLabel, type PlanningAbsenceRecord } from './planningP12';
-import type { PlanningOverview } from './planningQueries';
 import './planningCollectiveStatus.css';
 
 interface Props {
-  client: SupabaseClient;
   initialDate: string;
-  overview: PlanningOverview;
-  previewAbsences?: PlanningAbsenceRecord[];
+  selected?: PlanningCollectiveBand;
+  preview: boolean;
+  bands: PlanningCollectiveBand[];
   onClose: () => void;
-  onApplied: (message: string, startsOn: string, simulated?: PlanningAbsenceRecord[]) => void;
+  onSave: (input: PlanningCollectiveInput, current?: PlanningCollectiveBand) => Promise<void>;
+  onRemove: (current: PlanningCollectiveBand) => Promise<void>;
 }
 
-function dateSpan({ startsOn, endsOn }: Pick<PlanningCollectiveRange, 'startsOn' | 'endsOn'>) {
-  const start = formatPlanningDate(startsOn);
-  return startsOn === endsOn ? start : `${start} – ${formatPlanningDate(endsOn)}`;
+function dates({ startsOn, endsOn }: PlanningCollectiveInput) {
+  return startsOn === endsOn ? formatPlanningDate(startsOn)
+    : `${formatPlanningDate(startsOn)} – ${formatPlanningDate(endsOn)}`;
 }
 
-function Periods({ ranges }: { ranges: PlanningCollectiveRange[] }) {
-  if (!ranges.length) return <>—</>;
-  return ranges.map(range => (
-    <span key={range.startsOn}>
-      {range.state === 'work' ? 'Travail · ' : range.state === 'occupied' ? 'Déjà réservé · ' : ''}
-      {dateSpan(range)}
-    </span>
-  ));
-}
-
-export function PlanningCollectiveStatusDialog({ client, initialDate, overview, previewAbsences, onClose, onApplied }: Props) {
-  const [input, setInput] = useState<PlanningCollectiveInput>({
-    startsOn: initialDate, endsOn: initialDate, absenceType: 'leave', reason: '',
-  });
-  const [ranges, setRanges] = useState<PlanningCollectiveRange[] | null>(null);
+export function PlanningCollectiveStatusDialog({ initialDate, selected, preview, bands, onSave, onRemove, onClose }: Props) {
+  const blank = { startsOn: initialDate, endsOn: initialDate, label: '' };
+  const [current, setCurrent] = useState(selected);
+  const [input, setInput] = useState<PlanningCollectiveInput>(selected ?? blank);
+  const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const panel = useRef<HTMLDivElement>(null);
-  const summary = useMemo(() => ranges && summarizeCollectiveStatus(ranges, overview.people), [ranges, overview.people]);
-  const dateError = collectiveDateError(input);
-  const status = planningAbsenceTypeLabel(input.absenceType);
-  const recipients = summary && `${summary.affected} salarié${summary.affected > 1 ? 's' : ''}`;
+  const [failure, setFailure] = useState('');
+  const validation = collectiveBandError(input, bands, current?.id);
+  const length = isPlanningDate(input.startsOn) && isPlanningDate(input.endsOn)
+    ? daysBetween(input.startsOn, input.endsOn) + 1 : 0;
 
-  // AppDialog records the trigger for focus restoration in its mount effect.
-  useEffect(() => {
-    const content = panel.current?.parentElement;
-    if (content) content.scrollTop = 0;
-    panel.current?.focus({ preventScroll: true });
-  }, [ranges, error]);
+  function edit(band?: PlanningCollectiveBand) {
+    setCurrent(band);
+    setInput(band ?? blank);
+    setFailure('');
+  }
 
-  async function checkOrApply() {
-    if (busy || dateError || summary?.affected === 0) return;
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || (!deleting && validation)) return;
     setBusy(true);
-    setError('');
+    setFailure('');
     try {
-      const result = previewAbsences
-        ? buildCollectivePreview(overview, previewAbsences, input)
-        : await requestCollectiveStatus(client, input, ranges);
-      if (!ranges || !summary) {
-        setRanges(result);
-        return;
-      }
-      if (previewAbsences && JSON.stringify(result) !== JSON.stringify(ranges)) {
-        throw new Error('Le planning a changé. Vérifiez à nouveau les disponibilités avant de confirmer.');
-      }
-      const simulated = previewAbsences && createCollectivePreviewAbsences(result, input, previewAbsences);
-      onApplied(`${simulated ? 'Simulation · ' : ''}${status} · ${dateSpan(input)}. Statut appliqué à ${recipients}.`, input.startsOn, simulated);
-    } catch (failure) {
-      setError(planningErrorMessage(failure, 'Impossible de traiter le statut collectif.'));
-      setRanges(null);
+      if (deleting && current) await onRemove(current);
+      else await onSave(input, current);
+    } catch (error) {
+      setFailure(planningErrorMessage(error, 'Impossible de modifier la bande.'));
     } finally {
       setBusy(false);
     }
   }
 
   return <AppDialog
-    title="Statut collectif"
-    eyebrow={previewAbsences ? 'Simulation · Toute la société' : 'Planning · Toute la société'}
-    icon={<UsersRound aria-hidden="true" size={22} />}
-    size={summary ? 'lg' : 'md'}
+    title={deleting ? 'Supprimer la bande ?' : 'Statut collectif'}
+    eyebrow={preview ? 'Simulation · Toute la société' : 'Planning · Toute la société'}
+    icon={<CalendarRange aria-hidden="true" size={22} />}
     isBusy={busy}
     onClose={onClose}
+    onSubmit={submit}
     footer={<div className="app-dialog__actions">
-      {summary
-        ? <button className="is-secondary" disabled={busy} onClick={() => setRanges(null)} type="button">Modifier</button>
-        : <button className="is-secondary" disabled={busy} onClick={onClose} type="button">Annuler</button>}
-      {summary?.affected === 0
-        ? <button className="is-primary" onClick={onClose} type="button">Fermer</button>
-        : <button key={summary ? 'apply' : 'preview'} className="is-primary" disabled={busy || !!dateError} onClick={() => void checkOrApply()} type="button">
-          {summary ? (busy ? 'Application…' : `Appliquer à ${recipients}`) : (busy ? 'Vérification…' : 'Voir l’aperçu')}
+      <button className="is-secondary" disabled={busy} onClick={() => deleting ? setDeleting(false) : onClose()} type="button">Annuler</button>
+      {deleting
+        ? <button className="is-danger" disabled={busy} type="submit">Confirmer la suppression</button>
+        : <button className="is-primary" disabled={busy || !!validation} type="submit">
+          {current ? 'Enregistrer' : 'Ajouter la bande'}
         </button>}
     </div>}
   >
-    <div className="planning-collective" ref={panel} tabIndex={-1}>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {!summary ? <>
-        <p>Tous les salariés actifs sous contrat sont inclus, même si le planning est filtré. Les jours de travail, les statuts existants et les demandes en attente sont préservés.</p>
-        <div className="planning-collective__fields">
-          <label>Statut
-            <select disabled={busy} value={input.absenceType} onChange={event => setInput({ ...input, absenceType: event.target.value as PlanningCollectiveInput['absenceType'] })}>
-              {collectiveStatuses.map(type => <option key={type} value={type}>{planningAbsenceTypeLabel(type)}</option>)}
-            </select>
-          </label>
+    <div className="planning-collective">
+      {deleting && current ? <p>La bande <strong>« {current.label} »</strong> ({dates(current)}) sera retirée du planning de toute la société. Les affectations et les absences resteront inchangées.</p> : <>
+        <label>Texte à afficher
+          <input required disabled={busy} type="text" maxLength={100} placeholder="Ex. Fermeture annuelle de la société"
+            value={input.label} onChange={event => setInput({ ...input, label: event.target.value })} />
+        </label>
+        <div className="planning-collective__dates">
           <label>Du
             <input disabled={busy} required type="date" value={input.startsOn} onChange={event => {
               const startsOn = event.target.value;
@@ -117,36 +85,32 @@ export function PlanningCollectiveStatusDialog({ client, initialDate, overview, 
             }} />
           </label>
           <label>Au inclus
-            <input disabled={busy} required min={input.startsOn} type="date" value={input.endsOn} onChange={event => setInput({ ...input, endsOn: event.target.value })} />
+            <input disabled={busy} required min={input.startsOn} type="date" value={input.endsOn}
+              onChange={event => setInput({ ...input, endsOn: event.target.value })} />
           </label>
         </div>
-        {dateError && <p className="form-error" role="alert">{dateError}</p>}
-        <label>Motif (facultatif)
-          <input disabled={busy} type="text" maxLength={1000} placeholder="Ex. Congés annuels de la société" value={input.reason} onChange={event => setInput({ ...input, reason: event.target.value })} />
-        </label>
-      </> : <>
-        <div className="planning-collective__period">
-          <strong>{status} · {dateSpan(input)}</strong>
-          {input.reason.trim() && <span>{input.reason.trim()}</span>}
-        </div>
-        <div className="planning-collective__counts" role="status">
-          <div><UsersRound aria-hidden="true" /><strong>{summary.affected} / {summary.rows.length}</strong><span>Salariés concernés</span></div>
-          <div><CalendarCheck aria-hidden="true" /><strong>{summary.days.available}</strong><span>Journées à affecter</span></div>
-          <div><ShieldCheck aria-hidden="true" /><strong>{summary.days.work + summary.days.occupied}</strong><span>Journées préservées</span></div>
-        </div>
-        <p>{!summary.affected
-          ? (summary.rows.length ? 'Aucune journée disponible sur cette période.' : 'Aucun salarié sous contrat sur cette période.')
-          : previewAbsences ? 'Seules les données de démonstration seront modifiées, jusqu’au rechargement de la page.'
-            : 'La confirmation valide immédiatement ces périodes. Les compteurs suivent les règles habituelles du statut choisi.'}</p>
-        {summary.rows.length > 0 && <table aria-label="Détail par salarié">
-          <thead><tr><th>Salarié</th><th>{status} à appliquer</th><th>Jours préservés</th></tr></thead>
-          <tbody>{summary.rows.map(row => <tr key={row.id}>
-            <th scope="row">{row.name}</th>
-            <td data-label={status}><Periods ranges={row.changes} /></td>
-            <td data-label="Préservés"><Periods ranges={row.preserved} /></td>
-          </tr>)}</tbody>
-        </table>}
+        {length > 0 && length <= 366 && <div className="planning-collective__sample">
+          <strong>{input.label.trim() || 'Aperçu de la bande'}</strong>
+          <span>{length} jour{length > 1 ? 's' : ''}</span>
+        </div>}
+        {validation && (input.label || input.startsOn !== initialDate || input.endsOn !== initialDate) && <p className="form-error" role="alert">{validation}</p>}
+        <p>La bande s’affiche pour toute la société. Le travail planifié reste visible et modifiable. Aucun congé n’est décompté.</p>
+        {current && <div className="planning-collective__manage">
+          <button type="button" disabled={busy} onClick={() => edit()}><Plus aria-hidden="true" size={16} />Nouvelle bande</button>
+          <button className="is-danger" type="button" disabled={busy} onClick={() => { setFailure(''); setDeleting(true); }}>
+            <Trash2 aria-hidden="true" size={16} />Supprimer la bande
+          </button>
+        </div>}
+        {bands.length > 0 && <div className="planning-collective__list">
+          <strong>Bandes du planning</strong>
+          <div>
+            {bands.map(band => <button key={band.id} type="button" disabled={busy} aria-pressed={current?.id === band.id} onClick={() => edit(band)}>
+              <span>{band.label}</span><small>{dates(band)}</small><Pencil aria-hidden="true" size={15} />
+            </button>)}
+          </div>
+        </div>}
       </>}
+      {failure && <p className="form-error" role="alert">{failure}</p>}
     </div>
   </AppDialog>;
 }

@@ -1,71 +1,80 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { daysBetween, isPlanningDate } from './planningDates';
 import { throwPlanningDataError } from './planningErrors';
-import { formatPlanningPerson } from './planningModel';
-import type { PlanningAbsenceType } from './planningP12';
-import type { PlanningPerson } from './planningQueries';
-
-export const collectiveStatuses = ['leave', 'rtt', 'training', 'recovery'] as const satisfies readonly PlanningAbsenceType[];
 
 export interface PlanningCollectiveInput {
   startsOn: string;
   endsOn: string;
-  absenceType: typeof collectiveStatuses[number];
-  reason: string;
+  label: string;
 }
 
-export interface PlanningCollectiveRange {
-  personId: number;
-  startsOn: string;
-  endsOn: string;
-  state: 'available' | 'work' | 'occupied';
+export interface PlanningCollectiveBand extends PlanningCollectiveInput {
+  id: number;
+  revision: number;
 }
 
-export function collectiveDateError({ startsOn, endsOn }: PlanningCollectiveInput) {
+interface BandRow {
+  id: number;
+  revision: number;
+  starts_on: string;
+  ends_on: string;
+  label: string;
+}
+
+function mapBand(row: BandRow): PlanningCollectiveBand {
+  return { id: row.id, revision: row.revision, startsOn: row.starts_on, endsOn: row.ends_on, label: row.label };
+}
+
+export function collectiveBandError(input: PlanningCollectiveInput, bands: PlanningCollectiveBand[], editingId?: number) {
+  const { startsOn, endsOn, label } = input;
   if (!isPlanningDate(startsOn) || !isPlanningDate(endsOn)) return 'Indiquez les deux dates.';
-  if (endsOn < startsOn) return 'La date de fin doit suivre ou égaler la date de début.';
+  if (endsOn < startsOn) return 'La date de fin ne peut pas précéder la date de début.';
   if (daysBetween(startsOn, endsOn) >= 366) return 'Choisissez une période de 366 jours maximum.';
+  const conflict = bands.find(band => band.id !== editingId && band.startsOn <= endsOn && band.endsOn >= startsOn);
+  if (conflict) return `Cette période chevauche la bande « ${conflict.label} ». Modifiez les dates ou la bande existante.`;
+  if (!label.trim()) return 'Saisissez le texte à afficher sur la bande.';
+  if (label.trim().length > 100) return 'Limitez le texte à 100 caractères.';
   return '';
 }
 
-export function summarizeCollectiveStatus(ranges: PlanningCollectiveRange[], people: PlanningPerson[]) {
-  const names = new Map(people.map(person => [person.id, formatPlanningPerson(person)]));
-  const groups = new Map<number, PlanningCollectiveRange[]>();
-  const days = { available: 0, work: 0, occupied: 0 };
-  for (const range of ranges) {
-    const group = groups.get(range.personId);
-    if (group) group.push(range);
-    else groups.set(range.personId, [range]);
-    days[range.state] += daysBetween(range.startsOn, range.endsOn) + 1;
+export async function fetchCollectiveBands(client: SupabaseClient): Promise<PlanningCollectiveBand[]> {
+  const result: PlanningCollectiveBand[] = [];
+  const pageSize = 1000;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await client.from('planning_collective_bands')
+      .select('id,starts_on,ends_on,label,revision').order('starts_on').range(offset, offset + pageSize - 1);
+    if (error) throwPlanningDataError('collective-bands', 'Impossible de charger les bandes du planning.', error);
+    const page = (data || []) as BandRow[];
+    result.push(...page.map(mapBand));
+    if (page.length < pageSize) return result;
   }
-  const rows = Array.from(groups, ([id, periods]) => ({
-    id, name: names.get(id) || `Salarié n° ${id}`,
-    changes: periods.filter(period => period.state === 'available'),
-    preserved: periods.filter(period => period.state !== 'available'),
-  })).sort((left, right) => left.name.localeCompare(right.name, 'fr'));
-  return { rows, days, affected: rows.filter(row => row.changes.length > 0).length };
 }
 
-// Only a previously reviewed breakdown can be used to confirm the operation.
-export async function requestCollectiveStatus(
-  client: SupabaseClient, input: PlanningCollectiveInput, expected: PlanningCollectiveRange[] | null,
-): Promise<PlanningCollectiveRange[]> {
-  const { data, error } = await client.rpc('planning_collective_status', {
+function bandFailure(error: { code: string; message: string }): never {
+  if (error.code === '55000') throw new Error('Cette bande a changé depuis son ouverture. Actualisez le planning avant de réessayer.');
+  if (error.code === '23P01') throw new Error('Une autre bande couvre déjà ces dates. Actualisez le planning pour la consulter.');
+  throwPlanningDataError('collective-bands', 'Impossible de modifier les bandes du planning.', error);
+}
+
+export async function saveCollectiveBand(
+  client: SupabaseClient, input: PlanningCollectiveInput, current?: PlanningCollectiveBand,
+): Promise<PlanningCollectiveBand> {
+  const { data, error } = await client.rpc('save_planning_collective_band', {
+    p_id: current?.id ?? null,
+    p_revision: current?.revision ?? null,
     p_starts_on: input.startsOn,
     p_ends_on: input.endsOn,
-    p_absence_type: input.absenceType,
-    p_reason: input.reason.trim(),
-    p_expected: expected,
+    p_label: input.label.trim(),
   });
-  if (error) {
-    if (error.message.includes('PLANNING_COLLECTIVE_BUSY')) {
-      throw new Error('Une modification est en cours. Attendez quelques instants puis vérifiez les disponibilités.');
-    }
-    if (error.message.includes('PLANNING_COLLECTIVE_STALE')) {
-      throw new Error('Le planning a changé. Vérifiez à nouveau les disponibilités avant de confirmer.');
-    }
-    throwPlanningDataError('collective-status', 'Impossible de traiter le statut collectif. Actualisez le planning puis réessayez.', error);
-  }
-  if (!Array.isArray(data)) throw new Error('Le détail des disponibilités est indisponible. Actualisez le planning.');
-  return data;
+  if (error) bandFailure(error);
+  if (!data?.id) throw new Error('Enregistrement non confirmé. Actualisez le planning.');
+  return mapBand(data);
+}
+
+export async function deleteCollectiveBand(client: SupabaseClient, current: PlanningCollectiveBand) {
+  const { data, error } = await client.rpc('delete_planning_collective_band', {
+    p_id: current.id, p_revision: current.revision,
+  });
+  if (error) bandFailure(error);
+  if (data !== current.id) throw new Error('Suppression non confirmée. Actualisez le planning.');
 }

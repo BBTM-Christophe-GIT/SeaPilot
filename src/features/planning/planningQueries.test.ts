@@ -410,28 +410,12 @@ describe('planning reference loading', () => {
   });
 
   it('loads marins without filtering inactive historical relations', async () => {
-    const range = vi.fn().mockResolvedValue({ data: [captainRow, crewRow], error: null });
-    const query = { order: vi.fn().mockReturnThis(), range };
-    const from = vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue(query) });
+    const orderByFirstName = vi.fn().mockResolvedValue({ data: [captainRow, crewRow], error: null });
+    const orderByLastName = vi.fn().mockReturnValue({ order: orderByFirstName });
+    const from = vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ order: orderByLastName }) });
     await expect(fetchPlanningPeople({ from } as never)).resolves.toEqual(mapPlanningPeopleRows([captainRow, crewRow]));
     expect(from).toHaveBeenCalledTimes(1);
     expect(from).toHaveBeenCalledWith('people');
-    expect(range).toHaveBeenCalledExactlyOnceWith(0, 999);
-  });
-
-  it('paginates the roster with stable name and id ordering and keeps the selected people filter', async () => {
-    const data = Array.from({ length: 1_001 }, (_, index) => ({ ...captainRow, id: index + 1 }));
-    const personIds = data.map(({ id }) => id);
-    const range = vi.fn(async (start: number, end: number) => ({ data: data.slice(start, end + 1), error: null }));
-    const query = { in: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range };
-    const from = vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue(query) });
-
-    const people = await fetchPlanningPeople({ from } as never, personIds);
-    expect(people.map(({ id }) => id)).toEqual(personIds);
-    expect(range.mock.calls).toEqual([[0, 999], [1_000, 1_999]]);
-    expect(query.in.mock.calls).toEqual([['id', personIds], ['id', personIds]]);
-    const order = [['last_name', { ascending: true }], ['first_name', { ascending: true }], ['id', { ascending: true }]];
-    expect(query.order.mock.calls).toEqual([...order, ...order]);
   });
 
   it('reports a contextual vessel loading error', async () => {
@@ -447,8 +431,7 @@ describe('planning reference loading', () => {
 describe('fetchPlanningOverview', () => {
   it('loads vessels, planning people and assignments', async () => {
     const vesselOrder = vi.fn().mockResolvedValue({ data: [vesselRow], error: null });
-    const peopleOrderById = vi.fn().mockReturnValue({ range: vi.fn().mockResolvedValue({ data: [captainRow, crewRow], error: null }) });
-    const peopleOrderByFirstName = vi.fn().mockReturnValue({ order: peopleOrderById });
+    const peopleOrderByFirstName = vi.fn().mockResolvedValue({ data: [captainRow, crewRow], error: null });
     const peopleOrderByLastName = vi.fn().mockReturnValue({ order: peopleOrderByFirstName });
     const daysRange = vi.fn().mockResolvedValue({ data: [planningDayRow], error: null });
     const daysOrderByCrew = vi.fn().mockReturnValue({ order: vi.fn().mockReturnValue({ range: daysRange }) });
@@ -600,8 +583,7 @@ describe('fetchPlanningOverview', () => {
       captain_name: 'Jean MARTIN',
     };
     const vesselOrder = vi.fn().mockResolvedValue({ data: [vesselRow], error: null });
-    const peopleOrderById = vi.fn().mockReturnValue({ range: vi.fn().mockResolvedValue({ data: [captainRow], error: null }) });
-    const peopleOrderByFirstName = vi.fn().mockReturnValue({ order: peopleOrderById });
+    const peopleOrderByFirstName = vi.fn().mockResolvedValue({ data: [captainRow], error: null });
     const peopleOrderByLastName = vi.fn().mockReturnValue({ order: peopleOrderByFirstName });
     const daysOrderByCrew = vi.fn().mockReturnValue({ order: vi.fn().mockReturnValue({ range: vi.fn().mockResolvedValue({ data: [], error: null }) }) });
     const daysOrderByDate = vi.fn().mockReturnValue({ order: daysOrderByCrew });

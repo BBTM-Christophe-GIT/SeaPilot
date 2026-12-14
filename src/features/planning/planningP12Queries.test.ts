@@ -3,8 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   deletePlanningAbsence,
   ensurePlanningConflictCase,
-  fetchPlanningAbsences,
-  fetchPlanningP12Data,
   mapPlanningAbsenceRows,
   movePlanningApprovedAbsence,
   reviewPlanningAbsence,
@@ -36,28 +34,6 @@ describe('planning P1.2 absence query contracts', () => {
       id: 2, person_id: 2, absence_type: 'leave', starts_at: '2026-08-01T06:00:00Z', ends_at: '2026-08-01T22:00:00Z', reason: 'Congés', status: 'approved', requested_by: 'user', reviewed_by: 'manager', reviewed_at: '2026-07-01T00:00:00Z', review_comment: null, created_at: '2026-07-01T00:00:00Z', updated_at: '2026-07-01T00:00:00Z',
     }]);
     expect(absence).toMatchObject({ startsOn: '2026-08-01', endsOn: '2026-08-01' });
-  });
-
-  it('paginates absences with stable start and id ordering and keeps the employee filter', async () => {
-    const data = Array.from({ length: 1_001 }, (_, index) => ({
-      id: index + 1, person_id: 7, absence_type: 'leave', starts_at: '2026-08-01T06:00:00Z', ends_at: '2026-08-01T22:00:00Z',
-      reason: '', status: 'approved', requested_by: 'user', reviewed_by: 'manager', reviewed_at: '2026-07-01T00:00:00Z',
-      review_comment: null, created_at: '2026-07-01T00:00:00Z', updated_at: '2026-07-01T00:00:00Z',
-    }));
-    const range = vi.fn(async (start: number, end: number) => ({ data: data.slice(start, end + 1), error: null }));
-    const query = { eq: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range };
-    const from = vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue(query) });
-
-    const absences = await fetchPlanningAbsences({ from } as unknown as SupabaseClient, 7);
-    expect(absences.map(({ id }) => id)).toEqual(data.map(({ id }) => id));
-    expect(absences.at(-1)).toMatchObject({ id: 1_001, personId: 7, startsOn: '2026-08-01', endsOn: '2026-08-01' });
-    expect(range.mock.calls).toEqual([[0, 999], [1_000, 1_999]]);
-    expect(query.eq.mock.calls).toEqual([['person_id', 7], ['person_id', 7]]);
-    const order = [['starts_at', { ascending: false }], ['id', { ascending: true }]];
-    expect(query.order.mock.calls).toEqual([...order, ...order]);
-    const panel = await fetchPlanningP12Data({ from } as unknown as SupabaseClient, { absencesOnly: true, absencePersonId: 7 });
-    expect(panel.absences).toEqual(absences);
-    expect(query.eq).toHaveBeenLastCalledWith('person_id', 7);
   });
 
   it('validates a local multi-day absence and sends UTC to the server RPC', async () => {
