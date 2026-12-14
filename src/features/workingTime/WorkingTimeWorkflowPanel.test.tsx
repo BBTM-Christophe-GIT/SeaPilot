@@ -956,7 +956,7 @@ describe('WorkingTimeWorkflowPanel', () => {
     expect(screen.getAllByText('Camille CAPITAINE')).toHaveLength(2);
   });
 
-  it('shows the approval badge and lets the assigned captain validate one sailor day', async () => {
+  it.each(['2026-09-01', '2027-09-01'])('lets the assigned captain validate an August 2026 submission on %s', async (referenceDate) => {
     const user = userEvent.setup();
     const data = workspace('validated', 20);
     data.dayApprovals = [{
@@ -966,7 +966,7 @@ describe('WorkingTimeWorkflowPanel', () => {
       submittedAt: '2026-08-03T16:00:00Z', validatedAt: null, validatedByPersonId: null,
       subjectSignatureSnapshot: null, approverSignatureSnapshot: null,
     }];
-    renderPanel(['capitaine'], data);
+    renderPanel(['capitaine'], data, currentPerson, referenceDate);
 
     const approvalTab = screen.getByRole('tab', { name: /Approbation1/ });
     await user.click(approvalTab);

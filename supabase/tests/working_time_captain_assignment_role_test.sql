@@ -1,7 +1,7 @@
 begin;
 set local session authorization postgres;
 
-select plan(22);
+select plan(26);
 
 insert into auth.users (id, email)
 values
@@ -114,6 +114,23 @@ select ok(
   ),
   'the exact HR Capitaine matches the sailor day through vessel and watch rather than the duty label'
 );
+
+-- Seed an outstanding request as the sailor. Only setup uses the postgres
+-- session's historical-entry exception. The captain validates through the API.
+select set_config('test.historical_register', register.id::text, true)
+from public.working_time_registers register
+join public.people sailor on sailor.id = register.person_id
+where sailor.sailor_number = 'ROLE-SAILOR' and register.period_start = '2026-08-01'
+  and register.period_kind = 'monthly';
+select public.save_working_time_interval(
+  current_setting('test.historical_register')::bigint,
+  '2026-08-27 08:00:00+02', '2026-08-27 10:00:00+02', 'Europe/Paris', null, null, 'Quart du matin'
+);
+select public.submit_working_time_day(current_setting('test.historical_register')::bigint, date '2026-08-27');
+select set_config('test.historical_approval', id::text, true)
+from public.working_time_day_approvals
+where register_id = current_setting('test.historical_register')::bigint
+  and local_work_date = '2026-08-27' and status = 'submitted';
 
 select set_config('request.jwt.claim.sub', '78900000-0000-0000-0000-000000000001', true);
 select ok(
@@ -290,6 +307,29 @@ where sailor.sailor_number = 'ROLE-SAILOR'
 set local session authorization authenticator;
 set local role authenticated;
 select is(session_user::text, 'authenticator', 'correction and withdrawal use the real API session identity');
+select is(
+  public.working_time_day_context(current_setting('test.correction_sailor')::bigint,
+    date '2026-08-27')->>'actor_can_edit_day',
+  'true', 'the assigned captain can still access the old submitted day for approval'
+);
+select lives_ok(
+  $$select public.validate_working_time_day(current_setting('test.historical_approval')::bigint)$$,
+  'the assigned captain can approve the old request after entry has closed'
+);
+select ok(
+  exists (
+    select 1 from public.working_time_day_approvals
+    where id = current_setting('test.historical_approval')::bigint and status = 'validated'
+      and submitted_by_person_id = person_id and validated_by_person_id = approver_person_id
+      and subject_signature_snapshot is not null and approver_signature_snapshot is not null
+  ),
+  'historical approval retains the sailor and captain signatures and attribution'
+);
+select is(
+  public.working_time_day_context(current_setting('test.correction_sailor')::bigint,
+    date '2026-08-27')->>'actor_can_edit_day',
+  'false', 'the approved historical day is locked again'
+);
 select is(
   public.working_time_day_context(current_setting('test.correction_sailor')::bigint,
     current_setting('test.correction_date')::date)->>'actor_can_edit_day',

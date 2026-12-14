@@ -40,7 +40,9 @@ Le formulaire quotidien ne demande plus Début, Fin, Navire ni Bordée : la fris
 
 Le workflow porte désormais sur une journée, pas sur tout le registre mensuel. Sous le commentaire, tout profil disposant du droit de saisie sur la journée bénéficie de « Enregistrer le brouillon » à côté de « Valider ». Le brouillon enregistre les périodes dans le registre sans créer de demande d’approbation ni figer de signature ; « Valider » signe et soumet la journée. Une signature active de l’auteur est obligatoire uniquement pour cette validation. La qualité de Capitaine vient exclusivement du libellé RH exact `Capitaine`, indépendamment du rôle applicatif : `Capitaine 200`, `Second capitaine` ou toute variante de casse ne confèrent pas cette qualité.
 
-La saisie manuelle d’un mois reste ouverte jusqu’au 5 du mois suivant inclus, selon la date locale de Paris ; elle passe en lecture seule le 6. L’interface rappelle l’échéance pendant cette période de grâce puis indique explicitement la clôture. Le même verrou est appliqué dans les RPC de mutation. Une journée déjà soumise reste toutefois accessible à son approbateur après l’échéance afin de terminer la validation ou la justification d’une non-conformité.
+La saisie manuelle d’un mois reste ouverte jusqu’au 5 du mois suivant inclus, selon la date locale de Paris. Elle passe en lecture seule le 6. L’interface rappelle l’échéance pendant cette période de grâce puis indique explicitement la clôture. Le même verrou est appliqué dans les RPC de mutation.
+
+Le capitaine désigné pour la journée peut valider une journée déjà soumise et justifier une non-conformité sans limite d’ancienneté, y compris pour les demandes en attente avant cette évolution. La date de travail ne peut pas être future. Les contrôles d’affectation du jour, les signatures et la protection des heures enregistrées restent en vigueur. Aucune journée validée n’est rouverte.
 
 Le moteur historique regroupe les périodes de travail par cycle autour d’un repos continu de six heures. Ce découpage ne remet pas à zéro les obligations sur 24 heures. La fonction SQL `working_time_window_verdict` contrôle également le repos cumulé de chaque fenêtre testée. L’agrégation par couverture dans `working_time_assignment_analysis_batch` reste distincte de ce contrôle.
 
@@ -125,6 +127,7 @@ correspond dans la même société ; toute ambiguïté reste à traiter manuelle
 | Grille 24 h responsive et sélection multi-périodes en une action | `WorkingTimeEntryBoard.test.tsx` et recette navigateur 1280 × 720 |
 | Brouillon enregistré sans soumission ni validation pour chaque profil disposant d’un périmètre de saisie | `WorkingTimeEntryBoard.test.tsx`, `WorkingTimeWorkflowPanel.test.tsx`, `working_time_daily_approval_test.sql` et `working_time_workflow_permissions_test.sql` |
 | Saisie du mois précédent ouverte jusqu’au 5 inclus, clôture le 6 et continuité des approbations | `workingTimeEntryWindow.test.ts`, `WorkingTimeWorkflowPanel.test.tsx` et `working_time_entry_window_test.sql` |
+| Approbation sans limite d’ancienneté par le capitaine affecté, refus des dates futures | `working_time_daily_approval_test.sql` et `working_time_captain_assignment_role_test.sql` |
 | PDF français d’une page avec les deux signatures figées en première page | `workingTimePdf.test.ts` |
 | Consolidation de deux créneaux importés issus de registres historiques différents | `WorkingTimeWorkflowPanel.test.tsx` |
 | Journée sans travail non signalée par une fenêtre glissante héritée | `WorkingTimeWorkflowPanel.test.tsx` et `working_time_daily_approval_test.sql` |
