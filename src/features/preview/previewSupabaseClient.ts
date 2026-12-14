@@ -1595,6 +1595,7 @@ const PREVIEW_ROWS: Record<string, unknown[]> = {
     },
   ],
   planning_fleet_display_settings: [{ company_id: 1, function_order: [] }],
+  working_time_edit_settings: [{ unrestricted_editing_enabled: true }],
   action_plan_settings: [{ company_id: 1, edit_button_enabled: true, updated_at: '2026-09-06T18:00:00Z' }],
   action_documents: [
     {
@@ -2567,6 +2568,12 @@ function previewQhsePolicyRpc(functionName: string, args: Record<string, unknown
 }
 
 function previewRpc(functionName: string, args: Record<string, unknown> = {}): object {
+  if (functionName === 'vessel_radar_scores') {
+    // The isolated demo has no SQL server. Project its fictional all-crew
+    // fixtures through the same score-only contract, never a live client.
+    return import('./previewVesselRadar').then(({ previewVesselRadar }) =>
+      previewVesselRadar(previewSupabaseClient, args.target_vessel_ids));
+  }
   const employmentResult = employmentContractPreview.rpc(functionName, args);
   if (employmentResult) return createPreviewQuery(employmentResult);
   const performanceResult = performancePreviewRpc(functionName, args);
@@ -3429,6 +3436,12 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
   }
   if (functionName === 'refresh_planning_notifications' || functionName === 'refresh_working_time_notifications') {
     return createPreviewQuery({ data: 0, error: null });
+  }
+  if (functionName === 'working_time_get_edit_settings' || functionName === 'working_time_save_edit_settings') {
+    const settings = previewRows('working_time_edit_settings')[0];
+    if (functionName === 'working_time_save_edit_settings') settings.unrestricted_editing_enabled = args.p_unrestricted_editing_enabled === true;
+    const enabled = settings.unrestricted_editing_enabled === true;
+    return createPreviewQuery({ data: { unrestricted_editing_enabled: enabled, can_use_unrestricted_editing: enabled }, error: null });
   }
   if (functionName.includes('working_time')) {
     const data = previewWorkingTimeRpc(functionName, args, previewRows);

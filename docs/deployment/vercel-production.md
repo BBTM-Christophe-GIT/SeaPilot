@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.140.0**, build **2026-12-14.004**, simplifie la justification des journées non conformes et ouvre le réglage **Modification des datas du registre** dans **Administration → Planning**. Appliquer `20261214134332_working_time_simplify_non_compliance.sql` puis `20261214134333_working_time_recorded_data_permission.sql` avant le déploiement. Le compte habilité et l’état du réglage existants sont conservés. [Suivi du temps de travail](../WORKING_TIME.md)
+
 La version **3.139.0**, build **2026-12-14.002**, ajoute la simulation graphique **Organiser aujourd’hui** et la lecture des cumuls glissants dans le suivi du temps de travail. La démonstration dispose de registres mensuels en mémoire. Aucune migration ni modification des seuils serveur. [Suivi du temps de travail](../WORKING_TIME.md)
 
 La version **3.136.1**, build **2026-12-08.002**, corrige le démarrage du collecteur quotidien MARAD sur Vercel. [Guide MARAD](./marad.md)

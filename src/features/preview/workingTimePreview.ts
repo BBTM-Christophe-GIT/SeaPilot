@@ -113,6 +113,7 @@ export function previewWorkingTimeRpc(name: string, args: Row, rows: Rows) {
     return {
       register_id: register.id,
       actor_can_edit_day: register.status === 'draft' && workingTimeEntryDateIsOpen(date, todayPlanningDate()),
+      actor_can_modify_recorded_data: rows('working_time_edit_settings')[0]?.unrestricted_editing_enabled === true,
       assignment_id: assignment?.id ?? null, vessel_id: assignment?.vessel_id ?? null,
       watch_group: assignment?.watch_group ?? null, status_label: assignment ? 'En mer' : null,
       approver_person_id: assignment?.captain_person_id ?? null,

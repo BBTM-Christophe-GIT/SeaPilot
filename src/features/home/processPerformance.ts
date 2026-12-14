@@ -52,11 +52,19 @@ export interface ProcessPerformance {
   tasks: ProcessPerformanceTask[];
   unavailableSources: string[];
   scopeLabel?: string;
+  scopeNote?: string;
+  vesselScore?: boolean;
+  detailsUnavailable?: boolean;
+  evaluatedPeople?: number;
+  exerciseTotals?: { covered: number; closed: number };
   exercisePresence?: ExerciseCrewPresenceData;
 }
 export interface ProcessPerformanceOptions {
   includeReviews?: boolean;
   includeAnnualAuditCycles?: boolean;
+  /** Undefined for office access. An empty list means visible findings only. */
+  annualAuditVesselIds?: readonly number[];
+  hrScope?: 'company' | 'unit' | 'watch' | 'self';
   includeMedical?: boolean;
   includeDocuments?: boolean;
   /** Only accessible interview participants may be evaluated when RLS hides the rest of a captain's campaign. */
@@ -90,7 +98,7 @@ export interface PerformancePurchase {
   owner_name: string | null;
   vessel_id?: number | null;
 }
-export interface PerformanceAuditSite { id: string; name: string; anniversary_on: string | null; vessel_id?: number | null }
+export interface PerformanceAuditSite { kind?: string; id: string; name: string; anniversary_on: string | null; vessel_id?: number | null }
 export interface PerformanceAudit {
   id: string;
   site_id: string;
@@ -253,7 +261,11 @@ function humanResources(sources: ProcessPerformanceSources, today: string, optio
   const medicalAvailable = sources.people !== null && sources.documents !== null;
   const planningAvailable = medicalAvailable && sources.actions !== null;
   const reviewsAvailable = sources.people !== null && sources.reviews !== null && (options.includeDocuments === false || sources.actions !== null);
-  return finish({ key: 'humanResources', label: 'Ressources humaines', shortLabel: 'RH', to: '/modules/humanResources',
+  const hrScopes = { company: 'Compagnie', unit: 'Affectations du jour', watch: 'Bordée actuelle', self: 'Mon dossier' };
+  const scopeNote = options.hrScope && !unavailableSources.length
+    ? [hrScopes[options.hrScope], options.hrScope !== 'self' && `${people.length} personne${people.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ')
+    : undefined;
+  return finish({ key: 'humanResources', label: 'Ressources humaines', shortLabel: 'RH', to: '/modules/humanResources', scopeNote, evaluatedPeople: people.length,
     summary: `${options.includeReviews === false || !reviewPeople.length ? '' : `${options.reviewPersonIds === undefined ? '' : 'Entretiens accessibles : '}${completedReviews} entretien${completedReviews > 1 ? 's' : ''} réalisé${completedReviews > 1 ? 's' : ''} · ${plannedReviews} planifié${plannedReviews > 1 ? 's' : ''} · `}${options.includeDocuments === false ? 'Suivis autorisés uniquement' : `${dueDocuments.length} document${dueDocuments.length > 1 ? 's' : ''} à traiter`}`,
     unavailableSources, tasks,
     criteria: [
@@ -314,7 +326,12 @@ function internalAudits(sources: ProcessPerformanceSources, today: string, optio
   const audits = sources.audits || [];
   let completed = 0;
   let planned = 0;
-  const cycleScores = (options.includeAnnualAuditCycles === false ? [] : sites).map((site) => {
+  const campaignSites = options.includeAnnualAuditCycles === false ? [] : sites.filter((site) =>
+    options.annualAuditVesselIds === undefined ||
+    (site.kind === 'vessel' && site.vessel_id != null && options.annualAuditVesselIds.includes(site.vessel_id)));
+  const includeCampaign = options.includeAnnualAuditCycles !== false
+    && (options.annualAuditVesselIds === undefined || campaignSites.length > 0);
+  const cycleScores = campaignSites.map((site) => {
     const audit = audits.find((item) => item.site_id === site.id && item.year === year);
     const dueOn = auditDue(site, year);
     if (audit?.status === 'completed' && audit.performed_on && audit.performed_on <= today
@@ -328,6 +345,7 @@ function internalAudits(sources: ProcessPerformanceSources, today: string, optio
       to: `/modules/internalAudits?site=${encodeURIComponent(site.id)}${audit ? `&audit=${encodeURIComponent(audit.id)}` : ''}&tab=planning&year=${year}` });
     return booked ? 50 : audit?.status === 'in_progress' && !isPast(dueOn, today) ? 25 : 0;
   });
+  const campaignTasks = tasks.length;
   const findingScores = (sources.findings || []).filter((finding) => !['resolved', 'closed'].includes(finding.status)
     || audits.some((audit) => audit.id === finding.audit_id && audit.year === year)).map((finding) => {
     if (['resolved', 'closed'].includes(finding.status)) return 100;
@@ -340,15 +358,22 @@ function internalAudits(sources: ProcessPerformanceSources, today: string, optio
       to: `/modules/internalAudits?audit=${encodeURIComponent(finding.audit_id)}&finding=${encodeURIComponent(finding.id)}&tab=findings` });
     return late ? 0 : finding.status === 'in_progress' ? 50 : 0;
   });
+  const openCount = tasks.length - campaignTasks;
+  const openSummary = `${openCount} écart${openCount > 1 ? 's' : ''} à suivre`;
   return finish({ key: 'internalAudits', label: 'Audits ISM internes', shortLabel: 'Audits ISM', to: `/modules/internalAudits?tab=planning&year=${year}`,
-    summary: options.includeAnnualAuditCycles === false ? `${tasks.length} écart${tasks.length > 1 ? 's' : ''} attribué${tasks.length > 1 ? 's' : ''} à suivre` : `${completed} réalisé${completed > 1 ? 's' : ''} · ${planned} planifié${planned > 1 ? 's' : ''} · ${sites.length} site${sites.length > 1 ? 's' : ''}`,
+    scopeNote: !includeCampaign ? 'Écarts visibles uniquement'
+      : campaignSites.length < sites.length ? `Campagne visible sur ${campaignSites.length}/${sites.length} sites`
+        : sites.length ? `Campagne ${year} · ${sites.length} site${sites.length > 1 ? 's' : ''}` : undefined,
+    summary: includeCampaign
+      ? `${completed} audit${completed > 1 ? 's' : ''} réalisé${completed > 1 ? 's' : ''} · ${planned} planifié${planned > 1 ? 's' : ''} · ${openSummary}`
+      : openSummary,
     unavailableSources: [sources.auditSites === null ? 'Sites ISM' : '', sources.audits === null ? 'Audits ISM' : '', sources.findings === null ? 'Écarts ISM' : ''].filter(Boolean), tasks,
     criteria: [
       { id: 'cycles', label: `Campagne ${year}`, weight: 75, score: average(cycleScores),
         detail: 'Un audit attendu par site et par année. Réalisé : 100 %, planifié avant échéance : 50 %, en cours : 25 %, non planifié/en retard : 0 %. La date anniversaire du site fixe l’échéance lorsqu’elle est renseignée.' },
       { id: 'findings', label: 'Traitement des écarts', weight: 25, score: findingScores.length ? average(findingScores) : null,
         detail: 'Écart résolu/clôturé : 100 %, en traitement avant échéance : 50 %, ouvert ou en retard : 0 %. Aucun écart : critère non applicable.' },
-    ].filter((criterion) => criterion.id !== 'cycles' || options.includeAnnualAuditCycles !== false) });
+    ].filter((criterion) => criterion.id !== 'cycles' || includeCampaign) });
 }
 
 function fleet(sources: ProcessPerformanceSources, today: string): ProcessPerformance {

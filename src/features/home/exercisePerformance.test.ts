@@ -31,6 +31,14 @@ function monthlyOnly(value: ExercisePerformanceSnapshot): ExercisePerformanceSna
 const build = (value: ExercisePerformanceSnapshot, scope = company, today = value.asOf) => buildExercisePerformance(value, scope, today);
 
 describe('exercise obligations by actual crew presence', () => {
+  it('distinguishes all watches from the accessible roster and counts only people with closed obligations', () => {
+    const data = snapshot([month(1, 1), month(1, 2), month(2, 1), month(3, 3), month(4, 1, [unit(2)])]);
+    expect(build(data, unitScope(1)).scopeNote).toBe('Toutes les bordées · 2 personnes évaluées');
+    const watch = { ...data, scope: 'watch' as const, personMonths: data.personMonths.slice(0, 2) };
+    expect(build(watch, unitScope(1)).scopeNote).toBe('Bordées accessibles · 1 personne évaluée');
+    expect(build(watch, { ...unitScope(1), kind: 'self', personId: 1 }).scopeNote).toBe('Mes exercices');
+  });
+
   it('scores 50% for eight sailors when only one of the two four-person watches completed both monthly exercises', () => {
     const data = snapshot(Array.from({ length: 8 }, (_, index) => month(index + 1, 1, [unit(1, index < 4 ? counts(1, 1) : counts())])), '2026-02-15');
     const result = build(data);

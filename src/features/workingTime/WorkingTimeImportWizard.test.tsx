@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkingTimeImportWorkbook } from './workingTimeExcelImportModel';
 import { WorkingTimeImportWizard } from './WorkingTimeImportWizard';
+import { fetchWorkingTimeEditSettings } from './workingTimeEditSettings';
 import {
   commitWorkingTimeImport,
   createWorkingTimeImportBatchAndUpload,
@@ -19,6 +20,7 @@ vi.mock('./workingTimeImportQueries', () => ({
   commitWorkingTimeImport: vi.fn(),
   fetchWorkingTimeImportStatus: vi.fn(),
 }));
+vi.mock('./workingTimeEditSettings', () => ({ fetchWorkingTimeEditSettings: vi.fn() }));
 
 const workbook: WorkingTimeImportWorkbook = {
   sourceFileName: 'Alexandre ROUPSARD - 2026.xlsm', detectedPersonName: 'Alexandre ROUPSARD',
@@ -31,6 +33,7 @@ const workbook: WorkingTimeImportWorkbook = {
 describe('WorkingTimeImportWizard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(fetchWorkingTimeEditSettings).mockResolvedValue({ enabled: true, canModifyRecordedData: true });
     vi.mocked(fetchWorkingTimeImportPeople).mockResolvedValue([{ id: 9, name: 'Alexandre ROUPSARD', functionLabel: 'Marin' }]);
     vi.mocked(sha256WorkingTimeImportFile).mockResolvedValue('a'.repeat(64));
     vi.mocked(createWorkingTimeImportBatchAndUpload).mockResolvedValue({ batchId: 42, storageBucket: 'working-time-imports', storagePath: '1/user/42/file.xlsm' });
@@ -73,12 +76,26 @@ describe('WorkingTimeImportWizard', () => {
 
     expect(screen.getByRole('checkbox', { name: /Remplacer les journées existantes différentes/ })).toBeChecked();
     expect(screen.queryByLabelText('Motif d’audit')).not.toBeInTheDocument();
-    expect(screen.getByText(/quel que soit le statut du registre, sans réouverture ni justification/)).toBeInTheDocument();
+    expect(screen.getByText(/Chaque remplacement est tracé/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Contrôler l’import' }));
 
     await waitFor(() => expect(previewWorkingTimeImport).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       replaceExistingDays: true,
     })));
+  });
+
+  it('keeps new-only imports available when the administrator lacks the grant to replace records', async () => {
+    vi.mocked(fetchWorkingTimeEditSettings).mockResolvedValue({ enabled: true, canModifyRecordedData: false });
+    render(<WorkingTimeImportWizard client={{} as SupabaseClient} parseWorkbook={vi.fn().mockResolvedValue(workbook)} roles={['admin']} />);
+    await waitFor(() => expect(fetchWorkingTimeImportPeople).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText(/Déposer le classeur annuel XLSM/), { target: { files: [new File(['xlsm'], workbook.sourceFileName)] } });
+    await screen.findByText(/L’import reste disponible pour les nouvelles journées/);
+
+    const replacement = screen.getByRole('checkbox', { name: 'Remplacer les journées existantes différentes' });
+    expect(replacement).not.toBeChecked();
+    expect(replacement).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Contrôler l’import' }));
+    await waitFor(() => expect(previewWorkingTimeImport).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ replaceExistingDays: false })));
   });
   it('keeps an in-flight control stale when its rows change before the response', async () => {
     const preview = await vi.mocked(previewWorkingTimeImport)({} as SupabaseClient, {} as never);

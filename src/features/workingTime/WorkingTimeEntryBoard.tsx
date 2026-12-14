@@ -50,6 +50,8 @@ interface WorkingTimeEntryBoardProps {
   periodEnd: string;
   intervals: WorkingTimeInterval[];
   canEdit: boolean;
+  canEditRecorded?: boolean;
+  readOnlyReason?: string;
   isSaving: boolean;
   startsAt: string;
   endsAt: string;
@@ -171,6 +173,8 @@ export function WorkingTimeEntryBoard({
   periodEnd,
   intervals,
   canEdit,
+  canEditRecorded = canEdit,
+  readOnlyReason = 'Cette journée est en lecture seule pour son statut actuel.',
   isSaving,
   startsAt,
   endsAt,
@@ -353,7 +357,7 @@ export function WorkingTimeEntryBoard({
     if (recordedMenu) slotRefs.current[recordedMenu.slot]?.focus({ preventScroll: true });
   }, [recordedMenu]);
 
-  useEffect(() => { setRecordedMenu(null); }, [canEdit, client, editingIntervalId, isSaving, personId, selectedDay]);
+  useEffect(() => { setRecordedMenu(null); }, [canEditRecorded, client, editingIntervalId, isSaving, personId, selectedDay]);
   useEffect(() => {
     const clearGesture = () => {
       if (!drag.current && !resizeDrag.current) return;
@@ -538,18 +542,18 @@ export function WorkingTimeEntryBoard({
   }
 
   function openRecordedMenu(interval: WorkingTimeInterval, slot: number, position: AppContextMenuPosition) {
-    if (!canEdit || isSaving || drag.current || resizeDrag.current) return;
+    if (!canEditRecorded || isSaving || drag.current || resizeDrag.current) return;
     setRecordedMenu({ intervalId: interval.id, slot, position });
   }
 
   function selectRecordedInterval(interval: WorkingTimeInterval) {
-    if (canEdit && !isSaving && interval.id !== editingIntervalId && !drag.current && !resizeDrag.current) onEditInterval(interval);
+    if (canEditRecorded && !isSaving && interval.id !== editingIntervalId && !drag.current && !resizeDrag.current) onEditInterval(interval);
   }
 
   function handleSlotKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, slot: number, recordedInterval: WorkingTimeInterval | null) {
     const activation = event.key === 'Enter' || event.key === ' ';
     const contextInterval = recordedInterval ?? (selectedSlots[slot] ? editedInterval : null);
-    if (contextInterval && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+    if (contextInterval && canEditRecorded && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
       event.preventDefault();
       const bounds = event.currentTarget.getBoundingClientRect();
       openRecordedMenu(contextInterval, slot, { x: bounds.left, y: bounds.bottom });
@@ -633,10 +637,10 @@ export function WorkingTimeEntryBoard({
                 const className = [recordedInterval ? 'is-occupied' : '', pendingSlots[slot] ? 'is-pending' : '', selectedSlots[slot] ? 'is-selected' : '', slot % 2 === 0 ? 'is-hour' : ''].filter(Boolean).join(' ');
                 return (
                   <button
-                    aria-expanded={contextInterval && canEdit ? recordedMenu?.slot === slot : undefined}
-                    aria-haspopup={contextInterval && canEdit ? 'menu' : undefined}
-                    aria-keyshortcuts={contextInterval && canEdit ? 'Shift+F10' : undefined}
-                    aria-label={`${label}, ${recordedInterval ? `travail enregistré${canEdit ? ', actions de la plage' : ''}` : pendingSlots[slot] ? 'période à enregistrer' : 'repos'}${selectedSlots[slot] ? ', sélectionné' : ''}`}
+                    aria-expanded={contextInterval && canEditRecorded ? recordedMenu?.slot === slot : undefined}
+                    aria-haspopup={contextInterval && canEditRecorded ? 'menu' : undefined}
+                    aria-keyshortcuts={contextInterval && canEditRecorded ? 'Shift+F10' : undefined}
+                    aria-label={`${label}, ${recordedInterval ? `travail enregistré${canEditRecorded ? ', actions de la plage' : ''}` : pendingSlots[slot] ? 'période à enregistrer' : 'repos'}${selectedSlots[slot] ? ', sélectionné' : ''}`}
                     aria-selected={selectedSlots[slot]}
                     className={className}
                     disabled={!canEdit || isSaving}
@@ -644,7 +648,7 @@ export function WorkingTimeEntryBoard({
                     onKeyDown={(event) => handleSlotKeyDown(event, slot, recordedInterval)}
                     onClick={() => { if (recordedInterval) selectRecordedInterval(recordedInterval); }}
                     onContextMenu={(event) => {
-                      if (!contextInterval || !canEdit || isSaving) return;
+                      if (!contextInterval || !canEditRecorded || isSaving) return;
                       event.preventDefault();
                       openRecordedMenu(contextInterval, slot, { x: event.clientX, y: event.clientY });
                     }}
@@ -685,7 +689,7 @@ export function WorkingTimeEntryBoard({
                     onLostPointerCapture={cancelDrag}
                     ref={(element) => { slotRefs.current[slot] = element; }}
                     role="gridcell"
-                    title={contextInterval && canEdit ? 'Clic droit ou Maj+F10 pour ouvrir les actions' : undefined}
+                    title={contextInterval && canEditRecorded ? 'Clic droit ou Maj+F10 pour ouvrir les actions' : undefined}
                     type="button"
                   >
                     <time>{slot % 2 === 0 ? `${label.slice(0, 2)}h` : ''}</time><span />
@@ -865,15 +869,18 @@ export function WorkingTimeEntryBoard({
             {editingIntervalId ? <button disabled={isSaving || !combinedPhases.length || selectionBlocked} type="submit" value="save-correction"><Save aria-hidden="true" size={16} />Enregistrer la correction</button> : null}
             {!editingIntervalId && showSaveDraft ? <button disabled={isSaving || planningContextLoading || !combinedPhases.length || selectionBlocked} type="submit" value="save-draft"><Save aria-hidden="true" size={16} />Enregistrer le brouillon</button> : null}
             {!editingIntervalId && showSubmitToCaptain ? <button disabled={isSaving || planningContextLoading || submitDisabled || (!combinedPhases.length && !hasRecordedPeriods) || selectionBlocked} type="submit" value="submit-day"><Send aria-hidden="true" size={16}/>Valider</button> : null}
-            {!editingIntervalId && showValidate ? <button disabled={isSaving || validateDisabled || (!combinedPhases.length && !hasRecordedPeriods) || selectionBlocked} type="submit" value="validate-day"><UserCheck aria-hidden="true" size={16}/>Valider la journée</button> : null}
+            {!editingIntervalId && showValidate ? <button disabled={isSaving || validateDisabled || !hasRecordedPeriods || combinedPhases.length > 0} type="submit" value="validate-day"><UserCheck aria-hidden="true" size={16}/>Valider la journée</button> : null}
             {editingIntervalId ? <button disabled={isSaving} onClick={onCancelEdit} type="button">Annuler</button> : null}
           </div>
         </form>
       ) : <>
-        <p className="working-time-lock-note">Cette journée est en lecture seule pour son statut actuel.</p>
-        {showValidate ? <div className="working-time-form-actions is-readonly"><button disabled={isSaving || validateDisabled} onClick={() => onSubmit([], 'validate-day')} type="button"><UserCheck aria-hidden="true" size={16}/>Valider la journée</button></div> : null}
+        <p className="working-time-lock-note">{readOnlyReason}</p>
+        {showSubmitToCaptain || showValidate ? <div className="working-time-form-actions is-readonly">
+          {showSubmitToCaptain ? <button disabled={isSaving || planningContextLoading || submitDisabled || !hasRecordedPeriods} onClick={() => onSubmit([], 'submit-day')} type="button"><Send aria-hidden="true" size={16} />Valider</button> : null}
+          {showValidate ? <button disabled={isSaving || validateDisabled} onClick={() => onSubmit([], 'validate-day')} type="button"><UserCheck aria-hidden="true" size={16} />Valider la journée</button> : null}
+        </div> : null}
       </>}
-      {recordedMenu && menuInterval && canEdit && !isSaving ? createPortal(
+      {recordedMenu && menuInterval && canEditRecorded && !isSaving ? createPortal(
         <div onKeyDown={(event) => { if (event.key === 'Tab') closeRecordedMenu(); }}>
           <AppContextMenu label="Actions de la plage enregistrée" onClose={closeRecordedMenu} position={recordedMenu.position}>
             <span className="app-context-menu__label">{formatDateTime(menuInterval.startsAt)} → {formatDateTime(menuInterval.endsAt)}</span>

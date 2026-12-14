@@ -101,6 +101,30 @@ describe('AdminPage', () => {
     expect(screen.queryByText(/filtre actif/i)).not.toBeInTheDocument();
   });
 
+  it('sets the company register-editing switch and shows when the connected administrator lacks the grant', async () => {
+    const user = userEvent.setup();
+    const rpc = vi.fn().mockImplementation(async (name: string, args?: { p_unrestricted_editing_enabled?: boolean }) => {
+      if (name === 'working_time_get_edit_settings') {
+        return { data: { unrestricted_editing_enabled: false, can_use_unrestricted_editing: false }, error: null };
+      }
+      return { data: { unrestricted_editing_enabled: args?.p_unrestricted_editing_enabled, can_use_unrestricted_editing: false }, error: null };
+    });
+    renderAdminPage({ ...previewSupabaseClient, rpc }, 'planning');
+
+    const toggle = screen.getByRole('checkbox', { name: 'Modification des datas du registre' });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    expect(await screen.findByText('Modification du registre activée.')).toBeInTheDocument();
+    expect(toggle).toBeChecked();
+    expect(screen.getByText('Les heures déjà saisies sont en lecture seule pour votre compte.')).toBeInTheDocument();
+
+    await user.click(toggle);
+    expect(await screen.findByText('Modification du registre désactivée.')).toBeInTheDocument();
+    expect(toggle).not.toBeChecked();
+    expect(rpc).toHaveBeenCalledWith('working_time_save_edit_settings', { p_unrestricted_editing_enabled: false });
+  });
+
   it('hides departed people in both tables by default and permits explicit deletion from the former filter', async () => {
     const user = userEvent.setup();
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);

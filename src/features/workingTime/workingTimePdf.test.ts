@@ -198,6 +198,25 @@ describe('working-time PDF', () => {
     expect(pageContent).not.toContain('OMI 9213870');
   });
 
+  it('prints the operational context for new non-compliance justifications', async () => {
+    const generated = await buildWorkingTimePdf({
+      register,
+      workspace: {
+        ...workspace,
+        vessels: [],
+        dayComments: [{
+          ...workspace.dayComments[0],
+          comment: '',
+          operationalContext: 'Relais au port',
+        }],
+      },
+      signatures: [],
+      audit: [],
+    });
+
+    expect(generated.document.internal.pages.flat().join('\n')).toContain('Relais au port');
+  });
+
   it('refuses to produce a misleading PDF when a frozen signature cannot be loaded', async () => {
     const client = {
       storage: { from: vi.fn(() => ({ download: vi.fn().mockResolvedValue({ data: null, error: { message: 'missing' } }) })) },

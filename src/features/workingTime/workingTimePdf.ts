@@ -318,7 +318,7 @@ export async function buildWorkingTimePdf(input: WorkingTimePdfInput): Promise<W
       .filter((vessel): vessel is WorkingTimeWorkspace['vessels'][number] => Boolean(vessel))
       .map(vesselIdentity)));
     const operationalComment = dayComment
-      ? `NON CONFORME - ${CAUSE_LABELS[dayComment.causeCategory || ''] || 'Cause'} - ${dayComment.comment}`
+      ? `NON CONFORME - ${CAUSE_LABELS[dayComment.causeCategory || ''] || 'Cause'} - ${dayComment.comment || dayComment.operationalContext}`
       : intervalComments.join(' / ');
     const commentText = [...vesselLabels, operationalComment].filter(Boolean).join(' / ');
 
