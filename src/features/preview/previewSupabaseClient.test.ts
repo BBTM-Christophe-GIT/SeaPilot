@@ -27,7 +27,9 @@ describe('previewSupabaseClient', () => {
       fetchSeaOperationFleetFuel(previewSupabaseClient),
     ]);
     expect(projects).toContainEqual(expect.objectContaining({ label: 'Escale de démonstration' }));
-    expect(visits).toContainEqual(expect.objectContaining({ vesselId: 1, visitType: 'water_analysis' }));
+    expect(visits).toContainEqual(expect.objectContaining({
+      vesselId: 1, visitType: 'fire_visit', provider: expect.objectContaining({ id: 9801 }),
+    }));
     expect(fuel[0]).toMatchObject({ vesselId: 9901, fuelLiters: 13500 });
     const history = await fetchSeaOperationFleetFuelHistory(previewSupabaseClient, 9901, new Date().getFullYear());
     expect(history.months).toHaveLength(12);

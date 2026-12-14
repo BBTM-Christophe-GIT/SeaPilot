@@ -429,7 +429,8 @@ const PREVIEW_ROWS: Record<string, unknown[]> = {
     },
   ] satisfies WorkPermit[],
   vessel_visits: [{
-    id: 71301, vessel_id: 1, visit_type: 'water_analysis', provider_id: null, provider: null,
+    id: 71301, vessel_id: 1, visit_type: 'fire_visit', provider_id: 9801,
+    provider: { id: 9801, name: 'SERVAUX', specialties: [] },
     comments: 'Visite de démonstration', created_at: previewSessionIso, updated_at: previewSessionIso,
     occurrences: [{ id: 71302, scheduled_at: previewSessionIso }], attachments: [],
   }],
