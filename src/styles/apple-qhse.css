@@ -1,0 +1,356 @@
+/* On-screen workspaces for QHSE, registers, audits and the regulatory library. */
+@media screen {
+  html:root .app-shell .content-area :is(
+    .qhse-policy-page__header, .qhse-page, .procedure-hero, .service-notes-hero,
+    .action-control-page-header, .action-plan-page, .work-permits-page,
+    .lifting-heading, .chem-header, .exercise-header, .pharmacy-heading,
+    .medical-logbook-page, .reg-library, .ia-page-header, .da-header, .kpi-page-head
+  ) h1 {
+    color: var(--sp-heading);
+    font-family: var(--sp-font);
+    font-weight: 720;
+    letter-spacing: -.042em;
+  }
+
+  /* Opaque content panels with a neutral border and a shared title hierarchy. */
+  html:root .app-shell .content-area :is(
+    .qhse-policy-document, .qhse-policy-process, .qhse-filter-panel, .qhse-form, .procedure-library,
+    .service-note-workspace, .service-note-form-panel,
+    .action-fleet-nav, .action-control-queue, .action-control-detail, .work-permits-panel, .work-permits-timeline,
+    .lifting-content, .lifting-crane, .lifting-summary, .lsa-catalog-tree > section,
+    .chem-inventory, .chem-summary, .exercise-report, .medical-register,
+    .pharmacy-inventory-panel, .pharmacy-detail-card,
+    .reg-library__watch, .reg-library__reader, .reg-library__official, .reg-library__direct-links > article,
+    .ia-panel, .ia-radar-panel,
+    .da-vessels, .da-client-tree, .da-detail, .da-section, .kpi-panel
+  ) {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-panel-radius);
+    background-color: var(--sp-surface);
+    box-shadow: var(--sp-shadow);
+  }
+
+  html:root .app-shell .content-area :is(
+    .qhse-policy-process > header, .procedure-library-heading, .service-note-detail > header,
+    .action-control-queue-header, .action-control-detail-header, .work-permits-heading, .work-permits-timeline > header,
+    .lifting-content-heading, .chem-toolbar, .medical-register-heading,
+    .pharmacy-inventory-panel > header, .pharmacy-detail-card > header,
+    .reg-library__watch-header, .ia-panel-header, .da-vessels > header,
+    .da-client-tree > header, .da-section > header, .kpi-workshop-head
+  ) {
+    border-color: var(--sp-border);
+    background: var(--sp-surface-subtle);
+  }
+
+  html:root .app-shell .content-area :is(
+    .qhse-policy-document__identity, .qhse-policy-objectives__heading, .qhse-policy-process > header, .procedure-library-heading,
+    .service-note-detail > header, .action-control-queue-header, .action-control-detail-header,
+    .work-permits-heading, .work-permits-timeline > header, .lifting-content-heading, .chem-toolbar, .medical-register-heading,
+    .pharmacy-inventory-panel, .reg-library__watch-header, .reg-library__reader,
+    .ia-panel-header, .da-vessels > header, .da-client-tree > header, .da-detail, .kpi-panel
+  ) :is(h2,h3) {
+    color: var(--sp-heading);
+    font-weight: 680;
+    letter-spacing: -.023em;
+  }
+
+  html:root .app-shell .content-area :is(
+    .qhse-summary-grid
+  ) > div {
+    border-color: var(--sp-border);
+    background-color: var(--sp-surface-subtle);
+  }
+
+  html:root .app-shell .content-area :is(
+    .qhse-summary-grid, .chem-summary, .lifting-summary, .kpi-metrics
+  ) strong:not(.is-attention > strong) {
+    color: var(--sp-heading);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.032em;
+  }
+
+  html:root .app-shell .content-area .qhse-policy-document__preview {
+    border-color: var(--sp-border-strong);
+    border-radius: var(--sp-control-radius);
+    color: var(--sp-muted);
+  }
+
+  html:root .app-shell .content-area :is(.qhse-policy-document__icon, .qhse-policy-document__zoom) {
+    color: var(--sp-primary);
+  }
+
+  html:root .app-shell .content-area .qhse-policy-document__icon {
+    background: var(--sp-primary-soft);
+  }
+
+  html:root .app-shell .content-area :is(.qhse-form, .qhse-filter-panel) label {
+    color: var(--sp-text);
+    font-weight: 620;
+  }
+
+  /* View switches inherit one selection treatment across register and audit families. */
+  html:root .app-shell .content-area :is(
+    .lifting-view-switch, .service-note-status-tabs, .ia-tabs, .da-tabs, .kpi-tabs
+  ) {
+    gap: var(--sp-space-1);
+    padding: var(--sp-space-1);
+    border-color: transparent;
+    border-radius: calc(var(--sp-control-radius) + 3px);
+    background: var(--sp-control-fill);
+  }
+
+  html:root .app-shell .content-area :is(
+    .lifting-view-switch, .service-note-status-tabs, .ia-tabs, .da-tabs, .kpi-tabs
+  ) > button {
+    border-color: transparent;
+    border-radius: var(--sp-control-radius);
+    background: transparent;
+    color: var(--sp-muted);
+    font-weight: 620;
+  }
+
+  html:root .app-shell .content-area :is(
+    .lifting-view-switch, .service-note-status-tabs, .ia-tabs, .da-tabs, .kpi-tabs
+  ) > button:not(:disabled):hover {
+    color: var(--sp-primary-hover);
+    background: var(--sp-surface-subtle);
+  }
+
+  html:root .app-shell .content-area :is(
+    .lifting-view-switch, .service-note-status-tabs, .ia-tabs, .da-tabs, .kpi-tabs
+  ) > button:is(.active, .is-active, [aria-pressed="true"], [aria-selected="true"], [aria-current="page"]) {
+    border-color: transparent;
+    background: var(--sp-surface);
+    box-shadow: var(--sp-segment-shadow);
+    color: var(--sp-primary-hover);
+  }
+
+  html:root .app-shell .content-area .lifting-view-switch button b {
+    background: var(--sp-primary-soft);
+    color: var(--sp-primary-hover);
+  }
+
+  html:root .app-shell .content-area :is(.da-tabs, .kpi-tabs) > button {
+    padding-inline: var(--sp-space-3);
+  }
+
+  /* Neutral search fields and inset filter groups. */
+  html:root .app-shell .content-area :is(
+    .qhse-filter-panel, .qhse-policy-filters, .procedure-filter-bar, .procedure-list-controls,
+    .service-note-vessel-filter, .action-control-filters, .lifting-filter, .exercise-filters,
+    .medical-filters, .pharmacy-filter-field, .kpi-scope-filter
+  ) {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-control-radius);
+    background-color: var(--sp-surface-subtle);
+  }
+
+  html:root .app-shell .content-area :is(
+    .qhse-policy-document__search, .procedure-search, .action-control-queue-search label,
+    .lifting-search, .chem-search, .pharmacy-search, .reg-library__search, .ia-search
+  ) {
+    border-color: var(--sp-border-strong);
+    border-radius: var(--sp-control-radius);
+    background: var(--sp-canvas);
+    color: var(--sp-muted);
+  }
+
+  html:root .app-shell .content-area :is(
+    .qhse-policy-filters, .qhse-filter-panel, .qhse-form, .procedure-filter-bar, .procedure-list-controls,
+    .service-note-vessel-filter, .lifting-filter, .exercise-filters, .medical-filters,
+    .pharmacy-filter-field, .reg-library__filters, .ia-panel-header, .kpi-scope-filter
+  ) :is(input:not([type]), input:is([type="search"], [type="text"], [type="date"]), select) {
+    border-color: var(--sp-border-strong);
+    border-radius: var(--sp-control-radius);
+    background-color: var(--sp-surface);
+    color: var(--sp-text);
+  }
+
+  html:root .app-shell .content-area :is(
+    .qhse-policy-document__search, .procedure-search, .action-control-queue-search label,
+    .lifting-search, .chem-search, .pharmacy-search, .reg-library__search, .ia-search
+  ):focus-within {
+    outline: 2px solid var(--sp-focus);
+    outline-offset: -1px;
+  }
+
+  /* Shared record lists retain their inline status badges and selected documents. */
+  html:root .app-shell .content-area :is(
+    .action-fleet-asset, .lifting-item, .lifting-report-row, .pharmacy-category-section,
+    .pharmacy-item-stock-card, .da-file, .ia-year-row, .kpi-report-row
+  ) {
+    border-radius: var(--sp-control-radius);
+  }
+
+  html:root .app-shell .content-area :is(
+    .chem-vessels > button, .exercise-vessels > button, .lifting-vessel-card,
+    .pharmacy-vessel-card, .da-vessel-button, .da-client-node, .reg-library__category
+  ) {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-control-radius);
+    background-color: var(--sp-surface);
+    box-shadow: none;
+  }
+
+  html:root .app-shell .content-area :is(
+    .chem-vessels > button, .exercise-vessels > button, .lifting-vessel-card,
+    .pharmacy-vessel-card, .da-vessel-button, .da-client-node, .kpi-report-row, .action-control-queue-row
+  ):is(.active, .is-active, .is-selected, [aria-pressed="true"], [aria-current="true"]) {
+    border-color: var(--sp-focus);
+    background: var(--sp-primary-soft);
+    box-shadow: inset 2px 0 var(--sp-primary);
+  }
+
+  html:root .app-shell .content-area :is(
+    .chem-vessels > button, .exercise-vessels > button, .lifting-vessel-card,
+    .pharmacy-vessel-card, .da-vessel-button, .da-client-node
+  ):is(.active, .is-active, .is-selected, [aria-pressed="true"], [aria-current="true"]) {
+    color: var(--sp-primary-hover);
+  }
+
+  html:root .app-shell .content-area .service-note-list > button.is-selected {
+    border-color: var(--sp-focus);
+    background: var(--sp-primary-soft);
+  }
+
+  html:root .app-shell .content-area .service-note-list > button.is-selected:not(.is-pending) {
+    box-shadow: inset 2px 0 var(--sp-primary);
+  }
+
+  html:root .app-shell .content-area :is(
+    .chem-fleet-icon, .chem-vessel-fallback, .reg-library__category-icon, .reg-library__direct-links > article > svg
+  ) {
+    color: var(--sp-primary);
+  }
+
+  html:root .app-shell .content-area .reg-library__direct-links > article:focus-within {
+    border-color: var(--sp-focus);
+    box-shadow: inset 2px 0 var(--sp-primary);
+  }
+
+  html:root .app-shell .content-area :is(
+    .qhse-policy-objective__details > summary, .action-control-filters > summary,
+    .work-permits-panel > summary, .lsa-details > summary, .medical-medication-section > summary,
+    .procedure-list-chapter-heading > button
+  ) {
+    border-radius: var(--sp-control-radius);
+    color: var(--sp-primary-hover);
+    font-weight: 650;
+  }
+
+  html:root .app-shell .content-area :is(
+    .qhse-policy-objective__details > summary, .action-control-filters > summary,
+    .work-permits-panel > summary, .lsa-details > summary, .medical-medication-section > summary,
+    .procedure-list-chapter-heading > button
+  ):hover {
+    background-color: var(--sp-primary-soft);
+  }
+
+  /* Work permits use the same inset layout around the plan, zone list and records. */
+  html:root .app-shell .content-area .work-permits-page > p:not([class]),
+  html:root .app-shell .content-area .work-permits-panel > p:not([class]):only-of-type {
+    padding: var(--sp-space-4);
+    border: 1px solid var(--sp-border);
+    border-radius: var(--sp-control-radius);
+    background: var(--sp-surface-subtle);
+    color: var(--sp-muted);
+  }
+
+  html:root .app-shell .content-area .work-permits-records > li {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-control-radius);
+    background-color: var(--sp-surface-subtle);
+  }
+
+  html:root .app-shell .content-area .work-permits-records > li > button {
+    color: var(--sp-primary-hover);
+    font-weight: 650;
+  }
+
+  html:root .app-shell .content-area :is(
+    .work-permits-zone-list, .medical-history-list, .ia-template-list, .da-file-list,
+    .qhse-policy-history, .reg-library__history
+  ) {
+    border-color: var(--sp-border);
+  }
+
+  html:root .app-shell .content-area :is(
+    .qhse-page .admin-table-wrap, .procedure-list-table-wrap, .chem-table-scroll,
+    .exercise-table-scroll, .medical-table-scroll, .reg-library__table-scroll, .ia-radar-table-scroll
+  ) {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-control-radius);
+    scrollbar-color: var(--sp-border-strong) var(--sp-surface-subtle);
+  }
+
+  html:root .app-shell :is(
+    .qhse-table, .procedure-list-table, .chem-table-scroll table, .exercise-table-scroll table,
+    .medical-table, .pharmacy-table, .reg-library__table, .ia-audit-table, .ia-radar-table
+  ) thead th {
+    border-color: var(--sp-border);
+    background: var(--sp-control-fill);
+    color: var(--sp-text);
+    font-weight: 650;
+  }
+
+  html:root .app-shell :is(
+    .qhse-table, .procedure-list-table, .chem-table-scroll table, .exercise-table-scroll table,
+    .medical-table, .pharmacy-table, .reg-library__table, .ia-audit-table, .ia-radar-table
+  ) tbody td {
+    border-color: var(--sp-border);
+  }
+
+  html:root .app-shell :is(
+    .qhse-table, .chem-table-scroll table, .medical-table, .pharmacy-table, .reg-library__table
+  ) tbody tr:not([class]):nth-child(even) > td {
+    background-color: var(--sp-surface-subtle);
+  }
+
+  html:root .app-shell :is(
+    .qhse-table, .chem-table-scroll table, .medical-table, .pharmacy-table, .reg-library__table
+  ) tbody tr:not([class]):focus-within > td {
+    background-color: var(--sp-primary-soft);
+  }
+
+  html:root .app-shell :is(
+    .procedure-list-table .procedure-list-chapter-heading, .lifting-accessory-group > header,
+    .service-note-year-heading, .pharmacy-category-section > header
+  ) {
+    border-color: var(--sp-border);
+    background: var(--sp-control-fill);
+  }
+
+  html:root .app-shell .content-area :is(
+    .chem-detail-top, .chem-detail-grid > div, .medical-history-details > div,
+    .action-control-facts, .procedure-form-section, .service-note-form-panel
+  ) {
+    border-color: var(--sp-border);
+    border-radius: var(--sp-control-radius);
+    background-color: var(--sp-surface-subtle);
+  }
+
+  html:root .app-shell .content-area :is(
+    .qhse-policy-page, .qhse-page, .procedures-page, .service-notes-page, .action-plan-page,
+    .work-permits-page, .lifting-page, .lsa-page, .chem-page, .exercise-page,
+    .medical-logbook-page, .pharmacy-page, .reg-library, .internal-audits-page,
+    .documentary-audits-page, .kpi-page
+  ) :is(button, a, summary, select):focus-visible {
+    outline: 2px solid var(--sp-focus);
+    outline-offset: -2px;
+  }
+}
+
+@media screen and (pointer: coarse) {
+  html:root .app-shell .content-area :is(
+    .lifting-view-switch, .service-note-status-tabs, .ia-tabs, .da-tabs, .kpi-tabs
+  ) > button {
+    min-height: 44px;
+  }
+
+  html:root .app-shell :is(
+    .qhse-policy-objective__details > summary, .action-control-filters > summary,
+    .work-permits-panel > summary, .lsa-details > summary, .procedure-list-chapter-heading > button
+  ) {
+    min-height: 44px;
+  }
+}

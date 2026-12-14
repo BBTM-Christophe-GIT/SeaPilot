@@ -23,11 +23,9 @@
 }
 
 :root {
-  color: #182132;
-  background: #f3f6f9;
-  font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    sans-serif;
+  color: var(--sp-text);
+  background: var(--sp-canvas);
+  font-family: var(--sp-font);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -73,9 +71,7 @@ button:disabled {
 }
 
 .login-page {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(243, 246, 249, 0.92)),
-    #f3f6f9;
+  background: var(--sp-canvas);
 }
 
 .login-panel {
@@ -85,10 +81,10 @@ button:disabled {
   min-width: 0;
   gap: 18px;
   padding: 28px;
-  border: 1px solid #d8e0ea;
-  border-radius: 8px;
-  background: #ffffff;
-  box-shadow: 0 18px 45px rgba(24, 33, 50, 0.12);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-panel-radius);
+  background: var(--sp-surface);
+  box-shadow: var(--sp-shadow);
 }
 
 .login-brand,
@@ -100,31 +96,32 @@ button:disabled {
 
 .login-brand strong,
 .brand-block strong {
-  color: #0c3f78;
+  color: var(--sp-primary-hover);
   letter-spacing: 0;
 }
 
 .login-brand span,
 .brand-block span {
-  color: #536276;
+  color: var(--sp-muted);
   font-weight: 600;
 }
 
 .login-panel h1,
 .module-page h1 {
   margin: 0;
-  color: #111827;
+  color: var(--sp-heading);
   letter-spacing: 0;
 }
 
 .login-panel h1 {
-  font-size: 1.55rem;
+  font-size: var(--sp-title-size);
+  letter-spacing: -.035em;
 }
 
 .login-panel label {
   display: grid;
   gap: 8px;
-  color: #354259;
+  color: var(--sp-text);
   font-size: 0.92rem;
   font-weight: 650;
 }
@@ -132,16 +129,16 @@ button:disabled {
 .login-panel input {
   width: 100%;
   min-width: 0;
-  border: 1px solid #c7d2df;
-  border-radius: 6px;
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-control-radius);
   padding: 11px 12px;
-  color: #172033;
-  background: #fbfcfe;
+  color: var(--sp-text);
+  background: var(--sp-surface-subtle);
 }
 
 .login-panel input:focus {
-  border-color: #0c66b7;
-  outline: 3px solid rgba(12, 102, 183, 0.16);
+  border-color: var(--sp-focus);
+  outline: 2px solid var(--sp-focus);
 }
 
 .login-panel button,
@@ -151,19 +148,19 @@ button:disabled {
   justify-content: center;
   gap: 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--sp-control-radius);
   font-weight: 700;
 }
 
 .login-panel button {
   min-height: 44px;
-  color: #ffffff;
-  background: #0c5598;
+  color: var(--sp-surface);
+  background: var(--sp-primary);
 }
 
 .login-description {
   margin: 0;
-  color: #536276;
+  color: var(--sp-muted);
   font-size: 0.92rem;
   line-height: 1.5;
 }
@@ -182,33 +179,33 @@ button:disabled {
 .login-alternate-actions {
   display: grid;
   gap: 8px;
-  border-top: 1px solid #e3e9f0;
+  border-top: 1px solid var(--sp-border);
   padding-top: 14px;
 }
 
 .login-panel .login-link-button {
-  min-height: 32px;
+  min-height: var(--sp-control-height);
   justify-content: flex-start;
   padding: 2px 0;
-  color: #0c5598;
+  color: var(--sp-primary);
   background: transparent;
   text-align: left;
 }
 
 .login-panel .login-link-button:hover {
-  color: #083f73;
+  color: var(--sp-primary-hover);
   text-decoration: underline;
 }
 
 .login-panel .login-link-button:focus-visible {
   border-radius: 3px;
-  outline: 3px solid rgba(12, 102, 183, 0.18);
+  outline: 2px solid var(--sp-focus);
   outline-offset: 2px;
 }
 
 .login-alternate-actions p {
   margin: 4px 0 0;
-  color: #667085;
+  color: var(--sp-muted);
   font-size: 0.8rem;
   line-height: 1.4;
 }
@@ -249,36 +246,36 @@ button:disabled {
 }
 
 .configuration-page {
-  background: #f3f6f9;
+  background: var(--sp-canvas);
 }
 
 .configuration-panel {
   display: grid;
   width: min(100%, 520px);
   gap: 16px;
-  border: 1px solid #d8e0ea;
-  border-radius: 8px;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-panel-radius);
   padding: 28px;
-  background: #ffffff;
-  box-shadow: 0 18px 45px rgba(24, 33, 50, 0.12);
+  background: var(--sp-surface);
+  box-shadow: var(--sp-shadow);
 }
 
 .configuration-panel h1 {
   margin: 0;
-  color: #111827;
+  color: var(--sp-heading);
   font-size: 1.45rem;
   letter-spacing: 0;
 }
 
 .configuration-panel p {
   margin: 0;
-  color: #536276;
+  color: var(--sp-muted);
   line-height: 1.5;
 }
 
 .configuration-panel code {
   overflow-wrap: anywhere;
-  border-radius: 6px;
+  border-radius: var(--sp-control-radius);
   padding: 10px 12px;
   color: #7a1616;
   background: #fff1f1;

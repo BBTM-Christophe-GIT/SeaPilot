@@ -5,9 +5,7 @@ import App from './App';
 import { AuthProvider } from './features/auth/AuthProvider';
 import { ApplicationLogoProvider } from './features/branding/ApplicationLogoProvider';
 import './styles/index.css';
-import './styles/design-tokens.css';
-import './styles/module-ribbon.css';
-import './styles/module-design.css';
+import './styles/design-system.css';
 
 window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault();

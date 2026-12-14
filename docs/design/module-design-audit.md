@@ -1,6 +1,8 @@
-# Audit de cohérence visuelle des modules SeaPilot
+# Audit historique de cohérence visuelle des modules SeaPilot
 
 Date : 7 octobre 2026. Base inspectée : `origin/main`, commit `062ce19` (version 3.67.9), dans le worktree propre de la demande.
+
+La [charte graphique de SeaPilot](./design-system.md) régit les modifications d’interface actuelles. Cet audit conserve l’inventaire et les constats de la version examinée en octobre 2026.
 
 ## Périmètre et niveau de preuve
 
@@ -58,7 +60,7 @@ Sous-routes à vérifier séparément : `/modules/lifting/apparaux`, `/modules/l
 
 Surfaces transversales : `/login`, `/auth/update-password` (`.login-page`, `.login-panel`) ; `/manual/:moduleKey?` (`.user-manual`, `.manual-header`) ; `AppShell` (`.sidebar`, `.topbar`, `.content-area`, `.user-avatar`) ; `ModuleRibbon`, `AppDialog` et `AppContextMenu`. Les fichiers d'export PDF/Word/Excel et les feuilles de style de document restent hors normalisation du chrome applicatif.
 
-## Constats du code
+## Constats du code à la version auditée
 
 1. **Trois noirs différents dans le cadre applicatif.** `styles/index.css` donne à `.sidebar` un fond `#030303` avec un halo radial bleu et à `.topbar` un fond `#050505`. `components/SeaPilotLogo.css` donne à `.seapilot-logo` le noir `#000`. Un token de cadre noir `#000` et un fond uni éliminent cette différence sans changer la navigation.
 2. **Pas de palette sémantique commune.** L'action primaire utilise notamment `#0c5598` en KPI/Disciplinaires, `#0964d9` en Projets, `#3f63e9` en DPR, `#0b7d86` en Audits, `#126d7c` en Notes de frais, `#12364b` en Organigramme et `#16394b` en Levage. Un même rôle visuel prend donc plusieurs couleurs sans raison métier. Les couleurs d'état et les accents de familles, eux, portent une information à préserver.
@@ -70,7 +72,7 @@ Surfaces transversales : `/login`, `/auth/update-password` (`.login-page`, `.log
 8. **Rubans partiellement mutualisés.** `ModuleRibbon` utilise les classes `.planning-module-toolbar`, `.planning-ribbon-*` ; Planning, Achats, Certificats et Notes de frais partagent déjà cette base. Les outils Temps de travail, Projets et Procédures restent spécifiques. Les apparences peuvent être alignées, mais l'organisation, les groupes, le nombre de lignes et les commandes doivent rester identiques.
 9. **Photo utilisateur existante non représentée dans le shell.** Le déclencheur du menu utilisateur rend seulement les initiales dans `.user-avatar`. `CurrentPersonSummary` ne transporte actuellement pas de photo. La RH dispose déjà d'un modèle et d'un affichage de portraits ; la photo du compte doit réutiliser la source autorisée existante, avec les initiales comme repli, sans introduire d'écran ou d'action de gestion de photo.
 
-## Règle de cohérence proposée
+## Règle de cohérence proposée en octobre 2026 (historique)
 
 Le design commun définit des **rôles visuels**, pas une composition métier unique. Les futurs modules reprennent les tokens du socle et les composants partagés ; leur disposition peut varier quand les données ou les tâches l'exigent.
 

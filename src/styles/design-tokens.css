@@ -1,21 +1,21 @@
-/* SeaPilot interface tokens. Business statuses and exported documents keep their own palettes. */
+/* SeaPilot Apple interface. Document exports and business statuses have dedicated palettes. */
 :root {
   --sp-shell: #000000;
-  --sp-canvas: #f3f6f9;
+  --sp-canvas: #f5f5f7;
   --sp-surface: #ffffff;
-  --sp-surface-subtle: #fbfcfe;
-  --sp-text: #182132;
-  --sp-heading: #111827;
-  --sp-muted: #536276;
-  --sp-border: #d8e0ea;
-  --sp-border-strong: #c7d2df;
-  --sp-primary: #0c5598;
-  --sp-primary-hover: #083f73;
-  --sp-primary-soft: #eaf3fc;
+  --sp-surface-subtle: #fafafc;
+  --sp-text: #25252a;
+  --sp-heading: #1d1d1f;
+  --sp-muted: #575760;
+  --sp-border: #dedee4;
+  --sp-border-strong: #c7c7cf;
+  --sp-primary: #0058c9;
+  --sp-primary-hover: #00469f;
+  --sp-primary-soft: #eaf3ff;
   --sp-success: #25815f;
   --sp-map-isolated-point: #a87a00;
   --sp-map-isolated-point-label: #755700;
-  --sp-focus: #0c66b7;
+  --sp-focus: #0063d8;
   --sp-warning: #b45309;
   --sp-warning-soft: #fff3df;
   --sp-danger: #b42318;
@@ -28,11 +28,11 @@
   --sp-category-billing: #996600;
   --sp-category-marine: #087f83;
   --sp-category-other: var(--sp-muted);
-  --sp-font: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --sp-title-size: 1.75rem;
+  --sp-font: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
+  --sp-title-size: 1.875rem;
   --sp-subtitle-size: .875rem;
-  --sp-control-radius: 6px;
-  --sp-panel-radius: 8px;
+  --sp-control-radius: 8px;
+  --sp-panel-radius: 14px;
   --sp-control-height: 40px;
   --sp-space-1: 4px;
   --sp-space-2: 8px;
@@ -40,5 +40,35 @@
   --sp-space-4: 16px;
   --sp-space-5: 20px;
   --sp-space-6: 24px;
-  --sp-shadow: 0 2px 8px rgb(24 33 50 / 4%);
+  --sp-shadow: 0 1px 2px rgb(29 29 31 / 4%), 0 6px 18px rgb(29 29 31 / 5%);
+
+  /* Navigation, menus and grouped controls */
+  --sp-shell-line: #2b2b30;
+  --sp-shell-text: #f5f5f7;
+  --sp-shell-muted: #acacb5;
+  --sp-shell-hover: #202025;
+  --sp-shell-selected: #132e50;
+  --sp-shell-accent: #8dbdff;
+  --sp-shell-bar-height: 60px;
+  --sp-shell-rail-width: 264px;
+  --sp-shell-rail-compact-width: 74px;
+  --sp-shell-workspace-gutter: var(--sp-space-6);
+  --sp-shell-popover-shadow: 0 3px 8px rgb(29 29 31 / 8%), 0 18px 48px rgb(29 29 31 / 16%);
+  --sp-control-fill: color-mix(in srgb, var(--sp-canvas) 75%, var(--sp-border));
+  --sp-panel-edge: inset 0 1px 0 rgb(255 255 255 / 75%);
+  --sp-segment-shadow: 0 1px 3px rgb(25 31 44 / 13%);
+  --sp-sheet-shadow: 0 18px 55px rgb(25 31 44 / 19%);
+  --sp-scrim: rgb(25 31 44 / 38%);
+  --sp-scrim-strong: rgb(25 31 44 / 54%);
+  --sp-pill-radius: 999px;
+  --sp-icon-radius: 12px;
+  --sp-drawer-radius: 20px;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --sp-border: #9c9ca4;
+    --sp-shell-line: #727278;
+    --sp-shell-muted: #d3d3da;
+  }
 }

@@ -1,0 +1,9 @@
+/* Shared SeaPilot interface. Load after legacy styles at every entry point. */
+@import './design-tokens.css';
+@import './module-ribbon.css';
+@import './module-design.css';
+@import './apple-shell.css' screen;
+@import './apple-modules.css';
+@import './apple-operations.css';
+@import './apple-management.css';
+@import './apple-qhse.css';

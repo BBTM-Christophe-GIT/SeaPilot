@@ -23,17 +23,26 @@ Never include unrelated local changes, secrets, or generated credentials in a co
 Before every production release, update the version in `package.json` and
 `src/config/appVersion.ts` together, including the dated build identifier.
 
-## Shared module design
+## Official SeaPilot design system
 
-For every module design change or new module, follow `docs/design/design-system.md`.
-Use the shared `--sp-*` tokens from `src/styles/design-tokens.css` and the shared
-interface classes in `src/styles/module-design.css`; reuse `ModuleRibbon`,
-`AppDialog`, `AppContextMenu` and `UserAvatar` where applicable. Do not introduce
-independent colors, typography, radii or shadows for module chrome. Sidebar,
-topbar and SeaPilot logo backgrounds all use `--sp-shell` (`#000000`).
-Preserve business status palettes, document/export layouts, dense timeline
-geometry, hidden headings, permissions and every existing feature. Verify desktop
-and mobile rendering and the actual role-specific fixtures before delivery.
+Follow [the SeaPilot design system (Apple theme)](docs/design/design-system.md) for every
+change that affects the interface. This includes new or edited content, existing
+and new modules, the home page, navigation, dialogs and menus, and each variant
+for viewport size, permissions and interaction state. Apply the same design
+system by default in product and preview builds.
+
+Load the shared styles through `src/styles/design-system.css`. Use the
+`--sp-*` tokens in `src/styles/design-tokens.css` and the shared interface
+classes and components. Reuse `ModuleRibbon`, `AppDialog`, `AppContextMenu`
+and `UserAvatar` where applicable. Use `--sp-shell` (`#000000`) for the sidebar,
+topbar and SeaPilot logo backdrop. Add common appearance rules to the shared
+styles and keep feature CSS focused on its layout and business needs.
+
+Preserve business status colors and text, document and export layouts, dense
+timeline geometry, intentionally hidden headings, permissions and functional
+behavior unless the request explicitly changes them. Run `pnpm check:design`
+for interface changes. Verify desktop and mobile layouts, keyboard interactions,
+visible focus, relevant states and the real role-specific fixtures before delivery.
 
 ## Profile-specific UI verification
 

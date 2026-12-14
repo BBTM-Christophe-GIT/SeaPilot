@@ -3,10 +3,10 @@
   display: grid;
   min-width: 0;
   min-height: 154px;
-  border: 1px solid var(--sp-border, #d8e0ea);
-  border-radius: var(--sp-panel-radius, 8px);
-  background: var(--sp-surface, #fff);
-  box-shadow: var(--sp-shadow, 0 2px 8px rgb(24 33 50 / 4%));
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-panel-radius);
+  background: var(--sp-surface);
+  box-shadow: var(--sp-shadow);
   grid-template-rows: minmax(0, 1fr);
   align-items: stretch;
   gap: 0;
@@ -21,9 +21,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  border-bottom: 1px solid var(--sp-border, #d8e0ea);
+  border-bottom: 1px solid var(--sp-border);
   padding: 6px 9px 6px 11px;
-  background: var(--sp-surface-subtle, #fbfcfe);
+  background: var(--sp-surface-subtle);
 }
 
 .planning-ribbon-scroll {
@@ -55,7 +55,7 @@
   min-width: max-content;
   flex: 0 0 auto;
   grid-template-rows: minmax(0, 1fr) 20px;
-  border-right: 1px solid var(--sp-border, #d8e0ea);
+  border-right: 1px solid var(--sp-border);
   padding: 3px 4px 0;
 }
 
@@ -96,7 +96,7 @@
   align-self: end;
   overflow: hidden;
   padding: 3px 5px 4px;
-  color: var(--sp-muted, #536276);
+  color: var(--sp-muted);
   font-size: .56rem;
   font-weight: 830;
   letter-spacing: .045em;
@@ -117,25 +117,25 @@
   align-content: center;
   gap: 3px;
   border: 1px solid transparent;
-  border-radius: var(--sp-control-radius, 6px);
+  border-radius: var(--sp-control-radius);
   padding: 5px 5px 4px;
-  color: var(--sp-text, #182132);
+  color: var(--sp-text);
   background: transparent;
   font: inherit;
-  font-family: var(--sp-font, Inter, ui-sans-serif, system-ui, sans-serif);
+  font-family: var(--sp-font);
   cursor: pointer;
 }
 
 .planning-ribbon-command:hover,
 .planning-ribbon-command:focus-visible {
-  color: var(--sp-primary, #0c5598);
-  border-color: var(--sp-border-strong, #c7d2df);
+  color: var(--sp-primary);
+  border-color: var(--sp-border-strong);
   outline: 0;
-  background: var(--sp-primary-soft, #eaf3fc);
+  background: var(--sp-primary-soft);
 }
 
 .planning-ribbon-command:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--sp-focus, #0c66b7);
+  box-shadow: inset 0 0 0 1px var(--sp-focus);
 }
 
 .planning-ribbon-command:disabled {
@@ -149,7 +149,7 @@
   width: 28px;
   height: 25px;
   place-items: center;
-  color: var(--sp-primary, #0c5598);
+  color: var(--sp-primary);
 }
 
 .planning-ribbon-command-icon em {
@@ -189,8 +189,8 @@
   min-height: 30px;
   grid-template-rows: none;
   gap: 6px;
-  border-color: var(--sp-border, #d8e0ea);
-  border-radius: var(--sp-control-radius, 6px);
+  border-color: var(--sp-border);
+  border-radius: var(--sp-control-radius);
   padding: 4px 9px;
   background: #fff;
 }

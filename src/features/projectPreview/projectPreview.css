@@ -1,15 +1,13 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;550;600;650;700&display=swap");
-
 :root {
-  font-family: Inter, "Segoe UI", sans-serif;
-  color: #18283f;
-  background: #f3f6fa;
+  font-family: var(--sp-font);
+  color: var(--sp-text);
+  background: var(--sp-canvas);
   font-synthesis: none;
   font-size: 14px;
   line-height: 1.5;
-  --pp-blue: #0964d9;
-  --pp-line: #e0e7ef;
-  --pp-muted: #6c7b90;
+  --pp-blue: var(--sp-primary);
+  --pp-line: var(--sp-border);
+  --pp-muted: var(--sp-muted);
 }
 * {
   box-sizing: border-box;
@@ -554,7 +552,7 @@ main {
   bottom: -1px;
   height: 3px;
   border-radius: 3px 3px 0 0;
-  background: #0964d9;
+  background: var(--sp-primary);
   left: 0;
   right: 0;
 }
