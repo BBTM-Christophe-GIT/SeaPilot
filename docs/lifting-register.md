@@ -18,6 +18,10 @@ Le PDF final est automatiquement enregistré dans le compartiment privé `fleet-
 | Apparaux | 08.3 - Accessoires de levage |
 | Remorques maritimes | 08.5 - Remorques |
 
+**Certificats flotte** affiche le dernier rapport finalisé pour chaque société, navire et section. La date de visite fait foi. Pour deux visites le même jour, la dernière publication l’emporte, puis la référence LEV en cas d’égalité. Un brouillon, une nouvelle tentative de la même publication ou un échec du dépôt du PDF laisse la copie courante en place.
+
+Le remplacement retire l’ancienne fiche des listes actives, du planning, des projets et des prochains rappels d’échéance. Le registre conserve le rapport d’origine dans **Contrôles et rapports**. Le PDF privé, ses dates, ses versions et ses éventuels écarts restent rattachés au contrôle. Chaque section est indépendante. Les certificats individuels de matériel ne sont pas remplacés.
+
 Les alertes d’échéance existantes des certificats s’appliquent. Le statut de validité documentaire ne remplace pas les réserves et décisions de chaque matériel dans le PDF.
 
 ## Matrice d’inspection
@@ -105,7 +109,15 @@ Les tables `lifting_inventory`, `lifting_inspections`, `lifting_inspection_entri
 
 La révision du contrôle protège contre l’écrasement par un deuxième appareil et contre la publication d’un PDF devenu obsolète. La création du certificat, de sa version et la finalisation du contrôle sont atomiques et idempotentes. En cas de réponse réseau incertaine, un fichier temporaire peut rester stocké ; le client ne supprime jamais un PDF qui pourrait déjà être rattaché à un rapport finalisé.
 
-La liste distingue les contrôles par leur référence `LEV-<id>` et leur date d’émission. Les noms des nouveaux PDF contiennent la date et cette référence afin de permettre plusieurs classements dans Certificats flotte, même le même jour. L’année reste un filtre ; elle ne limite plus le nombre de contrôles. Un nouveau contrôle ne prolonge ni ne modifie la validité du précédent.
+La liste distingue les contrôles par leur référence `LEV-<id>` et leur date d’émission. Les noms des nouveaux PDF contiennent la date et cette référence pour distinguer les visites dans l’historique, même le même jour. L’année reste un filtre ; elle ne limite plus le nombre de contrôles. Un nouveau contrôle ne prolonge ni ne modifie la validité du précédent.
+
+### Reprise des rapports dans Certificats flotte
+
+La migration [20261215113034](../supabase/migrations/20261215113034_current_lifting_fleet_reports.sql) de la version 3.142.1 installe le déclencheur interne `lifting_report_after_publication`. Il s’exécute dans la transaction de publication, après la création de la fiche et de sa version. Un verrou par société, navire et registre sérialise les publications concurrentes. Seule la fiche de la copie remplacée passe à `is_active_fleet = false`.
+
+La reprise utilise le lien entre visite et certificat et vérifie que le chemin du PDF correspond. Pour les anciens imports SharePoint sans lien, elle cible uniquement les intitulés de registre ou de contrôle interne correspondants dans le dossier 08 ou la sous-catégorie concernée. Elle écarte les versions renouvelées et les documents plus récents. Si la date d’émission manque, l’échéance de l’ancien rapport doit être connue et antérieure ou égale à la nouvelle. Sans remplacement publié, le document est conservé.
+
+Les tests SQL `lifting_inventory_workflow_test.sql` et `fleet_certificate_vessel_categories_test.sql` couvrent ces règles avec annulation des écritures.
 
 ## Supprimer un brouillon
 

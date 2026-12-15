@@ -1057,6 +1057,7 @@ export async function fetchProjectVesselCertificates(
     .from('fleet_certificates')
     .select(PROJECT_VESSEL_CERTIFICATE_SELECT)
     .eq('vessel_id', vesselId)
+    .eq('is_active_fleet', true)
     .order('updated_at', { ascending: false });
   if (error) throw new Error(error.message || 'Impossible de charger les titres administratifs du navire.');
   return mapProjectVesselCertificateRows((data || []) as unknown as ProjectVesselCertificateRow[]);

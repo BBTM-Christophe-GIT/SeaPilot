@@ -425,7 +425,7 @@ function createClient(options: {
       };
     }
     if (table === 'fleet_certificates') {
-      return { select: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: options.certificates ?? [], error: null }) }) };
+      return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnThis(), order: vi.fn().mockResolvedValue({ data: options.certificates ?? [], error: null }) }) };
     }
     if (table === 'hr_documents') {
       return { select: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: options.hrDocuments ?? [], error: null }) }) };

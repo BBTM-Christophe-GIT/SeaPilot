@@ -24,6 +24,8 @@ declare
   inspection_revision integer;
   report_path text;
   lifting_certificate bigint;
+  prior_register bigint;
+  unrelated bigint[];
 begin
   select id into strict company from public.companies where code = 'bbtm';
   insert into public.companies (code, name)
@@ -244,14 +246,34 @@ begin
       );
       report_path := company || '/IDF-CERT/lifting/' || inspection || '/' || inspection_revision || '-fixture.pdf';
       execute 'reset role';
+      -- Legacy SharePoint registers lived alongside unrelated documents in the parent folder.
+      insert into public.fleet_certificates(company_id, vessel_id, category_key, title, source_label, expires_on)
+        values (company, river, '08-levage', 'Registre des Apparaux de Levage - 2025', 'sharepoint-iqy', current_date + 7)
+        returning id into prior_register;
+      with protected as (
+        insert into public.fleet_certificates(company_id, vessel_id, category_key, title, source_label, expires_on)
+        values
+          (company, river, '08-levage', 'Examen à fond - Apparaux de levage - 2025', 'sharepoint-iqy', current_date + 7),
+          (company, river, '08-levage', 'Contrôle Interne des Remorques - 2025', 'sharepoint-iqy', current_date + 7),
+          (company, river, '08-levage', 'Registre des Apparaux de Levage', 'sharepoint-iqy', current_date + 500),
+          (company, maritime, '08-levage', 'Registre des Apparaux de Levage', 'sharepoint-iqy', current_date + 7)
+        returning id
+      ) select array_agg(id) into unrelated from protected;
       insert into storage.objects (bucket_id, name, metadata)
         values ('fleet-certificates', report_path, '{"mimetype":"application/pdf","size":100}');
       execute 'set local role authenticated';
       lifting_certificate := public.publish_lifting_inspection(inspection, inspection_revision, report_path, 'fixture.pdf', 100);
       assert exists (
         select 1 from public.fleet_certificates
-        where id = lifting_certificate and vessel_id = river and category_key = '08-3-accessoires-levage'
+        where id = lifting_certificate and is_active_fleet and vessel_id = river and category_key = '08-3-accessoires-levage'
       ), 'Lifting report could not publish for a river vessel';
+      assert (select not is_active_fleet from public.fleet_certificates where id = prior_register),
+        'A replacement must retire the matching SharePoint register';
+      assert (select count(*) from public.fleet_certificates where id = any(unrelated) and is_active_fleet) = 4,
+        'Other registers, independent certificates, newer reports and other vessels must survive';
+      assert not has_function_privilege('authenticated',
+        'private.retire_previous_lifting_reports(bigint,bigint,text)', 'execute'),
+        'Report retirement is internal to publication';
     end if;
 
     execute 'reset role';

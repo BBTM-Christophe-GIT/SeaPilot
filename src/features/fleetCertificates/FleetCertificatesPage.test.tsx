@@ -118,7 +118,7 @@ function createClient(
   const client = {
     rpc, storage: { from: vi.fn().mockReturnValue(storageApi) },
     from: vi.fn().mockImplementation((table: string) => {
-      if (table === 'fleet_certificates') return { select: vi.fn().mockReturnValue({ order: vi.fn().mockReturnValue({ order: certificateRead }) }) };
+      if (table === 'fleet_certificates') return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnThis(), order: vi.fn().mockReturnValue({ order: certificateRead }) }) };
       if (table === 'fleet_certificate_versions') return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockImplementation((_column: string, certificateId: number) => ({ order: vi.fn().mockImplementation(() => versionRead(certificateId)) })) }) };
       if (table === 'fleet_certificate_findings') return { select: vi.fn().mockResolvedValue({ data: findingRows, error: null }), insert: vi.fn(), update: findingUpdate };
       if (table === 'fleet_certificate_finding_attachments') return { select: vi.fn().mockResolvedValue({ data: [], error: null }), insert: attachmentInsert };

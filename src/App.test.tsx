@@ -158,6 +158,7 @@ describe('App', () => {
       if (table === 'fleet_certificates') {
         return {
           select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnThis(),
             order: vi.fn().mockReturnValue({
               order: vi.fn().mockResolvedValue({
                 data: [

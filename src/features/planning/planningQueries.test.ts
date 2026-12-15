@@ -488,7 +488,7 @@ describe('fetchPlanningOverview', () => {
       }
 
       if (table === 'fleet_certificates' || table === 'planning_rules') {
-        return { select: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: [], error: null }) }) };
+        return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnThis(), order: vi.fn().mockResolvedValue({ data: [], error: null }) }) };
       }
 
       if (table === 'hr_documents') {
@@ -639,7 +639,7 @@ describe('fetchPlanningOverview', () => {
       }
 
       if (table === 'fleet_certificates' || table === 'planning_rules') {
-        return { select: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: [], error: null }) }) };
+        return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnThis(), order: vi.fn().mockResolvedValue({ data: [], error: null }) }) };
       }
 
       if (table === 'hr_documents') {
