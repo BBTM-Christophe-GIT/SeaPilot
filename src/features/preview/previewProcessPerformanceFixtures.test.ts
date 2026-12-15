@@ -2,13 +2,25 @@ import { describe, expect, it } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { previewSupabaseClient } from './previewSupabaseClient';
 import { fetchProcessPerformance, fetchProcessPerformanceDashboard } from '../home/processPerformanceQueries';
-import { performanceToday } from '../home/processPerformance';
+import { performanceToday, type ProcessPerformance } from '../home/processPerformance';
 import { createLsaPreviewClient } from '../lsa/lsaPreview';
 import { loadRegisterPerformance } from '../home/processPerformanceRegisters';
 import type { ProcessPerformanceScope } from '../home/processPerformanceScope';
 
 const MODULES = ['humanResources', 'annualReviews', 'purchaseRequests', 'internalAudits', 'certificates', 'procedures',
   'chemicals', 'emergencyExercises', 'lsa', 'pharmacy', 'lifting', 'medicalLogbook'] as const;
+
+function safety(processes: ProcessPerformance[]) {
+  const axis = processes.find((process) => process.key === 'emergencyExercises')!;
+  expect(axis.label).toBe('Sécurité');
+  expect(axis.criteria.map((criterion) => criterion.id)).toEqual(['emergencyExercises', 'lsa', 'pharmacy', 'chemicals', 'tf', 'tg']);
+  expect(processes.some((process) => ['lsa', 'pharmacy', 'chemicals'].includes(process.key))).toBe(false);
+  return axis;
+}
+
+function lsaTasks(processes: ProcessPerformance[]) {
+  return safety(processes).tasks.filter(({ id }) => id.startsWith('lsa-'));
+}
 
 describe('administrator design preview for process performance', () => {
   it('shows coherent canonical register data, a real multi-axis polygon and synthetic interview evidence states', async () => {
@@ -59,12 +71,16 @@ describe('administrator design preview for process performance', () => {
     const office = dashboard.entities.find((entity) => entity.assetKind === 'office')!;
     const quay = dashboard.entities.find((entity) => entity.assetKind === 'quay')!;
     expect(goury.id).toBe(1);
-    for (const key of ['lsa', 'pharmacy', 'lifting', 'internalAudits']) {
+    const registers = safety(goury.processes).safetyRegisters!;
+    for (const key of ['lsa', 'pharmacy']) {
+      expect(registers.find((process) => process.key === key)?.score, key).toEqual(expect.any(Number));
+    }
+    for (const key of ['lifting', 'internalAudits']) {
       expect(goury.processes.find((process) => process.key === key)?.score, key).toEqual(expect.any(Number));
     }
     expect(goury.processes.every((process) => process.unavailableSources.length === 0)).toBe(true);
     expect(demo.processes.find((process) => process.key === 'humanResources')?.score).toEqual(expect.any(Number));
-    expect(demo.processes.find((process) => process.key === 'chemicals')?.summary).toContain('FDS absente');
+    expect(safety(demo.processes).criteria.find((item) => item.id === 'chemicals')?.detail).toContain('FDS absente');
     expect(office.processes.find((process) => process.key === 'internalAudits')?.score).toEqual(expect.any(Number));
     expect(quay.processes.find((process) => process.key === 'internalAudits')?.score).toEqual(expect.any(Number));
 
@@ -73,15 +89,15 @@ describe('administrator design preview for process performance', () => {
     const nativeGoury = (nativeVessels as { id: number; name: string }[]).find((vessel) => vessel.name === 'GOURY')!;
     const scope: ProcessPerformanceScope = { kind: 'watch', label: 'GOURY', personId: null, personIds: [], vesselIds: [nativeGoury.id], vesselNames: ['GOURY'], watchGroups: [] };
     const [nativeLsa] = await loadRegisterPerformance(nativeClient, ['lsa'], scope, today);
-    const dashboardLsa = goury.processes.find((process) => process.key === 'lsa')!;
+    const dashboardLsa = registers.find((process) => process.key === 'lsa')!;
+    const tasks = lsaTasks(goury.processes);
     expect(dashboardLsa.score).toBe(nativeLsa.score);
     expect(dashboardLsa.criteria).toEqual(nativeLsa.criteria);
-    expect(dashboardLsa.tasks.map(({ title, dueOn, state }) => ({ title, dueOn, state })))
+    expect(tasks.map(({ title, dueOn, state }) => ({ title, dueOn, state })))
       .toEqual(nativeLsa.tasks.map(({ title, dueOn, state }) => ({ title, dueOn, state })));
     expect(goury.id).toBe(1);
-    expect(dashboardLsa.tasks.every((task) => task.to.includes(`vessel=${nativeGoury.id}&`))).toBe(true);
-    const fleetLsa = dashboard.processes.find((process) => process.key === 'lsa')!;
-    expect(fleetLsa.tasks.filter((task) => task.context === 'GOURY').map((task) => task.id)).toEqual(dashboardLsa.tasks.map((task) => task.id));
+    expect(tasks.every((task) => task.to.includes(`vessel=${nativeGoury.id}&`))).toBe(true);
+    expect(lsaTasks(dashboard.processes).filter((task) => task.context === 'GOURY').map((task) => task.id)).toEqual(tasks.map((task) => task.id));
   });
 
   it('keeps normal-client links untouched and adapts only preview task URLs while retaining canonical comparisons', async () => {
@@ -96,14 +112,14 @@ describe('administrator design preview for process performance', () => {
     expect(previewGoury.id).toBe(1);
     expect(previewGoury.processes.map((process) => [process.key, process.score, process.criteria]))
       .toEqual(canonicalGoury.processes.map((process) => [process.key, process.score, process.criteria]));
-    const sourceTask = canonicalGoury.processes.find((process) => process.key === 'lsa')!.tasks[0];
-    const previewTask = previewGoury.processes.find((process) => process.key === 'lsa')!.tasks[0];
+    const sourceTask = lsaTasks(canonicalGoury.processes)[0];
+    const previewTask = lsaTasks(previewGoury.processes)[0];
     expect(new URL(sourceTask.to, 'https://example.invalid').searchParams.get('vessel')).toBe('1');
     expect(new URL(previewTask.to, 'https://example.invalid').searchParams.get('vessel')).toBe('91001');
     expect(new URL(previewTask.to, 'https://example.invalid').searchParams.get('item'))
       .toBe(new URL(sourceTask.to, 'https://example.invalid').searchParams.get('item'));
     const demo = preview.entities.find((entity) => entity.name === 'M/V Démonstration')!;
-    expect(demo.processes.find((process) => process.key === 'chemicals')!.tasks[0].to).toContain('vessel=90001&product=demo-product');
+    expect(safety(demo.processes).tasks.find(({ id }) => id.startsWith('chemical-'))?.to).toContain('vessel=90001&product=demo-product');
     const auditTask = previewGoury.processes.find((process) => process.key === 'internalAudits')!.tasks[0];
     expect(auditTask.to).toBe(canonicalGoury.processes.find((process) => process.key === 'internalAudits')!.tasks[0].to);
   });
