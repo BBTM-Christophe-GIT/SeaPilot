@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor as waitForCondition } from '@testing-library/react';
+import { act, render, screen, waitFor as waitForCondition, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QhseReportComposer } from './QhseReportComposer';
@@ -10,9 +10,15 @@ vi.mock('./KpiPdfPreview', () => ({ default: () => <div title="Aperçu du rappor
 // Preparation is debounced. Allow a busy CI/Windows event loop to service that timer.
 const waitFor = (assertion: () => void) => waitForCondition(assertion, { timeout: 5000 });
 
-const prepared = { documents: [], pages: [0, 1].map((i) => ({ id: `consumption:${i}`, reportId: 'consumption', reportTitle: 'Consommation', sourceIndex: i, documentIndex: 0, number: i + 1 })) };
+function preparedPages(id: 'consumption' | 'hr-brevets' | 'home-radar', count: number) {
+  const report = QHSE_REPORT_CATALOG.find((r) => r.id === id)!;
+  return { documents: [], pages: Array.from({ length: count }, (_, i) => ({
+    id: `${id}:${i}`, reportId: id, reportTitle: report.title, sourceIndex: i, documentIndex: 0, number: i + 1,
+  })) };
+}
+const prepared = preparedPages('consumption', 2);
 const blob = new Blob(['PDF']);
-const props = () => ({ reports: [QHSE_REPORT_CATALOG.find((r) => r.id === 'consumption')!], options: {}, scopeKey: '2026:all', disabled: false, getSnapshot: vi.fn().mockResolvedValue({} as QhseReportSnapshot) });
+const props = (id = 'consumption') => ({ reports: [QHSE_REPORT_CATALOG.find((r) => r.id === id)!], options: {}, scopeKey: '2026:all', disabled: false, getSnapshot: vi.fn().mockResolvedValue({} as QhseReportSnapshot) });
 describe('QHSE report workshop', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -29,13 +35,99 @@ describe('QHSE report workshop', () => {
     await user.click(screen.getByRole('button', { name: 'Aucune page' }));
     expect(screen.getByRole('button', { name: 'Exporter 0 page en PDF' })).toBeDisabled();
     expect(screen.queryByTitle('Aperçu du rapport QHSE')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('checkbox', { name: /Page 2 · Consommation/ }));
+    await user.click(screen.getByRole('checkbox', { name: /Page 2 · .*consommations par projet/i }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Exporter 1 page en PDF' })).toBeEnabled());
     expect(assembly.composeQhseReport).toHaveBeenLastCalledWith(prepared, ['consumption:1']);
     const count = vi.mocked(assembly.composeQhseReport).mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'Exporter 1 page en PDF' }));
     expect(pdf.downloadQhseBlob).toHaveBeenCalledWith(blob, 'Rapport-QHSE-1-page.pdf');
     expect(assembly.composeQhseReport).toHaveBeenCalledTimes(count);
+  });
+  it('lets the editor select among ten RH diagrams and add or clear a general comment', async () => {
+    const user = userEvent.setup();
+    const parameters = props('hr-brevets');
+    vi.mocked(assembly.prepareQhseReport).mockResolvedValue(preparedPages('hr-brevets', 1));
+    render(<QhseReportComposer {...parameters} />);
+    const settings = within(screen.getByRole('group', { name: /Diagrammes à inclure/ }));
+    const choices = settings.getAllByRole('checkbox');
+    expect(choices).toHaveLength(10);
+    for (const choice of choices) expect(choice).toBeChecked();
+    const exits = settings.getByRole('checkbox', { name: 'Sorties tous contrats' });
+    for (const choice of choices) if (choice !== exits) await user.click(choice);
+    expect(exits).toBeChecked();
+    expect(exits).toBeDisabled();
+    await user.click(settings.getByRole('checkbox', { name: 'Effectif RH' }));
+    expect(exits).toBeEnabled();
+    const comment = settings.getByRole('textbox', { name: /Commentaire général/ });
+    expect(comment).toHaveValue('');
+    await user.type(comment, 'Bilan RH');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Exporter 1 page en PDF' })).toBeEnabled());
+    expect(parameters.getSnapshot).toHaveBeenLastCalledWith(['hr-brevets']);
+    expect(assembly.prepareQhseReport).toHaveBeenLastCalledWith(parameters.reports, {},
+      expect.objectContaining({ brevetIds: ['sorties', 'effectif'], brevetComment: 'Bilan RH' }), expect.any(Function));
+    await user.clear(comment);
+    await waitFor(() => expect(assembly.prepareQhseReport).toHaveBeenLastCalledWith(parameters.reports, {},
+      expect.objectContaining({ brevetIds: ['sorties', 'effectif'], brevetComment: '' }), expect.any(Function)));
+  });
+  it('keeps radar comments separate by year and chapter when switching the monthly chart', async () => {
+    const user = userEvent.setup();
+    const parameters = props('home-radar');
+    const years = [2025, 2026].map((year) => ({ year, asOf: `${year}-12-31`, axes: [
+      { key: 'emergencyExercises', label: 'Sécurité', score: 80, criteria: [] },
+      { key: 'maintenance', label: 'Maintenance', score: null, criteria: [] },
+    ] }));
+    vi.mocked(assembly.prepareQhseReport).mockResolvedValue({
+      ...preparedPages('home-radar', 2), radar: { scope: 'Flotte', years },
+    });
+    render(<QhseReportComposer {...parameters} scopeKey="2025,2026:all" />);
+    await waitFor(() => expect(screen.getByRole('button', { name: /Exporter 2/ })).toBeEnabled());
+    const chart = screen.getByRole('combobox', { name: 'Évolution mensuelle' });
+    expect(chart).toHaveValue('bar');
+    await user.selectOptions(chart, 'line');
+    for (const { year } of years) {
+      const summary = screen.getByText(`${year} · Commentaires facultatifs`);
+      await user.click(summary);
+      const chapters = within(summary.closest('details')!);
+      const overview = chapters.getByRole('textbox', { name: '1. Radar' });
+      const safety = chapters.getByRole('textbox', { name: '2. Sécurité' });
+      expect(overview).toHaveValue('');
+      expect(safety).toHaveValue('');
+      expect(chapters.getByRole('textbox', { name: '3. Maintenance' })).toHaveValue('');
+      if (year === 2025) await user.type(overview, 'Premier bilan');
+      await user.type(safety, `Suivi ${year}`);
+    }
+    const radarComments = { '2025:radar': 'Premier bilan', '2025:emergencyExercises': 'Suivi 2025', '2026:emergencyExercises': 'Suivi 2026' };
+    await waitFor(() => expect(assembly.prepareQhseReport).toHaveBeenLastCalledWith(parameters.reports, {},
+      expect.objectContaining({ radarChart: 'line', radarComments }), expect.any(Function)));
+    expect(parameters.getSnapshot).toHaveBeenLastCalledWith(['home-radar']);
+    await user.selectOptions(chart, 'bar');
+    await waitFor(() => expect(assembly.prepareQhseReport).toHaveBeenLastCalledWith(parameters.reports, {},
+      expect.objectContaining({ radarChart: 'bar', radarComments }), expect.any(Function)));
+    expect(screen.getByDisplayValue('Suivi 2025')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Suivi 2026')).toBeInTheDocument();
+  });
+  it('preserves the physical page title and typing focus as the preview refreshes', async () => {
+    const user = userEvent.setup();
+    const parameters = props();
+    render(<QhseReportComposer {...parameters} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: /Exporter 2/ })).toBeEnabled());
+    await user.click(screen.getByRole('tab', { name: /Pages à exporter/ }));
+    const title = screen.getByRole('textbox', { name: 'Titre de la page 2' });
+    await user.type(title, 'Eau');
+    expect(screen.queryByTitle('Aperçu du rapport QHSE')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: /Exporter 2/ })).toBeEnabled());
+    expect(title).toHaveFocus();
+    await user.keyboard(' et fuel');
+    expect(title).toHaveValue('Eau et fuel');
+    await user.click(screen.getByRole('button', { name: 'Actualiser l’aperçu' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Exporter 2/ })).toBeEnabled());
+    expect(assembly.prepareQhseReport).toHaveBeenLastCalledWith(parameters.reports, {},
+      expect.objectContaining({ pageTitles: { 'consumption:1': 'Eau et fuel' } }), expect.any(Function));
+    expect(screen.getByRole('textbox', { name: 'Titre de la page 1' })).toHaveValue('');
+    expect(screen.getByRole('textbox', { name: 'Titre de la page 2' })).toHaveValue('Eau et fuel');
+    await user.clear(title);
+    await waitFor(() => expect(assembly.prepareQhseReport).toHaveBeenLastCalledWith(parameters.reports, {},
+      expect.objectContaining({ pageTitles: { 'consumption:1': '' } }), expect.any(Function)));
   });
   it('keeps trend and forecast independent and invalidates old preview immediately', async () => {
     const user = userEvent.setup(); const parameters = props(); const { rerender } = render(<QhseReportComposer {...parameters} />);

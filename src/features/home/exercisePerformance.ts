@@ -99,7 +99,7 @@ interface Obligation {
   vesselIds: Set<number>;
 }
 
-export function buildExercisePerformance(snapshot: ExercisePerformanceSnapshot, scope: ProcessPerformanceScope, today: string): ProcessPerformance {
+export function buildExercisePerformance(snapshot: ExercisePerformanceSnapshot, scope: ProcessPerformanceScope, today: string, includeEndOfDay = false): ProcessPerformance {
   validateExerciseSnapshot(snapshot, snapshot.year);
   if (!validDate(today)) invalid();
   const asOf = today < snapshot.asOf ? today : snapshot.asOf;
@@ -136,7 +136,7 @@ export function buildExercisePerformance(snapshot: ExercisePerformanceSnapshot, 
     let closed = 0; let covered = 0; let open = 0;
     for (const obligation of obligations.values()) {
       const dueOn = endOfMonth(snapshot.year, obligation.lastMonth);
-      const isClosed = dueOn < asOf;
+      const isClosed = dueOn < asOf || (includeEndOfDay && dueOn === asOf && dueOn < snapshot.asOf);
       if (isClosed) {
         scoredPeople.add(obligation.personId);
         closed += 1;

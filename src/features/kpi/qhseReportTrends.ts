@@ -34,7 +34,7 @@ export function applyQhseChartOptions(chart: QhseReportChart, options: QhseRepor
       const my = points.reduce((sum, p) => sum + p.y, 0) / points.length;
       const slope = points.reduce((sum, p) => sum + (p.x - mx) * (p.y - my), 0) / points.reduce((sum, p) => sum + (p.x - mx) ** 2, 0);
       result.series.push({ ...series, label: `Tendance · ${series.label}`, trend: true, color: [170, 94, 22],
-        values: chart.labels.map((_, index) => eligible.includes(index) ? Math.max(0, Math.min(chart.unit === '%' ? 100 : Infinity, my + slope * (index - mx))) : null) });
+        values: chart.labels.map((_, index) => points.some((point) => point.x === index) ? Math.max(0, Math.min(chart.unit === '%' ? 100 : Infinity, my + slope * (index - mx))) : null) });
       created = true;
     });
     result.trendNote = created ? 'Tendance : régression sur les mois terminés suffisamment documentés ; losanges.' : 'Tendance indisponible : moins de 3 mois terminés suffisamment documentés.';
@@ -44,7 +44,7 @@ export function applyQhseChartOptions(chart: QhseReportChart, options: QhseRepor
     if (chart.forecastAllowed) chart.series.forEach((series) => {
       const current = chart.periods!.indexOf(cutoffMonth);
       const prior = [current - 3, current - 2, current - 1];
-      if (current < 3 || prior.some((index) => !eligible.includes(index) || series.values[index] === null)) return;
+      if (current < 3 || current === chart.periods!.length - 1 || prior.some((index) => !eligible.includes(index) || !Number.isFinite(series.values[index]))) return;
       const mean = prior.reduce((sum, index) => sum + series.values[index]!, 0) / 3;
       result.series.push({ ...series, label: `Prévision · ${series.label}`, forecast: true,
         values: chart.periods!.map((period, index) => index === current - 1 ? series.values[index] : period > cutoffMonth && period.startsWith(currentYear) ? mean : null) });

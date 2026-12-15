@@ -1,3 +1,4 @@
+import { BrevetOptions, RadarOptions } from './KpiChapterOptions';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Maximize2, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { QHSE_REPORT_FAMILIES, type QhseReportDefinition } from './qhseReportCatalog';
@@ -14,7 +15,7 @@ interface Props {
   options: QhseReportOptions;
   scopeKey: string;
   disabled: boolean;
-  getSnapshot(): Promise<QhseReportSnapshot>;
+  getSnapshot(ids: QhseReportDefinition['id'][]): Promise<QhseReportSnapshot>;
   snapshot?: QhseReportSnapshot | null;
 }
 const defaults = ['social-safety-1', 'consumption', 'training-plan'];
@@ -27,10 +28,20 @@ export function QhseReportComposer({ reports, options: baseOptions, scopeKey, di
   });
   const [activeReport, setActiveReport] = useState<string>(reports.find((r) => r.id === 'consumption')?.id || reports[0]?.id || '');
   const [tab, setTab] = useState<'reports' | 'pages'>('reports');
-  const [graphOptions, setGraphOptions] = useState<QhseReportOptions>({});
-  const options = useMemo(() => ({ ...graphOptions, ...baseOptions }), [graphOptions, baseOptions]);
+  const [settings, setSettings] = useState<{ scope: string; value: QhseReportOptions }>({ scope: scopeKey, value: {} });
+  // A new year or vessel can change both page order and the meaning of the notes.
+  const options = useMemo(() => {
+    const value = { ...settings.value, ...baseOptions };
+    if (settings.scope !== scopeKey) {
+      delete value.pageTitles;
+      delete value.brevetComment;
+      delete value.radarComments;
+    }
+    return value;
+  }, [settings, scopeKey, baseOptions]);
+  const setGraphOptions = (value: QhseReportOptions) => setSettings({ scope: scopeKey, value });
   const selectedReports = useMemo(() => reports.filter((r) => reportIds.includes(r.id)), [reports, reportIds]);
-  const [preparedState, setPreparedState] = useState<{ key: string; value: PreparedQhseReport } | null>(null);
+  const [preparedState, setPreparedState] = useState<{ key: string; selection: string; value: PreparedQhseReport } | null>(null);
   // Exclusions, rather than inclusions, preserve deliberate page choices when graphs are regenerated.
   const [excluded, setExcluded] = useState<{ scope: string; ids: string[] }>({ scope: scopeKey, ids: [] });
   const [preview, setPreview] = useState<{ key: string; blob: Blob; url: string } | null>(null);
@@ -42,11 +53,14 @@ export function QhseReportComposer({ reports, options: baseOptions, scopeKey, di
   const [expanded, setExpanded] = useState(false);
   const [zipBusy, setZipBusy] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<'selection' | 'preview'>('selection');
-  const signature = `${scopeKey}:${selectedReports.map((r) => r.id).join(',')}:${JSON.stringify(options)}:${revision}`;
+  const selectionKey = JSON.stringify([scopeKey, selectedReports.map((r) => r.id)]);
+  const signature = JSON.stringify([selectionKey, options, revision]);
   const currentSignature = useRef(signature);
   currentSignature.current = disabled ? '' : signature;
   useEffect(() => () => { currentSignature.current = ''; }, []);
   const prepared = !disabled && preparedState?.key === signature ? preparedState.value : null;
+  // Keep the controlled inputs mounted while their PDF is being regenerated.
+  const editing = !disabled && preparedState?.selection === selectionKey ? preparedState.value : null;
   const selectedPages = useMemo(() => prepared?.pages.filter((p) => excluded.scope !== scopeKey || !excluded.ids.includes(p.id)) || [], [prepared, excluded, scopeKey]);
   const pageKey = `${signature}:${selectedPages.map((p) => p.id).join(',')}`;
   const readyPreview = !disabled && prepared && preview?.key === pageKey ? preview : null;
@@ -57,13 +71,13 @@ export function QhseReportComposer({ reports, options: baseOptions, scopeKey, di
     let active = true;
     setError(''); setStatus('Préparation de l’aperçu…');
     const timer = window.setTimeout(() => {
-      void getSnapshot().then((snapshot) => prepareQhseReport(selectedReports, snapshot, options, (done, total) => {
+      void getSnapshot(selectedReports.map((report) => report.id)).then((snapshot) => prepareQhseReport(selectedReports, snapshot, options, (done, total) => {
         if (active) setStatus(`Mise en page : ${done} / ${total} rapports`);
-      })).then((value) => { if (active) { setPreparedState({ key: signature, value }); setStatus('Assemblage des pages sélectionnées…'); } })
+      })).then((value) => { if (active) { setPreparedState({ key: signature, selection: selectionKey, value }); setStatus('Assemblage des pages sélectionnées…'); } })
         .catch(() => { if (active) { setError('Impossible de préparer le rapport. Réessayez après vérification des données.'); setStatus(''); } });
     }, 300);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [disabled, signature, selectedReports, options, getSnapshot]);
+  }, [disabled, signature, selectionKey, selectedReports, options, getSnapshot]);
 
   useEffect(() => {
     if (!prepared || !selectedPages.length) return;
@@ -92,7 +106,7 @@ export function QhseReportComposer({ reports, options: baseOptions, scopeKey, di
     setZipBusy(true);
     const requestKey = signature;
     try {
-      const snapshot = await getSnapshot();
+      const snapshot = await getSnapshot(selectedReports.map((report) => report.id));
       const blob = await buildQhseReportArchive(selectedReports, snapshot, undefined, options);
       if (currentSignature.current === requestKey) downloadQhseBlob(blob, qhseReportArchiveFileName(snapshot));
     } catch { if (currentSignature.current === requestKey) setError('Impossible de préparer l’archive ZIP.'); }
@@ -112,13 +126,34 @@ export function QhseReportComposer({ reports, options: baseOptions, scopeKey, di
           <div className="kpi-report-list">{QHSE_REPORT_FAMILIES.map((family) => {
             const group = reports.filter((r) => r.family === family);
             return group.length ? <fieldset key={family}><legend>{family}</legend>{group.map((report) => <div className={`kpi-report-row${activeReport === report.id ? ' is-active' : ''}`} key={report.id}>
-              <input type="checkbox" aria-label={`Inclure ${report.title}`} checked={reportIds.includes(report.id)} onChange={(event) => setReportIds((ids) => event.target.checked ? [...ids, report.id] : ids.filter((id) => id !== report.id))} />
+              <input type="checkbox" aria-label={`Inclure ${report.title}`} checked={reportIds.includes(report.id)} onChange={(event) => {
+                const checked = event.target.checked;
+                setReportIds((ids) => checked ? [...ids, report.id] : ids.filter((id) => id !== report.id));
+                if (checked) setActiveReport(report.id);
+              }} />
               <button aria-label={`Régler ${report.title}`} aria-pressed={activeReport === report.id} onClick={() => setActiveReport(report.id)} title={report.description}><span>{shortTitle(report)}</span><small>{prepared?.pages.filter((p) => p.reportId === report.id).length || '—'} p.</small><ChevronRight size={14} /></button>
             </div>)}</fieldset> : null;
           })}</div>
-          {editedReport && <div className="kpi-report-settings"><h3><SlidersHorizontal size={15} />{shortTitle(editedReport)}</h3><QhseGraphOptions reportId={editedReport.id} value={options} availability={availability} disabled={disabled} onChange={setGraphOptions} /><p>Tendance : évolution observée. Prévision : mois futurs en pointillés. Les totaux restent réels.</p></div>}
+          {editedReport && <div className="kpi-report-settings"><h3><SlidersHorizontal size={15} />{shortTitle(editedReport)}</h3>
+            {editedReport.id === 'hr-brevets' ? <BrevetOptions value={options} disabled={disabled} onChange={setGraphOptions} />
+              : editedReport.id === 'home-radar' ? <RadarOptions value={options} disabled={disabled} onChange={setGraphOptions}
+                included={reportIds.includes('home-radar')} radar={editing?.radar} />
+              : <QhseGraphOptions reportId={editedReport.id} value={options} availability={availability} disabled={disabled} onChange={setGraphOptions} />}
+          </div>}
         </> : <><div className="kpi-selection-actions"><span>{prepared ? `${selectedPages.length} / ${prepared.pages.length} pages` : 'Calcul des pages…'}</span><button disabled={!prepared} onClick={() => setExcluded({ scope: scopeKey, ids: [] })}>Toutes les pages</button><button disabled={!prepared} onClick={() => setExcluded({ scope: scopeKey, ids: prepared?.pages.map((p) => p.id) || [] })}>Aucune page</button></div>
-          <div className="kpi-physical-pages">{prepared ? prepared.pages.map((p) => <label key={p.id}><input type="checkbox" checked={selectedPages.some((page) => page.id === p.id)} onChange={(e) => togglePage(p.id, e.target.checked)} /><span><strong>Page {p.number} · {p.reportTitle}</strong><small>Page {p.sourceIndex + 1} de ce rapport</small></span></label>) : <p>Les pages exactes apparaîtront après la mise en page.</p>}</div><p className="kpi-pages-note">Vous pouvez conserver une seule page. Le PDF final est renuméroté à partir de 1.</p></>}
+          <div className="kpi-physical-pages">{editing ? editing.pages.map((p) => {
+            const original = reports.find((r) => r.id === p.reportId)?.title || p.reportTitle;
+            const checked = excluded.scope !== scopeKey || !excluded.ids.includes(p.id);
+            return <div key={p.id} className="kpi-page-choice">
+              <label><input type="checkbox" checked={checked} onChange={(e) => togglePage(p.id, e.target.checked)} />
+                <span><strong>Page {p.number} · {original}</strong><small>Page {p.sourceIndex + 1} de ce rapport</small></span>
+              </label>
+              <input type="text" aria-label={`Titre de la page ${p.number}`} maxLength={60} placeholder={original}
+                value={options.pageTitles?.[p.id] ?? ''} disabled={!checked} onChange={(event) =>
+                  setGraphOptions({ ...options, pageTitles: { ...options.pageTitles, [p.id]: event.target.value } })} />
+            </div>;
+          }) : <p>Les pages exactes apparaîtront après la mise en page.</p>}</div>
+          <p className="kpi-pages-note">Modifiez le titre de chaque page ou effacez-le pour retrouver le titre d’origine. La numérotation s’ajuste à votre sélection.</p></>}
       </section>
       <section className="kpi-panel kpi-preview-panel" aria-label="Aperçu avant export">
         <header><div><FileText size={17} /><strong>Aperçu du rapport</strong><span>{readyPreview ? `${selectedPages.length} page(s) · A4` : 'A4'}</span></div></header>

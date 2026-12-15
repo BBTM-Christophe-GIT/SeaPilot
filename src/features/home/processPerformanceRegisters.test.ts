@@ -176,6 +176,22 @@ describe('Permission-scoped register performance', () => {
     expect(fixture.from.mock.calls.map(([table]) => table)).toEqual(['lifting_inventory']);
   });
 
+  it('never applies a future FDS or an inventory version to a previous month', async () => {
+    const { client } = fixtureClient({
+      chemical_products: [
+        { id: 'one', vessel_id: 2, storage_location: 'A', deleted_at: null, updated_at: '2026-01-03T08:00:00Z' },
+        { id: 'two', vessel_id: 2, storage_location: '', deleted_at: null, updated_at: '2026-03-01T08:00:00Z' },
+      ],
+      chemical_attachments: [{ id: 'a', product_id: 'one', kind: 'fds', created_at: '2026-01-31T23:30:00Z' }],
+    });
+    const data = new Map<string, Promise<unknown>>();
+    await loadRegisterPerformance(client, ['chemicals'], watch, '2026-04-15', { data });
+    const month = async (archiveThrough: string) => (await loadRegisterPerformance(client, ['chemicals'], watch, archiveThrough, { data, archiveThrough }))[0];
+    expect((await month('2025-12-31')).score).toBeNull();
+    expect((await month('2026-01-31')).score).toBe(30);
+    expect((await month('2026-02-28')).score).toBe(100);
+  });
+
   it('measures chemical FDS and storage completeness using scoped attachment metadata only', async () => {
     const fixture = fixtureClient({ chemical_products: [
       { id: 'one', vessel_id: 2, brand: 'A', product_type: 'Nettoyant', storage_location: 'Local A' },
@@ -184,7 +200,7 @@ describe('Permission-scoped register performance', () => {
     const [process] = await loadRegisterPerformance(fixture.client, ['chemicals'], watch, '2026-11-01');
     expect(process.score).toBe(50);
     expect(process.tasks[0].to).toBe('/modules/chemicals?vessel=2&product=two');
-    expect(fixture.selections.find((selection) => selection.table === 'chemical_attachments')?.select).toBe('id,product_id,kind');
+    expect(fixture.selections.find((selection) => selection.table === 'chemical_attachments')?.select).toBe('id,product_id,kind,created_at');
   });
 
   it('reuses pharmacy expiry and numeric stock thresholds, retaining unknown unit formats for review', async () => {

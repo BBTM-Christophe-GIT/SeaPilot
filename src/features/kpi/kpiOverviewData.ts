@@ -1,7 +1,7 @@
 import type { QhseReportOptions, QhseReportSnapshot, QhseReportChart } from './qhseReportData';
 import { buildQhseReportContent } from './qhseReportData';
 import { QHSE_REPORT_CATALOG } from './qhseReportCatalog';
-import { maritimeAnnualSafety, maritimeYearSnapshot, REPORT_MONTHS, scopeMaritimeSnapshot } from './qhseMaritimeReports';
+import { actionClosedAt, maritimeAnnualSafety, maritimeYearSnapshot, REPORT_MONTHS, scopeMaritimeSnapshot } from './qhseMaritimeReports';
 import { consumptionCutoff } from './qhseConsumption';
 import { isPersonEmployedOn } from '../humanResources/peopleQueries';
 
@@ -16,17 +16,16 @@ export function buildKpiOverview(input: QhseReportSnapshot, options: QhseReportO
   const annual = maritimeAnnualSafety(snapshot, options);
   const completeHours = annual.length > 0 && annual.every((row) => row.hours !== null);
   const hours = completeHours ? annual.reduce((sum, row) => sum + row.hours!, 0) : null;
-  const ratesAvailable = completeHours && hours! > 0 && annual.every((row) => row.available);
+  const ratesAvailable = completeHours && annual.every((row) => row.available && row.hours! > 0);
   const rate = (key: 'lti' | 'lostDays' | 'tri', factor: number) => ratesAvailable
     ? annual.reduce((sum, row) => sum + row[key], 0) * factor / hours! : null;
   const cutoff = consumptionCutoff(options);
   const people = new Set(snapshot.people.filter((p) => isPersonEmployedOn(p, cutoff)).map((p) => p.id));
-  const scopedPeopleMissing = Boolean((snapshot.scope.projectIds?.length || snapshot.scope.vesselIds?.length || snapshot.scope.vesselId || snapshot.scope.projectId) && !snapshot.exposureRecords?.length);
+  const scopedPeopleMissing = Boolean((snapshot.scope.projectIds?.length || snapshot.scope.vesselIds?.length || snapshot.scope.vesselId || snapshot.scope.projectId) && !snapshot.people.length);
   const hrUnavailable = scopedPeopleMissing || snapshot.warnings.some((warning) => /^(Documents RH|Ressources humaines)/.test(warning));
   const renewals = hrUnavailable ? null : (snapshot.hrDocuments || []).filter((d) => d.personId !== null && people.has(d.personId)
     && TRAINING_CATEGORIES.includes(d.categoryKey) && d.expiresOn.startsWith(cutoff.slice(0, 7))).length;
-  const closed = (status: string) => ['closed', 'solde', 'cloture'].includes(status.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
-  const open = snapshot.actions.filter((action) => !(action.closedOn && action.closedOn <= cutoff) && !closed(action.status));
+  const open = snapshot.actions.filter((action) => !actionClosedAt(action, cutoff));
   const overdue = open.filter((action) => action.dueOn && action.dueOn < cutoff).length;
   const warnings = [...snapshot.warnings];
   if (annual.some((row) => !row.available || !row.hours)) warnings.push('Sécurité : heures absentes ou déclaration historique non exhaustive. Les taux du périmètre incomplet restent indisponibles.');
@@ -51,7 +50,7 @@ export function buildKpiSafetyChart(input: QhseReportSnapshot, key: KpiSafetyMet
         const period = `${row.year}-${String(month + 1).padStart(2, '0')}`;
         if (period > cutoff.slice(0, 7) || !row.available || !splitAvailable) return null;
         // No flat continuation through undocumented months.
-        if (!row.exposure.some((e) => e.date.startsWith(period))) return null;
+        if (!row.exposure.some((e) => e.date.startsWith(period) && e.hours > 0)) return null;
         const hours = row.exposure.filter((e) => e.date.slice(0, 7) <= period).reduce((sum, e) => sum + e.hours, 0);
         const events = row.events.filter((e) => e.date.slice(0, 7) <= period);
         const classifications = key === 'trir' ? ['FAT', 'LWDC', 'RWC', 'MTC'] : key === 'far' ? ['FAT'] : ['FAT', 'LWDC'];

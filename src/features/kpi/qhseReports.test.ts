@@ -22,12 +22,12 @@ describe('QHSE report catalog and calculations', () => {
   });
 
   it('maps every source page to a separate, stable PDF filename', () => {
-    expect(QHSE_REPORT_CATALOG.map((report) => report.sourcePage)).toEqual([1, 4, 5, 6, 7, 8, 12, 20, 21, 25, 0]);
-    expect(QHSE_REPORT_CATALOG.map((report) => report.pageNumber)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-    expect(QHSE_REPORT_CATALOG).toHaveLength(11);
-    expect(new Set(QHSE_REPORT_CATALOG.map((report) => report.pageNumber)).size).toBe(11);
+    expect(QHSE_REPORT_CATALOG.map((report) => report.sourcePage)).toEqual([1, 4, 5, 6, 7, 8, 12, 20, 21, 25, 0, 0, 0]);
+    expect(QHSE_REPORT_CATALOG.map((report) => report.pageNumber)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    expect(QHSE_REPORT_CATALOG).toHaveLength(13);
+    expect(new Set(QHSE_REPORT_CATALOG.map((report) => report.pageNumber)).size).toBe(13);
     const names = QHSE_REPORT_CATALOG.map((report) => qhseReportFileName(report, 2026, 'GOURY'));
-    expect(new Set(names).size).toBe(11);
+    expect(new Set(names).size).toBe(13);
     expect(names[0]).toBe('01-sommaire-des-rapports-qhse-2026-goury.pdf');
     expect(names[9]).toBe('10-rse-consommations-par-projet-2026-goury.pdf');
   });

@@ -1,3 +1,4 @@
+import { drawQhsePageTitle } from './qhsePageTitle';
 import autoTable from 'jspdf-autotable';
 import type { jsPDF as JsPdfType } from 'jspdf';
 import { buildQhseReportContent, type QhseReportChart, type QhseReportContent, type QhseReportOptions, type QhseReportSnapshot } from './qhseReportData';
@@ -31,7 +32,7 @@ export function drawConsumptionPdf(doc: JsPdfType, report: QhseReportDefinition,
   };
   const header = (year: string, scoped: QhseReportSnapshot) => {
     assets.logo();
-    text('RSE — consommations par projet', 42, 14, 14, BLUE, true);
+    drawQhsePageTitle(doc, report, options, assets.clean);
     text('Eau, fuel et émissions', 42, 21, 9);
     text(year, WIDTH + MARGIN, 21, 10, BLUE, true, 'right');
     const vessels = snapshot.scope.vesselNames?.join(', ') || snapshot.scope.vesselName || 'Tous les navires';
@@ -159,7 +160,7 @@ export function drawConsumptionPdf(doc: JsPdfType, report: QhseReportDefinition,
     y = annualTable(content, y);
     if (content.environmentalImpact) y += assets.impact(content.environmentalImpact, y) + 3;
     const paragraphs = [
-      'Émissions estimées : fuel en L ÷ 1 000 × facteur MDO Supabase ; hypothèse XBEE : réduction de 15 %.',
+      'Émissions estimées à la date du DPR selon le facteur MDO et le taux de réduction XBEE configurés.',
       ...new Set(forecastNotes),
       ...new Set(trendNotes),
       ...(content.charts.some((chart) => chart.series.some((series) => series.forecast)) ? [`Projection après le ${dateLabel(cutoff)} à rythme constant, sans saisonnalité ni intervalle de confiance. Les lacunes passées ne sont pas complétées et les totaux restent réels.`] : []),

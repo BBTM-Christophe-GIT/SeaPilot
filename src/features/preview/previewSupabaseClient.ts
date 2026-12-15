@@ -554,6 +554,7 @@ const PREVIEW_ROWS: Record<string, unknown[]> = {
     { id: 9398, user_id: null, first_name: 'Nicolas', last_name: 'BOUVILLE', function_label: 'Matelot polyvalent', enim_function_code: 'PA01A', enim_category: 5, grade_label: 'Matelot', role_label: 'Navigant', hired_on: '2019-03-01', departed_on: '2026-06-25', active: false },
     { id: 9399, user_id: null, first_name: 'Ancien', last_name: 'MARIN', function_label: 'Matelot', grade_label: 'Matelot', role_label: 'Navigant', hired_on: '2018-01-01', departed_on: '2025-12-31', active: false },
   ],
+  vessel_visits: [],
   planning_assignments: [
     { id: 9351, vessel_id: 9201, captain_person_id: 9301, crew_person_id: 9301, starts_on: '2026-01-01', ends_on: '2030-12-31', watch_group: 'Bordée 1', confirmation_status: 'confirmed', vessels: { name: 'M/V Démonstration' } },
     { id: 9352, vessel_id: 9201, captain_person_id: 9301, crew_person_id: 9303, starts_on: '2026-01-01', ends_on: '2030-12-31', watch_group: 'Bordée 1', confirmation_status: 'confirmed', vessels: { name: 'M/V Démonstration' } },
@@ -1462,8 +1463,8 @@ const PREVIEW_ROWS: Record<string, unknown[]> = {
     sofr_multiplier: 200000, french_frequency_multiplier: 1000000, french_severity_multiplier: 1000,
   }],
   hse_exposure_hours: [
-    { exposure_date: '2026-01-12', exposure_hours: 11, person_id: 9301, population: 'offshore', vessel_id: 1 },
-    { exposure_date: '2026-01-12', exposure_hours: 11, person_id: 9302, population: 'offshore', vessel_id: 1 },
+    { id: 1, exposure_date: '2026-01-12', exposure_seconds: 39_600, actual_work_seconds: 39_600, person_id: 9301, population: 'offshore', vessel_id: 1 },
+    { id: 2, exposure_date: '2026-01-12', exposure_seconds: 39_600, actual_work_seconds: 39_600, person_id: 9302, population: 'offshore', vessel_id: 1 },
   ],
   qhse_annual_reference_metrics: [
     { report_year: 2023, vessel_id: null, worked_hours: 11454, person_days: 1091, source_label: 'Historique officiel validé par la Direction' },
@@ -2568,6 +2569,19 @@ function previewQhsePolicyRpc(functionName: string, args: Record<string, unknown
 }
 
 function previewRpc(functionName: string, args: Record<string, unknown> = {}): object {
+  if (functionName === 'radar_safety_scores') {
+    // The demonstration ledger has exposure on GOURY only and no lost-time injuries.
+    const today = todayPlanningDate();
+    const ids = Array.isArray(args.target_vessel_ids) ? args.target_vessel_ids : [];
+    const data: Record<string, { tfScore: number; tgScore: number }> = {};
+    for (const row of previewRows('hse_exposure_hours')) {
+      const date = String(row.exposure_date);
+      if (!date.startsWith(today.slice(0, 4)) || date > today || !(Number(row.exposure_seconds) > 0)) continue;
+      data.scope = { tfScore: 100, tgScore: 100 };
+      if (ids.includes(row.vessel_id)) data[String(row.vessel_id)] = data.scope;
+    }
+    return createPreviewQuery({ data, error: null });
+  }
   if (functionName === 'vessel_radar_scores') {
     // The isolated demo has no SQL server. Project its fictional all-crew
     // fixtures through the same score-only contract, never a live client.

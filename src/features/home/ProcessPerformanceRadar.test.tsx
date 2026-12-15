@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ProcessPerformancePanel, ProcessPerformanceRadar } from './ProcessPerformanceRadar';
 import type { ProcessPerformance } from './processPerformance';
+import { MARITIME_REFERENCE, withSafetyPerformance } from './safetyPerformance';
 import { fetchProcessPerformanceDashboard, type ProcessPerformanceEntity } from './processPerformanceQueries';
 import type { MaradSnapshot } from '../marad/maradData';
 import { fetchMaradDirectory, fetchMaradSnapshot } from '../marad/maradQueries';
@@ -47,6 +48,22 @@ function maradRadar(entities = radarCatalogue) {
 }
 
 describe('interactive process radar', () => {
+  it('presents the safety sources and component scores by keyboard without losing the exercise link', async () => {
+    const user = userEvent.setup();
+    const axes = withSafetyPerformance([process({ key: 'emergencyExercises', to: '/modules/emergencyExercises',
+      summary: '3/5 obligations closes couvertes', tasks: [], criteria: [] })], MARITIME_REFERENCE);
+    render(<MemoryRouter><ProcessPerformancePanel processes={axes} /></MemoryRouter>);
+    expect(screen.getByRole('img')).toHaveAccessibleName(/Sécurité.*70/);
+    const button = within(screen.getByRole('group', { name: 'Sélectionner un processus' })).getByRole('button', { name: /Sécurité/ });
+    button.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('progressbar', { name: 'Taux de fréquence (TF)' })).toHaveAttribute('value', '80');
+    expect(screen.getByRole('progressbar', { name: 'Taux de gravité (TG)' })).toHaveAttribute('value', '80');
+    expect(screen.getByRole('link', { name: /Ouvrir le module/ })).toHaveAttribute('href', '/modules/emergencyExercises');
+    await user.click(screen.getByText('Comment est calculée la note Sécurité ?'));
+    expect(screen.getByRole('link', { name: /Assurance Maladie 2024/ })).toBeVisible();
+  });
+
   it('shows the snapshot time in Paris on every workstation', () => {
     const readAt = '2026-12-14T09:10:33Z';
     render(<MemoryRouter><ProcessPerformancePanel processes={[process({})]} readAt={readAt} /></MemoryRouter>);

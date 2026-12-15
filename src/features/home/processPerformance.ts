@@ -58,6 +58,7 @@ export interface ProcessPerformance {
   evaluatedPeople?: number;
   exerciseTotals?: { covered: number; closed: number };
   exercisePresence?: ExerciseCrewPresenceData;
+  safetyRegisters?: Pick<ProcessPerformance, 'key' | 'label' | 'score' | 'to' | 'criteria'>[];
 }
 export interface ProcessPerformanceOptions {
   includeReviews?: boolean;

@@ -1,3 +1,4 @@
+import { historicalSources } from './processPerformanceHistory';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { RoleKey } from '../permissions/roles';
 import type { ModuleKey } from '../permissions/moduleAccess';
@@ -9,6 +10,7 @@ import { buildProcessPerformance, performanceToday, type ProcessPerformance, typ
 import { buildProcessPerformanceScope, buildPerformanceEntityScope, canViewCompanyPerformance, currentPerformanceAssignments, filterProcessPerformanceSources, performanceAssets, performanceVisibilityAllowed, type PerformanceAssignment, type ProcessPerformanceAsset, type ProcessPerformanceScope } from './processPerformanceScope';
 import { createRegisterPerformanceCache, loadRegisterPerformance, type RegisterPerformanceCache } from './processPerformanceRegisters';
 import { withVesselRadarScores } from './vesselRadarScores';
+import { fetchSafetyScores, withDashboardSafety } from './safetyPerformance';
 import { assertHomeReadRevision, cachedHomeRead, discardHomeRead, homeReadContext, homeReadRevision, invalidateHomeReadCache } from './homeReadCache';
 
 export { buildProcessPerformanceScope, canViewCompanyPerformance, filterProcessPerformanceSources } from './processPerformanceScope';
@@ -69,9 +71,9 @@ function mapAction(row: Record<string, unknown>): HrActionRecord {
 }
 
 async function loadAudits(client: SupabaseClient, office: boolean, vesselIds: number[], names: string[] = []) {
-  const siteSelect = 'id,name,anniversary_on,vessel_id,kind';
-  const auditSelect = 'id,site_id,year,status,planned_on,performed_on';
-  const findingSelect = 'id,audit_id,description,due_on,status';
+  const siteSelect = 'id,name,anniversary_on,vessel_id,kind,created_at';
+  const auditSelect = 'id,site_id,year,status,planned_on,performed_on,created_at';
+  const findingSelect = 'id,audit_id,description,due_on,status,created_at,resolved_at';
   if (office) {
     const [auditSites, audits, findings] = await Promise.all([
       fetchPerformanceRows<PerformanceAuditSite>(client, 'internal_audit_sites', siteSelect),
@@ -119,7 +121,7 @@ interface PerformanceSnapshot {
 }
 const EMPTY_DASHBOARD: ProcessPerformanceDashboard = { processes: [], scopeLabel: '', entities: [] };
 const PEOPLE_SCORE_SELECT = 'id,user_id,first_name,last_name,function_label,grade_label,role_label,contract_type,hired_on,departed_on,departure_reason,employment_periods,active';
-const DOCUMENT_SCORE_SELECT = 'id,person_id,person_name,category_key,title,status,issued_on,expires_on,requires_captain_validation,medical_unfit';
+const DOCUMENT_SCORE_SELECT = 'id,person_id,person_name,category_key,title,status,issued_on,expires_on,requires_captain_validation,medical_unfit,updated_at';
 
 function buildSnapshotProcesses(base: BaseSnapshot, scope: ProcessPerformanceScope, registers: ProcessPerformance[], membershipKnown = true): ProcessPerformance[] {
   const { raw, rules, includeDocuments, includeReviews, context } = base;
@@ -152,13 +154,14 @@ async function loadBaseSnapshot(client: SupabaseClient, context: SnapshotContext
     && performanceVisibilityAllowed(rules, roles, 'section', 'annualReviews'));
   const tasks = {
     people: hr ? fetchPerformanceRows<Parameters<typeof mapPersonRows>[0][number]>(client, 'people', PEOPLE_SCORE_SELECT, peopleFilter).then(mapPersonRows) : skip(),
-    documents: allowedDocuments.then((allowed) => allowed ? fetchPerformanceRows<Parameters<typeof mapHrDocumentRows>[0][number]>(client, 'hr_documents', DOCUMENT_SCORE_SELECT, personFilter).then(mapHrDocumentRows) : []),
-    actions: allowedDocuments.then((allowed) => allowed ? fetchPerformanceRows<Record<string, unknown>>(client, 'hr_action_plans', 'id,person_id,document_id,kind,title,status,due_on,scheduled_on,completed_on,location,owner_name', personFilter).then((rows) => rows.map(mapAction)) : []),
-    reviews: allowedReviews.then((allowed) => allowed ? fetchPerformanceRows(client, 'annual_reviews', 'id,employee_person_id,employee_name_snapshot,review_year,status,starts_at,due_on,meeting_location,meeting_mode,video_url,manager_validated_at',
+    documents: allowedDocuments.then((allowed) => allowed ? fetchPerformanceRows<Parameters<typeof mapHrDocumentRows>[0][number]>(client, 'hr_documents', DOCUMENT_SCORE_SELECT, personFilter).then((rows) =>
+      mapHrDocumentRows(rows).map((item, index) => ({ ...item, updated_at: (rows[index] as { updated_at?: string }).updated_at }))) : []),
+    actions: allowedDocuments.then((allowed) => allowed ? fetchPerformanceRows<Record<string, unknown>>(client, 'hr_action_plans', 'id,person_id,document_id,kind,title,status,due_on,scheduled_on,completed_on,location,owner_name,updated_at', personFilter).then((rows) => rows.map((row) => ({ ...mapAction(row), updated_at: row.updated_at }))) : []),
+    reviews: allowedReviews.then((allowed) => allowed ? fetchPerformanceRows(client, 'annual_reviews', 'id,employee_person_id,employee_name_snapshot,review_year,status,starts_at,due_on,meeting_location,meeting_mode,video_url,manager_validated_at,created_at',
       office ? {} : { ids: { column: 'employee_person_id', values: scope.personIds } }) : []),
-    purchases: has('purchaseRequests') ? fetchPerformanceRows(client, 'purchase_requests', 'id,request_number,title,status,approval_status,requested_on,ordered_on,expected_delivery_on,received_on,urgent,vessel_id,vessel_name,owner_name', vesselFilter) : skip(),
-    fleetDocuments: has('certificates') ? fetchPerformanceRows(client, 'fleet_certificates', 'id,vessel_id,vessel_name,document_title,title,status,expires_on,planned_on,is_active_fleet', vesselFilter) : skip(),
-    procedures: has('procedures') ? fetchPerformanceRows(client, roles.some((role) => role === 'admin' || role === 'direction') ? 'procedures' : 'published_procedures', 'id,title,procedure_code,annual_review,diffusion_on,status,vessel_name',
+    purchases: has('purchaseRequests') ? fetchPerformanceRows(client, 'purchase_requests', 'id,request_number,title,status,approval_status,requested_on,ordered_on,expected_delivery_on,received_on,urgent,vessel_id,vessel_name,owner_name,updated_at', vesselFilter) : skip(),
+    fleetDocuments: has('certificates') ? fetchPerformanceRows(client, 'fleet_certificates', 'id,vessel_id,vessel_name,document_title,title,status,issued_on,expires_on,planned_on,is_active_fleet,updated_at', vesselFilter) : skip(),
+    procedures: has('procedures') ? fetchPerformanceRows(client, roles.some((role) => role === 'admin' || role === 'direction') ? 'procedures' : 'published_procedures', 'id,title,procedure_code,annual_review,diffusion_on,status,vessel_name,updated_at',
       office ? {} : { ids: { column: 'vessel_name', values: scope.vesselNames } }) : skip(),
   };
   const keys = Object.keys(tasks) as Array<keyof typeof tasks>;
@@ -281,7 +284,56 @@ export async function fetchProcessPerformanceDashboard(client: SupabaseClient, r
   personId: number | null = null, authorizedModuleKeys?: ModuleKey[], options: ProcessPerformanceDashboardOptions = {}): Promise<ProcessPerformanceDashboard> {
   const details = await fetchProcessPerformanceDetails(client, roles, today, personId, authorizedModuleKeys, options);
   const revision = homeReadRevision(client);
-  const dashboard = await withVesselRadarScores(client, details, roles.includes('admin'));
+  const [dashboard, safety] = await Promise.all([
+    withVesselRadarScores(client, details, roles.includes('admin')),
+    fetchSafetyScores(client, details, canViewCompanyPerformance(roles)),
+  ]);
   assertHomeReadRevision(client, revision);
-  return dashboard;
+  return withDashboardSafety(dashboard, safety);
+}
+
+/** Reuse the authorized home snapshot, including the inventory and exercise
+ * caches. Never request the live vessel score RPC for a historical date. */
+export async function preparePerformanceHistory(client: SupabaseClient, roles: RoleKey[], today: string,
+  personId: number | null, moduleKeys: ModuleKey[] | undefined, vesselIds: number[], from: string) {
+  const snapshot = snapshotFor(client, roles, personId, moduleKeys, today);
+  const [base, assets] = await Promise.all([snapshot.base, entityCatalogue(client, snapshot)]);
+  if (!base) throw new Error('Données du radar indisponibles.');
+  const { context } = base;
+  const selected = assets.filter(({ id }) => vesselIds.includes(id));
+  if (selected.length !== vesselIds.length) throw new Error('Navire hors du périmètre autorisé.');
+  const scoped = selected.length > 0;
+  const membership = scoped && context.office && context.moduleKeys.includes('humanResources')
+    ? await fetchPerformanceRows<PerformanceAssignment>(client, 'planning_assignments',
+      'id,vessel_id,crew_person_id,captain_person_id,watch_group,starts_on,ends_on,confirmation_status,vessels(name)', {
+        ids: { column: 'vessel_id', values: vesselIds }, lte: { column: 'starts_on', value: today },
+        gte: { column: 'ends_on', value: from }, neq: { column: 'confirmation_status', value: 'cancelled' },
+      }).catch(() => null) : context.scope.assignments ?? [];
+  const label = scoped ? selected.map((asset) => asset.name).join(', ') : context.scope.label;
+  const allowedIds = scoped ? vesselIds : context.scope.vesselIds;
+  return {
+    label, vesselIds: allowedIds, moduleKeys: context.moduleKeys,
+    async at(day: string): Promise<ProcessPerformance[]> {
+      assertHomeReadRevision(client, snapshot.revision);
+      const historical = day < today;
+      const assignments = currentPerformanceAssignments(membership || [], day);
+      const scopes = selected.map((asset) => buildPerformanceEntityScope(context.scope, asset, assignments));
+      const scope: ProcessPerformanceScope = !scoped ? context.scope : {
+        ...scopes[0], label, vesselIds, vesselNames: selected.map((asset) => asset.name),
+        personIds: [...new Set(scopes.flatMap((unit) => unit.personIds))], assignments: scopes.flatMap((unit) => unit.assignments ?? []),
+      };
+      const registers = await loadRegisterPerformance(client, context.moduleKeys, scope, day,
+        { ...snapshot.registerCache, archiveThrough: historical ? day : undefined });
+      const raw = historical ? historicalSources(base.raw, day) : base.raw;
+      const processes = buildSnapshotProcesses({ ...base, context: { ...context, today: day }, raw }, scope, registers, membership !== null);
+      assertHomeReadRevision(client, snapshot.revision);
+      return processes.map((process) => {
+        if (!historical) return process;
+        // No register evidence is different from a register known to be empty.
+        const missing = (process.key === 'internalAudits' && !raw.auditSites?.length && !raw.findings?.length)
+          || (process.key === 'humanResources' && !raw.documents?.length && !raw.reviews?.length && !raw.actions?.length);
+        return missing ? { ...process, score: null, criteria: [] } : process;
+      });
+    },
+  };
 }
