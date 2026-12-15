@@ -416,7 +416,7 @@ export async function fetchFleetCertificateDocumentNames(client: SupabaseClient)
 }
 
 export async function fetchFleetCertificates(client: SupabaseClient, vesselId?: number): Promise<FleetCertificateRecord[]> {
-  let query = client.from('fleet_certificates').select(FLEET_CERTIFICATE_SELECT);
+  let query = client.from('fleet_certificates').select(FLEET_CERTIFICATE_SELECT).eq('is_active_fleet', true);
   if (vesselId !== undefined) query = query.eq('vessel_id', vesselId);
   const { data, error } = await query
     .order('expires_on', { ascending: true, nullsFirst: false })

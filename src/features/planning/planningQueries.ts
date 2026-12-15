@@ -1474,6 +1474,7 @@ export async function fetchPlanningCertificates(client: SupabaseClient): Promise
   const { data, error } = await client
     .from('fleet_certificates')
     .select(PLANNING_CERTIFICATE_SELECT)
+    .eq('is_active_fleet', true)
     .order('expires_on', { ascending: true, nullsFirst: false });
   if (error) throwPlanningDataError('load-certificates', 'Impossible de charger les certificats de la flotte.', error);
   return mapPlanningCertificateRows((data || []) as unknown as PlanningCertificateRow[]);

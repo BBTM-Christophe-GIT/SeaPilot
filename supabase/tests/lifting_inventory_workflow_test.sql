@@ -7,6 +7,9 @@ declare
   inspection bigint; entry bigint; revision integer; certificate bigint; captain bigint; sailor bigint;
   uid uuid; role_name text; path text; result integer; target_item bigint; other_item bigint; unassigned_item bigint;
   repeat_inspection bigint; repeat_entry bigint; repeat_certificate bigint; repeat_path text; later_inspection bigint; first_towing bigint;
+  legacy_towing bigint;
+  towing_report bigint; towing_certificate bigint; first_towing_certificate bigint; towing_path text;
+  backdated bigint; backdated_certificate bigint; backdated_path text; protected_ids bigint[];
   good_checks jsonb := '{"EG":"ok","ID":"ok","NID":"na","V1":"ok","V2":"ok","V3":"ok","V4":"ok","V5":"ok"}';
 begin
   select id into c from public.companies where code='bbtm';
@@ -14,6 +17,18 @@ begin
   insert into public.vessels(company_id,name,acronym,active,asset_kind) values(c,'LIFTING TEST VESSEL','LVT',true,'vessel') returning id into vessel;
   insert into public.vessels(company_id,name,acronym,active,asset_kind) values(other_c,'LIFTING OTHER VESSEL','LVO',true,'vessel') returning id into other_vessel;
   insert into public.vessels(company_id,name,acronym,active,asset_kind) values(c,'LIFTING UNASSIGNED VESSEL','LVU',true,'vessel') returning id into unassigned_vessel;
+  insert into public.fleet_certificates(company_id,vessel_id,category_key,title,source_label,expires_on)
+    values (c,vessel,'08-levage','Contrôle Interne des Remorques - 2030','sharepoint-iqy','2031-02-26')
+    returning id into legacy_towing;
+  -- Neither a different vessel/company nor an independent document in the same category is replaced.
+  with fixtures as (
+    insert into public.fleet_certificates(company_id,vessel_id,category_key,title,document_title,issued_on,expires_on)
+    values
+      (c,vessel,'08-3-accessoires-levage','Certificat du crochet','Certificat du crochet','2030-03-05','2031-03-05'),
+      (c,unassigned_vessel,'08-3-accessoires-levage','Registre des Apparaux de Levage','Registre des Apparaux de Levage','2030-03-05','2031-03-05'),
+      (other_c,other_vessel,'08-5-remorques','Registre de suivi des remorques','Registre de suivi des remorques','2030-03-05','2031-03-05')
+    returning id
+  ) select array_agg(id) into protected_ids from fixtures;
   insert into public.lifting_inventory(company_id,vessel_id,kind,reference,material_type,description)
     values(other_c,other_vessel,'lifting','1','Manilles','Other company item') returning id into other_item;
   insert into public.lifting_inventory(company_id,vessel_id,kind,reference,material_type,description)
@@ -198,6 +213,15 @@ begin
   assert (select item_snapshot->>'description' from public.lifting_inspection_entries where id=repeat_entry)='Edited sling','Repeat snapshots current inventory';
   result:=public.save_lifting_inspection_entry(repeat_inspection,repeat_entry,1,'good',good_checks,'');
   repeat_path:=c||'/LVT/lifting/'||repeat_inspection||'/'||result||'-repeat.pdf';
+  assert (select is_active_fleet from public.fleet_certificates where id=certificate),'Draft must not replace the active report';
+  begin
+    perform public.publish_lifting_inspection(repeat_inspection,result,repeat_path,'LVT - Missing upload.pdf',100);
+    raise exception 'Missing PDF accepted';
+  exception when raise_exception then
+    assert sqlerrm like 'Le PDF doit être stocké%',sqlerrm;
+  end;
+  assert (select status='draft' and certificate_id is null from public.lifting_inspections where id=repeat_inspection),'Failed publication keeps the draft';
+  assert (select is_active_fleet from public.fleet_certificates where id=certificate),'Failed publication keeps the previous fleet report';
   execute 'reset role';
   insert into storage.objects(bucket_id,name,metadata) values('fleet-certificates',repeat_path,'{"mimetype":"application/pdf","size":100}');
   execute 'set local role authenticated';
@@ -207,12 +231,52 @@ begin
   assert (select storage_path from public.fleet_certificates where id=certificate)=path,'Original document preserved';
   assert (select item_snapshot->>'description' from public.lifting_inspection_entries where id=entry)='Original sling','Original inspection snapshot preserved';
   assert (select count(*) from public.fleet_certificates where id in (certificate,repeat_certificate))=2,'Both certificates remain available';
+  assert certificate=public.publish_lifting_inspection(inspection,revision,path,'LVT - Lifting fixture - 2031.pdf',100),'Old report retry is idempotent';
+  assert (select not is_active_fleet from public.fleet_certificates where id=certificate),'Replaying a superseded publication must not reactivate it';
+  assert (select is_active_fleet and storage_path=repeat_path from public.fleet_certificates where id=repeat_certificate),'Latest same-day lifting PDF is active';
+  assert (select count(*) from public.fleet_certificate_versions where certificate_id=certificate and storage_path=path)=1,'Historical version preserved';
   later_inspection:=public.start_lifting_inspection(vessel,'lifting','2031-04-05','2032-04-05');
   assert later_inspection not in (inspection,repeat_inspection),'Another inspection before expiry is allowed';
   first_towing:=public.start_lifting_inspection(vessel,'towing','2031-03-05','2032-03-05');
   repeat_inspection:=public.start_lifting_inspection(vessel,'towing','2031-03-05','2032-03-05');
   assert repeat_inspection<>first_towing,'Repeated towing inspections are allowed too';
   assert (select count(*) from public.lifting_inspection_entries where inspection_id=repeat_inspection and item_id=towing)=1,'Repeat towing register stays separate';
+  assert (select is_active_fleet from public.fleet_certificates where id=legacy_towing),'Lifting leaves the prior towing register active';
+  foreach towing_report in array array[first_towing,repeat_inspection] loop
+    select id into repeat_entry from public.lifting_inspection_entries where inspection_id=towing_report;
+    result:=public.save_lifting_inspection_entry(towing_report,repeat_entry,1,'good',public.lifting_default_checks(
+      (select item_snapshot from public.lifting_inspection_entries where id=repeat_entry)), '');
+    towing_path:=c||'/LVT/lifting/'||towing_report||'/'||result||'-towing.pdf';
+    execute 'reset role';
+    insert into storage.objects(bucket_id,name,metadata) values('fleet-certificates',towing_path,'{"mimetype":"application/pdf","size":100}');
+    execute 'set local role authenticated';
+    towing_certificate:=public.publish_lifting_inspection(towing_report,result,towing_path,'LVT - Remorques - LEV-'||towing_report||'.pdf',100);
+    assert exists(select 1 from public.fleet_certificates where id=towing_certificate and company_id=c and vessel_id=vessel
+      and is_active_fleet and category_key='08-5-remorques' and storage_path=towing_path and issued_on='2031-03-05' and expires_on='2032-03-05'),
+      'Towing PDF filed separately with the inspection dates';
+    if towing_report=first_towing then first_towing_certificate:=towing_certificate; end if;
+  end loop;
+  assert (select not is_active_fleet from public.fleet_certificates where id=legacy_towing),'Towing retires the imported register';
+  assert (select not is_active_fleet from public.fleet_certificates where id=first_towing_certificate),'Earlier towing report retired';
+
+  -- A historical report published today must not displace a more recent visit.
+  backdated:=public.start_lifting_inspection(vessel,'lifting','2031-02-01','2032-02-01');
+  select id into repeat_entry from public.lifting_inspection_entries where inspection_id=backdated;
+  result:=public.save_lifting_inspection_entry(backdated,repeat_entry,1,'good',good_checks,'');
+  backdated_path:=c||'/LVT/lifting/'||backdated||'/'||result||'-backdated.pdf';
+  execute 'reset role';
+  insert into storage.objects(bucket_id,name,metadata) values('fleet-certificates',backdated_path,'{"mimetype":"application/pdf","size":100}');
+  execute 'set local role authenticated';
+  backdated_certificate:=public.publish_lifting_inspection(backdated,result,backdated_path,'LVT - Backdated - LEV-'||backdated||'.pdf',100);
+  assert (select not is_active_fleet from public.fleet_certificates where id=backdated_certificate),'Backdated visit stays in history';
+  assert (select array_agg(f.id order by r.kind) from public.lifting_inspections r
+    join public.fleet_certificates f on f.id=r.certificate_id
+    where r.company_id=c and r.vessel_id=vessel and r.status='published' and f.is_active_fleet)
+    = array[repeat_certificate,towing_certificate], 'Exactly one current report for each register';
+  execute 'reset role';
+  assert (select count(*) from public.fleet_certificates where id=any(protected_ids) and is_active_fleet)=3,
+    'Unrelated certificates, vessels and companies remain active';
+  execute 'set local role authenticated';
   -- Direction and Armement retain inventory administration rights.
   foreach uid in array array['9e090000-0000-0000-0000-000000000002'::uuid,'9e090000-0000-0000-0000-000000000003'::uuid] loop
     perform set_config('request.jwt.claim.sub',uid::text,true);
