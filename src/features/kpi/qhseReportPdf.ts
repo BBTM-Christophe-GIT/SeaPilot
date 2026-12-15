@@ -1,3 +1,6 @@
+import { drawBrevetPdf } from './qhseBrevetPdf';
+import { drawRadarPdf } from './qhseRadarPdf';
+import { qhsePageTitle } from './qhsePageTitle';
 import type { jsPDF as JsPdfType } from 'jspdf';
 import {
   type QhseReportContent, type QhseReportOptions, type QhseReportSnapshot,
@@ -109,12 +112,14 @@ export async function buildQhseReportPdf(report: QhseReportDefinition, snapshot:
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ format: 'a4', unit: 'mm', orientation: 'portrait' });
   const logo = await loadLogo();
-  doc.setProperties({ title: report.title, subject: `Rapport QHSE BBTM · ${pageScope(snapshot)}`, author: 'BBTM', creator: 'BBTM' });
+  doc.setProperties({ title: qhsePageTitle(report, 0, options), subject: `Rapport QHSE BBTM · ${pageScope(snapshot)}`, author: 'BBTM', creator: 'BBTM' });
   const assets = {
     logo: () => drawReportLogo(doc, logo, 14, 6, 20, 20),
     impact: (impact: NonNullable<QhseReportContent['environmentalImpact']>, impactY: number) => drawEnvironmentalImpact(doc, impact, 14, impactY, 182),
     clean: sanitizeQhsePdfText,
   };
+  if (report.id === 'hr-brevets') return drawBrevetPdf(doc, report, { ...snapshot, ...snapshot.brevet }, options, assets);
+  if (report.id === 'home-radar') return drawRadarPdf(doc, report, snapshot, options, assets);
   return report.id === 'consumption'
     ? drawConsumptionPdf(doc, report, snapshot, options, assets)
     : drawMaritimePdf(doc, report, snapshot, options, assets);
@@ -132,7 +137,7 @@ export async function buildQhseReportArchive(
     const report = reports[index];
     const blob = await buildQhseReportPdf(report, snapshot, options);
     archive.file(qhseReportFileName(
-      report,
+      { ...report, title: qhsePageTitle(report, 0, options) },
       snapshot.scope.years || snapshot.scope.year,
       snapshot.scope.vesselNames?.join('-') || snapshot.scope.vesselName,
       snapshot.scope.projectNames?.join('-') || snapshot.scope.projectName,

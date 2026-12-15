@@ -1,16 +1,17 @@
+import { qhsePageTitle } from './qhsePageTitle';
 import type { QhseReportDefinition } from './qhseReportCatalog';
 import type { QhseReportOptions, QhseReportSnapshot } from './qhseReportData';
 import { buildQhseReportPdf } from './qhseReportPdf';
 
 export interface PreparedQhsePage { id: string; reportId: string; reportTitle: string; sourceIndex: number; documentIndex: number; number: number }
-export interface PreparedQhseReport { pages: PreparedQhsePage[]; documents: Uint8Array[]; indexContext?: { report: QhseReportDefinition; snapshot: QhseReportSnapshot; options: QhseReportOptions } }
+export interface PreparedQhseReport { radar?: QhseReportSnapshot['radar']; pages: PreparedQhsePage[]; documents: Uint8Array[]; indexContext?: { report: QhseReportDefinition; snapshot: QhseReportSnapshot; options: QhseReportOptions } }
 
 export async function prepareQhseReport(
   reports: readonly QhseReportDefinition[], snapshot: QhseReportSnapshot, options: QhseReportOptions,
   progress?: (done: number, total: number) => void,
 ): Promise<PreparedQhseReport> {
   const { PDFDocument } = await import('pdf-lib');
-  const prepared: PreparedQhseReport = { pages: [], documents: [] };
+  const prepared: PreparedQhseReport = { pages: [], documents: [], radar: snapshot.radar };
   for (const [documentIndex, report] of reports.entries()) {
     if (report.id === 'menu') prepared.indexContext = { report, snapshot, options };
     const blob = await buildQhseReportPdf(report, snapshot, { ...options, omitPageNumbers: true });
@@ -18,7 +19,7 @@ export async function prepareQhseReport(
     const doc = await PDFDocument.load(bytes);
     prepared.documents.push(bytes);
     for (let sourceIndex = 0; sourceIndex < doc.getPageCount(); sourceIndex++) {
-      prepared.pages.push({ id: `${report.id}:${sourceIndex}`, reportId: report.id, reportTitle: report.title, sourceIndex, documentIndex, number: prepared.pages.length + 1 });
+      prepared.pages.push({ id: `${report.id}:${sourceIndex}`, reportId: report.id, reportTitle: qhsePageTitle(report, sourceIndex, options), sourceIndex, documentIndex, number: prepared.pages.length + 1 });
     }
     progress?.(documentIndex + 1, reports.length);
   }
@@ -39,11 +40,24 @@ export async function composeQhseReport(prepared: PreparedQhseReport, selectedId
     const { report, snapshot, options } = prepared.indexContext;
     const seen = new Set<string>();
     const contents = pages.flatMap((page, index) => {
-      if (page.reportId === 'menu' || seen.has(page.reportId)) return [];
+      if (page.reportId === 'menu' || (seen.has(page.reportId) && !options.pageTitles?.[page.id]?.trim())) return [];
       seen.add(page.reportId); return [{ title: page.reportTitle, page: index + 1 }];
     });
-    const blob = await buildQhseReportPdf(report, snapshot, { ...options, omitPageNumbers: true, contents });
-    sources[indexPage.documentIndex] = await PDFDocument.load(await blob.arrayBuffer());
+    const buildIndex = async (rows: typeof contents) => {
+      const blob = await buildQhseReportPdf(report, snapshot, { ...options, omitPageNumbers: true, contents: rows });
+      return PDFDocument.load(await blob.arrayBuffer());
+    };
+    const index = await buildIndex(contents);
+    // Keep the advertised physical page count even when every page of a long report is renamed.
+    if (index.getPageCount() > 1) {
+      seen.clear();
+      sources[indexPage.documentIndex] = await buildIndex(contents.filter(({ page }) => {
+        const { reportId } = pages[page - 1];
+        if (seen.has(reportId)) return false;
+        seen.add(reportId);
+        return true;
+      }));
+    } else sources[indexPage.documentIndex] = index;
   }
   for (const [index, page] of pages.entries()) {
     const [copied] = await output.copyPages(sources[page.documentIndex], [page.sourceIndex]);

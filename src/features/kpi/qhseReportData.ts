@@ -4,17 +4,22 @@ import type {
 } from '../actionPlan/actionPlanQueries';
 import { fetchActionPlanHseDashboard } from '../actionPlan/actionPlanQueries';
 import { fetchFleetCertificates, type FleetCertificateRecord } from '../fleetCertificates/fleetCertificateQueries';
-import { fetchPeople, fetchHrDocuments, type HrDocumentRecord, type PersonRecord } from '../humanResources/peopleQueries';
+import { fetchPeople, fetchHrDocuments, getPersonEmploymentPeriods, isPersonEmployedOn, type HrDocumentRecord, type PersonRecord } from '../humanResources/peopleQueries';
 import {
   fetchPlanningVesselVisits, planningVisitTypeLabel, type PlanningVesselVisit,
 } from '../planning/planningVisitQueries';
 import { fetchProceduresData, type ProceduresData } from '../procedures/procedureQueries';
 import { QHSE_REPORT_CATALOG, type QhseReportDefinition, type QhseReportId } from './qhseReportCatalog';
-import { buildConsumptionCharts, consumptionCutoff, consumptionYearSnapshot } from './qhseConsumption';
+import { buildConsumptionCharts, consumptionCutoff, consumptionYearSnapshot, dailyEmissions } from './qhseConsumption';
 import { buildMaritimeContent, scopeMaritimeSnapshot } from './qhseMaritimeReports';
 import { applyQhseChartOptions } from './qhseReportTrends';
 
 export interface QhseReportOptions {
+  brevetIds?: string[];
+  brevetComment?: string;
+  pageTitles?: Record<string, string>;
+  radarComments?: Record<string, string>;
+  radarChart?: 'line' | 'bar';
   /** Internal assembly options; individual exports retain their own page numbers. */
   omitPageNumbers?: boolean;
   contents?: Array<{ title: string; page: number }>;
@@ -185,6 +190,8 @@ interface DprWasteRow { dprId: number; type: string; quantity: number; unit: str
 interface DprIncidentRow { dprId: number; category: string; level: string }
 
 export interface QhseReportSnapshot {
+  radar?: import('./qhseRadarReport').RadarReport;
+  brevet?: Pick<QhseReportSnapshot, 'people' | 'hrDocuments'>;
   scope: QhseReportScope;
   actions: ActionItemRecord[];
   actionTypes: ActionTypeCatalogRecord[];
@@ -456,9 +463,9 @@ export async function fetchQhseReportSnapshot(
       return rows.map((row) => ({ date: text(row.exposure_date), hours: numeric(row.exposure_seconds) / 3600, actualHours: row.actual_work_seconds === null ? null : numeric(row.actual_work_seconds) / 3600, personId: nullableNumber(row.person_id), population: text(row.population), vesselId: nullableNumber(row.vessel_id), projectId: nullableNumber(row.project_id) }));
     }),
     safeLoad('Paramètres environnementaux', [] as QhseEnvironmentParameter[], warnings, async () => {
-      const result = await client.from('qhse_environment_parameters').select('fuel_density_tonnes_per_m3,emission_factor_tco2_per_tonne,direct_combustion_factor_tco2e_per_m3,xbee_reduction_rate,effective_from,effective_to').order('effective_from');
+      const result = await client.from('qhse_environment_parameters').select('parameter_key,applies_to_all_vessels,fuel_density_tonnes_per_m3,emission_factor_tco2_per_tonne,direct_combustion_factor_tco2e_per_m3,xbee_reduction_rate,effective_from,effective_to').order('effective_from');
       if (result.error) throw result.error;
-      return (result.data || []).map((row) => ({
+      return (result.data || []).filter((row) => (!row.parameter_key || row.parameter_key === 'marine-gasoil-xbee') && row.applies_to_all_vessels !== false).map((row) => ({
         density: numeric(row.fuel_density_tonnes_per_m3),
         emissionFactor: numeric(row.emission_factor_tco2_per_tonne),
         directCombustionFactor: numeric(row.direct_combustion_factor_tco2e_per_m3),
@@ -918,10 +925,16 @@ function buildEnvironmentContent(snapshot: QhseReportSnapshot): QhseReportConten
 }
 
 function employedAt(person: PersonRecord, date: string): boolean {
-  return Boolean(person.hiredOn) && person.hiredOn <= date && (!person.departedOn || person.departedOn > date);
+  return isPersonEmployedOn(person, date);
 }
 function buildGovernanceContent(snapshot: QhseReportSnapshot): QhseReportContent {
   const governance = snapshot.socialGovernance;
+  if (!governance) return {
+    summary: 'Indicateur RSE — Social et Gouvernance',
+    metrics: ['Entretiens réalisés', 'Répondants au radar', 'Propositions retenues', 'Discrimination / droits humains'].map((label) => metric(label, '—', 'Source indisponible')),
+    charts: [], tables: [], sources: [sourceNote()],
+    notes: [unavailable('Données d’entretien', 'La source structurée Social et Gouvernance est indisponible pour ce profil.')],
+  };
   const selected = (governance?.proposals || []).filter((proposal) => proposal.selected);
   const themeLabels: Record<QhseSocialGovernanceProposal['theme'], string> = {
     governance: 'Gouvernance', social: 'Social', environment: 'Environnement', other: 'Autres',
@@ -953,7 +966,6 @@ function buildGovernanceContent(snapshot: QhseReportSnapshot): QhseReportContent
     notes: [
       { title: 'Discrimination et atteintes aux droits humains', text: governance?.discriminationCount ? `${governance.discriminationCount} signalement(s) confidentiel(s) enregistré(s) sur la période. Aucun détail nominatif n’est exposé dans ce KPI.` : 'Aucun signalement confidentiel enregistré sur la période.' },
       ...(comments.length ? [{ title: 'Commentaire Général de la Direction', text: comments.join(' ') }] : []),
-      ...(!governance ? [unavailable('Données d’entretien', 'La source structurée Social et Gouvernance est indisponible pour ce profil.')] : []),
     ],
     sources: ['Questionnaire Entretien Professionnel et d’Evaluation · réponses management sélectionnées', 'Plan d’action · registre confidentiel agrégé', sourceNote()],
   };
@@ -1131,7 +1143,7 @@ function buildAgeContent(snapshot: QhseReportSnapshot): QhseReportContent {
     summary: `Structure d’âge de l’effectif présent au ${formatDate(scopeEnd(snapshot.scope))}.`,
     metrics: [
       metric('Effectif', people.length, 'Présents en fin de période', 'blue'),
-      metric('Âge renseigné', known.length, percent(people.length ? (known.length / people.length) * 100 : 0), 'green'),
+      metric('Âge renseigné', known.length, people.length ? percent((known.length / people.length) * 100) : '—', 'green'),
       metric('Âge moyen', known.length ? `${formatNumber(average, 1)} ans` : '—', 'Dates de naissance connues', 'blue'),
       metric('Genre non renseigné', withAge.filter((item) => item.gender === 'Non renseigné').length, 'Aucune extrapolation', 'orange'),
     ],
@@ -1153,9 +1165,11 @@ function buildAgeContent(snapshot: QhseReportSnapshot): QhseReportContent {
 
 function buildManagementContent(snapshot: QhseReportSnapshot): QhseReportContent {
   const at = scopeEnd(snapshot.scope);
-  const people = snapshot.people.filter((person) => employedAt(person, at));
-  const hires = snapshot.people.filter((person) => inScope(person.hiredOn, snapshot.scope) && person.hiredOn <= at);
-  const departures = snapshot.people.filter((person) => inScope(person.departedOn, snapshot.scope) && person.departedOn <= at);
+  const contracts = snapshot.people.flatMap((person) => getPersonEmploymentPeriods(person).map((period) => ({ person, period })));
+  const people = contracts.filter(({ period }) => period.hiredOn <= at && (!period.departedOn || period.departedOn > at))
+    .map(({ person, period }) => ({ ...person, hiredOn: period.hiredOn, contractType: period.contractType }));
+  const hires = contracts.filter(({ period }) => inScope(period.hiredOn, snapshot.scope) && period.hiredOn <= at);
+  const departures = contracts.filter(({ period }) => inScope(period.departedOn, snapshot.scope) && period.departedOn <= at);
   return {
     summary: `Vue management de l’effectif au ${formatDate(scopeEnd(snapshot.scope))}.`,
     metrics: [
@@ -1166,7 +1180,7 @@ function buildManagementContent(snapshot: QhseReportSnapshot): QhseReportContent
     ],
     charts: [categoricalChart('Effectif par fonction', countBy(people, (person) => person.functionLabel), BLUE), categoricalChart('Effectif par contrat', countBy(people, (person) => person.contractType), TEAL)],
     tables: [{ title: 'Annuaire management', columns: ['Collaborateur', 'Fonction', 'Grade', 'Contrat', 'Ancienneté'], rows: rowsLimited(people.map((person) => {
-      const years = person.hiredOn ? Math.max(0, snapshot.scope.year - Number(person.hiredOn.slice(0, 4))) : null;
+      const years = ageAt(person.hiredOn, at);
       return [`${person.firstName} ${person.lastName}`.trim(), person.functionLabel || '—', person.gradeLabel || '—', person.contractType || '—', years === null ? '—' : `${years} an(s)`];
     }), 56) }],
     notes: [],
@@ -1245,23 +1259,19 @@ function buildConsumptionContent(input: QhseReportSnapshot, options: QhseReportO
   const yearSnapshots = scopeYears(input.scope).map((year) => consumptionYearSnapshot(input, year, consumptionCutoff(options)));
   const snapshot = { ...input, reports: yearSnapshots.flatMap((year) => year.reports), metrics: yearSnapshots.flatMap((year) => year.metrics), supplies: yearSnapshots.flatMap((year) => year.supplies) };
   const reports = reportMap(snapshot);
-  const years = scopeYears(snapshot.scope);
-  const parameters = snapshot.environmentParameters || [];
-  const annual = years.map((year) => {
-    const yearStart = `${year}-01-01`;
-    const yearEnd = `${year}-12-31`;
-    const parameter = parameters.filter((item) => item.effectiveFrom <= yearEnd && (!item.effectiveTo || item.effectiveTo >= yearStart)).at(-1);
-    const metrics = snapshot.metrics.filter((item) => item.fuelReported !== false && inYear(reports.get(item.dprId)?.reportDate || '', year));
-    const supplies = snapshot.supplies.filter((item) => item.waterReported !== false && inYear(reports.get(item.dprId)?.reportDate || '', year));
+  const annual = yearSnapshots.map((scoped) => {
+    const year = scoped.scope.year;
+    const carbon = dailyEmissions(scoped);
+    const metrics = scoped.metrics.filter((item) => item.fuelReported !== false);
+    const supplies = scoped.supplies.filter((item) => item.waterReported !== false);
     const fuelConsumedM3 = metrics.reduce((sum, item) => sum + item.fuelConsumedLiters, 0) / 1000;
     const waterM3 = supplies.reduce((sum, item) => sum + item.waterM3, 0);
-    const ghg = parameter && metrics.length ? calculateDirectFuelCo2eTonnes(fuelConsumedM3, parameter.directCombustionFactor) : null;
-    const withXbee = ghg === null || !parameter ? null : ghg * (1 - parameter.xbeeReductionRate);
+    const ghg = carbon && metrics.length ? carbon.baseline : null;
+    const withXbee = carbon && metrics.length ? carbon.emitted : null;
     return {
       year, waterM3, fuelConsumedM3, ghg, withXbee,
       avoided: ghg === null || withXbee === null ? null : ghg - withXbee,
-      factor: parameter?.directCombustionFactor || null,
-      reduction: parameter?.xbeeReductionRate || null,
+      missingFactor: carbon === null,
     };
   });
   const total = (value: (row: typeof annual[number]) => number) => annual.reduce((sum, row) => sum + value(row), 0);
@@ -1274,8 +1284,8 @@ function buildConsumptionContent(input: QhseReportSnapshot, options: QhseReportO
     metrics: [
       metric('Eau avitaillée', snapshot.supplies.some((row) => row.waterReported !== false) ? `${formatNumber(total((row) => row.waterM3), 2)} m³` : '—', 'Cumul réel de la période', 'blue'),
       metric('Fuel consommé', snapshot.metrics.some((row) => row.fuelReported !== false) ? `${formatNumber(total((row) => row.fuelConsumedM3), 2)} m³` : '—', 'Champ DPR « Consommation de carburant en L »', 'blue'),
-      metric('GES / CO₂e émis', totalGhg === null ? '—' : `${formatNumber(totalGhg, 2)} tCO₂e`, emissionsAvailable ? 'Facteur direct MDO : 2,85 tCO₂e/m³' : 'Paramètre Supabase absent', 'orange'),
-      metric('Réduction xBee', totalAvoided === null ? '—' : `${formatNumber(totalAvoided, 2)} tCO₂e`, emissionsAvailable ? 'Baisse appliquée : 15 %' : 'Paramètre Supabase absent', 'green'),
+      metric('GES sans xBee', totalGhg === null ? '—' : `${formatNumber(totalGhg, 2)} tCO₂e`, 'Facteur direct MDO à la date du DPR', 'orange'),
+      metric('Réduction xBee', totalAvoided === null ? '—' : `${formatNumber(totalAvoided, 2)} tCO₂e`, 'Estimation au taux applicable à chaque DPR', 'green'),
     ],
     charts: buildConsumptionCharts(snapshot, options),
     tables: [{ title: 'Cumuls annuels', columns: ['Année', 'Eau avitaillée', 'Fuel consommé', 'GES / CO₂e', 'Avec xBee', 'Réduction xBee'], rows: annual.map((row) => [
@@ -1285,7 +1295,7 @@ function buildConsumptionContent(input: QhseReportSnapshot, options: QhseReportO
     ]) }],
     environmentalImpact: totalGhg !== null && totalWithXbee !== null && totalAvoided !== null
       ? { emittedTonnes: totalWithXbee, avoidedTonnes: totalAvoided, baselineTonnes: totalGhg } : undefined,
-    notes: emissionsAvailable ? [] : annual.some((row) => row.factor === null)
+    notes: emissionsAvailable ? [] : annual.some((row) => row.missingFactor)
       ? [unavailable('Paramètres environnementaux absents', 'Le facteur direct MDO et le taux xBee doivent être renseignés dans Supabase ; aucune émission n’est inventée.')]
       : [unavailable('Données de fuel absentes', 'Certaines années ne contiennent aucune consommation renseignée ; leurs émissions restent indisponibles.')],
     sources: ['DPR soumis/validés · consommation de carburant et eau avitaillée', 'Paramètres environnementaux Supabase versionnés', sourceNote()],
@@ -1321,6 +1331,8 @@ export function buildQhseReportContent(report: QhseReportDefinition, input: Qhse
     case 'hse-audit-deviations-lems': content = buildAuditDeviationsContent(snapshot); break;
     case 'documents-list': content = buildDocumentsContent(snapshot); break;
     case 'consumption': content = buildConsumptionContent(snapshot, options); break;
+    case 'home-radar':
+    case 'hr-brevets':
     case 'training-plan': content = { summary: '', metrics: [], charts: [], tables: [], notes: [], sources: [] }; break;
   }
   content = buildMaritimeContent(report, snapshot, options, () => content);
@@ -1332,9 +1344,9 @@ export function buildQhseReportContent(report: QhseReportDefinition, input: Qhse
   if (report.id === 'social-governance' && (scopeVesselIds(snapshot.scope).length || scopeProjectIds(snapshot.scope).length)) {
     content.notes.push(unavailable('Périmètre entreprise', 'Les réponses d’entretien et signalements confidentiels sont agrégés au niveau de l’entreprise ; les filtres navire et projet ne sont pas appliqués à cet indicateur.'));
   }
-  if (['hr-management', 'hr-age-pyramid', 'social-governance'].includes(report.id)) {
+  if (['hr-management', 'hr-age-pyramid'].includes(report.id)) {
     content.charts = content.charts.map((chart) => ({ ...chart, horizontal: chart.kind === 'bar' && chart.series.length === 1 }));
-    const missingHires = snapshot.people.filter((p) => !p.hiredOn).length;
+    const missingHires = snapshot.people.filter((p) => !getPersonEmploymentPeriods(p).length).length;
     if (missingHires) content.notes.push(unavailable('Historique RH incomplet', `${missingHires} personne(s) sans date d’entrée exclue(s) du calcul d’effectif daté.`));
   }
   if (snapshot.warnings.length) content.notes.push(unavailable('Accès partiel', snapshot.warnings.join(' ')));

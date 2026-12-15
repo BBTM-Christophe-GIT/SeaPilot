@@ -144,7 +144,7 @@ describe('authorized entity radar comparisons', () => {
 });
 
 describe('shared ship scores and separate RLS detail lists', () => {
-  function shipFixture() {
+  function shipFixture(safety?: Record<string, unknown>) {
     const data = fixture({ vessels: assets, people: [person(1), person(2), person(3)],
       planning_assignments: [assignment(1, 1, 2, 1), assignment(2, 1, 3, null, { watch_group: 'Rouge' })] });
     data.rpc.mockImplementation(async (name: string) => {
@@ -155,6 +155,7 @@ describe('shared ship scores and separate RLS detail lists', () => {
           { key: 'abandon-ship', label: 'Abandon', cadenceMonths: 1 }],
       } };
       if (name === 'assigned_vessel_read_scope') return { data: [1] };
+      if (name === 'radar_safety_scores') return safety ? { data: safety } : { error: new Error('RPC unavailable') };
       return { data: { 1: {
         humanResources: { score: 69, people: 3 },
         emergencyExercises: { score: 20, covered: 96, closed: 482, people: 17, tbt: 193,
@@ -168,6 +169,21 @@ describe('shared ship scores and separate RLS detail lists', () => {
     return data;
   }
 
+  it.each(['admin', 'direction', 'armement', 'capitaine', 'marin'] as const)('applies the same aggregate safety score to the ship for %s', async (role) => {
+    const { client, rpc, calls } = shipFixture({ scope: { tfScore: 100, tgScore: 100 }, 1: { tfScore: 80, tgScore: 80 } });
+    const result = await fetchProcessPerformanceDashboard(client, [role], TODAY, role === 'marin' ? 2 : 1,
+      ['emergencyExercises'], { entityIds: [1] });
+    const safety = result.entities.find((entity) => entity.id === 1)!.processes[0];
+    expect(safety).toMatchObject({ label: 'Sécurité', score: 50, exerciseTotals: { covered: 96, closed: 482 } });
+    expect(safety.safetyRegisters?.[0].criteria[0]).toMatchObject({ id: 'fire-protection', score: 44, weight: 16.6 });
+    expect(safety.criteria.slice(-2).map(({ id, weight, score }) => [id, weight, score])).toEqual([['tf', 25, 80], ['tg', 25, 80]]);
+    expect(result.processes[0].score).toBe(role === 'marin' || role === 'capitaine' ? 50 : 100);
+    expect(calls.some(({ table }) => table.startsWith('hse_'))).toBe(false);
+    expect(rpc.mock.calls.filter(([name]) => name === 'radar_safety_scores')).toEqual([
+      ['radar_safety_scores', { target_vessel_ids: [1] }],
+    ]);
+  });
+
   it.each(['admin', 'direction', 'armement', 'capitaine', 'marin'] as const)('uses the same ship KPIs for %s', async (role) => {
     const { client, rpc } = shipFixture();
     const aboard = role === 'capitaine' || role === 'marin';
@@ -179,9 +195,11 @@ describe('shared ship scores and separate RLS detail lists', () => {
     expect(scores(ship.processes)).toEqual({ humanResources: 69, emergencyExercises: 20, internalAudits: 75,
       fleet: 73, purchases: 94, procedures: 100 });
     const exercise = ship.processes.find((item) => item.key === 'emergencyExercises')!;
+    expect(exercise.label).toBe('Sécurité');
+    expect(exercise.summary).toContain('TF et TG indisponibles');
     expect(exercise.scopeNote).toBe('Toutes les bordées · 17 personnes évaluées');
     expect(exercise.summary).toContain('96/482');
-    expect(exercise.criteria[0]).toMatchObject({ score: 44, weight: 16.6 });
+    expect(exercise.safetyRegisters?.[0].criteria[0]).toMatchObject({ score: 44, weight: 16.6 });
     expect(rpc.mock.calls.filter(([name]) => name === 'vessel_radar_scores')).toEqual([
       ['vessel_radar_scores', { target_vessel_ids: [1] }],
     ]);

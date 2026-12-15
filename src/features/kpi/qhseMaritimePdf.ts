@@ -1,3 +1,4 @@
+import { drawQhsePageTitle } from './qhsePageTitle';
 import autoTable from 'jspdf-autotable';
 import type { jsPDF as Pdf } from 'jspdf';
 import type { QhseReportDefinition } from './qhseReportCatalog';
@@ -25,13 +26,12 @@ export function drawMaritimePdf(doc: Pdf, report: QhseReportDefinition, input: Q
   };
   const header = () => {
     assets.logo();
-    const title = lines(report.title, 153, 14, true);
-    title.forEach((line, i) => text(line, 42, 14 + i * 5, 14, BLUE, true));
-    text(report.family, 42, 23 + (title.length - 1) * 5, 8);
-    text(String(activeYear), 196, 23 + (title.length - 1) * 5, 9, BLUE, true, 'right');
+    drawQhsePageTitle(doc, report, options, assets.clean);
+    text(report.family, 42, 23, 8);
+    text(String(activeYear), 196, 23, 9, BLUE, true, 'right');
     const scope = `${input.scope.vesselNames?.join(', ') || input.scope.vesselName || 'Tous les navires'} · ${input.scope.projectNames?.join(', ') || input.scope.projectName || 'Tous les projets'}`;
     const scopeLines = lines(scope, W, 7);
-    const start = 31 + (title.length - 1) * 5;
+    const start = 31;
     scopeLines.forEach((line, i) => text(line, M, start + i * 3.2));
     y = start + scopeLines.length * 3.2;
     text(`Données arrêtées au ${(`${activeYear}-12-31` < cutoff ? `${activeYear}-12-31` : cutoff).split('-').reverse().join('/')}`, M, y + 1, 6.5);

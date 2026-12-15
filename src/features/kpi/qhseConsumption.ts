@@ -52,6 +52,27 @@ function dailyTotals(snapshot: QhseReportSnapshot, kind: 'water' | 'fuel') {
   return totals;
 }
 
+function factorsForDate(snapshot: QhseReportSnapshot, date: string) {
+  const parameter = snapshot.environmentParameters?.filter((p) => p.effectiveFrom <= date && (!p.effectiveTo || p.effectiveTo >= date))
+    .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
+  if (!parameter || !(parameter.directCombustionFactor > 0) || !(parameter.xbeeReductionRate >= 0 && parameter.xbeeReductionRate <= 1)) return null;
+  return { emissions: parameter.directCombustionFactor, xbee: parameter.directCombustionFactor * (1 - parameter.xbeeReductionRate) };
+}
+
+/** Litres × tCO2e/m³ gives kgCO2e. Convert to tonnes only after summing daily values. */
+export function dailyEmissions(snapshot: QhseReportSnapshot, fuel = dailyTotals(snapshot, 'fuel')) {
+  const emissions = new Map<string, number>();
+  const xbee = new Map<string, number>();
+  for (const [date, liters] of fuel) {
+    const factors = factorsForDate(snapshot, date);
+    if (!factors) return null; // No partial carbon total when a reported day has no valid coefficient.
+    emissions.set(date, liters * factors.emissions);
+    xbee.set(date, liters * factors.xbee);
+  }
+  const tonnes = (values: Map<string, number>) => [...values.values()].reduce((sum, value) => sum + value, 0) / 1000;
+  return { emissions, xbee, baseline: tonnes(emissions), emitted: tonnes(xbee) };
+}
+
 function monthLabels(points: Points, values: Array<number | null>) {
   return Array.from({ length: 12 }, (_, month) => points.reduce((last, point, index) => point.month === month && !point.reset && values[index] !== null ? index : last, -1)).filter((index) => index >= 0);
 }
@@ -72,11 +93,33 @@ function observations(points: Points, totals: Map<string, number>, year: number,
   });
 }
 
-function forecastRate(snapshot: QhseReportSnapshot, totals: Map<string, number>, cutoff: string, water: boolean): number | null {
+/** Coverage is a vessel-day measure. Two partial ships cannot form one complete month. */
+function coveredMonths(snapshot: QhseReportSnapshot, water: boolean) {
+  const vessels = new Set(snapshot.scope.vesselIds?.length ? snapshot.scope.vesselIds : snapshot.reports.map((report) => report.vesselId));
+  const observed = new Set(water ? snapshot.supplies.filter((s) => s.waterReported !== false).map((s) => s.dprId)
+    : snapshot.metrics.filter((s) => s.fuelReported !== false).map((s) => s.dprId));
+  const days = new Map<string, Set<string>>();
+  const reported = new Set<string>();
+  for (const report of snapshot.reports) {
+    const key = `${report.vesselId}:${report.reportDate.slice(0, 7)}`;
+    if (observed.has(report.id)) reported.add(key);
+    if (!water && !observed.has(report.id)) continue;
+    if (!days.has(key)) days.set(key, new Set());
+    days.get(key)!.add(report.reportDate.slice(0, 10));
+  }
+  return Array.from({ length: 12 }, (_, month) => {
+    const total = new Date(Date.UTC(snapshot.scope.year, month + 1, 0)).getUTCDate();
+    return vessels.size > 0 && [...vessels].every((id) => {
+      const key = `${id}:${snapshot.scope.year}-${String(month + 1).padStart(2, '0')}`;
+      return reported.has(key) && (days.get(key)?.size ?? 0) / total >= 0.8;
+    });
+  });
+}
+
+function forecastRate(snapshot: QhseReportSnapshot, totals: Map<string, number>, cutoff: string, covered: boolean[]): number | null {
   const year = snapshot.scope.year;
   const currentMonth = Number(cutoff.slice(5, 7)) - 1;
   if (year !== Number(cutoff.slice(0, 4)) || currentMonth < 3) return null;
-  const reportDates = new Set(snapshot.reports.map((report) => report.reportDate.slice(0, 10)));
   let quantity = 0;
   let calendarDays = 0;
   // Use the three immediately preceding complete calendar months, never cherry-pick old months.
@@ -84,9 +127,7 @@ function forecastRate(snapshot: QhseReportSnapshot, totals: Map<string, number>,
     const prefix = `${year}-${String(month + 1).padStart(2, '0')}-`;
     const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
     const entries = [...totals.entries()].filter(([date]) => date.startsWith(prefix));
-    const coverage = water ? [...reportDates].filter((date) => date.startsWith(prefix)).length : entries.length;
-    // Water is event-based, so require DPR coverage plus at least one explicit water quantity (including zero).
-    if (coverage / days < 0.8 || !entries.length) return null;
+    if (!covered[month] || !entries.length) return null;
     quantity += entries.reduce((sum, [, value]) => sum + value, 0);
     calendarDays += days;
   }
@@ -94,15 +135,13 @@ function forecastRate(snapshot: QhseReportSnapshot, totals: Map<string, number>,
 }
 
 /** Descriptive OLS on completed monthly totals, never on rising annual cumulative values. */
-function monthlyTrend(points: Points, snapshot: QhseReportSnapshot, totals: Map<string, number>, cutoff: string, water: boolean): Array<number | null> | null {
+function monthlyTrend(points: Points, snapshot: QhseReportSnapshot, totals: Map<string, number>, cutoff: string, covered: boolean[]): Array<number | null> | null {
   const year = snapshot.scope.year;
-  const reportDates = new Set(snapshot.reports.map((report) => report.reportDate.slice(0, 10)));
   const months = Array.from({ length: 12 }, (_, month) => {
     const prefix = `${year}-${String(month + 1).padStart(2, '0')}-`;
     const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
     const entries = [...totals.entries()].filter(([date]) => date.startsWith(prefix));
-    const coverage = water ? [...reportDates].filter((date) => date.startsWith(prefix)).length : entries.length;
-    if (`${prefix}${days}` >= cutoff || !entries.length || coverage / days < 0.8) return null;
+    if (`${prefix}${days}` >= cutoff || !entries.length || !covered[month]) return null;
     return { month, value: entries.reduce((sum, [, value]) => sum + value, 0) / 1000 };
   }).filter((month) => month !== null);
   if (months.length < 3) return null;
@@ -115,16 +154,23 @@ function monthlyTrend(points: Points, snapshot: QhseReportSnapshot, totals: Map<
     ? Math.max(0, meanY + slope * (point.month - meanX)) : null);
 }
 
-function prediction(points: Points, totals: Map<string, number>, year: number, cutoff: string, dailyRate: number, annual: boolean): Array<number | null> {
+function prediction(points: Points, totals: Map<string, number>, snapshot: QhseReportSnapshot, cutoff: string, dailyRate: number, key: 'water' | 'fuel' | 'emissions' | 'xbee'): Array<number | null> {
+  const year = snapshot.scope.year;
   const cutoffTime = Date.parse(`${cutoff}T00:00:00Z`);
-  const knownAnnual = [...totals.values()].reduce((sum, value) => sum + value, 0) / 1000;
+  let annual: number | null = [...totals.values()].reduce((sum, value) => sum + value, 0) / 1000;
   const cutoffMonth = cutoff.slice(0, 7);
   const knownMonth = [...totals.entries()].filter(([date]) => date.startsWith(cutoffMonth)).reduce((sum, [, value]) => sum + value, 0) / 1000;
   return points.map((point) => {
     const date = `${year}-${point.monthDay}`;
     const dateTime = Date.parse(`${date}T00:00:00Z`);
     if (new Date(dateTime).toISOString().slice(0, 10) !== date || date < cutoff || (date === cutoff && point.reset)) return null;
-    if (annual) return knownAnnual + dailyRate * Math.max(0, (dateTime - cutoffTime) / DAY - (point.reset ? 1 : 0));
+    if (key === 'emissions' || key === 'xbee') {
+      if (date > cutoff && !point.reset && annual !== null) {
+        const factors = factorsForDate(snapshot, date);
+        annual = factors ? annual + dailyRate * factors[key] : null;
+      }
+      return annual;
+    }
     if (date.startsWith(cutoffMonth)) return knownMonth + dailyRate * Math.max(0, (dateTime - cutoffTime) / DAY);
     return point.reset ? 0 : dailyRate * Number(point.monthDay.slice(3));
   });
@@ -153,38 +199,39 @@ export function buildConsumptionCharts(snapshot: QhseReportSnapshot, options: Qh
     const scoped = consumptionYearSnapshot(snapshot, year, cutoff);
     const waterTotals = dailyTotals(scoped, 'water');
     const fuelTotals = dailyTotals(scoped, 'fuel');
-    const actualAnnual = observations(points, fuelTotals, year, true);
-    const parameter = (snapshot.environmentParameters || []).filter((item) => item.effectiveFrom <= `${year}-12-31` && (!item.effectiveTo || item.effectiveTo >= `${year}-01-01`)).at(-1);
+    const carbon = dailyEmissions(scoped, fuelTotals);
+    const coveredWater = coveredMonths(scoped, true);
+    const coveredFuel = coveredMonths(scoped, false);
     const series = (values: Array<number | null>, label: string, color: Series['color'], step = false): Series => ({ label, color, values, year, step, valueLabelIndices: monthLabels(points, values) });
     const lastReportDate = scoped.reports.map((row) => row.reportDate.slice(0, 10)).sort().at(-1) || '';
     water.series.push(series(observations(points, waterTotals, year, false, lastReportDate), String(year), BLUE, true));
     fuel.series.push(series(observations(points, fuelTotals, year, false), years.length === 1 ? `Cumul mensuel · ${year}` : String(year), BLUE));
-    const multiply = (values: Array<number | null>, factor: number | undefined) => values.map((value) => value === null || factor === undefined ? null : value * factor);
-    const factor = parameter?.directCombustionFactor;
-    const xbeeFactor = parameter ? parameter.directCombustionFactor * (1 - parameter.xbeeReductionRate) : undefined;
-    emissions.series.push(series(multiply(actualAnnual, factor), `Sans XBEE${years.length > 1 ? ` · ${year}` : ''}`, GREY), series(multiply(actualAnnual, xbeeFactor), `Avec XBEE${years.length > 1 ? ` · ${year}` : ''}`, GREEN));
+    const baseline = carbon?.emissions ?? new Map<string, number>();
+    const emitted = carbon?.xbee ?? new Map<string, number>();
+    emissions.series.push(series(observations(points, baseline, year, true), `Sans XBEE${years.length > 1 ? ` · ${year}` : ''}`, GREY), series(observations(points, emitted, year, true), `Avec XBEE${years.length > 1 ? ` · ${year}` : ''}`, GREEN));
     const configurations = [
-      { key: 'water' as const, chart: water, totals: waterTotals, index: 0, annual: false, color: BLUE, factor: 1 },
-      { key: 'fuel' as const, chart: fuel, totals: fuelTotals, index: 1, annual: false, color: BLUE, factor: 1 },
-      { key: 'emissions' as const, chart: emissions, totals: fuelTotals, index: 2, annual: true, color: GREY, factor },
-      { key: 'xbee' as const, chart: emissions, totals: fuelTotals, index: 2, annual: true, color: GREEN, factor: xbeeFactor },
+      { key: 'water' as const, chart: water, totals: waterTotals, index: 0, annual: false, color: BLUE },
+      { key: 'fuel' as const, chart: fuel, totals: fuelTotals, index: 1, annual: false, color: BLUE },
+      { key: 'emissions' as const, chart: emissions, totals: baseline, index: 2, annual: true, color: GREY },
+      { key: 'xbee' as const, chart: emissions, totals: emitted, index: 2, annual: true, color: GREEN },
     ];
     configurations.forEach((config) => {
       if (options.trend?.[config.key]) {
-        const fitted = monthlyTrend(points, scoped, config.totals, cutoff, config.key === 'water');
-        if (fitted === null || config.factor === undefined) trendNotes[config.index].add('Tendance indisponible : au moins 3 mois terminés suffisamment renseignés et paramètres requis.');
+        const fitted = monthlyTrend(points, scoped, config.totals, cutoff, config.key === 'water' ? coveredWater : coveredFuel);
+        if (fitted === null) trendNotes[config.index].add('Tendance indisponible : au moins 3 mois terminés suffisamment renseignés et paramètres requis.');
         else {
-          const values = multiply(fitted, config.factor);
+          const values = fitted;
           config.chart.series.push({ ...series(values, config.key === 'xbee' ? 'Tendance XBEE' : config.key === 'emissions' ? 'Tendance sans XBEE' : 'Tendance mensuelle', config.annual ? config.color : TREND), trend: true, axis: config.annual ? 'right' : 'left', valueLabelIndices: [] });
           trendNotes[config.index].add('Tendance : régression linéaire des totaux mensuels terminés, couverture DPR ≥ 80 %, minimum 3 mois, valeurs bornées à zéro.');
         }
       }
       if (!options.forecast?.[config.key]) return;
       if (cutoff === `${year}-12-31`) { notes[config.index].add('Année terminée : aucun jour futur à projeter.'); return; }
-      const rate = forecastRate(scoped, config.totals, cutoff, config.key === 'water');
+      const rate = forecastRate(scoped, config.key === 'water' ? waterTotals : fuelTotals, cutoff, config.key === 'water' ? coveredWater : coveredFuel);
       if (year !== Number(cutoff.slice(0, 4))) { notes[config.index].add('Prévision réservée à l’année en cours.'); return; }
-      if (rate === null || config.factor === undefined) { notes[config.index].add('Prévision indisponible : historique ou paramètres insuffisants.'); return; }
-      const values = multiply(prediction(points, config.totals, year, cutoff, rate, config.annual), config.factor);
+      if (rate === null || (config.annual && !carbon)) { notes[config.index].add('Prévision indisponible : historique ou paramètres insuffisants.'); return; }
+      const values = prediction(points, config.totals, scoped, cutoff, rate, config.key);
+      if (config.annual && values.at(-1) === null) { notes[config.index].add('Prévision indisponible : paramètres incomplets pour les dates futures.'); return; }
       config.chart.series.push({ ...series(values, config.key === 'xbee' ? 'Prévision XBEE' : config.key === 'emissions' ? 'Prévision sans XBEE' : 'Prévision', config.color), forecast: true });
       notes[config.index].add('Pointillés : rythme moyen des 3 derniers mois terminés, couverture DPR ≥ 80 %.');
     });

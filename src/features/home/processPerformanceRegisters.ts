@@ -1,3 +1,4 @@
+import { historyDate } from './processPerformanceHistory';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ModuleKey } from '../permissions/moduleAccess';
 import type { ProcessPerformance, ProcessPerformanceCriterion, ProcessPerformanceTask } from './processPerformance';
@@ -17,7 +18,11 @@ type PharmacyRow = Pick<PharmacyItem, 'id' | 'vessel_id' | 'designation' | 'expi
 interface ControlRow { id: number; vessel_id: number; expires_on: string; is_current: boolean }
 interface LiftingRow { id: number; vessel_id: number; reference: string; kind: 'lifting' | 'towing'; inspection_due_on: string | null }
 
-export interface RegisterPerformanceCache { data: Map<string, Promise<unknown>> }
+export interface RegisterPerformanceCache {
+  data: Map<string, Promise<unknown>>;
+  /** Historical reports may only reuse a register version already known at this date. */
+  archiveThrough?: string;
+}
 export function createRegisterPerformanceCache(): RegisterPerformanceCache { return { data: new Map() }; }
 function cached<T>(cache: RegisterPerformanceCache | undefined, key: string, load: () => Promise<T>): Promise<T> {
   if (!cache) return load();
@@ -70,7 +75,7 @@ async function rows<T>(client: SupabaseClient, table: string, select: string, ve
   const data = await cached(cache, `rows:${table}:${select}:${JSON.stringify(filters)}`, async () => {
     const all: T[] = [];
     for (let offset = 0; ; offset += PAGE) {
-      let query = client.from(table).select(select).in('vessel_id', vesselIds).order('id').range(offset, offset + PAGE - 1);
+      let query = client.from(table).select(select + (table === 'pharmacy_controls' ? ',created_at' : ',updated_at')).in('vessel_id', vesselIds).order('id').range(offset, offset + PAGE - 1);
       for (const [key, value] of filters.eq || []) query = query.eq(key, value);
       for (const [key, value] of filters.is || []) query = query.is(key, value);
       const { data, error } = await query;
@@ -81,7 +86,11 @@ async function rows<T>(client: SupabaseClient, table: string, select: string, ve
     }
   });
   // The company/watch snapshot is populated first; each comparison only reads its subset.
-  return data.filter((row) => vesselIds.includes((row as { vessel_id: number }).vessel_id));
+  return data.filter((row) => {
+    const item = row as { vessel_id: number; updated_at?: string; created_at?: string };
+    const date = cache?.archiveThrough && historyDate(item.updated_at ?? item.created_at);
+    return vesselIds.includes(item.vessel_id) && (!cache?.archiveThrough || Boolean(date && date <= cache.archiveThrough));
+  });
 }
 
 function deadlineValue(item: DeadlineItem, today: string): number | null {
@@ -108,22 +117,26 @@ async function chemicals(client: SupabaseClient, scope: ProcessPerformanceScope,
   const vessels = await availableVessels(client, 'chemical_available_vessels', scope, cache);
   if (!vessels.length) return noVessels('chemicals');
   const products = await rows<ChemicalRow>(client, 'chemical_products', 'id,vessel_id,brand,product_type,storage_location', vessels.map((vessel) => vessel.id), { is: [['deleted_at', null]] }, cache);
-  const fds = await cached(cache, 'chemical-fds', async () => {
-    const fds = new Set<string>();
+  const attachments = await cached(cache, 'chemical-fds', async () => {
+    const fds = new Map<string, string>();
     // Attachment metadata only, never original files, Drive paths or hazardous content.
     for (let start = 0; start < products.length; start += 150) {
       const ids = products.slice(start, start + 150).map((product) => product.id);
       for (let offset = 0; ; offset += PAGE) {
-        const { data, error } = await client.from('chemical_attachments').select('id,product_id,kind')
+        const { data, error } = await client.from('chemical_attachments').select('id,product_id,kind,created_at')
           .in('product_id', ids).eq('kind', 'fds').order('id').range(offset, offset + PAGE - 1);
         if (error) throw error;
         if (!Array.isArray(data)) throw new Error('Pièces jointes indisponibles.');
-        (data as { product_id: string }[]).forEach((attachment) => fds.add(attachment.product_id));
+        for (const row of data as { product_id: string; created_at?: string }[]) {
+          const date = historyDate(row.created_at) || '9999-12-31';
+          if (!fds.has(row.product_id) || date < fds.get(row.product_id)!) fds.set(row.product_id, date);
+        }
         if (data.length < PAGE) break;
       }
     }
     return fds;
   });
+  const fds = new Set([...attachments].filter(([, date]) => !cache?.archiveThrough || date <= cache.archiveThrough).map(([id]) => id));
   const missing = products.filter((product) => !fds.has(product.id));
   const noLocation = products.filter((product) => !product.storage_location?.trim());
   const tasks: ProcessPerformanceTask[] = products.filter((product) => !fds.has(product.id) || !product.storage_location?.trim()).map((product) => ({
@@ -146,7 +159,8 @@ async function lsa(client: SupabaseClient, scope: ProcessPerformanceScope, today
   const known = values.filter((value): value is number => value !== null);
   const expired = values.filter((value) => value === 0).length;
   const upcoming = values.filter((value) => value === 50).length;
-  const requiredVessels = vessels.filter((vessel) => fleetAssetKind(vessel) === 'vessel');
+  const requiredVessels = vessels.filter((vessel) => fleetAssetKind(vessel) === 'vessel'
+    && (!cache?.archiveThrough || items.some((item) => item.vessel_id === vessel.id)));
   const missing = requiredVessels.filter((vessel) => !items.some((item) => item.vessel_id === vessel.id));
   const average = (data: number[]) => data.length ? Math.round(data.reduce((sum, value) => sum + value, 0) / data.length) : null;
   const validity = requiredVessels.flatMap((vessel) => {
@@ -185,7 +199,7 @@ async function lifting(client: SupabaseClient, scope: ProcessPerformanceScope, t
   return (['lifting', 'towing'] as const).map((kind) => {
       const perVessel = vessels.flatMap((vessel) => {
         const subset = items.filter((item) => item.vessel_id === vessel.id && item.kind === kind);
-        if (!subset.length) return kind === 'towing' && fleetAssetKind(vessel) === 'vessel' ? [0] : [];
+        if (!subset.length) return !cache?.archiveThrough && kind === 'towing' && fleetAssetKind(vessel) === 'vessel' ? [0] : [];
         return [subset.reduce((sum, item) => sum + (deadlineValue({ ...item, title: item.reference, expires_on: item.inspection_due_on }, today) ?? 0), 0) / subset.length];
       });
       const criterion = { id: kind === 'towing' ? 'towing-controls' : 'lifting-controls', label: kind === 'towing' ? 'Registre et contrôles des remorques' : 'Contrôles des apparaux de levage', weight: 100,
@@ -242,7 +256,7 @@ async function pharmacy(client: SupabaseClient, scope: ProcessPerformanceScope, 
       detail: `${quantified}/${stockApplicable} quantités comparables pour la dotation. ${low} sous le seuil.` },
     { id: 'data', label: 'Données vérifiables', weight: 20, score: pct(quantified + dated, stockApplicable + expiryApplicable),
       detail: `${quantified}/${stockApplicable} quantités comparables et ${dated}/${expiryApplicable} échéances exploitables parmi les champs applicables.` },
-    { id: 'controls', label: 'Justificatifs de contrôle valides', weight: 20, score: pct(controlsGood, vessels.length),
+    { id: 'controls', label: 'Justificatifs de contrôle valides', weight: 20, score: cache?.archiveThrough && controls.length < vessels.length ? null : pct(controlsGood, vessels.length),
       detail: `${controlsGood}/${vessels.length} navires avec un contrôle courant non échu. Les justificatifs absents restent à renseigner.` },
   ], tasks);
 }
@@ -255,7 +269,7 @@ async function exercises(client: SupabaseClient, scope: ProcessPerformanceScope,
     if (error) throw error;
     return validateExerciseSnapshot(data, year);
   });
-  return buildExercisePerformance(snapshot, scope, today);
+  return buildExercisePerformance(snapshot, scope, today, Boolean(cache?.archiveThrough));
 }
 
 /** Read permission is checked before resolving any register's vessels or rows. */

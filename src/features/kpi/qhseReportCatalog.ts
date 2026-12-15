@@ -2,6 +2,8 @@ export type QhseReportFamily = 'Sommaire' | 'QHSE & RSE' | 'Technique & opérati
 
 export type QhseReportId =
   | 'menu'
+  | 'hr-brevets'
+  | 'home-radar'
   | 'port-call-duration'
   | 'hse-tf-tg'
   | 'social-safety-1'
@@ -52,6 +54,8 @@ export const QHSE_REPORT_CATALOG: readonly QhseReportDefinition[] = [
   { id: 'hr-management', pageNumber: 9, sourcePage: 21, sourceTitle: 'RH - Management', title: 'RH — management', family: 'RH & QSMS', description: 'Effectifs actifs par fonction, contrat et ancienneté.', orientation: 'portrait', coverage: 'complete' },
   { id: 'consumption', pageNumber: 10, sourcePage: 25, sourceTitle: 'RSE - Consommation', title: 'RSE — consommations par projet', family: 'QHSE & RSE', description: 'Eau avitaillée, fuel consommé et émissions cumulées de GES avec effet xBee.', orientation: 'portrait', coverage: 'complete' },
   { id: 'training-plan', pageNumber: 11, sourcePage: 0, sourceTitle: 'Plan de formation RH', title: 'RH — plan de formation', family: 'RH & QSMS', description: 'Calendrier des renouvellements de formations et titres, issu des documents RH.', orientation: 'portrait', coverage: 'partial' },
+  { id: 'hr-brevets', pageNumber: 12, sourcePage: 0, sourceTitle: 'RH / Brevets', title: 'RH — brevets et indicateurs', family: 'RH & QSMS', description: 'Indicateurs RH et diagrammes au choix sur une page, avec commentaire facultatif.', orientation: 'portrait', coverage: 'complete' },
+  { id: 'home-radar', pageNumber: 13, sourcePage: 0, sourceTitle: 'Accueil', title: 'Radar de l’accueil', family: 'QHSE & RSE', description: 'Performances par processus et évolution mensuelle de chaque composante.', orientation: 'portrait', coverage: 'partial' },
 ] as const;
 
 export const QHSE_REPORT_FAMILIES: readonly QhseReportFamily[] = [

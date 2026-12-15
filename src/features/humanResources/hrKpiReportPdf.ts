@@ -104,15 +104,17 @@ function measureMetric(doc: jsPDF, section: MetricSection, width: number) {
   };
 }
 
-function drawMetrics(doc: jsPDF, metrics: readonly MetricSection[], y: number, width: number, hasCharts: boolean) {
-  const columns = 4;
+export function drawHrMetrics(
+  doc: jsPDF, metrics: readonly MetricSection[], y: number, width: number, hasCharts: boolean,
+  { columns = 4, margin = MARGIN } = {},
+) {
   for (let index = 0; index < metrics.length; index += columns) {
     const row = metrics.slice(index, index + columns);
     const cardWidth = (width - GAP * (row.length - 1)) / row.length;
     const cards = row.map((section) => measureMetric(doc, section, cardWidth));
     const height = Math.max(hasCharts ? 26 : 37, ...cards.map((card) => card.height));
     cards.forEach((card, item) => {
-      const x = MARGIN + item * (cardWidth + GAP);
+      const x = margin + item * (cardWidth + GAP);
       const left = x + INSET;
       const right = x + cardWidth - INSET;
       panel(doc, { x, y, width: cardWidth, height });
@@ -211,12 +213,12 @@ function drawTrend(doc: jsPDF, bounds: Bounds, section: Extract<ChartSection, { 
     font(doc, 6.9, COLORS.ink, 'bold');
     doc.text(text(integerFormat.format(point.count)), x, y - 2, { align: 'center' });
     font(doc, 6.5, COLORS.muted);
-    const label = slot < 7 && !/^\d{4}$/.test(point.label) ? point.label.slice(0, 3) : point.label;
-    doc.text(fitText(doc, label.replace(/\.$/, ''), Math.max(5.3, slot - 0.4)), x, graphBottom + 5, { align: 'center' });
+    // Keep June and July distinct ("Juin" / "Juil") even in a half-width chart.
+    doc.text(fitText(doc, point.label.replace(/\.$/, ''), Math.max(5.3, slot - 0.4)), x, graphBottom + 5, { align: 'center' });
   });
 }
 
-function drawFunctions(doc: jsPDF, bounds: Bounds, section: Extract<ChartSection, { kind: 'functions' }>, titleY: number) {
+function drawFunctions(doc: jsPDF, bounds: Bounds, section: Extract<ChartSection, { kind: 'functions' }>, titleY: number, minRowHeight: number) {
   const { groups } = section;
   if (!groups.length) {
     drawEmpty(doc, bounds, titleY, 'Aucune fonction pour les filtres actifs.');
@@ -227,7 +229,7 @@ function drawFunctions(doc: jsPDF, bounds: Bounds, section: Extract<ChartSection
   const right = bounds.x + bounds.width - INSET;
   const start = titleY + 12;
   const room = bounds.y + bounds.height - INSET - start;
-  const maxRows = Math.max(1, Math.floor(room / 5.4));
+  const maxRows = Math.max(1, Math.floor(room / minRowHeight));
   let rows = groups;
   if (groups.length > maxRows) {
     const ranked = [...groups].sort((a, b) => b.count - a.count);
@@ -351,10 +353,10 @@ function drawAge(doc: jsPDF, bounds: Bounds, section: Extract<ChartSection, { ki
   drawLines(doc, lines, left, footY - (lines.length - 1) * 3, 3);
 }
 
-function drawChart(doc: jsPDF, bounds: Bounds, section: ChartSection) {
+export function drawHrChart(doc: jsPDF, bounds: Bounds, section: ChartSection, { minRowHeight = 5.4 } = {}) {
   const titleY = drawChartTitle(doc, bounds, section.title);
   if (section.kind === 'trend') drawTrend(doc, bounds, section, titleY);
-  else if (section.kind === 'functions') drawFunctions(doc, bounds, section, titleY);
+  else if (section.kind === 'functions') drawFunctions(doc, bounds, section, titleY, minRowHeight);
   else drawAge(doc, bounds, section, titleY);
 }
 
@@ -408,11 +410,11 @@ export async function buildHrKpiReportPdf(report: HrKpiReportData, logoBytes?: U
 
   const metrics = report.sections.filter((section) => section.kind === 'metrics');
   const charts = report.sections.filter((section) => section.kind !== 'metrics');
-  y = drawMetrics(doc, metrics, y, contentWidth, charts.length > 0);
+  y = drawHrMetrics(doc, metrics, y, contentWidth, charts.length > 0);
   const chartHeight = height - 17 - y;
   const chartWidth = (contentWidth - GAP * (charts.length - 1)) / Math.max(1, charts.length);
   charts.forEach((section, index) => {
-    drawChart(doc, { x: MARGIN + index * (chartWidth + GAP), y, width: chartWidth, height: chartHeight }, section);
+    drawHrChart(doc, { x: MARGIN + index * (chartWidth + GAP), y, width: chartWidth, height: chartHeight }, section);
   });
 
   doc.setDrawColor(COLORS.border);

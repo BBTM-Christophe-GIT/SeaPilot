@@ -1,6 +1,10 @@
+import { canViewCompanyPerformance, performanceVisibilityAllowed } from '../home/processPerformanceScope';
+import { fetchHrVisibilityRules, getHrFunctionVisibilityKey, normalizeHrFunctionLabel } from '../humanResources/peopleQueries';
+import { compareFleetAssets } from '../fleet/fleetDisplay';
+import type { QhseReportId } from './qhseReportCatalog';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { BookOpen, ChevronDown, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import { fetchActionPlanData, type ActionPlanData } from '../actionPlan/actionPlanQueries';
@@ -82,10 +86,45 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
   const loading = !error && (baseLoading || !snapshot);
   const options = useMemo(() => ({ asOfDate: cutoff }), [cutoff]);
   const overview = useMemo(() => snapshot ? buildKpiOverview(snapshot, options) : null, [snapshot, options]);
-  const getSnapshot = useCallback(async () => {
-    if (!snapshot) throw new Error('Données du périmètre non disponibles.');
-    return snapshot;
-  }, [snapshot]);
+  const roles = context?.roles;
+  const personId = context?.currentPerson?.id ?? null;
+  const modules = useMemo(() => context?.visibleModules?.map((module) => module.key), [context?.visibleModules]);
+  const canReadBrevets = Boolean(roles && canViewCompanyPerformance(roles) && modules?.includes('humanResources'));
+  const catalog = useMemo(() => QHSE_REPORT_CATALOG.filter((report) =>
+    (report.id !== 'hr-brevets' || canReadBrevets) && (report.id !== 'home-radar' || roles?.length)), [canReadBrevets, roles]);
+  // Load optional report sources only on first selection. An edit never re-queries the registers.
+  const getSnapshot = useMemo(() => {
+    let radar: Promise<QhseReportSnapshot['radar']> | undefined;
+    let brevet: Promise<QhseReportSnapshot['brevet']> | undefined;
+    return async (ids: QhseReportId[] = []) => {
+      if (!snapshot) throw new Error('Données du périmètre non disponibles.');
+      if (ids.includes('hr-brevets')) {
+        if (!roles || !canReadBrevets) throw new Error('Accès aux indicateurs RH indisponible.');
+        brevet ??= fetchHrVisibilityRules(effectiveClient).then((rules) => ({
+          people: snapshot.people.filter(({ functionLabel }) => normalizeHrFunctionLabel(functionLabel)
+            && performanceVisibilityAllowed(rules, roles, 'function', getHrFunctionVisibilityKey(functionLabel))),
+          hrDocuments: snapshot.hrDocuments?.filter(({ categoryKey }) =>
+            performanceVisibilityAllowed(rules, roles, 'document_type', categoryKey)),
+        })).catch((error) => { brevet = undefined; throw error; });
+      }
+      if (ids.includes('home-radar') && roles?.length) {
+        // The home dashboard is scoped by vessel, never by project.
+        const { scope } = snapshot;
+        radar ??= Promise.all([
+          import('./qhseRadarReport'),
+          scope.projectIds?.length && data ? fetchQhseReportSnapshot(effectiveClient,
+            { ...scope, projectId: null, projectIds: [], projectName: '', projectNames: [] },
+            { actions: data.actions, actionTypes: data.actionTypes, hseDashboard: data.hseDashboard }) : snapshot,
+        ]).then(([{ fetchRadarReport }, source]) => fetchRadarReport(effectiveClient, source, roles, personId, modules, !context?.previewMode))
+          .catch((error) => { radar = undefined; throw error; });
+      }
+      const [radarData, brevetData] = await Promise.all([
+        ids.includes('home-radar') ? radar : undefined,
+        ids.includes('hr-brevets') ? brevet : undefined,
+      ]);
+      return { ...snapshot, radar: radarData, brevet: brevetData };
+    };
+  }, [snapshot, data, roles, canReadBrevets, effectiveClient, personId, modules, context?.previewMode]);
   const yearOptions = useMemo(() => [...new Set([
     ...Array.from({ length: 6 }, (_, index) => currentYear - index),
     ...(data?.actions || []).map((a) => Number(a.openedOn.slice(0, 4))).filter((y) => y > 2000 && y <= currentYear),
@@ -98,14 +137,14 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
     </div></header>
     <section className="kpi-filters" aria-label="Périmètre partagé de la synthèse et des rapports">
       <ScopeFilter label="Années" summary={[...years].sort().join(', ')} items={yearOptions} selected={years} onChange={setYears} required />
-      <ScopeFilter label="Navires" summary={vessels.length ? `${vessels.length} sélectionné(s)` : 'Tous les navires'} items={(data?.vessels || []).map((v) => ({ id: v.id, label: v.name }))} selected={vessels} onChange={setVessels} disabled={baseLoading} />
+      <ScopeFilter label="Navires" summary={vessels.length ? `${vessels.length} sélectionné(s)` : 'Tous les navires'} items={[...(data?.vessels || [])].sort(compareFleetAssets).map((v) => ({ id: v.id, label: v.name }))} selected={vessels} onChange={setVessels} disabled={baseLoading} />
       <ScopeFilter label="Projets" summary={projectIds.length ? `${projectIds.length} sélectionné(s)` : 'Tous les projets'} items={projects} selected={projectIds} onChange={setProjectIds} disabled={baseLoading || Boolean(projectError)} />
       <span className="kpi-freshness"><strong>{context?.previewMode ? 'Préversion · démonstration' : 'Source : Supabase'}</strong>{snapshot && snapshotState ? `Actualisé à ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).format(new Date(snapshotState.loadedAt))} · arrêté au ${cutoff.split('-').reverse().join('/')}` : loading ? 'Lecture des données…' : 'Données non disponibles'}</span>
     </section>
     {(error || projectError) && <div className="kpi-error" role="alert">{error || projectError}<button className="kpi-button" onClick={() => setRevision((r) => r + 1)}>Réessayer</button></div>}
     <KpiOverview snapshot={snapshot} options={options} loading={loading} onQuality={() => setDialog('quality')} />
     <SocialGovernancePanel client={effectiveClient} loading={loading} onSaved={() => setRevision((value) => value + 1)} snapshot={snapshot} year={scope.year} />
-    <QhseReportComposer reports={QHSE_REPORT_CATALOG} options={options} scopeKey={scopeKey} disabled={!snapshot || loading || Boolean(error)} getSnapshot={getSnapshot} snapshot={snapshot} />
+    <QhseReportComposer key={JSON.stringify([context?.userId, roles, personId, modules])} reports={catalog} options={options} scopeKey={JSON.stringify(scope)} disabled={!snapshot || loading || Boolean(error)} getSnapshot={getSnapshot} snapshot={snapshot} />
     {dialog && <KpiDialog title={dialog === 'definitions' ? 'Définitions et formules' : 'Qualité et couverture des données'} onClose={() => setDialog(null)}>
       {dialog === 'definitions' ? <KpiDefinitions /> : <>
         <p>Les indicateurs et les PDF partagent le même périmètre. Les actions ouvertes sont une situation à la date d’édition ; les renouvellements RH concernent le mois en cours, indépendamment de l’année analysée.</p>
