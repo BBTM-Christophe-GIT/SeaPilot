@@ -416,9 +416,13 @@ for (const profile of profiles) {
       await rh.click();
       await expect(rh).toHaveAttribute('aria-pressed', 'false');
       await expect(radar.getByText('Vue globale des processus', { exact: true })).toBeVisible();
-      const exercises = radar.getByRole('group', { name: 'Sélectionner un processus', exact: true }).getByRole('button', { name: /Exercices d’urgence/ });
-      await expect(exercises).toContainText('Toutes les bordées');
-      await exercises.click();
+      const safety = radar.getByRole('group', { name: 'Sélectionner un processus', exact: true }).getByRole('button', { name: /Sécurité/ });
+      await expect(safety).toContainText('Toutes les bordées');
+      await safety.click();
+      const scores = radar.getByRole('group', { name: 'Composition du score Sécurité', exact: true });
+      await expect(scores).toContainText('Exercices d’urgence');
+      await expect(scores).toContainText('Taux de fréquence (TF)');
+      await expect(scores).toContainText('Taux de gravité (TG)');
       const presence = radar.getByRole('region', { name: 'Présence au planning', exact: true });
       await expect(presence).toBeVisible();
       await expect(presence.getByLabel('Date de présence')).toHaveValue(new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' }));
@@ -426,7 +430,7 @@ for (const profile of profiles) {
       await expect(presence).not.toContainText('CI VESSEL UNASSIGNED');
       await expect(presence).not.toContainText('CI VESSEL FOREIGN');
       await expect(presence).toContainText('hors score obligatoire');
-      await exercises.click();
+      await safety.click();
       await expect(radar.getByText('Vue globale des processus', { exact: true })).toBeVisible();
       await scope.click();
       await menu.getByRole('menuitem', { name: /^Votre périmètre/ }).click();

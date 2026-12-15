@@ -41,10 +41,11 @@ describe('maritime safety score', () => {
     const lsa = { ...exercise, key: 'lsa' as const, to: '/modules/lsa', score: 100, label: 'Registre LSA' };
     const pharmacy = { ...exercise, key: 'pharmacy' as const, score: 0, label: 'Pharmacie' };
     const chemicals = { ...exercise, key: 'chemicals' as const, score: 30, label: 'Produits chimiques' };
-    const source = [chemicals, exercise, lsa, pharmacy];
+    const source = [chemicals, { ...exercise, scopeNote: 'Toutes les bordées' }, lsa, pharmacy];
     const result = withSafetyPerformance(source, MARITIME_REFERENCE);
     expect(result).toHaveLength(1);
     expect(result[0].score).toBe(54);
+    expect(result[0].scopeNote).toBe('Exercices · Toutes les bordées');
     expect(result[0].criteria.map(({ weight }) => weight)).toEqual([20, 20, 20, 20, 10, 10]);
     expect(result[0].safetyRegisters?.map(({ key }) => key)).toEqual(['emergencyExercises', 'lsa', 'pharmacy', 'chemicals']);
     expect(withDashboardSafety({ processes: source, scopeLabel: '', entities: [] },

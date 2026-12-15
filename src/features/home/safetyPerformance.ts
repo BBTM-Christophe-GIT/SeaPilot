@@ -66,7 +66,7 @@ function withScores(processes: ProcessPerformance[], scores: SafetyScores | null
   ].filter(Boolean).join(' · ');
   const safety: ProcessPerformance = {
     ...first, key: 'emergencyExercises', label: 'Sécurité', shortLabel: 'Sécurité', tasks, summary, score, unavailableSources,
-    scopeNote: registers.length > 1 ? undefined : first.scopeNote,
+    scopeNote: registers.length > 1 && exercises?.scopeNote ? 'Exercices · ' + exercises.scopeNote : first.scopeNote,
     criteria: criteria.map((item) => ({ ...item, weight: !weight || item.score === null ? 0 : Math.round(item.weight * 10000 / weight) / 100 })),
     safetyRegisters: registers.map(({ key, label, score, to, criteria }) => ({ key, label, score, to, criteria })),
   };
