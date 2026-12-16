@@ -36,6 +36,7 @@ const visits: PlanningVesselVisit[] = [
       { id: 1, scheduledAt: '2026-08-11T07:00:00Z', scheduledOn: '2026-08-11' },
       { id: 2, scheduledAt: '2026-08-11T12:00:00Z', scheduledOn: '2026-08-11' },
       { id: 3, scheduledAt: '2026-08-11T15:00:00Z', scheduledOn: '2026-08-11' },
+      { id: 4, scheduledAt: '2026-08-12T22:30:00Z', scheduledOn: '2026-08-13' },
     ],
     attachments: [],
     createdAt: '',
@@ -200,7 +201,9 @@ describe('Planning timeline visit and leave rendering', () => {
     const visitButtons = screen.getAllByRole('button', { name: 'Visite Grue avec APAVE, 11/08/2026' });
     expect(visitButtons).toHaveLength(3);
     await user.click(visitButtons[1]);
-    expect(onOpenVisit).toHaveBeenCalledWith(visits[0]);
+    expect(onOpenVisit).toHaveBeenLastCalledWith(visits[0], '2026-08-11');
+    await user.click(screen.getByRole('button', { name: 'Visite Grue avec APAVE, 13/08/2026' }));
+    expect(onOpenVisit).toHaveBeenLastCalledWith(visits[0], '2026-08-13');
     expect(screen.getByRole('button', { name: 'Ajouter une visite ou un audit à GOURY' })).toBeInTheDocument();
     const vesselActions = screen.getByRole('group', { name: 'Actions pour GOURY' });
     expect(vesselActions).toHaveClass('planning-vessel-actions');
@@ -220,6 +223,7 @@ describe('Planning timeline visit and leave rendering', () => {
     };
     const onMoveVisit = vi.fn();
     const onResizeVisit = vi.fn();
+    const onOpenVisit = vi.fn();
     const { container } = render(<PlanningFleetTimelineRow
       crewCount={4}
       dayWidth={110}
@@ -236,7 +240,7 @@ describe('Planning timeline visit and leave rendering', () => {
       onOpen={vi.fn()}
       onOpenCell={vi.fn()}
       onOpenVessel={vi.fn()}
-      onOpenVisit={vi.fn()}
+      onOpenVisit={onOpenVisit}
       onResize={vi.fn()}
       onResizeVisit={onResizeVisit}
       onSelect={vi.fn()}
@@ -251,6 +255,10 @@ describe('Planning timeline visit and leave rendering', () => {
     expect(bar).toHaveAttribute('draggable', 'true');
     expect(bar.style.gridColumn).toContain('span 3');
     expect(bar.querySelectorAll('.planning-resize-handle')).toHaveLength(2);
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(102, 0, 326, 19));
+    fireEvent.click(bar.querySelector('svg')!, { detail: 1, clientX: 210 });
+    expect(onOpenVisit).toHaveBeenLastCalledWith(technicalStop, '2026-08-12');
+    onOpenVisit.mockClear();
 
     const values = new Map<string, string>();
     const dataTransfer = {
@@ -274,6 +282,8 @@ describe('Planning timeline visit and leave rendering', () => {
     fireEvent.pointerMove(window, { clientX: 210 });
     fireEvent.pointerUp(window, { clientX: 210 });
     expect(onResizeVisit).toHaveBeenCalledWith(technicalStop, 'end', 1);
+    fireEvent.click(bar, { detail: 1, clientX: 210 });
+    expect(onOpenVisit).not.toHaveBeenCalled();
   });
 
   it('keeps technical-stop drag and resize controls hidden in read-only role views', () => {

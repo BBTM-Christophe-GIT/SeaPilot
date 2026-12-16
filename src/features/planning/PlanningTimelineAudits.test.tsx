@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { PlanningFleetTimelineRow } from './PlanningTimeline';
@@ -20,11 +20,29 @@ const provider = { id: 28, name: 'APAVE', category: '', serviceType: '', activit
 const visit: PlanningVesselVisit = { id: 1, vesselId: 2, visitType: 'crane_visit', providerId: 28, provider, comments: '',
   occurrences: [{ id: 1, scheduledAt: '2026-08-11T07:00:00Z', scheduledOn: '2026-08-11' }], attachments: [], createdAt: '', updatedAt: '' };
 const certificateVisit = {
-  key: 'certificate-visit-12', visitId: 12, certificateId: 342, vesselId: 2, vesselName: 'GOURY', documentTitle: 'Extincteurs',
+  key: 'certificate-visit-12', visitId: 12, updatedAt: '2026-08-03T08:00:00Z', certificateId: 342, vesselId: 2, vesselName: 'GOURY', documentTitle: 'Extincteurs',
   location: 'Cherbourg', startsOn: '2026-08-11', endsOn: '2026-08-12', appointments: [],
 };
 
 describe('Audit bars use the visit presentation', () => {
+  it('opens the day clicked on a clipped certificate bar or its first visible day from the keyboard', async () => {
+    const user = userEvent.setup();
+    const onOpenCertificateVisit = vi.fn();
+    const longVisit = { ...certificateVisit, startsOn: '2026-08-09', endsOn: '2026-08-18' };
+    render(<PlanningFleetTimelineRow {...props} certificateVisits={[longVisit]} onOpenCertificateVisit={onOpenCertificateVisit} />);
+    const marker = screen.getByRole('button', { name: /Visite · Extincteurs, GOURY/ });
+    expect(marker.style.gridColumn).toContain('span 7');
+    // Seven 110px columns from August 10 to 16, horizontally scrolled with 2px margins.
+    vi.spyOn(marker, 'getBoundingClientRect').mockReturnValue(new DOMRect(-198, 0, 766, 19));
+    fireEvent.click(screen.getByText('Extincteurs'), { detail: 1, clientX: 20 });
+    expect(onOpenCertificateVisit).toHaveBeenLastCalledWith(longVisit, '2026-08-12');
+    fireEvent.click(marker, { detail: 1, clientX: 565 });
+    expect(onOpenCertificateVisit).toHaveBeenLastCalledWith(longVisit, '2026-08-16');
+    marker.focus();
+    await user.keyboard('{Enter}');
+    expect(onOpenCertificateVisit).toHaveBeenLastCalledWith(longVisit, '2026-08-10');
+  });
+
   it('stacks all five audit kinds with visits on the same date and opens the right audit', async () => {
     const user = userEvent.setup(); const onOpenAudit = vi.fn();
     const audits = (Object.keys(PLANNING_AUDIT_LABELS) as PlanningAudit['kind'][]).map((kind) => ({ ...audit, kind, id: kind }));

@@ -46,9 +46,11 @@ const visit: FleetCertificateVisit = {
 };
 
 function renderMarkers(certificates: FleetCertificateRecord[], visits: FleetCertificateVisit[] = []) {
-  return render(<FleetCertificateTimeline certificates={certificates} visits={visits} vessels={vesselList}
+  const timeline = (appointments: FleetCertificateVisit[]) => <FleetCertificateTimeline certificates={certificates} visits={appointments} vessels={vesselList}
     expanded onExpandedChange={vi.fn()} onSelectDocument={vi.fn()} onSelectVessel={vi.fn()}
-    selectedCertificateId={null} selectedVesselName="" today={today} />);
+    selectedCertificateId={null} selectedVesselName="" today={today} />;
+  const view = render(timeline(visits));
+  return { ...view, updateVisits: (next: FleetCertificateVisit[]) => view.rerender(timeline(next)) };
 }
 
 describe('Calendrier des Visites de la flotte', () => {
@@ -144,6 +146,51 @@ describe('Calendrier des Visites de la flotte', () => {
     const { container } = renderMarkers([extinguisher], [{ ...visit, status, scheduledStart, scheduledEnd }]);
     expect(container.querySelectorAll('[data-icon] [data-planned-visit]')).toHaveLength(visible ? 1 : 0);
     expect(container.querySelector('[data-deadline-halo]')).toHaveAttribute('data-deadline-halo', visible ? 'planned' : 'renew_due');
+  });
+
+  it.each([
+    ['2026-12-09', '#ed342c'],
+    ['2027-01-21', '#ef8200'],
+    ['2027-12-31', null],
+  ] as const)('retrouve le halo de l’échéance du %s uniquement après la dernière annulation', (expiresOn, color) => {
+    const confirmed: FleetCertificateVisit = { ...visit, id: 502, status: 'confirmed', scheduledStart: '2026-12-19T13:00:00Z' };
+    const { updateVisits } = renderMarkers([{ ...extinguisher, expiresOn }]);
+    const marker = () => screen.getByRole('button', { name: /Visite Extinction Fixe/ });
+    const initialLabel = marker().getAttribute('aria-label');
+    const initialPosition = marker().getAttribute('transform');
+
+    updateVisits([confirmed, visit]);
+    expect(marker()).toHaveAccessibleName(/Visite planifiée le 15 décembre 2026/);
+    expect(marker().querySelector('[data-deadline-halo="planned"]')).toBeInTheDocument();
+    updateVisits([{ ...visit, status: 'cancelled' }, confirmed]);
+    expect(marker()).toHaveAccessibleName(/Visite planifiée le 19 décembre 2026/);
+    expect(marker().querySelector('[data-deadline-halo="planned"]')).toHaveAttribute('stroke', 'var(--sp-success, #25815f)');
+    expect(marker().querySelectorAll('[data-planned-visit]')).toHaveLength(1);
+
+    // The calendar reload excludes cancelled rows.
+    updateVisits([]);
+    expect(marker().getAttribute('aria-label')).toBe(initialLabel);
+    expect(marker().getAttribute('transform')).toBe(initialPosition);
+    expect(marker().querySelector('[data-planned-visit]')).toBeNull();
+    const halo = marker().querySelector('[data-deadline-halo]');
+    if (color) expect(halo).toHaveAttribute('stroke', color);
+    else expect(halo).toBeNull();
+  });
+
+  it('préserve une planification manuelle active sans rétablir les dates annulées ou passées', () => {
+    const plannedOn = '2026-12-18';
+    const { container, updateVisits } = renderMarkers([
+      { ...extinguisher, plannedOn, workflowStatus: 'planned' },
+      { ...waterReport, plannedOn, workflowStatus: 'cancelled' },
+      { ...waterReportLast, plannedOn: '2026-12-09', workflowStatus: 'planned' },
+    ], [visit, { ...visit, id: 502, certificateId: waterReport.id }, { ...visit, id: 503, certificateId: waterReportLast.id }]);
+    expect(container.querySelectorAll('[data-deadline-halo="planned"]')).toHaveLength(3);
+    updateVisits([]);
+    expect(container.querySelectorAll('[data-planned-visit]')).toHaveLength(1);
+    const manual = screen.getByRole('button', { name: /Visite Extinction Fixe.*Visite planifiée le 18 décembre 2026/ });
+    expect(manual.querySelector('[data-deadline-halo="planned"]')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Analyse d’eau/ }).querySelector('[data-deadline-halo="expired"]')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /GRY - analyse/ }).querySelector('[data-deadline-halo]')).toBeNull();
   });
 
   it('conserve les visites historiques planifiées et ignore la date résiduelle après validation', () => {

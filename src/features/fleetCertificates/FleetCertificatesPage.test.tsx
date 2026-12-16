@@ -96,6 +96,7 @@ function createClient(
   }> = certificates,
   versionRows: Array<Record<string, unknown>> = [],
   providerRows = providers,
+  visitRows = visits,
 ) {
   const rpc = vi.fn().mockImplementation(async (name: string) => ({
     data: name === 'list_fleet_certificate_vessels' ? vesselRows : 42, error: null,
@@ -143,7 +144,7 @@ function createClient(
       if (table === 'fleet_certificate_finding_events') return { select: vi.fn().mockResolvedValue({ data: [{ id: 91, finding_id: 81, event_type: 'created', note: 'Écart créé', author: { display_name: 'Arthur DEMO' }, created_at: '2026-07-16T09:14:00Z' }], error: null }), insert: vi.fn().mockResolvedValue({ error: null }) };
       if (table === 'people') return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockResolvedValue({ data: peopleRows, error: null }) }) };
       if (table === 'service_providers') return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ is: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: providerRows, error: null }) }) }) }) };
-      if (table === 'fleet_certificate_visits') return { select: vi.fn().mockReturnValue({ neq: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnThis(), order: vi.fn().mockResolvedValue({ data: visits, error: null }) }) }) };
+      if (table === 'fleet_certificate_visits') return { select: vi.fn().mockReturnValue({ neq: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnThis(), order: vi.fn().mockResolvedValue({ data: visitRows, error: null }) }) }) };
       if (table === 'fleet_certificate_document_names') return { select: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: [{ name: 'Permis de Navigation' }, { name: 'Certificat de Franc-Bord' }], error: null }) }) };
       if (table === 'fleet_certificate_categories') return { select: async () => ({ data: catalog, error: null }), insert: categoryInsert, update: categoryUpdate };
       throw new Error(`Unexpected table ${table}`);
@@ -383,6 +384,46 @@ describe('FleetCertificatesPage', () => {
     expect(expired.querySelector('[data-open-prescription]')).toBeNull();
     expect(expired).toHaveAttribute('data-deadline', 'expired');
     expect(expired.querySelector('[data-planned-visit]')).toBeNull();
+  });
+
+  it('confirme avant de retirer la visite et restitue le halo sans toucher aux prescriptions', async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    vi.setSystemTime(new Date('2026-08-31T12:00:00Z'));
+    const user = userEvent.setup();
+    const rows = [...visits];
+    const { client, rpc } = createClient([{ ...findings[0], finding_type: 'prescription' }], [], certificates, [], providers, rows);
+    render(<FleetCertificatesPage client={client as never} roles={['armement']} showFleetRegistry />);
+    const timeline = within(await screen.findByRole('region', { name: 'Calendrier des Visites' }));
+    fireEvent.click(timeline.getByRole('button', { name: 'Par navire' }));
+    const marker = () => timeline.getByRole('button', { name: /Franc-Bord/ });
+    await timeline.findByRole('button', { name: /Franc-Bord.*Visite planifiée/ });
+    expect(marker().querySelector('[data-deadline-halo="planned"]')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Visites prestataires' }));
+    const cancel = { name: /Annuler la visite de Certificat de Franc-Bord/ };
+    await user.click(await screen.findByRole('button', cancel));
+    const confirmation = { name: 'Annuler la visite ?' };
+    expect(screen.getByRole('dialog', confirmation)).toHaveTextContent('GOURY');
+    await user.keyboard('{Escape}');
+    expect(rpc).not.toHaveBeenCalledWith('cancel_fleet_certificate_visit', expect.anything());
+    await user.click(await screen.findByRole('button', cancel));
+    rpc.mockResolvedValueOnce({ data: null, error: { message: 'FLEET_CERTIFICATE_VISIT_CONFLICT' } });
+    const submit = { name: 'Confirmer l’annulation' };
+    await user.click(screen.getByRole('button', submit));
+    expect(within(screen.getByRole('dialog', confirmation)).getByRole('alert')).toHaveTextContent('Cette visite a changé');
+    await user.click(screen.getByRole('button', { name: 'Conserver la visite' }));
+    await user.click(await screen.findByRole('button', cancel));
+    rows.length = 0;
+    rpc.mockResolvedValueOnce({ data: 301, error: null });
+    await user.click(screen.getByRole('button', submit));
+    expect(rpc).toHaveBeenLastCalledWith('cancel_fleet_certificate_visit', {
+      p_visit_id: 301, p_expected_updated_at: visits[0].updated_at,
+    });
+    expect(await screen.findByText('Aucune visite prestataire programmée.')).toBeInTheDocument();
+    await user.click(within(screen.getByRole('dialog', { name: 'Visites prestataires' })).getByRole('button', { name: 'Fermer' }));
+    expect(marker().querySelector('[data-planned-visit]')).toBeNull();
+    expect(marker().querySelector('[data-deadline-halo="renew_due"]')).toBeInTheDocument();
+    expect(marker().querySelector('[data-open-prescription]')).toBeInTheDocument();
   });
 
   it('réunit les navires et leurs catégories dans un seul arbre et limite la frise au navire choisi', async () => {

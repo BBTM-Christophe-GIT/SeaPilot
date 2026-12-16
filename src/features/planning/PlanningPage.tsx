@@ -59,6 +59,7 @@ import { Link, useOutletContext } from 'react-router-dom';
 import { createPlanningAuditPreview, fetchPlanningAudits, PLANNING_AUDIT_LABELS, planningAuditUrl, withPlanningAuditLanes, type PlanningAudit } from './planningAudits';
 import { fetchPlanningCertificateVisits, planningCertificateVisits, type CertificateVisitRow, type PlanningCertificateVisit } from './planningCertificateVisits';
 import { PlanningCertificateVisitDialog } from './PlanningCertificateVisitDialog';
+import { onFleetCertificateVisitChange } from '../fleetCertificates/fleetCertificateVisitChanges';
 import { AppConfirmDialog, AppDialog } from '../../components/AppDialog';
 import { AppContextMenu, AppContextMenuItem, type AppContextMenuPosition } from '../../components/AppContextMenu';
 import { supabase } from '../../lib/supabaseClient';
@@ -687,11 +688,15 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
   const [planningAudits, setPlanningAudits] = useState<PlanningAudit[]>(() => previewAuditData);
   const visiblePlanningAudits = previewMode ? previewAuditData : planningAudits;
   const [auditDialog, setAuditDialog] = useState<PlanningAudit | null>(null);
-  const [certificateVisitKey, setCertificateVisitKey] = useState<string | null>(null);
+  const [selectedCertificateVisit, setSelectedCertificateVisit] = useState<{ key: string; visitId: number; day: string } | null>(null);
   const [certificateRevision, setCertificateRevision] = useState(0);
   const [certificateLoad, setCertificateLoad] = useState<{ client: SupabaseClient; scope: string; rows: CertificateVisitRow[] } | null>(null);
   const certificateScope = `${outletContext?.userId ?? ''}:${effectiveRoles.join(',')}:${previewMode}`;
   const certificateClient = readPermissions.canRead && (!previewMode || outletContext?.client) ? effectiveClient : null;
+  useEffect(() => {
+    if (!certificateClient) return;
+    return onFleetCertificateVisitChange(() => setCertificateRevision((value) => value + 1));
+  }, [certificateClient]);
   useEffect(() => {
     if (!certificateClient) return;
     let active = true;
@@ -705,8 +710,12 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
   const certificateVisits = useMemo(() => certificateLoad?.client === certificateClient && certificateLoad.scope === certificateScope
     ? planningCertificateVisits(certificateLoad.rows, planningData.vessels, previewMode) : [],
   [certificateLoad, certificateClient, certificateScope, planningData.vessels, previewMode]);
-  const certificateDialog = certificateVisitKey && certificateVisits.find((visit) => visit.key === certificateVisitKey);
-  const [visitDialog, setVisitDialog] = useState<{ vessel: PlanningVessel; visit: PlanningVesselVisit | null } | null>(null);
+  // A reschedule in another tab can change the marker's day without changing the visit.
+  const certificateDialog = selectedCertificateVisit && (
+    certificateVisits.find((visit) => visit.key === selectedCertificateVisit.key)
+    ?? certificateVisits.find((visit) => visit.visitId === selectedCertificateVisit.visitId)
+  );
+  const [visitDialog, setVisitDialog] = useState<{ vessel: PlanningVessel; visit: PlanningVesselVisit | null; day?: string } | null>(null);
   const touchDropTargetRef = useRef<{ vesselId: number; watchGroup: string } | null>(null);
   const calendarPanCleanupRef = useRef<(() => void) | null>(null);
   const suppressCalendarClickRef = useRef(false);
@@ -1123,10 +1132,12 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
       uniqueSorted([
         ...planningData.vessels.map((vessel) => vessel.name),
         ...certificateVisits.map((visit) => visit.vesselName),
+        // A demo vessel may only be present via the visit that was just cancelled.
+        ...(previewMode && filters.vesselName ? [filters.vesselName] : []),
         ...planningData.periods.map((period) => period.vesselName),
         ...planningData.assignments.map((assignment) => assignment.vesselName),
       ]).sort(compareFleetNames),
-    [planningData, certificateVisits],
+    [planningData, certificateVisits, filters.vesselName, previewMode],
   );
   const personOptions = useMemo(
     () => uniqueSorted(planningData.people.map(formatPlanningPerson).concat(planningData.periods.map((period) => period.crewName))),
@@ -1607,13 +1618,13 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
     setVisitDialog({ vessel, visit: null });
   }
 
-  function openVesselVisit(visit: PlanningVesselVisit) {
+  function openVesselVisit(visit: PlanningVesselVisit, day: string) {
     const vessel = overview.vessels.find((item) => item.id === visit.vesselId);
     if (!vessel) {
       setErrorMessage('Le navire de cette visite est indisponible. Actualisez le planning.');
       return;
     }
-    setVisitDialog({ vessel, visit });
+    setVisitDialog({ vessel, visit, day });
   }
 
   function openNewBoard(lane: PlanningFleetLane) {
@@ -2673,6 +2684,15 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
     return <div className="admin-state" role="alert">Vous n’avez pas accès au module Planning.</div>;
   }
 
+  function visitAgenda(vesselId: number, day: string, type: 'manual' | 'certificate', id: number) {
+    return {
+      day, selected: { type, id },
+      projects: fleetLanes.find(lane => lane.vesselId === vesselId)?.projects ?? [],
+      certificates: certificateVisitsByVessel.get(vesselId) ?? [],
+      visits: vesselVisitsByVessel.get(vesselId) ?? [],
+    };
+  }
+
   function renderFleetLane(lane: PlanningFleetLane, rowKey: string, projectsOnly = false) {
     return (
       <PlanningFleetTimelineRow
@@ -2705,7 +2725,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
         touchDropTarget={touchDropTarget}
         visits={projectsOnly || lane.vesselId === null ? EMPTY_VESSEL_VISITS : vesselVisitsByVessel.get(lane.vesselId) || EMPTY_VESSEL_VISITS}
         certificateVisits={projectsOnly || lane.vesselId === null ? undefined : certificateVisitsByVessel.get(lane.vesselId)}
-        onOpenCertificateVisit={(visit) => setCertificateVisitKey(visit.key)}
+        onOpenCertificateVisit={({ key, visitId }, day) => setSelectedCertificateVisit({ key, visitId, day })}
         audits={projectsOnly ? EMPTY_PLANNING_AUDITS : auditsBySite.get(lane.vessel) || EMPTY_PLANNING_AUDITS}
         onOpenAudit={setAuditDialog}
       />
@@ -3091,16 +3111,29 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
       )}
       {isAbsenceRequestOpen ? <Suspense fallback={<div className="app-dialog-backdrop"><div className="admin-state" role="status">Chargement de la demande de congés…</div></div>}><PlanningAbsenceRequestDialog canManageBalances={canEditPlanning} client={effectiveClient} currentPerson={outletContext?.currentPerson ?? null} onClose={() => setIsAbsenceRequestOpen(false)} onSaved={async () => { await handleP12AuditChange(); setStatusMessage('Demande de congés envoyée.'); }} people={overview.people} personalOnly={isPersonalPlanningView} range={creationRange} /></Suspense> : null}
       {isP12Open ? <Suspense fallback={<div className="app-dialog-backdrop"><div className="admin-state" role="status">Chargement du centre de conflits…</div></div>}><PlanningP12Panel canDeleteAbsences={permissions.canDeleteAbsences} canManageConflictCases={permissions.canManageConflictCases} canPrepareReplacements={permissions.canPrepareReplacements} canRequestAbsences={permissions.canRequestAbsences} canReviewAbsences={permissions.canReviewAbsences} client={effectiveClient} creationDate={creationRange.start} initialAbsenceId={p12Launch.absenceId} initialTab={p12Launch.tab} onAuditChange={handleP12AuditChange} onClose={() => setIsP12Open(false)} onOpenSource={openP12Source} onPrepareReplacement={prepareManualReplacement} overview={overview} personalOnly={isPersonalPlanningView} personalPersonId={currentPersonId} range={range} requestedOnly={p12Launch.requestedOnly} /></Suspense> : null}
-      {visitDialog ? <PlanningVisitsPanel canDelete={permissions.canDeleteAbsences} canEdit={canEditPlanning} canManageProviders={effectiveRoles.includes('admin') || effectiveRoles.includes('direction')} client={effectiveClient} onClose={() => setVisitDialog(null)} onSaved={async () => { await loadVesselVisits(); if (permissions.canViewHistory) { const history = await fetchPlanningHistory(effectiveClient); updateOverview((current) => ({ ...current, history })); } }} providers={serviceProviders} vessel={visitDialog.vessel} visit={visitDialog.visit} /> : null}
+      {visitDialog ? <PlanningVisitsPanel
+        agenda={visitDialog.visit && visitDialog.day
+          ? visitAgenda(visitDialog.vessel.id, visitDialog.day, 'manual', visitDialog.visit.id) : undefined}
+        canDelete={permissions.canDeleteAbsences} canEdit={canEditPlanning} canManageProviders={effectiveRoles.includes('admin') || effectiveRoles.includes('direction')} client={effectiveClient} onClose={() => setVisitDialog(null)} onSaved={async () => { await loadVesselVisits(); if (permissions.canViewHistory) { const history = await fetchPlanningHistory(effectiveClient); updateOverview((current) => ({ ...current, history })); } }} providers={serviceProviders} vessel={visitDialog.vessel} visit={visitDialog.visit} /> : null}
       {certificateDialog && <PlanningCertificateVisitDialog
-        key={certificateDialog.key} client={effectiveClient} visit={certificateDialog} canEdit={canEditPlanning}
+        key={certificateDialog.visitId} client={effectiveClient} visit={certificateDialog} canEdit={canEditPlanning}
+        agenda={visitAgenda(certificateDialog.vesselId,
+          selectedCertificateVisit.day >= certificateDialog.startsOn && selectedCertificateVisit.day <= certificateDialog.endsOn
+            ? selectedCertificateVisit.day : certificateDialog.startsOn, 'certificate', certificateDialog.visitId)}
         documentUrl={outletContext?.visibleModules?.some((module) => module.key === 'certificates')
           ? `/modules/certificates?certificate=${certificateDialog.certificateId}${previewMode ? '&preview=1' : ''}` : undefined}
-        onClose={() => setCertificateVisitKey(null)}
+        onClose={() => setSelectedCertificateVisit(null)}
         onSaved={() => {
-          setCertificateVisitKey(null);
+          setSelectedCertificateVisit(null);
           setCertificateRevision((value) => value + 1);
           setStatusMessage('Visite de certificat modifiée.');
+        }}
+        onCancelled={() => {
+          setSelectedCertificateVisit(null);
+          setCertificateLoad((current) => current?.client === effectiveClient && current.scope === certificateScope
+            ? { ...current, rows: current.rows.filter((row) => row.id !== certificateDialog.visitId) } : current);
+          setCertificateRevision((value) => value + 1);
+          setStatusMessage('Visite de certificat annulée.');
         }}
       />}
       {auditDialog ? <AppDialog title={PLANNING_AUDIT_LABELS[auditDialog.kind]} eyebrow={auditDialog.siteName} size="sm"
