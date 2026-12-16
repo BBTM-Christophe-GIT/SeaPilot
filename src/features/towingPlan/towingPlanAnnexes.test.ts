@@ -44,7 +44,7 @@ function content(page: PDFPage) {
     const stream = page.doc.context.lookup(ref);
     if (!(stream instanceof PDFRawStream)) return '';
     return new TextDecoder('latin1').decode(decodePDFRawStream(stream).decode())
-      .replace(/<([0-9A-F]+)> Tj/g, (_, hex: string) => hex.replace(/../g, val => String.fromCharCode(parseInt(val, 16))));
+      .replace(/<([0-9A-F]+)>(?= Tj)/g, (_, hex: string) => hex.replace(/../g, val => String.fromCharCode(parseInt(val, 16))));
   }).join('\n');
 }
 
@@ -70,6 +70,10 @@ describe('towing plan annexes', () => {
     expect(pages[1]).toContain('Justificatif');
     expect(pages[2]).toContain('Rapport LEV-8');
     expect(pages[2]).toContain('Copie annotée');
+    const mark = pages[2].match(/1 0 0 1 ([\d.]+) ([\d.]+) Tm\s+03 Tj/);
+    expect(mark).not.toBeNull();
+    // The ID column starts 14 mm from the left. The label ends in the margin.
+    expect(Number(mark![1]) + 12).toBeLessThan(14 * 72 / 25.4);
     expect(pages[2].match(/1 0\.84 0\.16 rg/g)).toHaveLength(1);
     expect(pages.at(-1)).toContain('Annexe finale');
     expect(content(source.getPage(0))).not.toContain('Copie annotée');
@@ -120,6 +124,7 @@ describe('towing plan annexes', () => {
       const list = content((await PDFDocument.load(parts[2].bytes)).getPage(0));
       expect(list).toContain('AC-244-01');
       expect(list).toContain('Serie 1');
+      expect(list).toContain('(03) Tj');
       expect(list).toContain('1. 0.92 0.54 rg');
       expect(parts[3].fileName).toContain('LEV-8');
       expect(parts[3].bytes).toBe(source.bytes);
@@ -143,7 +148,7 @@ describe('towing plan annexes', () => {
     const pages = (await PDFDocument.load(parts[5].bytes)).getPages().map(content);
     expect(pages[0]).not.toContain('Copie annotée');
     expect(pages.filter(page => page.includes('Copie annotée'))).toHaveLength(1);
-    expect(pages.join('')).toContain('2, 4');
+    expect(pages.join('')).toContain('02, 04');
   });
 
   it('labels absent demo documents and the inventory without inventing a certificate', async () => {

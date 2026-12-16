@@ -133,7 +133,8 @@ function registerCells(pdf: PDFDocument, inspectionId: number) {
 }
 
 function markerNumbers(markers: Marker[], itemId: number) {
-  return [...new Set(markers.filter(({ item }) => item.id === itemId).map(({ number }) => number))].join(', ');
+  return [...new Set(markers.filter(({ item }) => item.id === itemId).map(({ number }) => number))]
+    .sort((a, b) => a - b).map(number => String(number).padStart(2, '0')).join(', ');
 }
 
 function matchesSnapshot(item: Marker['item'], entry: InspectionEntry) {
@@ -163,12 +164,21 @@ async function markRegister(pdf: PDFDocument, register: Register, markers: Marke
     if (rows.length !== 1 || entries.filter((entry) => referenceKey(entry.item_snapshot.reference) === key).length !== 1) continue;
     const { page, x, top, height } = rows[0];
     const numbers = markerNumbers(markers, item.id);
-    const size = Math.min(10, (x - 6) / font.widthOfTextAtSize(numbers, 1));
     page.drawRectangle({
       x, y: top - height, width: page.getWidth() - 2 * x, height,
       color: yellow, opacity: .46, blendMode: BlendMode.Multiply,
     });
-    page.drawText(numbers, { font, size, x: (x - font.widthOfTextAtSize(numbers, size)) / 2, y: top - height / 2 - size / 3, color: navy });
+    // Reserve the left margin for the plan number. Never cover the ID itself.
+    const radius = Math.min(10.5, height * .42);
+    const halfWidth = numbers.length > 2 ? (x - 8) / 2 : radius;
+    const center = x - 4 - halfWidth;
+    const middle = top - height / 2;
+    const size = Math.min(radius * .94, 1.65 * halfWidth / font.widthOfTextAtSize(numbers, 1));
+    page.drawEllipse({ x: center, y: middle, xScale: halfWidth, yScale: radius, color: rgb(0, 90 / 255, 148 / 255) });
+    page.drawText(numbers, {
+      font, size, x: center - font.widthOfTextAtSize(numbers, size) / 2,
+      y: middle - size * .34, color: rgb(1, 1, 1),
+    });
     if (!marked.has(page)) {
       page.drawText(demo ? demoLabel : 'Copie annotée - Repères du plan de remorquage', { font, x: 410, y: 23, size: 8, color: navy });
       marked.add(page);
@@ -193,16 +203,31 @@ async function inventoryPdf({ markers, inventory, vesselName, register, demo }: 
     alternateRowStyles: { fillColor: [242, 247, 249] },
     columnStyles: { 0: { cellWidth: 20 }, 1: { cellWidth: 25 }, 2: { cellWidth: 46 }, 4: { cellWidth: 36 }, 5: { cellWidth: 20 }, 6: { cellWidth: 26 }, 7: { cellWidth: 26 } },
     rowPageBreak: 'avoid',
-    head: [['Repère', 'Référence', 'Matériel', 'Désignation', 'N° de série', 'CMU (t)', 'Contrôle', 'Échéance']],
+    head: [['Repère', 'ID', 'Matériel', 'Désignation', 'N° de série', 'CMU (t)', 'Contrôle', 'Échéance']],
     body: rows.map((item) => [
       markerNumbers(markers, item.id), item.reference, item.material_type, item.description, item.serial_number || '-',
       item.swl_tonnes?.toLocaleString('fr-FR') ?? '-', formatLiftingDate(item.last_control_on ?? ''), formatLiftingDate(item.inspection_due_on ?? ''),
     ].map(printable)),
-    didParseCell: ({ section, row, cell }) => {
+    didParseCell: ({ section, row, cell, column }) => {
       if (section === 'body' && selected.has(rows[row.index].id)) {
         cell.styles.fillColor = [255, 235, 137];
         cell.styles.fontStyle = 'bold';
+        if (column.index === 0) cell.text = [];
       }
+    },
+    didDrawCell: ({ section, row, column, cell }) => {
+      if (section !== 'body' || column.index !== 0 || !selected.has(rows[row.index].id)) return;
+      const label = markerNumbers(markers, rows[row.index].id);
+      const middle = cell.y + cell.height / 2;
+      const radius = Math.min(3.7, cell.height * .42);
+      const halfWidth = label.length > 2 ? 8 : radius;
+      const center = cell.x + cell.width - halfWidth - 1.5;
+      pdf.saveGraphicsState();
+      pdf.setFillColor(0, 90, 148).ellipse(center, middle, halfWidth, radius, 'F');
+      pdf.setTextColor(255, 255, 255).setFont('helvetica', 'bold').setFontSize(9);
+      pdf.setFontSize(Math.min(9, 9 * halfWidth * 1.65 / pdf.getTextWidth(label)));
+      pdf.text(label, center, middle, { align: 'center', baseline: 'middle' });
+      pdf.restoreGraphicsState();
     },
     didDrawPage: ({ pageNumber }) => {
       pdf.setTextColor(...color).setFont('helvetica', 'bold').setFontSize(15);

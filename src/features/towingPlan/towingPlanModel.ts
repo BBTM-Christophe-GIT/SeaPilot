@@ -29,7 +29,6 @@ export interface TowingDraft {
   vessel: string;
   version: number;
   markers: Marker[];
-  notes: string;
 }
 
 export function marker(symbol: SymbolKind, name: string = symbols[symbol]): Marker {
@@ -42,7 +41,7 @@ export function todayInParis() {
 
 export function newTowingPlan(vessel: string): TowingDraft {
   return {
-    title: 'Plan de remorquage type', date: todayInParis(), vessel, version: 1, notes: '',
+    title: 'Plan de remorquage type', date: todayInParis(), vessel, version: 1,
     markers: [marker('bridle'), marker('shackle', 'Manille lyre'), marker('line', 'Fusible'),
       marker('shackle', 'Manille lyre'), marker('wire', 'Remorque principale'),
       vessel === 'LANDEMER' ? { ...marker('winch', 'Point de remorquage'), details: 'Position à confirmer' } : marker('winch', 'Treuil de remorquage')],
@@ -79,7 +78,7 @@ export function markerDetails(row: Marker) {
 
 export function readTowingPlan(payload: unknown, vessel: string) {
   const draft = payload as TowingDraft;
-  if (!draft || draft.vessel !== vessel || typeof draft.title !== 'string' || typeof draft.notes !== 'string'
+  if (!draft || draft.vessel !== vessel || typeof draft.title !== 'string'
     || !Array.isArray(draft.markers) || draft.markers.length < 2 || draft.markers.length > 10
     || draft.markers.some(row => !row || !Object.hasOwn(symbols, row.symbol) || !Array.isArray(row.items)
       || row.items.length > 2 || [row.name, row.details, row.capacity, row.breaking].some(field => typeof field !== 'string')

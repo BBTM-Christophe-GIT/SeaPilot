@@ -248,7 +248,6 @@ function Editor({ initial, client, userId, vessels, switchVessel }: EditorProps)
               </small></span><ChevronRight size={16}/>
           </button>;
         })}
-        <label>Observations<textarea rows={3} disabled={disabled} maxLength={150} value={plan.notes} placeholder="Facultatif · cartouche du plan" onChange={event => change({ notes: event.target.value })}/></label>
       </div>
       <div className="tp-plan sp-panel">
         <header><h2>Préversion · A3 paysage</h2>

@@ -40,7 +40,7 @@ function version(n: number): TowingPlanVersion {
   return {
     id: n, company_id: 1, vessel_id: rozel.id, plan_id: 'plan-rozel', version: n,
     title: 'Plan historique ' + n, created_on: '2026-03-19', saved_at: '2026-04-0' + n + 'T09:00:00Z',
-    payload: { ...newTowingPlan(rozel.name), notes: 'Notes ' + n }, created_by: userId,
+    payload: newTowingPlan(rozel.name), created_by: userId,
   };
 }
 
@@ -127,13 +127,13 @@ describe('Éditeur du plan de remorquage', () => {
     fireEvent.click(button(/V01.*Plan historique 1/));
     const title = screen.getByLabelText('Intitulé du plan');
     expect(title).toHaveValue('Plan historique 1');
-    expect(screen.getByLabelText('Observations')).toHaveValue('Notes 1');
+    expect(screen.queryByLabelText('Observations')).not.toBeInTheDocument();
     expect(button('Enregistrer V03')).toBeDisabled();
     change(title, 'Proposition corrigée');
     fireEvent.click(button('Enregistrer V03'));
     await screen.findByText('Version 03 enregistrée.');
     expect(storePlanVersion).toHaveBeenCalledWith(client, userId, false, rozel.id, 'plan-rozel', 2, 'Proposition corrigée',
-      expect.objectContaining({ date: '2026-03-19', version: 3, notes: 'Notes 1' }));
+      expect.objectContaining({ date: '2026-03-19', version: 3 }));
     fireEvent.click(button('Versions (3)'));
     expect(button(/V03.*Proposition corrigée/)).toBeInTheDocument();
     expect(button(/V01.*Plan historique 1/)).toBeInTheDocument();
