@@ -57,7 +57,7 @@ function diagram(doc: jsPDF, plan: TowingDraft, drawing?: Uint8Array) {
     const top = mid - h / 2;
     doc.addImage(drawing, props.fileType, reverse ? left + w : left, reverse ? top - h : top,
       w, h, undefined, 'FAST', reverse ? 180 : 0);
-    const winch = plan.vessel === 'SUROIT' ? .37 : plan.vessel === 'LANDEMER' ? .32 : .485;
+    const winch = plan.vessel === 'SUROIT' ? .37 : plan.vessel === 'LANDEMER' ? .385 : .485;
     winchX = left + w * (reverse ? 1 - winch : winch);
   } else {
     box(x, mid - 24, width, 48, .3);
@@ -105,9 +105,12 @@ function diagram(doc: jsPDF, plan: TowingDraft, drawing?: Uint8Array) {
   });
   points.push(winchX);
   points.forEach((point, index) => {
-    const tagX = index === 0 ? 52 : index === points.length - 1 ? winchX : 90 + index * 130 / (points.length - 1);
+    const last = index === points.length - 1;
+    const tagX = index === 0 ? 52 : last ? winchX : 90 + index * 130 / (points.length - 1);
     const targetY = index === 0 ? mid - 29.4 : mid;
-    const endY = targetY - (plan.markers[index].symbol === 'shackle' ? 4.7 : 2);
+    const endY = last && plan.vessel === 'LANDEMER'
+      ? mid
+      : targetY - (plan.markers[index].symbol === 'shackle' ? 4.7 : 2);
     line(tagX, 69, tagX, 77, .35, blue);
     line(tagX, 77, point, endY, .35, blue);
     doc.setFillColor(blue).circle(point, endY, .84, 'F');
