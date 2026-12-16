@@ -351,17 +351,22 @@ for (const profile of profiles) {
       await signIn(page, profile, '/modules/fleet', '/modules/certificates');
       await expect(page).toHaveURL(/\/modules\/certificates$/);
       await expect(page.getByRole('heading', { name: 'Certificats flotte', exact: true })).toBeVisible();
-      const registry = page.getByRole('complementary', { name: 'Référentiel des actifs', exact: true });
+      const library = page.getByRole('region', { name: 'Navires et documents', exact: true });
       await expect(page.locator('.app-shell > .content-shell > .topbar')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
       await expect(page.locator('.app-shell > .content-shell')).toHaveCSS('background-color', 'rgb(245, 245, 247)');
-      await expect(registry).toHaveCSS('border-radius', '14px');
-      const vessel = registry.getByRole('button', { name: /^CI VESSEL ASSIGNED\b/ });
+      await expect(library).toHaveCSS('border-radius', '14px');
+      await expect(page.getByRole('complementary', { name: 'Référentiel des actifs', exact: true })).toHaveCount(0);
+      await expect(library.getByRole('searchbox', { name: 'Rechercher un navire ou un document', exact: true })).toBeVisible();
+      const folder = library.getByRole('treeitem', { name: 'Navire CI VESSEL ASSIGNED', exact: true });
+      const vessel = folder.getByRole('button', { name: /^CI VESSEL ASSIGNED\b/ });
       await vessel.click();
       await expect(vessel).toHaveAttribute('aria-pressed', 'true');
-      await expect(registry.getByRole('button', { name: 'Toute la flotte', exact: true })).toBeVisible();
+      await expect(folder).toHaveAttribute('aria-expanded', 'true');
+      await expect(folder.getByRole('treeitem', { name: /^Catégorie / }).first()).toBeVisible();
+      await expect(library.getByRole('button', { name: 'Toute la flotte', exact: true })).toBeVisible();
       await expect(page.getByRole('dialog', { name: 'CI VESSEL ASSIGNED', exact: true })).toHaveCount(0);
 
-      await registry.getByRole('button', { name: /^Fiche navire.*CI VESSEL ASSIGNED$/ }).click();
+      await folder.getByRole('button', { name: /^Fiche navire.*CI VESSEL ASSIGNED$/ }).click();
       const detail = page.getByRole('dialog', { name: 'CI VESSEL ASSIGNED', exact: true });
       await expect(detail.getByRole('tab', { name: 'Vue d’ensemble', exact: true })).toHaveAttribute('aria-selected', 'true');
       await expect(detail.getByRole('heading', { name: 'Identification maritime', exact: true })).toBeVisible();

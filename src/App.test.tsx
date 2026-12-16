@@ -249,12 +249,16 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'Certificats flotte' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Menu des certificats flotte' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Calendrier des Visites' })).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Documents' })).toBeVisible();
-    expect(await screen.findByRole('button', { name: /Fiche navire.*COTENTIN/ })).toBeVisible();
+    const library = within(screen.getByRole('region', { name: 'Navires et documents' }));
+    expect(library.getByRole('heading', { name: 'Navires et documents' })).toBeVisible();
+    const folder = within(await library.findByRole('treeitem', { name: 'Navire COTENTIN' }));
+    expect(await folder.findByRole('button', { name: /Fiche navire.*COTENTIN/ })).toBeVisible();
     expect(await screen.findByRole('heading', { name: 'Informations du document' })).toBeVisible();
     expect(screen.getAllByText('COTENTIN').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByRole('button', { name: 'Gérer les catégories' })).toBeVisible();
     expect(screen.queryByText('Module pret pour migration depuis le Dashboard BBTM.')).not.toBeInTheDocument();
+    fireEvent.click(folder.getByRole('button', { name: /^Navigation/ }));
+    expect(await folder.findByRole('treeitem', { name: 'Document Permis de navigation COTENTIN' })).toBeVisible();
   });
 
   it('renders the procedures module with imported QHSE procedures and publications', async () => {
