@@ -1880,9 +1880,9 @@ const PREVIEW_ROWS: Record<string, unknown[]> = {
       contact_id: 9822,
       scheduled_start: '2026-09-15T07:00:00Z',
       scheduled_end: '2026-09-15T10:00:00Z',
-      provider: { id: 9801, name: 'SERVAUX' },
+      provider: { id: 9801, name: 'SERVAUX', phone: '02 32 74 95 80', company_email: 'contact@servaux.com' },
       specialty: { id: 9811, name: 'Visite Equipements Incendie' },
-      contact: { id: 9822, full_name: 'Xavier LECOINTRE' },
+      contact: { id: 9822, full_name: 'Xavier LECOINTRE', phone: '06 00 00 00 01', email: 'x.lecointre@servaux.com' },
     }],
   }],
   qhse_service_notes: [{
@@ -3433,6 +3433,21 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     certificate.updated_at = new Date().toISOString();
     return createPreviewQuery({ data: certificate.id, error: null });
   }
+  if (functionName === 'cancel_fleet_certificate_visit') {
+    const visit = previewRows('fleet_certificate_visits').find(row => row.id === args.p_visit_id);
+    if (!visit || visit.company_id !== 1) {
+      return createPreviewQuery({ data: null, error: { message: 'FLEET_CERTIFICATE_VISIT_PERMISSION_DENIED' } });
+    }
+    if (!['planned', 'confirmed'].includes(String(visit.status))) {
+      return createPreviewQuery({ data: null, error: { message: 'FLEET_CERTIFICATE_VISIT_NOT_EDITABLE' } });
+    }
+    if (!args.p_expected_updated_at || visit.updated_at !== args.p_expected_updated_at) {
+      return createPreviewQuery({ data: null, error: { message: 'FLEET_CERTIFICATE_VISIT_CONFLICT' } });
+    }
+    visit.status = 'cancelled';
+    visit.updated_at = new Date(Math.max(Date.now(), Date.parse(String(visit.updated_at)) + 1)).toISOString();
+    return createPreviewQuery({ data: visit.id, error: null });
+  }
   if (functionName === 'save_fleet_certificate_visit' || functionName === 'update_fleet_certificate_visit') {
     const certificate = previewRows('fleet_certificates').find((row) => Number(row.id) === Number(args.p_certificate_id));
     const assignments = (Array.isArray(args.p_assignments) ? args.p_assignments : []) as Array<Record<string, unknown>>;
@@ -3473,9 +3488,9 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
           contact_id: contact?.id || null,
           scheduled_start: assignment.scheduledStart,
           scheduled_end: assignment.scheduledEnd,
-          provider: { id: provider?.id, name: provider?.name },
+          provider: { id: provider?.id, name: provider?.name, phone: provider?.phone, company_email: provider?.company_email },
           specialty: { id: specialty?.id, name: specialty?.name },
-          contact: contact ? { id: contact.id, full_name: contact.full_name } : null,
+          contact: contact ? { id: contact.id, full_name: contact.full_name, phone: contact.phone, email: contact.email } : null,
         };
       }),
     };

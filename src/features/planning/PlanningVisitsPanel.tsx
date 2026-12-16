@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { PlanningVisitAgenda, type PlanningVisitAgendaData } from './PlanningVisitAgenda';
 import {
   CalendarCheck2,
   Download,
@@ -79,6 +80,7 @@ function initialForm(visit: PlanningVesselVisit | null, providers: PlanningServi
 }
 
 export function PlanningVisitsPanel({
+  agenda,
   client,
   vessel,
   providers,
@@ -93,6 +95,7 @@ export function PlanningVisitsPanel({
   vessel: PlanningVessel;
   providers: PlanningServiceProvider[];
   visit: PlanningVesselVisit | null;
+  agenda?: PlanningVisitAgendaData;
   canEdit: boolean;
   canDelete: boolean;
   canManageProviders: boolean;
@@ -234,6 +237,7 @@ export function PlanningVisitsPanel({
           </form>
         ) : visit ? (
           <div className="planning-visits-detail">
+            {agenda && <PlanningVisitAgenda agenda={agenda} />}
             {visit.visitType === 'technical_stop' ? (() => {
               const range = planningVesselVisitDateRange(visit);
               return <section><h3>Période prévue</h3><ol><li><CalendarCheck2 aria-hidden="true" size={16} /><strong>{range ? `Du ${formatPlanningDate(range.startsOn)} au ${formatPlanningDate(range.endsOn)}` : 'Dates non renseignées'}</strong></li></ol></section>;

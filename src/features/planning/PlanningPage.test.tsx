@@ -651,7 +651,7 @@ describe('PlanningPage cockpit', () => {
   it.each(['admin', 'direction', 'armement'] as const)('shows the editable confirmed visit to %s on a ship without crew or module link and removes it when cancelled', async (role) => {
     const user = userEvent.setup();
     const visit = {
-      id: 501, certificate_id: 13, status: 'confirmed', location: 'Cherbourg',
+      id: 501, certificate_id: 13, updated_at: '2026-06-20T08:30:00Z', status: 'confirmed', location: 'Cherbourg',
       scheduled_start: '2026-06-29T22:30:00Z', scheduled_end: '2026-06-30T00:00:00Z',
       certificate: { vessel_id: 2, vessel_name: 'ANCIEN NOM', document_title: 'Extincteurs', is_active_fleet: true },
       assignments: [{ provider: { name: 'SERVAUX' }, scheduled_start: '2026-06-29T22:30:00Z', scheduled_end: '2026-06-30T00:00:00Z' }],
@@ -673,6 +673,7 @@ describe('PlanningPage cockpit', () => {
     expect(within(dialog).getByText('SERVAUX')).toBeInTheDocument();
     expect(dialog).toHaveTextContent('00:30');
     expect(within(dialog).getByRole('button', { name: 'Modifier' })).toBeEnabled();
+    expect(within(dialog).getByRole('button', { name: 'Annuler la visite' })).toBeEnabled();
     expect(within(dialog).queryByRole('link')).not.toBeInTheDocument();
     await user.click(within(dialog).getAllByRole('button', { name: 'Fermer' }).at(-1)!);
     await user.click(screen.getByRole('button', { name: 'Actualiser' }));
@@ -730,6 +731,77 @@ describe('PlanningPage cockpit', () => {
     expect(updatedDetail).toHaveTextContent('00:30');
     expect(updatedDetail).toHaveTextContent('APAVE');
     expect(updatedDetail).not.toHaveTextContent('SERVAUX');
+  });
+
+  it('cancels every slot of one certificate visit from its second marker without losing the selected vessel', async () => {
+    const user = userEvent.setup();
+    const { previewSupabaseClient: client } = await import('../preview/previewSupabaseClient');
+    const { fetchFleetCertificates } = await import('../fleetCertificates/fleetCertificateQueries');
+    const { fetchFleetCertificateVisits, saveFleetCertificateVisit } = await import('../fleetCertificates/fleetCertificateVisits');
+    const document = (await fetchFleetCertificates(client)).find((item) => item.vesselName === 'SUROIT')!;
+    const first = { providerId: 9803, specialtyId: 9814, contactId: 9824, scheduledStart: '2026-07-10T08:00:00Z', scheduledEnd: '2026-07-10T10:00:00Z' };
+    const last = { providerId: 9801, specialtyId: 9811, contactId: 9822, scheduledStart: '2026-07-13T12:00:00Z', scheduledEnd: '2026-07-13T13:00:00Z' };
+    const visitId = await saveFleetCertificateVisit(client, {
+      certificateId: document.id, location: 'Cherbourg', purpose: 'Visite', notes: '',
+      scheduledStart: first.scheduledStart, scheduledEnd: last.scheduledEnd, assignments: [first, last],
+    });
+    const context = { roles: ['armement'], client, previewMode: true, visibleModules: [] };
+    const { container } = render(<MemoryRouter><Routes><Route element={<Outlet context={context} />}><Route index element={<PlanningPage />} /></Route></Routes></MemoryRouter>);
+    const markers = () => container.querySelectorAll<HTMLElement>(`[data-certificate-visit-id="${visitId}"]`);
+    await waitFor(() => expect(markers()).toHaveLength(2));
+    await user.click(screen.getByRole('button', { name: /Filtres/ }));
+    await user.selectOptions(screen.getByLabelText('Filtre navire'), 'SUROIT');
+    await user.click(markers()[1]);
+    const detail = within(screen.getByRole('dialog', { name: 'Visite de certificat' }));
+    expect(detail.getByText('Xavier LECOINTRE')).toBeInTheDocument();
+    expect(detail.getByRole('link', { name: '06 00 00 00 01' })).toHaveAttribute('href', 'tel:0600000001');
+    expect(detail.getByRole('link', { name: 'x.lecointre@servaux.com' })).toHaveAttribute('href', 'mailto:x.lecointre@servaux.com');
+    expect(detail.queryByRole('link', { name: 'Ouvrir le document' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Annuler la visite' }));
+    const confirmation = await screen.findByRole('dialog', { name: 'Annuler la visite ?' }, { timeout: 5000 });
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(confirmation).toHaveTextContent(document.documentTitle);
+    expect(confirmation).toHaveTextContent('SUROIT');
+    expect(confirmation.querySelector('time')).toHaveAttribute('datetime', new Date(last.scheduledStart).toISOString());
+    await user.click(within(confirmation).getByRole('button', { name: 'Conserver la visite' }));
+    expect(screen.getByRole('dialog', { name: 'Visite de certificat' })).toHaveTextContent('SERVAUX');
+    expect(markers()).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Annuler la visite' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirmer l’annulation' }));
+    await waitFor(() => expect(markers()).toHaveLength(0));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Filtre navire')).toHaveValue('SUROIT');
+    expect((await fetchFleetCertificateVisits(client, visitId)).some((visit) => visit.id === visitId)).toBe(false);
+  });
+
+  it('keeps the confirmed version while a different tab moves the certificate visit and handles a stale cancellation', async () => {
+    const user = userEvent.setup();
+    const changes = await import('../fleetCertificates/fleetCertificateVisitChanges');
+    const unsubscribe = vi.fn();
+    const subscribe = vi.spyOn(changes, 'onFleetCertificateVisitChange').mockReturnValue(unsubscribe);
+    onTestFinished(() => { subscribe.mockRestore(); });
+    const visit = { id: 505, certificate_id: 23, updated_at: '2026-06-01T10:12:34.123456Z', status: 'confirmed',
+      scheduled_start: '2026-06-30T06:00:00Z', certificate: { vessel_id: 1, vessel_name: 'COTENTIN', document_title: 'Extincteurs' } };
+    const moved = { ...visit, updated_at: '2026-06-10T10:15:00Z', scheduled_start: '2026-07-05T07:00:00Z' };
+    const { client, rpc } = createClient({ auxiliaryResponses: { certificateVisits: [
+      { data: [visit], error: null }, { data: [moved], error: null },
+    ] } });
+    const { unmount } = render(<PlanningPage client={client as never} roles={['direction']} />);
+    await user.click(await screen.findByRole('button', { name: 'Visite · Extincteurs, COTENTIN, 30/06/2026' }));
+    await user.click(screen.getByRole('button', { name: 'Annuler la visite' }));
+    const confirmation = await screen.findByRole('dialog', { name: 'Annuler la visite ?' }, { timeout: 5000 });
+    await act(async () => { subscribe.mock.calls[0][0](); });
+    const marker = await screen.findByRole('button', { name: 'Visite · Extincteurs, COTENTIN, 05/07/2026' });
+    expect(confirmation.querySelector('time')).toHaveAttribute('datetime', visit.scheduled_start);
+    rpc.mockResolvedValueOnce({ data: null, error: { message: 'FLEET_CERTIFICATE_VISIT_CONFLICT' } });
+    await user.click(within(confirmation).getByRole('button', { name: 'Confirmer l’annulation' }));
+    expect(rpc).toHaveBeenCalledWith('cancel_fleet_certificate_visit', { p_visit_id: visit.id, p_expected_updated_at: visit.updated_at });
+    expect(await within(confirmation).findByRole('alert')).toHaveTextContent(/visite a changé/);
+    expect(marker).toBeInTheDocument();
+    await user.click(within(confirmation).getByRole('button', { name: 'Conserver la visite' }));
+    expect(screen.getByRole('dialog', { name: 'Visite de certificat' })).toHaveTextContent('09:00');
+    unmount();
+    expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
   it('shows all audit kinds for a vessel with no crew and refreshes rescheduled dates without duplicates', async () => {
@@ -1983,7 +2055,7 @@ describe('PlanningPage cockpit', () => {
 
   it.each(['capitaine', 'marin'] as const)('defaults to the assigned vessel but lets a real %s select the whole fleet', async (role) => {
     const user = userEvent.setup();
-    const visit = { id: 501, certificate_id: 13, status: 'planned', scheduled_start: '2026-06-30T06:00:00Z',
+    const visit = { id: 501, certificate_id: 13, updated_at: '2026-06-20T08:30:00Z', status: 'planned', scheduled_start: '2026-06-30T06:00:00Z',
       certificate: { vessel_id: 1, vessel_name: 'COTENTIN', document_title: 'Extincteurs', is_active_fleet: true } };
     const { client } = createClient({
       vessels: [vesselRow, secondVesselRow],
@@ -2008,6 +2080,7 @@ describe('PlanningPage cockpit', () => {
     const visitDetail = within(screen.getByRole('dialog', { name: 'Visite de certificat' }));
     expect(visitDetail.getByRole('link', { name: 'Ouvrir le document' })).toBeInTheDocument();
     expect(visitDetail.queryByRole('button', { name: 'Modifier' })).not.toBeInTheDocument();
+    expect(visitDetail.queryByRole('button', { name: 'Annuler la visite' })).not.toBeInTheDocument();
     await user.click(visitDetail.getAllByRole('button', { name: 'Fermer' }).at(-1)!);
     expect(screen.queryByText('Luc MOREL')).not.toBeInTheDocument();
     await user.selectOptions(vesselFilter, 'SUROIT');

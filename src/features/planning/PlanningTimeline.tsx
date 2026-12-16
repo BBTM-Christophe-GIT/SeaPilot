@@ -223,11 +223,11 @@ function PlanningFleetTimelineRowContent({
   onOpenVessel: (lane: PlanningFleetLane) => void;
   visits: PlanningVesselVisit[];
   certificateVisits?: readonly PlanningCertificateVisit[];
-  onOpenCertificateVisit?: (visit: PlanningCertificateVisit) => void;
+  onOpenCertificateVisit?: (visit: PlanningCertificateVisit, day: string) => void;
   audits?: readonly PlanningAudit[];
   onOpenAudit?: (audit: PlanningAudit) => void;
   onCreateVisit: (lane: PlanningFleetLane) => void;
-  onOpenVisit: (visit: PlanningVesselVisit) => void;
+  onOpenVisit: (visit: PlanningVesselVisit, day: string) => void;
   onMoveVisit: (visitId: number, lane: PlanningFleetLane, startsOn: string) => void;
   onResizeVisit: (visit: PlanningVesselVisit, edge: 'start' | 'end', delta: number) => void;
   selectedId: string | null;
@@ -302,6 +302,16 @@ function PlanningFleetTimelineRowContent({
       .forEach((element) => observer.observe(element, { box: 'border-box' }));
     return () => observer.disconnect();
   }, [dayWidth, days, projectItems]);
+  function visitDay(event: React.MouseEvent<HTMLButtonElement>, placement: { start: number; span: number }) {
+    const first = placement.start - 1;
+    if (placement.span === 1 || event.detail === 0) return days[first].date;
+    // The clipped bar has equal inline margins. Its centre matches the visible grid segment.
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    const gridLeft = left + (width - placement.span * dayWidth) / 2;
+    const offset = Math.floor((event.clientX - gridLeft) / dayWidth);
+    return days[first + Math.max(0, Math.min(placement.span - 1, offset))].date;
+  }
+
   const visitTimelineItems = visits.flatMap((visit) => {
     if (visit.visitType === 'technical_stop') {
       const range = planningVesselVisitDateRange(visit);
@@ -656,7 +666,7 @@ function PlanningFleetTimelineRowContent({
                 event.preventDefault();
                 return;
               }
-              onOpenVisit(visit);
+              onOpenVisit(visit, visitDay(event, placement));
             }}
             onDragEnd={() => { setDraggingVisitId(null); setVisitMovePreview(null); }}
             onDragStart={isTechnicalStop ? (event) => {
@@ -689,7 +699,7 @@ function PlanningFleetTimelineRowContent({
         const providers = [...new Set(visit.appointments.map((slot) => slot.provider).filter(Boolean))];
         return <button key={visit.key} type="button" className="planning-visit-bar" data-certificate-visit-id={visit.visitId}
           aria-label={label} title={[label, ...providers, visit.location].filter(Boolean).join('\n')}
-          onClick={() => onOpenCertificateVisit?.(visit)}
+          onClick={(event) => onOpenCertificateVisit?.(visit, visitDay(event, placement))}
           style={{ gridColumn: `${placement.start + 1} / span ${placement.span}`,
             gridRow: hasExpandedNames ? projectTracks + stack + 1 : 1,
             marginTop: hasExpandedNames ? undefined : (35 + additionalProjectStacks * 27 + stack * 25) * 0.9 }}>

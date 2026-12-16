@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronRight, MapPin, Pencil, Plus, UsersRound } from 'lucide-react';
+import { CalendarDays, CalendarX2, ChevronRight, MapPin, Pencil, Plus, UsersRound } from 'lucide-react';
 import { useMemo } from 'react';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
 import { canEditFleetCertificateVisit, type FleetCertificateVisit } from './fleetCertificateVisits';
@@ -58,6 +58,7 @@ export function FleetCertificateVisitCalendar({
   canManage,
   onSchedule,
   onEdit,
+  onCancel,
   onSelectDocument,
   embedded = false,
 }: {
@@ -65,6 +66,7 @@ export function FleetCertificateVisitCalendar({
   canManage: boolean;
   onSchedule: () => void;
   onEdit: (id: number) => void;
+  onCancel: (visit: FleetCertificateVisit) => void;
   onSelectDocument: (certificateId: number) => void;
   embedded?: boolean;
 }) {
@@ -86,11 +88,18 @@ export function FleetCertificateVisitCalendar({
                 </div>)}
                 {visit.location && <small><MapPin size={12} />{visit.location}</small>}
               </div>
-              {canManage && canEditFleetCertificateVisit(visit) && <button className="sp-button sp-button--secondary fcx-edit-visit"
-                aria-label={`Modifier la visite de ${document.documentTitle} du ${formatVisitDate(visit.scheduledStart)}`}
-                aria-haspopup="dialog" type="button" onClick={() => onEdit(visit.id)}>
-                <Pencil size={14} aria-hidden="true" /> Modifier
-              </button>}
+              {canManage && canEditFleetCertificateVisit(visit) && <div className="fcx-visit-actions">
+                <button className="sp-button sp-button--secondary fcx-edit-visit"
+                  aria-label={`Modifier la visite de ${document.documentTitle} du ${formatVisitDate(visit.scheduledStart)}`}
+                  aria-haspopup="dialog" type="button" onClick={() => onEdit(visit.id)}>
+                  <Pencil size={14} aria-hidden="true" /> Modifier
+                </button>
+                <button className="sp-button sp-button--secondary fcx-cancel-visit"
+                  aria-label={`Annuler la visite de ${document.documentTitle} du ${formatVisitDate(visit.scheduledStart)}`}
+                  aria-haspopup="dialog" type="button" onClick={() => onCancel(visit)}>
+                  <CalendarX2 size={14} aria-hidden="true" /> Annuler
+                </button>
+              </div>}
             </article>)}</div>
           </div>)}
         </div>)}

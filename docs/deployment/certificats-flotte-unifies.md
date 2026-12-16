@@ -12,6 +12,20 @@ La carte « Prévisualisation » ajuste chaque page du PDF à l’espace disponi
 
 Dans « Modifier les informations », sélectionner un prestataire actif de la société et enregistrer. Il est présélectionné pour les prochaines visites du document. Il reste possible de choisir un autre intervenant pour une visite ou de retirer la préférence en sélectionnant « Aucun prestataire par défaut ». La préférence ne modifie ni les rendez-vous existants ni l’auteur du rapport.
 
+## Annulation et agenda du navire en 3.142.8
+
+Appliquer la migration `cancel_fleet_certificate_visit` avant la publication de l’interface. Les profils Admin, Direction et Armement peuvent annuler une visite de certificat planifiée ou confirmée dans leur société.
+
+- Dans **Certificats flotte → Visites prestataires**, choisir **Annuler** sur la carte du rendez-vous.
+- Dans **Planning → Flotte**, ouvrir la visite du navire puis choisir **Annuler la visite**. La visite concernée est surlignée dans l’agenda.
+- Vérifier le navire, le document et l’horaire, puis choisir **Confirmer l’annulation**. **Conserver la visite** et la touche Échap reviennent au détail sans enregistrer.
+
+Tous les créneaux de cette visite disparaissent du planning et du calendrier des prestataires. La base conserve la visite annulée, les intervenants et le document. Une visite modifiée depuis l’ouverture de la confirmation nécessite une nouvelle vérification. Les autres onglets du même navigateur rechargent les visites lorsque le navigateur prend en charge BroadcastChannel.
+
+Le halo retrouve la couleur de l’échéance du jour, orange à renouveler, rouge échu, sans halo si le document est valide. Une autre visite active ou un renouvellement manuel encore prévu maintient le halo vert. Les prescriptions restent visibles.
+
+Dans **Planning → Flotte**, ouvrir une visite de certificat ou une visite saisie dans le planning pour consulter l’agenda du navire à la date choisie. Les projets affichés sur la ligne du navire figurent dans **Journée**. Les interventions sont classées par heure de Paris. Les coordonnées du contact affecté sont cliquables lorsqu’elles sont disponibles. Pour un rendez-vous sans contact désigné, les coordonnées générales du prestataire peuvent apparaître.
+
 ## Modification des visites en 3.142.7
 
 Appliquer la migration `edit_fleet_certificate_visits` avant la mise à jour de l’interface. Elle ajoute `update_fleet_certificate_visit` et conserve la signature de la fonction de création. Elle ne modifie aucun rendez-vous existant.

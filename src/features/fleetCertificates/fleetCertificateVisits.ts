@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { notifyFleetCertificateVisitChange } from './fleetCertificateVisitChanges';
 
 export interface FleetServiceProviderSpecialty {
   id: number;
@@ -260,6 +261,7 @@ export async function saveFleetCertificateVisit(
 ): Promise<number> {
   const { data, error } = await client.rpc('save_fleet_certificate_visit', visitParameters(input));
   if (error) throw new Error(`Impossible de programmer la visite. ${error.message || ''}`.trim());
+  notifyFleetCertificateVisitChange();
   return Number(data);
 }
 
@@ -288,4 +290,18 @@ export async function updateFleetCertificateVisit(
   if (error || Number(data) !== visit.id) {
     throw new Error(editErrors[error?.message ?? ''] || 'Impossible de modifier la visite. Vérifiez les informations puis réessayez.');
   }
+  notifyFleetCertificateVisitChange();
+}
+
+export async function cancelFleetCertificateVisit(client: SupabaseClient, visitId: number, updatedAt: string) {
+  const stale = 'Cette visite a changé. Actualisez le calendrier avant de confirmer l’annulation.';
+  if (!updatedAt) throw new Error(stale);
+  const { data, error } = await client.rpc('cancel_fleet_certificate_visit', {
+    p_visit_id: visitId, p_expected_updated_at: updatedAt,
+  });
+  if (error?.message === 'FLEET_CERTIFICATE_VISIT_CONFLICT') throw new Error(stale);
+  if (error?.message === 'FLEET_CERTIFICATE_VISIT_NOT_EDITABLE') throw new Error(editErrors[error.message]);
+  if (error?.message === 'FLEET_CERTIFICATE_VISIT_PERMISSION_DENIED') throw new Error('Vous ne pouvez pas annuler cette visite.');
+  if (error || Number(data) !== visitId) throw new Error('Impossible d’annuler la visite. Réessayez.');
+  notifyFleetCertificateVisitChange();
 }

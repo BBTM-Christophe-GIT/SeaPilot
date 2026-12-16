@@ -22,13 +22,30 @@
   border-top: 1px solid var(--sp-border);
 }
 .fcx-visit-card-details svg { flex: none; }
-.fcx-visit-card .sp-button.fcx-edit-visit {
+.fcx-visit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1 1 90px;
+  gap: var(--sp-space-1);
+}
+.fcx-visit-card .fcx-visit-actions .sp-button {
+  flex: 1 1 88px;
   gap: var(--sp-space-1);
   padding-inline: var(--sp-space-2);
   font-size: .75rem;
   min-height: 32px;
   color: var(--sp-primary);
 }
+.fcx-page .fcx-visit-actions .sp-button.fcx-cancel-visit { color: var(--sp-danger); }
+@media (max-width: 640px) {
+  .fcx-page .fcx-toast {
+    inset: auto var(--sp-space-3) calc(var(--sp-space-3) + env(safe-area-inset-bottom));
+    min-width: 0;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+  }
+  .fcx-toast :is(button, a) { pointer-events: auto; }
+}
 @media (pointer: coarse) {
-  .fcx-visit-card .sp-button.fcx-edit-visit { min-height: 44px; }
+  .fcx-visit-card .fcx-visit-actions .sp-button { min-height: 44px; }
 }
