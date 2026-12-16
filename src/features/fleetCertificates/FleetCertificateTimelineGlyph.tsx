@@ -73,6 +73,41 @@ const glyphs = {
 
 export type FleetCertificateTimelineGlyphKind = keyof typeof glyphs;
 
-export function FleetCertificateTimelineGlyph({ kind }: { kind: FleetCertificateTimelineGlyphKind }) {
-  return glyphs[kind];
+interface TimelineGlyphProps {
+  kind: FleetCertificateTimelineGlyphKind;
+  selected: boolean;
+  planned: boolean;
+  hasPrescription: boolean;
+  deadline?: 'renew_due' | 'expired';
+}
+
+export function FleetCertificateTimelineGlyph({ kind, selected, planned, hasPrescription, deadline }: TimelineGlyphProps) {
+  const alert = deadline === 'expired' ? '#ed342c' : deadline === 'renew_due' ? '#ef8200' : undefined;
+  const primary = 'var(--sp-primary, #0058c9)';
+  const surface = 'var(--sp-surface, #fff)';
+  const size = planned || hasPrescription ? 15 : 16;
+  const y = planned === hasPrescription ? -size / 2 : planned ? -6 : -9;
+  return <>
+    {alert && <g data-deadline-halo aria-hidden="true" pointerEvents="none" fill="none" stroke={alert}>
+      <rect x="-10" y="-10" width="20" height="20" rx="4" strokeWidth="7" opacity=".19" />
+      <rect x="-10" y="-10" width="20" height="20" rx="4" strokeWidth="4" opacity=".46" />
+    </g>}
+    <rect className="fcx-timeline-hit-frame" x="-10" y="-10" width="20" height="20" rx="4"
+      fill={selected ? `color-mix(in srgb, ${primary} 24%, ${surface})` : surface}
+      stroke={alert ?? 'var(--sp-border-strong, #c7c7cf)'} strokeWidth={alert ? 1.4 : 1} />
+    {selected && <rect data-marker-highlight x="-8.5" y="-8.5" width="17" height="17" rx="3"
+      fill="none" stroke={primary} strokeWidth="2.5" aria-hidden="true" pointerEvents="none" />}
+    <svg x={planned || hasPrescription ? -9 : -8} y={y} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" pointerEvents="none">
+      {glyphs[kind]}
+    </svg>
+    {planned && <g data-planned-visit aria-hidden="true" pointerEvents="none">
+      <rect x="0" y="-10" width="11" height="10" rx="2.3" fill={primary} stroke={surface} strokeWidth=".8" />
+      <path d="M3-10v1.7M8-10v1.7M2-6.5h7M3.2-4h.3M5.5-4h.3M7.8-4h.3" stroke={surface} strokeWidth="1.25" fill="none" strokeLinecap="round" />
+    </g>}
+    {hasPrescription && <g data-open-prescription aria-hidden="true" pointerEvents="none">
+      <path d="M5.6 1Q6.3-.2 7 1l4.8 8.5q.8 1.5-.8 1.5H1.6Q0 11 .6 9.5Z"
+        fill="#ffda27" stroke="var(--sp-shell, #000)" strokeWidth=".8" strokeLinejoin="round" />
+      <path d="M6.3 4v2.6m0 2v.1" fill="none" stroke="var(--sp-shell, #000)" strokeWidth="1.65" strokeLinecap="round" />
+    </g>}
+  </>;
 }

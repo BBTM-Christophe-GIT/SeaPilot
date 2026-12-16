@@ -768,6 +768,13 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
     }])).values()).sort(compareFleetAssets);
   }, [active, vessels]);
   const openFindings = useMemo(() => findings.filter((item) => item.status !== 'closed'), [findings]);
+  const openPrescriptionCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const { certificateId, findingType } of openFindings) {
+      if (findingType === 'prescription') counts.set(certificateId, (counts.get(certificateId) ?? 0) + 1);
+    }
+    return counts;
+  }, [openFindings]);
   const findingCountByCertificate = useMemo(() => {
     const counts = new Map<number, number>();
     openFindings.forEach((finding) => counts.set(finding.certificateId, (counts.get(finding.certificateId) || 0) + 1));
@@ -1153,15 +1160,17 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
       includeArchived: registry.includeArchived, documentsOnly: statusFilter !== 'all',
     });
     const allDocuments = combined?.certificates ?? filtered;
-    const timelineDocuments = unified && scopeVesselName
+    const scopedDocuments = unified && scopeVesselName
       ? allDocuments.filter(item => scopedCertificateIds.has(item.id))
       : allDocuments;
-    const libraryCertificates = registry ? allDocuments : timelineDocuments;
+    const libraryCertificates = registry ? allDocuments : scopedDocuments;
     const libraryKey = registry?.kind ?? (unified ? `${scopeVesselId ?? ''}:${scopeVesselName}` : '');
 
     return <>
       {unified ? <FleetCertificateTimeline
-        certificates={timelineDocuments} fleetCertificates={allDocuments} vessels={vessels}
+        certificates={scopeVesselName ? vesselCertificates : allDocuments} fleetCertificates={allDocuments} vessels={vessels}
+        visits={visits} openPrescriptionCounts={openPrescriptionCounts}
+        selectedCategoryCertificateIds={scopeCategoryKey ? scopedCertificateIds : undefined}
         expanded={timelineExpanded} onExpandedChange={setTimelineExpanded}
         onSelectDocument={selectTimelineCertificate} onSelectVessel={selectVesselScope}
         selectedCertificateId={selectedCertificateId} selectedVesselName={scopeVesselName}
@@ -1173,7 +1182,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
           <header>
             <div>
               <h2>{registry ? 'Navires et documents' : unified ? 'Documents' : 'Bibliothèque documentaire'}</h2>
-              {registry ? <p>{timelineDocuments.length} document{timelineDocuments.length !== 1 ? 's' : ''}
+              {registry ? <p>{scopedDocuments.length} document{scopedDocuments.length !== 1 ? 's' : ''}
                 {scopeCategoryKey && ' dans cette catégorie'}{scopeVesselName && ` · ${scopeVesselName}`}
                 {selectedDocuments.length > 0 && ` · ${selectedDocuments.length} sélectionné${selectedDocuments.length > 1 ? 's' : ''}`}</p>
                 : <p>{libraryCertificates.length} document(s) affiché(s) · {selectedDocuments.length} sélectionné(s)</p>}
@@ -1221,7 +1230,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
               onDelete={deleteCertificate} onDownload={(certificate) => downloadDocuments([certificate])} onDownloadSelected={() => downloadDocuments(selectedDocuments)}
               onOpenFinding={unified ? openFindingDetails : undefined} onRenew={renewCertificate}
               onSchedule={(certificate) => { setVisitCertificateId(certificate.id); setModal('visit'); }}
-              onSelect={registry ? selectTimelineCertificate : selectCertificate} onSelectCategory={selectCategoryScope}
+              onSelect={unified ? selectTimelineCertificate : selectCertificate} onSelectCategory={selectCategoryScope}
               onSelectVessel={registry ? toggleLibraryVessel : selectVesselScope}
               onToggleAllSelection={unified ? toggleAllDocumentSelection : undefined} onToggleSelection={toggleDocumentSelection}
               revealMatches={Boolean(search.trim()) || statusFilter !== 'all'}

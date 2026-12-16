@@ -59,12 +59,26 @@
   cursor: pointer;
 }
 .fcx-timeline-hit { cursor: pointer; touch-action: manipulation; }
+.fcx-timeline-actions .fcx-timeline-motion { min-width: var(--sp-control-height); padding: 0; }
+@keyframes fcx-deadline-pulse {
+  0%, 100% { opacity: .95; }
+  50% { opacity: .16; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fcx-timeline-graphic[data-halos-paused='false'] [data-deadline-halo] {
+    animation: fcx-deadline-pulse 1.8s ease-in-out infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fcx-timeline-actions .fcx-timeline-motion { display: none; }
+}
 .fcx-timeline-hit:focus-visible { outline: 2px solid var(--sp-focus); outline-offset: 1px; }
-.fcx-timeline-hit:is(:hover, :focus-visible) .fcx-timeline-hit-frame {
+.fcx-timeline-hit:not([data-deadline]):is(:hover, :focus-visible) .fcx-timeline-hit-frame {
   stroke: var(--sp-focus);
   stroke-width: 2px;
   vector-effect: non-scaling-stroke;
 }
+.fcx-timeline-hit[data-deadline]:hover .fcx-timeline-hit-frame { stroke-width: 2px; }
 .fcx-timeline-message { margin: 0; }
 .fcx-timeline-error { color: var(--sp-danger); }
 

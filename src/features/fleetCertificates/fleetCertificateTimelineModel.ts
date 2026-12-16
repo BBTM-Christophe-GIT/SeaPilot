@@ -2,6 +2,7 @@ import { compareFleetAssets, fleetAssetKind, normalizeFleetName } from '../fleet
 import type { FleetCertificateTimelineGlyphKind } from './FleetCertificateTimelineGlyph';
 import type { FleetCertificateVessel } from './fleetCertificateCategoryQueries';
 import { getEffectiveFleetCertificateStatus, type FleetCertificateRecord } from './fleetCertificateQueries';
+import type { FleetCertificateVisit } from './fleetCertificateVisits';
 
 const equipmentKinds: [RegExp, FleetCertificateTimelineGlyphKind][] = [
   [/\bextinctions? fixes?\b|\binstallations? fixes? d extinction\b/, 'extinction-fixe'],
@@ -47,7 +48,27 @@ function dateTimestamp(value: string) {
   return /^\d{4}-\d{2}-\d{2}/.test(value) ? Date.parse(value.slice(0, 10)) : NaN;
 }
 
-type TimelineOccurrence = { certificate: FleetCertificateRecord; time: number };
+// Appointments annotate the expiry marker. They never move it or replace the deadline.
+function nextVisitDates(visits: readonly FleetCertificateVisit[], today: string) {
+  const dates = new Map<number, string>();
+  for (const visit of visits) {
+    if (visit.status !== 'planned' && visit.status !== 'confirmed') continue;
+    const start = Date.parse(visit.scheduledStart);
+    const end = Date.parse(visit.scheduledEnd || visit.scheduledStart);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || todayFormat.format(end) < today) continue;
+    const day = todayFormat.format(start);
+    const previous = dates.get(visit.certificateId);
+    if (!previous || day < previous) dates.set(visit.certificateId, day);
+  }
+  return dates;
+}
+
+type TimelineOccurrence = {
+  certificate: FleetCertificateRecord;
+  time: number;
+  status: FleetCertificateRecord['status'];
+  visitTime: number | null;
+};
 interface TimelineEntry extends TimelineOccurrence {
   key: string;
   title: string;
@@ -63,10 +84,18 @@ export interface FleetCertificateTimelineRow {
   markers: TimelineEntry[];
 }
 
-function timelineOccurrences(certificates: readonly FleetCertificateRecord[], start: number, end: number) {
+function timelineOccurrences(
+  certificates: readonly FleetCertificateRecord[], start: number, end: number,
+  today: string, visitDates: ReadonlyMap<number, string>,
+) {
+  const referenceDate = new Date(`${today.slice(0, 10)}T12:00:00`);
   return certificates.flatMap(certificate => {
     const time = dateTimestamp(certificate.expiresOn);
-    return time >= start && time < end ? [{ certificate, time }] : [];
+    if (!(time >= start && time < end)) return [];
+    const status = getEffectiveFleetCertificateStatus(certificate, referenceDate);
+    const legacy = certificate.workflowStatus === 'planned' && certificate.plannedOn >= today ? certificate.plannedOn : '';
+    const visit = dateTimestamp(visitDates.get(certificate.id) ?? legacy);
+    return [{ certificate, time, status, visitTime: Number.isFinite(visit) ? visit : null }];
   }).sort((left, right) => left.time - right.time
     || (left.certificate.documentTitle || left.certificate.title || '')
       .localeCompare(right.certificate.documentTitle || right.certificate.title || '', 'fr')
@@ -173,11 +202,12 @@ function vesselRows(certificates: readonly FleetCertificateRecord[], vessels: re
 }
 
 export function buildFleetCertificateTimeline({
-  certificates, fleetCertificates, vessels, today, width: availableWidth, expanded, selectedVesselName = '',
+  certificates, fleetCertificates, vessels, visits = [], today, width: availableWidth, expanded, selectedVesselName = '',
 }: {
   certificates: readonly FleetCertificateRecord[];
   fleetCertificates: readonly FleetCertificateRecord[];
   vessels: readonly FleetCertificateVessel[];
+  visits?: readonly FleetCertificateVisit[];
   today: string;
   width: number;
   expanded: boolean;
@@ -224,11 +254,13 @@ export function buildFleetCertificateTimeline({
     rows.push({ name: null, isSummary: true, markers: [], top, height });
     top += height + 4;
   } else {
+    const visitDates = nextVisitDates(visits, today);
     const groups = selectedVesselName
       ? [{ name: expanded ? selectedVesselName : null, certificates }]
       : vesselRows(fleetCertificates, vessels);
     for (const group of groups) {
-      const row = layoutTimelineRow(timelineOccurrences(group.certificates, start, end), position, top, group.name);
+      const entries = timelineOccurrences(group.certificates, start, end, today, visitDates);
+      const row = layoutTimelineRow(entries, position, top, group.name);
       rows.push(row);
       top += row.height + 4;
     }
