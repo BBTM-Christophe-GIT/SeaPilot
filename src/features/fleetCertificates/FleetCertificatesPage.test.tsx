@@ -355,6 +355,29 @@ describe('received fleet certificate previews', () => {
 });
 
 describe('FleetCertificatesPage', () => {
+  it('signale la visite prestataire sur le seul certificat associé, même sans date dans la fiche', async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    vi.setSystemTime(new Date('2026-08-31T12:00:00Z'));
+    const prescription = { ...findings[0], finding_type: 'prescription' };
+    const { client } = createClient([
+      ...findings, { ...prescription, id: 82 }, { ...prescription, id: 83, status: 'pending_validation' },
+      { ...prescription, id: 84, certificate_id: 43, status: 'closed' },
+    ]);
+    render(<FleetCertificatesPage client={client as never} roles={['direction']} showFleetRegistry />);
+    const calendar = within(await screen.findByRole('region', { name: 'Calendrier des Visites' }));
+    fireEvent.click(calendar.getByRole('button', { name: 'Par navire' }));
+    const planned = await calendar.findByRole('button', { name: /Franc-Bord.*Visite planifiée/ });
+    expect(planned).toHaveAttribute('data-deadline', 'renew_due');
+    expect(planned.querySelector('[data-planned-visit]')).toBeInTheDocument();
+    expect(planned.querySelectorAll('[data-open-prescription]')).toHaveLength(1);
+    expect(planned).toHaveAccessibleName(/2 prescriptions non soldées/);
+    const expired = calendar.getByRole('button', { name: /Certificat extincteurs/ });
+    expect(expired.querySelector('[data-open-prescription]')).toBeNull();
+    expect(expired).toHaveAttribute('data-deadline', 'expired');
+    expect(expired.querySelector('[data-planned-visit]')).toBeNull();
+  });
+
   it('réunit les navires et leurs catégories dans un seul arbre et limite la frise au navire choisi', async () => {
     const user = userEvent.setup();
     const { client } = createClient(findings, [], certificates.map(row => ({ ...row, expires_on: fleetCertificateTimelineToday() })));
@@ -398,6 +421,40 @@ describe('FleetCertificatesPage', () => {
     await user.click(library.getByRole('button', { name: 'Toute la flotte' }));
     expect(calendar).toHaveAttribute('data-summary', 'true');
     expect(controls.getByRole('button', { name: 'Par navire' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('conserve les échéances du navire et distingue la catégorie, ses enfants et le document choisi dans la frise', async () => {
+    const user = userEvent.setup();
+    const portable = { ...certificates[1], id: 44, category_key: '06-1-extincteurs-portatifs',
+      category_label: '06.1 - Extincteurs portatifs', title: 'Contrôle portatif', document_title: 'Contrôle portatif' };
+    const raft = { ...certificates[1], id: 45, category_key: '07-lsa', category_label: '07 - LSA',
+      title: 'Radeau de survie', document_title: 'Radeau de survie' };
+    const rows = [...certificates, portable, raft].map(row => ({ ...row, expires_on: fleetCertificateTimelineToday() }));
+    const { client } = createClient([], [], rows);
+    render(<FleetCertificatesPage client={client as never} roles={['direction']} showFleetRegistry />);
+    const library = within(await screen.findByRole('region', { name: 'Navires et documents' }));
+    const calendar = screen.getByRole('region', { name: 'Calendrier des Visites' });
+    const controls = within(calendar);
+    const expectMarkers = (...selected: string[]) => {
+      expect(calendar.querySelectorAll('[data-icon]')).toHaveLength(3);
+      for (const title of [certificates[1].document_title, portable.document_title, raft.document_title]) {
+        const marker = controls.getByRole('button', { name: new RegExp('^' + title) });
+        expect(marker).toBeVisible();
+        expect(marker).toHaveAttribute('aria-pressed', String(selected.includes(title)));
+        expect(marker.querySelectorAll('[data-marker-highlight]')).toHaveLength(selected.includes(title) ? 1 : 0);
+      }
+    };
+
+    await user.click(await library.findByRole('button', { name: /^SUROIT/ }));
+    expectMarkers();
+    await user.click(library.getByRole('button', { name: /^06 - Incendie/ }));
+    expectMarkers('Certificat extincteurs', 'Contrôle portatif');
+    await user.click(library.getByRole('button', { name: 'Prévisualiser Certificat extincteurs' }));
+    expectMarkers('Certificat extincteurs');
+    await user.click(controls.getByRole('button', { name: /^Radeau de survie/ }));
+    expectMarkers('Radeau de survie');
+    expect(controls.getByRole('button', { name: 'SUROIT' })).toHaveAttribute('aria-pressed', 'true');
+    expect(library.getByRole('treeitem', { name: 'Navire SUROIT' })).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('permet de consulter la fiche navire sans perdre la sélection ni la prévisualisation', async () => {

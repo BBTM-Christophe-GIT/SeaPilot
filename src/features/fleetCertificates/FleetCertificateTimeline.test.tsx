@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { FleetCertificateVessel } from './fleetCertificateCategoryQueries';
 import type { FleetCertificateRecord } from './fleetCertificateQueries';
+import type { FleetCertificateVisit } from './fleetCertificateVisits';
 import { FleetCertificateTimeline } from './FleetCertificateTimeline';
 import { buildFleetCertificateTimeline, getFleetCertificateTimelineKind } from './fleetCertificateTimelineModel';
 
@@ -37,6 +38,17 @@ const waterReportLast = {
   ...waterReport, id: 62, documentTitle: 'GRY - analyse d’eau bulletin', expiresOn: '2027-12-31',
 };
 const waterReports = [waterReportLast, waterReportVariant, waterReport];
+const visit: FleetCertificateVisit = {
+  id: 501, certificateId: extinguisher.id, vesselName: goury.name, categoryLabel: extinguisher.categoryLabel,
+  documentTitle: extinguisher.documentTitle, scheduledStart: '2026-12-15T09:00:00Z', scheduledEnd: '',
+  location: 'Cherbourg', purpose: 'Visite annuelle', notes: '', status: 'planned', assignments: [],
+};
+
+function renderMarkers(certificates: FleetCertificateRecord[], visits: FleetCertificateVisit[] = []) {
+  return render(<FleetCertificateTimeline certificates={certificates} visits={visits} vessels={vesselList}
+    expanded onExpandedChange={vi.fn()} onSelectDocument={vi.fn()} onSelectVessel={vi.fn()}
+    selectedCertificateId={null} selectedVesselName="" today={today} />);
+}
 
 describe('Calendrier des Visites de la flotte', () => {
   it.each([
@@ -70,6 +82,65 @@ describe('Calendrier des Visites de la flotte', () => {
     ['07.1 - Radeaux / HRU', 'Contrôle annuel', 'document'],
   ])('reconnaît la catégorie %s pour le titre %s', (category, title, kind) => {
     expect(getFleetCertificateTimelineKind(category, title)).toBe(kind);
+  });
+
+  it.each([
+    ['2026-12-09', 'valid', 'expired'],
+    [today, 'expired', 'renew_due'],
+    ['2027-03-10', 'valid', 'renew_due'],
+    ['2027-03-11', 'renew_due', null],
+    ['2026-12-09', 'missing', null],
+    ['2026-12-09', 'pending_validation', null],
+  ] as const)('calcule le halo du %s malgré le statut enregistré %s', (expiresOn, status, expected) => {
+    renderMarkers([{ ...extinguisher, expiresOn, status }]);
+    const marker = screen.getByRole('button', { name: /Visite Extinction Fixe/ });
+    expect(marker.getAttribute('data-deadline')).toBe(expected);
+    expect(marker.querySelectorAll('[data-deadline-halo]')).toHaveLength(expected ? 1 : 0);
+    expect(marker.querySelector('[data-planned-visit]')).toBeNull();
+  });
+
+  it('associe les visites au bon document et conserve les deux alertes dans le PNG', async () => {
+    exportPng.mockClear();
+    renderMarkers([extinguisher, waterReport, raft], [
+      visit,
+      { ...visit, id: 502, certificateId: waterReport.id, status: 'confirmed' },
+      { ...visit, id: 503, certificateId: raft.id, status: 'completed' },
+      { ...visit, id: 504, scheduledStart: '2026-12-19T13:00:00Z' },
+    ]);
+    for (const [title, status] of [[/Visite Extinction Fixe/, 'renew_due'], [/Analyse d’eau/, 'expired']] as const) {
+      const marker = screen.getByRole('button', { name: title });
+      expect(marker).toHaveAttribute('aria-label', expect.stringContaining('Visite planifiée'));
+      expect(marker.querySelector('title')).toHaveTextContent('Visite planifiée');
+      expect(marker).toHaveAttribute('data-deadline', status);
+      expect(marker.querySelectorAll('[data-planned-visit]')).toHaveLength(1);
+    }
+    expect(screen.getByRole('button', { name: /Radeau de survie/ }).querySelector('[data-planned-visit]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Exporter PNG' }));
+    await waitFor(() => expect(exportPng).toHaveBeenCalledOnce());
+    const snapshot = exportPng.mock.lastCall?.at(0) as SVGSVGElement;
+    expect(snapshot.querySelectorAll('[data-planned-visit]')).toHaveLength(2);
+    expect(snapshot.querySelectorAll('[data-deadline-halo]')).toHaveLength(3);
+  });
+
+  it.each([
+    ['cancelled', visit.scheduledStart, '', false],
+    ['planned', '2026-12-09T22:59:00Z', '', false],
+    ['planned', '2026-12-09T23:00:00Z', '', true],
+    ['confirmed', '2026-12-09T16:00:00Z', '2026-12-10T02:00:00Z', true],
+  ] as const)('vérifie la visite %s du %s au %s à la date de Paris', (status, scheduledStart, scheduledEnd, visible) => {
+    const { container } = renderMarkers([extinguisher], [{ ...visit, status, scheduledStart, scheduledEnd }]);
+    expect(container.querySelectorAll('[data-icon] [data-planned-visit]')).toHaveLength(visible ? 1 : 0);
+  });
+
+  it('conserve les visites historiques planifiées et ignore la date résiduelle après validation', () => {
+    const plannedOn = '2026-12-18';
+    const { container } = renderMarkers([
+      { ...waterReportLast, plannedOn, workflowStatus: 'planned' },
+      { ...extinguisher, plannedOn, workflowStatus: 'validated' },
+    ]);
+    expect(container.querySelectorAll('[data-icon] [data-planned-visit]')).toHaveLength(1);
+    const marker = screen.getByRole('button', { name: /GRY.*Visite planifiée/ });
+    expect(marker).not.toHaveAttribute('data-deadline');
   });
 
   it('désenchevêtre les repères et conserve le classement des navires', () => {

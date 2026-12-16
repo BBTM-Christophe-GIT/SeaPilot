@@ -1,8 +1,9 @@
-import { Download, Layers } from 'lucide-react';
+import { Download, Layers, Pause, Play } from 'lucide-react';
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { normalizeFleetName } from '../fleet/fleetDisplay';
 import type { FleetCertificateVessel } from './fleetCertificateCategoryQueries';
-import type { FleetCertificateRecord } from './fleetCertificateQueries';
+import { getFleetCertificateStatusLabel, type FleetCertificateRecord } from './fleetCertificateQueries';
+import type { FleetCertificateVisit } from './fleetCertificateVisits';
 import { FleetCertificateTimelineGlyph } from './FleetCertificateTimelineGlyph';
 import {
   buildFleetCertificateTimeline,
@@ -14,6 +15,9 @@ interface FleetCertificateTimelineProps {
   certificates: readonly FleetCertificateRecord[];
   fleetCertificates?: readonly FleetCertificateRecord[];
   vessels: readonly FleetCertificateVessel[];
+  visits?: readonly FleetCertificateVisit[];
+  openPrescriptionCounts?: ReadonlyMap<number, number>;
+  selectedCategoryCertificateIds?: ReadonlySet<number>;
   selectedCertificateId: number | null;
   selectedVesselName: string;
   expanded: boolean;
@@ -46,12 +50,14 @@ function truncateText(value: string, width: number) {
 
 function TimelineTrack({
   row, graphic, selectedCertificateId, selectedVesselName, onSelectDocument, onSelectVessel, onOpenVessels, graphicId,
+  selectedCategoryCertificateIds, openPrescriptionCounts,
 }: {
   row: FleetCertificateTimelineRow;
   graphic: ReturnType<typeof buildFleetCertificateTimeline>;
   graphicId: string;
   onOpenVessels: () => void;
-} & Pick<FleetCertificateTimelineProps, 'selectedCertificateId' | 'selectedVesselName' | 'onSelectDocument' | 'onSelectVessel'>) {
+} & Pick<FleetCertificateTimelineProps, 'selectedCertificateId' | 'selectedVesselName' | 'onSelectDocument' | 'onSelectVessel'
+  | 'selectedCategoryCertificateIds' | 'openPrescriptionCounts'>) {
   const { top, height, markers, name, isSummary } = row;
   const { left, right, todayX, currentDate, months } = graphic;
   const active = name !== null && normalizeFleetName(name) === normalizeFleetName(selectedVesselName);
@@ -100,10 +106,19 @@ function TimelineTrack({
     })}
     {isSummary && graphic.expiredTotal === 0 ? <text data-expired-summary-empty x={(left + right) / 2} y={top + height / 2 + 4}
       textAnchor="middle" fill={chartMuted} fontSize={graphic.width < 260 ? 10 : 11}>Aucun document échu sur la période</text> : null}
-    {markers.map(({ key, certificate, time, x, y, title, kind }) => {
+    {markers.map(({ key, certificate, time, x, y, title, kind, status, visitTime }) => {
       const imoRef = kind === 'extinction-fixe' ? 'OMI FES009' : kind === 'radeau' ? 'OMI LSS003' : '';
-      const caption = [title, certificate.vesselName, certificate.categoryLabel, formatFleetCertificateTimelineDate(time), imoRef].filter(Boolean).join(' · ');
-      const selected = certificate.id === selectedCertificateId;
+      const deadline = status === 'renew_due' || status === 'expired' ? status : undefined;
+      const prescriptions = openPrescriptionCounts?.get(certificate.id) ?? 0;
+      const caption = [
+        title, certificate.vesselName, certificate.categoryLabel, `Échéance le ${formatFleetCertificateTimelineDate(time)}`,
+        status === 'expired' ? 'Échu' : getFleetCertificateStatusLabel(status),
+        visitTime !== null && `Visite planifiée le ${formatFleetCertificateTimelineDate(visitTime)}`,
+        prescriptions > 0 && `${prescriptions} ${prescriptions === 1 ? 'prescription non soldée' : 'prescriptions non soldées'}`,
+        imoRef,
+      ].filter(Boolean).join(' · ');
+      const selected = selectedCertificateId !== null
+        ? certificate.id === selectedCertificateId : Boolean(selectedCategoryCertificateIds?.has(certificate.id));
       const action = () => onSelectDocument(certificate);
       return <g
         key={key}
@@ -116,12 +131,11 @@ function TimelineTrack({
         onKeyDown={event => activateWithKeyboard(event, action)}
         transform={`translate(${x} ${y})`}
         data-icon={kind}
+        data-deadline={deadline}
       >
         <title>{caption}</title>
-        <rect className="fcx-timeline-hit-frame" x="-10" y="-10" width="20" height="20" rx="4" fill={selected ? chartTint : 'var(--sp-surface, #fff)'} stroke={selected ? chartPrimary : chartBorderStrong} />
-        <svg x="-8" y="-8" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-          <FleetCertificateTimelineGlyph kind={kind} />
-        </svg>
+        <FleetCertificateTimelineGlyph kind={kind} selected={selected} deadline={deadline}
+          planned={visitTime !== null} hasPrescription={prescriptions > 0} />
       </g>;
     })}
   </g>;
@@ -129,6 +143,7 @@ function TimelineTrack({
 
 export function FleetCertificateTimeline({
   certificates, fleetCertificates = certificates, vessels, selectedCertificateId, selectedVesselName,
+  visits, openPrescriptionCounts, selectedCategoryCertificateIds,
   expanded, onExpandedChange, onSelectDocument, onSelectVessel, today = fleetCertificateTimelineToday(),
 }: FleetCertificateTimelineProps) {
   const titleId = useId();
@@ -138,6 +153,7 @@ export function FleetCertificateTimeline({
   const layoutToggle = useRef<HTMLButtonElement>(null);
   const [width, setWidth] = useState(640);
   const [exporting, setExporting] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [error, setError] = useState('');
   useLayoutEffect(() => {
     const element = canvas.current;
@@ -152,11 +168,27 @@ export function FleetCertificateTimeline({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const graphic = useMemo(() => buildFleetCertificateTimeline({ certificates, fleetCertificates, vessels, today, width, expanded, selectedVesselName }),
-    [certificates, fleetCertificates, vessels, today, width, expanded, selectedVesselName]);
+  const graphic = useMemo(() => buildFleetCertificateTimeline({ certificates, fleetCertificates, vessels, visits, today, width, expanded, selectedVesselName }),
+    [certificates, fleetCertificates, vessels, visits, today, width, expanded, selectedVesselName]);
+  useLayoutEffect(() => {
+    const viewport = canvas.current;
+    if (!viewport) return;
+    const marker = viewport.querySelector('[data-icon][aria-pressed="true"]');
+    if (!marker) {
+      viewport.scrollTop = 0;
+      return;
+    }
+    const bounds = viewport.getBoundingClientRect();
+    const rect = marker.getBoundingClientRect();
+    if (rect.top < bounds.top || rect.bottom > bounds.bottom) {
+      viewport.scrollTop += (rect.top + rect.bottom - bounds.top - bounds.bottom) / 2;
+    }
+  }, [selectedCertificateId, selectedCategoryCertificateIds, selectedVesselName, expanded, width]);
   const range = `${graphic.year}–${graphic.year + 1}`;
   const summaryLabel = 'Documents échus par mois';
   const hasDeadlines = graphic.rows.some(row => row.markers.length > 0);
+  const hasAlerts = graphic.rows.some(row => row.markers.some(({ status }) => status === 'renew_due' || status === 'expired'));
+  const pauseLabel = paused ? 'Animer les halos' : 'Suspendre les halos';
   const needsHorizontalScroll = graphic.width > width;
   const expandableLabel = 'Afficher les échéances par navire';
 
@@ -194,6 +226,10 @@ export function FleetCertificateTimeline({
         <span>{range}{graphic.isSummary ? ` · ${summaryLabel}` : selectedVesselName ? ` · ${selectedVesselName}` : ''}</span>
       </div>
       <div className="fcx-timeline-actions">
+        {hasAlerts && <button className="sp-button sp-button--secondary fcx-timeline-motion" type="button"
+          title={pauseLabel} aria-label={pauseLabel} onClick={() => setPaused(!paused)}>
+          {paused ? <Play size={15} aria-hidden="true" /> : <Pause size={15} aria-hidden="true" />}
+        </button>}
         <button ref={layoutToggle} type="button" className="sp-button sp-button--secondary" onClick={toggle} aria-expanded={expanded} aria-controls={graphicId}>
           <Layers size={15} aria-hidden="true" /> {expanded ? 'Réduire' : selectedVesselName ? 'Déployer' : 'Par navire'}
         </button>
@@ -209,6 +245,7 @@ export function FleetCertificateTimeline({
       <svg
         ref={svg} id={graphicId} xmlns="http://www.w3.org/2000/svg" width={graphic.width} height={graphic.height}
         className="fcx-timeline-graphic" viewBox={`0 0 ${graphic.width} ${graphic.height}`}
+        data-halos-paused={paused}
         style={needsHorizontalScroll ? { width: graphic.width } : undefined}
         data-axis-left={graphic.left}
         data-axis-right={graphic.right}
@@ -233,6 +270,7 @@ export function FleetCertificateTimeline({
         {graphic.rows.map(row => <TimelineTrack
           key={row.name ?? 'summary'} row={row} graphic={graphic} graphicId={graphicId}
           selectedCertificateId={selectedCertificateId} selectedVesselName={selectedVesselName}
+          selectedCategoryCertificateIds={selectedCategoryCertificateIds} openPrescriptionCounts={openPrescriptionCounts}
           onSelectDocument={onSelectDocument} onSelectVessel={onSelectVessel} onOpenVessels={openVessels}
         />)}
       </svg>
