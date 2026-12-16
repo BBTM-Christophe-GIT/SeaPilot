@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FleetCertificatesPage } from './FleetCertificatesPage';
+import { fleetCertificateTimelineToday } from './fleetCertificateTimelineModel';
 import { FLEET_CERTIFICATE_CATEGORY_CATALOG } from './fleetCertificateCategories';
 import { compareFleetFindingsByTypeDueYearAndTitle, compareFleetFindingTitles } from './fleetCertificateFindings';
 import { resolveFleetCertificateReportSelection } from './FleetCertificateReportDialog';
@@ -118,6 +119,10 @@ function createClient(
   const client = {
     rpc, storage: { from: vi.fn().mockReturnValue(storageApi) },
     from: vi.fn().mockImplementation((table: string) => {
+      if (table === 'vessels') return { select: () => ({ order: () => ({ order: async () => ({
+        data: vesselRows.map(row => ({ ...row, active: true, length_overall: row.overall_length_m })), error: null,
+      }) }) }) };
+      if (table === 'fleet_vessel_layouts') return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) };
       if (table === 'fleet_certificates') return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnThis(), order: vi.fn().mockReturnValue({ order: certificateRead }) }) };
       if (table === 'fleet_certificate_versions') return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockImplementation((_column: string, certificateId: number) => ({ order: vi.fn().mockImplementation(() => versionRead(certificateId)) })) }) };
       if (table === 'fleet_certificate_findings') return { select: vi.fn().mockResolvedValue({ data: findingRows, error: null }), insert: vi.fn(), update: findingUpdate };
@@ -344,6 +349,67 @@ describe('received fleet certificate previews', () => {
 });
 
 describe('FleetCertificatesPage', () => {
+  it('déploie uniquement le navire choisi dans Navires et revient à la synthèse de flotte', async () => {
+    const user = userEvent.setup();
+    const { client } = createClient(findings, [], certificates.map(row => ({ ...row, expires_on: fleetCertificateTimelineToday() })));
+    render(<FleetCertificatesPage client={client as never} roles={['direction']} showFleetRegistry />);
+    const registry = within(await screen.findByRole('region', { name: 'Référentiel des navires' }));
+    const calendar = screen.getByRole('region', { name: 'Calendrier des Visites' });
+    const controls = within(calendar);
+    const goury = await registry.findByRole('button', { name: /^GOURY/ });
+
+    await user.click(goury);
+    expect(controls.getByRole('button', { name: 'Réduire' })).toHaveAttribute('aria-expanded', 'true');
+    expect(controls.getByRole('button', { name: 'GOURY' })).toHaveAttribute('aria-pressed', 'true');
+    expect(controls.getByRole('button', { name: /Franc-Bord/ })).toBeVisible();
+    expect(calendar.querySelectorAll('[data-timeline-track]')).toHaveLength(1);
+    expect(calendar).not.toHaveTextContent('SUROIT');
+
+    await user.click(controls.getByRole('button', { name: 'Réduire' }));
+    expect(controls.getByRole('button', { name: 'Déployer' })).toHaveAttribute('aria-expanded', 'false');
+    await user.click(goury);
+    expect(controls.getByRole('button', { name: 'GOURY' })).toBeVisible();
+    await user.click(registry.getByRole('button', { name: /^L'ILE DE FRANCE/ }));
+    expect(controls.getByRole('button', { name: "L'ILE DE FRANCE" })).toHaveAttribute('aria-pressed', 'true');
+    expect(controls.getByText(/Aucune échéance datée/)).toBeVisible();
+    expect(controls.getByRole('button', { name: 'Exporter PNG' })).toBeDisabled();
+    expect(calendar.querySelectorAll('[data-icon]')).toHaveLength(0);
+
+    await user.click(registry.getByRole('button', { name: 'Toute la flotte' }));
+    expect(calendar).toHaveAttribute('data-summary', 'true');
+    expect(controls.getByRole('button', { name: 'Par navire' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('synchronise le choix d’une ligne de la frise au clavier ou à la souris avec le filtre navire', async () => {
+    const user = userEvent.setup();
+    const { client } = createClient();
+    render(<FleetCertificatesPage client={client as never} roles={['direction']} unified />);
+    const selector = await screen.findByRole('combobox', { name: 'Périmètre navire' });
+    const calendar = screen.getByRole('region', { name: 'Calendrier des Visites' });
+    const controls = within(calendar);
+
+    await user.click(controls.getByRole('button', { name: 'Par navire' }));
+    const goury = controls.getByRole('button', { name: 'GOURY' });
+    goury.focus();
+    await user.keyboard('{Enter}');
+    expect(selector).toHaveValue('GOURY');
+    expect(goury).toHaveFocus();
+    expect(calendar.querySelectorAll('[data-timeline-track]')).toHaveLength(1);
+    await user.click(controls.getByRole('button', { name: 'Réduire' }));
+    await user.selectOptions(selector, 'SUROIT');
+    expect(controls.getByRole('button', { name: 'SUROIT' })).toHaveAttribute('aria-pressed', 'true');
+    expect(calendar).not.toHaveTextContent('GOURY');
+    await user.selectOptions(selector, '');
+    expect(calendar).toHaveAttribute('data-summary', 'true');
+
+    await user.click(controls.getByRole('button', { name: 'Par navire' }));
+    const row = controls.getByRole('button', { name: 'SUROIT' }).closest('[data-timeline-track]')!;
+    fireEvent.click(row.querySelector('[data-track-background]')!);
+    expect(selector).toHaveValue('SUROIT');
+    expect(calendar.querySelectorAll('[data-timeline-track]')).toHaveLength(1);
+    expect(controls.getByRole('button', { name: 'Réduire' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('affiche les catégories repliées au premier clic sur un navire dans Documents', async () => {
     const user = userEvent.setup();
     const { client } = createClient();
@@ -355,6 +421,9 @@ describe('FleetCertificatesPage', () => {
     await user.click(within(vessel).getByRole('button', { name: /^GOURY/ }));
 
     expect(library.getByRole('combobox', { name: 'Périmètre navire' })).toHaveValue('GOURY');
+    const calendar = within(screen.getByRole('region', { name: 'Calendrier des Visites' }));
+    expect(calendar.getByRole('button', { name: 'GOURY' })).toHaveAttribute('aria-pressed', 'true');
+    expect(calendar.queryByRole('button', { name: 'SUROIT' })).not.toBeInTheDocument();
     const category = library.getByRole('treeitem', { name: 'Catégorie 02 - Centre de Sécurité des Navires' });
     expect(category).toHaveAttribute('aria-expanded', 'false');
     expect(library.queryByRole('treeitem', { name: 'Navire SUROIT' })).not.toBeInTheDocument();

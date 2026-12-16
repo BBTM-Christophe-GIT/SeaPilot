@@ -135,6 +135,7 @@ describe('Noms placés dans le calendrier PNG', () => {
     ];
     const { container } = render(createElement(FleetCertificateTimeline, {
       certificates, fleetCertificates: certificates, vessels: [goury, suroit], today: '2026-12-10',
+      expanded: false, onExpandedChange: vi.fn(),
       selectedCertificateId: null, selectedVesselName: '', onSelectDocument: vi.fn(), onSelectVessel: vi.fn(),
     }));
     const svg = container.querySelector<SVGSVGElement>('svg[data-expired-summary="true"]')!;
@@ -143,6 +144,7 @@ describe('Noms placés dans le calendrier PNG', () => {
     const prepared = createFleetCertificateTimelineExportSvg(svg, [], () => { throw new Error('Une synthèse ne mesure pas de titres'); });
     expect(counts(svg)).toHaveLength(2);
     expect(counts(prepared)).toEqual(counts(svg));
+    expect([...prepared.querySelectorAll('[data-expired-month] text')].map(node => node.textContent)).toEqual(['2', '1']);
     expect(prepared.getAttribute('viewBox')).toBe(svg.getAttribute('viewBox'));
     expect(prepared.querySelector('[data-icon], [data-export-document-title]')).toBeNull();
     expect(prepared.textContent).not.toContain('Analyse d’eau');

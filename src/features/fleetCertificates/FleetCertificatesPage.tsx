@@ -528,6 +528,12 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
   const [selectedFindingId, setSelectedFindingId] = useState<number | null>(null);
   const [scopeVesselName, setScopeVesselName] = useState('');
   const [scopeVesselId, setScopeVesselId] = useState<number | null>(null);
+  const [timelineExpanded, setTimelineExpanded] = useState(false);
+  const applyVesselScope = useCallback((name: string, id: number | null) => {
+    setScopeVesselName(name);
+    setScopeVesselId(id);
+    setTimelineExpanded(Boolean(name));
+  }, []);
   const [scopeCategoryKey, setScopeCategoryKey] = useState('');
   const [scopeCategoryLabel, setScopeCategoryLabel] = useState('');
   const [activeTab, setActiveTab] = useState<FleetCertificateWorkspaceTab>('findings');
@@ -674,13 +680,12 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
     setVersionToPreview(null);
     setModal(null);
     if (unified && certificate) {
-      setScopeVesselName(certificate.vesselName);
-      setScopeVesselId(certificate.vesselId);
+      applyVesselScope(certificate.vesselName, certificate.vesselId);
       setScopeCategoryKey('');
       setScopeCategoryLabel('');
     }
     setActiveTab(certificate ? 'preview' : 'findings');
-  }, [certificates, isLoading, linkedCertificateId, unified]);
+  }, [applyVesselScope, certificates, isLoading, linkedCertificateId, unified]);
   const selectedCertificate = certificates.find((item) => item.id === selectedCertificateId) || null;
   const renewalPreview = renewalPreviewTarget?.client === effectiveClient && renewalPreviewTarget.certificateId === selectedCertificateId
     ? renewalPreviewTarget : null;
@@ -821,8 +826,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
 
   function selectCertificate(certificate: FleetCertificateRecord, tab: FleetCertificateWorkspaceTab = 'preview') {
     if (unified && !vesselCertificates.some((item) => item.id === certificate.id)) {
-      setScopeVesselName(certificate.vesselName);
-      setScopeVesselId(certificate.vesselId);
+      applyVesselScope(certificate.vesselName, certificate.vesselId);
       setScopeCategoryKey('');
       setScopeCategoryLabel('');
     }
@@ -836,8 +840,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
 
   function selectTimelineCertificate(certificate: FleetCertificateRecord) {
     if (unified && !scopeVesselName) {
-      setScopeVesselName(certificate.vesselName);
-      setScopeVesselId(certificate.vesselId);
+      applyVesselScope(certificate.vesselName, certificate.vesselId);
     }
     if (scopeCategoryKey && !isCertificateInCategoryScope(certificate, scopeCategoryKey, categoryIndex)) {
       setScopeCategoryKey('');
@@ -875,10 +878,11 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
   function selectVesselScope(vesselName: string, vesselId: number | null = null) {
     const sameScope = normalizeFleetName(scopeVesselName) === normalizeFleetName(vesselName)
       && (vesselId === null || scopeVesselId === vesselId) && !scopeCategoryKey;
-    if (sameScope && unified) return;
-    const clearScope = sameScope;
-    setScopeVesselName(clearScope ? '' : vesselName);
-    setScopeVesselId(clearScope ? null : vesselId);
+    if (sameScope && unified) {
+      setTimelineExpanded(true);
+      return;
+    }
+    applyVesselScope(sameScope ? '' : vesselName, sameScope ? null : vesselId);
     setScopeCategoryKey('');
     setScopeCategoryLabel('');
     clearDocumentSelectionForScope();
@@ -886,16 +890,14 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
 
   function selectCategoryScope(vesselName: string, categoryKey: string, categoryLabel: string, vesselId: number | null = null) {
     const clearCategory = scopeVesselName === vesselName && scopeCategoryKey === categoryKey && scopeVesselId === vesselId;
-    setScopeVesselName(vesselName);
-    setScopeVesselId(vesselId);
+    if (scopeVesselName !== vesselName || scopeVesselId !== vesselId) applyVesselScope(vesselName, vesselId);
     setScopeCategoryKey(clearCategory ? '' : categoryKey);
     setScopeCategoryLabel(clearCategory ? '' : categoryLabel);
     clearDocumentSelectionForScope();
   }
 
   function resetScope() {
-    setScopeVesselName('');
-    setScopeVesselId(null);
+    applyVesselScope('', null);
     setScopeCategoryKey('');
     setScopeCategoryLabel('');
     clearDocumentSelectionForScope();
@@ -1165,7 +1167,12 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
       </ModuleRibbonGroup> : null}
     </ModuleRibbon>
 
-    {unified ? <FleetCertificateTimeline certificates={libraryCertificates} fleetCertificates={filtered} onSelectDocument={selectTimelineCertificate} onSelectVessel={selectVesselScope} selectedCertificateId={selectedCertificateId} selectedVesselName={scopeVesselName} vessels={vessels} /> : null}
+    {unified ? <FleetCertificateTimeline
+      certificates={libraryCertificates} fleetCertificates={filtered} vessels={vessels}
+      expanded={timelineExpanded} onExpandedChange={setTimelineExpanded}
+      onSelectDocument={selectTimelineCertificate} onSelectVessel={selectVesselScope}
+      selectedCertificateId={selectedCertificateId} selectedVesselName={scopeVesselName}
+    /> : null}
 
     <section className={unified ? 'fcx-unified-grid' : 'fcx-workbench'}>
       {showFleetRegistry ? <section className="fcx-unified-navigator sp-panel" aria-label="Référentiel des navires">

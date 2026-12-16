@@ -392,10 +392,6 @@
 }
 
 @container app-content (max-width: 800px) {
-  html:root .fcx-unified-grid:has(.fcx-unified-navigator) {
-    grid-template-rows: minmax(min(210px, 25dvh), 1.35fr) minmax(76px, 1fr) minmax(54px, 1fr);
-  }
-
   html:root .fcx-unified-navigator .fleet-navigator > .fleet-roster {
     gap: var(--sp-space-1);
   }
