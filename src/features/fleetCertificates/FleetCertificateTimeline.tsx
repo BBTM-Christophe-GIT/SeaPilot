@@ -30,6 +30,7 @@ const chartTint = 'var(--sp-primary-soft, #eaf3fc)';
 const chartText = 'var(--sp-heading, #111827)';
 const chartMuted = 'var(--sp-muted, #536276)';
 const chartPrimary = 'var(--sp-primary, #0c5598)';
+const chartDanger = 'var(--sp-danger, #b42318)';
 const calendarTitle = 'Calendrier des Visites';
 
 function activateWithKeyboard(event: KeyboardEvent<SVGGElement>, action: () => void) {
@@ -89,8 +90,12 @@ function TimelineTrack({
         data-expired-month={count}
       >
         <title>{caption}</title>
-        <rect className="fcx-timeline-hit-frame" x={-width / 2} width={width} height={height} rx={height / 2} fill="color-mix(in srgb, var(--sp-danger, #b42318) 12%, var(--sp-surface, #fff))" />
-        <text aria-hidden="true" x="0" y={height / 2} dy=".35em" textAnchor="middle" fill="var(--sp-danger, #b42318)" fontSize="13" fontWeight="700">{count}</text>
+        <rect className="fcx-timeline-hit-frame" x={-width / 2} width={width} height={height} rx="7"
+          fill="var(--sp-surface, #fff)" stroke={`color-mix(in srgb, ${chartDanger} 28%, var(--sp-surface, #fff))`} />
+        <svg data-expired-flag aria-hidden="true" x={-width / 2 + 6} y={height / 2 - 7} width="12" height="14" viewBox="0 0 24 24">
+          <path d="M4 22V3M4 4c6-6 10 5 16 0v11c-6 5-10-6-16 0Z" fill={chartDanger} stroke={chartDanger} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        <text aria-hidden="true" x="8" y={height / 2} dy=".35em" textAnchor="middle" fill={chartDanger} fontSize="13" fontWeight="700">{count}</text>
       </g>;
     })}
     {isSummary && graphic.expiredTotal === 0 ? <text data-expired-summary-empty x={(left + right) / 2} y={top + height / 2 + 4}

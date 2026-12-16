@@ -104,7 +104,8 @@ function expiredMonthCounts(certificates: readonly FleetCertificateRecord[], tod
     const date = Date.UTC(year, index, 1);
     return [{
       label: monthFormat.format(date), count,
-      width: Math.max(summaryBadgeHeight, String(count).length * 8 + 12),
+      // Two 6px insets, a 12px flag and a 4px gap before the digits.
+      width: 28 + String(count).length * 8,
       time: monthMidpoint(year, index),
     }];
   });

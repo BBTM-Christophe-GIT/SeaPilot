@@ -128,7 +128,7 @@ describe('Calendrier des Visites de la flotte', () => {
     const [badge] = compact.expiredMonths;
     expect(badge.count).toBe(125);
     expect(badge.x - badge.width / 2).toBeGreaterThan(0);
-    expect(badge.width).toBeGreaterThan(badge.height);
+    expect(badge.width).toBeGreaterThanOrEqual(12 + 4 + 3 * 8 + 12);
     expect(compact.months[0].monthLabel).toBe('J');
     expect(graphic(1120).months[9].monthLabel).toBe('Oct.');
   });
@@ -170,13 +170,14 @@ describe('Calendrier des Visites de la flotte', () => {
 
     const marker = screen.getByRole('button', { name: 'janvier 2026 · 1 document échu' });
     expect(marker).toHaveAttribute('data-expired-month', '1');
+    expect(marker.querySelector('[data-expired-flag]')).toHaveAttribute('aria-hidden', 'true');
     expect([...marker.querySelectorAll('text')].map(text => text.textContent)).toEqual(['1']);
     expect(marker.querySelector('title')).toHaveTextContent('janvier 2026 · 1 document échu');
     expect(container.querySelector('[data-icon]')).toBeNull();
     expect(marker).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('button', { name: suroit.name })).not.toBeInTheDocument();
 
-    if (trigger === 'clic sur le compteur') fireEvent.click(marker);
+    if (trigger === 'clic sur le compteur') fireEvent.click(marker.querySelector('[data-expired-flag] path')!);
     else if (trigger === 'Entrée') fireEvent.keyDown(marker, { key: 'Enter' });
     else if (trigger === 'Espace') fireEvent.keyDown(marker, { key: ' ' });
     else fireEvent.click(container.querySelector('[data-timeline-background]')!);

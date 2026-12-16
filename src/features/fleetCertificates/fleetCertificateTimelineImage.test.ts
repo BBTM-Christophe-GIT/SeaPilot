@@ -144,6 +144,7 @@ describe('Noms placés dans le calendrier PNG', () => {
     const prepared = createFleetCertificateTimelineExportSvg(svg, [], () => { throw new Error('Une synthèse ne mesure pas de titres'); });
     expect(counts(svg)).toHaveLength(2);
     expect(counts(prepared)).toEqual(counts(svg));
+    expect(prepared.querySelectorAll('[data-expired-month] [data-expired-flag]')).toHaveLength(counts(svg).length);
     expect([...prepared.querySelectorAll('[data-expired-month] text')].map(node => node.textContent)).toEqual(['2', '1']);
     expect(prepared.getAttribute('viewBox')).toBe(svg.getAttribute('viewBox'));
     expect(prepared.querySelector('[data-icon], [data-export-document-title]')).toBeNull();

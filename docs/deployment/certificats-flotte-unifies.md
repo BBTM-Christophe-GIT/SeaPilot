@@ -13,7 +13,7 @@ Dans Administration → Accès et rôles, les deux réglages historiques restent
 - Ouvrir un favori Navires, puis une fiche navire existante. Vérifier la décision d’effectif, les conditions météo, les capacités et la brochure.
 - Choisir un navire depuis le référentiel, les documents ou la frise. Le calendrier se déploie sur sa seule ligne. Réduire la frise puis sélectionner le même navire doit la déployer à nouveau.
 - Ouvrir un document depuis la frise, vérifier sa catégorie, ses versions, ses prescriptions, ses visites et son aperçu.
-- Revenir à « Toute la flotte ». Chaque pastille indique uniquement le nombre de documents échus. Vérifier le mois sur l’axe et le libellé complet au survol ou avec un lecteur d’écran.
+- Revenir à « Toute la flotte ». Chaque compteur affiche un drapeau rouge suivi du nombre de documents échus. Vérifier le mois sur l’axe et le libellé complet au survol ou avec un lecteur d’écran.
 - Vérifier le défilement dans Navires, Documents et Prévisualisation à la molette, au clavier et sur écran tactile. Les barres verticales de ces cartes sont masquées. Sur écran étroit, la page défile aussi entre les trois cartes.
 - Exporter une sélection de fichiers en ZIP, puis la frise par navire en PNG.
 - Vérifier les profils limités à l’un des deux accès et le refus lorsque les deux sont désactivés.
