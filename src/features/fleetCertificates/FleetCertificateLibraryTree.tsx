@@ -1,8 +1,9 @@
-import { compareFleetAssets, normalizeFleetName } from '../fleet/fleetDisplay';
 import {
   CalendarPlus, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, FileText, Flag, Folder, Plus, RefreshCw, Ship, Trash2,
 } from 'lucide-react';
-import { useId, useMemo, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { compareFleetAssets, normalizeFleetName } from '../fleet/fleetDisplay';
+import type { FleetVessel } from '../fleet/fleetQueries';
 import {
   getEffectiveFleetCertificateStatus, getFleetCertificateStatusLabel,
   type FleetCertificateRecord,
@@ -13,6 +14,7 @@ import {
   type FleetCertificateCategoryOption,
 } from './fleetCertificateCategories';
 import { FLEET_FINDING_STATUS_LABELS, type FleetCertificateFinding } from './fleetCertificateFindings';
+import { FleetLibraryAssetRow } from './FleetLibraryAssetRow';
 
 interface VesselScope {
   name: string;
@@ -23,6 +25,10 @@ interface FleetCertificateLibraryTreeProps {
   certificates: FleetCertificateRecord[];
   categoryIndex?: FleetCertificateCategoryIndex;
   vesselScope?: VesselScope;
+  assets?: readonly FleetVessel[];
+  onOpenProfile?: (asset: FleetVessel) => void;
+  onClearScope?: () => void;
+  selectionScope?: ReadonlySet<number>;
   compact?: boolean;
   formatDate: (value: string) => string;
   findingCountByCertificate: ReadonlyMap<number, number>;
@@ -59,6 +65,7 @@ export interface FleetCertificateLibraryCategoryBranch {
 }
 
 export interface FleetCertificateLibraryVesselBranch {
+  asset?: FleetVessel;
   key: string;
   name: string;
   vesselId: number | null;
@@ -76,15 +83,19 @@ export function buildFleetCertificateLibraryTree(
   findingCountByCertificate: ReadonlyMap<number, number>,
   categoryIndex?: FleetCertificateCategoryIndex,
   vesselScope?: VesselScope,
+  assets?: readonly FleetVessel[],
 ): FleetCertificateLibraryVesselBranch[] {
-  const vessels = new Map<string, { name: string; vesselId: number | null; certificates: FleetCertificateRecord[] }>();
+  const vessels = new Map<string, { name: string; vesselId: number | null; asset?: FleetVessel; certificates: FleetCertificateRecord[] }>();
+  for (const asset of assets ?? []) {
+    vessels.set(`${asset.companyId}:${asset.id}`, { name: asset.name, vesselId: asset.id, asset, certificates: [] });
+  }
 
   const scopedName = vesselScope ? normalizeFleetName(vesselScope.name) : '';
   certificates.forEach((certificate) => {
     const vesselId = certificate.vesselId ?? (vesselScope && scopedName === normalizeFleetName(certificate.vesselName)
       ? vesselScope.vesselId : null);
     const name = vesselScope && vesselScope.vesselId === vesselId ? vesselScope.name : certificate.vesselName;
-    const key = vesselId ? String(vesselId) : name;
+    const key = assets ? `${certificate.companyId}:${vesselId ?? normalizeFleetName(name)}` : String(vesselId ?? name);
     const vessel = vessels.get(key) || { name, vesselId, certificates: [] };
     vessel.certificates.push(certificate);
     vessels.set(key, vessel);
@@ -126,6 +137,7 @@ export function buildFleetCertificateLibraryTree(
       key,
       name: vessel.name,
       vesselId: vessel.vesselId,
+      asset: vessel.asset,
       categories: Array.from(categories.values())
         .map((category) => ({
           ...category,
@@ -151,7 +163,7 @@ export function buildFleetCertificateLibraryTree(
         0,
       ),
     };
-  }).sort(compareFleetAssets);
+  }).sort((a, b) => compareFleetAssets(a.asset ?? a, b.asset ?? b));
 }
 
 function toggleKey<Key>(current: Set<Key>, key: Key): Set<Key> {
@@ -165,6 +177,10 @@ export function FleetCertificateLibraryTree({
   certificates,
   categoryIndex,
   vesselScope,
+  assets,
+  onOpenProfile,
+  onClearScope,
+  selectionScope,
   compact = false,
   formatDate,
   findingCountByCertificate,
@@ -191,8 +207,8 @@ export function FleetCertificateLibraryTree({
   onToggleSelection,
 }: FleetCertificateLibraryTreeProps) {
   const branches = useMemo(
-    () => buildFleetCertificateLibraryTree(certificates, findingCountByCertificate, categoryIndex, vesselScope),
-    [certificates, findingCountByCertificate, categoryIndex, vesselScope],
+    () => buildFleetCertificateLibraryTree(certificates, findingCountByCertificate, categoryIndex, assets ? undefined : vesselScope, assets),
+    [certificates, findingCountByCertificate, categoryIndex, vesselScope, assets],
   );
   const allVesselKeys = useMemo(() => branches.map((vessel) => vessel.key), [branches]);
   const allCategoryKeys = useMemo(
@@ -210,14 +226,37 @@ export function FleetCertificateLibraryTree({
   );
   const [openDocuments, setOpenDocuments] = useState<Set<number>>(() => new Set());
   const findingsId = useId();
+  const treeRef = useRef<HTMLDivElement>(null);
+  const merged = Boolean(assets);
+
+  useLayoutEffect(() => {
+    if (!merged || selectedCertificateId != null) return;
+    const scroller = treeRef.current?.closest<HTMLElement>('.fcx-unified-library-body');
+    if (!scroller) return;
+    if (!selectedScopeVesselName) {
+      scroller.scrollTop = 0;
+      return;
+    }
+    // A preceding branch may have collapsed above the newly selected vessel.
+    const row = treeRef.current?.querySelector('.fcx-asset-row[data-selected="true"]');
+    if (!row) return;
+    const bounds = scroller.getBoundingClientRect();
+    const rect = row.getBoundingClientRect();
+    if (rect.top < bounds.top || rect.bottom + rect.height > bounds.bottom) {
+      scroller.scrollTop += rect.top - bounds.top;
+    }
+  }, [merged, selectedCertificateId, selectedScopeVesselName, vesselScope?.vesselId]);
 
   const everythingOpen = allVesselKeys.every((key) => openVessels.has(key))
     && allCategoryKeys.every((key) => openCategories.has(key));
-  const downloadableIds = certificates.filter((certificate) => certificate.storageBucket && certificate.storagePath).map((certificate) => certificate.id);
+  const downloadableIds = certificates
+    .filter(certificate => certificate.storageBucket && certificate.storagePath && (!selectionScope || selectionScope.has(certificate.id)))
+    .map(certificate => certificate.id);
   const allDocumentsSelected = downloadableIds.length > 0 && downloadableIds.every((id) => selectedDocumentIds.has(id));
 
   function toggleAll() {
     if (everythingOpen) {
+      onClearScope?.();
       setOpenVessels(new Set());
       setOpenCategories(new Set());
     } else {
@@ -227,7 +266,12 @@ export function FleetCertificateLibraryTree({
   }
 
   function toggleVessel(vessel: FleetCertificateLibraryVesselBranch) {
-    setOpenVessels((current) => toggleKey(current, vessel.key));
+    if (assets) {
+      setOpenVessels(new Set());
+      setOpenCategories(new Set());
+    } else {
+      setOpenVessels((current) => toggleKey(current, vessel.key));
+    }
     if (compact) onSelectVessel?.(vessel.name, vessel.vesselId);
     else onSelectVessel?.(vessel.name);
   }
@@ -340,7 +384,8 @@ export function FleetCertificateLibraryTree({
   }
 
   if (!branches.length) {
-    if (!selectedDocumentIds.size) return <div className="fcx-library-empty"><FileText size={20} /> Aucun document ne correspond aux filtres.</div>;
+    if (!selectedDocumentIds.size) return <div className="fcx-library-empty"><FileText size={20} />
+      {assets ? 'Aucun résultat pour ces filtres.' : 'Aucun document ne correspond aux filtres.'}</div>;
   }
 
   return <>
@@ -357,11 +402,15 @@ export function FleetCertificateLibraryTree({
       </div>
     </div>
     <div className="fcx-library-head"><span>Arborescence documentaire</span><span>Échéance</span><span>État</span><span /></div>
-    <div className="fcx-tree" role="tree" aria-label="Documents classés par navire et catégorie">
+    <div className="fcx-tree" ref={treeRef} role="tree" aria-label="Documents classés par navire et catégorie">
       {branches.map((vessel) => {
-        const vesselOpen = (compact && Boolean(selectedScopeVesselName) && vessel.name === selectedScopeVesselName) || openVessels.has(vessel.key);
-        return <div aria-label={`Navire ${vessel.name}`} className="fcx-tree-vessel" key={vessel.key} role="treeitem" aria-expanded={vesselOpen}>
-          {!(compact && selectedScopeVesselName === vessel.name) ? <button className={`fcx-tree-vessel-row${selectedScopeVesselName === vessel.name && !selectedScopeCategoryKey ? ' is-scope-selected' : ''}`} onClick={() => toggleVessel(vessel)} type="button">
+        const selected = Boolean(selectedScopeVesselName) && (vesselScope && vessel.vesselId != null
+          ? vesselScope.vesselId === vessel.vesselId : vessel.name === selectedScopeVesselName);
+        const vesselOpen = (compact && selected) || openVessels.has(vessel.key);
+        return <div aria-label={`${vessel.asset?.assetKind === 'office' ? 'Bureau' : vessel.asset?.assetKind === 'quay' ? 'Quai' : 'Navire'} ${vessel.name}`} className="fcx-tree-vessel" key={vessel.key} role="treeitem" aria-expanded={vesselOpen}>
+          {onOpenProfile ? <FleetLibraryAssetRow branch={vessel} expanded={vesselOpen} selected={selected}
+            onSelect={() => toggleVessel(vessel)} onOpenProfile={onOpenProfile} />
+            : !(compact && selected) ? <button className={`fcx-tree-vessel-row${selectedScopeVesselName === vessel.name && !selectedScopeCategoryKey ? ' is-scope-selected' : ''}`} onClick={() => toggleVessel(vessel)} type="button">
             <ChevronRight className={vesselOpen ? 'is-open' : ''} size={17} />
             <span className="fcx-tree-icon vessel"><Ship size={17} /></span>
             <strong>{vessel.name}</strong>
@@ -372,6 +421,7 @@ export function FleetCertificateLibraryTree({
             </span>
           </button> : null}
           {vesselOpen && <div className="fcx-tree-children" role="group">
+            {vessel.categories.length === 0 && <p className="fcx-asset-empty">Aucun document pour cet élément.</p>}
             {vessel.categories.map((category) => {
               const categoryOpen = openCategories.has(category.key);
               const categoryDocumentCount = category.certificates.length + category.subcategories.reduce(

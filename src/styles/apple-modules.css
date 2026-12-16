@@ -218,12 +218,12 @@
     color: var(--sp-primary-hover);
   }
 
-  html:root .fcx-unified-navigator .fleet-kind-tabs {
+  html:root .fcx-combined-library .fleet-kind-tabs {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  html:root .fcx-unified-navigator .fleet-kind-tabs > button {
+  html:root .fcx-combined-library .fleet-kind-tabs > button {
     min-width: 0;
     justify-content: center;
     gap: 2px;
@@ -231,19 +231,10 @@
     font-size: .75rem;
   }
 
-  html:root .fcx-unified-navigator .fleet-kind-tabs > button svg {
+  html:root .fcx-combined-library .fleet-kind-tabs > button svg {
     width: 13px;
     height: 13px;
     flex-shrink: 0;
-  }
-
-  html:root .app-shell .content-area .fcx-unified-navigator .fleet-kind-tabs > button strong {
-    min-width: 0;
-    padding-inline: 2px;
-    background: transparent;
-    color: var(--sp-muted);
-    font-size: .6875rem;
-    font-variant-numeric: tabular-nums;
   }
 
   html:root :is(.fleet-navigator .fleet-search, .fcx-unified-library .fcx-library-controls > label) {
@@ -259,12 +250,12 @@
   }
 
   /* Unified fleet document workspace. */
-  html:root :is(.fcx-unified-library > header, .fcx-unified-preview-heading, .fcx-unified-navigator .fleet-roster > header) {
+  html:root :is(.fcx-unified-library > header, .fcx-unified-preview-heading) {
     border-color: var(--sp-border);
     background: var(--sp-surface);
   }
 
-  html:root :is(.fcx-unified-library > header h2, .fcx-unified-preview-heading h2, .fcx-unified-navigator .fleet-roster > header h2, .fcx-timeline-heading h2) {
+  html:root :is(.fcx-unified-library > header h2, .fcx-unified-preview-heading h2, .fcx-timeline-heading h2) {
     color: var(--sp-heading);
     font-weight: 700;
     letter-spacing: -.025em;
@@ -388,18 +379,6 @@
 
   html:root .manager-home-queue-row:hover {
     background: var(--sp-surface-subtle);
-  }
-}
-
-@container app-content (max-width: 800px) {
-  html:root .fcx-unified-navigator .fleet-navigator > .fleet-roster {
-    gap: var(--sp-space-1);
-  }
-}
-
-@media screen and (max-width: 380px) {
-  html:root .fcx-unified-navigator .fleet-roster > header {
-    position: static;
   }
 }
 

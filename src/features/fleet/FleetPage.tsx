@@ -3,7 +3,7 @@ import {
   Anchor, Archive, Building2, CloudSun, Edit3, FileDown, ImagePlus, LayoutGrid, ListOrdered, MapPin, Plus,
   RefreshCw, RotateCcw, Search, Ship, UsersRound, Warehouse, X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useOutletContext } from 'react-router-dom';
 import { AppDialog } from '../../components/AppDialog';
@@ -44,11 +44,22 @@ import './fleetNavigator.css';
 
 interface FleetPageProps { client?: SupabaseClient; roles?: RoleKey[] }
 
+export interface FleetNavigatorLibrary {
+  assets: FleetVessel[];
+  isLoading: boolean;
+  openProfile: (asset: FleetVessel) => void;
+  kind: FleetAssetKind;
+  chooseKind: (kind: FleetAssetKind) => void;
+  includeArchived: boolean;
+  setIncludeArchived: (value: boolean) => void;
+}
+
 interface FleetNavigatorOptions {
   scopeVesselName: string;
   onSelectVessel: (name: string, vesselId: number) => void;
   onClearScope: () => void;
   ribbonTarget?: HTMLElement | null;
+  renderLibrary?: (state: FleetNavigatorLibrary) => ReactNode;
 }
 
 export function FleetNavigatorPanel({ client, roles, ...navigator }: FleetPageProps & FleetNavigatorOptions) {
@@ -372,7 +383,7 @@ export function FleetPage({ client, roles, navigator }: FleetPageProps & { navig
       <ModuleRibbonCommand aria-haspopup="dialog" disabled={isLoading || !exportVessels.length} icon={<FileDown aria-hidden="true" size={22} />} label="Flotte" onClick={() => setShowFleetExport(true)} />
     </ModuleRibbonGroup>
   </>;
-  const assetTabs = (
+  const assetTabs = navigator?.renderLibrary ? null : (
     <nav aria-label="Types d’actifs" className="fleet-kind-tabs">
       {ASSET_KINDS.map((kind) => <button aria-pressed={assetKind === kind.key} className={assetKind === kind.key ? 'is-active' : ''} key={kind.key} onClick={() => chooseKind(kind.key)} type="button"><AssetIcon kind={kind.key} /><span>{kind.label}</span><strong>{counts[kind.key]}</strong></button>)}
     </nav>
@@ -438,7 +449,9 @@ export function FleetPage({ client, roles, navigator }: FleetPageProps & { navig
   );
   const activeScope = navigator ? normalizeFleetName(navigator.scopeVesselName) : '';
   const assetLabel = ASSET_KINDS.find((kind) => kind.key === assetKind)?.label ?? 'Navires';
-  const roster = (
+  const roster = navigator?.renderLibrary ? navigator.renderLibrary({
+    assets: vessels, isLoading, openProfile, kind: assetKind, chooseKind, includeArchived, setIncludeArchived,
+  }) : (
     <aside aria-label={integrated ? "Référentiel des actifs" : undefined} className="fleet-roster">
       <header>
         <div><h2>{assetLabel}</h2><strong>{filtered.length}</strong></div>
@@ -489,7 +502,8 @@ export function FleetPage({ client, roles, navigator }: FleetPageProps & { navig
     </aside>
   );
 
-  return <section className={integrated ? 'fleet-page fleet-navigator' : 'fleet-page'}>
+  const navigatorClass = navigator?.renderLibrary ? 'fleet-page fleet-navigator fleet-navigator--library' : 'fleet-page fleet-navigator';
+  return <section className={integrated ? navigatorClass : 'fleet-page'}>
     {!integrated ? <header className="fleet-page-heading">
       <div><span><Anchor aria-hidden="true" size={20} /></span><div><small>Référentiel opérationnel BBTM</small><h1>Navires</h1><p>Navires, bureaux et quais issus de la liste BBTM - Flotte.</p></div></div>
     </header> : null}
