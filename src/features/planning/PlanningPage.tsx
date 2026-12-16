@@ -58,6 +58,7 @@ import type { ButtonHTMLAttributes, FormEvent, ReactNode } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { createPlanningAuditPreview, fetchPlanningAudits, PLANNING_AUDIT_LABELS, planningAuditUrl, withPlanningAuditLanes, type PlanningAudit } from './planningAudits';
 import { fetchPlanningCertificateVisits, planningCertificateVisits, type CertificateVisitRow, type PlanningCertificateVisit } from './planningCertificateVisits';
+import { PlanningCertificateVisitDialog } from './PlanningCertificateVisitDialog';
 import { AppConfirmDialog, AppDialog } from '../../components/AppDialog';
 import { AppContextMenu, AppContextMenuItem, type AppContextMenuPosition } from '../../components/AppContextMenu';
 import { supabase } from '../../lib/supabaseClient';
@@ -3091,19 +3092,17 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
       {isAbsenceRequestOpen ? <Suspense fallback={<div className="app-dialog-backdrop"><div className="admin-state" role="status">Chargement de la demande de congés…</div></div>}><PlanningAbsenceRequestDialog canManageBalances={canEditPlanning} client={effectiveClient} currentPerson={outletContext?.currentPerson ?? null} onClose={() => setIsAbsenceRequestOpen(false)} onSaved={async () => { await handleP12AuditChange(); setStatusMessage('Demande de congés envoyée.'); }} people={overview.people} personalOnly={isPersonalPlanningView} range={creationRange} /></Suspense> : null}
       {isP12Open ? <Suspense fallback={<div className="app-dialog-backdrop"><div className="admin-state" role="status">Chargement du centre de conflits…</div></div>}><PlanningP12Panel canDeleteAbsences={permissions.canDeleteAbsences} canManageConflictCases={permissions.canManageConflictCases} canPrepareReplacements={permissions.canPrepareReplacements} canRequestAbsences={permissions.canRequestAbsences} canReviewAbsences={permissions.canReviewAbsences} client={effectiveClient} creationDate={creationRange.start} initialAbsenceId={p12Launch.absenceId} initialTab={p12Launch.tab} onAuditChange={handleP12AuditChange} onClose={() => setIsP12Open(false)} onOpenSource={openP12Source} onPrepareReplacement={prepareManualReplacement} overview={overview} personalOnly={isPersonalPlanningView} personalPersonId={currentPersonId} range={range} requestedOnly={p12Launch.requestedOnly} /></Suspense> : null}
       {visitDialog ? <PlanningVisitsPanel canDelete={permissions.canDeleteAbsences} canEdit={canEditPlanning} canManageProviders={effectiveRoles.includes('admin') || effectiveRoles.includes('direction')} client={effectiveClient} onClose={() => setVisitDialog(null)} onSaved={async () => { await loadVesselVisits(); if (permissions.canViewHistory) { const history = await fetchPlanningHistory(effectiveClient); updateOverview((current) => ({ ...current, history })); } }} providers={serviceProviders} vessel={visitDialog.vessel} visit={visitDialog.visit} /> : null}
-      {certificateDialog ? <AppDialog title="Visite de certificat" eyebrow={certificateDialog.vesselName} size="sm"
-        onClose={() => setCertificateVisitKey(null)} icon={<CalendarDays size={20} />} footer={<>
-          <button className="is-secondary" type="button" onClick={() => setCertificateVisitKey(null)}>Fermer</button>
-          {outletContext?.visibleModules?.some((module) => module.key === 'certificates')
-            ? <Link className="planning-audit-open" to={`/modules/certificates?certificate=${certificateDialog.certificateId}${previewMode ? '&preview=1' : ''}`}>Ouvrir le document</Link> : null}
-        </>}>
-        <p><strong>{certificateDialog.documentTitle}</strong></p>
-        {certificateDialog.location ? <p>{certificateDialog.location}</p> : null}
-        {certificateDialog.appointments.map((slot, index) => <p key={index}>
-          {slot.provider ? <><strong>{slot.provider}</strong><br /></> : null}
-          {formatPlanningDateTime(slot.start)}{slot.end !== slot.start ? ` – ${formatPlanningDateTime(slot.end)}` : ''}
-        </p>)}
-      </AppDialog> : null}
+      {certificateDialog && <PlanningCertificateVisitDialog
+        key={certificateDialog.key} client={effectiveClient} visit={certificateDialog} canEdit={canEditPlanning}
+        documentUrl={outletContext?.visibleModules?.some((module) => module.key === 'certificates')
+          ? `/modules/certificates?certificate=${certificateDialog.certificateId}${previewMode ? '&preview=1' : ''}` : undefined}
+        onClose={() => setCertificateVisitKey(null)}
+        onSaved={() => {
+          setCertificateVisitKey(null);
+          setCertificateRevision((value) => value + 1);
+          setStatusMessage('Visite de certificat modifiée.');
+        }}
+      />}
       {auditDialog ? <AppDialog title={PLANNING_AUDIT_LABELS[auditDialog.kind]} eyebrow={auditDialog.siteName} size="sm"
         onClose={() => setAuditDialog(null)} icon={<CalendarDays size={20} />} footer={<>
           <button className="is-secondary" type="button" onClick={() => setAuditDialog(null)}>Fermer</button>

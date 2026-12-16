@@ -94,22 +94,71 @@ describe('lifting report history', () => {
     expect(screen.queryByText(/Échu|Échéance proche|Dernier rapport publié/)).not.toBeInTheDocument();
   });
 
-  it('archives a backdated report immediately when published after a more recent visit', async () => {
+  it.each(['lifting', 'towing'] as const)('archives a backdated %s report immediately when published after a more recent visit', async (kind) => {
     const client = createLiftingPreviewClient();
-    const id = await queries.startLiftingInspection(client, demoVessel.id, 'lifting', previous.issued_on, previous.expires_on);
+    const id = await queries.startLiftingInspection(client, demoVessel.id, kind, previous.issued_on, previous.expires_on);
     const [entry] = await queries.fetchInspectionEntries(client, id);
     vi.spyOn(queries, 'fetchInspectionEntries').mockResolvedValue([{ ...entry, inspection_id: previous.id, condition: 'good' }]);
     vi.spyOn(queries, 'loadLiftingStamp').mockResolvedValue(new Uint8Array());
     vi.spyOn(pdf, 'buildLiftingPdf').mockResolvedValue({ blob: new Blob(), filename: 'test.pdf' });
     vi.spyOn(queries, 'publishLiftingInspection').mockResolvedValue(10);
-    const user = await showReports([current, { ...draft, id: previous.id, issued_on: previous.issued_on, expires_on: previous.expires_on }]);
+    const user = await showReports([{ ...current, kind }, { ...draft, kind, id: previous.id, issued_on: previous.issued_on, expires_on: previous.expires_on }]);
     await user.click(screen.getByRole('button', { name: 'Reprendre' }));
     await user.click(await screen.findByRole('button', { name: 'Finaliser et classer le rapport' }));
-    vi.mocked(queries.fetchLiftingRegister).mockResolvedValue({ inspections: [previous, current], items: [] });
+    expect(screen.getByRole('dialog')).toHaveTextContent(kind === 'towing' ? '08.5 - Remorques' : '08.3 - Accessoires de levage');
+    vi.mocked(queries.fetchLiftingRegister).mockResolvedValue({ inspections: [{ ...previous, kind }, { ...current, kind }], items: [] });
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Finaliser le rapport' }));
     expect(await screen.findByText(/Rapport finalisé et archivé/)).toBeVisible();
     expect(screen.getByText('Archivé')).toBeVisible();
     expect(screen.queryByText(/Dernier rapport publié|Échéance proche|Voir dans Certificats flotte/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Rapports' }));
+    const [latest, archived] = await screen.findAllByRole('article');
+    expect(latest).toHaveTextContent('Dernier rapport publié');
+    expect(latest).toHaveTextContent('LEV-281');
+    expect(archived).toHaveAttribute('data-report-status', 'archived');
+    expect(archived).toHaveTextContent('Archivé');
+  });
+
+  it('shows only towing reports and keeps a superseded visit archived across year filters and detail views', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 16, 12));
+    const user = userEvent.setup();
+    const client = createLiftingPreviewClient({ fleet: true });
+    render(<MemoryRouter><LiftingPage client={client} roles={['admin']} section="towing" /></MemoryRouter>);
+    await screen.findByText('REMORQUE TEXTILE — 200 M');
+    expect(screen.getByRole('button', { name: 'SUROIT' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: 'Rapports de contrôle' }));
+
+    const rows = screen.getAllByRole('article');
+    expect(rows).toHaveLength(2);
+    const [latest, previousVisit] = rows;
+    expect(latest).toHaveAccessibleName(/^Remorques · 2026 · LEV-\d+$/);
+    expect(latest).toHaveAttribute('data-report-status', 'valid');
+    expect(latest).toHaveTextContent('Dernier rapport publié');
+    expect(latest).toHaveTextContent('Valide');
+    expect(previousVisit).toHaveAccessibleName(/^Remorques · 2025 · LEV-\d+$/);
+    expect(previousVisit).toHaveAttribute('data-report-status', 'archived');
+    expect(previousVisit).toHaveTextContent('Archivé');
+    expect(previousVisit).not.toHaveTextContent(/Échu|Dernier rapport publié/);
+
+    await user.click(within(latest).getByRole('button', { name: 'Consulter' }));
+    await screen.findByText('SUROIT · 29/11/2026');
+    expect(screen.getByText('Dernier rapport publié')).toBeVisible();
+    expect(screen.getByText('REMORQUE TEXTILE — 200 M')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Rapports' }));
+    await user.selectOptions(await screen.findByLabelText('Année'), '2025');
+    const archive = screen.getByRole('article');
+    expect(archive).toHaveAttribute('data-report-status', 'archived');
+    expect(archive).not.toHaveTextContent(/Échu|Dernier rapport publié/);
+    await user.click(within(archive).getByRole('button', { name: 'Consulter' }));
+    await screen.findByText('SUROIT · 29/11/2025');
+    expect(screen.getByText('Archivé')).toBeVisible();
+    expect(screen.getByText('REMORQUE TEXTILE — 200 M')).toBeVisible();
+    expect(screen.queryByText(/Échu|Dernier rapport publié|Voir dans Certificats flotte/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Télécharger le PDF' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Rapports' }));
+    expect(await screen.findByLabelText('Année')).toHaveValue('2025');
+    expect(screen.getByRole('article')).toHaveTextContent('Archivé');
   });
 
   it('marks a towing report nearing expiry as still valid in both views', async () => {

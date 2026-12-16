@@ -648,7 +648,7 @@ describe('PlanningPage cockpit', () => {
     expect(screen.getByRole('img', { name: label })).toBeInTheDocument();
   });
 
-  it('shows certificate visits on the linked vessel in Paris time even without crew and removes cancelled visits on refresh', async () => {
+  it.each(['admin', 'direction', 'armement'] as const)('shows the editable confirmed visit to %s on a ship without crew or module link and removes it when cancelled', async (role) => {
     const user = userEvent.setup();
     const visit = {
       id: 501, certificate_id: 13, status: 'confirmed', location: 'Cherbourg',
@@ -663,7 +663,7 @@ describe('PlanningPage cockpit', () => {
         { data: [{ ...visit, status: 'cancelled' }], error: null },
       ] },
     });
-    const { container } = render(<PlanningPage client={client as never} roles={['admin']} />);
+    const { container } = render(<PlanningPage client={client as never} roles={[role]} />);
     const button = await screen.findByRole('button', { name: 'Visite · Extincteurs, SUROIT, 30/06/2026' });
     expect(container.querySelectorAll('[data-certificate-visit-id]')).toHaveLength(1);
     expect(button.closest('.is-fleet')).toHaveTextContent('SUROIT');
@@ -672,13 +672,15 @@ describe('PlanningPage cockpit', () => {
     const dialog = screen.getByRole('dialog', { name: 'Visite de certificat' });
     expect(within(dialog).getByText('SERVAUX')).toBeInTheDocument();
     expect(dialog).toHaveTextContent('00:30');
+    expect(within(dialog).getByRole('button', { name: 'Modifier' })).toBeEnabled();
     expect(within(dialog).queryByRole('link')).not.toBeInTheDocument();
     await user.click(within(dialog).getAllByRole('button', { name: 'Fermer' }).at(-1)!);
     await user.click(screen.getByRole('button', { name: 'Actualiser' }));
     await waitFor(() => expect(container.querySelector('[data-certificate-visit-id]')).not.toBeInTheDocument());
   });
 
-  it('reads a visit created in Fleet Certificates in the same preview session and links the document', async () => {
+  it('edits a planned certificate visit directly in the preview calendar and preserves the vessel filter and document link', async () => {
+    const user = userEvent.setup();
     const { previewSupabaseClient: client } = await import('../preview/previewSupabaseClient');
     const { fetchFleetCertificates } = await import('../fleetCertificates/fleetCertificateQueries');
     const { saveFleetCertificateVisit } = await import('../fleetCertificates/fleetCertificateVisits');
@@ -689,13 +691,45 @@ describe('PlanningPage cockpit', () => {
       assignments: [{ ...slot, providerId: 9801, specialtyId: 9811, contactId: null }],
     });
     const context = { roles: ['admin'], client, previewMode: true, visibleModules: [{ key: 'certificates' }] };
-    render(<MemoryRouter><Routes><Route element={<Outlet context={context} />}><Route index element={<PlanningPage />} /></Route></Routes></MemoryRouter>);
-    const button = await screen.findByRole('button', { name: `Visite · ${document.documentTitle}, LE ROZEL, 02/07/2026` });
+    const { container } = render(<MemoryRouter><Routes><Route element={<Outlet context={context} />}><Route index element={<PlanningPage />} /></Route></Routes></MemoryRouter>);
+    const oldLabel = `Visite · ${document.documentTitle}, LE ROZEL, 02/07/2026`;
+    const button = await screen.findByRole('button', { name: oldLabel });
     expect(button).toHaveAttribute('data-certificate-visit-id', String(visitId));
     expect(button.closest('.is-fleet')).toHaveTextContent('LE ROZEL');
-    await userEvent.click(button);
+    await user.click(screen.getByRole('button', { name: /Filtres/ }));
+    await user.selectOptions(screen.getByLabelText('Filtre navire'), 'LE ROZEL');
+    await user.click(screen.getByRole('button', { name: oldLabel }));
     const dialog = screen.getByRole('dialog', { name: 'Visite de certificat' });
     expect(within(dialog).getByRole('link', { name: 'Ouvrir le document' })).toHaveAttribute('href', `/modules/certificates?certificate=${document.id}&preview=1`);
+    await user.click(within(dialog).getByRole('button', { name: 'Modifier' }));
+    const editor = await screen.findByRole('dialog', { name: 'Modifier une visite prestataire' }, { timeout: 5000 });
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(within(editor).getByLabelText('Début de l’intervention')).toHaveValue('2026-07-02T10:30');
+    await user.selectOptions(within(editor).getByRole('combobox', { name: 'Prestataire' }), '9803');
+    await user.click(within(editor).getByRole('button', { name: 'Annuler' }));
+    const detail = screen.getByRole('dialog', { name: 'Visite de certificat' });
+    expect(detail).toHaveTextContent('SERVAUX');
+
+    await user.click(within(detail).getByRole('button', { name: 'Modifier' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Modifier une visite prestataire' }));
+    const provider = form.getByRole('combobox', { name: 'Prestataire' });
+    expect(provider).toHaveValue('9801');
+    await user.selectOptions(provider, '9803');
+    fireEvent.change(form.getByLabelText('Début de l’intervention'), { target: { value: '2026-07-07T00:30' } });
+    fireEvent.change(form.getByLabelText('Fin de l’intervention'), { target: { value: '2026-07-07T03:00' } });
+    await user.click(form.getByRole('button', { name: 'Enregistrer les modifications' }));
+
+    const updated = await screen.findByRole('button', { name: `Visite · ${document.documentTitle}, LE ROZEL, 07/07/2026` });
+    expect(updated).toHaveAttribute('data-certificate-visit-id', String(visitId));
+    expect(container.querySelectorAll(`[data-certificate-visit-id="${visitId}"]`)).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: oldLabel })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Filtre navire')).toHaveValue('LE ROZEL');
+    await user.click(updated);
+    const updatedDetail = screen.getByRole('dialog', { name: 'Visite de certificat' });
+    expect(updatedDetail).toHaveTextContent('00:30');
+    expect(updatedDetail).toHaveTextContent('APAVE');
+    expect(updatedDetail).not.toHaveTextContent('SERVAUX');
   });
 
   it('shows all audit kinds for a vessel with no crew and refreshes rescheduled dates without duplicates', async () => {
@@ -1961,7 +1995,7 @@ describe('PlanningPage cockpit', () => {
         ], days: [], periods: [], projects: [], handovers: [], derogations: [],
       },
     });
-    render(<MemoryRouter><Routes><Route element={<Outlet context={{ currentPerson: { id: role === 'capitaine' ? 10 : 11 }, roles: [role], client, previewMode: false }} />}>
+    render(<MemoryRouter><Routes><Route element={<Outlet context={{ currentPerson: { id: role === 'capitaine' ? 10 : 11 }, roles: [role], client, previewMode: false, visibleModules: [{ key: 'certificates' }] }} />}>
       <Route path="/" element={<PlanningPage />} />
     </Route></Routes></MemoryRouter>);
     await screen.findByRole('heading', { name: 'Planning' });
@@ -1970,6 +2004,11 @@ describe('PlanningPage cockpit', () => {
     expect(vesselFilter).toHaveValue('COTENTIN');
     const visitName = 'Visite · Extincteurs, COTENTIN, 30/06/2026';
     expect(await screen.findByRole('button', { name: visitName })).not.toHaveAttribute('draggable', 'true');
+    await user.click(screen.getByRole('button', { name: visitName }));
+    const visitDetail = within(screen.getByRole('dialog', { name: 'Visite de certificat' }));
+    expect(visitDetail.getByRole('link', { name: 'Ouvrir le document' })).toBeInTheDocument();
+    expect(visitDetail.queryByRole('button', { name: 'Modifier' })).not.toBeInTheDocument();
+    await user.click(visitDetail.getAllByRole('button', { name: 'Fermer' }).at(-1)!);
     expect(screen.queryByText('Luc MOREL')).not.toBeInTheDocument();
     await user.selectOptions(vesselFilter, 'SUROIT');
     expect(screen.queryByRole('button', { name: visitName })).not.toBeInTheDocument();

@@ -1,0 +1,34 @@
+.fcx-visit-document > div { min-width: 0; }
+.fcx-visit-document .fcx-visit-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  align-content: flex-start;
+  gap: var(--sp-space-2);
+  width: min(100%, 340px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fcx-visit-card-details {
+  flex: 1 1 175px;
+  min-width: 0;
+}
+.fcx-visit-card-details, .fcx-visit-card-details > div {
+  display: grid;
+  gap: var(--sp-space-1);
+}
+.fcx-visit-card-details > div + div {
+  padding-top: var(--sp-space-2);
+  border-top: 1px solid var(--sp-border);
+}
+.fcx-visit-card-details svg { flex: none; }
+.fcx-visit-card .sp-button.fcx-edit-visit {
+  gap: var(--sp-space-1);
+  padding-inline: var(--sp-space-2);
+  font-size: .75rem;
+  min-height: 32px;
+  color: var(--sp-primary);
+}
+@media (pointer: coarse) {
+  .fcx-visit-card .sp-button.fcx-edit-visit { min-height: 44px; }
+}

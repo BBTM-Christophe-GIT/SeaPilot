@@ -39,6 +39,7 @@ const waterReportLast = {
 };
 const waterReports = [waterReportLast, waterReportVariant, waterReport];
 const visit: FleetCertificateVisit = {
+  companyId: 1, updatedAt: '2026-12-01T10:00:00Z',
   id: 501, certificateId: extinguisher.id, vesselName: goury.name, categoryLabel: extinguisher.categoryLabel,
   documentTitle: extinguisher.documentTitle, scheduledStart: '2026-12-15T09:00:00Z', scheduledEnd: '',
   location: 'Cherbourg', purpose: 'Visite annuelle', notes: '', status: 'planned', assignments: [],
