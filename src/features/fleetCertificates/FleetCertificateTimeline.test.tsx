@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { FleetCertificateVessel } from './fleetCertificateCategoryQueries';
 import type { FleetCertificateRecord } from './fleetCertificateQueries';
@@ -112,9 +113,24 @@ describe('Calendrier des Visites de la flotte', () => {
       ['janvier 2026', 3], ['novembre 2026', 1], ['décembre 2026', 1],
     ]);
     for (const [resultIndex, monthIndex] of [0, 10, 11].entries()) {
+      expect(model.expiredMonths[resultIndex].x).toBe(model.months[monthIndex].labelX);
       expect(model.expiredMonths[resultIndex].x).toBeGreaterThan(model.months[monthIndex].x);
       expect(model.expiredMonths[resultIndex].x).toBeLessThan(model.months[monthIndex + 1].x);
     }
+  });
+
+  it('conserve le mois sur l’axe et le compteur entier même sur une frise étroite', () => {
+    const certificates = Array.from({ length: 125 }, (_, id) => ({ ...waterReport, id, expiresOn: '2026-01-02' }));
+    const graphic = (width: number) => buildFleetCertificateTimeline({
+      certificates, fleetCertificates: certificates, vessels: vesselList, today, width, expanded: false,
+    });
+    const compact = graphic(250);
+    const [badge] = compact.expiredMonths;
+    expect(badge.count).toBe(125);
+    expect(badge.x - badge.width / 2).toBeGreaterThan(0);
+    expect(badge.width).toBeGreaterThanOrEqual(12 + 4 + 3 * 8 + 12);
+    expect(compact.months[0].monthLabel).toBe('J');
+    expect(graphic(1120).months[9].monthLabel).toBe('Oct.');
   });
 
   it('garde la synthèse compacte avec beaucoup de documents et des mois rapprochés', () => {
@@ -143,18 +159,25 @@ describe('Calendrier des Visites de la flotte', () => {
   it.each(['clic sur le compteur', 'Entrée', 'Espace', 'clic sur la frise'])('ouvre les lignes de toute la flotte depuis la synthèse par %s', (trigger) => {
     const onSelectDocument = vi.fn();
     const onSelectVessel = vi.fn();
-    const { container } = render(<FleetCertificateTimeline certificates={waterReports} fleetCertificates={[...waterReports, raft]}
-      onSelectDocument={onSelectDocument} onSelectVessel={onSelectVessel}
-      selectedCertificateId={null} selectedVesselName="" today={today} vessels={vesselList} />);
+    function Calendar() {
+      const [expanded, setExpanded] = useState(false);
+      return <FleetCertificateTimeline certificates={waterReports} fleetCertificates={[...waterReports, raft]}
+        expanded={expanded} onExpandedChange={setExpanded}
+        onSelectDocument={onSelectDocument} onSelectVessel={onSelectVessel}
+        selectedCertificateId={null} selectedVesselName="" today={today} vessels={vesselList} />;
+    }
+    const { container } = render(<Calendar />);
 
     const marker = screen.getByRole('button', { name: 'janvier 2026 · 1 document échu' });
     expect(marker).toHaveAttribute('data-expired-month', '1');
-    expect(marker).toHaveTextContent('janv.');
+    expect(marker.querySelector('[data-expired-flag]')).toHaveAttribute('aria-hidden', 'true');
+    expect([...marker.querySelectorAll('text')].map(text => text.textContent)).toEqual(['1']);
+    expect(marker.querySelector('title')).toHaveTextContent('janvier 2026 · 1 document échu');
     expect(container.querySelector('[data-icon]')).toBeNull();
     expect(marker).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('button', { name: suroit.name })).not.toBeInTheDocument();
 
-    if (trigger === 'clic sur le compteur') fireEvent.click(marker);
+    if (trigger === 'clic sur le compteur') fireEvent.click(marker.querySelector('[data-expired-flag] path')!);
     else if (trigger === 'Entrée') fireEvent.keyDown(marker, { key: 'Enter' });
     else if (trigger === 'Espace') fireEvent.keyDown(marker, { key: ' ' });
     else fireEvent.click(container.querySelector('[data-timeline-background]')!);
@@ -172,6 +195,7 @@ describe('Calendrier des Visites de la flotte', () => {
   it('affiche et exporte le calendrier sans échéances échues dans la sélection filtrée', async () => {
     exportPng.mockClear();
     render(<FleetCertificateTimeline certificates={[]} fleetCertificates={[waterReport]}
+      expanded={false} onExpandedChange={vi.fn()}
       onSelectDocument={vi.fn()} onSelectVessel={vi.fn()}
       selectedCertificateId={null} selectedVesselName="" today={today} vessels={vesselList} />);
 
@@ -185,22 +209,15 @@ describe('Calendrier des Visites de la flotte', () => {
     expect(exported?.querySelector('[data-expired-summary-empty]')).toHaveTextContent('Aucun document échu sur la période');
   });
 
-  it('retrouve la synthèse après avoir quitté le périmètre d’un navire, même après un rechargement', () => {
-    const props = { onSelectDocument: vi.fn(), onSelectVessel: vi.fn(), selectedCertificateId: null, today, vessels: vesselList };
-    const documents = [raft, waterReport];
-    const { rerender } = render(<FleetCertificateTimeline {...props} certificates={documents}
-      fleetCertificates={documents} selectedVesselName="" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Par navire' }));
-    rerender(<FleetCertificateTimeline {...props} certificates={[waterReport]}
-      fleetCertificates={documents} selectedVesselName={goury.name} />);
-    expect(screen.getByRole('button', { name: 'Réduire' })).toBeVisible();
-    rerender(<FleetCertificateTimeline {...props} certificates={[{ ...waterReport }]}
-      fleetCertificates={[...documents]} selectedVesselName={goury.name} />);
-    expect(screen.getByRole('button', { name: 'Réduire' })).toBeVisible();
-    rerender(<FleetCertificateTimeline {...props} certificates={documents}
-      fleetCertificates={documents} selectedVesselName="" />);
-    expect(screen.getByRole('button', { name: 'janvier 2026 · 1 document échu' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Par navire' })).toHaveAttribute('aria-expanded', 'false');
+  it.each([true, false])('conserve une seule piste avec les seuls résultats filtrés du navire (dépliée : %s)', expanded => {
+    const model = buildFleetCertificateTimeline({
+      certificates: [waterReport], fleetCertificates: [waterReport, extinguisher, raft],
+      vessels: vesselList, today, width: 350, expanded, selectedVesselName: goury.name,
+    });
+    expect(model.isSummary).toBe(false);
+    expect(model.rows).toHaveLength(1);
+    expect(model.rows[0].name).toBe(expanded ? goury.name : null);
+    expect(model.rows[0].markers.map(marker => marker.certificate)).toEqual([waterReport]);
   });
 
   it('affiche les documents anciens rattachés par nom seul', () => {
@@ -214,10 +231,11 @@ describe('Calendrier des Visites de la flotte', () => {
     expect(model.rows.find(row => row.name === external.vesselName)?.markers[0]?.certificate).toBe(external);
   });
 
-  it('ouvre le document au clavier et conserve les autres voies du graphique quand un navire est sélectionné', () => {
+  it('ouvre le document au clavier ou au clic sans sélectionner à nouveau le navire', () => {
     const onSelectDocument = vi.fn();
     const onSelectVessel = vi.fn();
     render(<FleetCertificateTimeline certificates={[extinguisher]} fleetCertificates={[extinguisher, raft]}
+      expanded onExpandedChange={vi.fn()}
       onSelectDocument={onSelectDocument} onSelectVessel={onSelectVessel}
       selectedCertificateId={42} selectedVesselName={goury.name} today={today} vessels={vesselList} />);
 
@@ -225,25 +243,25 @@ describe('Calendrier des Visites de la flotte', () => {
     expect(marker).toHaveAttribute('aria-pressed', 'true');
     fireEvent.keyDown(marker, { key: 'Enter' });
     expect(onSelectDocument).toHaveBeenCalledWith(extinguisher);
-    fireEvent.click(screen.getByRole('button', { name: 'Par navire' }));
+    fireEvent.click(marker);
+    expect(onSelectDocument).toHaveBeenCalledTimes(2);
+    expect(onSelectVessel).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: goury.name })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByRole('button', { name: suroit.name }));
-    expect(onSelectVessel).toHaveBeenCalledWith(suroit.name);
-    fireEvent.click(screen.getByRole('button', { name: /Radeau de survie.*OMI LSS003/ }));
-    expect(onSelectDocument).toHaveBeenLastCalledWith(raft);
+    expect(screen.queryByRole('button', { name: suroit.name })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Radeau de survie/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Réduire' })).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('exporte le SVG complet en PNG avec le périmètre et les années', async () => {
-    render(<FleetCertificateTimeline certificates={[raft]} onSelectDocument={vi.fn()} onSelectVessel={vi.fn()}
+    render(<FleetCertificateTimeline certificates={[raft]} fleetCertificates={[extinguisher, raft]}
+      expanded onExpandedChange={vi.fn()} onSelectDocument={vi.fn()} onSelectVessel={vi.fn()}
       selectedCertificateId={null} selectedVesselName={suroit.name} today={today} vessels={vesselList} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Par navire' }));
     expect(screen.getByRole('button', { name: suroit.name })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Exporter PNG' }));
     await waitFor(() => expect(exportPng).toHaveBeenCalledWith(
       expect.any(SVGSVGElement),
       'Calendrier des Visites', 'SUROIT · 2026–2027', 'seapilot-calendrier-visites-2026-12-10.png',
-      expect.arrayContaining([expect.objectContaining({ name: 'SUROIT' })]),
+      [expect.objectContaining({ name: 'SUROIT' })],
     ));
   });
 });

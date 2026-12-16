@@ -37,9 +37,8 @@ export function getFleetCertificateTimelineKind(category: string, title: string)
 
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
 const monthFormat = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', month: 'long', year: 'numeric' });
-const monthShortFormat = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', month: 'short' });
 const todayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' });
-const shortMonths = ['Janv.', 'Avr.', 'Juil.', 'Oct.'];
+const shortMonths = ['Janv.', 'Févr.', 'Mars', 'Avr.', 'Mai', 'Juin', 'Juil.', 'Août', 'Sept.', 'Oct.', 'Nov.', 'Déc.'];
 
 export const fleetCertificateTimelineToday = () => todayFormat.format(new Date());
 export const formatFleetCertificateTimelineDate = (time: number) => dateFormat.format(time);
@@ -83,6 +82,10 @@ const summaryGap = 4;
 const summaryBadgeHeight = 28;
 const summaryPadding = 6;
 
+function monthMidpoint(year: number, index: number) {
+  return (Date.UTC(year, index, 1) + Date.UTC(year, index + 1, 1)) / 2;
+}
+
 function expiredMonthCounts(certificates: readonly FleetCertificateRecord[], today: string, year: number) {
   const counts = Array<number>(24).fill(0);
   const referenceDate = new Date(`${today.slice(0, 10)}T12:00:00`);
@@ -100,9 +103,10 @@ function expiredMonthCounts(certificates: readonly FleetCertificateRecord[], tod
     if (!count) return [];
     const date = Date.UTC(year, index, 1);
     return [{
-      label: monthFormat.format(date), shortLabel: monthShortFormat.format(date), count,
-      width: Math.max(32, String(count).length * 8 + 10),
-      time: (date + Date.UTC(year, index + 1, 1)) / 2,
+      label: monthFormat.format(date), count,
+      // Two 6px insets, a 12px flag and a 4px gap before the digits.
+      width: 28 + String(count).length * 8,
+      time: monthMidpoint(year, index),
     }];
   });
 }
@@ -186,18 +190,27 @@ export function buildFleetCertificateTimeline({
   const isSummary = !selectedVesselName && !expanded;
   const counts = isSummary ? expiredMonthCounts(certificates, today, year) : [];
   const expiredTotal = counts.reduce((total, { count }) => total + count, 0);
-  const left = expanded ? Math.min(163, Math.round(availableWidth * .29)) : 13;
+  const left = expanded
+    ? Math.min(163, Math.round(availableWidth * .29))
+    : Math.max(13, (counts[0]?.width ?? 0) / 2);
   const margins = left + 14;
   const twoBands = requiredCounterAxisWidth(counts, 1, end - start) > availableWidth - margins;
   const width = twoBands ? Math.max(availableWidth, requiredCounterAxisWidth(counts, 2, end - start) + margins) : availableWidth;
   const right = width - 14;
   const position = (time: number) => Math.round(left + (time - start) / (end - start) * (right - left));
-  const months = Array.from({ length: 24 }, (_, index) => ({
-    x: position(Date.UTC(year, index, 1)),
-    yearLabel: index % 12 === 0 ? String(year + index / 12) : null,
-    quarterLabel: width > 620 && index % 3 === 0 ? shortMonths[(index % 12) / 3] : null,
-  }));
-  const headerHeight = width > 620 ? 27 : 17;
+  const months = Array.from({ length: 24 }, (_, index) => {
+    const startOfMonth = Date.UTC(year, index, 1);
+    const label = shortMonths[index % 12];
+    return {
+      x: position(startOfMonth),
+      yearLabel: index % 12 === 0 ? String(year + index / 12) : null,
+      labelX: position(isSummary ? monthMidpoint(year, index) : startOfMonth),
+      monthLabel: isSummary
+        ? (width >= 860 ? label : label[0])
+        : (width > 620 && index % 3 === 0 ? label : null),
+    };
+  });
+  const headerHeight = isSummary || width > 620 ? 27 : 17;
   const expiredMonths = counts.map((month, index) => ({
     ...month,
     x: position(month.time),
@@ -210,15 +223,15 @@ export function buildFleetCertificateTimeline({
     const height = 2 * summaryPadding + summaryBadgeHeight + (twoBands ? summaryBadgeHeight + summaryGap : 0);
     rows.push({ name: null, isSummary: true, markers: [], top, height });
     top += height + 4;
-  } else if (selectedVesselName) {
-    const row = layoutTimelineRow(timelineOccurrences(certificates, start, end), position, top, null);
-    rows.push(row);
-    top += row.height + 4;
-  }
-  for (const group of expanded ? vesselRows(fleetCertificates, vessels) : []) {
-    const row = layoutTimelineRow(timelineOccurrences(group.certificates, start, end), position, top, group.name);
-    rows.push(row);
-    top += row.height + 4;
+  } else {
+    const groups = selectedVesselName
+      ? [{ name: expanded ? selectedVesselName : null, certificates }]
+      : vesselRows(fleetCertificates, vessels);
+    for (const group of groups) {
+      const row = layoutTimelineRow(timelineOccurrences(group.certificates, start, end), position, top, group.name);
+      rows.push(row);
+      top += row.height + 4;
+    }
   }
   if (!rows.length) {
     const row = layoutTimelineRow([], position, top, null);
