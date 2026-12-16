@@ -6,7 +6,7 @@
 }
 .tp-overview, .tp-line { align-items: end; gap: var(--sp-space-3); flex-wrap: wrap; }
 .tp-line > label, .tp-overview label { flex: 1 1 145px; }
-.tp-overview label:nth-child(2), .tp-line label:first-child { flex: 2 1 235px; }
+.tp-overview .tp-title, .tp-line label:first-child { flex: 2 1 235px; }
 .tp-meta { align-self: center; }
 .tp-workspace :is(label, .tp-meta), .tp-fields label:not(.tp-option), .tp-assets label {
   display: grid; gap: var(--sp-space-1); min-width: 0; font-size: .8125rem; font-weight: 600;

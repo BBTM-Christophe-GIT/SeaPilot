@@ -41,3 +41,20 @@ it('conserve le navire, la date et la version sur une page A3 paysage avec le ta
   expect(table![0] + table![2]).toBeCloseTo(407, 1);
   expect(297 - table![1] - table![3]).toBeCloseTo(285, 1);
 });
+
+it('retourne uniquement la vue du SUROIT autour de son centre en gardant les autres dessins et le logo droits', async () => {
+  const image = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC'), c => c.charCodeAt(0));
+  for (const [vessel, orientation] of [['SUROIT', 180], ['SUROIT', 0], ['LE ROZEL', 0], ['LANDEMER', 0]] as const) {
+    const pdf = await PDFDocument.load(await makeTowingDrawing({ ...newTowingPlan(vessel), orientation }, image, image));
+    const stream = drawingStream(pdf.getPage(0));
+    const reverse = orientation === 180;
+    const rotations = stream.match(/-1\.0+ -?0\.0+ -?0\.0+ -1\.0+ 0 0 cm/g) ?? [];
+    expect(rotations).toHaveLength(reverse ? 1 : 0);
+    if (reverse) {
+      const corner = stream.match(/1 0 0 1 ([\d.]+) ([\d.]+) cm\s+-1\.0+/);
+      expect(corner).not.toBeNull();
+      expect(millimetres(Number(corner![1])) - 105 / 2).toBeCloseTo(310.5, 1);
+      expect(297 - millimetres(Number(corner![2])) + 105 / 2).toBeCloseTo(134, 1);
+    }
+  }
+});

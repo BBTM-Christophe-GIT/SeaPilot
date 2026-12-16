@@ -139,6 +139,31 @@ describe('Éditeur du plan de remorquage', () => {
     expect(button(/V01.*Plan historique 1/)).toBeInTheDocument();
   });
 
+  it('conserve le sens du SUROIT par version et le transmet aux deux exports', async () => {
+    mount();
+    const vessels = await screen.findByLabelText('Remorqueur');
+    expect(screen.queryByLabelText('Orientation du SUROIT')).not.toBeInTheDocument();
+    change(vessels, String(suroit.id));
+    const orientation = await screen.findByLabelText('Orientation du SUROIT');
+    expect(orientation).toHaveValue('180');
+    change(orientation, '0');
+    fireEvent.click(button('Enregistrer V01'));
+    await screen.findByText('Version 01 enregistrée.');
+    change(orientation, '180');
+    fireEvent.click(button('Enregistrer V02'));
+    await screen.findByText('Version 02 enregistrée.');
+    vi.mocked(exportTowingPlan).mockResolvedValue({ fileName: 'SUROIT.pdf', blob: new Blob() });
+    for (const [v, angle, label, mode] of [['01', 0, 'PDF unique', 'pdf'], ['02', 180, 'PDF séparés', 'zip']] as const) {
+      fireEvent.click(button('Versions (2)'));
+      fireEvent.click(button(new RegExp('V' + v + '.*Plan de remorquage type')));
+      expect(orientation).toHaveValue(String(angle));
+      fireEvent.click(button(label));
+      await screen.findByText('Fichier préparé · SUROIT.pdf');
+      expect(exportTowingPlan).toHaveBeenLastCalledWith(client, expect.objectContaining({ vessel: 'SUROIT', orientation: angle }),
+        expect.any(Object), expect.any(Object), mode);
+    }
+  });
+
   it('protège les changements non enregistrés et recharge les données du navire choisi', async () => {
     mount();
     const select = await screen.findByLabelText('Remorqueur');

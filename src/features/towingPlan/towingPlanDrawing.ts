@@ -51,8 +51,14 @@ function diagram(doc: jsPDF, plan: TowingDraft, drawing?: Uint8Array) {
     const k = Math.min(width / props.width, 105 / props.height);
     const w = props.width * k, h = props.height * k;
     const left = x + (width - w) / 2;
-    doc.addImage(drawing, props.fileType, left, mid - h / 2, w, h, undefined, 'FAST');
-    winchX = left + w * (plan.vessel === 'SUROIT' ? .37 : plan.vessel === 'LANDEMER' ? .32 : .485);
+    // jsPDF rotates around the bottom left of the image. Move that corner
+    // to the opposite one so the half-turn keeps the same drawing bounds.
+    const reverse = plan.vessel === 'SUROIT' && plan.orientation === 180;
+    const top = mid - h / 2;
+    doc.addImage(drawing, props.fileType, reverse ? left + w : left, reverse ? top - h : top,
+      w, h, undefined, 'FAST', reverse ? 180 : 0);
+    const winch = plan.vessel === 'SUROIT' ? .37 : plan.vessel === 'LANDEMER' ? .32 : .485;
+    winchX = left + w * (reverse ? 1 - winch : winch);
   } else {
     box(x, mid - 24, width, 48, .3);
     text(plan.vessel, x + width / 2, mid - 9, 17, true, detail, 'center');

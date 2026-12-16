@@ -224,7 +224,13 @@ function Editor({ initial, client, userId, vessels, switchVessel }: EditorProps)
         const next = vessels.find(v => v.id === Number(event.target.value));
         if (next) open({ vessel: next });
       }}>{vessels.map(v => <option key={v.id} value={v.id}>{normalizeFleetName(v.name)}</option>)}</select></label>
-      <label>Intitulé du plan<input maxLength={92} required disabled={disabled} value={plan.title} onChange={event => change({ title: event.target.value })}/></label>
+      {name === 'SUROIT' && <label>Orientation du SUROIT
+        <select value={plan.orientation} disabled={disabled} onChange={event => change({ orientation: event.target.value === '180' ? 180 : 0 })}>
+          <option value="0">Sens d’origine · 0°</option>
+          <option value="180">Sens retourné · 180°</option>
+        </select>
+      </label>}
+      <label className="tp-title">Intitulé du plan<input maxLength={92} required disabled={disabled} value={plan.title} onChange={event => change({ title: event.target.value })}/></label>
       <div className="tp-meta"><strong>{versionLabel} · {displayDate}{dirty ? ' · Non enregistré' : latest ? '' : ' · Nouveau'}</strong>
         <small>{local ? 'Versions locales · ce navigateur uniquement' : 'Versions partagées entre administrateurs'}</small>
       </div>

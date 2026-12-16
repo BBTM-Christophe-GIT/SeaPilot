@@ -27,6 +27,7 @@ export interface TowingDraft {
   title: string;
   date: string;
   vessel: string;
+  orientation: 0 | 180;
   version: number;
   markers: Marker[];
 }
@@ -41,7 +42,7 @@ export function todayInParis() {
 
 export function newTowingPlan(vessel: string): TowingDraft {
   return {
-    title: 'Plan de remorquage type', date: todayInParis(), vessel, version: 1,
+    title: 'Plan de remorquage type', date: todayInParis(), vessel, orientation: vessel === 'SUROIT' ? 180 : 0, version: 1,
     markers: [marker('bridle'), marker('shackle', 'Manille lyre'), marker('line', 'Fusible'),
       marker('shackle', 'Manille lyre'), marker('wire', 'Remorque principale'),
       vessel === 'LANDEMER' ? { ...marker('winch', 'Point de remorquage'), details: 'Position à confirmer' } : marker('winch', 'Treuil de remorquage')],
@@ -79,6 +80,7 @@ export function markerDetails(row: Marker) {
 export function readTowingPlan(payload: unknown, vessel: string) {
   const draft = payload as TowingDraft;
   if (!draft || draft.vessel !== vessel || typeof draft.title !== 'string'
+    || (draft.orientation !== undefined && draft.orientation !== 0 && draft.orientation !== 180)
     || !Array.isArray(draft.markers) || draft.markers.length < 2 || draft.markers.length > 10
     || draft.markers.some(row => !row || !Object.hasOwn(symbols, row.symbol) || !Array.isArray(row.items)
       || row.items.length > 2 || [row.name, row.details, row.capacity, row.breaking].some(field => typeof field !== 'string')
@@ -86,5 +88,6 @@ export function readTowingPlan(payload: unknown, vessel: string) {
         || [item.swl, item.description, item.reference].some(field => typeof field !== 'string')))) {
     throw new Error('Cette version ne correspond pas au navire ou au format du plan.');
   }
-  return draft;
+  // Snapshots created before the orientation selector used the source image as supplied.
+  return { ...draft, orientation: vessel === 'SUROIT' ? draft.orientation ?? 0 : 0 } as TowingDraft;
 }
