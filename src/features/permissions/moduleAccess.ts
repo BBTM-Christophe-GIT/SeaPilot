@@ -68,6 +68,13 @@ export interface AppModule {
 
 const ALL_ROLES: RoleKey[] = ['admin', 'direction', 'armement', 'capitaine', 'marin'];
 
+// Administrators also need the existing Opération en Mer permission.
+export const TOWING_PLAN_ROUTE = {
+  path: '/modules/towingPlan',
+  label: 'Plan de remorquage',
+  permission: 'seaOperations',
+} as const;
+
 export const APP_MODULES: AppModule[] = [
   { key: 'home', label: 'Accueil', family: 'Accueil', navigationKind: 'direct', allowedRoles: ALL_ROLES },
   { key: 'qhsePolicy', label: 'Politique QHSE', family: 'QHSE', navigationKind: 'submenu', allowedRoles: ALL_ROLES },

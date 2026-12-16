@@ -66,7 +66,7 @@ import {
   getHrDocumentExpiryWindow,
   type HrDocumentExpiryNotification,
 } from '../humanResources/hrDocumentNotifications';
-import { APP_MODULES, fleetWorkspaceNavigation, type AppModule, type ModuleKey } from '../permissions/moduleAccess';
+import { APP_MODULES, TOWING_PLAN_ROUTE, fleetWorkspaceNavigation, type AppModule, type ModuleKey } from '../permissions/moduleAccess';
 import { fetchVisibleModulesForRoles, getDefaultVisibleModules } from '../permissions/navigationPermissions';
 import { ROLE_KEYS, ROLE_LABELS, type RoleKey } from '../permissions/roles';
 import { fetchCurrentPersonSummary, fetchCurrentUserRoles, type CurrentPersonSummary } from '../profiles/profileQueries';
@@ -226,6 +226,7 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
   const sessionUserId = session?.user.id;
   const gmailCounter = useGmailUnreadCount(sessionUserId, session?.user.email, !previewMode);
   const [roles, setRoles] = useState<RoleKey[]>(rolesOverride || []);
+  const [rolesUserId, setRolesUserId] = useState<string>();
   const [visibleModules, setVisibleModules] = useState<AppModule[]>(
     rolesOverride ? getDefaultVisibleModules(rolesOverride) : [],
   );
@@ -257,6 +258,7 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
   );
 
   useEffect(() => {
+    setRolesUserId(undefined);
     if (rolesOverride) {
       setRoles(rolesOverride);
       setVisibleModules(getDefaultVisibleModules(rolesOverride));
@@ -285,6 +287,7 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
         const loadedVisibleModules = await fetchVisibleModulesForRoles(client, loadedRoles);
 
         if (isMounted) {
+          setRolesUserId(sessionUserId);
           setRoles(loadedRoles);
           setVisibleModules(loadedVisibleModules);
           setHasRoleLoadError(false);
@@ -483,14 +486,20 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
   const pharmacyScope = !previewMode && sessionUserId && canReceivePharmacy ? `${sessionUserId}:${roles.join(',')}` : undefined;
   const pharmacyAlerts = usePharmacyAlertPolling(client, pharmacyScope, fetchPharmacyNotifications);
 
-  const requestedModule = getRequestedModule(location.pathname);
+  const isTowingPlan = useMatch(TOWING_PLAN_ROUTE.path) !== null;
+  const requestedModule = isTowingPlan
+    ? APP_MODULES.find((module) => module.key === TOWING_PLAN_ROUTE.permission)
+    : getRequestedModule(location.pathname);
   const liftingSection = requestedModule?.key === 'lifting' ? LIFTING_SECTIONS.find((section) => location.pathname.replace(/\/+$/, '').endsWith(`/${section.path}`)) : undefined;
   const isManualPage = location.pathname === '/manual' || location.pathname.startsWith('/manual/');
   const activeVisibleModules = useMemo(() => fleetWorkspaceNavigation(visibleModules), [visibleModules]);
   const canOpenRegulatoryLibrary = activeVisibleModules.some((module) => module.key === 'regulatoryLibrary');
   const canCreateQuotes = roles.some((role) => role === 'admin' || role === 'direction');
+  const canOpenTowingPlan = !previewMode && !rolesOverride && Boolean(sessionUserId)
+    && rolesUserId === sessionUserId && roles.includes('admin')
+    && activeVisibleModules.some((module) => module.key === TOWING_PLAN_ROUTE.permission);
   const isQuoteRoute = useMatch('/modules/projects/devis') !== null;
-  const isRequestedModuleDenied = isQuoteRoute
+  const isRequestedModuleDenied = isTowingPlan ? !canOpenTowingPlan : isQuoteRoute
     ? !canCreateQuotes || !activeVisibleModules.some((module) => module.key === 'projects')
     : Boolean(requestedModule && (
       !activeVisibleModules.some((module) => module.key === requestedModule.key)
@@ -748,6 +757,14 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
                           <span className="navigation-link-label">{module.label}</span>
                         </NavLink>
                       );
+                      if (module.key === TOWING_PLAN_ROUTE.permission && canOpenTowingPlan) return [
+                        moduleLink,
+                        <NavLink key="towing-plan" end aria-label={TOWING_PLAN_ROUTE.label} title={TOWING_PLAN_ROUTE.label}
+                          to={TOWING_PLAN_ROUTE.path}>
+                          <Ship aria-hidden="true" size={16} />
+                          <span className="navigation-link-label">{TOWING_PLAN_ROUTE.label}</span>
+                        </NavLink>,
+                      ];
                       if (module.key !== 'projects' || !canCreateQuotes) return moduleLink;
 
                       return [
@@ -799,7 +816,7 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
             </button>
             <span>{isManualPage ? 'Aide' : requestedModule?.family || 'BBTM'}</span>
             <ChevronRight aria-hidden="true" size={16} />
-            <strong>{isManualPage ? 'Manuel d’utilisation' : liftingSection?.title || requestedModule?.label || 'Accueil'}</strong>
+            <strong>{isManualPage ? 'Manuel d’utilisation' : isTowingPlan ? TOWING_PLAN_ROUTE.label : liftingSection?.title || requestedModule?.label || 'Accueil'}</strong>
             {previewMode ? <span className="preview-mode-badge">Préversion · données de démonstration</span> : null}
           </div>
 

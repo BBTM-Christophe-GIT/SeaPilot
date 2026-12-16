@@ -1,0 +1,103 @@
+import { useState } from 'react';
+import { ArrowDown, ArrowUp, Check, Trash2 } from 'lucide-react';
+import { AppDialog } from '../../components/AppDialog';
+import { normalizeFleetName } from '../fleet/fleetDisplay';
+import type { TowingPlanItem } from './towingPlanQueries';
+import { equipmentSnapshot, markerCapacity, markerDetails, matchEquipment, selectEquipment, symbols, type Marker, type SymbolKind } from './towingPlanModel';
+
+interface Props {
+  rows: Marker[];
+  index: number;
+  adding: boolean;
+  inventory: TowingPlanItem[];
+  vessel: string;
+  onSave: (rows: Marker[]) => void;
+  onClose: () => void;
+}
+
+export const rep = (n: number) => String(n).padStart(2, '0');
+
+export function TowingMarkerDialog({ rows, index, adding, inventory, vessel, onSave, onClose }: Props) {
+  const [row, setRow] = useState(rows[index]);
+  const [query, setQuery] = useState('');
+  const [kind, setKind] = useState('');
+  const [position, setPosition] = useState(index);
+  const winch = row.symbol === 'winch';
+  const movable = !winch && index !== 0;
+  const fixedIds = new Set(rows.filter((_, n) => n !== index).flatMap(r => r.items.map(e => e.id)));
+  const matches = inventory.filter(item => (!kind || item.kind === kind)
+    && normalizeFleetName([item.reference, item.description, item.material_type, item.serial_number].join(' ')).includes(normalizeFleetName(query)));
+  const remaining = rows.filter((_, n) => n !== index);
+
+  function remove(id: number) {
+    setRow(selectEquipment(row, row.items.filter(e => e.id !== id)));
+  }
+
+  return <AppDialog size={winch ? 'md' : 'lg'} eyebrow={vessel + ' · Repère ' + rep(position + 1)}
+    title={adding ? 'Ajouter un repère' : 'Modifier le repère'} onClose={onClose}
+    onSubmit={event => {
+      event.preventDefault();
+      if (!row.name.trim()) return;
+      const next = [...remaining];
+      next.splice(position, 0, { ...row, name: row.name.trim() });
+      onSave(next);
+    }}
+    footer={<div className="app-dialog__actions">
+      {movable && !adding && <button className="sp-button sp-button--danger" type="button" onClick={() => onSave(remaining)}>
+        <Trash2 size={16}/> Retirer du plan
+      </button>}
+      <button className="sp-button sp-button--secondary" type="button" onClick={onClose}>Annuler</button>
+      <button className="sp-button sp-button--primary" disabled={!row.name.trim()} type="submit">Appliquer</button>
+    </div>}>
+    <div className="tp-fields">
+      <div className="tp-line">
+        <label>Nom du repère<input required maxLength={54} value={row.name} onChange={e => setRow({ ...row, name: e.target.value })}/></label>
+        {movable && <><label>Symbole<select value={row.symbol} onChange={e => {
+          const symbol = e.target.value as SymbolKind;
+          setRow({ ...row, symbol, name: row.name === symbols[row.symbol] ? symbols[symbol] : row.name });
+        }}>
+          {(['shackle', 'line', 'wire'] as const).map(s => <option value={s} key={s}>{symbols[s]}</option>)}
+        </select></label>
+        <div className="tp-arrows">
+          <button type="button" aria-label="Avancer le repère" title="Avancer" disabled={position <= 1} className="sp-button sp-button--secondary" onClick={() => setPosition(position - 1)}><ArrowUp size={16}/></button>
+          <button type="button" aria-label="Reculer le repère" title="Reculer" disabled={position >= rows.length - 2} className="sp-button sp-button--secondary" onClick={() => setPosition(position + 1)}><ArrowDown size={16}/></button>
+        </div></>}
+      </div>
+      {!winch && <>
+        <div className="tp-line">
+          <label>Rechercher dans les registres<input type="search" value={query} placeholder="N°, description, série…" onChange={e => setQuery(e.target.value)}/></label>
+          <label>Inventaire<select value={kind} onChange={e => setKind(e.target.value)}>
+            <option value="">Tous les matériels</option><option value="lifting">Accessoires de levage</option><option value="towing">Remorques</option>
+          </select></label>
+        </div>
+        <div className="tp-selected" aria-live="polite">
+          {row.items.length === 0 && <span>Choisissez un ou deux matériels pour ce repère.</span>}
+          {row.items.map(s => <button key={s.id} type="button" className="sp-button sp-button--secondary" onClick={() => remove(s.id)}>
+            {matchEquipment(inventory, s) ? '' : 'À remplacer · '}Retirer le n° {s.reference}
+          </button>)}
+        </div>
+        <div className="tp-list" role="group" aria-label="Matériels du navire">
+          {!matches.length && <p>Aucun matériel ne correspond à la recherche.</p>}
+          {matches.map(item => {
+            const checked = row.items.some(s => s.id === item.id);
+            const used = fixedIds.has(item.id);
+            const count = item.certificates.length;
+            return <label key={item.id} className="tp-option">
+              <input checked={checked} type="checkbox" disabled={used || (!checked && row.items.length >= 2)}
+                onChange={() => checked ? remove(item.id) : setRow(selectEquipment(row, [...row.items, equipmentSnapshot(item)]))}/>
+              <strong>{item.reference}</strong>
+              <span>{item.description || item.material_type}<small>{item.kind === 'lifting' ? 'Levage' : 'Remorque'}{item.serial_number && ' · ' + item.serial_number}{item.swl_tonnes != null && ' · ' + item.swl_tonnes.toLocaleString('fr-FR') + ' t'}</small></span>
+              <small className={count ? 'tp-ok' : 'tp-caution'}>{used ? 'Déjà utilisé' : count ? <><Check size={14}/> {count} certificat{count > 1 ? 's' : ''}</> : 'Sans certificat'}</small>
+            </label>;
+          })}
+        </div>
+      </>}
+      <label>Détails du dessin<input value={row.details} maxLength={120} placeholder={markerDetails(row) || 'Caractéristiques à préciser'} onChange={e => setRow({ ...row, details: e.target.value })}/></label>
+      <div className="tp-line">
+        <label>{winch ? 'Traction' : 'CMU / SWL'}<input value={row.capacity} maxLength={18} placeholder={markerCapacity(row) || 'Non renseignée'} onChange={e => setRow({ ...row, capacity: e.target.value })}/></label>
+        <label>{winch ? 'Frein' : 'CRM / MBL'}<input value={row.breaking} maxLength={18} placeholder="Non renseignée" onChange={e => setRow({ ...row, breaking: e.target.value })}/></label>
+      </div>
+      <small>Les précisions manuelles figurent uniquement sur le plan. Changer de matériel les réinitialise.</small>
+    </div>
+  </AppDialog>;
+}
