@@ -1,7 +1,7 @@
 import { decodePDFRawStream, PDFArray, PDFDocument, PDFRawStream, type PDFPage } from 'pdf-lib';
 import { expect, it } from 'vitest';
 import { makeTowingDrawing } from './towingPlanDrawing';
-import { newTowingPlan } from './towingPlanModel';
+import { marker, newTowingPlan } from './towingPlanModel';
 
 function drawingStream(page: PDFPage) {
   const contents = page.node.Contents();
@@ -53,8 +53,28 @@ it('conserve le navire, la date et la version sur une page A3 paysage avec le ta
   expect(297 - table![1] - table![3]).toBeCloseTo(285, 1);
 });
 
+const image = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC'), c => c.charCodeAt(0));
+
+it('aligne le repère 06 du LANDEMER sur le bout du câble, même après renumérotation', async () => {
+  const plan = newTowingPlan('LANDEMER');
+  // The square fixture occupies 105 mm centered at 310.5 mm on the A3 page.
+  const anchorX = 258 + 105 * .385;
+  for (const count of [6, 7]) {
+    if (count === 7) plan.markers.splice(-1, 0, marker('line'));
+    expect(plan.markers).toHaveLength(count);
+    const pdf = await PDFDocument.load(await makeTowingDrawing(plan, image));
+    const stream = drawingStream(pdf.getPage(0));
+    const lines = Array.from(stream.matchAll(/([\d.]+) ([\d.]+) m\s+([\d.]+) ([\d.]+) l\s+S/g),
+      ([, x1, y1, x2, y2]) => [
+        millimetres(Number(x1)), 297 - millimetres(Number(y1)),
+        millimetres(Number(x2)), 297 - millimetres(Number(y2)),
+      ]);
+    expect(lines).toContainEqual([91, 134, anchorX, 134].map(value => expect.closeTo(value, 2)));
+    expect(lines).toContainEqual([anchorX, 77, anchorX, 134].map(value => expect.closeTo(value, 2)));
+  }
+});
+
 it('retourne uniquement la vue du SUROIT autour de son centre en gardant les autres dessins et le logo droits', async () => {
-  const image = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC'), c => c.charCodeAt(0));
   for (const [vessel, orientation] of [['SUROIT', 180], ['SUROIT', 0], ['LE ROZEL', 0], ['LANDEMER', 0]] as const) {
     const pdf = await PDFDocument.load(await makeTowingDrawing({ ...newTowingPlan(vessel), orientation }, image, image));
     const stream = drawingStream(pdf.getPage(0));
