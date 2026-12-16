@@ -66,7 +66,7 @@ describe('Permission-scoped register performance', () => {
   });
 
   it('does not hide an absent towing register behind current lifting equipment', async () => {
-    const fixture = fixtureClient({ lifting_inventory: [{ id: 1, vessel_id: 2, reference: 'Apparaux', kind: 'lifting', active: true, inspection_due_on: '2027-01-01' }] });
+    const fixture = fixtureClient({ lifting_inventory: [{ id: 1, vessel_id: 2, reference: 'Accessoires', kind: 'lifting', active: true, inspection_due_on: '2027-01-01' }] });
     const [lifting, towing] = await loadRegisterPerformance(fixture.client, ['lifting'], watch, '2026-11-01');
     expect(lifting.score).toBe(100);
     expect(towing.score).toBe(0);
@@ -137,6 +137,9 @@ describe('Permission-scoped register performance', () => {
     ] });
     const [process] = await loadRegisterPerformance(fixture.client, ['lifting'], watch, '2026-11-01');
     expect(process.tasks.map((task) => task.title)).toEqual(['GOURY 02']);
+    expect(process.label).toBe('Registre des Accessoires de Levage');
+    expect(process.criteria[0].label).toBe('Contrôles des accessoires de levage');
+    expect(process.tasks[0]).toMatchObject({ context: 'GOURY · Accessoires de levage', to: '/modules/lifting/apparaux?vessel=2&item=2' });
     expect(fixture.rpc).toHaveBeenCalledWith('lifting_available_vessels');
     expect(fixture.selections.every((selection) => selection.filters.some(([operator, key, value]) => operator === 'in' && key === 'vessel_id' && JSON.stringify(value) === '[2]'))).toBe(true);
   });
@@ -250,7 +253,7 @@ describe('Permission-scoped register performance', () => {
     const [unavailable] = await loadRegisterPerformance(failing.client, ['lifting'], watch, '2026-11-01');
     expect(unavailable.score).toBeNull();
     expect(unavailable.tasks).toEqual([]);
-    expect(unavailable.unavailableSources).toEqual(['Apparaux de levage']);
+    expect(unavailable.unavailableSources).toEqual(['Registre des Accessoires de Levage']);
   });
 
   it('rates exactly one fire and one abandon objective per eligible person-month, capping repeat exercises', async () => {

@@ -25,10 +25,11 @@ describe('blank paper PDFs', () => {
     const excluded = { ...rows[0], id: 999, active: false, description: 'MATERIEL SUPPRIME' };
     const result = await buildLiftingPaperPdf(demoVessel, kind, [...rows, excluded], { includeNotice: false, generatedAt: new Date('2026-09-09T12:30:00Z') });
     const { pdf, text } = await readPdf(result.blob);
-    expect(result.filename).toContain('Fiche de contrôle papier');
-    expect(result.filename).toContain('2026-09-09');
+    const register = kind === 'lifting' ? 'Accessoires de levage' : 'Remorques';
+    expect(result.filename).toBe(`${demoVessel.acronym} - Fiche de contrôle papier - ${register} - 2026-09-09.pdf`);
     expect(result.itemCount).toBe(current.items.length);
-    expect(pdf.getTitle()).toContain(demoVessel.name);
+    expect(pdf.getTitle()).toBe(`Fiche de contrôle papier - ${demoVessel.name} - ${register}`);
+    expect(text).toContain(`${demoVessel.name} - ${register}`);
     expect(text).toContain('MATERIEL ACTUEL');
     expect(text).toContain(kind === 'lifting' ? '(CMU : 6,5 t)' : '(CMU : non renseignée)');
     expect(text).not.toContain('MATERIEL SUPPRIME');

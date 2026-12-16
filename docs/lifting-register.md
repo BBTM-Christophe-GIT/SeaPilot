@@ -1,32 +1,51 @@
-# Module Levage
+# Registres des accessoires de levage et des remorques
 
-Le module `/modules/lifting` comporte trois sections avec leurs icônes : **Examen à fond - Grue**, **Registre des Apparaux de Levage**, **Remorques**. Cette livraison rend opérationnels les deux registres. La section grue présente un accès aux certificats existants ; son questionnaire spécifique reste une étape ultérieure.
+Le menu **Registres** donne accès au **Registre des Accessoires de Levage**, au **Registre des Remorques** et à **Examen à Fond - Grue**. Cette dernière rubrique permet de consulter les certificats existants. L’adresse `/modules/lifting/apparaux` reste inchangée pour préserver les liens vers les accessoires de levage.
 
 ## Utilisation
 
-1. Choisir un navire (ou le site YARD) puis la section Apparaux ou Remorques. L’inventaire est regroupé par type d’accessoire, puis par numéro ; le filtre de type et la recherche par mots-clés peuvent être combinés.
+1. Ouvrir le registre voulu puis sélectionner un navire ou le site YARD. Les matériels sont regroupés par type d’accessoire, puis par numéro. Le filtre de type et la recherche par mots-clés peuvent être combinés.
 2. Ajouter ou modifier le matériel : type d’accessoire, sous-type pour les remorques, description, CMU facultative, numéro de série, emplacement, notes. L’identifiant du registre source est l’identifiant principal du matériel (exemple : 266). Pour les nouveaux matériels, le serveur attribue le prochain numéro disponible, par navire et registre ; une suite vide commence à 1. Les numéros ne sont pas réutilisés après suppression. La suppression retire le matériel de l’inventaire actif ; le filtre des matériels supprimés permet sa restauration.
 3. Cliquer sur **Nouveau contrôle annuel**, puis choisir le navire dans la fenêtre, sa date d’émission et son échéance. La fenêtre propose les navires et sites accessibles au compte ; elle peut cibler un autre navire que celui affiché initialement. Un an est proposé, ajustable avant création. Plusieurs contrôles sont possibles pour le même navire et la même section, y compris la même année ou le même jour, sans attendre l’échéance du précédent. Chaque démarrage ouvre le nouveau contrôle avec les matériels actifs du navire choisi et leurs caractéristiques à cet instant ; tous les rapports précédents sont conservés.
 4. Le formulaire présente tous les matériels regroupés par type d’accessoire. Seuls les codes applicables sont affichés. Les cases des grilles intégrées sont précochées. Les points ajoutés à une catégorie demandent une réponse explicite. Une case décochée signifie un point insatisfaisant : son code et le matériel affichent une icône rouge. Le résultat du matériel est insatisfaisant dès qu’un seul point applicable échoue, indépendamment de la décision. Enregistrer un matériel ou tous les contrôles en une seule transaction. Les valeurs proposées ne comptent pas comme un contrôle réalisé tant qu’elles ne sont pas enregistrées.
 5. Télécharger le PDF brouillon pour vérifier le contenu. Les trois décisions sont **Maintien en service**, **Maintien en service après réparation**, **Mise au rebut**. Les deux dernières nécessitent une observation avant finalisation. Les observations sont reprises dans le rapport. Décocher une case propose automatiquement la réparation si le maintien simple était sélectionné. Un défaut ne peut pas être associé à un maintien en service sans réserve.
-6. Finaliser : le PDF porte le nom et le tampon fourni d’**Antoine MONCEAUX**. La finalisation est explicite dans l’interface. Le contrôle devient non modifiable.
+6. Cliquer sur **Finaliser et classer le rapport** et confirmer. Le PDF porte le nom et le tampon d’**Antoine MONCEAUX**. Le contrôle devient non modifiable.
 
-Le PDF final est automatiquement enregistré dans le compartiment privé `fleet-certificates`, sous le navire (`société/acronyme/lifting/contrôle/version-uuid.pdf`). Une fiche et sa version documentaire sont créées dans **Certificats flotte**, avec les dates exactes du contrôle, le vérificateur et la catégorie :
+## Lire le statut d’un rapport
+
+Dans **Rapports de contrôle**, la mention **Dernier rapport publié** désigne la visite finalisée la plus récente pour chaque société, navire et registre. La date d’émission de la visite fait foi. Pour deux visites le même jour, la dernière publication l’emporte, puis la référence LEV la plus élevée en cas d’égalité.
+
+| Statut | Signification et action |
+| --- | --- |
+| **Valide** | Le dernier rapport publié reste valide jusqu’au jour de son échéance inclus. La mention **Échéance proche** apparaît à partir de 60 jours avant cette date. |
+| **Échu** | Le dernier rapport publié a dépassé son échéance. Il reste identifiable jusqu’à la publication d’un contrôle plus récent. |
+| **Archivé** | Une visite finalisée plus récente a remplacé ce rapport. **Consulter** et le bouton de téléchargement donnent accès à l’historique. |
+| **Brouillon** | Le contrôle est en cours de saisie. Cliquer sur **Reprendre** pour le compléter. Il ne renouvelle aucune échéance. |
+
+Le filtre **Année** ne modifie pas le classement. Un rapport archivé garde ce statut même si le filtre masque le dernier rapport publié. Les dates s’apprécient à l’heure de Paris. Les pastilles des navires suivent les échéances des matériels et signalent les renouvellements à 30 jours.
+
+## Retrouver un rapport dans Certificats flotte
+
+Le PDF final est enregistré dans le compartiment privé `fleet-certificates`, sous le navire (`société/acronyme/lifting/contrôle/version-uuid.pdf`). **Certificats flotte** reprend les dates exactes du contrôle, le vérificateur et la catégorie du registre.
 
 | Section | Catégorie |
 | --- | --- |
-| Apparaux | 08.3 - Accessoires de levage |
-| Remorques maritimes | 08.5 - Remorques |
+| Registre des Accessoires de Levage | 08.3 - Accessoires de levage |
+| Registre des Remorques | 08.5 - Remorques |
 
-**Certificats flotte** affiche le dernier rapport finalisé pour chaque société, navire et section. La date de visite fait foi. Pour deux visites le même jour, la dernière publication l’emporte, puis la référence LEV en cas d’égalité. Un brouillon, une nouvelle tentative de la même publication ou un échec du dépôt du PDF laisse la copie courante en place.
+**Certificats flotte** affiche le dernier rapport publié de chaque registre. La copie courante reste en place en cas de création d’un brouillon, de nouvelle tentative de la même publication ou d’échec du dépôt du PDF.
 
-Le remplacement retire l’ancienne fiche des listes actives, du planning, des projets et des prochains rappels d’échéance. Le registre conserve le rapport d’origine dans **Contrôles et rapports**. Le PDF privé, ses dates, ses versions et ses éventuels écarts restent rattachés au contrôle. Chaque section est indépendante. Les certificats individuels de matériel ne sont pas remplacés.
+Le remplacement retire l’ancienne fiche des listes actives, du planning, des projets et des prochains rappels d’échéance. Le registre conserve le rapport dans **Rapports de contrôle**. Le PDF privé, ses dates, ses versions et ses éventuels écarts restent rattachés au contrôle. Chaque registre est indépendant. Les certificats individuels de matériel restent en place.
+
+Les nouveaux PDF portent le titre **Registre des Accessoires de Levage** sur chaque page. Le nom du fichier associe le navire, le titre, la date d’émission et la référence du contrôle, par exemple `GRY - Registre des Accessoires de Levage - 2026-09-21 - LEV-281.pdf`.
+
+À l’ouverture dans **Certificats flotte** et au téléchargement, SeaPilot prépare une copie des anciens rapports de levage dont il reconnaît le format et la référence. Cette copie porte le nouveau titre et la mention **Copie - intitulé actualisé**. Les résultats, le tampon et les dates sont conservés. Le fichier original reste à son emplacement privé. Les documents SharePoint et les PDF dont le format ne permet pas cette mise à jour restent disponibles dans leur forme d’origine.
 
 Les alertes d’échéance existantes des certificats s’appliquent. Le statut de validité documentaire ne remplace pas les réserves et décisions de chaque matériel dans le PDF.
 
 ## Matrice d’inspection
 
-Dans **Registre des Apparaux de levage**, ouvrir **Matrice d’inspection** dans
+Dans **Registre des Accessoires de Levage**, ouvrir **Matrice d’inspection** dans
 le ruban. Les profils Administration, Direction et Armement peuvent ajouter
 une catégorie ou sélectionner une catégorie existante pour renseigner ses
 points. Les codes sont EG, ID et V1 à V5. Chaque code applicable reçoit un
@@ -44,7 +63,7 @@ Appliquer la migration `20261130101441_lifting_inspection_matrix.sql` avant le f
 ## Transférer un matériel vers un autre navire — 3.77.13
 
 Administration, Direction et Armement disposent de **Transférer** sur chaque
-fiche active des registres Apparaux et Remorques. La fenêtre reprend les photos
+fiche active des deux registres. La fenêtre reprend les photos
 et icônes de la flotte, classées du navire le plus long au plus court. Choisir un
 navire puis **Transférer** confirme l’affectation ; Annuler ne change rien.
 Seuls les navires actifs accessibles de la même société sont proposés, hors
@@ -74,7 +93,7 @@ n’est déplacée par cette migration.
 
 ## Préparer un contrôle sur papier
 
-Dans Apparaux ou Remorques, cliquer sur **Fiche de contrôle papier**, choisir le navire / site et le registre, puis **Télécharger la fiche PDF**. Le téléchargement relit tous les matériels actifs de ce registre dans Supabase à cet instant, même si un filtre est affiché ou si un rapport antérieur existe. Un registre vide ou un navire devenu inaccessible affiche une erreur ; aucun ancien inventaire n’est utilisé en remplacement.
+Dans l’un des deux registres, cliquer sur **Fiche de contrôle papier**. Choisir le navire ou le site, puis **Accessoires de levage** ou **Remorques** et **Télécharger la fiche PDF**. Le téléchargement relit tous les matériels actifs de ce registre dans Supabase, même si un filtre est affiché ou si un rapport antérieur existe. Si le registre est vide ou le navire inaccessible, un message explique pourquoi la fiche ne peut pas être produite.
 
 Les pages de saisie sont au format A4 paysage, classées par type d’accessoire puis par numéro. Elles indiquent les caractéristiques actuelles, l’identifiant du matériel et le numéro de série, la CMU, les codes applicables et des cases vierges **C : conforme / NC : non conforme**, les trois décisions et des lignes pour les observations manuscrites. La date et le lieu du contrôle restent à compléter. La date d’extraction est imprimée sur chaque page. Les points non applicables sont marqués « - » ; un type dont la notice manque reste signalé « ? / points à définir ».
 
@@ -99,7 +118,7 @@ Les PDF historiques restent les originaux déjà stockés dans Certificats flott
 ## Accès et conservation
 
 - Tous les profils du module (Admin, Direction, Armement, Capitaine et Marin) : ajout de matériel et ajout / téléchargement de certificats sur leurs navires accessibles.
-- Admin, Direction, Armement et Capitaine : bouton **Supprimer** pour chaque matériel actif des registres Apparaux et Remorques, sur les navires accessibles. Une confirmation retire le matériel de l’inventaire actif sans effacer ses rapports ni ses certificats. Le profil Marin ne dispose pas de ce bouton et la RPC refuse aussi ses demandes de suppression.
+- Les profils Admin, Direction, Armement et Capitaine disposent du bouton **Supprimer** pour chaque matériel actif des deux registres sur les navires accessibles. Une confirmation retire le matériel de l’inventaire actif sans effacer ses rapports ni ses certificats. Le profil Marin ne dispose pas de ce bouton et la RPC refuse aussi ses demandes de suppression.
 - Admin, Direction, Armement : modification, restauration, remplacement et transfert du matériel ; création et finalisation des contrôles.
 - Création d’un contrôle masquée et refusée côté serveur pour Capitaine / Marin, sauf le compte vérifié d’Antoine MONCEAUX lorsqu’il possède le rôle Capitaine. La dérogation est liée à son `auth.uid` dans une table privée ; modifier un nom d’affichage ne donne aucun droit.
 - Capitaine et Marin : consultation et saisie des contrôles sur les navires accessibles selon les règles réelles du planning et les affectations. Les fonctions SQL contrôlent les droits indépendamment de l’interface.
@@ -121,7 +140,7 @@ Les tests SQL `lifting_inventory_workflow_test.sql` et `fleet_certificate_vessel
 
 ## Supprimer un brouillon
 
-Dans **Contrôles et rapports**, les profils Admin, Direction et Armement disposent d’une corbeille **Supprimer le brouillon** sur chaque ligne au statut Brouillon. Une confirmation précise le navire, la référence LEV et les dates. La suppression définitive retire ce brouillon et ses saisies, puis actualise la liste et les compteurs ; l’inventaire et les autres contrôles sont conservés. Si la dernière ligne de l’année filtrée est supprimée, la liste revient à toutes les années.
+Dans **Rapports de contrôle**, les profils Admin, Direction et Armement disposent d’une corbeille **Supprimer le brouillon** sur chaque ligne au statut Brouillon. Une confirmation précise le navire, la référence LEV et les dates. La suppression définitive retire ce brouillon et ses saisies, puis actualise la liste et les compteurs. L’inventaire et les autres contrôles sont conservés. Si la dernière ligne de l’année filtrée est supprimée, la liste revient à toutes les années.
 
 La RPC `delete_lifting_inspection_draft(id, revision)`, ajoutée par `20260910044241_lifting_delete_draft.sql`, vérifie l’identité, le rôle, la société, l’accès au navire, le statut et la révision. Elle verrouille le contrôle comme les RPC de saisie et de publication : une modification depuis un autre appareil ou une finalisation rend la confirmation obsolète et bloque la suppression. Annuler ferme la confirmation et recharge les rapports. Aucun droit DELETE direct n’est accordé au navigateur. Les rapports finalisés, leur PDF et les certificats sont exclus de cette action, y compris si la RPC est appelée directement. Le parcours création d’un brouillon de démonstration → liste → annulation → suppression est vérifié en navigateur, avec confirmation à 390 × 844, sans débordement horizontal ni erreur console.
 
@@ -215,7 +234,7 @@ Le script prépare des fichiers JSON/SQL privés, sans se connecter à la base. 
 
 L’inventaire, les contrôles en cours et les rapports consultés proposent un filtre de type d’accessoire et une recherche insensible aux accents et à la casse : référence, ancien identifiant, description, type, série, emplacement, notes et observations des contrôles. Dans un contrôle filtré, **Enregistrer les contrôles affichés** ne valide que les éléments visibles ; les saisies masquées sont conservées avec un rappel. La progression et la finalisation portent toujours sur la totalité du contrôle.
 
-La notice des anneaux reprend EG (état, absence de fissures, rayures profondes, corrosion excessive et déformation) et ID (identification et CMU). Pour les pinces à tôles, les points fournis sont organisés en EG (corps et œillet), ID (marquage et ouverture), V1 (mâchoires), V2 (mécanisme) et V3 (adéquation à la charge). Les exemples 0,5 mm et 10 % restent conditionnés aux limites du fabricant. Les liens du texte fourni ne sont pas repris. La dernière page A3 des apparaux présente désormais une matrice par type, répartie sur trois colonnes, avec français puis anglais en italique ; le moteur contrôle qu’elle tient sur cette seule page.
+La notice des anneaux reprend EG (état, absence de fissures, rayures profondes, corrosion excessive et déformation) et ID (identification et CMU). Pour les pinces à tôles, les points fournis sont organisés en EG (corps et œillet), ID (marquage et ouverture), V1 (mâchoires), V2 (mécanisme) et V3 (adéquation à la charge). Les exemples 0,5 mm et 10 % restent conditionnés aux limites du fabricant. Les liens du texte fourni ne sont pas repris. La dernière page A3 du registre des accessoires de levage présente une matrice par type, répartie sur trois colonnes, en français puis en anglais en italique. La génération du PDF vérifie que la matrice tient sur cette seule page.
 
 Validation de cette livraison : tests React du choix d’un autre navire, filtres et conservation des saisies masquées ; tests Python du parseur et des valeurs historiques ; import simulé avec rollback puis appliqué, comparaison des instantanés et répétition sans changement ; fixtures SQL réelles Admin/Direction/Armement/Capitaine/Marin incluant le site, ses refus d’accès et les codes AN/PN ; ESLint ciblé et build de production. Le PDF de démonstration a été rendu et sa dernière page inspectée visuellement.
 
@@ -255,15 +274,15 @@ Compilation de production et ESLint ciblé réussis. Dialogue vérifié à 390 �
 
 ## Hauteur des fiches d’inventaire
 
-Les fiches des apparaux et des remorques regroupent le type et le titre sur une ligne, puis l’emplacement, les dates et l’échéance sur une ligne commune. Les marges verticales sont réduites à 4 px : une fiche fermée passe de 146 à 74 px environ à 1440 px de largeur. Les textes longs et les petits écrans reviennent automatiquement à la ligne ; aucune hauteur fixe ne masque les informations. Les volets Certificat et historique peuvent toujours se déployer et les actions conservent une cible tactile de 44 px.
+Les fiches des accessoires de levage et des remorques regroupent le type et le titre sur une ligne, puis l’emplacement, les dates et l’échéance sur une ligne commune. Avec des marges verticales de 4 px, une fiche fermée passe de 146 à 74 px environ à 1440 px de largeur. Les textes longs reviennent automatiquement à la ligne, y compris sur les petits écrans. Les volets Certificat et historique peuvent toujours se déployer et les actions conservent une cible tactile de 44 px.
 
 ## CMU dans la description de la fiche papier
 
-La fiche de contrôle papier PDF indique également la CMU sous la description de chaque matériel, en tonnes avec une virgule décimale (par exemple « CMU : 6,5 t »). Une valeur absente dans l’inventaire est indiquée « CMU : non renseignée ». Cette présentation s’applique aux apparaux et aux remorques.
+La fiche de contrôle papier PDF indique également la CMU sous la description de chaque matériel, en tonnes avec une virgule décimale (par exemple « CMU : 6,5 t »). Une valeur absente dans l’inventaire est indiquée « CMU : non renseignée ». Cette présentation s’applique aux accessoires de levage et aux remorques.
 
 ## Date de mise en service au démarrage du contrôle annuel — 9 octobre 2026
 
-Lors de la validation de **Nouveau contrôle annuel** dans le registre des apparaux, la date d’émission saisie devient la **Date de mise en service** de tous les apparaux actifs du navire ou site sélectionné dans la fenêtre. La mise à jour et la copie des matériels dans le nouveau contrôle se font dans la même transaction ; le registre est rechargé immédiatement. Les anciens contrôles conservent leurs snapshots et leurs dates. Les matériels supprimés, les autres navires et les remorques conservent leur date de mise en service.
+Lors de la validation de **Nouveau contrôle annuel** dans le **Registre des Accessoires de Levage**, la date d’émission saisie devient la **Date de mise en service** de tous les accessoires actifs du navire ou site sélectionné dans la fenêtre. La mise à jour et la copie des matériels dans le nouveau contrôle se font dans la même transaction. Le registre est rechargé immédiatement. Les anciens contrôles conservent leurs données et leurs dates. Les matériels supprimés, les autres navires et les remorques conservent leur date de mise en service.
 
 La création conserve les droits existants : Admin, Direction, Armement et Capitaine disposant de la dérogation explicite de vérificateur, avec contrôle de société et d’affectation au navire. Elle ne remplace pas physiquement le matériel : sa génération, ses certificats, sa dernière visite et son échéance restent inchangés ; la publication du contrôle continue de mettre à jour la dernière visite suivant les règles existantes.
 

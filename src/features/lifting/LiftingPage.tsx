@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRightLeft, CalendarPlus, CheckCircle2, Download, FileCheck2, Package, Pencil, Plus, Printer, RefreshCw, RotateCcw, TableProperties, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, ArrowRightLeft, CalendarPlus, CheckCircle2, CircleAlert, Download, FileCheck2, Package, Pencil, Plus, Printer, RefreshCw, RotateCcw, TableProperties, Trash2, TriangleAlert } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
 import { supabase } from '../../lib/supabaseClient';
@@ -19,10 +19,12 @@ import { accessoryDefinition, applicableCodes, applyLiftingCategory, groupByAcce
 import { LiftingFilters } from './LiftingFilters';
 import { LiftingSourceDetails } from './LiftingSourceDetails';
 import { LiftingDueBadge, LiftingReplaceForm, useLiftingToday } from './LiftingLifecycle';
+import { liftingReportHistory, type LiftingReportStatus } from './liftingReportHistory';
 import { LiftingCertificates } from './LiftingCertificates';
 import { LiftingPublishedControls } from './LiftingPublishedControls';
 import { matchesLiftingItem, accessoryLabel } from './liftingSearch';
 import './lifting.css';
+import './liftingReportHistory.css';
 import { createLiftingPreviewClient } from './liftingPreview';
 import { LiftingVesselFilter } from './LiftingVesselFilter';
 import './liftingNavigation.css';
@@ -30,6 +32,33 @@ import { LIFTING_SECTIONS, type LiftingSection } from './liftingSections';
 import { fleetAssetKind } from '../fleet/fleetDisplay';
 import { LiftingInspectionMatrixDialog } from './LiftingInspectionMatrixDialog';
 import { LiftingTransferDialog } from './LiftingTransferDialog';
+
+const reportBadges = {
+  valid: { label: 'Valide', icon: CheckCircle2 },
+  soon: { label: 'Valide', icon: TriangleAlert },
+  expired: { label: 'Échu', icon: CircleAlert },
+  draft: { label: 'Brouillon', icon: Pencil },
+  archived: { label: 'Archivé', icon: Archive },
+};
+
+function ReportSummary({ report, status, vesselName }: {
+  report: LiftingInspection; status: LiftingReportStatus; vesselName?: string;
+}) {
+  const { label, icon: Icon } = reportBadges[status];
+  const current = status !== 'draft' && status !== 'archived';
+  return <div className="lifting-report-summary">
+    <div className="lifting-report-indicators">
+      <span className="lifting-report-badge"><Icon size={15} aria-hidden="true" />{label}</span>
+      {current && <strong>Dernier rapport publié</strong>}
+    </div>
+    {vesselName ? <h2>Contrôle annuel {report.inspection_year} · LEV-{report.id}</h2>
+      : <h3 id={`lifting-report-${report.id}`}>{KIND_LABELS[report.kind]} · {report.inspection_year} · LEV-{report.id}</h3>}
+    <p>
+      <span>{vesselName ? `${vesselName} · ` : status === 'draft' ? 'Émission prévue le ' : 'Émis le '}{formatLiftingDate(report.issued_on)}</span>
+      <span>{status === 'soon' ? 'Échéance proche le ' : status === 'draft' ? 'Échéance prévue le ' : 'Échéance le '}{formatLiftingDate(report.expires_on)}</span>
+    </p>
+  </div>;
+}
 
 function messageOf(error: unknown) { return error && typeof error === 'object' && 'message' in error ? String(error.message) : 'Impossible de réaliser cette opération. Réessayez.'; }
 export function LiftingPage({ client, roles, section = 'lifting' }: { client?: SupabaseClient; roles?: RoleKey[]; section?: LiftingSection }) {
@@ -100,7 +129,9 @@ export function LiftingPage({ client, roles, section = 'lifting' }: { client?: S
     .map((item) => section === 'lifting' ? applyLiftingCategory(item, categoryByCode) : item);
   const linkedItem = inventoryItems.find((item) => item.id === requestedItem && (!requestedVessel || item.vessel_id === requestedVessel));
   const filtered = inventoryItems.filter((item) => (!linkedItem || item.id === linkedItem.id) && matchesLiftingItem(item, query, accessoryType));
-  const displayedReports = inspections.filter((r) => !year || String(r.inspection_year) === year);
+  const reportHistory = useMemo(() => liftingReportHistory(inspections, today), [inspections, today]);
+  const displayedReports = reportHistory.filter(({ report: r }) => !year || String(r.inspection_year) === year);
+  const selectedStatus = reportHistory.find((row) => row.report.id === report?.id)?.status;
   const setNavigationBlocked = context?.setLiftingNavigationBlocked;
 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; transferPending.current = null; }; }, []);
@@ -248,7 +279,7 @@ export function LiftingPage({ client, roles, section = 'lifting' }: { client?: S
   }
   return <section className="lifting-page">
     <header className="lifting-heading"><div><p className="lifting-eyebrow">LEVAGE · SÉCURITÉ DES ÉQUIPEMENTS</p><h1>{currentSection.title}</h1><p>{currentSection.description}</p></div>{section === 'crane' && <Link className="secondary-button" to="/modules/certificates"><FileCheck2 size={17} /> Certificats flotte</Link>}</header>
-    {section === 'crane' ? <div className="lifting-crane"><LiftingIcon kind="crane" /><div><h2>Examen à Fond - Grue</h2><p>Cette section est réservée au contrôle de la grue. Les rapports existants restent disponibles dans les certificats du navire.</p><p>La première version du module couvre le registre des apparaux et les remorques.</p><Link to="/modules/certificates">Consulter les certificats flotte</Link></div></div> : <>
+    {section === 'crane' ? <div className="lifting-crane"><LiftingIcon kind="crane" /><div><h2>Examen à Fond - Grue</h2><p>Cette section est réservée au contrôle de la grue. Les rapports existants restent disponibles dans les certificats du navire.</p><p>Le module couvre le registre des accessoires de levage et les remorques.</p><Link to="/modules/certificates">Consulter les certificats flotte</Link></div></div> : <>
       <ModuleRibbon ariaLabel="Commandes du registre de levage" singleRow>
         {!report && view === 'inventory' && <ModuleRibbonGroup label="Inventaire">
           <ModuleRibbonCommand icon={<Plus size={22} aria-hidden="true" />} label="Ajouter un matériel"
@@ -280,21 +311,42 @@ export function LiftingPage({ client, roles, section = 'lifting' }: { client?: S
       {error && !replacement && !transferItem && !removeDraft && !paperOpen && !editor && !startOpen && !publishOpen && !removeItem && <div className="lifting-error" role="alert">{error}<button onClick={() => { setError(''); void reloadCurrentReport(); }}>Recharger</button></div>}
       {notice && <p className="lifting-notice" role="status"><CheckCircle2 size={18} />{notice}</p>}
       {linkedItem ? <p className="lifting-notice" role="status">Équipement sélectionné : {linkedItem.reference} <button type="button" disabled={busy || dirty} onClick={() => { const next = new URLSearchParams(searchParams); next.delete('item'); setSearchParams(next); }}>Afficher tout le registre</button></p> : null}
-      {!report ? <>
+      {!report || !selectedStatus ? <>
         <div className="lifting-summary"><div><strong>{activeItems.length}</strong><span>matériels en inventaire</span></div><div><strong>{inspections.filter((r) => r.status === 'draft').length}</strong><span>contrôles en cours</span></div><div><strong>{inspections.filter((r) => r.status === 'published').length}</strong><span>rapports finalisés</span></div></div>
         <div className="lifting-content"><div className="lifting-content-heading"><div className="lifting-view-switch" role="group" aria-label="Vue du registre"><button type="button" aria-label="Inventaire" aria-pressed={view === 'inventory'} onClick={() => setView('inventory')}><Package size={22} aria-hidden="true" /><span><strong>Inventaire</strong><small>Matériels et équipements</small></span><b>{loading ? '…' : activeItems.length}</b></button><button type="button" aria-label="Rapports de contrôle" aria-pressed={view === 'reports'} onClick={() => setView('reports')}><FileCheck2 size={22} aria-hidden="true" /><span><strong>Rapports de contrôle</strong><small>Suivi annuel et historique</small></span><b>{loading ? '…' : inspections.length}</b></button></div>{view === 'reports' && <div className="lifting-verifier"><span>Vérificateur</span><strong>{INSPECTOR}</strong></div>}</div>
           {loading ? <p className="lifting-empty" role="status">Chargement du registre…</p> : view === 'inventory' ? <>
             <LiftingFilters items={inventoryItems} query={query} type={accessoryType} onQuery={setQuery} onType={setAccessoryType} count={filtered.length} context="inventaire" />
             <div className="lifting-filter"><label className="lifting-toggle"><input type="checkbox" checked={showInactive} onChange={(e) => { setShowInactive(e.target.checked); setAccessoryType(''); }} /> Inclure les matériels supprimés</label></div>
             {!filtered.length ? <p className="lifting-empty">{query || accessoryType ? 'Aucun matériel ne correspond aux filtres.' : 'Aucun matériel dans cet inventaire.'}</p> : <>{groupByAccessory(filtered, (item) => item).map((group) => <section key={group.label} className="lifting-accessory-group" aria-label={group.label}><header><div><h3>{group.label}</h3><i lang="en">{group.definition?.en}</i></div><strong>{group.rows.length} matériel{group.rows.length > 1 ? 's' : ''}</strong></header><div className="lifting-item-list">{group.rows.map((item) => <article key={item.id} className={`lifting-item ${item.active ? liftingDeadline(item.inspection_due_on, today) : 'is-inactive'}`}><div className="lifting-id">{item.reference}</div><div className="lifting-item-main"><div className="lifting-item-title"><small>{accessoryLabel(item)}{!item.active ? ' · Supprimé de l’inventaire actif' : ''}</small><h3>{item.description}</h3></div><div className="lifting-item-metadata"><p>{item.location || 'Emplacement non renseigné'}{item.serial_number && ` · N° ${item.serial_number}`}</p><p className="lifting-lifecycle">Visite annuelle{item.commissioned_on && ` · Mise en service : ${formatLiftingDate(item.commissioned_on)}`}{item.last_control_on && ` · Dernier contrôle : ${formatLiftingDate(item.last_control_on)}`}</p>{item.active && <LiftingDueBadge date={item.inspection_due_on} today={today} />}</div><div className="lifting-item-details"><LiftingCertificates client={db} item={item} /><LiftingSourceDetails item={item} /></div></div><div className="lifting-cmu"><span>CMU</span><strong>{item.swl_tonnes === null ? '—' : `${item.swl_tonnes} t`}</strong></div>{(manager || (canRemoveItem && item.active)) && <div className="lifting-row-actions">{manager && item.active && <button type="button" className="sp-button sp-button--secondary lifting-transfer-button" aria-label={`Transférer ${item.reference}`} disabled={busy} onClick={() => { setError(''); setTransferItem(item); }}><ArrowRightLeft size={16} aria-hidden="true" />Transférer</button>}{manager && item.active && <button className="lifting-icon-button" title="Remplacer" aria-label={`Remplacer ${item.reference}`} disabled={busy} onClick={() => { setError(''); setReplacement(item); }}><RefreshCw size={17} /></button>}{manager && <button className="lifting-icon-button" title="Modifier" aria-label={`Modifier ${item.reference}`} disabled={busy || !catalogForCompany || Boolean(catalogForCompany.error)} onClick={() => { setError(''); setEditor({ id: item.id, draft: { ...item } }); }}><Pencil size={17} /></button>}{item.active && canRemoveItem ? <button className="lifting-icon-button" aria-label={`Supprimer ${item.reference}`} disabled={busy} onClick={() => { setError(''); setRemoveItem(item); }}><Trash2 size={17} /></button> : manager && !item.active ? <button className="lifting-icon-button" aria-label={`Restaurer ${item.reference}`} disabled={busy} onClick={() => void act(async () => { await setLiftingItemActive(db, item.id, true); setExpiryRevision((revision) => revision + 1); await reload(); })}><RotateCcw size={17} /></button> : null}</div>}</article>)}</div></section>)}</>}
-          </> : <><div className="lifting-filter"><label>Année<select value={year} onChange={(e) => setYear(e.target.value)}><option value="">Toutes les années</option>{[...new Set(inspections.map((r) => r.inspection_year))].map((y) => <option key={y}>{y}</option>)}</select></label></div>{!displayedReports.length && <p className="lifting-empty">Aucun rapport pour cette sélection. Démarrez un contrôle annuel pour préparer le premier rapport.</p>}{displayedReports.map((r) => <article className={`lifting-report-row ${liftingDeadline(r.expires_on, today)}`} key={r.id}><FileCheck2 /><div><h3>{KIND_LABELS[r.kind]} · {r.inspection_year} · LEV-{r.id}</h3><p>Émission : {formatLiftingDate(r.issued_on)}</p><LiftingDueBadge date={r.expires_on} today={today} /></div><span className={`lifting-status ${r.status} ${liftingDeadline(r.expires_on, today)}`}>{r.status === 'draft' ? 'Brouillon' : 'Finalisé'}</span><button className="secondary-button" disabled={busy} onClick={() => void openReport(r)}>{r.status === 'draft' ? 'Reprendre' : 'Consulter'}</button><button className="lifting-icon-button" disabled={busy} aria-label={`Télécharger le rapport LEV-${r.id} du ${formatLiftingDate(r.issued_on)}`} onClick={() => void exportReport(r)}><Download size={18} /></button>{manager && r.status === 'draft' && <button className="lifting-icon-button is-danger" disabled={busy} title="Supprimer le brouillon" aria-label={`Supprimer le brouillon LEV-${r.id}`} onClick={() => { setError(''); setRemoveDraft(r); }}><Trash2 size={18} /></button>}</article>)}</>}
+          </> : <>
+            <div className="lifting-filter">
+              <label>Année<select value={year} onChange={(e) => setYear(e.target.value)}>
+                <option value="">Toutes les années</option>
+                {[...new Set(inspections.map((r) => r.inspection_year))].sort((a, b) => b - a).map((y) => <option key={y}>{y}</option>)}
+              </select></label>
+            </div>
+            {!displayedReports.length && <p className="lifting-empty">Aucun rapport pour cette sélection. Démarrez un contrôle annuel pour préparer le premier rapport.</p>}
+            {displayedReports.map(({ report: r, status }) => (
+              <article className="lifting-report-row" data-report-status={status} aria-labelledby={`lifting-report-${r.id}`} key={r.id}>
+                <ReportSummary report={r} status={status} />
+                <div className="lifting-report-actions">
+                  <button className="secondary-button" disabled={busy} onClick={() => void openReport(r)}>{r.status === 'draft' ? 'Reprendre' : 'Consulter'}</button>
+                  <button className="lifting-icon-button" disabled={busy} aria-label={`Télécharger le rapport LEV-${r.id} du ${formatLiftingDate(r.issued_on)}`} onClick={() => void exportReport(r)}><Download size={18} /></button>
+                  {manager && r.status === 'draft' && <button className="lifting-icon-button is-danger" disabled={busy} title="Supprimer le brouillon" aria-label={`Supprimer le brouillon LEV-${r.id}`} onClick={() => { setError(''); setRemoveDraft(r); }}><Trash2 size={18} /></button>}
+                </div>
+              </article>
+            ))}
+          </>}
         </div>
       </> : <div className="lifting-content">
-        <div className={`lifting-report-heading ${liftingDeadline(report.expires_on, today)}`}><button className="secondary-button" disabled={busy || dirty} onClick={() => { setReport(null); setView('reports'); void reload(); }}><ArrowLeft size={16} /> Rapports</button><div><h2>Contrôle annuel {report.inspection_year} · LEV-{report.id}</h2><p>{vessel?.name} · {formatLiftingDate(report.issued_on)} → {formatLiftingDate(report.expires_on)}</p></div><LiftingDueBadge date={report.expires_on} today={today} /><span className={`lifting-status ${report.status} ${liftingDeadline(report.expires_on, today)}`}>{report.status === 'draft' ? 'Brouillon' : 'Finalisé'}</span></div>
+        <div className="lifting-report-heading" data-report-status={selectedStatus}>
+          <button className="secondary-button" disabled={busy || dirty} onClick={() => { setReport(null); setView('reports'); void reload(); }}><ArrowLeft size={16} /> Rapports</button>
+          <ReportSummary report={report} status={selectedStatus} vesselName={vessel?.name || report.vessel_snapshot.name} />
+        </div>
         <div className="lifting-progress">{report.source_label === 'PDF historique' && <p className="lifting-muted">Rapport historique importé. Les cases vides du document source restent non renseignées. Consultez le PDF original pour le contrôle signé.</p>}<div><strong>{report.source_label === 'PDF historique' ? `${entries.length} matériels dans le rapport source` : `${complete} / ${entries.length} matériels contrôlés`}</strong><span>{entries.filter(entryUnsatisfactory).length} résultats insatisfaisants</span></div><progress value={report.source_label === 'PDF historique' ? entries.length : complete} max={entries.length || 1} aria-label="Progression du contrôle" /></div>
         {report.status === 'draft' ? <LiftingControlForm key={`${report.id}-${formEpoch}`} entries={entries} busy={busy} error={error} onDirtyChange={setDirty} onSave={saveControls} /> : <LiftingPublishedControls key={report.id} entries={entries} />}
         {dirty && <p className="lifting-muted lifting-footnote">Enregistrez vos modifications avant de télécharger ou de classer le rapport.</p>}
-        <footer className="lifting-report-footer"><button className="secondary-button" disabled={busy || dirty} onClick={() => void exportReport(report)}><Download size={17} /> {report.status === 'draft' ? 'PDF brouillon' : 'Télécharger le PDF'}</button>{report.status === 'draft' && manager && <button className="primary-button" disabled={busy || dirty || !entries.length || complete !== entries.length} onClick={() => { setError(''); setPublishOpen(true); }}><FileCheck2 size={17} /> Finaliser et classer le rapport</button>}{report.status === 'published' && <Link className="primary-button" to="/modules/certificates">Voir dans Certificats flotte</Link>}</footer>
+        <footer className="lifting-report-footer"><button className="secondary-button" disabled={busy || dirty} onClick={() => void exportReport(report)}><Download size={17} /> {report.status === 'draft' ? 'PDF brouillon' : 'Télécharger le PDF'}</button>{report.status === 'draft' && manager && <button className="primary-button" disabled={busy || dirty || !entries.length || complete !== entries.length} onClick={() => { setError(''); setPublishOpen(true); }}><FileCheck2 size={17} /> Finaliser et classer le rapport</button>}{report.status === 'published' && selectedStatus !== 'archived' && <Link className="primary-button" to="/modules/certificates">Voir dans Certificats flotte</Link>}</footer>
         {report.status === 'draft' && !manager && <p className="lifting-muted lifting-footnote">La Direction ou l’Armement finalisera le rapport après vérification.</p>}
       </div>}
     </>}
@@ -331,6 +383,27 @@ export function LiftingPage({ client, roles, section = 'lifting' }: { client?: S
       {error && <p role="alert" className="lifting-error">{error}</p>}
     </AppDialog>}
     {removeItem && canRemoveItem && <AppDialog title={`Supprimer le matériel ${removeItem.reference} ?`} onClose={() => { setRemoveItem(null); setError(''); }} isBusy={busy} footer={<><button className="secondary-button" disabled={busy} onClick={() => setRemoveItem(null)}>Annuler</button><button className="primary-button" disabled={busy} onClick={() => void act(async () => { await setLiftingItemActive(db, removeItem.id, false); setExpiryRevision((revision) => revision + 1); setRemoveItem(null); await reload(); setNotice('Matériel retiré de l’inventaire actif.'); })}>Supprimer de l’inventaire</button></>}><p>Le matériel sera retiré des prochains contrôles. Les rapports existants seront conservés et le matériel pourra être restauré.</p>{error && <p role="alert" className="lifting-error">{error}</p>}</AppDialog>}
-    {publishOpen && report && <AppDialog title="Finaliser et classer le rapport" onClose={() => { setPublishOpen(false); setError(''); }} isBusy={busy} footer={<><button className="secondary-button" disabled={busy} onClick={() => setPublishOpen(false)}>Annuler</button><button className="primary-button" disabled={busy} onClick={() => void act(async () => { const stamp = await loadLiftingStamp(db, report.company_id); const pdf = await buildLiftingPdf(report, entries, stamp); await publishLiftingInspection(db, report, pdf.blob, pdf.filename); setExpiryRevision((revision) => revision + 1); const loaded = await fetchLiftingRegister(db, report.vessel_id, report.kind); setInspections(loaded.inspections); setReport(loaded.inspections.find((r) => r.id === report.id) || report); setPublishOpen(false); setNotice('Rapport finalisé et ajouté aux Certificats flotte du navire.'); })}>{busy ? 'Classement en cours…' : 'Finaliser le rapport'}</button></>}><p>Le rapport portera le nom et le tampon d’<strong>{INSPECTOR}</strong>. Vérifiez le PDF brouillon avant de finaliser.</p><p><strong>{report.vessel_snapshot.name}</strong> · Émission : {formatLiftingDate(report.issued_on)} · Échéance : {formatLiftingDate(report.expires_on)}</p><p>Il sera conservé dans « Certificats flotte », catégorie {report.kind === 'towing' ? '08.5 - Remorques' : '08.3 - Accessoires de levage'}, et ce contrôle ne sera plus modifiable.</p>{error && <p role="alert" className="lifting-error">{error}</p>}</AppDialog>}
+    {publishOpen && report && <AppDialog title="Finaliser et classer le rapport" onClose={() => { setPublishOpen(false); setError(''); }} isBusy={busy} footer={<>
+      <button className="secondary-button" disabled={busy} onClick={() => setPublishOpen(false)}>Annuler</button>
+      <button className="primary-button" disabled={busy} onClick={() => void act(async () => {
+        const stamp = await loadLiftingStamp(db, report.company_id);
+        const pdf = await buildLiftingPdf(report, entries, stamp);
+        await publishLiftingInspection(db, report, pdf.blob, pdf.filename);
+        setExpiryRevision((revision) => revision + 1);
+        const loaded = await fetchLiftingRegister(db, report.vessel_id, report.kind);
+        const published = liftingReportHistory(loaded.inspections, today).find((row) => row.report.id === report.id);
+        setInspections(loaded.inspections);
+        setReport(published?.report || null);
+        setPublishOpen(false);
+        setNotice(published?.status === 'archived'
+          ? 'Rapport finalisé et archivé. Un rapport plus récent figure déjà dans Certificats flotte.'
+          : 'Rapport finalisé et ajouté aux Certificats flotte du navire.');
+      })}>{busy ? 'Classement en cours…' : 'Finaliser le rapport'}</button>
+    </>}>
+      <p>Le rapport portera le nom et le tampon d’<strong>{INSPECTOR}</strong>. Vérifiez le PDF brouillon avant de finaliser.</p>
+      <p><strong>{report.vessel_snapshot.name}</strong> · Émission : {formatLiftingDate(report.issued_on)} · Échéance : {formatLiftingDate(report.expires_on)}</p>
+      <p>Seul le rapport publié dont la date d’émission est la plus récente figure dans « Certificats flotte », catégorie {report.kind === 'towing' ? '08.5 - Remorques' : '08.3 - Accessoires de levage'}. Ce contrôle ne sera plus modifiable.</p>
+      {error && <p role="alert" className="lifting-error">{error}</p>}
+    </AppDialog>}
   </section>;
 }

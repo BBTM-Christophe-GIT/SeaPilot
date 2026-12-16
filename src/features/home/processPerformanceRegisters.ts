@@ -6,6 +6,7 @@ import type { ProcessPerformanceScope } from './processPerformanceScope';
 import { PHARMACY_ALERT_DAYS, pharmacyExpiryStatus, pharmacyItemExpiryStatus, pharmacyStockStatus, type PharmacyItem } from '../pharmacy/pharmacyModel';
 import { countVesselExpiries, VESSEL_EXPIRY_ALERT_DAYS } from '../fleet/vesselExpiryAlerts';
 import { fleetAssetKind } from '../fleet/fleetDisplay';
+import { LIFTING_REGISTER_TITLE } from '../lifting/liftingSections';
 import { buildExercisePerformance, validateExerciseSnapshot } from './exercisePerformance';
 export { buildExercisePerformance, type ExercisePerformanceSnapshot } from './exercisePerformance';
 
@@ -34,7 +35,7 @@ function cached<T>(cache: RegisterPerformanceCache | undefined, key: string, loa
 type RegisterKey = 'chemicals' | 'emergencyExercises' | 'lsa' | 'pharmacy' | 'lifting' | 'towing';
 const NAMES: Record<RegisterKey, string> = {
   chemicals: 'Produits chimiques', emergencyExercises: 'Exercices d’urgence', lsa: 'Registre LSA',
-  pharmacy: 'Pharmacie', lifting: 'Apparaux de levage', towing: 'Registre des remorques',
+  pharmacy: 'Pharmacie', lifting: LIFTING_REGISTER_TITLE, towing: 'Registre des remorques',
 };
 const PAGE = 500;
 const pct = (ok: number, total: number): number | null => total ? Math.round(100 * ok / total) : null;
@@ -188,7 +189,7 @@ async function lifting(client: SupabaseClient, scope: ProcessPerformanceScope, t
   const values = items.map((item) => deadlineValue({ ...item, title: item.reference, expires_on: item.inspection_due_on }, today));
   const tasks: ProcessPerformanceTask[] = items.flatMap((item, index) => values[index] === 100 ? [] : [{
     id: `lifting-${item.id}`, title: `${item.reference || 'Équipement'}${values[index] === null ? ' · contrôle à dater' : ''}`,
-    context: `${vesselName(vessels, item.vessel_id)} · ${item.kind === 'towing' ? 'Remorques' : 'Apparaux de levage'}`,
+    context: `${vesselName(vessels, item.vessel_id)} · ${item.kind === 'towing' ? 'Remorques' : 'Accessoires de levage'}`,
     state: values[index] === 0 ? 'overdue' : 'unplanned', dueOn: dateValid(item.inspection_due_on) ? item.inspection_due_on : '', scheduledOn: '', location: '',
     to: `/modules/lifting/${item.kind === 'towing' ? 'remorques' : 'apparaux'}?vessel=${item.vessel_id}&item=${item.id}`,
   }]);
@@ -202,10 +203,10 @@ async function lifting(client: SupabaseClient, scope: ProcessPerformanceScope, t
         if (!subset.length) return !cache?.archiveThrough && kind === 'towing' && fleetAssetKind(vessel) === 'vessel' ? [0] : [];
         return [subset.reduce((sum, item) => sum + (deadlineValue({ ...item, title: item.reference, expires_on: item.inspection_due_on }, today) ?? 0), 0) / subset.length];
       });
-      const criterion = { id: kind === 'towing' ? 'towing-controls' : 'lifting-controls', label: kind === 'towing' ? 'Registre et contrôles des remorques' : 'Contrôles des apparaux de levage', weight: 100,
+      const criterion = { id: kind === 'towing' ? 'towing-controls' : 'lifting-controls', label: kind === 'towing' ? 'Registre et contrôles des remorques' : 'Contrôles des accessoires de levage', weight: 100,
         score: perVessel.length ? Math.round(perVessel.reduce((sum, value) => sum + value, 0) / perVessel.length) : null,
         detail: 'Moyenne par unité et catégorie. À jour = 100, à 30 jours = 50, contrôle échu ou non daté = 0. '
-          + (kind === 'towing' ? 'Registre absent sur un navire autorisé = 0 ; il ne disparaît pas derrière les apparaux présents.' : 'Aucun apparau identifié : non applicable. Un brouillon ne renouvelle pas le contrôle.') };
+          + (kind === 'towing' ? 'Un registre de remorques absent sur un navire autorisé vaut 0, même si ses accessoires de levage sont à jour.' : 'Sans accessoire de levage identifié, le critère est non applicable. Un brouillon ne renouvelle pas le contrôle.') };
       const categoryValues = items.filter((item) => item.kind === kind).map((item) => deadlineValue({ ...item, title: item.reference, expires_on: item.inspection_due_on }, today));
       const summary = `${kind === 'towing' ? `${missingTowing.length} registre(s) absent(s) · ` : ''}${categoryValues.filter((value) => value === 0).length} contrôle(s) échu(s) · ${categoryValues.filter((value) => value === 50).length} à prévoir · ${categoryValues.filter((value) => value === null).length} non daté(s)`;
       return result(kind, summary, [criterion], tasks.filter((task) => task.to.startsWith(`/modules/lifting/${kind === 'towing' ? 'remorques' : 'apparaux'}`)));

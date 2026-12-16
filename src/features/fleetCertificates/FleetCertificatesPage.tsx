@@ -19,7 +19,7 @@ import {
   fetchFleetCertificateDocumentNames, fetchFleetCertificates, fetchFleetCertificateVersions,
   FleetCertificateRenewalReceiptError,
   getDefaultFleetCertificateExpiryDate,
-  getEffectiveFleetCertificateStatus, openFleetCertificateDocument, submitFleetCertificateRenewal,
+  getEffectiveFleetCertificateStatus, loadFleetCertificatePreview, submitFleetCertificateRenewal,
   normalizeFleetCertificateDocumentName, prepareFleetCertificateDownload, updateFleetCertificateDocumentMetadata,
   type CreateFleetCertificateDocumentInput, type FleetCertificateRecord, type FleetCertificateVersion,
   type UpdateFleetCertificateDocumentMetadataInput,
@@ -745,14 +745,25 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
       return;
     }
     let cancelled = false;
+    let copyUrl: string | undefined;
     setPreviewUrl('');
     setPreviewError('');
     setIsPreviewLoading(true);
-    openFleetCertificateDocument(effectiveClient, previewCertificate)
-      .then((url) => { if (!cancelled) setPreviewUrl(url); })
+    loadFleetCertificatePreview(effectiveClient, previewCertificate)
+      .then((preview) => {
+        if (cancelled) return;
+        if (typeof preview === 'string') setPreviewUrl(preview);
+        else {
+          copyUrl = URL.createObjectURL(preview);
+          setPreviewUrl(copyUrl);
+        }
+      })
       .catch((caught) => { if (!cancelled) setPreviewError(caught instanceof Error ? caught.message : 'Aperçu indisponible.'); })
       .finally(() => { if (!cancelled) setIsPreviewLoading(false); });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (copyUrl) URL.revokeObjectURL(copyUrl);
+    };
   }, [effectiveClient, previewCertificate, previewVisible, renewalPreview, pendingPreviewUnresolved]);
 
   const pendingCertificateId = selectedCertificate?.status === 'pending_validation' ? selectedCertificate.id : null;

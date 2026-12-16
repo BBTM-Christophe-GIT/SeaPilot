@@ -56,18 +56,19 @@ export function createLiftingPreviewClient(options: { roles?: RoleKey[]; inspect
   const entries: InspectionEntry[] = [];
   const categories: (LiftingInspectionCategoryRow & { company_id: number })[] = [];
   let nextReportId = 1; let nextEntryId = 1;
-  if (options.fleet) for (const vessel of vessels) for (const year of [2025, 2026]) {
+  if (options.fleet) for (const vessel of vessels) for (const year of [2024, 2025, 2026]) {
+    const published = year < 2026;
     const report: LiftingInspection = {
       id: nextReportId++, company_id: 1, vessel_id: vessel.id, kind: 'lifting', inspection_year: year,
       issued_on: `${year}-09-09`, expires_on: `${year + 1}-09-09`, inspector_name: INSPECTOR,
-      status: year === 2025 ? 'published' : 'draft', revision: 1, vessel_snapshot: vessel,
+      status: published ? 'published' : 'draft', revision: 1, vessel_snapshot: vessel,
       notes: 'Rapport de démonstration', certificate_id: null, storage_path: null,
-      published_at: year === 2025 ? '2025-09-09T12:00:00Z' : null,
+      published_at: published ? `${year}-09-09T12:00:00Z` : null,
     };
     reports.push(report);
     items.filter((item) => item.vessel_id === vessel.id && item.kind === 'lifting').forEach((item) => entries.push({
       id: nextEntryId++, inspection_id: report.id, item_id: item.id, item_snapshot: structuredClone(item),
-      condition: year === 2025 ? 'good' : 'pending', checks: defaultChecks(item), checklist_version: 2, observations: '',
+      condition: published ? 'good' : 'pending', checks: defaultChecks(item), checklist_version: 2, observations: '',
     }));
   }
   const certificates: LiftingCertificate[] = [];

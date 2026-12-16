@@ -18,7 +18,7 @@ export async function buildLiftingPaperPdf(vessel: LiftingVessel, kind: LiftingK
   const generatedLabel = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' }).format(generatedAt);
   const [{ jsPDF }, { autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
   const pdf = new jsPDF({ format: 'a4', orientation: 'landscape', unit: 'mm', compress: true });
-  const register = kind === 'lifting' ? 'Apparaux de levage' : 'Remorques';
+  const register = kind === 'lifting' ? 'Accessoires de levage' : 'Remorques';
   pdf.setProperties({ title: `Fiche de contrôle papier - ${vessel.name} - ${register}`, subject: 'Inventaire actif : saisie manuelle avant report dans SeaPilot', creator: 'SeaPilot' });
   const codes = kind === 'lifting' ? ['EG', 'ID', 'V1', 'V2', 'V3', 'V4', 'V5'] as const : ['EG', 'NID', 'V1', 'V2', 'V3', 'V4', 'V5'] as const;
   const lastY = () => (pdf as PdfDocument & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 35;

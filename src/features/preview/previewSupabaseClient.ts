@@ -1,4 +1,5 @@
 import { ACTION_PLAN_FLEET_PREVIEW, ACTION_PLAN_PREVIEW_VESSELS } from './actionPlanFleetPreview';
+import { LIFTING_REGISTER_TITLE } from '../lifting/liftingSections';
 import { ORG_HIERARCHY_DEMO } from '../organigramme/organigrammeFixtures';
 import { ORG_CARD_COLORS, type OrgCardColor } from '../organigramme/organigrammeCardColors';
 import { PRIMARY_ORG_CHART, type OrgChart, type OrgData, type OrgRank, type OrgSupport } from '../organigramme/organigrammeModel';
@@ -288,7 +289,7 @@ function createPreviewFleetCertificates() {
     { key: '05-safety-plan', label: '05 - Safety Plan', titles: ['Safety Plan'] },
     { key: '06-incendie', label: '06 - Incendie', titles: ['Visite Extinction Fixe et Portatif', 'Certificat extincteurs', 'Rapport installation incendie'] },
     { key: '07-lsa', label: '07 - LSA', titles: ['Certificat Radeau', 'Certificat brassières', 'Rapport moyens de sauvetage'] },
-    { key: '08-levage', label: '08 - Levage', titles: ['Registre des Apparaux de Levage', 'Certificat grue', 'Certificat bossoir', 'Rapport palans', 'Rapport accessoires de levage'] },
+    { key: '08-levage', label: '08 - Levage', titles: [LIFTING_REGISTER_TITLE, 'Certificat grue', 'Certificat bossoir', 'Rapport palans', 'Rapport accessoires de levage'] },
     { key: '09-anfr', label: '09 - ANFR', titles: ['Licence Radio', 'Rapport Visite Radio'] },
     { key: '10-dotation-medicale', label: '10 - Dotation Médicale', titles: ['Dotation médicale'] },
     { key: '11-analyse-eau', label: '11 - Analyse Eau', titles: ['Analyse eau potable', 'Analyse légionelles', 'Rapport sanitaire'] },
@@ -323,8 +324,8 @@ function createPreviewFleetCertificates() {
       vessel_id: vessel.id,
       vessel_name: vessel.name,
       vessel: previewCertificateVesselRelation(vessel),
-      category_key: category.key,
-      category_label: category.label,
+      category_key: title === LIFTING_REGISTER_TITLE ? '08-3-accessoires-levage' : category.key,
+      category_label: title === LIFTING_REGISTER_TITLE ? '08.3 - Accessoires de levage' : category.label,
       document_title: title,
       title,
       status: expired ? 'expired' : renewalDue ? 'renew_due' : 'valid',

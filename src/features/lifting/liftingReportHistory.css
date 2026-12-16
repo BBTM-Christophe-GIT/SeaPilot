@@ -1,0 +1,79 @@
+/* The same status colors apply to the list and the open report. */
+.lifting-page [data-report-status="valid"] { --report-accent: var(--sp-success); }
+.lifting-page [data-report-status="soon"] { --report-accent: var(--sp-warning); }
+.lifting-page [data-report-status="expired"] { --report-accent: var(--sp-danger); }
+.lifting-page [data-report-status="draft"] { --report-accent: var(--sp-primary); }
+.lifting-page [data-report-status="archived"] { --report-accent: var(--sp-muted); }
+
+.lifting-page [data-report-status] {
+  flex-wrap: wrap;
+  gap: var(--sp-space-3);
+  padding: var(--sp-space-4);
+  border-inline-start: 4px solid var(--report-accent);
+  background: color-mix(in srgb, var(--report-accent) 6%, var(--sp-surface));
+}
+
+.lifting-page [data-report-status="archived"] {
+  border-inline-start-color: var(--sp-border-strong);
+  background: var(--sp-canvas);
+}
+
+.lifting-page [data-report-status="archived"] :is(h2, h3) {
+  color: var(--sp-muted);
+  font-weight: 550;
+}
+
+.lifting-page .lifting-report-summary {
+  flex: 1 1 320px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lifting-report-indicators,
+.lifting-report-summary p,
+.lifting-report-row > .lifting-report-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-space-1) var(--sp-space-3);
+  flex-wrap: wrap;
+}
+
+.lifting-report-indicators {
+  margin-bottom: var(--sp-space-2);
+  color: color-mix(in srgb, var(--report-accent) 82%, var(--sp-heading));
+  font-size: .8125rem;
+}
+
+.lifting-report-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-space-1);
+  padding: var(--sp-space-1) var(--sp-space-2);
+  border-radius: var(--sp-pill-radius);
+  background: color-mix(in srgb, var(--report-accent) 90%, var(--sp-heading));
+  color: var(--sp-surface);
+  font-size: .75rem;
+  font-weight: 650;
+}
+
+.lifting-page .lifting-report-summary p {
+  color: var(--sp-muted);
+  line-height: 1.5;
+}
+
+.lifting-page [data-report-status="soon"] p span:last-child {
+  color: var(--sp-warning);
+  font-weight: 650;
+}
+
+.lifting-report-row > .lifting-report-actions {
+  flex: none;
+  gap: var(--sp-space-2);
+  max-width: 100%;
+}
+
+@media (max-width: 680px) {
+  .lifting-page .lifting-report-summary { flex-basis: 100%; }
+  .lifting-report-actions .secondary-button { flex: 1; }
+  .lifting-report-row > .lifting-report-actions { width: 100%; }
+}

@@ -196,6 +196,10 @@ begin
   execute 'set local role authenticated';
   certificate := public.publish_lifting_inspection(inspection,revision,path,'LVT - Lifting fixture - 2031.pdf',100);
   assert certificate=public.publish_lifting_inspection(inspection,revision,path,'LVT - Lifting fixture - 2031.pdf',100), 'Retry must reuse the certificate';
+  assert exists(select 1 from public.fleet_certificates where id=certificate
+    and document_title='Registre des Accessoires de Levage' and title=document_title
+    and file_name='LVT - Registre des Accessoires de Levage - 2031-03-05 - LEV-'||inspection||'.pdf'),
+    'A legacy client cannot publish a stale accessory report name';
   assert (select count(*) from public.fleet_certificates where id=certificate and vessel_id=vessel and issued_on=date '2031-03-05' and expires_on=date '2032-03-05' and category_key='08-3-accessoires-levage')=1, 'Fleet certificate vessel, dates and category';
   assert (select count(*) from public.fleet_certificate_versions where certificate_id=certificate and storage_path=path and is_current)=1, 'Fleet document version created';
   begin
@@ -252,6 +256,7 @@ begin
     execute 'set local role authenticated';
     towing_certificate:=public.publish_lifting_inspection(towing_report,result,towing_path,'LVT - Remorques - LEV-'||towing_report||'.pdf',100);
     assert exists(select 1 from public.fleet_certificates where id=towing_certificate and company_id=c and vessel_id=vessel
+      and title='Registre de suivi des remorques' and file_name='LVT - Remorques - LEV-'||towing_report||'.pdf'
       and is_active_fleet and category_key='08-5-remorques' and storage_path=towing_path and issued_on='2031-03-05' and expires_on='2032-03-05'),
       'Towing PDF filed separately with the inspection dates';
     if towing_report=first_towing then first_towing_certificate:=towing_certificate; end if;

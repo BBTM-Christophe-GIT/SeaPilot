@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { downloadLiftingReport, isLiftingReportPath, liftingReportCopy } from '../lifting/liftingReportCopy';
 import type { FleetCertificateVesselType } from './fleetCertificateCategoryQueries';
 
 export const FLEET_CERTIFICATE_BUCKET = 'fleet-certificates';
@@ -468,6 +469,17 @@ export async function openFleetCertificateDocument(
   return data.signedUrl;
 }
 
+function isLiftingRegister(document: FleetCertificateRecord): boolean {
+  return document.categoryKey === '08-3-accessoires-levage' && document.storageBucket === FLEET_CERTIFICATE_BUCKET
+    && isLiftingReportPath(document.storagePath);
+}
+
+export function loadFleetCertificatePreview(client: SupabaseClient, document: FleetCertificateRecord): Promise<string | Blob> {
+  return isLiftingRegister(document)
+    ? downloadLiftingReport(client, document.storagePath)
+    : openFleetCertificateDocument(client, document);
+}
+
 function downloadNamePart(value: string): string {
   return value.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/\.+$/, '').trimEnd();
 }
@@ -509,7 +521,8 @@ export async function prepareFleetCertificateDownload(
     }
     const { data, error } = await client.storage.from(certificate.storageBucket).download(certificate.storagePath);
     if (error || !data?.size) throw error || new Error(`Impossible de télécharger « ${certificate.documentTitle} ».`);
-    return { blob: data, fileName: fleetCertificateDownloadName(certificate, data) };
+    const blob = isLiftingRegister(certificate) ? await liftingReportCopy(data, certificate.storagePath) : data;
+    return { blob, fileName: fleetCertificateDownloadName(certificate, blob) };
   }));
 
   if (documents.length === 1) return documents[0];

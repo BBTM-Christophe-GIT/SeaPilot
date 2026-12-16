@@ -148,11 +148,7 @@ export async function publishLiftingInspection(client: SupabaseClient, inspectio
   if (error) throw error;
   return data as number;
 }
-export async function downloadLiftingReport(client: SupabaseClient, path: string): Promise<Blob> {
-  const { data, error } = await client.storage.from('fleet-certificates').download(path);
-  if (error || !data) throw error || new Error('Rapport introuvable.');
-  return data;
-}
+export { downloadLiftingReport } from './liftingReportCopy';
 export async function loadLiftingStamp(client: SupabaseClient, companyId: number): Promise<Uint8Array> {
   const { data, error } = await client.storage.from('lifting-assets').download(`${companyId}/antoine-monceaux.png`);
   if (error || !data) throw new Error('Le tampon du vérificateur est indisponible. Le rapport reste en brouillon.');

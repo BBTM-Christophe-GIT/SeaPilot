@@ -57,7 +57,9 @@ describe('recorded lifting control points in PDFs', () => {
     const { blob, filename } = await buildLiftingPdf(report, [first, second, third], stamp);
     const { pdf, pageText } = await readPdf(blob);
 
-    expect(filename).not.toContain('BROUILLON');
+    expect(filename).toBe('DEMO - Registre des Accessoires de Levage - 2026-11-29 - LEV-1.pdf');
+    expect(pdf.getTitle()).toBe('Registre des Accessoires de Levage');
+    for (const page of pageText) expect(page).toContain('REGISTRE DES ACCESSOIRES DE LEVAGE');
     expect(pageText[0]).toContain('GRAPPIN 244');
     expect(pageText[0]).toContain('(OK)');
     const expandedNotice = pageText.at(-2)!;

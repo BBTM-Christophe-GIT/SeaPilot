@@ -1,5 +1,6 @@
 import type { RoleKey } from '../permissions/roles';
 import type { FleetAssetKind } from '../fleet/fleetDisplay';
+import { LIFTING_REGISTER_TITLE } from './liftingSections';
 import { applicableCodes, CONTROL_CODES, type AccessoryItem, type LiftingControlPoint, type TowingType } from './liftingControls';
 
 export type LiftingKind = 'lifting' | 'towing';
@@ -14,7 +15,7 @@ export const CONDITION_LABELS: Record<ItemCondition, string> = {
 };
 export const DECISIONS = ['good', 'repair', 'withdrawn'] as const;
 export const CHECK_LABELS: Record<CheckValue, string> = { pending: 'À vérifier', ok: 'Satisfaisant', defect: 'Défaut', na: 'Sans objet' };
-export const KIND_LABELS: Record<LiftingKind, string> = { lifting: 'Registre des Apparaux de Levage', towing: 'Remorques' };
+export const KIND_LABELS: Record<LiftingKind, string> = { lifting: LIFTING_REGISTER_TITLE, towing: 'Remorques' };
 export interface LiftingVessel {
   id: number; company_id: number; name: string; acronym: string; registration_number: string;
   call_sign: string; registration_port: string;

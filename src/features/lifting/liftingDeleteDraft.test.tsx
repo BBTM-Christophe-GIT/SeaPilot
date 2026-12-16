@@ -71,7 +71,7 @@ describe('draft-only inspection deletion', () => {
     render(<MemoryRouter><LiftingPage client={client} roles={['admin']} /></MemoryRouter>);
     await screen.findByText('ÉLINGUE TEXTILE RONDE — 3 M');
     await user.click(screen.getByRole('button', { name: 'Rapports de contrôle' }));
-    expect(await screen.findByText('Finalisé')).toBeInTheDocument();
+    expect(await screen.findByText('Dernier rapport publié')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Supprimer le brouillon/ })).not.toBeInTheDocument();
     const report = (await fetchLiftingRegister(client, demoVessel.id, 'lifting')).inspections[0];
     const rpc = vi.spyOn(client, 'rpc');
