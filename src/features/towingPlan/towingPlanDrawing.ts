@@ -62,7 +62,7 @@ function diagram(doc: jsPDF, plan: TowingDraft, drawing?: Uint8Array) {
   } else {
     box(x, mid - 24, width, 48, .3);
     text(plan.vessel, x + width / 2, mid - 9, 17, true, detail, 'center');
-    text('Vue de pont à fournir', x + width / 2, mid + 12, 12, false, detail, 'center');
+    text('Vue de pont indisponible', x + width / 2, mid + 12, 12, false, detail, 'center');
   }
   doc.setLineDashPattern([3, 1, .6, 1], 0);
   line(15, mid, 218, mid, .18);
@@ -113,10 +113,15 @@ function diagram(doc: jsPDF, plan: TowingDraft, drawing?: Uint8Array) {
     doc.setFillColor(blue).circle(point, endY, .84, 'F');
     badge(index + 1, tagX, 63, 5.7, true);
   });
-  text('TRAIN DE REMORQUE', 16, 212, 9.5, true, detail);
-  line(58, 211, 210, 211);
-  text(plan.vessel, 222, 212, 9.5, true, detail);
-  line(222 + doc.getTextWidth(plan.vessel) + 5, 211, 403, 211);
+  function caption(label: string, center: number, start: number, end: number) {
+    text(label, center, 212, 9.5, true, detail, 'center');
+    const gap = doc.getTextWidth(label) / 2 + 5;
+    line(start, 211, center - gap, 211);
+    line(center + gap, 211, end, 211);
+  }
+  // From the outer edge of the two eyes to the end of the cable, then the ship.
+  caption('TRAIN DE REMORQUE', (26 + 220) / 2, 16, 210);
+  caption(plan.vessel, x + width / 2, 222, 403);
 }
 
 function schedule(doc: jsPDF, rows: Marker[]) {

@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { Archive, ChevronRight, CircleCheck, FileDown, FilePlus2, FolderInput, History, Maximize2, Plus, Save, TriangleAlert } from 'lucide-react';
+import { Archive, ChevronRight, CircleCheck, FileDown, FilePlus2, History, Maximize2, Plus, Save, TriangleAlert } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
 import { downloadBlob } from '../../lib/elementPng';
 import { normalizeFleetName } from '../fleet/fleetDisplay';
 import { FleetCertificatePdfPreview } from '../fleetCertificates/FleetCertificatePdfPreview';
 import type { AppShellOutletContext } from '../shell/AppShell';
-import { TowingAssetsDialog, loadTowingAssets, type TowingAssets } from './TowingAssetsDialog';
 import { TowingMarkerDialog, rep } from './TowingMarkerDialog';
+import { loadTowingAssets, type TowingAssets } from './towingPlanAssets';
 import { makeTowingDrawing } from './towingPlanDrawing';
 import { exportTowingPlan, towingPlanWarnings } from './towingPlanExport';
 import { marker, matchEquipment, newTowingPlan, readTowingPlan, type TowingDraft } from './towingPlanModel';
@@ -19,7 +19,7 @@ import './towingPlan.css';
 type Session = Required<Pick<AppShellOutletContext, 'client' | 'userId'>>;
 type Sources = TowingAssets & { logo?: Uint8Array };
 type Loaded = { inventory: TowingPlanInventory; assets: Sources; versions: TowingPlanVersion[]; local: boolean };
-type Modal = 'assets' | 'history' | 'preview' | 'pdf' | 'zip' | { index: number; adding: boolean };
+type Modal = 'history' | 'preview' | 'pdf' | 'zip' | { index: number; adding: boolean };
 type Selection = { vessel: LiftingVessel; version?: TowingPlanVersion };
 
 function errorText(reason: unknown) {
@@ -48,8 +48,10 @@ function Drawing({ plan, assets }: { plan: TowingDraft; assets: Sources }) {
       window.clearTimeout(timeout);
     };
   }, [plan, assets]);
-  // Keep the displayed PDF alive until its replacement has actually mounted.
-  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  // PDF.js cancels its pending reads asynchronously when a drawing is replaced.
+  useEffect(() => () => {
+    if (url) window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, [url]);
   return <div className="tp-paper">{error ? <p role="alert">{error}</p> : url
     ? <FleetCertificatePdfPreview key={url} url={url} title={plan.title}/>
     : <p role="status">Préparation du dessin…</p>}</div>;
@@ -70,7 +72,7 @@ function Workspace({ client, userId }: Session) {
   const [vessel, setVessel] = useState<LiftingVessel>();
   const [loaded, setLoaded] = useState<Loaded>();
   const [error, setError] = useState('');
-  const [retry, setRetry] = useState(0);
+  const [retry, setRetry] = useState<{ vesselId?: number }>();
 
   useEffect(() => {
     let active = true;
@@ -78,7 +80,7 @@ function Workspace({ client, userId }: Session) {
       if (!active) return;
       if (!list.length) throw new Error('Aucun remorqueur accessible pour ce compte.');
       setVessels(list);
-      setVessel(list.find(v => normalizeFleetName(v.name) === 'LE ROZEL') ?? list[0]);
+      setVessel(list.find(v => v.id === retry?.vesselId) ?? list.find(v => normalizeFleetName(v.name) === 'LE ROZEL') ?? list[0]);
     }).catch(reason => { if (active) setError(errorText(reason)); });
     return () => { active = false; };
   }, [client, retry]);
@@ -88,7 +90,7 @@ function Workspace({ client, userId }: Session) {
     let active = true;
     void Promise.all([
       fetchTowingPlanInventory(client, vessel), loadPlanHistory(client, userId, vessel.id),
-      loadTowingAssets(userId, normalizeFleetName(vessel.name)), logoBytes().catch(() => undefined),
+      loadTowingAssets(client, vessel.id), logoBytes().catch(() => undefined),
     ]).then(([inventory, history, assets, logo]) => {
       if (active) setLoaded({ inventory, ...history, assets: { ...assets, logo } });
     }).catch(reason => { if (active) setError(errorText(reason)); });
@@ -104,11 +106,11 @@ function Workspace({ client, userId }: Session) {
     <button className="sp-button sp-button--secondary" type="button" onClick={() => {
       setError('');
       setVessel(undefined);
-      setRetry(retry + 1);
+      setRetry({ vesselId: vessel?.id });
     }}>Réessayer</button>
     {vessels.filter(v => v.id !== vessel?.id).map(v => <button key={v.id} className="sp-button sp-button--secondary" type="button" onClick={() => switchVessel(v)}>{v.name}</button>)}
   </div>;
-  if (!loaded || loaded.inventory.vessel.id !== vessel?.id) return <p className="admin-state" role="status">Chargement des registres et des versions…</p>;
+  if (!loaded || loaded.inventory.vessel.id !== vessel?.id) return <p className="admin-state" role="status">Chargement des registres, des versions et des pièces partagées…</p>;
   return <Editor key={vessel.id} initial={loaded} client={client} userId={userId} vessels={vessels} switchVessel={switchVessel}/>;
 }
 
@@ -119,11 +121,10 @@ interface EditorProps extends Session {
 }
 
 function Editor({ initial, client, userId, vessels, switchVessel }: EditorProps) {
-  const { inventory, local } = initial;
+  const { inventory, assets, local } = initial;
   const { vessel, items, latestInspection } = inventory;
   const name = normalizeFleetName(vessel.name);
   const [versions, setVersions] = useState(initial.versions);
-  const [assets, setAssets] = useState(initial.assets);
   const [plan, setPlan] = useState(() => newTowingPlan(name));
   const [planId, setPlanId] = useState((): string => crypto.randomUUID());
   const [dirty, setDirty] = useState(false);
@@ -211,9 +212,6 @@ function Editor({ initial, client, userId, vessels, switchVessel }: EditorProps)
         <ModuleRibbonCommand icon={<Save/>} label={'Enregistrer V' + rep(nextVersion)} disabled={disabled || untitled || (!!latest && !dirty)} onClick={save}/>
         <ModuleRibbonCommand icon={<History/>} label="Versions" count={versions.length} disabled={disabled} onClick={() => setModal('history')}/>
       </ModuleRibbonGroup>
-      <ModuleRibbonGroup label="Documents">
-        <ModuleRibbonCommand icon={<FolderInput/>} label="Importer les sources" disabled={disabled} onClick={() => setModal('assets')}/>
-      </ModuleRibbonGroup>
       <ModuleRibbonGroup label="Exporter">
         <ModuleRibbonCommand icon={<FileDown/>} label="PDF unique" disabled={disabled || untitled} onClick={() => requestExport('pdf')}/>
         <ModuleRibbonCommand icon={<Archive/>} label="PDF séparés" title="Télécharger les PDF dans une archive ZIP" disabled={disabled || untitled} onClick={() => requestExport('zip')}/>
@@ -263,7 +261,8 @@ function Editor({ initial, client, userId, vessels, switchVessel }: EditorProps)
         <div className="tp-summary">
           <span>{count} certificat{count > 1 ? 's' : ''}</span>
           <span>{latestInspection?.storage_path ? 'Registre LEV-' + latestInspection.id : 'Inventaire'}</span>
-          <span className={assets.apave ? 'tp-ok' : 'tp-caution'}>APAVE {assets.apave ? 'joint' : 'à importer'}</span>
+          <span className={assets.drawing?.length ? 'tp-ok' : 'tp-caution'}>Vue de pont {assets.drawing?.length ? 'disponible' : 'indisponible'}</span>
+          <span className={assets.apave?.length ? 'tp-ok' : 'tp-caution'}>APAVE {assets.apave?.length ? 'joint' : 'indisponible'}</span>
         </div>
         {warnings.length ? <details className="tp-review"><summary><TriangleAlert size={16}/>{warnings.length} point{warnings.length > 1 ? 's' : ''} à vérifier avant export</summary>
           <ul>{warnings.map((text, i) => <li key={i}>{text}</li>)}</ul>
@@ -273,8 +272,6 @@ function Editor({ initial, client, userId, vessels, switchVessel }: EditorProps)
     {typeof modal === 'object' && <TowingMarkerDialog index={modal.index} vessel={name} inventory={items} adding={modal.adding}
       rows={modal.adding ? [...plan.markers.slice(0, -1), marker('line'), plan.markers[plan.markers.length - 1]] : plan.markers}
       onClose={() => setModal(undefined)} onSave={markers => { change({ markers }); setModal(undefined); }}/>}
-    {modal === 'assets' && <TowingAssetsDialog userId={userId} vessel={name} onClose={() => setModal(undefined)}
-      onSaved={sources => { setAssets({ ...sources, logo: assets.logo }); setMessage('Sources importées sur ce navigateur.'); }}/>}
     {modal === 'preview' && <AppDialog size="fullscreen" variant="preview" title={plan.title || name} onClose={() => setModal(undefined)}>
       <Drawing plan={plan} assets={assets}/>
     </AppDialog>}

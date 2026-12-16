@@ -33,6 +33,17 @@ it('conserve le navire, la date et la version sur une page A3 paysage avec le ta
   expect(labels[labels.indexOf('TRAIN DE REMORQUE') + 1]).toBe('LE ROZEL');
   expect(text).not.toMatch(/\/\s*VUE DE PONT/);
 
+  // Keep the 212 mm baseline while centering each label on its own drawing.
+  const captions = Array.from(stream.matchAll(/([\d.]+) ([\d.]+) Td\s+\((TRAIN DE REMORQUE|LE ROZEL)\) Tj/g))
+    .filter(match => Math.abs(297 - millimetres(Number(match[2])) - 212) < .1);
+  expect(captions.map(match => match[3])).toEqual(['TRAIN DE REMORQUE', 'LE ROZEL']);
+  const { jsPDF } = await import('jspdf');
+  const metrics = new jsPDF().setFont('helvetica', 'bold').setFontSize(9.5);
+  captions.forEach((match, index) => {
+    const center = millimetres(Number(match[1])) + metrics.getTextWidth(match[3]) / 2;
+    expect(center).toBeCloseTo(index === 0 ? 123 : 310.5, 1);
+  });
+
   // The PDF rectangle operator uses points, with the origin at the bottom left.
   const rectangles = Array.from(stream.matchAll(/([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+) re\b/g),
     match => match.slice(1).map(value => millimetres(Number(value))));

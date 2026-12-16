@@ -1,11 +1,12 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { downloadBlob } from '../../lib/elementPng';
 import type { AppShellOutletContext } from '../shell/AppShell';
-import { loadTowingAssets } from './TowingAssetsDialog';
 import { TowingPlanPage } from './TowingPlanPage';
+import { loadTowingAssets } from './towingPlanAssets';
+import { makeTowingDrawing } from './towingPlanDrawing';
 import { exportTowingPlan, towingPlanWarnings } from './towingPlanExport';
 import { newTowingPlan } from './towingPlanModel';
 import { fetchTowingPlanInventory, fetchTowingPlanVessels, type LiftingVessel, type TowingPlanItem } from './towingPlanQueries';
@@ -13,7 +14,7 @@ import { loadPlanHistory, storePlanVersion, type TowingPlanVersion } from './tow
 
 vi.mock('./towingPlanQueries', () => ({ fetchTowingPlanVessels: vi.fn(), fetchTowingPlanInventory: vi.fn() }));
 vi.mock('./towingPlanVersions', () => ({ loadPlanHistory: vi.fn(), storePlanVersion: vi.fn() }));
-vi.mock('./TowingAssetsDialog', () => ({ loadTowingAssets: vi.fn(), TowingAssetsDialog: () => null }));
+vi.mock('./towingPlanAssets', () => ({ loadTowingAssets: vi.fn() }));
 vi.mock('./towingPlanExport', () => ({ exportTowingPlan: vi.fn(), towingPlanWarnings: vi.fn() }));
 vi.mock('./towingPlanDrawing', () => ({ makeTowingDrawing: vi.fn(async () => new Uint8Array()) }));
 vi.mock('../fleetCertificates/FleetCertificatePdfPreview', () => ({ FleetCertificatePdfPreview: () => null }));
@@ -84,12 +85,74 @@ describe('Éditeur du plan de remorquage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('réservé aux administrateurs');
     expect(fetchTowingPlanVessels).not.toHaveBeenCalled();
     expect(loadPlanHistory).not.toHaveBeenCalled();
+    expect(loadTowingAssets).not.toHaveBeenCalled();
   });
 
   it.each([{ previewMode: true }, { userId: undefined }])('refuse une session administrateur simulée ou absente', options => {
     mount(options);
     expect(screen.getByRole('alert')).toHaveTextContent('réservé aux administrateurs');
     expect(fetchTowingPlanVessels).not.toHaveBeenCalled();
+    expect(loadTowingAssets).not.toHaveBeenCalled();
+  });
+
+  it('charge le dessin du navire et le document APAVE commun pour l’aperçu et les exports sans import manuel', async () => {
+    const apave = Uint8Array.of(1, 2);
+    const logo = Uint8Array.of(3, 4);
+    vi.mocked(fetch).mockImplementation(async () => new Response(logo, { headers: { 'Content-Type': 'image/png' } }));
+    vi.mocked(loadTowingAssets).mockImplementation(async (_, id) => ({ drawing: Uint8Array.of(id), apave }));
+    vi.mocked(exportTowingPlan).mockResolvedValue({ fileName: 'Plan.pdf', blob: new Blob() });
+    mount();
+    for (const vessel of [rozel, suroit]) {
+      if (vessel === suroit) change(screen.getByLabelText('Remorqueur'), String(vessel.id));
+      expect(await screen.findByLabelText('Remorqueur')).toHaveValue(String(vessel.id));
+      expect(loadTowingAssets).toHaveBeenLastCalledWith(client, vessel.id);
+      expect(screen.queryByRole('button', { name: /importer/i })).not.toBeInTheDocument();
+      expect(screen.getByText('APAVE joint')).toBeInTheDocument();
+      expect(screen.getByText('Vue de pont disponible')).toBeInTheDocument();
+      const drawing = Uint8Array.of(vessel.id);
+      const plan = expect.objectContaining({ vessel: vessel.name });
+      await waitFor(() => expect(makeTowingDrawing).toHaveBeenLastCalledWith(plan, drawing, logo));
+      fireEvent.click(button('PDF unique'));
+      await screen.findByText('Fichier préparé · Plan.pdf');
+      expect(exportTowingPlan).toHaveBeenLastCalledWith(client, plan, expect.objectContaining({ vessel }), { drawing, apave, logo }, 'pdf');
+    }
+    expect(loadTowingAssets).toHaveBeenCalledTimes(2);
+  });
+
+  it('signale les pièces indisponibles sans inviter à les importer', async () => {
+    mount();
+    expect(await screen.findByText('Vue de pont indisponible')).toBeInTheDocument();
+    expect(screen.getByText('APAVE indisponible')).toBeInTheDocument();
+    expect(screen.queryByText(/importer/i)).not.toBeInTheDocument();
+  });
+
+  it('bloque l’éditeur si le chargement des pièces échoue et les demande à nouveau après une relance', async () => {
+    vi.mocked(loadTowingAssets)
+      .mockRejectedValueOnce(new Error('Impossible de charger les documents partagés du plan. Réessayez.'))
+      .mockResolvedValueOnce({ apave: Uint8Array.of(1) });
+    mount();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible de charger les documents partagés');
+    expect(screen.queryByRole('button', { name: 'PDF unique' })).not.toBeInTheDocument();
+    expect(makeTowingDrawing).not.toHaveBeenCalled();
+    fireEvent.click(button('Réessayer'));
+    expect(await screen.findByText('APAVE joint')).toBeInTheDocument();
+    expect(screen.getByText('Vue de pont indisponible')).toBeInTheDocument();
+    expect(loadTowingAssets).toHaveBeenNthCalledWith(2, client, rozel.id);
+  });
+
+  it('réessaie sur le navire sélectionné sans réutiliser les pièces du précédent', async () => {
+    vi.mocked(loadTowingAssets)
+      .mockResolvedValueOnce({ drawing: Uint8Array.of(1), apave: Uint8Array.of(2) })
+      .mockRejectedValueOnce(new Error('Accès aux documents de ce remorqueur refusé.'))
+      .mockResolvedValueOnce({ drawing: Uint8Array.of(3) });
+    mount();
+    change(await screen.findByLabelText('Remorqueur'), String(suroit.id));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Accès aux documents de ce remorqueur refusé.');
+    expect(screen.queryByText('APAVE joint')).not.toBeInTheDocument();
+    fireEvent.click(button('Réessayer'));
+    expect(await screen.findByLabelText('Remorqueur')).toHaveValue(String(suroit.id));
+    expect(loadTowingAssets).toHaveBeenNthCalledWith(3, client, suroit.id);
+    expect(screen.getByText('APAVE indisponible')).toBeInTheDocument();
   });
 
   it('filtre les matériels, limite chaque repère à deux pièces et empêche leur réutilisation', async () => {
@@ -176,7 +239,7 @@ describe('Éditeur du plan de remorquage', () => {
     fireEvent.click(button('Quitter sans enregistrer'));
     expect(await screen.findByLabelText('Remorqueur')).toHaveValue(String(suroit.id));
     expect(loadPlanHistory).toHaveBeenLastCalledWith(client, userId, suroit.id);
-    expect(loadTowingAssets).toHaveBeenLastCalledWith(userId, suroit.name);
+    expect(loadTowingAssets).toHaveBeenLastCalledWith(client, suroit.id);
     expect(screen.getByLabelText('Intitulé du plan')).not.toHaveValue('Brouillon');
     fireEvent.click(button('Versions'));
     expect(screen.getByText('Aucun plan enregistré pour ce navire.')).toBeInTheDocument();
@@ -187,11 +250,11 @@ describe('Éditeur du plan de remorquage', () => {
     const blob = new Blob(['fixture']);
     const fileName = 'Plan.' + format;
     vi.mocked(exportTowingPlan).mockResolvedValue({ blob, fileName });
-    vi.mocked(towingPlanWarnings).mockReturnValue(['Document APAVE non fourni.']);
+    vi.mocked(towingPlanWarnings).mockReturnValue(['Document APAVE absent des pièces partagées.']);
     mount();
     await screen.findByLabelText('Remorqueur');
     fireEvent.click(button(label));
-    expect(screen.getByRole('dialog', { name: 'Dossier à vérifier' })).toHaveTextContent('Document APAVE non fourni.');
+    expect(screen.getByRole('dialog', { name: 'Dossier à vérifier' })).toHaveTextContent('Document APAVE absent des pièces partagées.');
     expect(exportTowingPlan).not.toHaveBeenCalled();
     fireEvent.click(button('Exporter la préversion'));
     await screen.findByText('Fichier préparé · ' + fileName);
