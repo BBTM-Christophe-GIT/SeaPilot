@@ -8,13 +8,13 @@ import {
 describe('fleet certificate provider visits', () => {
   it('maps one provider with several specialties and contacts', async () => {
     const order = vi.fn().mockResolvedValue({ data: [{
-      id: 8, name: 'SERVAUX', address: '5 Quai de Guinée', city: 'Le Havre', phone: '02 32 74 95 80', company_email: 'contact@servaux.com',
+      id: 8, company_id: 1, name: 'SERVAUX', address: '5 Quai de Guinée', city: 'Le Havre', phone: '02 32 74 95 80', company_email: 'contact@servaux.com',
       specialties: [{ id: 1, name: 'Incendie', active: true }, { id: 2, name: 'Radeaux de sauvetage', active: true }],
       contacts: [{ id: 3, full_name: 'Yann DUVAL', role_label: 'Technicien', email: 'y.duval@servaux.com', phone: '06 00 00 00 00', active: true }],
     }], error: null });
     const client = { from: vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ is: vi.fn().mockReturnValue({ order }) }) }) }) };
     const providers = await fetchFleetServiceProviders(client as never);
-    expect(providers[0]).toMatchObject({ name: 'SERVAUX', specialties: [{ name: 'Incendie' }, { name: 'Radeaux de sauvetage' }] });
+    expect(providers[0]).toMatchObject({ companyId: 1, name: 'SERVAUX', specialties: [{ name: 'Incendie' }, { name: 'Radeaux de sauvetage' }] });
     expect(providers[0].contacts[0]).toMatchObject({ name: 'Yann DUVAL', email: 'y.duval@servaux.com' });
   });
 

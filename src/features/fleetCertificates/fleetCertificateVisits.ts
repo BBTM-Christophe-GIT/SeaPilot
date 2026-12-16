@@ -15,6 +15,7 @@ export interface FleetServiceProviderContact {
 
 export interface FleetServiceProvider {
   id: number;
+  companyId: number;
   name: string;
   address: string;
   city: string;
@@ -52,6 +53,7 @@ export interface FleetCertificateVisit {
 
 interface ProviderRow {
   id: number;
+  company_id: number;
   name: string;
   address: string | null;
   city: string | null;
@@ -106,7 +108,7 @@ export async function fetchFleetServiceProviders(client: SupabaseClient): Promis
   const { data, error } = await client
     .from('service_providers')
     .select(`
-      id, name, address, city, phone, company_email,
+      id, company_id, name, address, city, phone, company_email,
       specialties:service_provider_specialties(id, name, active),
       contacts:service_provider_contacts(id, full_name, role_label, email, phone, active)
     `)
@@ -117,6 +119,7 @@ export async function fetchFleetServiceProviders(client: SupabaseClient): Promis
 
   return ((data || []) as ProviderRow[]).map((provider) => ({
     id: provider.id,
+    companyId: provider.company_id,
     name: provider.name,
     address: provider.address || '',
     city: provider.city || '',

@@ -74,6 +74,7 @@ describe('fleet certificate library tree', () => {
       findingsByCertificate={new Map([[42, [prescription]]])}
       formatDate={(value) => value}
       onAddFinding={vi.fn()}
+      onEdit={vi.fn()}
       onDelete={vi.fn()}
       onDownload={vi.fn()}
       onOpenFinding={vi.fn()}
@@ -130,6 +131,7 @@ describe('fleet certificate library tree', () => {
     const onDelete = vi.fn();
     const onRenew = vi.fn();
     const onAddFinding = vi.fn();
+    const onEdit = vi.fn();
     const downloadable = { ...certificate, status: 'pending_validation' as const, storageBucket: 'documents', storagePath: 'fleet/certificate.pdf' };
     const other = { ...certificate, id: 43, documentTitle: 'Radeau de survie tribord' };
     render(<FleetCertificateLibraryTree
@@ -140,6 +142,7 @@ describe('fleet certificate library tree', () => {
       findingsByCertificate={new Map([[42, [prescription, observation]]])}
       formatDate={(value) => value}
       onAddFinding={onAddFinding}
+      onEdit={onEdit}
       onDelete={onDelete}
       onDownload={onDownload}
       onOpenFinding={onOpenFinding}
@@ -165,7 +168,7 @@ describe('fleet certificate library tree', () => {
     const header = row.parentElement!;
     const actions = [
       ['Programmer une visite pour', onSchedule], ['Supprimer', onDelete], ['Renouveler', onRenew],
-      ['Ajouter une prescription à', onAddFinding], ['Télécharger', onDownload],
+      ['Modifier', onEdit], ['Déclarer un écart pour', onAddFinding], ['Télécharger', onDownload],
     ] as const;
     const download = within(header).getByRole('button', { name: 'Télécharger Radeau de survie bâbord' });
     expect([...header.children]).toEqual([checkbox.parentElement, row, download.parentElement]);

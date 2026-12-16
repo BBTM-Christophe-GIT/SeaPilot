@@ -19,15 +19,22 @@ const provider = { id: 28, name: 'APAVE', category: '', serviceType: '', activit
   companyEmail: '', supplies: '', specialties: [], contactName: '', contactRole: '', contactPhone: '', contactEmail: '' };
 const visit: PlanningVesselVisit = { id: 1, vesselId: 2, visitType: 'crane_visit', providerId: 28, provider, comments: '',
   occurrences: [{ id: 1, scheduledAt: '2026-08-11T07:00:00Z', scheduledOn: '2026-08-11' }], attachments: [], createdAt: '', updatedAt: '' };
+const certificateVisit = {
+  key: 'certificate-visit-12', visitId: 12, certificateId: 342, vesselId: 2, vesselName: 'GOURY', documentTitle: 'Extincteurs',
+  location: 'Cherbourg', startsOn: '2026-08-11', endsOn: '2026-08-12', appointments: [],
+};
 
 describe('Audit bars use the visit presentation', () => {
   it('stacks all five audit kinds with visits on the same date and opens the right audit', async () => {
     const user = userEvent.setup(); const onOpenAudit = vi.fn();
     const audits = (Object.keys(PLANNING_AUDIT_LABELS) as PlanningAudit['kind'][]).map((kind) => ({ ...audit, kind, id: kind }));
-    const { container } = render(<PlanningFleetTimelineRow {...props} visits={[visit]} audits={audits} onOpenAudit={onOpenAudit} />);
+    const { container } = render(<PlanningFleetTimelineRow {...props} visits={[visit]} certificateVisits={[certificateVisit]} audits={audits} onOpenAudit={onOpenAudit} />);
     const bars = container.querySelectorAll<HTMLElement>('.planning-visit-bar');
-    expect(bars).toHaveLength(6);
-    expect(new Set(Array.from(bars).map((bar) => bar.style.marginTop)).size).toBe(6);
+    expect(bars).toHaveLength(7);
+    expect(new Set(Array.from(bars).map((bar) => bar.style.marginTop)).size).toBe(7);
+    const marker = screen.getByRole('button', { name: /Visite · Extincteurs, GOURY/ });
+    expect(marker).not.toHaveAttribute('draggable', 'true');
+    expect(marker.style.gridColumn).toContain('span 2');
     for (const item of audits) {
       const button = screen.getByRole('button', { name: `${PLANNING_AUDIT_LABELS[item.kind]} · GOURY, 11/08/2026` });
       expect(button).toHaveClass('planning-visit-bar'); expect(button).not.toHaveAttribute('draggable', 'true');
@@ -49,7 +56,8 @@ describe('Audit bars use the visit presentation', () => {
     expect(screen.queryByRole('button', { name: /Ajouter une visite/ })).not.toBeInTheDocument();
   });
   it('keeps the Projects view dedicated to operations', () => {
-    render(<PlanningFleetTimelineRow {...props} projectsOnly audits={[audit]} />);
+    render(<PlanningFleetTimelineRow {...props} projectsOnly audits={[audit]} certificateVisits={[certificateVisit]} />);
+    expect(screen.queryByRole('button', { name: /Visite · Extincteurs, GOURY/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Audit ISM Interne · GOURY/ })).not.toBeInTheDocument();
   });
 });

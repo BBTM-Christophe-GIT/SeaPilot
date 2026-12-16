@@ -70,7 +70,12 @@ export function FleetCertificateVisitForm({
   const [portsOpen, setPortsOpen] = useState(false);
   const [purpose, setPurpose] = useState(`Visite ${certificate.documentTitle}`);
   const [notes, setNotes] = useState('');
-  const [assignments, setAssignments] = useState<AssignmentState[]>(() => [makeAssignment(providers[0])]);
+  const [assignments, setAssignments] = useState<AssignmentState[]>(() => {
+    const preferred = certificate.preferredProviderId != null
+      ? providers.find(provider => provider.id === certificate.preferredProviderId)
+      : providers.length === 1 ? providers[0] : undefined;
+    return [makeAssignment(preferred)];
+  });
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [includeSubjects, setIncludeSubjects] = useState(true);

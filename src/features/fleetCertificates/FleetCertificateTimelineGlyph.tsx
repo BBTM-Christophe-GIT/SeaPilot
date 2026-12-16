@@ -81,33 +81,40 @@ interface TimelineGlyphProps {
   deadline?: 'renew_due' | 'expired';
 }
 
+const frame = { x: -14, y: -13, width: 28, height: 26, rx: 5 };
+const haloColors = {
+  planned: 'var(--sp-success, #25815f)',
+  expired: '#ed342c',
+  renew_due: '#ef8200',
+};
+
 export function FleetCertificateTimelineGlyph({ kind, selected, planned, hasPrescription, deadline }: TimelineGlyphProps) {
-  const alert = deadline === 'expired' ? '#ed342c' : deadline === 'renew_due' ? '#ef8200' : undefined;
+  const halo = planned ? 'planned' : deadline;
   const primary = 'var(--sp-primary, #0058c9)';
   const surface = 'var(--sp-surface, #fff)';
-  const size = planned || hasPrescription ? 15 : 16;
-  const y = planned === hasPrescription ? -size / 2 : planned ? -6 : -9;
+  const withBadges = planned || hasPrescription;
+  const size = withBadges ? 18 : 20;
   return <>
-    {alert && <g data-deadline-halo aria-hidden="true" pointerEvents="none" fill="none" stroke={alert}>
-      <rect x="-10" y="-10" width="20" height="20" rx="4" strokeWidth="7" opacity=".19" />
-      <rect x="-10" y="-10" width="20" height="20" rx="4" strokeWidth="4" opacity=".46" />
+    {halo && <g data-deadline-halo={halo} aria-hidden="true" pointerEvents="none" fill="none" stroke={haloColors[halo]}>
+      <rect {...frame} strokeWidth="7" opacity=".19" />
+      <rect {...frame} strokeWidth="4" opacity=".46" />
     </g>}
-    <rect className="fcx-timeline-hit-frame" x="-10" y="-10" width="20" height="20" rx="4"
+    <rect className="fcx-timeline-hit-frame" {...frame}
       fill={selected ? `color-mix(in srgb, ${primary} 24%, ${surface})` : surface}
-      stroke={alert ?? 'var(--sp-border-strong, #c7c7cf)'} strokeWidth={alert ? 1.4 : 1} />
-    {selected && <rect data-marker-highlight x="-8.5" y="-8.5" width="17" height="17" rx="3"
+      stroke={halo ? haloColors[halo] : 'var(--sp-border-strong, #c7c7cf)'} strokeWidth={halo ? 1.4 : 1} />
+    {selected && <rect data-marker-highlight x="-12.5" y="-11.5" width="25" height="23" rx="4"
       fill="none" stroke={primary} strokeWidth="2.5" aria-hidden="true" pointerEvents="none" />}
-    <svg x={planned || hasPrescription ? -9 : -8} y={y} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" pointerEvents="none">
+    <svg data-document-glyph x={withBadges ? -12 : -10} y={-size / 2} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" pointerEvents="none">
       {glyphs[kind]}
     </svg>
-    {planned && <g data-planned-visit aria-hidden="true" pointerEvents="none">
-      <rect x="0" y="-10" width="11" height="10" rx="2.3" fill={primary} stroke={surface} strokeWidth=".8" />
-      <path d="M3-10v1.7M8-10v1.7M2-6.5h7M3.2-4h.3M5.5-4h.3M7.8-4h.3" stroke={surface} strokeWidth="1.25" fill="none" strokeLinecap="round" />
-    </g>}
-    {hasPrescription && <g data-open-prescription aria-hidden="true" pointerEvents="none">
-      <path d="M5.6 1Q6.3-.2 7 1l4.8 8.5q.8 1.5-.8 1.5H1.6Q0 11 .6 9.5Z"
-        fill="#ffda27" stroke="var(--sp-shell, #000)" strokeWidth=".8" strokeLinejoin="round" />
-      <path d="M6.3 4v2.6m0 2v.1" fill="none" stroke="var(--sp-shell, #000)" strokeWidth="1.65" strokeLinecap="round" />
-    </g>}
+    {planned && <svg data-planned-visit aria-hidden="true" x="6" y="-14" width="14" height="14" viewBox="0 0 14 14">
+      <rect x=".5" y="1" width="13" height="12.5" rx="2.7" fill={primary} stroke={surface} />
+      <path d="M4 1v2.2M10 1v2.2M3 5.5h8M4 9h.4M6.8 9h.4M9.6 9h.4" stroke={surface} strokeWidth="1.5" fill="none" strokeLinecap="round" />
+    </svg>}
+    {hasPrescription && <svg data-open-prescription aria-hidden="true" x="6" y="0" width="14" height="14" viewBox="0 0 14 14">
+      <path d="M6.1 1.6Q7 .1 7.9 1.6l5.3 9.6Q14 13 12.2 13H1.8Q0 13 .8 11.2Z"
+        fill="#ffda27" stroke="var(--sp-shell, #000)" strokeWidth="1" strokeLinejoin="round" />
+      <path d="M7 4.7v3.1m0 2.5v.1" fill="none" stroke="var(--sp-shell, #000)" strokeWidth="1.9" strokeLinecap="round" />
+    </svg>}
   </>;
 }

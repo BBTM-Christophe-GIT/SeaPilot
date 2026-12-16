@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
-  AlertCircle, CalendarClock, CalendarPlus, CheckCircle2, Download,
+  AlertCircle, CalendarClock, CalendarPlus, CheckCircle2,
   ExternalLink, FileCheck2, FilePlus2, FileText, Flag, FolderCog, Image,
   MessageSquare, Paperclip, Pencil, Plus, RefreshCw, Save, Ship, Trash2, UploadCloud, UserRound, X,
 } from 'lucide-react';
@@ -8,6 +8,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormE
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
 import { AppDialog } from '../../components/AppDialog';
+import { FleetCertificatePdfPreview } from './FleetCertificatePdfPreview';
 import { supabase } from '../../lib/supabaseClient';
 import { FleetNavigatorPanel, type FleetNavigatorLibrary } from '../fleet/FleetPage';
 import { compareFleetAssets, normalizeFleetName } from '../fleet/fleetDisplay';
@@ -367,8 +368,9 @@ function RenewalForm({ certificate, onClose, onSave }: { certificate: FleetCerti
   </form></Modal>;
 }
 
-function DocumentMetadataForm({ certificate, certificates, documentNames, vessels, catalog, onClose, onSave }: DocumentFormCatalogProps & {
+function DocumentMetadataForm({ certificate, certificates, documentNames, vessels, catalog, providers, onClose, onSave }: DocumentFormCatalogProps & {
   certificate: FleetCertificateRecord;
+  providers: FleetServiceProvider[];
   onSave: (input: UpdateFleetCertificateDocumentMetadataInput) => Promise<void>;
 }) {
   const vesselLabels = useMemo(() => vessels.flatMap((item) => [item.name, item.acronym]), [vessels]);
@@ -378,6 +380,7 @@ function DocumentMetadataForm({ certificate, certificates, documentNames, vessel
   const [vesselId, setVesselId] = useState(String(certificate.vesselId || ''));
   const [categoryKey, setCategoryKey] = useState(certificate.categoryKey);
   const [documentTitle, setDocumentTitle] = useState(certificate.documentTitle);
+  const [preferredProviderId, setPreferredProviderId] = useState(certificate.preferredProviderId ?? null);
   const [issuedOn, setIssuedOn] = useState(certificate.issuedOn);
   const [expiresOn, setExpiresOn] = useState(certificate.expiresOn);
   const [saving, setSaving] = useState(false);
@@ -399,6 +402,7 @@ function DocumentMetadataForm({ certificate, certificates, documentNames, vessel
     try {
       await onSave({
         certificateId: certificate.id,
+        ...(preferredProviderId === (certificate.preferredProviderId ?? null) ? {} : { preferredProviderId }),
         vesselId: selectedVessel.id,
         categoryKey: selectedCategory.key,
         categoryLabel: selectedCategory.label,
@@ -427,6 +431,15 @@ function DocumentMetadataForm({ certificate, certificates, documentNames, vessel
       </select></label>
     </div>
     <label>Nom du document<input aria-label="Nom du document" list="fleet-certificate-edit-document-names" onChange={(event) => setDocumentTitle(event.target.value)} required value={documentTitle} /><datalist id="fleet-certificate-edit-document-names">{suggestedNames.map((name) => <option key={name} value={name} />)}</datalist></label>
+    <label>Prestataire
+      <select aria-label="Prestataire" value={preferredProviderId ?? ''} onChange={(event) => setPreferredProviderId(Number(event.target.value) || null)}>
+        <option value="">Aucun prestataire par défaut</option>
+        {preferredProviderId !== null && !providers.some(item => item.id === preferredProviderId)
+          && <option disabled value={preferredProviderId}>Prestataire indisponible</option>}
+        {providers.map(item => <option key={item.id} value={item.id}>{item.name}{item.city && ` · ${item.city}`}</option>)}
+      </select>
+      <small className="fcx-field-help">Ce prestataire sera présélectionné pour les prochaines visites du document.</small>
+    </label>
     <div className="fcx-form-grid">
       <label>Date d’émission<input onChange={(event) => setIssuedOn(event.target.value)} type="date" value={issuedOn} /></label>
       <label>Date d’échéance (facultative)<input aria-label="Date d’échéance (facultative)" min={issuedOn || undefined} onChange={(event) => setExpiresOn(event.target.value)} type="date" value={expiresOn} /><small className="fcx-field-help">Laissez vide pour une validité illimitée.</small></label>
@@ -449,8 +462,6 @@ function FleetCertificateDocumentPreview({
   certificate,
   error,
   isLoading,
-  onDownload,
-  onEdit,
   onRenew,
   previewUrl,
   previewVersion,
@@ -459,8 +470,6 @@ function FleetCertificateDocumentPreview({
   certificate: FleetCertificateRecord | null;
   error: string;
   isLoading: boolean;
-  onDownload: (certificate: FleetCertificateRecord) => void;
-  onEdit: () => void;
   onRenew: () => void;
   previewUrl: string;
   previewVersion: FleetCertificateVersion | null;
@@ -475,18 +484,22 @@ function FleetCertificateDocumentPreview({
 
   return <div className="fcx-document-preview">
     <section className="fcx-preview-stage" aria-label={`Aperçu de ${certificate.documentTitle}`}>
-      <header><span><FileText size={17} /><strong>{certificate.fileName || (certificate.status === 'pending_validation' ? 'Document reçu · À valider' : 'Aucun fichier joint')}</strong></span>{hasFile ? <button onClick={() => onDownload(certificate)} type="button"><Download size={16} /> Télécharger</button> : null}</header>
+      <header>
+        <span><FileText size={17} /><strong>{certificate.fileName || (certificate.status === 'pending_validation' ? 'Document reçu · À valider' : 'Aucun fichier joint')}</strong></span>
+        {hasFile && !isLoading && !error && previewUrl && canEmbed && <a className="fcx-preview-open" href={previewUrl} target="_blank" rel="noopener noreferrer"
+          title={`Aperçu de ${certificate.documentTitle}`} aria-label={`Ouvrir ${certificate.documentTitle} dans un nouvel onglet`}><ExternalLink size={16} /></a>}
+      </header>
       <div>
         {!hasFile ? <div className="fcx-preview-status"><FilePlus2 /> {certificate.status === 'pending_validation' ? 'Document reçu, en attente de validation. Affichez sa version ci-dessous.' : 'Cette ligne ne contient pas encore de document.'}</div> : null}
         {isLoading ? <div className="fcx-preview-status"><RefreshCw className="spin" /> Chargement de l’aperçu…</div> : null}
         {hasFile && !isLoading && error ? <div className="fcx-preview-status is-error"><AlertCircle /> {error}</div> : null}
         {hasFile && !isLoading && !error && previewUrl && isImage ? <img alt={`Aperçu de ${certificate.documentTitle}`} src={previewUrl} /> : null}
-        {hasFile && !isLoading && !error && previewUrl && canEmbed && !isImage ? <iframe src={previewUrl} title={`Aperçu de ${certificate.documentTitle}`} /> : null}
-        {hasFile && !isLoading && !error && previewUrl && !canEmbed ? <div className="fcx-preview-status"><FileText /> Ce format ne peut pas être prévisualisé. Utilisez Télécharger.</div> : null}
+        {hasFile && !isLoading && !error && previewUrl && canEmbed && !isImage ? <FleetCertificatePdfPreview key={previewUrl} url={previewUrl} title={certificate.documentTitle} /> : null}
+        {hasFile && !isLoading && !error && previewUrl && !canEmbed ? <div className="fcx-preview-status"><FileText /> Ce format ne peut pas être prévisualisé. Téléchargez le fichier depuis sa ligne dans la bibliothèque.</div> : null}
       </div>
     </section>
     <aside className="fcx-preview-metadata">
-      <div className="fcx-preview-metadata-head"><h3>{previewVersion ? 'Informations de la version affichée' : 'Informations du document'}</h3>{canEdit ? <button className="fcx-secondary" onClick={onEdit} type="button"><Pencil size={14} /> Modifier</button> : null}</div>
+      <div className="fcx-preview-metadata-head"><h3>{previewVersion ? 'Informations de la version affichée' : 'Informations du document'}</h3></div>
       <dl>
         <div><dt>Navire</dt><dd>{certificate.vesselName}</dd></div>
         <div><dt>Catégorie</dt><dd>{certificate.categoryLabel}</dd></div>
@@ -496,7 +509,7 @@ function FleetCertificateDocumentPreview({
         <div><dt>Version</dt><dd>{hasFile ? `v${certificate.currentVersionNo}${previewVersion?.status === 'pending_validation' ? ' · À valider' : previewVersion?.status === 'archived' ? ' · Archivée' : previewVersion?.status === 'rejected' ? ' · Refusée' : ' · Version actuelle'}` : 'Aucune version validée'}</dd></div>
         <div><dt>Fichier</dt><dd>{hasFile ? formatFileSize(certificate.fileSizeBytes) : 'Aucun fichier joint'}</dd></div>
       </dl>
-      {hasFile ? <button className="fcx-secondary" onClick={() => onDownload(certificate)} type="button"><Download size={16} /> Télécharger le document</button> : canEdit ? <button className="fcx-secondary" onClick={onRenew} type="button"><UploadCloud size={16} /> Ajouter un fichier</button> : null}
+      {!hasFile && canEdit && <button className="fcx-secondary" onClick={onRenew} type="button"><UploadCloud size={16} /> Ajouter un fichier</button>}
     </aside>
   </div>;
 }
@@ -561,7 +574,11 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
   const [modal, setModal] = useState<'finding' | 'finding-edit' | 'comment' | 'document' | 'metadata' | 'categories' | 'renewal' | 'report' | 'visit-target' | 'visit-document' | 'visit' | null>(null);
   const [documentDefaults, setDocumentDefaults] = useState<{ vesselId?: number | null; categoryKey?: string }>({});
   const [findingFormType, setFindingFormType] = useState<FleetFindingType | undefined>();
-  const [visitCertificateId, setVisitCertificateId] = useState<number | null>(null);
+  const [formCertificateId, setFormCertificateId] = useState<number | null>(null);
+  const formCertificate = modal === 'metadata' || modal === 'visit'
+    ? certificates.find(item => item.id === formCertificateId) : undefined;
+  const formProviders = useMemo(() => formCertificate
+    ? providers.filter(provider => provider.companyId === formCertificate.companyId) : [], [formCertificate, providers]);
   const [visitVesselId, setVisitVesselId] = useState<number | null>(null);
   const [comment, setComment] = useState('');
   const [progressDraft, setProgressDraft] = useState(0);
@@ -692,6 +709,10 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
   const renewalPreview = renewalPreviewTarget?.client === effectiveClient && renewalPreviewTarget.certificateId === selectedCertificateId
     ? renewalPreviewTarget : null;
   const previewVersion = versionToPreview?.certificateId === selectedCertificateId ? versionToPreview.version : null;
+  const previewPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (previewPanel.current) previewPanel.current.scrollTop = 0;
+  }, [selectedCertificateId, previewVersion?.id]);
   const pendingPreviewUnresolved = selectedCertificate?.status === 'pending_validation' && !previewVersion;
   const previewCertificate = useMemo(() => selectedCertificate && previewVersion ? {
     ...selectedCertificate, storageBucket: previewVersion.storageBucket, storagePath: previewVersion.storagePath,
@@ -854,6 +875,14 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
       setScopeCategoryLabel('');
     }
     selectCertificate(certificate);
+  }
+
+  function previewFromLibrary(certificate: FleetCertificateRecord) {
+    selectTimelineCertificate(certificate);
+    if (previewPanel.current) {
+      previewPanel.current.scrollTop = 0;
+      previewPanel.current.scrollIntoView?.({ block: 'nearest' });
+    }
   }
 
   function openFindingDetails(certificate: FleetCertificateRecord, findingId: number) {
@@ -1130,7 +1159,8 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
     {tab === 'preview' ? <>{renewalPreview || pendingPreviewUnresolved ? <section className="fcx-preview-status" aria-label="Aperçu du document reçu">
         {!renewalPreview || renewalPreview.loading ? <p role="status">Document reçu. Chargement de sa nouvelle version…</p> : <p role="alert">{renewalPreview.error}</p>}
         {renewalPreview && !renewalPreview.loading && (renewalPreview.versionId !== null || renewalPreview.origin === 'existing') ? <button className="fcx-secondary" onClick={retrySubmittedPreview} type="button"><RefreshCw size={14} /> Réessayer l’aperçu</button> : null}
-      </section> : <FleetCertificateDocumentPreview canEdit={manager && (!previewVersion || previewVersion.isCurrent)} certificate={previewCertificate} error={previewError} isLoading={isPreviewLoading} onDownload={(certificate) => downloadDocuments([certificate])} onEdit={() => void openCatalogModal('metadata')} onRenew={() => selectedCertificate && renewCertificate(selectedCertificate)} previewUrl={previewUrl} previewVersion={previewVersion} />}
+      </section> : <FleetCertificateDocumentPreview canEdit={manager && (!previewVersion || previewVersion.isCurrent)} certificate={previewCertificate} error={previewError} isLoading={isPreviewLoading}
+        onRenew={() => selectedCertificate && renewCertificate(selectedCertificate)} previewUrl={previewUrl} previewVersion={previewVersion} />}
       {selectedCertificate ? <FleetCertificateVersionsPanel key={`${selectedCertificate.id}:${versionListRefresh}`} canValidate={manager} certificate={selectedCertificate} client={effectiveClient}
         onPreview={(version) => { previewRequest.current += 1; setRenewalPreviewTarget(null); setVersionToPreview({ certificateId: selectedCertificate.id, version }); }}
         onValidated={async () => { const certificateId = selectedCertificate.id; const request = ++previewRequest.current;
@@ -1221,6 +1251,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
             <FleetCertificateLibraryTree
               assets={combined?.assets} onOpenProfile={registry?.openProfile} onClearScope={registry ? resetScope : undefined}
               selectionScope={registry && scopeVesselName ? scopedCertificateIds : undefined}
+              previewDownload={previewVisible && previewVersion ? previewCertificate : null}
               key={`${search}|${statusFilter}|${libraryKey}`}
               canManage={manager} categoryIndex={categoryIndex} certificates={libraryCertificates} compact={unified} vesselScope={libraryVesselScope}
               findingCountByCertificate={findingCountByCertificate} findingsByCertificate={unified ? findingsByCertificate : undefined} formatDate={formatDate}
@@ -1229,8 +1260,9 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
               onClearSelection={unified ? () => setSelectedDocumentIds(new Set()) : undefined}
               onDelete={deleteCertificate} onDownload={(certificate) => downloadDocuments([certificate])} onDownloadSelected={() => downloadDocuments(selectedDocuments)}
               onOpenFinding={unified ? openFindingDetails : undefined} onRenew={renewCertificate}
-              onSchedule={(certificate) => { setVisitCertificateId(certificate.id); setModal('visit'); }}
-              onSelect={unified ? selectTimelineCertificate : selectCertificate} onSelectCategory={selectCategoryScope}
+              onEdit={manager ? (certificate) => { setFormCertificateId(certificate.id); void openCatalogModal('metadata'); } : undefined}
+              onSchedule={(certificate) => { setFormCertificateId(certificate.id); setModal('visit'); }}
+              onSelect={unified ? previewFromLibrary : selectCertificate} onSelectCategory={selectCategoryScope}
               onSelectVessel={registry ? toggleLibraryVessel : selectVesselScope}
               onToggleAllSelection={unified ? toggleAllDocumentSelection : undefined} onToggleSelection={toggleDocumentSelection}
               revealMatches={Boolean(search.trim()) || statusFilter !== 'all'}
@@ -1241,7 +1273,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
 
         {unified ? <section className="fcx-workspace-card fcx-unified-workspace sp-panel">
           <header className="fcx-unified-preview-heading"><h2>Prévisualisation</h2></header>
-          <div className="fcx-workspace-panel">{renderWorkspace('preview')}</div>
+          <div ref={previewPanel} className="fcx-workspace-panel">{renderWorkspace('preview')}</div>
         </section> : <section className="fcx-workspace-card">
           <div aria-label="Navigation du suivi documentaire" className="fcx-workspace-tabs" role="tablist">
             <button aria-selected={activeTab === 'findings'} className={activeTab === 'findings' ? 'active' : ''} onClick={() => setActiveTab('findings')} role="tab">Pilotage du traitement</button>
@@ -1374,8 +1406,8 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
       onClose={() => setModal(modal === 'visit-document' ? 'visit-target' : null)} onSave={addDocument}
       vessels={modal === 'visit-document' ? vessels.filter((vessel) => vessel.id === visitVesselId) : vessels}
     />}
-    {manager && modal === 'metadata' && selectedCertificate && <DocumentMetadataForm
-      catalog={categoryCatalog} certificate={selectedCertificate} certificates={certificates} documentNames={documentNames}
+    {manager && modal === 'metadata' && formCertificate && <DocumentMetadataForm
+      catalog={categoryCatalog} certificate={formCertificate} certificates={certificates} documentNames={documentNames} providers={formProviders}
       onClose={() => setModal(null)} onSave={async (input) => {
         await updateFleetCertificateDocumentMetadata(effectiveClient, input);
         await load();
@@ -1387,9 +1419,12 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
     {manager && modal === 'visit-target' && <FleetCertificateVisitTargetForm
       certificates={active} vessels={vessels} initialVesselId={visitVesselId}
       onClose={() => setModal(null)}
-      onSelect={(certificateId) => { setVisitCertificateId(certificateId); setModal('visit'); }}
+      onSelect={(certificateId) => { setFormCertificateId(certificateId); setModal('visit'); }}
       onAddDocument={(vesselId) => { setVisitVesselId(vesselId); setModal('visit-document'); }}
     />}
-    {modal === 'visit' && certificates.find((certificate) => certificate.id === visitCertificateId) && <FleetCertificateVisitForm certificate={certificates.find((certificate) => certificate.id === visitCertificateId)!} providers={providers} onClose={() => setModal(null)} onExport={generateVisitReport} onSave={(input) => run(() => saveFleetCertificateVisit(effectiveClient, input).then(() => undefined), 'Visite prestataire programmée.')} />}
+    {manager && modal === 'visit' && formCertificate && <FleetCertificateVisitForm
+      certificate={formCertificate} providers={formProviders} onClose={() => setModal(null)} onExport={generateVisitReport}
+      onSave={(input) => run(() => saveFleetCertificateVisit(effectiveClient, input).then(() => undefined), 'Visite prestataire programmée.')}
+    />}
   </main>;
 }

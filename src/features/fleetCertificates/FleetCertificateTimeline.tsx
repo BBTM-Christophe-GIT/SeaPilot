@@ -7,7 +7,7 @@ import type { FleetCertificateVisit } from './fleetCertificateVisits';
 import { FleetCertificateTimelineGlyph } from './FleetCertificateTimelineGlyph';
 import {
   buildFleetCertificateTimeline,
-  fleetCertificateTimelineToday, formatFleetCertificateTimelineDate, type FleetCertificateTimelineRow,
+  fleetCertificateTimelineToday, formatFleetCertificateTimelineDate, timelineMarkerBounds, type FleetCertificateTimelineRow,
 } from './fleetCertificateTimelineModel';
 import './fleetCertificateTimeline.css';
 
@@ -59,7 +59,8 @@ function TimelineTrack({
 } & Pick<FleetCertificateTimelineProps, 'selectedCertificateId' | 'selectedVesselName' | 'onSelectDocument' | 'onSelectVessel'
   | 'selectedCategoryCertificateIds' | 'openPrescriptionCounts'>) {
   const { top, height, markers, name, isSummary } = row;
-  const { left, right, todayX, currentDate, months } = graphic;
+  const { labelWidth, left, right, todayX, currentDate, months } = graphic;
+  const centerY = top + timelineMarkerBounds.halfHeight;
   const active = name !== null && normalizeFleetName(name) === normalizeFleetName(selectedVesselName);
   const first = markers.at(0)?.x;
   const last = markers.at(-1)?.x;
@@ -68,7 +69,7 @@ function TimelineTrack({
     <g aria-hidden="true">
       <rect data-track-background x={left} y={top} width={right - left} height={height} rx="4" fill={active ? chartTint : 'var(--sp-canvas, #f3f6f9)'} />
       {months.map(({ x, yearLabel }, index) => <line data-track-line key={index} x1={x} x2={x} y1={top} y2={top + height} stroke={yearLabel ? chartBorderStrong : chartBorder} />)}
-      {first != null && last != null ? <rect data-track-period x={first} y={top + 10} width={Math.max(3, last - first)} height="8" rx="3" fill="var(--sp-category-marine, #087f83)" fillOpacity=".18" /> : null}
+      {first != null && last != null ? <rect data-track-period x={first} y={centerY - 4} width={Math.max(3, last - first)} height="8" rx="3" fill="var(--sp-category-marine, #087f83)" fillOpacity=".18" /> : null}
     </g>
     <line data-track-line x1={todayX} x2={todayX} y1={top} y2={top + height} stroke="var(--sp-warning, #b45309)" strokeDasharray="3 2" role="img" aria-label={todayLabel}>
       <title>{todayLabel}</title>
@@ -82,8 +83,8 @@ function TimelineTrack({
       onKeyDown={event => activateWithKeyboard(event, () => onSelectVessel(name))}
     >
       <title>{name}</title>
-      <rect data-track-label-frame className="fcx-timeline-hit-frame" x="2" y={top + 2} width={left - 9} height={height - 4} rx="4" fill={active ? chartTint : timelineBackground} stroke={active ? chartPrimary : chartBorder} />
-      <text data-track-label x="8" y={top + 19} fill={chartText} fontSize="11" fontWeight="650" aria-hidden="true">{truncateText(name, left)}</text>
+      <rect data-track-label-frame className="fcx-timeline-hit-frame" x="2" y={top + 2} width={labelWidth - 4} height={height - 4} rx="4" fill={active ? chartTint : timelineBackground} stroke={active ? chartPrimary : chartBorder} />
+      <text data-track-label x="8" y={centerY + 4} fill={chartText} fontSize="11" fontWeight="650" aria-hidden="true">{truncateText(name, labelWidth)}</text>
     </g> : left > 20 ? <text data-track-label x="8" y={top + 19} fill={chartMuted} fontSize="11" fontWeight="700">{truncateText(selectedVesselName || 'Toute la flotte', left)}</text> : null}
     {isSummary && graphic.expiredMonths.map(({ label, x, y, count, width, height }) => {
       const caption = `${label} · ${count} document${count === 1 ? ' échu' : 's échus'}`;
@@ -187,7 +188,8 @@ export function FleetCertificateTimeline({
   const range = `${graphic.year}–${graphic.year + 1}`;
   const summaryLabel = 'Documents échus par mois';
   const hasDeadlines = graphic.rows.some(row => row.markers.length > 0);
-  const hasAlerts = graphic.rows.some(row => row.markers.some(({ status }) => status === 'renew_due' || status === 'expired'));
+  const hasAlerts = graphic.rows.some(row => row.markers.some(({ status, visitTime }) =>
+    visitTime !== null || status === 'renew_due' || status === 'expired'));
   const pauseLabel = paused ? 'Animer les halos' : 'Suspendre les halos';
   const needsHorizontalScroll = graphic.width > width;
   const expandableLabel = 'Afficher les échéances par navire';

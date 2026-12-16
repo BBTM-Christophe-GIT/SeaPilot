@@ -19,6 +19,7 @@ import {
 import type { PlanningHrDocumentRecord, PlanningProjectRecord } from './planningQueries';
 import { planningVesselVisitDateRange, planningVisitTypeLabel, type PlanningVesselVisit } from './planningVisitQueries';
 import { PLANNING_AUDIT_LABELS, planningAuditKey, type PlanningAudit } from './planningAudits';
+import type { PlanningCertificateVisit } from './planningCertificateVisits';
 import { planningAbsenceTypeLabel, planningAbsenceUsesPluralLabel, type PlanningAbsenceRecord } from './planningP12';
 import {
   planningGridCellKey,
@@ -192,6 +193,8 @@ function PlanningFleetTimelineRowContent({
   onAddBoard,
   onOpenVessel,
   visits,
+  certificateVisits = [],
+  onOpenCertificateVisit,
   audits = EMPTY_AUDITS,
   onOpenAudit,
   onCreateVisit,
@@ -219,6 +222,8 @@ function PlanningFleetTimelineRowContent({
   onAddBoard: (lane: PlanningFleetLane) => void;
   onOpenVessel: (lane: PlanningFleetLane) => void;
   visits: PlanningVesselVisit[];
+  certificateVisits?: readonly PlanningCertificateVisit[];
+  onOpenCertificateVisit?: (visit: PlanningCertificateVisit) => void;
   audits?: readonly PlanningAudit[];
   onOpenAudit?: (audit: PlanningAudit) => void;
   onCreateVisit: (lane: PlanningFleetLane) => void;
@@ -319,7 +324,8 @@ function PlanningFleetTimelineRowContent({
   const auditTimelineItems = projectsOnly ? [] : audits.map((audit) => ({
     key: planningAuditKey(audit), audit, startsOn: audit.plannedOn, endsOn: audit.plannedOn,
   }));
-  const visitStack = buildPlanningVisitStack([...visitTimelineItems, ...auditTimelineItems], days);
+  const certificateTimelineItems = projectsOnly ? [] : certificateVisits;
+  const visitStack = buildPlanningVisitStack([...visitTimelineItems, ...auditTimelineItems, ...certificateTimelineItems], days);
   const maxVisitStack = visitStack.count;
   const additionalProjectStacks = Math.max(0, projectStack.count - 1);
   const moveProjectStack = movePreview && draggingId !== null
@@ -672,6 +678,23 @@ function PlanningFleetTimelineRowContent({
             {isTechnicalStop && editable ? <span aria-hidden="true" className="planning-resize-handle is-end" onPointerDown={(event) => beginVisitResize(event, visit, 'end')} /> : null}
           </button>
         );
+      })}
+      {certificateTimelineItems.map((visit) => {
+        const placement = dateGridPlacement(visit.startsOn, visit.endsOn, days);
+        if (!placement) return null;
+        const stack = visitStack.stackByKey.get(visit.key) || 0;
+        const date = visit.startsOn === visit.endsOn ? formatPlanningDate(visit.startsOn)
+          : `${formatPlanningDate(visit.startsOn)} – ${formatPlanningDate(visit.endsOn)}`;
+        const label = `Visite · ${visit.documentTitle}, ${visit.vesselName}, ${date}`;
+        const providers = [...new Set(visit.appointments.map((slot) => slot.provider).filter(Boolean))];
+        return <button key={visit.key} type="button" className="planning-visit-bar" data-certificate-visit-id={visit.visitId}
+          aria-label={label} title={[label, ...providers, visit.location].filter(Boolean).join('\n')}
+          onClick={() => onOpenCertificateVisit?.(visit)}
+          style={{ gridColumn: `${placement.start + 1} / span ${placement.span}`,
+            gridRow: hasExpandedNames ? projectTracks + stack + 1 : 1,
+            marginTop: hasExpandedNames ? undefined : (35 + additionalProjectStacks * 27 + stack * 25) * 0.9 }}>
+          <CalendarCheck2 aria-hidden="true" size={12} /><span>{visit.documentTitle}</span>
+        </button>;
       })}
       {auditTimelineItems.map(({ key, audit, startsOn }) => {
         const placement = dateGridPlacement(startsOn, startsOn, days);

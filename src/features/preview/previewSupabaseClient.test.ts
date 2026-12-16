@@ -366,7 +366,7 @@ describe('previewSupabaseClient', () => {
   it('updates fleet certificate metadata for the interactive preview', async () => {
     const before = await previewSupabaseClient.from('fleet_certificates').select('*').order('id');
     const certificate = before.data?.find((item) => item.id === 5000);
-    const update = await previewSupabaseClient.rpc('update_fleet_certificate_document_metadata', {
+    const metadata = {
       p_certificate_id: 5000,
       p_vessel_id: 9211,
       p_category_key: '06-incendie',
@@ -374,6 +374,9 @@ describe('previewSupabaseClient', () => {
       p_document_title: 'Rapport incendie annuel',
       p_issued_on: '2026-08-19',
       p_expires_on: null,
+    };
+    const update = await previewSupabaseClient.rpc('update_fleet_certificate_document_metadata', {
+      ...metadata, p_preferred_provider_id: 9802,
     });
 
     expect(certificate).toBeDefined();
@@ -383,11 +386,23 @@ describe('previewSupabaseClient', () => {
       vessel_name: 'SUROIT',
       category_key: '06-incendie',
       document_title: 'Rapport incendie annuel',
+      preferred_provider_id: 9802,
       issued_on: '2026-08-19',
       expires_on: null,
       alarm_on: null,
       status: 'valid',
     });
+    const invalid = await previewSupabaseClient.rpc('update_fleet_certificate_document_metadata', {
+      ...metadata, p_document_title: 'Changement refusé', p_preferred_provider_id: -1,
+    });
+    expect(invalid.error).not.toBeNull();
+    expect(certificate).toMatchObject({ document_title: 'Rapport incendie annuel', preferred_provider_id: 9802 });
+    await previewSupabaseClient.rpc('update_fleet_certificate_document_metadata', metadata);
+    expect(certificate?.preferred_provider_id).toBe(9802);
+    await previewSupabaseClient.rpc('update_fleet_certificate_document_metadata', {
+      ...metadata, p_preferred_provider_id: null,
+    });
+    expect(certificate?.preferred_provider_id).toBeNull();
   });
 
   it('creates a missing fleet certificate line without a file in preview mode', async () => {

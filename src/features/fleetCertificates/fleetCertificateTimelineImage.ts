@@ -1,6 +1,6 @@
 import { downloadBlob } from '../../lib/elementPng';
 import type { FleetCertificateRecord } from './fleetCertificateQueries';
-import type { FleetCertificateTimelineRow } from './fleetCertificateTimelineModel';
+import { timelineMarkerBounds, type FleetCertificateTimelineRow } from './fleetCertificateTimelineModel';
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const documentExtension = /\.(?:tar\.(?:gz|bz2|xz)|pdf|doc[xm]?|dot[xm]?|xls[xmb]?|xlt[xm]?|ppt[xm]?|pps[xm]?|od[fgpst]|rtf|txt|md|csv|tsv|jpe?g|jfif|png|gif|webp|tiff?|bmp|heic|heif|avif|svg|zip|7z|rar|tar|gz|bz2|xz|eml|msg|ics|kml|kmz|gpx|geojson|xml|json|html?|dwg|dxf)$/i;
@@ -12,7 +12,6 @@ const inset = 12;
 const titleWidth = 220;
 const lineHeight = 15;
 const verticalPadding = 5;
-const markerHalfWidth = 10;
 const markerGap = 7;
 
 export function fleetCertificatePngDocumentTitle(certificate: Pick<FleetCertificateRecord, 'documentTitle' | 'title' | 'originalFileName' | 'fileName'>) {
@@ -70,11 +69,11 @@ function measureRows(rows: readonly FleetCertificateTimelineRow[], measure: (tex
   return rows.map(row => row.markers.map(marker => {
     const title = fleetCertificatePngDocumentTitle(marker.certificate);
     const lines = wrapFleetCertificatePngLine(title, titleWidth, measure);
-    const labelOffset = 15;
+    const labelOffset = timelineMarkerBounds.right + 4;
     return {
       sourceX: marker.x, time: marker.time, title, lines, labelOffset,
       rightExtent: labelOffset + Math.max(0, ...lines.map(measure)),
-      height: Math.max(2 * markerHalfWidth, lines.length * lineHeight),
+      height: Math.max(2 * timelineMarkerBounds.halfHeight, lines.length * lineHeight),
     };
   }));
 }
@@ -87,7 +86,7 @@ function placeMarkers(
   const lanes: { right: number; height: number; top: number }[] = [];
   const placements = markers.map(marker => {
     const x = position(marker);
-    let lane = lanes.find(item => x - markerHalfWidth >= item.right + markerGap);
+    let lane = lanes.find(item => x - timelineMarkerBounds.left >= item.right + markerGap);
     if (!lane) {
       lane = { right: 0, height: 0, top: 0 };
       lanes.push(lane);
@@ -232,14 +231,16 @@ export function createFleetCertificateTimelineExportSvg(
       const lastX = position.markers.at(-1)?.x;
       if (firstX == null || lastX == null) continue;
       setSvgNumber(period, 'x', firstX);
-      setSvgNumber(period, 'y', position.top + 10);
+      setSvgNumber(period, 'y', position.markers[0].y - 4);
       setSvgNumber(period, 'width', Math.max(3, lastX - firstX));
     }
     for (const frame of track.querySelectorAll('[data-track-label-frame]')) {
       setSvgNumber(frame, 'y', position.top + 2);
       setSvgNumber(frame, 'height', position.height - 4);
     }
-    for (const label of track.querySelectorAll('[data-track-label]')) setSvgNumber(label, 'y', position.top + 19);
+    for (const label of track.querySelectorAll('[data-track-label]')) {
+      setSvgNumber(label, 'y', position.top + verticalPadding + timelineMarkerBounds.halfHeight + 4);
+    }
     const markers = track.querySelectorAll<SVGGElement>('g[data-icon]');
     if (markers.length !== position.markers.length) throw new Error('Impossible d’associer les repères aux documents.');
     markers.forEach((marker, index) => addMarkerTitle(marker, position.markers[index]));
