@@ -1,5 +1,5 @@
 import {
-  CalendarPlus, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, FileText, Flag, Folder, Plus, RefreshCw, Ship, Trash2,
+  CalendarPlus, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, FileText, Folder, Pencil, Plus, RefreshCw, Ship, Trash2, TriangleAlert,
 } from 'lucide-react';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { compareFleetAssets, normalizeFleetName } from '../fleet/fleetDisplay';
@@ -29,6 +29,7 @@ interface FleetCertificateLibraryTreeProps {
   onOpenProfile?: (asset: FleetVessel) => void;
   onClearScope?: () => void;
   selectionScope?: ReadonlySet<number>;
+  previewDownload?: FleetCertificateRecord | null;
   compact?: boolean;
   formatDate: (value: string) => string;
   findingCountByCertificate: ReadonlyMap<number, number>;
@@ -40,6 +41,7 @@ interface FleetCertificateLibraryTreeProps {
   selectedScopeVesselName?: string;
   canManage?: boolean;
   onDelete?: (certificate: FleetCertificateRecord) => void;
+  onEdit?: (certificate: FleetCertificateRecord) => void;
   onAddDocument?: (vesselName: string, categoryKey: string, vesselId: number | null) => void;
   onAddFinding?: (certificate: FleetCertificateRecord) => void;
   onDownload: (certificate: FleetCertificateRecord) => void;
@@ -181,6 +183,7 @@ export function FleetCertificateLibraryTree({
   onOpenProfile,
   onClearScope,
   selectionScope,
+  previewDownload,
   compact = false,
   formatDate,
   findingCountByCertificate,
@@ -194,6 +197,7 @@ export function FleetCertificateLibraryTree({
   onAddDocument,
   onAddFinding,
   onDelete,
+  onEdit,
   onDownload,
   onRenew,
   onSchedule,
@@ -289,6 +293,8 @@ export function FleetCertificateLibraryTree({
         const state = getEffectiveFleetCertificateStatus(certificate);
         const actionCount = findingCountByCertificate.get(certificate.id) || 0;
         const hasFile = Boolean(certificate.storageBucket && certificate.storagePath);
+        const download = previewDownload?.id === certificate.id ? previewDownload : certificate;
+        const canDownload = Boolean(download.storageBucket && download.storagePath);
         const documentFindings = findingsByCertificate?.get(certificate.id) ?? [];
         const hasFindings = Boolean(onOpenFinding && documentFindings.length);
         const expandable = compact && hasFindings;
@@ -311,11 +317,14 @@ export function FleetCertificateLibraryTree({
         const actions = (
           <div className="fcx-library-document-actions">
             {!compact ? selectionControl : null}
+            {canManage && onEdit ? <button aria-label={`Modifier ${certificate.documentTitle}`} aria-haspopup="dialog" onClick={() => onEdit(certificate)} title="Modifier les informations" type="button"><Pencil size={15} /></button> : null}
             {canManage && onSchedule ? <button aria-label={`Programmer une visite pour ${certificate.documentTitle}`} onClick={() => onSchedule(certificate)} title="Programmer une visite" type="button"><CalendarPlus size={15} /></button> : null}
             {canManage && onDelete ? <button aria-label={`Supprimer ${certificate.documentTitle}`} className="danger" onClick={() => onDelete(certificate)} title="Supprimer" type="button"><Trash2 size={15} /></button> : null}
             {canManage && onRenew ? <button aria-label={`Renouveler ${certificate.documentTitle}`} onClick={() => onRenew(certificate)} title="Renouveler" type="button"><RefreshCw size={15} /></button> : null}
-            {canManage && onAddFinding ? <button aria-label={`Ajouter une prescription à ${certificate.documentTitle}`} onClick={() => onAddFinding(certificate)} title="Ajouter une prescription" type="button"><Flag size={15} /></button> : null}
-            <button aria-label={`Télécharger ${certificate.documentTitle}`} disabled={!hasFile} onClick={() => onDownload(certificate)} title={hasFile ? 'Télécharger' : 'Aucun fichier à télécharger'} type="button"><Download size={15} /></button>
+            {canManage && onAddFinding ? <button aria-label={`Déclarer un écart pour ${certificate.documentTitle}`} onClick={() => onAddFinding(certificate)} title="Déclarer un écart" type="button"><TriangleAlert size={15} /></button> : null}
+            <button aria-label={`Télécharger ${certificate.documentTitle}`} disabled={!canDownload} onClick={() => onDownload(download)}
+              title={!canDownload ? 'Aucun fichier à télécharger' : download === certificate ? 'Télécharger' : `Télécharger la version affichée (v${download.currentVersionNo})`}
+              type="button"><Download size={15} /></button>
           </div>
         );
         const preview = (

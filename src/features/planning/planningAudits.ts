@@ -3,7 +3,8 @@ import { compareFleetNames } from '../fleet/fleetDisplay';
 import { isAuditDate } from '../internalAudits/internalAuditModel';
 import { createInternalAuditPreviewData } from '../internalAudits/internalAuditPreview';
 import { createDocumentaryAuditPreviewData } from '../documentaryAudits/documentaryAuditPreview';
-import { isPlanningDate } from './planningDates';
+import type { PlanningCertificateVisit } from './planningCertificateVisits';
+import { isPlanningDate, rangesOverlap } from './planningDates';
 import { throwPlanningDataError } from './planningErrors';
 import { normalizePlanningText, type PlanningCrewRow, type PlanningDateRange, type PlanningFilters } from './planningModel';
 import type { PlanningVessel } from './planningQueries';
@@ -74,28 +75,37 @@ export function createPlanningAuditPreview(vessels: readonly PlanningVessel[]): 
   return audits;
 }
 
-/** Retain vessels with an audit even when no crew is assigned in this period. */
+/** Keep vessels with audits or certificate visits even when they have no crew in this period. */
 export function withPlanningAuditLanes(lanes: PlanningFleetLane[], rows: PlanningCrewRow[], audits: readonly PlanningAudit[],
-  range: PlanningDateRange, filters: PlanningFilters): { lanes: PlanningFleetLane[]; rows: PlanningCrewRow[] } {
+  range: PlanningDateRange, filters: PlanningFilters, visits: readonly PlanningCertificateVisit[] = []): { lanes: PlanningFleetLane[]; rows: PlanningCrewRow[] } {
   const additionalLanes = new Map(lanes.map((lane) => [lane.vessel, lane]));
   const groups = new Map<string, PlanningCrewRow[]>();
   rows.forEach((row) => {
     const group = groups.get(row.vessel) ?? [];
     group.push(row); groups.set(row.vessel, group);
   });
-  if (!filters.personName) audits.filter((audit) => audit.plannedOn >= range.start && audit.plannedOn <= range.end
-    && (!filters.vesselName || filters.vesselName === audit.siteName)).forEach((audit) => {
-    if (!additionalLanes.has(audit.siteName)) additionalLanes.set(audit.siteName, {
-      key: `audit-site-${audit.siteId}`, vesselId: audit.vesselId, label: audit.siteName,
-      detail: audit.vesselId === null ? 'Site à terre' : '', vessel: audit.siteName, projects: [], assignments: [], locations: [],
+  function addSite(siteName: string, vesselId: number | null, laneKey: string) {
+    if (filters.vesselName && filters.vesselName !== siteName) return;
+    if (!additionalLanes.has(siteName)) additionalLanes.set(siteName, {
+      key: laneKey, vesselId, label: siteName,
+      detail: vesselId === null ? 'Site à terre' : '', vessel: siteName, projects: [], assignments: [], locations: [],
     });
-    if (!groups.has(audit.siteName)) {
-      const key = `vessel-${normalizePlanningText(audit.siteName)}`;
-      groups.set(audit.siteName, [{ key, type: 'vessel', personId: null, vesselId: audit.vesselId, label: audit.siteName,
-        vessel: audit.siteName, board: '', functionLabel: '', boardRowId: null, hasAnyRecords: false,
-        vesselKey: key, boardKey: '', events: [], projects: additionalLanes.get(audit.siteName)!.projects }]);
+    if (!groups.has(siteName)) {
+      const key = `vessel-${normalizePlanningText(siteName)}`;
+      groups.set(siteName, [{ key, type: 'vessel', personId: null, vesselId, label: siteName,
+        vessel: siteName, board: '', functionLabel: '', boardRowId: null, hasAnyRecords: false,
+        vesselKey: key, boardKey: '', events: [], projects: additionalLanes.get(siteName)!.projects }]);
     }
-  });
+  }
+  if (!filters.personName) {
+    // Prefer the fleet ID when the demo audit catalogue has a different ID for the same vessel.
+    for (const visit of visits) {
+      if (rangesOverlap(visit.startsOn, visit.endsOn, range.start, range.end)) addSite(visit.vesselName, visit.vesselId, `certificate-vessel-${visit.vesselId}`);
+    }
+    for (const audit of audits) {
+      if (audit.plannedOn >= range.start && audit.plannedOn <= range.end) addSite(audit.siteName, audit.vesselId, `audit-site-${audit.siteId}`);
+    }
+  }
   return { lanes: [...additionalLanes.values()], rows: [...groups.keys()].sort((left, right) => (
     Number(normalizePlanningText(right).includes('ARMEMENT')) - Number(normalizePlanningText(left).includes('ARMEMENT'))
     || compareFleetNames(left, right)

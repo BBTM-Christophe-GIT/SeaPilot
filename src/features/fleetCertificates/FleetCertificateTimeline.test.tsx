@@ -96,6 +96,7 @@ describe('Calendrier des Visites de la flotte', () => {
     const marker = screen.getByRole('button', { name: /Visite Extinction Fixe/ });
     expect(marker.getAttribute('data-deadline')).toBe(expected);
     expect(marker.querySelectorAll('[data-deadline-halo]')).toHaveLength(expected ? 1 : 0);
+    if (expected) expect(marker.querySelector('[data-deadline-halo]')).toHaveAttribute('stroke', expected === 'expired' ? '#ed342c' : '#ef8200');
     expect(marker.querySelector('[data-planned-visit]')).toBeNull();
   });
 
@@ -112,6 +113,7 @@ describe('Calendrier des Visites de la flotte', () => {
       expect(marker).toHaveAttribute('aria-label', expect.stringContaining('Visite planifiée'));
       expect(marker.querySelector('title')).toHaveTextContent('Visite planifiée');
       expect(marker).toHaveAttribute('data-deadline', status);
+      expect(marker.querySelector('[data-deadline-halo="planned"]')).toHaveAttribute('stroke', 'var(--sp-success, #25815f)');
       expect(marker.querySelectorAll('[data-planned-visit]')).toHaveLength(1);
     }
     expect(screen.getByRole('button', { name: /Radeau de survie/ }).querySelector('[data-planned-visit]')).toBeNull();
@@ -120,6 +122,16 @@ describe('Calendrier des Visites de la flotte', () => {
     const snapshot = exportPng.mock.lastCall?.at(0) as SVGSVGElement;
     expect(snapshot.querySelectorAll('[data-planned-visit]')).toHaveLength(2);
     expect(snapshot.querySelectorAll('[data-deadline-halo]')).toHaveLength(3);
+    expect(snapshot.querySelectorAll('[data-deadline-halo="planned"]')).toHaveLength(2);
+  });
+
+  it('propose la pause même si la seule animation est une visite planifiée hors période de renouvellement', () => {
+    const { container } = renderMarkers([waterReportLast], [{ ...visit, certificateId: waterReportLast.id }]);
+    const marker = screen.getByRole('button', { name: /GRY.*Visite planifiée/ });
+    expect(marker).not.toHaveAttribute('data-deadline');
+    expect(marker.querySelector('[data-deadline-halo="planned"]')).toHaveAttribute('stroke', 'var(--sp-success, #25815f)');
+    fireEvent.click(screen.getByRole('button', { name: 'Suspendre les halos' }));
+    expect(container.querySelector('.fcx-timeline-graphic')).toHaveAttribute('data-halos-paused', 'true');
   });
 
   it.each([
@@ -130,6 +142,7 @@ describe('Calendrier des Visites de la flotte', () => {
   ] as const)('vérifie la visite %s du %s au %s à la date de Paris', (status, scheduledStart, scheduledEnd, visible) => {
     const { container } = renderMarkers([extinguisher], [{ ...visit, status, scheduledStart, scheduledEnd }]);
     expect(container.querySelectorAll('[data-icon] [data-planned-visit]')).toHaveLength(visible ? 1 : 0);
+    expect(container.querySelector('[data-deadline-halo]')).toHaveAttribute('data-deadline-halo', visible ? 'planned' : 'renew_due');
   });
 
   it('conserve les visites historiques planifiées et ignore la date résiduelle après validation', () => {
@@ -141,6 +154,27 @@ describe('Calendrier des Visites de la flotte', () => {
     expect(container.querySelectorAll('[data-icon] [data-planned-visit]')).toHaveLength(1);
     const marker = screen.getByRole('button', { name: /GRY.*Visite planifiée/ });
     expect(marker).not.toHaveAttribute('data-deadline');
+    expect(marker.querySelector('[data-deadline-halo="planned"]')).toBeInTheDocument();
+  });
+
+  it.each([true, false])('sépare les halos et les badges jusqu’aux bords de la frise mobile (dépliée %s)', expanded => {
+    const certificates = Array.from({ length: 18 }, (_, index) => ({
+      ...waterReport, id: index, expiresOn: new Date(Date.UTC(2026, 0, 1 + Math.round(index * 729 / 17))).toISOString().slice(0, 10),
+    }));
+    const model = buildFleetCertificateTimeline({
+      certificates, fleetCertificates: certificates, vessels: vesselList, today, width: 280, expanded, selectedVesselName: goury.name,
+    });
+    const [row] = model.rows;
+    expect(row.markers).toHaveLength(certificates.length);
+    for (const [index, marker] of row.markers.entries()) {
+      expect(marker.x - 18).toBeGreaterThanOrEqual(model.labelWidth);
+      expect(marker.x + 20).toBeLessThanOrEqual(model.width);
+      expect(marker.y - 17).toBeGreaterThanOrEqual(row.top);
+      expect(marker.y + 17).toBeLessThanOrEqual(row.top + row.height);
+      for (const other of row.markers.slice(index + 1)) {
+        expect(other.x - marker.x >= 38 || Math.abs(other.y - marker.y) >= 34).toBe(true);
+      }
+    }
   });
 
   it('désenchevêtre les repères et conserve le classement des navires', () => {

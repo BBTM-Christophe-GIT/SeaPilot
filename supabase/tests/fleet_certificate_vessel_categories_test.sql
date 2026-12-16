@@ -24,12 +24,22 @@ declare
   inspection_revision integer;
   report_path text;
   lifting_certificate bigint;
+  preferred_provider bigint;
+  other_provider bigint;
+  inactive_provider bigint;
+  invalid_provider bigint;
   prior_register bigint;
   unrelated bigint[];
 begin
   select id into strict company from public.companies where code = 'bbtm';
   insert into public.companies (code, name)
     values ('certificate-category-test', 'Certificate fixture company') returning id into foreign_company;
+  insert into public.service_providers (company_id, name) values (company, 'Certificate test provider')
+    returning id into preferred_provider;
+  insert into public.service_providers (company_id, name) values (foreign_company, 'Certificate test provider')
+    returning id into other_provider;
+  insert into public.service_providers (company_id, name, active) values (company, 'Inactive test provider', false)
+    returning id into inactive_provider;
   insert into public.fleet_certificate_categories (company_id, vessel_type, category_key, category_label)
     values (foreign_company, 'maritime', 'test-foreign-category', 'Certificate fixture foreign category');
 
@@ -56,6 +66,9 @@ begin
     'Anonymous catalog access';
   assert not has_function_privilege('anon', 'public.list_fleet_certificate_vessels()', 'EXECUTE'),
     'Anonymous vessel picker';
+  assert not has_function_privilege('anon',
+    'public.update_fleet_certificate_document_metadata(bigint,bigint,text,text,text,date,date,bigint)', 'EXECUTE'),
+    'Anonymous provider preference write';
   assert not has_table_privilege('authenticated', 'public.fleet_certificate_categories', 'DELETE'),
     'Physical category deletion';
   assert not has_column_privilege('authenticated', 'public.fleet_certificate_categories', 'vessel_type', 'UPDATE'),
@@ -97,6 +110,13 @@ begin
         'Onboard profile can open management picker';
       assert exists (select 1 from public.fleet_certificates where id = certificate),
         'Onboard profile cannot read the assigned vessel certificate';
+      begin
+        perform public.update_fleet_certificate_document_metadata(
+          certificate, river, 'test-river-child', 'Fixture', 'Unauthorized edit', null, null, preferred_provider
+        );
+        raise exception 'Onboard profile changed a provider preference';
+      exception when insufficient_privilege then null;
+      end;
       assert exists (select 1 from public.fleet_certificate_categories where id = child_category),
         'Onboard profile cannot read the assigned certificate category';
       update public.fleet_certificate_categories set category_label = 'Unauthorized edit' where id = child_category;
@@ -182,6 +202,25 @@ begin
       end;
 
       certificate := public.create_fleet_certificate_line(river, 'test-river-child', 'Untrusted label', 'River certificate fixture');
+      perform public.update_fleet_certificate_document_metadata(
+        certificate, river, 'test-river-child', 'Fixture', 'River certificate fixture', null, null, preferred_provider
+      );
+      foreach invalid_provider in array array[other_provider, inactive_provider] loop
+        begin
+          perform public.update_fleet_certificate_document_metadata(
+            certificate, river, 'test-river-child', 'Fixture', 'Invalid provider', null, null, invalid_provider
+          );
+          raise exception 'Cross-company or inactive provider accepted';
+        exception when invalid_parameter_value then null;
+        end;
+      end loop;
+      assert (select preferred_provider_id = preferred_provider and document_title = 'River certificate fixture'
+        from public.fleet_certificates where id = certificate), 'Failed provider change was not atomic';
+      begin
+        update public.fleet_certificates set preferred_provider_id = other_provider where id = certificate;
+        raise exception 'Cross-company provider accepted by a direct write';
+      exception when foreign_key_violation then null;
+      end;
       perform public.create_fleet_certificate_line(yard, '04-assurance', '04 - Assurance', 'New yard certificate');
       assert (select category_label = 'Contrôle de la fixture' from public.fleet_certificates where id = certificate),
         'Saved line did not use canonical category label';
@@ -225,6 +264,13 @@ begin
         select category_label = 'Contrôle de la fixture' and document_title = 'Renamed historic document'
         from public.fleet_certificates where id = certificate
       ), 'Archived category blocked unrelated metadata updates or lost its historical label';
+      assert (select preferred_provider_id = preferred_provider from public.fleet_certificates where id = certificate),
+        'Legacy RPC cleared the preferred provider';
+      perform public.update_fleet_certificate_document_metadata(
+        certificate, river, 'test-river-child', 'Fixture', 'Renamed historic document', null, null, null
+      );
+      assert (select preferred_provider_id is null from public.fleet_certificates where id = certificate),
+        'The provider could not be unlinked';
       update public.fleet_certificate_categories set is_active = true where id = parent_category;
       update public.fleet_certificate_categories
         set is_active = true, category_label = 'Contrôle renommé'

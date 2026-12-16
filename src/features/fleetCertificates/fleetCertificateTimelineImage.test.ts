@@ -97,6 +97,35 @@ const markerSelector = 'g[data-timeline-track] g[data-icon]';
 const compactText = (value: string | null | undefined) => value?.replace(/\s+/g, '') ?? '';
 
 describe('Noms placés dans le calendrier PNG', () => {
+  it('réserve des espaces distincts au document, à la visite, à la prescription et au titre', () => {
+    const certificates = [{ ...report, workflowStatus: 'planned' as const, plannedOn: '2027-01-19' }];
+    const options = { certificates, fleetCertificates: certificates, vessels: [goury], today: '2026-12-10', expanded: true, selectedVesselName: goury.name };
+    const { container } = render(createElement(FleetCertificateTimeline, {
+      ...options, selectedCertificateId: report.id, openPrescriptionCounts: new Map([[report.id, 1]]),
+      onExpandedChange: vi.fn(), onSelectDocument: vi.fn(), onSelectVessel: vi.fn(),
+    }));
+    const svg = container.querySelector<SVGSVGElement>('svg[data-axis-left]')!;
+    const model = buildFleetCertificateTimeline({ ...options, width: 640 });
+    const prepared = createFleetCertificateTimelineExportSvg(svg, model.rows, measure);
+    const marker = prepared.querySelector(markerSelector)!;
+    expect(marker.querySelector('[data-marker-highlight]')).not.toBeNull();
+    expect(marker.querySelector('[data-deadline-halo="planned"]')).toHaveAttribute('stroke', 'var(--sp-success, #25815f)');
+    const box = (selector: string) => {
+      const element = marker.querySelector(selector)!;
+      const x = Number(element.getAttribute('x'));
+      const y = Number(element.getAttribute('y'));
+      const width = Number(element.getAttribute('width'));
+      return { x, y, width, right: x + width, bottom: y + Number(element.getAttribute('height')) };
+    };
+    const glyph = box('[data-document-glyph]');
+    const calendar = box('[data-planned-visit]');
+    const triangle = box('[data-open-prescription]');
+    expect(glyph.width).toBeGreaterThan(16);
+    expect(glyph.right).toBeLessThanOrEqual(Math.min(calendar.x, triangle.x));
+    expect(calendar.bottom).toBeLessThanOrEqual(triangle.y);
+    expect(box('tspan').x).toBeGreaterThan(Math.max(calendar.right, triangle.right));
+  });
+
   it.each([
     { mode: 'Toute la flotte dépliée', expanded: true, vessel: '' },
     { mode: 'Navire sélectionné', expanded: false, vessel: goury.name },

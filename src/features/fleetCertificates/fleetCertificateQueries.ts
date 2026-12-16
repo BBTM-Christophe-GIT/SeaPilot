@@ -18,6 +18,7 @@ const FLEET_CERTIFICATE_SELECT = [
   'planned_on',
   'alarm_on',
   'provider_name',
+  'preferred_provider_id',
   'visit_location',
   'workflow_status',
   'renewal_notes',
@@ -69,6 +70,7 @@ interface FleetCertificateRow {
   planned_on: string | null;
   alarm_on: string | null;
   provider_name: string | null;
+  preferred_provider_id: number | null;
   visit_location: string | null;
   workflow_status: string | null;
   renewal_notes: string | null;
@@ -122,6 +124,7 @@ export interface FleetCertificateRecord {
   plannedOn: string;
   alarmOn: string;
   providerName: string;
+  preferredProviderId?: number | null;
   visitLocation: string;
   workflowStatus: FleetCertificateWorkflowStatus;
   renewalNotes: string;
@@ -198,6 +201,7 @@ export type CreateFleetCertificateLineInput = Omit<CreateFleetCertificateDocumen
 
 export interface UpdateFleetCertificateDocumentMetadataInput {
   certificateId: number;
+  preferredProviderId?: number | null;
   vesselId: number;
   categoryKey: string;
   categoryLabel: string;
@@ -320,6 +324,7 @@ export function mapFleetCertificateRows(rows: FleetCertificateRow[]): FleetCerti
       plannedOn: nullableText(row.planned_on),
       alarmOn: nullableText(row.alarm_on),
       providerName: nullableText(row.provider_name),
+      preferredProviderId: row.preferred_provider_id ?? null,
       visitLocation: nullableText(row.visit_location),
       workflowStatus: normalizeWorkflowStatus(row.workflow_status),
       renewalNotes: nullableText(row.renewal_notes),
@@ -603,6 +608,7 @@ export async function updateFleetCertificateDocumentMetadata(
 
   const { error } = await client.rpc('update_fleet_certificate_document_metadata', {
     p_certificate_id: input.certificateId,
+    ...(input.preferredProviderId !== undefined ? { p_preferred_provider_id: input.preferredProviderId } : {}),
     p_vessel_id: input.vesselId,
     p_category_key: input.categoryKey.trim(),
     p_category_label: input.categoryLabel.trim(),

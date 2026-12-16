@@ -4,18 +4,29 @@ La version 3.137.0 regroupe le référentiel des actifs et la bibliothèque docu
 
 Depuis la version 3.142.3, les utilisateurs qui disposent des deux accès trouvent une carte « Navires et documents » et un aperçu à droite. Sur un écran étroit, l’aperçu passe sous la liste. Une recherche commune porte sur les navires, les données d’immatriculation, les catégories et les fichiers. Le sélecteur d’actifs permet de consulter les bureaux, les quais et les éléments retirés.
 
-## Repères de la frise en 3.142.4
+## Documents et visites en 3.142.5
+
+Sur chaque ligne, le titre et le nom du fichier sont alignés à gauche, à côté de la case de sélection. Le crayon ouvre « Modifier les informations ». Le triangle bleu avec point d’exclamation permet de déclarer un écart. La flèche de téléchargement récupère la version affichée pour le document prévisualisé et la version courante pour les autres documents.
+
+La carte « Prévisualisation » ajuste chaque page du PDF à l’espace disponible. Pour un fichier de plusieurs pages, utiliser « Page précédente » et « Page suivante ». Les commandes « Modifier » et « Télécharger » se trouvent sur la ligne du document, hors de la carte.
+
+Dans « Modifier les informations », sélectionner un prestataire actif de la société et enregistrer. Il est présélectionné pour les prochaines visites du document. Il reste possible de choisir un autre intervenant pour une visite ou de retirer la préférence en sélectionnant « Aucun prestataire par défaut ». La préférence ne modifie ni les rendez-vous existants ni l’auteur du rapport.
+
+Dans Planning, les visites de certificats planifiées ou confirmées figurent en lecture seule sur le navire concerné, aux dates et heures de Paris. Ouvrir la visite pour consulter les créneaux, le lieu et les prestataires. Le lien « Ouvrir le document » ramène à Certificats flotte lorsque les droits le permettent. Le planning lit les visites directement, sans créer de doublon parmi les visites saisies manuellement.
+
+## Repères de la frise
 
 La frise conserve toutes les échéances datées du navire sur les deux années affichées. Sélectionner une catégorie met en surbrillance bleue les documents de cette catégorie et de ses sous-catégories. Ouvrir un document limite la surbrillance à son icône. Les recherches, les filtres et le décompte de la bibliothèque restent indépendants de cet affichage.
 
-- L’agenda bleu en haut à droite signale une visite planifiée ou confirmée, à venir ou en cours au jour de Paris. L’infobulle distingue le jour de la visite de la date d’échéance. Une ancienne planification de renouvellement encore active est également prise en compte.
+- Les icônes agrandies réservent deux emplacements à droite du pictogramme du document. L’agenda bleu en haut indique une visite planifiée ou confirmée, à venir ou en cours selon la date à Paris. Une ancienne planification de renouvellement encore active est également prise en compte.
 - Le triangle jaune en bas à droite indique au moins une prescription non clôturée. Les prescriptions en attente de validation restent comptées. Le nombre figure dans l’infobulle et dans le libellé accessible.
-- Le halo orange apparaît de 90 jours avant l’échéance jusqu’au jour inclus. Il devient rouge le lendemain. Les documents manquants ou en attente de validation conservent leur statut propre. Planifier une visite ne lève pas l’alerte.
+- Le halo vert accompagne l’agenda bleu. Il est prioritaire même si le document est à renouveler ou déjà échu. Le statut du document et les compteurs d’échéances restent inchangés. L’infobulle distingue la date de visite de l’échéance.
+- Sans visite planifiée, le halo orange apparaît 90 jours avant l’échéance et reste visible jusqu’au jour de l’échéance inclus. Il devient rouge le lendemain. Les documents manquants ou en attente de validation conservent leur statut propre.
 - Le bouton « Suspendre les halos » fige les alertes. Le mode de réduction des animations et l’export PNG présentent des halos fixes.
 
 ## Données et droits
 
-Le déploiement porte sur l’application web. Il réutilise les tables, les identifiants, les fichiers et les règles d’accès existants. Aucune migration, recopie de pièces ou import de données de démonstration n’est requis.
+Appliquer la migration Supabase `fleet_certificate_preferred_provider` **avant de déployer l’application web 3.142.5**. Elle ajoute la référence facultative `fleet_certificates.preferred_provider_id` et étend la fonction `update_fleet_certificate_document_metadata` tout en conservant la signature précédente. Le prestataire choisi doit être actif, non fusionné et rattaché à la société du document. Le déploiement ne nécessite ni copie de pièces ni import de données de démonstration.
 
 Dans Administration → Accès et rôles, les deux réglages historiques restent indépendants. « Certificats flotte · Référentiel des navires » commande les fiches des navires, bureaux et quais. « Certificats flotte · Documents » commande le suivi documentaire. Les rôles métier continuent de déterminer les actions autorisées dans chaque partie.
 
@@ -24,11 +35,14 @@ Dans Administration → Accès et rôles, les deux réglages historiques restent
 - Ouvrir un favori Navires, puis une fiche navire existante. Vérifier la décision d’effectif, les conditions météo, les capacités et la brochure.
 - Vérifier qu’un navire n’apparaît qu’une fois dans « Navires et documents », y compris lorsque son dossier est vide. Un document sans fiche reste consultable. Ouvrir la fiche d’un navire puis la fermer doit conserver le document prévisualisé.
 - Choisir un navire depuis la liste ou la frise. Le calendrier se déploie sur sa seule ligne. Réduire la frise puis sélectionner le même navire doit la déployer à nouveau.
-- Ouvrir une catégorie puis un document et contrôler que les autres échéances restent visibles. Vérifier la superposition de l’agenda en haut à droite et du triangle en bas à droite sur une même icône, y compris dans le PNG.
+- Ouvrir une catégorie puis un document et contrôler que les autres échéances restent visibles. Vérifier que l’agenda et le triangle jaune laissent le pictogramme du document entièrement visible, y compris dans le PNG.
+- Depuis le crayon, enregistrer un prestataire, rouvrir le document puis programmer une visite. Vérifier la présélection et le halo vert, y compris sur un document échu avec une prescription ouverte.
+- Dans Planning, contrôler le navire, les horaires et le prestataire de la visite en lecture seule. Vérifier qu’une visite annulée disparaît après actualisation.
+- Afficher une ancienne version d’un PDF de plusieurs pages, parcourir ses pages et télécharger le fichier depuis sa ligne. Vérifier que le fichier correspond à la version affichée.
 - Ouvrir un document depuis la frise, vérifier sa catégorie, ses versions, ses prescriptions, ses visites et son aperçu.
 - Revenir à « Toute la flotte ». Chaque compteur affiche un drapeau rouge suivi du nombre de documents échus. Vérifier le mois sur l’axe et le libellé complet au survol ou avec un lecteur d’écran.
 - Vérifier le défilement dans « Navires et documents » et « Prévisualisation » à la molette, au clavier et sur écran tactile. Les barres verticales de ces cartes sont masquées. Sur écran étroit, la page défile aussi entre les deux cartes.
 - Exporter une sélection de fichiers en ZIP, puis la frise par navire en PNG.
 - Vérifier les profils limités à l’un des deux accès et le refus lorsque les deux sont désactivés.
 
-Une restauration du déploiement web précédent rétablit les cartes séparées. Les données enregistrées continuent d’utiliser les mêmes tables et emplacements de stockage.
+En cas de retour à la version web 3.142.4, conserver la migration et les préférences enregistrées. La version précédente continue d’utiliser la signature historique de la fonction.

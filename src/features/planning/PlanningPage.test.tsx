@@ -292,7 +292,7 @@ const publicationRow = {
   updated_by_name: 'Direction BBTM',
 };
 
-type AuxiliaryResource = 'absences' | 'providers' | 'visits' | 'audits';
+type AuxiliaryResource = 'absences' | 'providers' | 'visits' | 'audits' | 'certificateVisits';
 type AuxiliaryResponse = { data: unknown[] | null; error: unknown };
 function deferredAuxiliaryResponse() {
   let resolve!: (response: AuxiliaryResponse) => void;
@@ -456,6 +456,9 @@ function createClient(options: {
     }
     if (table === 'service_providers') {
       return { select: () => ({ eq: () => ({ order: () => nextAuxiliaryResponse('providers') }) }) };
+    }
+    if (table === 'fleet_certificate_visits') {
+      return { select: () => ({ in: () => ({ order: () => ({ range: () => nextAuxiliaryResponse('certificateVisits') }) }) }) };
     }
     if (table === 'vessel_visits') {
       return { select: () => ({ order: () => nextAuxiliaryResponse('visits') }) };
@@ -643,6 +646,56 @@ describe('PlanningPage cockpit', () => {
     expect(screen.queryByRole('img', { name: label })).not.toBeInTheDocument();
     await user.click(screen.getByRole('switch', { name: 'Fins de contrat' }));
     expect(screen.getByRole('img', { name: label })).toBeInTheDocument();
+  });
+
+  it('shows certificate visits on the linked vessel in Paris time even without crew and removes cancelled visits on refresh', async () => {
+    const user = userEvent.setup();
+    const visit = {
+      id: 501, certificate_id: 13, status: 'confirmed', location: 'Cherbourg',
+      scheduled_start: '2026-06-29T22:30:00Z', scheduled_end: '2026-06-30T00:00:00Z',
+      certificate: { vessel_id: 2, vessel_name: 'ANCIEN NOM', document_title: 'Extincteurs', is_active_fleet: true },
+      assignments: [{ provider: { name: 'SERVAUX' }, scheduled_start: '2026-06-29T22:30:00Z', scheduled_end: '2026-06-30T00:00:00Z' }],
+    };
+    const { client } = createClient({
+      vessels: [vesselRow, secondVesselRow], assignments: [], boardRows: [], days: [], periods: [], projects: [], people: [],
+      auxiliaryResponses: { certificateVisits: [
+        { data: [visit, { ...visit, id: 502, certificate: null }], error: null },
+        { data: [{ ...visit, status: 'cancelled' }], error: null },
+      ] },
+    });
+    const { container } = render(<PlanningPage client={client as never} roles={['admin']} />);
+    const button = await screen.findByRole('button', { name: 'Visite · Extincteurs, SUROIT, 30/06/2026' });
+    expect(container.querySelectorAll('[data-certificate-visit-id]')).toHaveLength(1);
+    expect(button.closest('.is-fleet')).toHaveTextContent('SUROIT');
+    expect(button.style.gridColumn).toBe(`${daysBetween('2026-04-29', '2026-06-30') + 2} / span 1`);
+    await user.click(button);
+    const dialog = screen.getByRole('dialog', { name: 'Visite de certificat' });
+    expect(within(dialog).getByText('SERVAUX')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('00:30');
+    expect(within(dialog).queryByRole('link')).not.toBeInTheDocument();
+    await user.click(within(dialog).getAllByRole('button', { name: 'Fermer' }).at(-1)!);
+    await user.click(screen.getByRole('button', { name: 'Actualiser' }));
+    await waitFor(() => expect(container.querySelector('[data-certificate-visit-id]')).not.toBeInTheDocument());
+  });
+
+  it('reads a visit created in Fleet Certificates in the same preview session and links the document', async () => {
+    const { previewSupabaseClient: client } = await import('../preview/previewSupabaseClient');
+    const { fetchFleetCertificates } = await import('../fleetCertificates/fleetCertificateQueries');
+    const { saveFleetCertificateVisit } = await import('../fleetCertificates/fleetCertificateVisits');
+    const document = (await fetchFleetCertificates(client)).find((item) => item.vesselName === 'LE ROZEL')!;
+    const slot = { scheduledStart: '2026-07-02T08:30:00Z', scheduledEnd: '2026-07-02T10:00:00Z' };
+    const visitId = await saveFleetCertificateVisit(client, {
+      certificateId: document.id, ...slot, location: 'Cherbourg', purpose: 'Visite', notes: '',
+      assignments: [{ ...slot, providerId: 9801, specialtyId: 9811, contactId: null }],
+    });
+    const context = { roles: ['admin'], client, previewMode: true, visibleModules: [{ key: 'certificates' }] };
+    render(<MemoryRouter><Routes><Route element={<Outlet context={context} />}><Route index element={<PlanningPage />} /></Route></Routes></MemoryRouter>);
+    const button = await screen.findByRole('button', { name: `Visite · ${document.documentTitle}, LE ROZEL, 02/07/2026` });
+    expect(button).toHaveAttribute('data-certificate-visit-id', String(visitId));
+    expect(button.closest('.is-fleet')).toHaveTextContent('LE ROZEL');
+    await userEvent.click(button);
+    const dialog = screen.getByRole('dialog', { name: 'Visite de certificat' });
+    expect(within(dialog).getByRole('link', { name: 'Ouvrir le document' })).toHaveAttribute('href', `/modules/certificates?certificate=${document.id}&preview=1`);
   });
 
   it('shows all audit kinds for a vessel with no crew and refreshes rescheduled dates without duplicates', async () => {
@@ -1896,8 +1949,11 @@ describe('PlanningPage cockpit', () => {
 
   it.each(['capitaine', 'marin'] as const)('defaults to the assigned vessel but lets a real %s select the whole fleet', async (role) => {
     const user = userEvent.setup();
+    const visit = { id: 501, certificate_id: 13, status: 'planned', scheduled_start: '2026-06-30T06:00:00Z',
+      certificate: { vessel_id: 1, vessel_name: 'COTENTIN', document_title: 'Extincteurs', is_active_fleet: true } };
     const { client } = createClient({
       vessels: [vesselRow, secondVesselRow],
+      auxiliaryResponses: { certificateVisits: [{ data: [visit, { ...visit, id: 502, certificate: null }], error: null }] },
       publishedSnapshot: {
         assignments: [
           { ...assignmentOverviewRow, starts_on: '2026-06-29' },
@@ -1912,11 +1968,15 @@ describe('PlanningPage cockpit', () => {
     await user.click(screen.getByRole('button', { name: /Filtres/ }));
     const vesselFilter = screen.getByLabelText('Filtre navire');
     expect(vesselFilter).toHaveValue('COTENTIN');
+    const visitName = 'Visite · Extincteurs, COTENTIN, 30/06/2026';
+    expect(await screen.findByRole('button', { name: visitName })).not.toHaveAttribute('draggable', 'true');
     expect(screen.queryByText('Luc MOREL')).not.toBeInTheDocument();
     await user.selectOptions(vesselFilter, 'SUROIT');
+    expect(screen.queryByRole('button', { name: visitName })).not.toBeInTheDocument();
     expect(screen.getAllByText('Luc MOREL').length).toBeGreaterThan(0);
     expect(screen.queryByText('Paul DURAND')).not.toBeInTheDocument();
     await user.selectOptions(vesselFilter, '');
+    expect(screen.getAllByRole('button', { name: /^Visite · / })).toHaveLength(1);
     expect(screen.getAllByText('Paul DURAND').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Luc MOREL').length).toBeGreaterThan(0);
     await user.click(screen.getByRole('button', { name: /Actualiser/ }));
@@ -3166,7 +3226,7 @@ describe('PlanningPage cockpit', () => {
     expect(screen.queryByRole('option', { name: /Atelier ancien/ })).not.toBeInTheDocument();
   });
 
-  it.each(['absences', 'visits', 'audits'] as const)('ignores an obsolete %s error but still reports the latest failure', async (resource) => {
+  it.each(['absences', 'visits', 'audits', 'certificateVisits'] as const)('ignores an obsolete %s error but still reports the latest failure', async (resource) => {
     const user = userEvent.setup();
     const initial = deferredAuxiliaryResponse();
     const latest = deferredAuxiliaryResponse();

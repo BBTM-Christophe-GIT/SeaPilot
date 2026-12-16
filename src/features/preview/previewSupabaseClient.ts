@@ -57,6 +57,16 @@ const previewCapacityPlanStorage = {
 const previewDeletedProjectDocuments = new Map<string, { projectId: number; expected: Record<string, unknown>; deletedAt: string }>();
 const previewDocumentTables: Record<string, string> = { generated: 'project_generated_documents', project: 'project_documents', contract: 'contract_documents' };
 function visiblePreviewRows(table: string): unknown[] {
+  if (table === 'fleet_certificate_visits') {
+    // Match the database join, including a change of vessel since the visit was scheduled.
+    const certificates = new Map(previewRows('fleet_certificates').map(row => [row.id, row]));
+    return previewRows(table).flatMap(visit => {
+      const document = certificates.get(visit.certificate_id);
+      if (!document || visit.status === 'cancelled') return [];
+      const { vessel_id, vessel_name, category_label, document_title, is_active_fleet } = document;
+      return [{ ...visit, certificate: { vessel_id, vessel_name, category_label, document_title, is_active_fleet } }];
+    });
+  }
   const kind = Object.entries(previewDocumentTables).find(([, name]) => name === table)?.[0];
   if (!kind) return PREVIEW_ROWS[table];
   const rows = PREVIEW_ROWS[table];
@@ -1861,7 +1871,6 @@ const PREVIEW_ROWS: Record<string, unknown[]> = {
     purpose: 'Visite annuelle du certificat',
     notes: '',
     status: 'confirmed',
-    certificate: { vessel_name: 'GOURY', category_label: '02 - Centre de Sécurité des Navires', document_title: 'Certificat de Franc-Bord' },
     assignments: [{
       provider_id: 9801,
       specialty_id: 9811,
@@ -3380,6 +3389,12 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     if (!certificate || !vesselSource || !categoryKey || !categoryLabel || !documentTitle) {
       return createPreviewQuery({ data: null, error: { message: 'Les informations du document sont incomplètes.' } });
     }
+    const preferredProviderId = args.p_preferred_provider_id;
+    if (preferredProviderId != null && !previewRows('service_providers').some(provider =>
+      provider.id === preferredProviderId && provider.company_id === certificate.company_id
+      && provider.active && provider.merged_into_provider_id == null)) {
+      return createPreviewQuery({ data: null, error: { message: 'Prestataire introuvable ou inactif pour cette société.' } });
+    }
     const selectedLabel = findPreviewFleetCertificateCategoryLabel(vesselSource, categoryKey)
       ?? (certificate.vessel_id === vesselSource.id && certificate.category_key === categoryKey ? certificate.category_label : null);
     if (!selectedLabel) {
@@ -3392,6 +3407,7 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     const renewalLimit = new Date(`${today}T00:00:00Z`);
     renewalLimit.setUTCDate(renewalLimit.getUTCDate() + 90);
     const specialStatus = certificate.status === 'missing' || certificate.status === 'pending_validation';
+    if (preferredProviderId !== undefined) certificate.preferred_provider_id = preferredProviderId;
     certificate.vessel_id = vesselSource.id;
     certificate.vessel_name = vesselSource.name;
     certificate.vessel = previewCertificateVesselRelation(vesselSource);
@@ -3428,11 +3444,6 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
       purpose: args.p_purpose,
       notes: args.p_notes,
       status: 'planned',
-      certificate: {
-        vessel_name: certificate.vessel_name,
-        category_label: certificate.category_label,
-        document_title: certificate.document_title,
-      },
       assignments: assignments.map((assignment) => {
         const provider = previewRows('service_providers').find((row) => Number(row.id) === Number(assignment.providerId));
         const specialties = (provider?.specialties || []) as Array<Record<string, unknown>>;

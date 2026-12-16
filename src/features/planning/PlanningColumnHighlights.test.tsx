@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { PlanningColumnHighlights } from './PlanningColumnHighlights';
@@ -71,6 +71,8 @@ describe('Planning column highlights', () => {
     const dialog = screen.getByRole('dialog', { name: 'Statut collectif' });
     expect(dialog).toHaveTextContent(band.label);
     expect(dialog).toHaveTextContent(formatPlanningDate(band.startsOn));
+    // AppDialog moves focus on the next animation frame. Escape must target the dialog.
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     await user.keyboard('{Escape}');
     expect(trigger).toHaveFocus();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

@@ -73,12 +73,13 @@
   .fcx-timeline-actions .fcx-timeline-motion { display: none; }
 }
 .fcx-timeline-hit:focus-visible { outline: 2px solid var(--sp-focus); outline-offset: 1px; }
-.fcx-timeline-hit:not([data-deadline]):is(:hover, :focus-visible) .fcx-timeline-hit-frame {
-  stroke: var(--sp-focus);
+.fcx-timeline-hit:is(:hover, :focus-visible) .fcx-timeline-hit-frame {
   stroke-width: 2px;
   vector-effect: non-scaling-stroke;
 }
-.fcx-timeline-hit[data-deadline]:hover .fcx-timeline-hit-frame { stroke-width: 2px; }
+.fcx-timeline-hit:not(:has([data-deadline-halo])):is(:hover, :focus-visible) .fcx-timeline-hit-frame {
+  stroke: var(--sp-focus);
+}
 .fcx-timeline-message { margin: 0; }
 .fcx-timeline-error { color: var(--sp-danger); }
 

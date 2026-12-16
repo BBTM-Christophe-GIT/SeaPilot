@@ -111,6 +111,9 @@ const summaryGap = 4;
 const summaryBadgeHeight = 28;
 const summaryPadding = 6;
 
+// Bounds measured from the expiry position, including the halo and right-hand badges.
+export const timelineMarkerBounds = { left: 18, right: 20, halfHeight: 17 };
+
 function monthMidpoint(year: number, index: number) {
   return (Date.UTC(year, index, 1) + Date.UTC(year, index + 1, 1)) / 2;
 }
@@ -157,20 +160,21 @@ function layoutTimelineRow(
   top: number,
   name: string | null,
 ): FleetCertificateTimelineRow {
+  const { left, right, halfHeight } = timelineMarkerBounds;
   const lastPositions: number[] = [];
   const markers = entries.map((entry) => {
     const { certificate, time } = entry;
     const title = certificate.documentTitle || certificate.title;
     const x = position(time);
-    const availableLevel = lastPositions.findIndex(previous => x - previous >= 23);
+    const availableLevel = lastPositions.findIndex(previous => x - previous >= left + right);
     const level = availableLevel < 0 ? lastPositions.length : availableLevel;
     lastPositions[level] = x;
     return {
       ...entry, key: String(certificate.id), title, kind: getFleetCertificateTimelineKind(documentCategory(certificate), title),
-      x, y: top + 14 + level * 22,
+      x, y: top + halfHeight + level * 2 * halfHeight,
     };
   });
-  return { name, top, height: Math.max(32, lastPositions.length * 22 + 7), isSummary: false, markers };
+  return { name, top, height: Math.max(1, lastPositions.length) * 2 * halfHeight, isSummary: false, markers };
 }
 
 function vesselRows(certificates: readonly FleetCertificateRecord[], vessels: readonly FleetCertificateVessel[]) {
@@ -220,13 +224,13 @@ export function buildFleetCertificateTimeline({
   const isSummary = !selectedVesselName && !expanded;
   const counts = isSummary ? expiredMonthCounts(certificates, today, year) : [];
   const expiredTotal = counts.reduce((total, { count }) => total + count, 0);
-  const left = expanded
-    ? Math.min(163, Math.round(availableWidth * .29))
-    : Math.max(13, (counts[0]?.width ?? 0) / 2);
-  const margins = left + 14;
+  const labelWidth = expanded ? Math.min(163, Math.round(availableWidth * .29)) : 0;
+  const left = isSummary ? Math.max(13, (counts[0]?.width ?? 0) / 2) : labelWidth + timelineMarkerBounds.left;
+  const rightMargin = isSummary ? 14 : timelineMarkerBounds.right + 2;
+  const margins = left + rightMargin;
   const twoBands = requiredCounterAxisWidth(counts, 1, end - start) > availableWidth - margins;
   const width = twoBands ? Math.max(availableWidth, requiredCounterAxisWidth(counts, 2, end - start) + margins) : availableWidth;
-  const right = width - 14;
+  const right = width - rightMargin;
   const position = (time: number) => Math.round(left + (time - start) / (end - start) * (right - left));
   const months = Array.from({ length: 24 }, (_, index) => {
     const startOfMonth = Date.UTC(year, index, 1);
@@ -270,5 +274,5 @@ export function buildFleetCertificateTimeline({
     rows.push(row);
     top += row.height + 4;
   }
-  return { year, months, width, left, right, todayX: position(currentDate), currentDate, rows, height: top, isSummary, expiredMonths, expiredTotal };
+  return { year, months, width, labelWidth, left, right, todayX: position(currentDate), currentDate, rows, height: top, isSummary, expiredMonths, expiredTotal };
 }

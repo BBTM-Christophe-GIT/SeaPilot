@@ -26,11 +26,11 @@ describe('fleet certificate visit report', () => {
         ],
       },
       providers: [{
-        id: 8, name: 'SERVAUX', address: '', city: '', phone: '', email: '',
+        id: 8, companyId: 1, name: 'SERVAUX', address: '', city: '', phone: '', email: '',
         specialties: [{ id: 81, name: 'Incendie' }],
         contacts: [{ id: 811, name: 'Yann DUVAL', role: '', email: 'y.duval@example.com', phone: '0200000000' }],
       }, {
-        id: 9, name: 'DNV', address: '', city: '', phone: '', email: '',
+        id: 9, companyId: 1, name: 'DNV', address: '', city: '', phone: '', email: '',
         specialties: [{ id: 91, name: 'Classification' }], contacts: [],
       }],
       findings: [{

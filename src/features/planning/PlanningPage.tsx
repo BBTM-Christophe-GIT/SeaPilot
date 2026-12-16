@@ -57,6 +57,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import type { ButtonHTMLAttributes, FormEvent, ReactNode } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { createPlanningAuditPreview, fetchPlanningAudits, PLANNING_AUDIT_LABELS, planningAuditUrl, withPlanningAuditLanes, type PlanningAudit } from './planningAudits';
+import { fetchPlanningCertificateVisits, planningCertificateVisits, type CertificateVisitRow, type PlanningCertificateVisit } from './planningCertificateVisits';
 import { AppConfirmDialog, AppDialog } from '../../components/AppDialog';
 import { AppContextMenu, AppContextMenuItem, type AppContextMenuPosition } from '../../components/AppContextMenu';
 import { supabase } from '../../lib/supabaseClient';
@@ -685,6 +686,25 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
   const [planningAudits, setPlanningAudits] = useState<PlanningAudit[]>(() => previewAuditData);
   const visiblePlanningAudits = previewMode ? previewAuditData : planningAudits;
   const [auditDialog, setAuditDialog] = useState<PlanningAudit | null>(null);
+  const [certificateVisitKey, setCertificateVisitKey] = useState<string | null>(null);
+  const [certificateRevision, setCertificateRevision] = useState(0);
+  const [certificateLoad, setCertificateLoad] = useState<{ client: SupabaseClient; scope: string; rows: CertificateVisitRow[] } | null>(null);
+  const certificateScope = `${outletContext?.userId ?? ''}:${effectiveRoles.join(',')}:${previewMode}`;
+  const certificateClient = readPermissions.canRead && (!previewMode || outletContext?.client) ? effectiveClient : null;
+  useEffect(() => {
+    if (!certificateClient) return;
+    let active = true;
+    void fetchPlanningCertificateVisits(certificateClient).then((rows) => {
+      if (active) setCertificateLoad({ client: certificateClient, scope: certificateScope, rows });
+    }).catch((error: unknown) => {
+      if (active) setErrorMessage(planningErrorMessage(error, 'Impossible de charger les visites des certificats.'));
+    });
+    return () => { active = false; };
+  }, [certificateClient, certificateScope, certificateRevision]);
+  const certificateVisits = useMemo(() => certificateLoad?.client === certificateClient && certificateLoad.scope === certificateScope
+    ? planningCertificateVisits(certificateLoad.rows, planningData.vessels, previewMode) : [],
+  [certificateLoad, certificateClient, certificateScope, planningData.vessels, previewMode]);
+  const certificateDialog = certificateVisitKey && certificateVisits.find((visit) => visit.key === certificateVisitKey);
   const [visitDialog, setVisitDialog] = useState<{ vessel: PlanningVessel; visit: PlanningVesselVisit | null } | null>(null);
   const touchDropTargetRef = useRef<{ vesselId: number; watchGroup: string } | null>(null);
   const calendarPanCleanupRef = useRef<(() => void) | null>(null);
@@ -921,8 +941,17 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
     }),
     [allPlanningCrewEvents, anchorDate, filters, isPersonalPlanningView, pendingBoardRowIds, planningData, referenceMonthRange, timelineDays],
   );
-  const { lanes: fleetLanes, rows: fleetRows } = useMemo(() => withPlanningAuditLanes(baseFleetLanes, baseFleetRows, visiblePlanningAudits, range, filters),
-    [baseFleetLanes, baseFleetRows, visiblePlanningAudits, range, filters]);
+  const { lanes: fleetLanes, rows: fleetRows } = useMemo(() => withPlanningAuditLanes(baseFleetLanes, baseFleetRows, visiblePlanningAudits, range, filters, certificateVisits),
+    [baseFleetLanes, baseFleetRows, visiblePlanningAudits, range, filters, certificateVisits]);
+  const certificateVisitsByVessel = useMemo(() => {
+    const index = new Map<number, PlanningCertificateVisit[]>();
+    for (const visit of certificateVisits) {
+      const group = index.get(visit.vesselId);
+      if (group) group.push(visit);
+      else index.set(visit.vesselId, [visit]);
+    }
+    return index;
+  }, [certificateVisits]);
   const auditsBySite = useMemo(() => {
     const index = new Map<string, PlanningAudit[]>();
     visiblePlanningAudits.forEach((audit) => { const group = index.get(audit.siteName) ?? []; group.push(audit); index.set(audit.siteName, group); });
@@ -1092,10 +1121,11 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
     () =>
       uniqueSorted([
         ...planningData.vessels.map((vessel) => vessel.name),
+        ...certificateVisits.map((visit) => visit.vesselName),
         ...planningData.periods.map((period) => period.vesselName),
         ...planningData.assignments.map((assignment) => assignment.vesselName),
       ]).sort(compareFleetNames),
-    [planningData],
+    [planningData, certificateVisits],
   );
   const personOptions = useMemo(
     () => uniqueSorted(planningData.people.map(formatPlanningPerson).concat(planningData.periods.map((period) => period.crewName))),
@@ -2673,6 +2703,8 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
         selectedId={selectedTimelineId}
         touchDropTarget={touchDropTarget}
         visits={projectsOnly || lane.vesselId === null ? EMPTY_VESSEL_VISITS : vesselVisitsByVessel.get(lane.vesselId) || EMPTY_VESSEL_VISITS}
+        certificateVisits={projectsOnly || lane.vesselId === null ? undefined : certificateVisitsByVessel.get(lane.vesselId)}
+        onOpenCertificateVisit={(visit) => setCertificateVisitKey(visit.key)}
         audits={projectsOnly ? EMPTY_PLANNING_AUDITS : auditsBySite.get(lane.vessel) || EMPTY_PLANNING_AUDITS}
         onOpenAudit={setAuditDialog}
       />
@@ -2800,7 +2832,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
               <button aria-expanded={isFiltersOpen} className={`planning-filter-toggle${isFiltersOpen ? ' is-active' : ''}`} onClick={() => setIsFiltersOpen((value) => !value)} type="button">
                 <SlidersHorizontal aria-hidden="true" size={17} />Filtres{activeFilterCount ? <span>{activeFilterCount}</span> : null}
               </button>
-              <button aria-busy={isRefreshing} className="planning-filter-toggle planning-refresh-button" disabled={isRefreshing} onClick={() => { setBalanceRevision((value) => value + 1); void Promise.all([loadPlanning(), loadAbsences(), loadVesselVisits(), loadPlanningAudits(), collective.reload()]); }} type="button">
+              <button aria-busy={isRefreshing} className="planning-filter-toggle planning-refresh-button" disabled={isRefreshing} onClick={() => { setBalanceRevision((value) => value + 1); setCertificateRevision((value) => value + 1); void Promise.all([loadPlanning(), loadAbsences(), loadVesselVisits(), loadPlanningAudits(), collective.reload()]); }} type="button">
                 <RefreshCw aria-hidden="true" size={17} />{isRefreshing ? 'Actualisation…' : 'Actualiser'}
               </button>
               <div className="planning-toolbar-spacer" />
@@ -3059,6 +3091,19 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
       {isAbsenceRequestOpen ? <Suspense fallback={<div className="app-dialog-backdrop"><div className="admin-state" role="status">Chargement de la demande de congés…</div></div>}><PlanningAbsenceRequestDialog canManageBalances={canEditPlanning} client={effectiveClient} currentPerson={outletContext?.currentPerson ?? null} onClose={() => setIsAbsenceRequestOpen(false)} onSaved={async () => { await handleP12AuditChange(); setStatusMessage('Demande de congés envoyée.'); }} people={overview.people} personalOnly={isPersonalPlanningView} range={creationRange} /></Suspense> : null}
       {isP12Open ? <Suspense fallback={<div className="app-dialog-backdrop"><div className="admin-state" role="status">Chargement du centre de conflits…</div></div>}><PlanningP12Panel canDeleteAbsences={permissions.canDeleteAbsences} canManageConflictCases={permissions.canManageConflictCases} canPrepareReplacements={permissions.canPrepareReplacements} canRequestAbsences={permissions.canRequestAbsences} canReviewAbsences={permissions.canReviewAbsences} client={effectiveClient} creationDate={creationRange.start} initialAbsenceId={p12Launch.absenceId} initialTab={p12Launch.tab} onAuditChange={handleP12AuditChange} onClose={() => setIsP12Open(false)} onOpenSource={openP12Source} onPrepareReplacement={prepareManualReplacement} overview={overview} personalOnly={isPersonalPlanningView} personalPersonId={currentPersonId} range={range} requestedOnly={p12Launch.requestedOnly} /></Suspense> : null}
       {visitDialog ? <PlanningVisitsPanel canDelete={permissions.canDeleteAbsences} canEdit={canEditPlanning} canManageProviders={effectiveRoles.includes('admin') || effectiveRoles.includes('direction')} client={effectiveClient} onClose={() => setVisitDialog(null)} onSaved={async () => { await loadVesselVisits(); if (permissions.canViewHistory) { const history = await fetchPlanningHistory(effectiveClient); updateOverview((current) => ({ ...current, history })); } }} providers={serviceProviders} vessel={visitDialog.vessel} visit={visitDialog.visit} /> : null}
+      {certificateDialog ? <AppDialog title="Visite de certificat" eyebrow={certificateDialog.vesselName} size="sm"
+        onClose={() => setCertificateVisitKey(null)} icon={<CalendarDays size={20} />} footer={<>
+          <button className="is-secondary" type="button" onClick={() => setCertificateVisitKey(null)}>Fermer</button>
+          {outletContext?.visibleModules?.some((module) => module.key === 'certificates')
+            ? <Link className="planning-audit-open" to={`/modules/certificates?certificate=${certificateDialog.certificateId}${previewMode ? '&preview=1' : ''}`}>Ouvrir le document</Link> : null}
+        </>}>
+        <p><strong>{certificateDialog.documentTitle}</strong></p>
+        {certificateDialog.location ? <p>{certificateDialog.location}</p> : null}
+        {certificateDialog.appointments.map((slot, index) => <p key={index}>
+          {slot.provider ? <><strong>{slot.provider}</strong><br /></> : null}
+          {formatPlanningDateTime(slot.start)}{slot.end !== slot.start ? ` – ${formatPlanningDateTime(slot.end)}` : ''}
+        </p>)}
+      </AppDialog> : null}
       {auditDialog ? <AppDialog title={PLANNING_AUDIT_LABELS[auditDialog.kind]} eyebrow={auditDialog.siteName} size="sm"
         onClose={() => setAuditDialog(null)} icon={<CalendarDays size={20} />} footer={<>
           <button className="is-secondary" type="button" onClick={() => setAuditDialog(null)}>Fermer</button>

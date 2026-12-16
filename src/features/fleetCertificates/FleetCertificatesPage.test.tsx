@@ -14,6 +14,11 @@ import {
   normalizeFleetCertificateDocumentName,
 } from './fleetCertificateQueries';
 
+// Keep signed document requests out of page-level tests. The viewer has its own rendering tests.
+vi.mock('./FleetCertificatePdfPreview', () => ({
+  FleetCertificatePdfPreview: ({ title }: { title: string }) => <canvas aria-label={title} />,
+}));
+
 function render(ui: Parameters<typeof renderTestingLibrary>[0], initialEntry = '/modules/certificates') {
   return renderTestingLibrary(<MemoryRouter initialEntries={[initialEntry]}>{ui}</MemoryRouter>);
 }
@@ -68,7 +73,7 @@ const categoryRows = [
 ];
 
 const providers = [{
-  id: 8, name: 'SERVAUX', address: '5 Quai de Guinée', city: 'Le Havre', phone: '02 32 74 95 80', company_email: null,
+  id: 8, company_id: 1, name: 'SERVAUX', address: '5 Quai de Guinée', city: 'Le Havre', phone: '02 32 74 95 80', company_email: null,
   specialties: [{ id: 801, name: 'Visite Radeaux', active: true }, { id: 802, name: 'Visite Equipements Incendie', active: true }],
   contacts: [{ id: 811, full_name: 'Yann DUVAL', role_label: null, email: 'y.duval@servaux.com', phone: '02 32 74 95 80', active: true }],
 }];
@@ -89,6 +94,7 @@ function createClient(
     storage_path: string | null; storage_bucket: string | null; file_name: string | null;
   }> = certificates,
   versionRows: Array<Record<string, unknown>> = [],
+  providerRows = providers,
 ) {
   const rpc = vi.fn().mockImplementation(async (name: string) => ({
     data: name === 'list_fleet_certificate_vessels' ? vesselRows : 42, error: null,
@@ -135,7 +141,7 @@ function createClient(
       if (table === 'fleet_certificate_finding_attachments') return { select: vi.fn().mockResolvedValue({ data: [], error: null }), insert: attachmentInsert };
       if (table === 'fleet_certificate_finding_events') return { select: vi.fn().mockResolvedValue({ data: [{ id: 91, finding_id: 81, event_type: 'created', note: 'Écart créé', author: { display_name: 'Arthur DEMO' }, created_at: '2026-07-16T09:14:00Z' }], error: null }), insert: vi.fn().mockResolvedValue({ error: null }) };
       if (table === 'people') return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockResolvedValue({ data: peopleRows, error: null }) }) };
-      if (table === 'service_providers') return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ is: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: providers, error: null }) }) }) }) };
+      if (table === 'service_providers') return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ is: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: providerRows, error: null }) }) }) }) };
       if (table === 'fleet_certificate_visits') return { select: vi.fn().mockReturnValue({ neq: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: visits, error: null }) }) }) };
       if (table === 'fleet_certificate_document_names') return { select: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: [{ name: 'Permis de Navigation' }, { name: 'Certificat de Franc-Bord' }], error: null }) }) };
       if (table === 'fleet_certificate_categories') return { select: async () => ({ data: catalog, error: null }), insert: categoryInsert, update: categoryUpdate };
@@ -206,17 +212,17 @@ describe('received fleet certificate previews', () => {
     vi.stubGlobal('URL', class extends URL { static createObjectURL = vi.fn(() => 'blob:certificate-download'); static revokeObjectURL = revoke; });
     const startDownload = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     render(<FleetCertificatesPage client={client as never} roles={['direction']} />, '/modules/certificates?certificate=42');
-    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('src', `https://signed.test/${encodeURIComponent(oldPath)}`);
+    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('href', `https://signed.test/${encodeURIComponent(oldPath)}`);
     const dialog = await openRenewal(user);
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer la nouvelle version' }));
     const receivedPath = String(versionRows[1].storage_path);
-    await waitFor(() => expect(screen.getByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('src', `https://signed.test/${encodeURIComponent(receivedPath)}`));
+    await waitFor(() => expect(screen.getByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('href', `https://signed.test/${encodeURIComponent(receivedPath)}`));
     expect(current.storage_path).toBe(oldPath);
     expect(current.current_version_no).toBe(1);
     expect(screen.getByText('Informations de la version affichée')).toBeInTheDocument();
     expect(screen.getByText('v2 · À valider', { selector: 'strong' })).toBeInTheDocument();
     expect(rpc).not.toHaveBeenCalledWith('validate_fleet_certificate_renewal', expect.anything());
-    await user.click(screen.getByRole('button', { name: 'Télécharger le document' }));
+    await user.click(screen.getByRole('button', { name: 'Télécharger Certificat de Franc-Bord' }));
     await waitFor(() => expect(storageApi.download).toHaveBeenCalledWith(receivedPath));
     const retry = await screen.findByRole('link', { name: 'Relancer le téléchargement' });
     expect(retry).toHaveAttribute('href', 'blob:certificate-download');
@@ -244,16 +250,16 @@ describe('received fleet certificate previews', () => {
     const { client, rpc, storageApi, oldPath, versionRows, current } = renewalFixture({ alreadyReceived: true });
     render(<FleetCertificatesPage client={client as never} roles={['capitaine']} />, '/modules/certificates?certificate=42');
     const receivedPath = String(versionRows[1].storage_path);
-    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('src', `https://signed.test/${encodeURIComponent(receivedPath)}`);
+    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('href', `https://signed.test/${encodeURIComponent(receivedPath)}`);
     expect(current.storage_path).toBe(oldPath);
     expect(storageApi.upload).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalledWith('submit_fleet_certificate_renewal', expect.anything());
     expect(screen.queryByRole('button', { name: /Valider la version/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Afficher la version v1' }));
-    await waitFor(() => expect(screen.getByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('src', `https://signed.test/${encodeURIComponent(oldPath)}`));
+    await waitFor(() => expect(screen.getByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('href', `https://signed.test/${encodeURIComponent(oldPath)}`));
     await user.click(screen.getByRole('tab', { name: 'Pilotage du traitement' }));
     await user.click(screen.getByRole('tab', { name: 'Aperçu du document' }));
-    await waitFor(() => expect(screen.getByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('src', `https://signed.test/${encodeURIComponent(oldPath)}`));
+    await waitFor(() => expect(screen.getByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('href', `https://signed.test/${encodeURIComponent(oldPath)}`));
   });
 
   it('confirms a successful deposit when its version cannot be read, then retries only the read', async () => {
@@ -272,7 +278,7 @@ describe('received fleet certificate previews', () => {
     expect(storageApi.remove).not.toHaveBeenCalled();
     readsAvailable = true;
     await user.click(screen.getByRole('button', { name: 'Réessayer l’aperçu' }));
-    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('src', `https://signed.test/${encodeURIComponent(String(versionRows[1].storage_path))}`);
+    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('href', `https://signed.test/${encodeURIComponent(String(versionRows[1].storage_path))}`);
     expect(rpc.mock.calls.filter(([name]) => name === 'submit_fleet_certificate_renewal')).toHaveLength(1);
     expect(storageApi.upload).toHaveBeenCalledOnce();
   });
@@ -347,7 +353,7 @@ describe('received fleet certificate previews', () => {
     expect(screen.queryByTitle('Aperçu de Certificat de Franc-Bord')).not.toBeInTheDocument();
     await user.click(within(otherDialog).getByRole('button', { name: 'Annuler' }));
     await user.click(screen.getByRole('link', { name: 'Retour au certificat déposé' }));
-    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('src', `https://signed.test/${encodeURIComponent(String(versionRows[1].storage_path))}`);
+    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('href', `https://signed.test/${encodeURIComponent(String(versionRows[1].storage_path))}`);
     expect(screen.getByText('v2 · À valider', { selector: 'strong' })).toBeInTheDocument();
     expect(storageApi.upload).toHaveBeenCalledOnce();
     expect(rpc.mock.calls.filter(([name]) => name === 'submit_fleet_certificate_renewal')).toHaveLength(1);
@@ -469,7 +475,9 @@ describe('FleetCertificatesPage', () => {
     await user.click(library.getByRole('button', { name: /^02 - Centre de Sécurité des Navires/ }));
     await user.click(library.getByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' }));
     const preview = within(screen.getByRole('heading', { name: 'Prévisualisation' }).closest('section')!);
-    expect(await preview.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('src', 'https://signed.test/document');
+    expect(await preview.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('href', 'https://signed.test/document');
+    expect(preview.queryByRole('button', { name: /Télécharger|Modifier/ })).toBeNull();
+    expect(preview.getByRole('link', { name: /dans un nouvel onglet/ })).toHaveAttribute('rel', 'noopener noreferrer');
 
     await user.click(library.getByRole('button', { name: 'Fiche navire : GOURY' }));
     const profile = within(await screen.findByRole('dialog', { name: 'GOURY' }));
@@ -620,7 +628,7 @@ describe('FleetCertificatesPage', () => {
     const { client } = createClient();
     render(<FleetCertificatesPage client={client as never} roles={['direction']} unified />, '/modules/certificates?certificate=42');
 
-    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('src', 'https://signed.test/document');
+    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('href', 'https://signed.test/document');
     const library = within(screen.getByRole('heading', { name: 'Documents' }).closest('section')!);
     expect(library.getByRole('treeitem', { name: 'Catégorie 02 - Centre de Sécurité des Navires' })).toHaveAttribute('aria-expanded', 'false');
     expect(library.queryByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' })).not.toBeInTheDocument();
@@ -643,7 +651,7 @@ describe('FleetCertificatesPage', () => {
     expect(category).toHaveAttribute('aria-expanded', 'false');
     await user.click(within(category).getByRole('button', { name: /Centre de Sécurité des Navires.*document/ }));
     await user.click(within(library).getByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' }));
-    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('src', 'https://signed.test/document');
+    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('href', 'https://signed.test/document');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     await user.click(within(library).getByRole('button', { name: 'Ajouter un document dans 02 - Centre de Sécurité des Navires' }));
@@ -886,7 +894,7 @@ describe('FleetCertificatesPage', () => {
     await user.click(within(library).getByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' }));
     expect(screen.getByRole('tab', { name: 'Aperçu du document' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByRole('heading', { name: 'Informations du document' })).toBeInTheDocument();
-    expect(screen.getByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('src', 'https://signed.test/document');
+    expect(screen.getByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('href', 'https://signed.test/document');
     expect(screen.getByText('15 sept. 2025')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Pilotage du traitement' }));
@@ -1021,7 +1029,8 @@ describe('FleetCertificatesPage', () => {
     await user.click(within(library).getByRole('button', { name: /GOURY/ }));
     await user.click(within(library).getByRole('button', { name: /02 - Centre de Sécurité des Navires/ }));
     await user.click(within(library).getByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' }));
-    await user.click(await screen.findByRole('button', { name: 'Modifier' }));
+    expect(screen.queryByRole('button', { name: 'Modifier' })).not.toBeInTheDocument();
+    await user.click(within(library).getByRole('button', { name: 'Modifier Certificat de Franc-Bord' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Modifier les informations' });
     expect(within(dialog).getByRole('combobox', { name: 'Navire' })).toHaveValue('1');
@@ -1052,6 +1061,64 @@ describe('FleetCertificatesPage', () => {
     expect(screen.queryByRole('dialog', { name: 'Modifier les informations' })).not.toBeInTheDocument();
   });
 
+  it('saves the document provider, preselects it for the next visit and allows removal', async () => {
+    const user = userEvent.setup();
+    const dnv = { ...providers[0], id: 9, name: 'DNV', specialties: [{ id: 901, name: 'Classification', active: true }],
+      contacts: [{ ...providers[0].contacts[0], id: 911, full_name: 'Contact DNV' }] };
+    const rows = certificates.map(item => ({ ...item, preferred_provider_id: null as number | null }));
+    const { client, rpc } = createClient([], [], rows, [], [...providers, dnv, { ...dnv, company_id: 2, id: 10, name: 'Autre société' }]);
+    const initialRpc = rpc.getMockImplementation()!;
+    rpc.mockImplementation(async (name, args) => {
+      if (name === 'update_fleet_certificate_document_metadata') rows[0].preferred_provider_id = args.p_preferred_provider_id;
+      return initialRpc(name, args);
+    });
+    render(<FleetCertificatesPage client={client as never} roles={['armement']} showFleetRegistry />);
+    const library = within(await screen.findByRole('region', { name: 'Navires et documents' }));
+    await user.click(await library.findByRole('button', { name: /^GOURY/ }));
+    await user.click(library.getByRole('button', { name: /^02 - Centre de Sécurité des Navires/ }));
+    const edit = () => user.click(library.getByRole('button', { name: 'Modifier Certificat de Franc-Bord' }));
+    await edit();
+    const provider = screen.getByRole('combobox', { name: 'Prestataire' });
+    expect(provider).toHaveValue('');
+    expect(within(provider).queryByRole('option', { name: /Autre société/ })).not.toBeInTheDocument();
+    await user.selectOptions(provider, '9');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(rpc).toHaveBeenCalledWith('update_fleet_certificate_document_metadata', expect.objectContaining({
+      p_certificate_id: 42, p_preferred_provider_id: 9,
+    }));
+    await user.click(library.getByRole('button', { name: 'Programmer une visite pour Certificat de Franc-Bord' }));
+    const visit = within(screen.getByRole('dialog', { name: 'Programmer une visite prestataire' }));
+    expect(visit.getByRole('combobox', { name: 'Prestataire' })).toHaveValue('9');
+    expect(visit.getByRole('combobox', { name: 'Spécialité' })).toHaveValue('901');
+    expect(visit.getByRole('combobox', { name: 'Contact' })).toHaveValue('911');
+    await user.selectOptions(visit.getByRole('combobox', { name: 'Prestataire' }), '8');
+    expect(visit.getByRole('combobox', { name: 'Contact' })).toHaveValue('811');
+    await user.click(visit.getByRole('button', { name: 'Annuler' }));
+    await edit();
+    const saved = screen.getByRole('combobox', { name: 'Prestataire' });
+    expect(saved).toHaveValue('9');
+    await user.selectOptions(saved, '');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(rpc).toHaveBeenCalledWith('update_fleet_certificate_document_metadata', expect.objectContaining({
+      p_certificate_id: 42, p_preferred_provider_id: null,
+    }));
+  });
+
+  it('does not silently replace an unavailable provider with a different company contact', async () => {
+    const user = userEvent.setup();
+    const rows = certificates.map(item => ({ ...item, preferred_provider_id: 999 }));
+    const { client } = createClient([], [], rows);
+    render(<FleetCertificatesPage client={client as never} roles={['direction']} unified />);
+    const library = within((await screen.findByRole('heading', { name: 'Documents' })).closest('section')!);
+    await user.click(library.getByRole('button', { name: /^GOURY/ }));
+    await user.click(library.getByRole('button', { name: /^02 - Centre de Sécurité des Navires/ }));
+    await user.click(library.getByRole('button', { name: 'Programmer une visite pour Certificat de Franc-Bord' }));
+    const visit = within(screen.getByRole('dialog', { name: 'Programmer une visite prestataire' }));
+    expect(visit.getByRole('combobox', { name: 'Prestataire' })).toHaveValue('');
+    expect(visit.getByRole('combobox', { name: 'Spécialité' })).toHaveValue('');
+    expect(visit.getByRole('combobox', { name: 'Contact' })).toHaveValue('');
+  });
+
   it('keeps document editing hidden from non-manager profiles', async () => {
     const user = userEvent.setup(); const { client } = createClient();
     render(<FleetCertificatesPage client={client as never} roles={['capitaine']} />);
@@ -1061,6 +1128,7 @@ describe('FleetCertificatesPage', () => {
     await user.click(within(library).getByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' }));
     expect(await screen.findByRole('heading', { name: 'Informations du document' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Modifier' })).not.toBeInTheDocument();
+    expect(within(library).queryByRole('button', { name: 'Modifier Certificat de Franc-Bord' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Gérer les catégories' })).not.toBeInTheDocument();
     expect(client.rpc).not.toHaveBeenCalledWith('list_fleet_certificate_vessels');
   });
@@ -1263,9 +1331,9 @@ describe('FleetCertificatesPage', () => {
     expect(missing.storage_path).toBeNull();
     expect(rpc).not.toHaveBeenCalledWith('validate_fleet_certificate_renewal', expect.anything());
     await user.click(screen.getByRole('button', { name: 'Afficher la version v1' }));
-    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('src', 'https://signed.test/document');
+    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('href', 'https://signed.test/document');
     expect(storageApi.createSignedUrl).toHaveBeenCalledWith(versionRows[0].storage_path, 300);
-    expect(screen.getByRole('button', { name: 'Télécharger le document' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Télécharger le document' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Valider la version v1' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Valider la version v1' }));
