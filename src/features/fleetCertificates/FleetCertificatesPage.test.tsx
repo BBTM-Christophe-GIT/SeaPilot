@@ -403,8 +403,12 @@ describe('FleetCertificatesPage', () => {
     const cancel = { name: /Annuler la visite de Certificat de Franc-Bord/ };
     await user.click(await screen.findByRole('button', cancel));
     const confirmation = { name: 'Annuler la visite ?' };
-    expect(screen.getByRole('dialog', confirmation)).toHaveTextContent('GOURY');
+    const dialog = screen.getByRole('dialog', confirmation);
+    expect(dialog).toHaveTextContent('GOURY');
+    // AppDialog transfers focus on the next animation frame. Send Escape to the open dialog.
+    await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
     await user.keyboard('{Escape}');
+    expect(dialog).not.toBeInTheDocument();
     expect(rpc).not.toHaveBeenCalledWith('cancel_fleet_certificate_visit', expect.anything());
     await user.click(await screen.findByRole('button', cancel));
     rpc.mockResolvedValueOnce({ data: null, error: { message: 'FLEET_CERTIFICATE_VISIT_CONFLICT' } });
