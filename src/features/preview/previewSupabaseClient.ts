@@ -1865,6 +1865,8 @@ const PREVIEW_ROWS: Record<string, unknown[]> = {
   }],
   fleet_certificate_visits: [{
     id: 9831,
+    company_id: 1,
+    updated_at: '2026-09-10T12:00:00Z',
     certificate_id: 5002,
     scheduled_start: '2026-09-15T07:00:00Z',
     scheduled_end: '2026-09-15T10:00:00Z',
@@ -3431,20 +3433,34 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     certificate.updated_at = new Date().toISOString();
     return createPreviewQuery({ data: certificate.id, error: null });
   }
-  if (functionName === 'save_fleet_certificate_visit') {
+  if (functionName === 'save_fleet_certificate_visit' || functionName === 'update_fleet_certificate_visit') {
     const certificate = previewRows('fleet_certificates').find((row) => Number(row.id) === Number(args.p_certificate_id));
     const assignments = (Array.isArray(args.p_assignments) ? args.p_assignments : []) as Array<Record<string, unknown>>;
     if (!certificate || !assignments.length) return createPreviewQuery({ data: null, error: { message: 'Visite de démonstration invalide.' } });
-    const visitId = nextPreviewId('fleet_certificate_visits', 9831);
-    PREVIEW_ROWS.fleet_certificate_visits.push({
+    const editing = functionName === 'update_fleet_certificate_visit';
+    const previous = editing ? previewRows('fleet_certificate_visits').find(row => row.id === args.p_visit_id) : null;
+    if (editing && (!previous || previous.certificate_id !== certificate.id || previous.company_id !== certificate.company_id)) {
+      return createPreviewQuery({ data: null, error: { message: 'FLEET_CERTIFICATE_VISIT_PERMISSION_DENIED' } });
+    }
+    if (previous && !['planned', 'confirmed'].includes(String(previous.status))) {
+      return createPreviewQuery({ data: null, error: { message: 'FLEET_CERTIFICATE_VISIT_NOT_EDITABLE' } });
+    }
+    if (previous && previous.updated_at !== args.p_expected_updated_at) {
+      return createPreviewQuery({ data: null, error: { message: 'FLEET_CERTIFICATE_VISIT_CONFLICT' } });
+    }
+    const visitId = previous?.id ?? nextPreviewId('fleet_certificate_visits', 9831);
+    const updatedAt = Math.max(Date.now(), previous ? Date.parse(String(previous.updated_at)) + 1 : 0);
+    const visit = {
       id: visitId,
+      company_id: certificate.company_id,
+      updated_at: new Date(updatedAt).toISOString(),
       certificate_id: certificate.id,
       scheduled_start: args.p_scheduled_start,
       scheduled_end: args.p_scheduled_end,
       location: args.p_location,
       purpose: args.p_purpose,
       notes: args.p_notes,
-      status: 'planned',
+      status: previous?.status ?? 'planned',
       assignments: assignments.map((assignment) => {
         const provider = previewRows('service_providers').find((row) => Number(row.id) === Number(assignment.providerId));
         const specialties = (provider?.specialties || []) as Array<Record<string, unknown>>;
@@ -3462,7 +3478,9 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
           contact: contact ? { id: contact.id, full_name: contact.full_name } : null,
         };
       }),
-    });
+    };
+    if (previous) Object.assign(previous, visit);
+    else PREVIEW_ROWS.fleet_certificate_visits.push(visit);
     return createPreviewQuery({ data: visitId, error: null });
   }
   if (functionName === 'refresh_planning_notifications' || functionName === 'refresh_working_time_notifications') {

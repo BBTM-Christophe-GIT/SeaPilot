@@ -1,11 +1,29 @@
 import { describe, expect, it, vi } from 'vitest';
+import { visitInstant, visitLocalTime } from './fleetCertificateVisitTime';
 import {
+  canEditFleetCertificateVisit,
   fetchFleetCertificateVisits,
   fetchFleetServiceProviders,
   saveFleetCertificateVisit,
 } from './fleetCertificateVisits';
 
 describe('fleet certificate provider visits', () => {
+  it('only edits planned or confirmed visits', () => {
+    expect(canEditFleetCertificateVisit({ status: 'planned' })).toBe(true);
+    expect(canEditFleetCertificateVisit({ status: 'confirmed' })).toBe(true);
+    expect(canEditFleetCertificateVisit({ status: 'completed' })).toBe(false);
+    expect(canEditFleetCertificateVisit({ status: 'cancelled' })).toBe(false);
+  });
+
+  it('uses Paris wall time across seasons without guessing ambiguous times', () => {
+    expect(visitLocalTime('2026-09-01T22:30:00Z')).toBe('2026-09-02T00:30');
+    expect(visitInstant('2026-12-22T00:30')).toBe('2026-12-21T23:30:00.000Z');
+    expect(() => visitInstant('2026-03-29T02:30')).toThrow(/changement d’heure/);
+    expect(() => visitInstant('2026-10-25T02:30')).toThrow(/changement d’heure/);
+    const original = '2026-10-25T01:30:00Z';
+    expect(visitInstant('2026-10-25T02:30', original)).toBe(original);
+  });
+
   it('maps one provider with several specialties and contacts', async () => {
     const order = vi.fn().mockResolvedValue({ data: [{
       id: 8, company_id: 1, name: 'SERVAUX', address: '5 Quai de Guinée', city: 'Le Havre', phone: '02 32 74 95 80', company_email: 'contact@servaux.com',

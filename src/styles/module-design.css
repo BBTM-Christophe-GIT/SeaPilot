@@ -91,7 +91,20 @@
   --kpi-line: var(--sp-border);
 }
 
-.app-shell :is(.fcx-page, .fc-page) {
+.app-shell .fcx-visit-dialog {
+  scroll-padding-block: 6rem;
+}
+
+.app-shell .fcx-visit-dialog > form > footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-block: var(--sp-space-2);
+  border-top: 1px solid var(--sp-border);
+  background: var(--sp-surface);
+}
+
+.app-shell :is(.fcx-page, .fc-page, .fcx-visit-dialog) {
   --fcx-blue: var(--sp-primary);
   --fcx-navy: var(--sp-text);
   --fcx-muted: var(--sp-muted);

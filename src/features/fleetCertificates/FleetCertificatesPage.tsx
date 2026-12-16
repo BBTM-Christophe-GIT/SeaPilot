@@ -58,6 +58,7 @@ import {
 } from './FleetCertificateReportDialog';
 import { FleetCertificateDeadlinesByScope, FleetCertificateFindingsByScope } from './FleetCertificateScopeViews';
 import { FleetCertificateVisitCalendar } from './FleetCertificateVisitCalendar';
+import { FleetCertificateVisitEditor } from './FleetCertificateVisitEditor';
 import { FleetCertificateVisitForm } from './FleetCertificateVisitForm';
 import { FleetCertificateVisitTargetForm } from './FleetCertificateVisitTargetForm';
 import { FleetFindingRichTextEditor } from './FleetFindingRichTextEditor';
@@ -580,6 +581,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
   const formProviders = useMemo(() => formCertificate
     ? providers.filter(provider => provider.companyId === formCertificate.companyId) : [], [formCertificate, providers]);
   const [visitVesselId, setVisitVesselId] = useState<number | null>(null);
+  const [editingVisitId, setEditingVisitId] = useState<number | null>(null);
   const [comment, setComment] = useState('');
   const [progressDraft, setProgressDraft] = useState(0);
   const [isSavingFollowup, setIsSavingFollowup] = useState(false);
@@ -1165,7 +1167,11 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
 
     {tab === 'deadlines' ? <div className="fcx-deadline-workspace"><header><div><span>Échéances à venir</span><h2>Documents à renouveler</h2><p>Documents échus ou arrivant à échéance dans les 90 jours</p></div><strong>{deadlineCertificates.length}</strong></header><FleetCertificateDeadlinesByScope certificates={deadlineCertificates} daysFromToday={daysFromToday} formatDate={formatDate} onSelectDocument={previewFromWorkspace} /></div> : null}
 
-    {tab === 'visits' ? <FleetCertificateVisitCalendar embedded canManage={manager} onSchedule={openVisitTarget} onSelectDocument={(certificateId) => { const certificate = certificates.find((item) => item.id === certificateId); if (certificate) previewFromWorkspace(certificate); }} visits={scopedVisits} /> : null}
+    {tab === 'visits' ? <FleetCertificateVisitCalendar embedded canManage={manager} onSchedule={openVisitTarget}
+      onEdit={visitId => { setMessage(''); setEditingVisitId(visitId); }} onSelectDocument={(certificateId) => {
+        const certificate = certificates.find((item) => item.id === certificateId);
+        if (certificate) previewFromWorkspace(certificate);
+      }} visits={scopedVisits} /> : null}
 
     {tab === 'preview' ? <>{renewalPreview || pendingPreviewUnresolved ? <section className="fcx-preview-status" aria-label="Aperçu du document reçu">
         {!renewalPreview || renewalPreview.loading ? <p role="status">Document reçu. Chargement de sa nouvelle version…</p> : <p role="alert">{renewalPreview.error}</p>}
@@ -1303,7 +1309,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
   }
 
   return <main className={unified ? 'fcx-page fcx-unified-page' : 'fcx-page'}>
-    {(error || message || retryDownload) && <div className={`fcx-toast ${error ? 'is-error' : ''}`}>
+    {editingVisitId === null && (error || message || retryDownload) && <div className={`fcx-toast ${error ? 'is-error' : ''}`}>
       <div>
         <span role={error ? 'alert' : 'status'}>{error || message || 'Téléchargement demandé.'}</span>
         {!error && !message && retryDownload && <a href={retryDownload.url} download={retryDownload.fileName}>Relancer le téléchargement</a>}
@@ -1335,7 +1341,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
       scopeVesselName={scopeVesselName} onSelectVessel={selectVesselScope} onClearScope={resetScope}
       renderLibrary={renderBrowser}
     /> : renderBrowser()}
-    {workspaceDialog && !modal ? <AppDialog
+    {workspaceDialog && !modal && editingVisitId === null ? <AppDialog
       onClose={() => setWorkspaceDialog(null)} size="xl"
       title={{ findings: 'Prescriptions', deadlines: 'Échéances à venir', visits: 'Visites prestataires' }[workspaceDialog]}
     ><div className="fcx-workspace-panel fcx-workflow-dialog">{renderWorkspace(workspaceDialog)}</div></AppDialog> : null}
@@ -1433,9 +1439,26 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
       onSelect={(certificateId) => { setFormCertificateId(certificateId); setModal('visit'); }}
       onAddDocument={(vesselId) => { setVisitVesselId(vesselId); setModal('visit-document'); }}
     />}
+    {manager && editingVisitId !== null && <FleetCertificateVisitEditor
+      key={editingVisitId} client={effectiveClient} visitId={editingVisitId}
+      onClose={() => setEditingVisitId(null)}
+      onSaved={() => {
+        setEditingVisitId(null);
+        setError('');
+        setMessage('Visite prestataire modifiée.');
+        void fetchFleetCertificateVisits(effectiveClient).then(setVisits)
+          .catch(() => setError('Visite modifiée. Actualisez le calendrier pour voir les nouveaux horaires.'));
+      }}
+    />}
     {manager && modal === 'visit' && formCertificate && <FleetCertificateVisitForm
       certificate={formCertificate} providers={formProviders} onClose={() => setModal(null)} onExport={generateVisitReport}
-      onSave={(input) => run(() => saveFleetCertificateVisit(effectiveClient, input).then(() => undefined), 'Visite prestataire programmée.')}
+      onSave={async input => {
+        await saveFleetCertificateVisit(effectiveClient, input);
+        setModal(null);
+        setError('');
+        setMessage('Visite prestataire programmée.');
+        void load().catch(() => setError('Visite programmée. Actualisez le calendrier pour la voir.'));
+      }}
     />}
   </main>;
 }

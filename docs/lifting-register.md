@@ -24,6 +24,8 @@ Dans **Rapports de contrôle**, la mention **Dernier rapport publié** désigne 
 
 Le filtre **Année** ne modifie pas le classement. Un rapport archivé garde ce statut même si le filtre masque le dernier rapport publié. Les dates s’apprécient à l’heure de Paris. Les pastilles des navires suivent les échéances des matériels et signalent les renouvellements à 30 jours.
 
+Dans **Registre des Remorques**, la liste et le détail reprennent ces mêmes statuts. Les rapports précédents sont grisés et portent la mention **Archivé**. Pour vérifier ce comportement en démonstration, ouvrir les rapports du SUROIT, puis filtrer sur l’année du rapport précédent.
+
 ## Retrouver un rapport dans Certificats flotte
 
 Le PDF final est enregistré dans le compartiment privé `fleet-certificates`, sous le navire (`société/acronyme/lifting/contrôle/version-uuid.pdf`). **Certificats flotte** reprend les dates exactes du contrôle, le vérificateur et la catégorie du registre.

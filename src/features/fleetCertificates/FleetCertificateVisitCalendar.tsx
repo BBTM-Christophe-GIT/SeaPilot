@@ -1,7 +1,8 @@
-import { CalendarDays, ChevronRight, MapPin, Plus, UsersRound } from 'lucide-react';
+import { CalendarDays, ChevronRight, MapPin, Pencil, Plus, UsersRound } from 'lucide-react';
 import { useMemo } from 'react';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
-import type { FleetCertificateVisit } from './fleetCertificateVisits';
+import { canEditFleetCertificateVisit, type FleetCertificateVisit } from './fleetCertificateVisits';
+import './fleetCertificateVisitCalendar.css';
 
 interface DocumentGroup {
   certificateId: number;
@@ -47,6 +48,7 @@ function groupVisits(visits: FleetCertificateVisit[]): VesselGroup[] {
 
 function formatVisitDate(value: string): string {
   return new Intl.DateTimeFormat('fr-FR', {
+    timeZone: 'Europe/Paris',
     day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
   }).format(new Date(value));
 }
@@ -55,12 +57,14 @@ export function FleetCertificateVisitCalendar({
   visits,
   canManage,
   onSchedule,
+  onEdit,
   onSelectDocument,
   embedded = false,
 }: {
   visits: FleetCertificateVisit[];
   canManage: boolean;
   onSchedule: () => void;
+  onEdit: (id: number) => void;
   onSelectDocument: (certificateId: number) => void;
   embedded?: boolean;
 }) {
@@ -70,7 +74,25 @@ export function FleetCertificateVisitCalendar({
     {!groups.length ? <div className="fcx-empty"><CalendarDays size={20} /> Aucune visite prestataire programmée.</div> : <div className="fcx-visit-groups">
       {groups.map((vessel) => <section key={vessel.name}><h3><ChevronRight size={15} />{vessel.name}<small>{vessel.categories.reduce((sum, category) => sum + category.documents.reduce((count, document) => count + document.visits.length, 0), 0)} visite(s)</small></h3>
         {vessel.categories.map((category) => <div className="fcx-visit-category" key={category.label}><h4>{category.label}</h4>
-          {category.documents.map((document) => <div className="fcx-visit-document" key={document.certificateId}><button onClick={() => onSelectDocument(document.certificateId)} type="button">{document.documentTitle}</button><div>{document.visits.flatMap((visit) => visit.assignments.map((assignment) => <article key={`${visit.id}-${assignment.providerId}-${assignment.specialtyId}`}><time>{formatVisitDate(assignment.scheduledStart || visit.scheduledStart)}</time><strong>{assignment.providerName} · {assignment.specialtyName}</strong><span><UsersRound size={13} />{assignment.contactName || 'Contact général'}</span>{visit.location && <small><MapPin size={12} />{visit.location}</small>}</article>))}</div></div>)}
+          {category.documents.map(document => <div className="fcx-visit-document" key={document.certificateId}>
+            <button onClick={() => onSelectDocument(document.certificateId)} type="button">{document.documentTitle}</button>
+            <div>{document.visits.map(visit => <article className="fcx-visit-card" key={visit.id}>
+              <div className="fcx-visit-card-details">
+                {!visit.assignments.length && <time dateTime={visit.scheduledStart}>{formatVisitDate(visit.scheduledStart)}</time>}
+                {visit.assignments.map(assignment => <div key={`${assignment.providerId}-${assignment.specialtyId}`}>
+                  <time dateTime={assignment.scheduledStart}>{formatVisitDate(assignment.scheduledStart || visit.scheduledStart)}</time>
+                  <strong>{assignment.providerName} · {assignment.specialtyName}</strong>
+                  <span><UsersRound size={13} />{assignment.contactName || 'Contact général'}</span>
+                </div>)}
+                {visit.location && <small><MapPin size={12} />{visit.location}</small>}
+              </div>
+              {canManage && canEditFleetCertificateVisit(visit) && <button className="sp-button sp-button--secondary fcx-edit-visit"
+                aria-label={`Modifier la visite de ${document.documentTitle} du ${formatVisitDate(visit.scheduledStart)}`}
+                aria-haspopup="dialog" type="button" onClick={() => onEdit(visit.id)}>
+                <Pencil size={14} aria-hidden="true" /> Modifier
+              </button>}
+            </article>)}</div>
+          </div>)}
         </div>)}
       </section>)}
     </div>}

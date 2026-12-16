@@ -38,6 +38,8 @@ export interface FleetCertificateVisitAssignment {
 
 export interface FleetCertificateVisit {
   id: number;
+  companyId: number;
+  updatedAt: string;
   certificateId: number;
   vesselName: string;
   categoryLabel: string;
@@ -72,6 +74,8 @@ interface ProviderRow {
 
 interface VisitRow {
   id: number;
+  company_id: number;
+  updated_at: string;
   certificate_id: number;
   scheduled_start: string;
   scheduled_end: string | null;
@@ -142,12 +146,12 @@ export async function fetchFleetServiceProviders(client: SupabaseClient): Promis
   }));
 }
 
-export async function fetchFleetCertificateVisits(client: SupabaseClient): Promise<FleetCertificateVisit[]> {
-  const { data, error } = await client
+export async function fetchFleetCertificateVisits(client: SupabaseClient, visitId?: number): Promise<FleetCertificateVisit[]> {
+  const query = client
     .from('fleet_certificate_visits')
     .select(`
-      id, certificate_id, scheduled_start, scheduled_end, location, purpose, notes, status,
-      certificate:fleet_certificates!fleet_certificate_visits_certificate_id_fkey(
+      id, company_id, updated_at, certificate_id, scheduled_start, scheduled_end, location, purpose, notes, status,
+      certificate:fleet_certificates!fleet_certificate_visits_certificate_id_fkey!inner(
         vessel_name, category_label, document_title
       ),
       assignments:fleet_certificate_visit_providers(
@@ -157,14 +161,17 @@ export async function fetchFleetCertificateVisits(client: SupabaseClient): Promi
         contact:service_provider_contacts!fleet_certificate_visit_providers_contact_id_fkey(id, full_name)
       )
     `)
-    .neq('status', 'cancelled')
-    .order('scheduled_start');
+    .neq('status', 'cancelled');
+  if (visitId !== undefined) query.eq('id', visitId);
+  const { data, error } = await query.order('scheduled_start');
   if (error) throw new Error(`Impossible de charger le calendrier des visites. ${error.message || ''}`.trim());
 
   return ((data || []) as unknown as VisitRow[]).map((visit) => {
     const certificate = first(visit.certificate);
     return {
       id: visit.id,
+      companyId: visit.company_id,
+      updatedAt: visit.updated_at,
       certificateId: visit.certificate_id,
       vesselName: certificate?.vessel_name || 'Navire non renseigné',
       categoryLabel: certificate?.category_label || 'Sans catégorie',
@@ -210,12 +217,15 @@ export interface SaveFleetCertificateVisitInput {
   }>;
 }
 
-export async function saveFleetCertificateVisit(
-  client: SupabaseClient,
-  input: SaveFleetCertificateVisitInput,
-): Promise<number> {
+export function canEditFleetCertificateVisit(visit: Pick<FleetCertificateVisit, 'status'>) {
+  return visit.status === 'planned' || visit.status === 'confirmed';
+}
+
+function visitParameters(input: SaveFleetCertificateVisitInput) {
   if (!input.assignments.length) throw new Error('Ajoutez au moins un prestataire.');
   if (input.assignments.length > 10) throw new Error('Une visite est limitée à 10 prestataires.');
+  const pairs = new Set(input.assignments.map(item => `${item.providerId}:${item.specialtyId}`));
+  if (pairs.size !== input.assignments.length) throw new Error('Ce prestataire est déjà prévu pour cette spécialité.');
   const assignmentDates = input.assignments.flatMap((assignment) => [
     new Date(assignment.scheduledStart),
     new Date(assignment.scheduledEnd),
@@ -229,7 +239,7 @@ export async function saveFleetCertificateVisit(
   const start = new Date(Math.min(...assignmentDates.map((date) => date.getTime())));
   const end = new Date(Math.max(...assignmentDates.map((date) => date.getTime())));
 
-  const { data, error } = await client.rpc('save_fleet_certificate_visit', {
+  return {
     p_certificate_id: input.certificateId,
     p_scheduled_start: start.toISOString(),
     p_scheduled_end: end.toISOString(),
@@ -241,7 +251,41 @@ export async function saveFleetCertificateVisit(
       scheduledStart: new Date(assignment.scheduledStart).toISOString(),
       scheduledEnd: new Date(assignment.scheduledEnd).toISOString(),
     })),
-  });
+  };
+}
+
+export async function saveFleetCertificateVisit(
+  client: SupabaseClient,
+  input: SaveFleetCertificateVisitInput,
+): Promise<number> {
+  const { data, error } = await client.rpc('save_fleet_certificate_visit', visitParameters(input));
   if (error) throw new Error(`Impossible de programmer la visite. ${error.message || ''}`.trim());
   return Number(data);
+}
+
+const editErrors: Record<string, string> = {
+  FLEET_CERTIFICATE_VISIT_PERMISSION_DENIED: 'Vous ne pouvez pas modifier cette visite.',
+  FLEET_CERTIFICATE_VISIT_CONFLICT: 'Une autre personne a modifié cette visite. Fermez puis rouvrez la visite pour consulter les changements.',
+  FLEET_CERTIFICATE_VISIT_NOT_EDITABLE: 'Cette visite est terminée ou annulée.',
+  FLEET_CERTIFICATE_VISIT_INVALID: 'Vérifiez les informations de la visite.',
+  FLEET_CERTIFICATE_VISIT_SCHEDULE_INVALID: 'Vérifiez les horaires de chaque intervention.',
+  FLEET_CERTIFICATE_VISIT_PROVIDER_INVALID: 'Vérifiez le prestataire, la spécialité et le contact de chaque intervention.',
+  FLEET_CERTIFICATE_VISIT_DUPLICATE_PROVIDER: 'Ce prestataire est déjà prévu pour cette spécialité.',
+};
+
+export async function updateFleetCertificateVisit(
+  client: SupabaseClient,
+  visit: FleetCertificateVisit,
+  input: SaveFleetCertificateVisitInput,
+): Promise<void> {
+  if (!canEditFleetCertificateVisit(visit)) throw new Error(editErrors.FLEET_CERTIFICATE_VISIT_NOT_EDITABLE);
+  if (!visit.updatedAt || visit.certificateId !== input.certificateId) throw new Error(editErrors.FLEET_CERTIFICATE_VISIT_CONFLICT);
+  const { data, error } = await client.rpc('update_fleet_certificate_visit', {
+    p_visit_id: visit.id,
+    p_expected_updated_at: visit.updatedAt,
+    ...visitParameters(input),
+  });
+  if (error || Number(data) !== visit.id) {
+    throw new Error(editErrors[error?.message ?? ''] || 'Impossible de modifier la visite. Vérifiez les informations puis réessayez.');
+  }
 }

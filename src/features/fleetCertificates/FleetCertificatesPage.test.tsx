@@ -79,6 +79,7 @@ const providers = [{
 }];
 
 const visits = [{
+  company_id: 1, updated_at: '2026-08-20T08:30:00.012345Z',
   id: 301, certificate_id: 42, scheduled_start: '2026-09-01T07:00:00Z', scheduled_end: '2026-09-01T09:00:00Z',
   location: 'Le Havre', purpose: 'Visite du certificat', notes: '', status: 'planned',
   certificate: { vessel_name: 'GOURY', category_label: '02 - Centre de Sécurité des Navires', document_title: 'Certificat de Franc-Bord' },
@@ -142,7 +143,7 @@ function createClient(
       if (table === 'fleet_certificate_finding_events') return { select: vi.fn().mockResolvedValue({ data: [{ id: 91, finding_id: 81, event_type: 'created', note: 'Écart créé', author: { display_name: 'Arthur DEMO' }, created_at: '2026-07-16T09:14:00Z' }], error: null }), insert: vi.fn().mockResolvedValue({ error: null }) };
       if (table === 'people') return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockResolvedValue({ data: peopleRows, error: null }) }) };
       if (table === 'service_providers') return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ is: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: providerRows, error: null }) }) }) }) };
-      if (table === 'fleet_certificate_visits') return { select: vi.fn().mockReturnValue({ neq: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: visits, error: null }) }) }) };
+      if (table === 'fleet_certificate_visits') return { select: vi.fn().mockReturnValue({ neq: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnThis(), order: vi.fn().mockResolvedValue({ data: visits, error: null }) }) }) };
       if (table === 'fleet_certificate_document_names') return { select: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: [{ name: 'Permis de Navigation' }, { name: 'Certificat de Franc-Bord' }], error: null }) }) };
       if (table === 'fleet_certificate_categories') return { select: async () => ({ data: catalog, error: null }), insert: categoryInsert, update: categoryUpdate };
       throw new Error(`Unexpected table ${table}`);
@@ -833,6 +834,60 @@ describe('FleetCertificatesPage', () => {
     expect(within(responsible).getByRole('option', { name: /Théo AUJOURDHUI/ })).toBeInTheDocument();
     expect(within(responsible).queryByRole('option', { name: /David PARTI/ })).not.toBeInTheDocument();
     expect(within(responsible).queryByRole('option', { name: /Inès INACTIVE/ })).not.toBeInTheDocument();
+  });
+
+  it('modifie les créneaux de la visite existante et revient à la fenêtre Visites prestataires', async () => {
+    const user = userEvent.setup();
+    const { client, rpc } = createClient();
+    render(<FleetCertificatesPage client={client as never} roles={['armement']} showFleetRegistry />);
+    await user.click(await screen.findByRole('button', { name: 'Visites prestataires' }));
+    const edit = { name: /Modifier la visite de Certificat de Franc-Bord/ };
+    await user.click(await screen.findByRole('button', edit));
+    const form = within(await screen.findByRole('dialog', { name: 'Modifier une visite prestataire' }));
+    expect(form.getByRole('combobox', { name: 'Lieu de visite' })).toHaveValue('Le Havre');
+    expect(form.getByRole('combobox', { name: 'Prestataire' })).toHaveValue('8');
+    expect(form.getByRole('combobox', { name: 'Spécialité' })).toHaveValue('801');
+    expect(form.getByRole('combobox', { name: 'Contact' })).toHaveValue('811');
+    const start = form.getByLabelText('Début de l’intervention');
+    expect(start).toHaveValue('2026-09-01T09:00');
+    fireEvent.change(start, { target: { value: '2026-12-25T09:00' } });
+    expect(form.getByLabelText('Fin de l’intervention')).toHaveValue('2026-12-25T11:00');
+    await user.click(form.getByRole('button', { name: 'Ajouter un prestataire' }));
+    await user.selectOptions(form.getAllByRole('combobox', { name: 'Prestataire' })[1], '8');
+    await user.selectOptions(form.getAllByRole('combobox', { name: 'Spécialité' })[1], '802');
+    fireEvent.change(form.getAllByLabelText('Début de l’intervention')[1], { target: { value: '2026-12-25T11:00' } });
+    fireEvent.change(form.getByRole('textbox', { name: 'Notes' }), { target: { value: 'Accès quai' } });
+    rpc.mockResolvedValueOnce({ data: 301, error: null });
+    await user.click(form.getByRole('button', { name: 'Enregistrer les modifications' }));
+    expect(rpc).toHaveBeenCalledWith('update_fleet_certificate_visit', expect.objectContaining({
+      p_visit_id: 301, p_expected_updated_at: visits[0].updated_at, p_certificate_id: 42,
+      p_scheduled_start: '2026-12-25T08:00:00.000Z', p_scheduled_end: '2026-12-25T12:00:00.000Z',
+      p_notes: 'Accès quai', p_location: 'Le Havre', p_purpose: 'Visite du certificat',
+      p_assignments: [
+        expect.objectContaining({ providerId: 8, specialtyId: 801, contactId: 811 }),
+        expect.objectContaining({ providerId: 8, specialtyId: 802, scheduledStart: '2026-12-25T10:00:00.000Z' }),
+      ],
+    }));
+    expect(rpc).not.toHaveBeenCalledWith('save_fleet_certificate_visit', expect.anything());
+    const calendar = within(await screen.findByRole('dialog', { name: 'Visites prestataires' }));
+    expect(calendar.getAllByRole('button', edit)).toHaveLength(1);
+  });
+
+  it('signale un prestataire indisponible et conserve les saisies si une modification concurrente échoue', async () => {
+    const user = userEvent.setup();
+    const { client, rpc } = createClient(findings, [], certificates, [], [{ ...providers[0], id: 9, name: 'DNV' }]);
+    render(<FleetCertificatesPage client={client as never} roles={['direction']} />);
+    await user.click(await screen.findByRole('tab', { name: 'Visites prestataires' }));
+    await user.click(await screen.findByRole('button', { name: /Modifier la visite de Certificat/ }));
+    const form = within(await screen.findByRole('dialog', { name: 'Modifier une visite prestataire' }));
+    expect(form.getByRole('option', { name: 'SERVAUX · Indisponible' })).toBeDisabled();
+    await user.selectOptions(form.getByRole('combobox', { name: 'Prestataire' }), '9');
+    rpc.mockResolvedValueOnce({ data: null, error: { message: 'FLEET_CERTIFICATE_VISIT_CONFLICT' } });
+    await user.click(form.getByRole('button', { name: 'Enregistrer les modifications' }));
+    expect(await form.findByRole('alert')).toHaveTextContent('Une autre personne a modifié cette visite');
+    expect(form.getByRole('combobox', { name: 'Prestataire' })).toHaveValue('9');
+    await user.click(form.getByRole('button', { name: 'Annuler' }));
+    expect(screen.getByText('SERVAUX · Visite Radeaux')).toBeInTheDocument();
   });
 
   it('groups the library, treatment, deadlines, visits and preview in one workspace', async () => {

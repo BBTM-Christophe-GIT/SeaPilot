@@ -12,7 +12,18 @@ La carte « Prévisualisation » ajuste chaque page du PDF à l’espace disponi
 
 Dans « Modifier les informations », sélectionner un prestataire actif de la société et enregistrer. Il est présélectionné pour les prochaines visites du document. Il reste possible de choisir un autre intervenant pour une visite ou de retirer la préférence en sélectionnant « Aucun prestataire par défaut ». La préférence ne modifie ni les rendez-vous existants ni l’auteur du rapport.
 
-Dans Planning, les visites de certificats planifiées ou confirmées figurent en lecture seule sur le navire concerné, aux dates et heures de Paris. Ouvrir la visite pour consulter les créneaux, le lieu et les prestataires. Le lien « Ouvrir le document » ramène à Certificats flotte lorsque les droits le permettent. Le planning lit les visites directement, sans créer de doublon parmi les visites saisies manuellement.
+## Modification des visites en 3.142.7
+
+Appliquer la migration `edit_fleet_certificate_visits` avant la mise à jour de l’interface. Elle ajoute `update_fleet_certificate_visit` et conserve la signature de la fonction de création. Elle ne modifie aucun rendez-vous existant.
+
+Les profils Admin, Direction et Armement peuvent modifier une visite planifiée ou confirmée de leur société depuis deux écrans.
+
+- Dans **Certificats flotte → Visites prestataires**, cliquer sur **Modifier** sur la carte de la visite.
+- Dans **Planning → Flotte**, ouvrir la visite sur le navire concerné et cliquer sur **Modifier**. Le lien **Ouvrir le document** reste disponible selon les droits.
+
+Les deux écrans ouvrent le même formulaire. Ajuster les créneaux en heure de Paris, les prestataires, les spécialités, les contacts, le lieu, l’objet ou les notes. **Enregistrer les modifications** actualise la vue de départ. Le navire, le document et le statut restent identiques. Planning lit directement les visites des certificats, sans créer de doublon parmi les visites manuelles.
+
+Si une autre personne a enregistré des changements entre-temps, fermer puis rouvrir la visite pour retrouver la dernière version. Les visites terminées ou annulées ne peuvent plus être modifiées.
 
 ## Repères de la frise
 
@@ -37,7 +48,7 @@ Dans Administration → Accès et rôles, les deux réglages historiques restent
 - Choisir un navire depuis la liste ou la frise. Le calendrier se déploie sur sa seule ligne. Réduire la frise puis sélectionner le même navire doit la déployer à nouveau.
 - Ouvrir une catégorie puis un document et contrôler que les autres échéances restent visibles. Vérifier que l’agenda et le triangle jaune laissent le pictogramme du document entièrement visible, y compris dans le PNG.
 - Depuis le crayon, enregistrer un prestataire, rouvrir le document puis programmer une visite. Vérifier la présélection et le halo vert, y compris sur un document échu avec une prescription ouverte.
-- Dans Planning, contrôler le navire, les horaires et le prestataire de la visite en lecture seule. Vérifier qu’une visite annulée disparaît après actualisation.
+- Modifier un créneau dans Certificats flotte et contrôler le navire, les horaires et le prestataire dans Planning. Modifier le lieu depuis Planning, rouvrir la visite dans Certificats flotte et vérifier la présence d’un seul rendez-vous. Vérifier qu’une visite annulée disparaît après actualisation.
 - Afficher une ancienne version d’un PDF de plusieurs pages, parcourir ses pages et télécharger le fichier depuis sa ligne. Vérifier que le fichier correspond à la version affichée.
 - Ouvrir un document depuis la frise, vérifier sa catégorie, ses versions, ses prescriptions, ses visites et son aperçu.
 - Revenir à « Toute la flotte ». Chaque compteur affiche un drapeau rouge suivi du nombre de documents échus. Vérifier le mois sur l’axe et le libellé complet au survol ou avec un lecteur d’écran.
