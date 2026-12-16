@@ -243,14 +243,19 @@ const PREVIEW_STCW_CERTIFICATES = PREVIEW_STCW_SOURCE_ROWS.map(
   }),
 );
 
+function sharedCertificateVessel(name: string, acronym: string) {
+  const vessel = ACTION_PLAN_PREVIEW_VESSELS.find((row) => row.name === name)!;
+  return { id: vessel.id, name, acronym, overall_length_m: vessel.length_overall, vessel_type: 'maritime' };
+}
+
 const PREVIEW_CERTIFICATE_VESSELS = [
   { id: 1, name: 'GOURY', acronym: 'GRY', overall_length_m: '30.62 m', vessel_type: 'maritime' },
-  { id: 2, name: 'HIRONDELLE DE LA MANCHE', acronym: 'HIR', overall_length_m: null, vessel_type: 'maritime' },
-  { id: 3, name: 'HOLENN EUSA', acronym: 'HE', overall_length_m: null, vessel_type: 'maritime' },
-  { id: 4, name: 'KROKDUR', acronym: 'KDR', overall_length_m: '15 m', vessel_type: 'maritime' },
+  { id: 350, name: 'HIRONDELLE DE LA MANCHE', acronym: 'HIR', overall_length_m: null, vessel_type: 'maritime' },
+  { id: 351, name: 'HOLENN EUSA', acronym: 'HE', overall_length_m: null, vessel_type: 'maritime' },
+  sharedCertificateVessel('KROKDUR', 'KDR'),
   { id: 5, name: 'LANDEMER', acronym: 'LDM', overall_length_m: null, vessel_type: 'maritime' },
-  { id: 6, name: 'LE ROZEL', acronym: 'RZL', overall_length_m: '19.2 m', vessel_type: 'maritime' },
-  { id: 7, name: 'SUROIT', acronym: 'SUR', overall_length_m: '18.6 m', vessel_type: 'maritime' },
+  sharedCertificateVessel('LE ROZEL', 'RZL'),
+  sharedCertificateVessel('SUROIT', 'SUR'),
   { id: 349, name: "L'ILE DE FRANCE", acronym: 'IDF', overall_length_m: null, vessel_type: 'fluvial' },
 ].map((vessel) => ({ ...vessel, company_id: 1, asset_kind: 'vessel' }));
 
@@ -282,17 +287,17 @@ function createPreviewFleetCertificates() {
     { key: '14-ecmid', label: '14 - eCMID', titles: ['Rapport eCMID', 'Questionnaire eCMID'] },
   ];
   const documentSets = [
-    { vesselId: 1, counts: [2, 1, 3, 0, 2, 1, 3, 3, 5, 2, 1, 3, 1, 1, 1], dates: ['2026-04-12', '2026-04-20', '2026-09-15', '2026-11-28', '2026-12-10', '2026-12-28'] },
-    { vesselId: 2, counts: [2, 2, 0, 0, 1, 0, 2, 1, 0, 2, 1, 0, 0, 0, 1], dates: ['2026-12-12'] },
-    { vesselId: 3, counts: [2, 1, 0, 0, 1, 0, 2, 1, 1, 1, 0, 0, 0, 0, 0], dates: ['2026-10-10', '2026-11-22', '2026-12-18'] },
-    { vesselId: 4, counts: [2, 4, 0, 0, 1, 1, 1, 2, 5, 2, 0, 0, 1, 1, 1], dates: ['2026-10-22', '2026-11-25', '2026-12-20'] },
-    { vesselId: 5, counts: [0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0, 0, 0, 0, 0], dates: ['2026-06-14'] },
-    { vesselId: 6, counts: [2, 1, 0, 2, 2, 1, 2, 3, 4, 2, 0, 0, 1, 1, 1], dates: ['2026-11-20', '2026-12-08', '2026-12-22'] },
-    { vesselId: 7, counts: [2, 2, 0, 2, 2, 1, 1, 3, 5, 1, 0, 0, 0, 1, 2], dates: ['2026-01-18', '2026-02-14', '2026-03-21', '2026-04-16', '2026-05-20', '2026-06-24', '2026-07-16', '2026-12-16'] },
+    { vesselName: 'GOURY', counts: [2, 1, 3, 0, 2, 1, 3, 3, 5, 2, 1, 3, 1, 1, 1], dates: ['2026-04-12', '2026-04-20', '2026-09-15', '2026-11-28', '2026-12-10', '2026-12-28'] },
+    { vesselName: 'HIRONDELLE DE LA MANCHE', counts: [2, 2, 0, 0, 1, 0, 2, 1, 0, 2, 1, 0, 0, 0, 1], dates: ['2026-12-12'] },
+    { vesselName: 'HOLENN EUSA', counts: [2, 1, 0, 0, 1, 0, 2, 1, 1, 1, 0, 0, 0, 0, 0], dates: ['2026-10-10', '2026-11-22', '2026-12-18'] },
+    { vesselName: 'KROKDUR', counts: [2, 4, 0, 0, 1, 1, 1, 2, 5, 2, 0, 0, 1, 1, 1], dates: ['2026-10-22', '2026-11-25', '2026-12-20'] },
+    { vesselName: 'LANDEMER', counts: [0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0, 0, 0, 0, 0], dates: ['2026-06-14'] },
+    { vesselName: 'LE ROZEL', counts: [2, 1, 0, 2, 2, 1, 2, 3, 4, 2, 0, 0, 1, 1, 1], dates: ['2026-11-20', '2026-12-08', '2026-12-22'] },
+    { vesselName: 'SUROIT', counts: [2, 2, 0, 2, 2, 1, 1, 3, 5, 1, 0, 0, 0, 1, 2], dates: ['2026-01-18', '2026-02-14', '2026-03-21', '2026-04-16', '2026-05-20', '2026-06-24', '2026-07-16', '2026-12-16'] },
   ];
   let id = 5000;
   return documentSets.flatMap((documents) => documents.counts.flatMap((count, categoryIndex) => Array.from({ length: count }, (_, categoryDocumentIndex) => {
-    const vessel = PREVIEW_CERTIFICATE_VESSELS.find((row) => row.id === documents.vesselId)!;
+    const vessel = PREVIEW_CERTIFICATE_VESSELS.find((row) => row.name === documents.vesselName)!;
     const index = documents.counts.slice(0, categoryIndex).reduce((total, value) => total + value, 0) + categoryDocumentIndex;
     const expiresOn = documents.dates[index] || null;
     const expired = Boolean(expiresOn && expiresOn < '2026-08-11');

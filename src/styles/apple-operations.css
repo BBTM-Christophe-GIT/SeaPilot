@@ -1,52 +1,17 @@
 /* Grouped content surfaces for operations and fleet management. Keep report output and document canvases independent. */
 @media screen {
   html:root .app-shell .content-area {
-    /* Fleet split view. A vessel and its disclosure action form a single list row. */
-    & .fcx-unified-navigator .fleet-roster,
-    & .fcx-unified-navigator .fleet-roster > header {
-      background: var(--sp-canvas);
+    /* Fleet certificate library. */
+    & .fcx-combined-library .fcx-tree { padding: 0; }
+
+    & .fcx-combined-library .fcx-tree .fcx-tree-vessel {
+      margin: 0;
+      border: 0;
+      border-top: 1px solid var(--sp-border);
+      border-radius: 0;
     }
 
-    & .fcx-unified-navigator .fleet-vessel-list {
-      gap: 0;
-      border-radius: var(--sp-panel-radius);
-      background: var(--sp-surface);
-    }
-
-    & .fcx-unified-navigator .fleet-navigator-row {
-      gap: 2px;
-      padding-inline: var(--sp-space-1);
-      border-bottom: 1px solid var(--sp-border);
-      background: transparent;
-    }
-
-    & .fcx-unified-navigator .fleet-navigator-row:last-child { border-bottom-color: transparent; }
-
-    & .fcx-unified-navigator .fleet-navigator-row > button:first-child {
-      border-color: transparent;
-      background: transparent;
-      box-shadow: none;
-    }
-
-    & .fcx-unified-navigator .fleet-navigator-row > button:first-child:hover {
-      background: var(--sp-primary-soft);
-    }
-
-    & .fcx-unified-navigator .fleet-navigator-row:has([aria-pressed="true"]) {
-      border-radius: var(--sp-control-radius);
-      background: var(--sp-primary-soft);
-      box-shadow: inset 3px 0 var(--sp-primary);
-    }
-
-    & .fcx-unified-navigator .fleet-navigator-profile {
-      min-width: 0;
-      padding-inline: var(--sp-space-1);
-      border-color: transparent;
-      background: transparent;
-      color: var(--sp-primary);
-    }
-
-    & .fcx-unified-library .fcx-tree {
+    & .fcx-unified-library:not(.fcx-combined-library) .fcx-tree {
       padding: var(--sp-space-2);
       background: var(--sp-canvas);
     }
@@ -69,8 +34,7 @@
       background: var(--sp-primary-soft);
     }
 
-    & .fcx-unified-library .fcx-tree-icon.vessel,
-    & .fcx-unified-navigator .fleet-list-icon {
+    & .fcx-unified-library .fcx-tree-icon.vessel {
       border-radius: var(--sp-control-radius);
       background: var(--sp-primary);
       color: var(--sp-surface);

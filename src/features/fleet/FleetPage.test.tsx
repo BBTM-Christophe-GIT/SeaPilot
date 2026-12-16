@@ -102,6 +102,34 @@ describe('FleetPage', () => {
       expect(officeProfile.queryByRole('button', { name: 'Éditer brochure' })).not.toBeInTheDocument();
     });
 
+    it('renders the shared document library instead of the roster and keeps the profile and asset controls', async () => {
+      const user = userEvent.setup();
+      const clearScope = vi.fn();
+      const select = vi.fn();
+      vi.mocked(fetchFleetVessels).mockResolvedValue([baseVessel, { ...quay, active: false }]);
+      render(<MemoryRouter><FleetNavigatorPanel client={{} as SupabaseClient} roles={['direction']}
+        scopeVesselName="GOURY" onClearScope={clearScope} onSelectVessel={select}
+        renderLibrary={({ assets, isLoading, openProfile, kind, chooseKind, includeArchived, setIncludeArchived }) => isLoading ? null : <>
+          <button onClick={() => chooseKind('quay')}>Quais</button>
+          <button onClick={() => setIncludeArchived(true)}>Afficher les éléments retirés</button>
+          {assets.filter(asset => asset.assetKind === kind && (includeArchived || asset.active)).map(asset =>
+            <button key={asset.id} onClick={() => openProfile(asset)}>{asset.name}</button>)}
+        </>} /></MemoryRouter>);
+
+      const ship = await screen.findByRole('button', { name: 'GOURY' });
+      expect(screen.queryByRole('complementary', { name: 'Référentiel des actifs' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('navigation', { name: 'Types d’actifs' })).not.toBeInTheDocument();
+      await user.click(ship);
+      const profile = within(await screen.findByRole('dialog', { name: 'GOURY' }));
+      await user.click(profile.getByRole('button', { name: 'Fermer' }));
+      expect(select).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Quais' }));
+      expect(clearScope).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('button', { name: quay.name })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Afficher les éléments retirés' }));
+      expect(screen.getByRole('button', { name: quay.name })).toBeVisible();
+    });
+
     it('places the existing admin and export commands in the shared ribbon', async () => {
       const user = userEvent.setup();
       const target = document.createElement('div');

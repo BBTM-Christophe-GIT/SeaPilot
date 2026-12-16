@@ -1,15 +1,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   AlertCircle, CalendarClock, CalendarPlus, CheckCircle2, Download,
-  ExternalLink, FileCheck2, FilePlus2, FileText, Filter, Flag, FolderCog, Image,
-  MessageSquare, Paperclip, Pencil, Plus, RefreshCw, Save, Search, Ship, Trash2, UploadCloud, UserRound, X,
+  ExternalLink, FileCheck2, FilePlus2, FileText, Flag, FolderCog, Image,
+  MessageSquare, Paperclip, Pencil, Plus, RefreshCw, Save, Ship, Trash2, UploadCloud, UserRound, X,
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
 import { AppDialog } from '../../components/AppDialog';
 import { supabase } from '../../lib/supabaseClient';
-import { FleetNavigatorPanel } from '../fleet/FleetPage';
+import { FleetNavigatorPanel, type FleetNavigatorLibrary } from '../fleet/FleetPage';
 import { compareFleetAssets, normalizeFleetName } from '../fleet/fleetDisplay';
 import type { RoleKey } from '../permissions/roles';
 import type { AppShellOutletContext } from '../shell/AppShell';
@@ -46,6 +46,8 @@ import {
   generateFleetCertificateVisitReport,
 } from './fleetCertificateVisitReport';
 import { FleetCertificateLibraryTree } from './FleetCertificateLibraryTree';
+import { FleetLibraryFilters, type FleetLibraryStatus } from './FleetLibraryFilters';
+import { filterFleetLibraryAssets } from './fleetLibraryAssets';
 import { FleetCertificateVersionsPanel } from './FleetCertificateVersionsPanel';
 import { FleetCertificateTimeline } from './FleetCertificateTimeline';
 import {
@@ -541,7 +543,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
   const [fleetRibbonTarget, setFleetRibbonTarget] = useState<HTMLDivElement | null>(null);
   const previewVisible = unified || activeTab === 'preview';
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'expired' | 'upcoming' | 'actions'>('all');
+  const [statusFilter, setStatusFilter] = useState<FleetLibraryStatus>('all');
   const [isLoading, setIsLoading] = useState(true);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -765,21 +767,24 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
       assetKind: catalogByName.get(certificate.vesselName)?.assetKind,
     }])).values()).sort(compareFleetAssets);
   }, [active, vessels]);
-  const upcoming = useMemo(() => active.filter((item) => item.expiresOn && daysFromToday(item.expiresOn) >= 0 && daysFromToday(item.expiresOn) <= 90), [active]);
   const openFindings = useMemo(() => findings.filter((item) => item.status !== 'closed'), [findings]);
   const findingCountByCertificate = useMemo(() => {
     const counts = new Map<number, number>();
     openFindings.forEach((finding) => counts.set(finding.certificateId, (counts.get(finding.certificateId) || 0) + 1));
     return counts;
   }, [openFindings]);
-  const filtered = useMemo(() => active.filter((item) => {
-    const q = search.trim().toLocaleLowerCase('fr');
-    if (q && !`${item.vesselName} ${item.documentTitle} ${item.categoryLabel}`.toLocaleLowerCase('fr').includes(q)) return false;
-    if (statusFilter === 'expired') return getEffectiveFleetCertificateStatus(item) === 'expired';
-    if (statusFilter === 'upcoming') return upcoming.some((up) => up.id === item.id);
-    if (statusFilter === 'actions') return openFindings.some((finding) => finding.certificateId === item.id);
-    return true;
-  }), [active, openFindings, search, statusFilter, upcoming]);
+  const filtered = useMemo(() => {
+    const query = showFleetRegistry ? '' : search.trim().toLocaleLowerCase('fr');
+    return active.filter(item => {
+      if (query && !`${item.vesselName} ${item.documentTitle} ${item.categoryLabel}`.toLocaleLowerCase('fr').includes(query)) return false;
+      if (statusFilter === 'expired') return getEffectiveFleetCertificateStatus(item) === 'expired';
+      if (statusFilter === 'upcoming') {
+        const days = daysFromToday(item.expiresOn);
+        return days >= 0 && days <= 90;
+      }
+      return statusFilter !== 'actions' || findingCountByCertificate.has(item.id);
+    });
+  }, [active, findingCountByCertificate, search, showFleetRegistry, statusFilter]);
   const scopedVessel = vessels.find((item) => item.id === scopeVesselId)
     ?? vessels.find((item) => normalizeFleetName(item.name) === normalizeFleetName(scopeVesselName));
   const vesselCertificates = useMemo(() => {
@@ -790,11 +795,6 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
   const scopedCertificates = useMemo(() => scopeCategoryKey
     ? vesselCertificates.filter((item) => isCertificateInCategoryScope(item, scopeCategoryKey, categoryIndex))
     : vesselCertificates, [categoryIndex, scopeCategoryKey, vesselCertificates]);
-  const libraryCertificates = useMemo(() => {
-    if (!unified || !scopeVesselName) return filtered;
-    const scopedIds = new Set(scopedCertificates.map((item) => item.id));
-    return filtered.filter((item) => scopedIds.has(item.id));
-  }, [filtered, scopeVesselName, scopedCertificates, unified]);
   const libraryVesselScope = useMemo(() => unified && scopedVessel && scopeVesselName
     ? { name: scopeVesselName, vesselId: scopedVessel.id }
     : undefined, [scopedVessel, scopeVesselName, unified]);
@@ -1137,8 +1137,119 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
 
   if (isLoading) return <main className="fcx-page fcx-loading"><RefreshCw className="spin" /> Chargement du registre certificats…</main>;
 
-  const LibraryBody = unified ? 'div' : Fragment;
-  const LibraryFilters = unified ? 'details' : Fragment;
+  function toggleLibraryVessel(name: string, id: number | null = null) {
+    if (timelineExpanded && (id !== null && scopeVesselId !== null ? id === scopeVesselId : name === scopeVesselName)) {
+      resetScope();
+    } else {
+      selectVesselScope(name, id);
+    }
+  }
+
+  function renderBrowser(registry?: FleetNavigatorLibrary) {
+    const LibraryBody = unified ? 'div' : Fragment;
+    const LibraryFilters = unified && !registry ? 'details' : Fragment;
+    const combined = registry && filterFleetLibraryAssets({
+      assets: registry.assets, certificates: filtered, search, kind: registry.kind,
+      includeArchived: registry.includeArchived, documentsOnly: statusFilter !== 'all',
+    });
+    const allDocuments = combined?.certificates ?? filtered;
+    const timelineDocuments = unified && scopeVesselName
+      ? allDocuments.filter(item => scopedCertificateIds.has(item.id))
+      : allDocuments;
+    const libraryCertificates = registry ? allDocuments : timelineDocuments;
+    const libraryKey = registry?.kind ?? (unified ? `${scopeVesselId ?? ''}:${scopeVesselName}` : '');
+
+    return <>
+      {unified ? <FleetCertificateTimeline
+        certificates={timelineDocuments} fleetCertificates={allDocuments} vessels={vessels}
+        expanded={timelineExpanded} onExpandedChange={setTimelineExpanded}
+        onSelectDocument={selectTimelineCertificate} onSelectVessel={selectVesselScope}
+        selectedCertificateId={selectedCertificateId} selectedVesselName={scopeVesselName}
+      /> : null}
+
+      <section className={unified ? 'fcx-unified-grid' : 'fcx-workbench'}>
+        <section aria-label={registry ? 'Navires et documents' : undefined}
+          className={`fcx-library fcx-workbench-library${unified ? ' fcx-unified-library sp-panel' : ''}${registry ? ' fcx-combined-library' : ''}`}>
+          <header>
+            <div>
+              <h2>{registry ? 'Navires et documents' : unified ? 'Documents' : 'Bibliothèque documentaire'}</h2>
+              {registry ? <p>{timelineDocuments.length} document{timelineDocuments.length !== 1 ? 's' : ''}
+                {scopeCategoryKey && ' dans cette catégorie'}{scopeVesselName && ` · ${scopeVesselName}`}
+                {selectedDocuments.length > 0 && ` · ${selectedDocuments.length} sélectionné${selectedDocuments.length > 1 ? 's' : ''}`}</p>
+                : <p>{libraryCertificates.length} document(s) affiché(s) · {selectedDocuments.length} sélectionné(s)</p>}
+            </div>
+            {registry && <button className="sp-button sp-button--secondary" type="button" onClick={() => {
+              resetScope();
+              setSearch('');
+              setStatusFilter('all');
+              registry.chooseKind('vessel');
+              registry.setIncludeArchived(false);
+            }}>Toute la flotte</button>}
+          </header>
+          <LibraryBody {...(unified ? { className: 'fcx-unified-library-body' } : {})}>
+            {unified && !registry && scopeVesselName ? <div className="fcx-workspace-scope"><span>Périmètre&nbsp;: <strong>{scopeLabel}</strong></span><button onClick={resetScope} type="button">Toute la flotte</button></div> : null}
+            {unified && !registry ? <div className="fcx-library-controls"><label className="fcx-certificate-vessel-filter"><Ship size={16} aria-hidden="true" /> <select aria-label="Périmètre navire" onChange={(event) => {
+                const vessel = certificateVessels.find((item) => item.name === event.target.value);
+                if (vessel) selectVesselScope(vessel.name, vessel.id);
+                else resetScope();
+              }} value={scopeVesselName}>
+                <option value="">Toute la flotte</option>
+                {certificateVessels.map((vessel) => <option key={vessel.name} value={vessel.name}>{getFleetCertificateVesselLabel(vessel.name)}</option>)}
+              </select></label></div> : null}
+            <LibraryFilters {...(unified && !registry ? { className: 'fcx-unified-filter-disclosure' } : {})}>
+              {unified && !registry ? <summary>Filtrer les documents</summary> : null}
+              <FleetLibraryFilters registry={registry} search={search} status={statusFilter} onClearScope={resetScope}
+                onSearch={term => {
+                  if (registry && scopeVesselName) resetScope();
+                  setSearch(term);
+                }}
+                onStatus={status => {
+                  if (registry && scopeVesselName) resetScope();
+                  setStatusFilter(status);
+                }} />
+            </LibraryFilters>
+            {registry?.isLoading && !registry.assets.length && <p className="fcx-asset-empty" role="status">Chargement des fiches…</p>}
+            <FleetCertificateLibraryTree
+              assets={combined?.assets} onOpenProfile={registry?.openProfile} onClearScope={registry ? resetScope : undefined}
+              selectionScope={registry && scopeVesselName ? scopedCertificateIds : undefined}
+              key={`${search}|${statusFilter}|${libraryKey}`}
+              canManage={manager} categoryIndex={categoryIndex} certificates={libraryCertificates} compact={unified} vesselScope={libraryVesselScope}
+              findingCountByCertificate={findingCountByCertificate} findingsByCertificate={unified ? findingsByCertificate : undefined} formatDate={formatDate}
+              onAddDocument={unified && manager ? openDocumentForm : undefined}
+              onAddFinding={unified && manager ? (certificate) => openFindingForm(certificate, 'prescription') : undefined}
+              onClearSelection={unified ? () => setSelectedDocumentIds(new Set()) : undefined}
+              onDelete={deleteCertificate} onDownload={(certificate) => downloadDocuments([certificate])} onDownloadSelected={() => downloadDocuments(selectedDocuments)}
+              onOpenFinding={unified ? openFindingDetails : undefined} onRenew={renewCertificate}
+              onSchedule={(certificate) => { setVisitCertificateId(certificate.id); setModal('visit'); }}
+              onSelect={registry ? selectTimelineCertificate : selectCertificate} onSelectCategory={selectCategoryScope}
+              onSelectVessel={registry ? toggleLibraryVessel : selectVesselScope}
+              onToggleAllSelection={unified ? toggleAllDocumentSelection : undefined} onToggleSelection={toggleDocumentSelection}
+              revealMatches={Boolean(search.trim()) || statusFilter !== 'all'}
+              selectedCertificateId={selectedCertificateId} selectedDocumentIds={selectedDocumentIds} selectedScopeCategoryKey={scopeCategoryKey} selectedScopeVesselName={scopeVesselName}
+            />
+          </LibraryBody>
+        </section>
+
+        {unified ? <section className="fcx-workspace-card fcx-unified-workspace sp-panel">
+          <header className="fcx-unified-preview-heading"><h2>Prévisualisation</h2></header>
+          <div className="fcx-workspace-panel">{renderWorkspace('preview')}</div>
+        </section> : <section className="fcx-workspace-card">
+          <div aria-label="Navigation du suivi documentaire" className="fcx-workspace-tabs" role="tablist">
+            <button aria-selected={activeTab === 'findings'} className={activeTab === 'findings' ? 'active' : ''} onClick={() => setActiveTab('findings')} role="tab">Pilotage du traitement</button>
+            <button aria-selected={activeTab === 'deadlines'} className={activeTab === 'deadlines' ? 'active' : ''} onClick={() => setActiveTab('deadlines')} role="tab">Échéances à venir</button>
+            <button aria-selected={activeTab === 'visits'} className={activeTab === 'visits' ? 'active' : ''} onClick={() => setActiveTab('visits')} role="tab">Visites prestataires</button>
+            <button aria-selected={activeTab === 'preview'} className={activeTab === 'preview' ? 'active' : ''} onClick={() => setActiveTab('preview')} role="tab">Aperçu du document</button>
+          </div>
+          <div className="fcx-workspace-scope"><span>Périmètre&nbsp;: <strong>{scopeLabel}</strong></span>{scopeVesselName ? <button onClick={resetScope} type="button">Afficher toute la flotte</button> : null}</div>
+
+          <div className="fcx-workspace-panel" role="tabpanel">
+            {renderWorkspace(activeTab)}
+          </div>
+        </section>}
+      </section>
+    </>;
+  }
+
   return <main className={unified ? 'fcx-page fcx-unified-page' : 'fcx-page'}>
     {(error || message || retryDownload) && <div className={`fcx-toast ${error ? 'is-error' : ''}`}>
       <div>
@@ -1167,71 +1278,11 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
       </ModuleRibbonGroup> : null}
     </ModuleRibbon>
 
-    {unified ? <FleetCertificateTimeline
-      certificates={libraryCertificates} fleetCertificates={filtered} vessels={vessels}
-      expanded={timelineExpanded} onExpandedChange={setTimelineExpanded}
-      onSelectDocument={selectTimelineCertificate} onSelectVessel={selectVesselScope}
-      selectedCertificateId={selectedCertificateId} selectedVesselName={scopeVesselName}
-    /> : null}
-
-    <section className={unified ? 'fcx-unified-grid' : 'fcx-workbench'}>
-      {showFleetRegistry ? <section className="fcx-unified-navigator sp-panel" aria-label="Référentiel des navires">
-        <FleetNavigatorPanel client={effectiveClient} onClearScope={resetScope} onSelectVessel={selectVesselScope} ribbonTarget={fleetRibbonTarget} roles={effectiveRoles} scopeVesselName={scopeVesselName} />
-      </section> : null}
-      <section className={`fcx-library fcx-workbench-library${unified ? ' fcx-unified-library sp-panel' : ''}`}>
-        <header><div><h2>{unified ? 'Documents' : 'Bibliothèque documentaire'}</h2><p>{libraryCertificates.length} document(s) affiché(s) · {selectedDocuments.length} sélectionné(s)</p></div></header>
-        <LibraryBody {...(unified ? { className: 'fcx-unified-library-body' } : {})}>
-        {unified && !showFleetRegistry && scopeVesselName ? <div className="fcx-workspace-scope"><span>Périmètre&nbsp;: <strong>{scopeLabel}</strong></span><button onClick={resetScope} type="button">Toute la flotte</button></div> : null}
-        {unified && !showFleetRegistry ? <div className="fcx-library-controls"><label className="fcx-certificate-vessel-filter"><Ship size={16} aria-hidden="true" /> <select aria-label="Périmètre navire" onChange={(event) => {
-            const vessel = certificateVessels.find((item) => item.name === event.target.value);
-            if (vessel) selectVesselScope(vessel.name, vessel.id);
-            else resetScope();
-          }} value={scopeVesselName}>
-            <option value="">Toute la flotte</option>
-            {certificateVessels.map((vessel) => <option key={vessel.name} value={vessel.name}>{getFleetCertificateVesselLabel(vessel.name)}</option>)}
-          </select></label></div> : null}
-        <LibraryFilters {...(unified ? { className: 'fcx-unified-filter-disclosure' } : {})}>
-        {unified ? <summary>Filtrer les documents</summary> : null}
-        <div className="fcx-library-controls">
-          <label><Search size={18} /><input aria-label="Rechercher dans la bibliothèque documentaire" onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher un certificat, un navire…" value={search} /></label>
-          <div aria-label="Filtrer la bibliothèque"><Filter size={16} /><button className={statusFilter === 'all' ? 'active' : ''} onClick={() => setStatusFilter('all')}>Tous</button><button className={statusFilter === 'expired' ? 'active' : ''} onClick={() => setStatusFilter('expired')}>Échus</button><button className={statusFilter === 'upcoming' ? 'active' : ''} onClick={() => setStatusFilter('upcoming')}>À venir</button><button className={statusFilter === 'actions' ? 'active' : ''} onClick={() => setStatusFilter('actions')}>Avec actions</button></div>
-        </div>
-        </LibraryFilters>
-        <FleetCertificateLibraryTree
-          key={`${search}|${statusFilter}|${unified ? `${scopeVesselId ?? ''}:${scopeVesselName}` : ''}`}
-          canManage={manager} categoryIndex={categoryIndex} certificates={libraryCertificates} compact={unified} vesselScope={libraryVesselScope}
-          findingCountByCertificate={findingCountByCertificate} findingsByCertificate={unified ? findingsByCertificate : undefined} formatDate={formatDate}
-          onAddDocument={unified && manager ? openDocumentForm : undefined}
-          onAddFinding={unified && manager ? (certificate) => openFindingForm(certificate, 'prescription') : undefined}
-          onClearSelection={unified ? () => setSelectedDocumentIds(new Set()) : undefined}
-          onDelete={deleteCertificate} onDownload={(certificate) => downloadDocuments([certificate])} onDownloadSelected={() => downloadDocuments(selectedDocuments)}
-          onOpenFinding={unified ? openFindingDetails : undefined} onRenew={renewCertificate}
-          onSchedule={(certificate) => { setVisitCertificateId(certificate.id); setModal('visit'); }}
-          onSelect={selectCertificate} onSelectCategory={selectCategoryScope} onSelectVessel={selectVesselScope}
-          onToggleAllSelection={unified ? toggleAllDocumentSelection : undefined} onToggleSelection={toggleDocumentSelection}
-          revealMatches={Boolean(search.trim()) || statusFilter !== 'all'}
-          selectedCertificateId={selectedCertificateId} selectedDocumentIds={selectedDocumentIds} selectedScopeCategoryKey={scopeCategoryKey} selectedScopeVesselName={scopeVesselName}
-        />
-        </LibraryBody>
-      </section>
-
-      {unified ? <section className="fcx-workspace-card fcx-unified-workspace sp-panel">
-        <header className="fcx-unified-preview-heading"><h2>Prévisualisation</h2></header>
-        <div className="fcx-workspace-panel">{renderWorkspace('preview')}</div>
-      </section> : <section className="fcx-workspace-card">
-        <div aria-label="Navigation du suivi documentaire" className="fcx-workspace-tabs" role="tablist">
-          <button aria-selected={activeTab === 'findings'} className={activeTab === 'findings' ? 'active' : ''} onClick={() => setActiveTab('findings')} role="tab">Pilotage du traitement</button>
-          <button aria-selected={activeTab === 'deadlines'} className={activeTab === 'deadlines' ? 'active' : ''} onClick={() => setActiveTab('deadlines')} role="tab">Échéances à venir</button>
-          <button aria-selected={activeTab === 'visits'} className={activeTab === 'visits' ? 'active' : ''} onClick={() => setActiveTab('visits')} role="tab">Visites prestataires</button>
-          <button aria-selected={activeTab === 'preview'} className={activeTab === 'preview' ? 'active' : ''} onClick={() => setActiveTab('preview')} role="tab">Aperçu du document</button>
-        </div>
-        <div className="fcx-workspace-scope"><span>Périmètre&nbsp;: <strong>{scopeLabel}</strong></span>{scopeVesselName ? <button onClick={resetScope} type="button">Afficher toute la flotte</button> : null}</div>
-
-        <div className="fcx-workspace-panel" role="tabpanel">
-          {renderWorkspace(activeTab)}
-        </div>
-      </section>}
-    </section>
+    {showFleetRegistry ? <FleetNavigatorPanel
+      client={effectiveClient} roles={effectiveRoles} ribbonTarget={fleetRibbonTarget}
+      scopeVesselName={scopeVesselName} onSelectVessel={selectVesselScope} onClearScope={resetScope}
+      renderLibrary={renderBrowser}
+    /> : renderBrowser()}
     {workspaceDialog && !modal ? <AppDialog
       onClose={() => setWorkspaceDialog(null)} size="xl"
       title={{ findings: 'Prescriptions', deadlines: 'Échéances à venir', visits: 'Visites prestataires' }[workspaceDialog]}

@@ -115,7 +115,13 @@ function createClient(
   const attachmentInsert = vi.fn().mockResolvedValue({ error: null });
   const certificateRead = vi.fn().mockImplementation(async () => ({ data: certificateRows, error: null }));
   const versionRead = vi.fn().mockImplementation(async () => ({ data: versionRows, error: null }));
-  const storageApi = { createSignedUrl: vi.fn().mockResolvedValue({ data: { signedUrl: 'https://signed.test/document' }, error: null }), download: vi.fn().mockResolvedValue({ data: new Blob(['document']), error: null }), upload: vi.fn().mockResolvedValue({ error: null }), remove: vi.fn().mockResolvedValue({ error: null }) };
+  const storageApi = {
+    createSignedUrl: vi.fn().mockResolvedValue({ data: { signedUrl: 'https://signed.test/document' }, error: null }),
+    download: vi.fn().mockResolvedValue({ data: new Blob(['document']), error: null }),
+    list: vi.fn().mockResolvedValue({ data: [], error: null }),
+    upload: vi.fn().mockResolvedValue({ error: null }),
+    remove: vi.fn().mockResolvedValue({ error: null }),
+  };
   const client = {
     rpc, storage: { from: vi.fn().mockReturnValue(storageApi) },
     from: vi.fn().mockImplementation((table: string) => {
@@ -349,16 +355,28 @@ describe('received fleet certificate previews', () => {
 });
 
 describe('FleetCertificatesPage', () => {
-  it('déploie uniquement le navire choisi dans Navires et revient à la synthèse de flotte', async () => {
+  it('réunit les navires et leurs catégories dans un seul arbre et limite la frise au navire choisi', async () => {
     const user = userEvent.setup();
     const { client } = createClient(findings, [], certificates.map(row => ({ ...row, expires_on: fleetCertificateTimelineToday() })));
     render(<FleetCertificatesPage client={client as never} roles={['direction']} showFleetRegistry />);
-    const registry = within(await screen.findByRole('region', { name: 'Référentiel des navires' }));
+    const library = within(await screen.findByRole('region', { name: 'Navires et documents' }));
     const calendar = screen.getByRole('region', { name: 'Calendrier des Visites' });
     const controls = within(calendar);
-    const goury = await registry.findByRole('button', { name: /^GOURY/ });
 
-    await user.click(goury);
+    await library.findByRole('button', { name: "Fiche navire : L'ILE DE FRANCE" });
+    expect(screen.queryByRole('complementary', { name: 'Référentiel des actifs' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /^(Navires|Documents)$/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('tree')).toBe(library.getByRole('tree'));
+    expect(library.getAllByRole('treeitem', { name: /^Navire / }).map(item => item.getAttribute('aria-label')))
+      .toEqual(['Navire GOURY', 'Navire SUROIT', "Navire L'ILE DE FRANCE"]);
+    await user.click(library.getByRole('button', { name: 'Tout déplier' }));
+    expect(library.getByRole('button', { name: 'Prévisualiser Certificat extincteurs' })).toBeVisible();
+    await user.click(library.getByRole('button', { name: /^GOURY/ }));
+    const goury = library.getByRole('treeitem', { name: 'Navire GOURY' });
+    expect(goury).toHaveAttribute('aria-expanded', 'true');
+    expect(within(goury).getByRole('treeitem', { name: /Centre de Sécurité des Navires/ })).toBeVisible();
+    expect(library.getByRole('treeitem', { name: 'Navire SUROIT' })).toHaveAttribute('aria-expanded', 'false');
+    expect(library.queryByRole('button', { name: 'Prévisualiser Certificat extincteurs' })).not.toBeInTheDocument();
     expect(controls.getByRole('button', { name: 'Réduire' })).toHaveAttribute('aria-expanded', 'true');
     expect(controls.getByRole('button', { name: 'GOURY' })).toHaveAttribute('aria-pressed', 'true');
     expect(controls.getByRole('button', { name: /Franc-Bord/ })).toBeVisible();
@@ -367,17 +385,69 @@ describe('FleetCertificatesPage', () => {
 
     await user.click(controls.getByRole('button', { name: 'Réduire' }));
     expect(controls.getByRole('button', { name: 'Déployer' })).toHaveAttribute('aria-expanded', 'false');
-    await user.click(goury);
+    await user.click(library.getByRole('button', { name: /^GOURY/ }));
     expect(controls.getByRole('button', { name: 'GOURY' })).toBeVisible();
-    await user.click(registry.getByRole('button', { name: /^L'ILE DE FRANCE/ }));
+    await user.click(library.getByRole('button', { name: /^L'ILE DE FRANCE/ }));
+    expect(library.getByRole('treeitem', { name: 'Navire GOURY' })).toHaveAttribute('aria-expanded', 'false');
+    expect(library.getByRole('treeitem', { name: "Navire L'ILE DE FRANCE" })).toHaveTextContent(/Aucun document/);
     expect(controls.getByRole('button', { name: "L'ILE DE FRANCE" })).toHaveAttribute('aria-pressed', 'true');
     expect(controls.getByText(/Aucune échéance datée/)).toBeVisible();
     expect(controls.getByRole('button', { name: 'Exporter PNG' })).toBeDisabled();
     expect(calendar.querySelectorAll('[data-icon]')).toHaveLength(0);
 
-    await user.click(registry.getByRole('button', { name: 'Toute la flotte' }));
+    await user.click(library.getByRole('button', { name: 'Toute la flotte' }));
     expect(calendar).toHaveAttribute('data-summary', 'true');
     expect(controls.getByRole('button', { name: 'Par navire' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('permet de consulter la fiche navire sans perdre la sélection ni la prévisualisation', async () => {
+    const user = userEvent.setup();
+    const { client } = createClient();
+    render(<FleetCertificatesPage client={client as never} roles={['direction']} showFleetRegistry />);
+    const library = within(await screen.findByRole('region', { name: 'Navires et documents' }));
+    await library.findByRole('button', { name: 'Fiche navire : GOURY' });
+    await user.click(library.getByRole('button', { name: /^GOURY/ }));
+    await user.click(library.getByRole('checkbox', { name: 'Sélectionner la liste' }));
+    expect(library.getByRole('button', { name: 'Télécharger (1)' })).toBeEnabled();
+    await user.click(library.getByRole('button', { name: /^02 - Centre de Sécurité des Navires/ }));
+    await user.click(library.getByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' }));
+    const preview = within(screen.getByRole('heading', { name: 'Prévisualisation' }).closest('section')!);
+    expect(await preview.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('src', 'https://signed.test/document');
+
+    await user.click(library.getByRole('button', { name: 'Fiche navire : GOURY' }));
+    const profile = within(await screen.findByRole('dialog', { name: 'GOURY' }));
+    expect(profile.getByRole('tab', { name: 'Vue d’ensemble' })).toHaveAttribute('aria-selected', 'true');
+    await user.click(profile.getByRole('button', { name: 'Fermer' }));
+    expect(library.getByRole('checkbox', { name: 'Sélectionner Certificat de Franc-Bord' })).toBeChecked();
+    expect(preview.getByTitle('Aperçu de Certificat de Franc-Bord')).toBeVisible();
+    await user.click(library.getByRole('button', { name: /^SUROIT/ }));
+    expect(preview.queryByTitle('Aperçu de Certificat de Franc-Bord')).not.toBeInTheDocument();
+    expect(library.getByRole('treeitem', { name: 'Catégorie 06 - Incendie' })).toBeVisible();
+  });
+
+  it('recherche dans les fiches et les documents avec un seul champ, puis ne garde que les documents échus', async () => {
+    const user = userEvent.setup();
+    const { client } = createClient(findings, [], [
+      { ...certificates[0], expires_on: '2099-12-31' }, { ...certificates[1], expires_on: '2000-01-01' },
+    ]);
+    render(<FleetCertificatesPage client={client as never} roles={['direction']} showFleetRegistry />);
+    const library = within(await screen.findByRole('region', { name: 'Navires et documents' }));
+    await library.findByRole('button', { name: "Fiche navire : L'ILE DE FRANCE" });
+    const search = library.getByRole('searchbox', { name: 'Rechercher un navire ou un document' });
+    expect(library.queryByLabelText('Rechercher un actif')).not.toBeInTheDocument();
+    expect(library.queryByLabelText('Rechercher dans la bibliothèque documentaire')).not.toBeInTheDocument();
+    await user.type(search, 'idf');
+    expect(library.getByRole('treeitem', { name: /^Navire / })).toHaveAccessibleName("Navire L'ILE DE FRANCE");
+    await user.clear(search);
+    await user.type(search, 'franc-bord');
+    expect(library.getByRole('treeitem', { name: /^Navire / })).toHaveAccessibleName('Navire GOURY');
+    expect(library.getByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' })).toBeVisible();
+    await user.clear(search);
+    await user.click(library.getByRole('button', { name: 'Échus' }));
+    expect(library.getByRole('treeitem', { name: /^Navire / })).toHaveAccessibleName('Navire SUROIT');
+    expect(library.getByRole('button', { name: 'Prévisualiser Certificat extincteurs' })).toBeVisible();
+    await user.click(library.getByRole('button', { name: 'Tous' }));
+    expect(library.getAllByRole('treeitem', { name: /^Navire / })).toHaveLength(3);
   });
 
   it('synchronise le choix d’une ligne de la frise au clavier ou à la souris avec le filtre navire', async () => {
@@ -508,7 +578,8 @@ describe('FleetCertificatesPage', () => {
     expect(screen.getByRole('heading', { name: 'Calendrier des Visites' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Prévisualisation' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Référentiel des navires' })).not.toBeInTheDocument();
-    expect(client.from).not.toHaveBeenCalledWith('fleet_vessels');
+    expect(screen.queryByRole('region', { name: 'Navires et documents' })).not.toBeInTheDocument();
+    expect(client.from).not.toHaveBeenCalledWith('vessels');
     const library = screen.getByRole('heading', { name: 'Documents' }).closest('section')!;
     expect(within(library).queryByText('Certificat extincteurs')).not.toBeInTheDocument();
     const category = within(library).getByRole('treeitem', { name: 'Catégorie 02 - Centre de Sécurité des Navires' });

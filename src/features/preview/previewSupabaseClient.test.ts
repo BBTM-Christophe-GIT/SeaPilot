@@ -349,12 +349,26 @@ describe('previewSupabaseClient', () => {
     );
   });
 
+  it('links demo certificates to the matching vessel without reusing office or quay IDs', async () => {
+    const assets = await fetchFleetVessels(previewSupabaseClient);
+    const { data } = await previewSupabaseClient.from('fleet_certificates').select('vessel_id, vessel_name');
+    const ids = new Map(data?.map((row) => [row.vessel_name, row.vessel_id]));
+    for (const name of ['GOURY', 'KROKDUR', 'LE ROZEL', 'SUROIT']) {
+      expect(assets).toContainEqual(expect.objectContaining({ name, assetKind: 'vessel', id: ids.get(name) }));
+    }
+    for (const name of ['HIRONDELLE DE LA MANCHE', 'HOLENN EUSA', 'LANDEMER']) {
+      expect(ids.has(name)).toBe(true);
+      expect(assets.some((asset) => asset.id === ids.get(name))).toBe(false);
+    }
+    expect(new Set(ids.values()).size).toBe(ids.size);
+  });
+
   it('updates fleet certificate metadata for the interactive preview', async () => {
     const before = await previewSupabaseClient.from('fleet_certificates').select('*').order('id');
     const certificate = before.data?.find((item) => item.id === 5000);
     const update = await previewSupabaseClient.rpc('update_fleet_certificate_document_metadata', {
       p_certificate_id: 5000,
-      p_vessel_id: 7,
+      p_vessel_id: 9211,
       p_category_key: '06-incendie',
       p_category_label: '06 - Incendie',
       p_document_title: 'Rapport incendie annuel',
