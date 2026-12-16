@@ -16,7 +16,7 @@ export function LiftingPaperForm({ vessels, initialVesselId, initialKind, busy, 
     footer={<><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Annuler</button><button className="primary-button" disabled={busy || !vesselId}><Download size={17} />{busy ? 'Préparation…' : 'Télécharger la fiche PDF'}</button></>}>
     <div className="lifting-form-grid">
       <label className="lifting-span">Navire / site de la fiche<select required disabled={busy} value={vesselId} onChange={(event) => setVesselId(Number(event.target.value))}><option value={0} disabled>Choisir un navire ou un site</option>{vessels.map((vessel) => <option value={vessel.id} key={vessel.id}>{vessel.name}</option>)}</select></label>
-      <label className="lifting-span">Registre à imprimer<select disabled={busy} value={kind} onChange={(event) => setKind(event.target.value as LiftingKind)}><option value="lifting">Apparaux de levage</option><option value="towing">Remorques</option></select></label>
+      <label className="lifting-span">Registre à imprimer<select disabled={busy} value={kind} onChange={(event) => setKind(event.target.value as LiftingKind)}><option value="lifting">Accessoires de levage</option><option value="towing">Remorques</option></select></label>
       <label className="lifting-toggle lifting-span"><input type="checkbox" disabled={busy} checked={includeNotice} onChange={(event) => setIncludeNotice(event.target.checked)} /> Joindre la notice des codes (dernière page A3)</label>
     </div>
     <p className="lifting-muted">Les feuilles de saisie sont au format A4 paysage. Les matériels sont classés par type d’accessoire, avec leurs identifiants, leurs codes et des espaces vierges pour la décision et les observations.</p>

@@ -52,7 +52,7 @@ describe('Levage with authenticated profile fixtures and the real permission loa
     const towing = screen.getByRole('link', { name: 'Registre des Remorques' });
     expect(towing).toHaveAttribute('aria-disabled', 'true');
     await user.click(towing);
-    expect(screen.getByRole('link', { name: 'Registre des Apparaux de levage' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Registre des Accessoires de Levage' })).toHaveAttribute('aria-current', 'page');
     await user.click(screen.getByRole('button', { name: 'Enregistrer le contrôle' }));
     await user.click(towing);
     expect(towing).toHaveAttribute('aria-current', 'page');

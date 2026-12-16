@@ -160,15 +160,16 @@ describe('lifting annual workflow', () => {
     const {inspections} = await fetchLiftingRegister(client,demoVessel.id,kind);
     expect(inspections).toHaveLength(3);
     expect(new Set(inspections.map((report) => liftingReportFilename(report))).size).toBe(3);
+    const title = kind === 'lifting' ? 'Registre des Accessoires de Levage' : 'Registre des remorques';
     expect(inspections.map((report) => liftingReportFilename(report))).toEqual(expect.arrayContaining([
-      expect.stringContaining(`2026-09-09 - LEV-${first}.pdf`),
-      expect.stringContaining(`2026-09-09 - LEV-${second}.pdf`),
+      `${demoVessel.acronym} - ${title} - 2026-09-09 - LEV-${first}.pdf`,
+      `${demoVessel.acronym} - ${title} - 2026-09-09 - LEV-${second}.pdf`,
     ]));
   });
   it('groups all items, prechecks only applicable codes, and marks the code and item red when unchecked', async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><LiftingPage client={createLiftingPreviewClient()} roles={['admin']} /></MemoryRouter>);
-    expect(screen.getByRole('heading',{name:'Registre des Apparaux de levage'})).toBeInTheDocument();
+    expect(screen.getByRole('heading',{name:'Registre des Accessoires de Levage'})).toBeInTheDocument();
     expect(screen.queryByRole('navigation',{name:'Sections du module Levage'})).not.toBeInTheDocument();
     await screen.findByText('ÉLINGUE TEXTILE RONDE — 3 M');
     await user.click(screen.getByRole('button',{name:'Nouveau contrôle annuel'}));

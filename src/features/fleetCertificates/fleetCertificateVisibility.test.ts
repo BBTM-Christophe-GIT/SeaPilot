@@ -5,7 +5,7 @@ import { fetchFleetCertificates } from './fleetCertificateQueries';
 
 function fleetClient() {
   const vessel = { vessel_id: 7, vessel_name: 'Navire A', is_active_fleet: true };
-  const lifting = { ...vessel, category_key: '08-3-accessoires-levage', title: 'Registre des Apparaux de Levage' };
+  const lifting = { ...vessel, category_key: '08-3-accessoires-levage', title: 'Registre des Accessoires de Levage' };
   const towing = { ...vessel, category_key: '08-5-remorques', title: 'Registre de suivi des remorques' };
   const rows = [
     { ...lifting, id: 1, is_active_fleet: false },

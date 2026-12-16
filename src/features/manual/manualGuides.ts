@@ -1,4 +1,5 @@
 import { fleetWorkspaceNavigation, type AppModule, type ModuleKey } from '../permissions/moduleAccess';
+import { LIFTING_REGISTER_TITLE } from '../lifting/liftingSections';
 
 export interface ManualGuide {
   purpose: string;
@@ -357,16 +358,18 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
     reminders: ['Aucun ajout, aperçu ou téléchargement de document technique n’est disponible sur cet écran pour le moment.'],
   },
   lifting: {
-    purpose: 'Consulter le registre des équipements de levage et les rapports de contrôle.',
+    purpose: 'Suivre les accessoires de levage et les remorques de chaque navire et retrouver leurs rapports de contrôle.',
     access: 'Le Marin consulte les équipements et les rapports accessibles. La gestion du registre et la finalisation des contrôles sont réservées aux profils habilités.',
     steps: [
-      { title: 'Choisir le registre et le navire', detail: 'Dans le menu Registres, ouvrez Registre des Apparaux de levage ou Registre des Remorques, puis sélectionnez le navire. La pastille orange compte ses matériels actifs à échéance sous 30 jours ; la rouge compte ceux dont l’échéance est dépassée. Chaque registre a ses propres compteurs, indépendants des filtres. Examen à Fond - Grue donne accès aux certificats existants.' },
+      { title: 'Choisir le registre et le navire', detail: `Dans le menu Registres, ouvrez « ${LIFTING_REGISTER_TITLE} » ou « Registre des Remorques », puis sélectionnez le navire. La pastille orange compte les matériels actifs à échéance sous 30 jours. La rouge compte ceux dont l’échéance est dépassée. Chaque registre a ses propres compteurs, indépendants des filtres. Examen à Fond - Grue donne accès aux certificats existants.` },
       { title: 'Consulter le registre', detail: 'Vérifiez l’identification de l’équipement, ses caractéristiques et les informations de contrôle disponibles.' },
       { title: 'Transférer un matériel', detail: 'Administration, Direction et Armement peuvent cliquer sur Transférer dans la fiche d’un matériel actif, choisir l’icône du navire destinataire puis confirmer avec Transférer. Le matériel quitte l’inventaire de départ et apparaît dans le même registre du navire choisi, avec son identité, ses dates et ses certificats. Les rapports précédents restent conservés sur leur navire d’origine. Si la référence existe déjà à destination, le transfert est refusé sans modifier ni renuméroter le matériel.' },
-      { title: 'Créer un contrôle annuel', detail: 'Les profils habilités utilisent Nouveau contrôle annuel et choisissent le navire ainsi que la date d’émission. Dans le registre des apparaux, cette date est appliquée à la Date de mise en service de tous les apparaux actifs du navire sélectionné à l’enregistrement du nouveau contrôle.' },
-      { title: 'Ouvrir un rapport', detail: 'Dans la liste des rapports, filtrez par année si nécessaire, puis ouvrez le contrôle souhaité ou téléchargez son PDF.' },
+      { title: 'Créer un contrôle annuel', detail: 'Les profils habilités utilisent Nouveau contrôle annuel et choisissent le navire ainsi que la date d’émission. Pour les accessoires de levage, cette date devient la date de mise en service de tous les accessoires actifs du navire sélectionné dès la création du contrôle.' },
+      { title: 'Vérifier le dernier rapport', detail: 'Dans Rapports de contrôle, repérez la mention « Dernier rapport publié ». Le rapport reste « Valide » jusqu’au jour de son échéance inclus. La mention « Échéance proche » apparaît 60 jours avant cette date. Dès le lendemain de l’échéance, le statut passe à « Échu ».' },
+      { title: 'Retrouver une visite ou reprendre la saisie', detail: 'Les rapports remplacés portent la mention « Archivé ». Utilisez le filtre Année pour les retrouver, puis Consulter ou Télécharger. Le filtre ne change pas leur statut. Pour poursuivre un « Brouillon », cliquez sur Reprendre. Il ne remplace le rapport en cours qu’après finalisation et si la visite est la plus récente.' },
+      { title: 'Retrouver le PDF dans Certificats flotte', detail: 'Ouvrez le navire, puis « 08.3 - Accessoires de levage » ou « 08.5 - Remorques ». Pour les anciens rapports de levage générés par SeaPilot, l’ouverture et le téléchargement proposent une copie portant le nouvel intitulé et la mention « Copie - intitulé actualisé ». L’original est conservé.' },
     ],
-    reminders: ['Un PDF brouillon n’est pas un rapport finalisé : vérifiez son statut et sa date d’échéance.', 'Signalez toute anomalie constatée à votre responsable.'],
+    reminders: ['Un brouillon ne prolonge pas la validité du contrôle précédent.', 'Lisez les réserves et les décisions de chaque matériel, même si le rapport est valide. Signalez toute anomalie à votre responsable.'],
   },
 };
 

@@ -28,7 +28,7 @@ export function LiftingItemForm({ initial, kind, busy, error, categories = defau
     }));
   }
   const change = (key: keyof ItemDraft, value: string | number | null) => setDraft((previous) => ({ ...previous, [key]: value }));
-  return <AppDialog title="Fiche matériel" eyebrow={kind === 'towing' ? 'Remorque maritime' : 'Apparaux de levage'} onClose={onClose} isBusy={busy}
+  return <AppDialog title="Fiche matériel" eyebrow={kind === 'towing' ? 'Remorque maritime' : 'Accessoires de levage'} onClose={onClose} isBusy={busy}
     onSubmit={(event) => { event.preventDefault(); onSave(draft); }}
     footer={<><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Annuler</button><button className="primary-button" disabled={busy}>Enregistrer le matériel</button></>}>
     <div className="lifting-form-grid">
@@ -72,7 +72,7 @@ export function LiftingStartForm({ vessels, initialVesselId, kind = 'lifting', b
       <label>Date d’échéance<input type="date" required min={issued} value={expires} onChange={(e) => setExpires(e.target.value)} /></label>
     </div>
     <p>Vérificateur : <strong>Antoine MONCEAUX</strong></p>
-    {kind === 'lifting' && <p className="lifting-muted">La date d’émission sera appliquée à la date de mise en service de tous les apparaux actifs du navire ou site sélectionné.</p>}
+    {kind === 'lifting' && <p className="lifting-muted">La date d’émission sera appliquée à la date de mise en service de tous les accessoires de levage actifs du navire ou site sélectionné.</p>}
     <p className="lifting-muted">Vous pouvez démarrer un nouveau contrôle avant l’échéance du précédent, y compris la même année. Une échéance d’un an est proposée et reste ajustable. Le PDF final sera classé dans « Certificats flotte ».</p>
     {error && <p className="lifting-error" role="alert">{error}</p>}
   </AppDialog>;

@@ -1,5 +1,6 @@
 import type { jsPDF as PdfDocument } from 'jspdf';
 import type { CellInput, UserOptions } from 'jspdf-autotable';
+import { LIFTING_REGISTER_TITLE } from './liftingSections';
 import { CONDITION_LABELS, INSPECTOR, entryControlKeys, entryUnsatisfactory, formatLiftingDate, type InspectionEntry, type LiftingInspection, type LiftingItem, type LiftingKind } from './liftingModel';
 import { ACCESSORIES, TOWING_TYPES, CONTROL_CODES, groupByAccessory, itemDefinition, type AccessoryDefinition, type ControlText, type LiftingControlPoint } from './liftingControls';
 
@@ -9,7 +10,7 @@ const GREEN: [number, number, number] = [35, 110, 77];
 const clean = (s: string | null | undefined) => (s || '').replace(/[’‘]/g, "'").replace(/[–—]/g, '-').replace(/\u00a0/g, ' ');
 const decisionEn = { pending: 'Not inspected', good: 'Remain in service', repair: 'Remain in service after repair', withdrawn: 'Scrap', not_present: 'Not presented' };
 export function liftingReportFilename(report: LiftingInspection, draft = false): string {
-  return `${report.vessel_snapshot.acronym || report.vessel_snapshot.name} - ${report.kind === 'towing' ? 'Registre des remorques' : 'Registre des Apparaux de Levage'} - ${report.issued_on} - LEV-${report.id}${draft ? ' - BROUILLON' : ''}.pdf`;
+  return `${report.vessel_snapshot.acronym || report.vessel_snapshot.name} - ${report.kind === 'towing' ? 'Registre des remorques' : LIFTING_REGISTER_TITLE} - ${report.issued_on} - LEV-${report.id}${draft ? ' - BROUILLON' : ''}.pdf`;
 }
 function resultIcon(pdf: PdfDocument, x: number, y: number, defect: boolean, size = 1.7) {
   pdf.setDrawColor(...(defect ? RED : GREEN)); pdf.setLineWidth(0.35); pdf.circle(x, y, size);
@@ -172,7 +173,8 @@ export async function buildLiftingPdf(report: LiftingInspection, entries: Inspec
   const [{ jsPDF }, { autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
   const pdf = new jsPDF({ format: 'a4', orientation: 'landscape', unit: 'mm', compress: true });
   const draft = !stamp; const specimen = Boolean(options.specimen);
-  const title = report.kind === 'towing' ? 'REGISTRE DE SUIVI DES REMORQUES' : 'REGISTRE DES APPARAUX DE LEVAGE';
+  const title = report.kind === 'towing' ? 'REGISTRE DE SUIVI DES REMORQUES' : LIFTING_REGISTER_TITLE.toUpperCase();
+  if (report.kind === 'lifting') pdf.setProperties({ title: LIFTING_REGISTER_TITLE });
   const subtitle = report.kind === 'towing' ? 'Register of Towing Lines' : 'Register of Lifting Accessories';
   const vessel = report.vessel_snapshot;
   const codes = report.kind === 'towing' ? ['EG', 'NID', 'V1', 'V2', 'V3', 'V4', 'V5'] as const : ['EG', 'ID', 'V1', 'V2', 'V3', 'V4', 'V5'] as const;

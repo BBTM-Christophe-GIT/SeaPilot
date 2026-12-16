@@ -313,6 +313,15 @@ begin
         select 1 from public.fleet_certificates
         where id = lifting_certificate and is_active_fleet and vessel_id = river and category_key = '08-3-accessoires-levage'
       ), 'Lifting report could not publish for a river vessel';
+      assert exists (
+        select 1 from public.fleet_certificates c
+        join public.fleet_certificate_versions v on v.certificate_id = c.id and v.is_current
+        where c.id = lifting_certificate and c.title = 'Registre des Accessoires de Levage'
+          and c.document_title = c.title and v.normalized_file_name = c.file_name
+          and c.file_name = 'IDF-CERT - Registre des Accessoires de Levage - '
+            || to_char(current_date, 'YYYY-MM-DD') || ' - LEV-' || inspection || '.pdf'
+          and v.original_file_name = 'fixture.pdf' and c.storage_path = report_path and v.storage_path = report_path
+      ), 'The publication must canonicalize the download name without altering the uploaded file';
       assert (select not is_active_fleet from public.fleet_certificates where id = prior_register),
         'A replacement must retire the matching SharePoint register';
       assert (select count(*) from public.fleet_certificates where id = any(unrelated) and is_active_fleet) = 4,
@@ -320,6 +329,9 @@ begin
       assert not has_function_privilege('authenticated',
         'private.retire_previous_lifting_reports(bigint,bigint,text)', 'execute'),
         'Report retirement is internal to publication';
+      assert not has_function_privilege('authenticated',
+        'private.lifting_accessory_report_filename(public.lifting_inspections)', 'execute'),
+        'Report naming is internal to publication';
     end if;
 
     execute 'reset role';
