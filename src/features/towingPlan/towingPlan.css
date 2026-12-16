@@ -1,4 +1,4 @@
-.tp-workspace, .tp-fields, .tp-assets, .tp-sidebar, .tp-plan { display: grid; align-content: start; gap: var(--sp-space-3); min-width: 0; }
+.tp-workspace, .tp-fields, .tp-sidebar, .tp-plan { display: grid; align-content: start; gap: var(--sp-space-3); min-width: 0; }
 .tp-workspace { grid-template-columns: minmax(0, 1fr); font-size: var(--sp-subtitle-size); }
 .tp-workspace .sp-panel { padding: var(--sp-space-4); min-width: 0; }
 .tp-overview, .tp-line, .tp-arrows, .tp-selected, .tp-summary, .tp-plan header, .tp-sidebar header, .tp-review summary, .tp-ok {
@@ -8,10 +8,10 @@
 .tp-line > label, .tp-overview label { flex: 1 1 145px; }
 .tp-overview .tp-title, .tp-line label:first-child { flex: 2 1 235px; }
 .tp-meta { align-self: center; }
-.tp-workspace :is(label, .tp-meta), .tp-fields label:not(.tp-option), .tp-assets label {
+.tp-workspace :is(label, .tp-meta), .tp-fields label:not(.tp-option) {
   display: grid; gap: var(--sp-space-1); min-width: 0; font-size: .8125rem; font-weight: 600;
 }
-:is(.tp-workspace,.tp-fields,.tp-assets) :is(input:not([type=checkbox]), select) {
+:is(.tp-workspace,.tp-fields) :is(input:not([type=checkbox]), select) {
   font: inherit; font-weight: 400; width: 100%; min-width: 0; padding: 8px 10px; min-height: var(--sp-control-height);
   border: 1px solid var(--sp-border-strong); border-radius: var(--sp-control-radius); background: var(--sp-surface); color: var(--sp-text);
 }
@@ -50,8 +50,7 @@
 .tp-option:first-child { border-top: none; }
 .tp-option input { width: 18px; height: 18px; accent-color: var(--sp-primary); }
 .tp-option:has(input:disabled) { color: var(--sp-muted); cursor: default; }
-.tp-assets p { font-size: .875rem; margin: 0; }
-:is(.tp-workspace, .tp-assets, .tp-fields) :focus-visible, .tp-marker:focus-visible { outline: 2px solid var(--sp-focus); outline-offset: 2px; }
+:is(.tp-workspace, .tp-fields) :focus-visible, .tp-marker:focus-visible { outline: 2px solid var(--sp-focus); outline-offset: 2px; }
 @media (max-width: 940px) {
   .tp-layout { grid-template-columns: minmax(0, 1fr); }
   .tp-plan { grid-row: 1; }

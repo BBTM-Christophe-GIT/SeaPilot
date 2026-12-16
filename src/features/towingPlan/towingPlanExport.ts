@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { normalizeFleetName } from '../fleet/fleetDisplay';
 import type { TowingPlanAnnexInput } from './towingPlanAnnexes';
+import { loadTowingAssets, type TowingAssets } from './towingPlanAssets';
 import { makeTowingDrawing } from './towingPlanDrawing';
 import { equipmentSnapshot, matchEquipment, todayInParis, type TowingDraft } from './towingPlanModel';
 import {
@@ -8,7 +9,7 @@ import {
   type LiftingCertificate, type TowingPlanInventory, type TowingPlanItem,
 } from './towingPlanQueries';
 
-interface ExportAssets { drawing?: Uint8Array; apave?: Uint8Array; logo?: Uint8Array; demo?: boolean }
+interface ExportAssets extends TowingAssets { logo?: Uint8Array; demo?: boolean }
 interface Selection { number: number; item: TowingPlanItem; certificates: LiftingCertificate[] }
 
 function review(plan: TowingDraft, inventory: TowingPlanInventory) {
@@ -56,8 +57,8 @@ function review(plan: TowingDraft, inventory: TowingPlanInventory) {
 
 export function towingPlanWarnings(plan: TowingDraft, inventory: TowingPlanInventory, assets: ExportAssets): string[] {
   const { blocking, missing } = review(plan, inventory);
-  if (!assets.drawing?.length) missing.push('Vue de pont à fournir pour ' + plan.vessel + '.');
-  if (!assets.apave?.length) missing.push('Document APAVE non fourni.');
+  if (!assets.drawing?.length) missing.push('Vue de pont absente des pièces partagées de ' + plan.vessel + '.');
+  if (!assets.apave?.length) missing.push('Document APAVE absent des pièces partagées.');
   return [...blocking, ...missing];
 }
 
@@ -75,7 +76,14 @@ function sourceKey(inventory: TowingPlanInventory, selected: Selection[]) {
   ]);
 }
 
-async function currentSources(client: SupabaseClient, plan: TowingDraft, inventory: TowingPlanInventory) {
+function sameBytes(preview?: Uint8Array, current?: Uint8Array) {
+  if (!preview || !current) return preview === current;
+  if (preview.length !== current.length) return false;
+  for (let i = 0; i < preview.length; i++) if (preview[i] !== current[i]) return false;
+  return true;
+}
+
+async function currentSources(client: SupabaseClient, plan: TowingDraft, inventory: TowingPlanInventory, assets: ExportAssets) {
   const displayed = review(plan, inventory);
   if (displayed.blocking.length) throw new Error(displayed.blocking[0]);
   const key = sourceKey(inventory, displayed.selected);
@@ -90,7 +98,14 @@ async function currentSources(client: SupabaseClient, plan: TowingDraft, invento
   if (key !== sourceKey(fresh, selected)) {
     throw new Error('Le matériel, les certificats ou le rapport de visite ont changé. Rechargez le plan et vérifiez les pièces avant d’exporter.');
   }
-  return { fresh, selected };
+  const shared = await loadTowingAssets(client, vessel.id);
+  if (!sameBytes(assets.drawing, shared.drawing)) {
+    throw new Error('La vue de pont a changé depuis l’aperçu. Rechargez le plan et vérifiez les pièces partagées.');
+  }
+  if (!sameBytes(assets.apave, shared.apave)) {
+    throw new Error('Le document APAVE a changé depuis l’aperçu. Rechargez le plan et vérifiez les pièces partagées.');
+  }
+  return { fresh, selected, shared };
 }
 
 async function download(name: string, fetch: () => Promise<Blob>, expectedSize?: number) {
@@ -106,10 +121,10 @@ async function download(name: string, fetch: () => Promise<Blob>, expectedSize?:
 export async function exportTowingPlan(
   client: SupabaseClient, plan: TowingDraft, inventory: TowingPlanInventory, assets: ExportAssets, format: 'zip' | 'pdf',
 ): Promise<{ blob: Blob; fileName: string }> {
-  const { fresh, selected } = await currentSources(client, plan, inventory);
-  const drawing = await makeTowingDrawing(plan, assets.drawing, assets.logo);
+  const { fresh, selected, shared } = await currentSources(client, plan, inventory, assets);
+  const drawing = await makeTowingDrawing(plan, shared.drawing, assets.logo);
   const input: TowingPlanAnnexInput = {
-    drawing, vesselName: plan.vessel, markers: [], inventory: fresh.items, apave: assets.apave, demo: assets.demo,
+    drawing, vesselName: plan.vessel, markers: [], inventory: fresh.items, apave: shared.apave, demo: assets.demo,
   };
   // Download once per private object, even if the same item has several plan numbers.
   const cache = new Map<string, Uint8Array>();
