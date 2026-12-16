@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useOutletContext } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { AuthProvider } from './features/auth/AuthProvider';
 import { APP_MODULES } from './features/permissions/moduleAccess';
+import type { AppShellOutletContext } from './features/shell/AppShell';
 
 const supabaseMock = vi.hoisted(() => ({
   from: vi.fn(),
@@ -35,6 +36,13 @@ vi.mock('./features/dpr/dprQueries.ts', () => ({
 
 vi.mock('./features/medicalLogbook/MedicalLogbookPage', () => ({
   MedicalLogbookPage: () => <h1>Registre de soins embarqué</h1>,
+}));
+
+vi.mock('./features/towingPlan/TowingPlanPage', () => ({
+  TowingPlanPage: () => {
+    const { userId, client, previewMode, roles } = useOutletContext<AppShellOutletContext>();
+    return <h1 data-authenticated={!previewMode && Object.is(client, supabaseMock)}>{userId} · {roles.join(',')}</h1>;
+  },
 }));
 
 function createAuthClient(session: { user: { id: string } } | null = null) {
@@ -80,6 +88,31 @@ function createIdPaginatedQuery(data: unknown[]) {
 }
 
 describe('App', () => {
+  it('requires a real login for the towing plan on a preview host and returns the signed-in admin to the plan', async () => {
+    supabaseMock.from.mockReset().mockImplementation((table: string) => {
+      if (table === 'user_roles') return { select: vi.fn().mockResolvedValue({ data: [{ role_key: 'admin' }], error: null }) };
+      if (table === 'role_module_permissions') return createNavigationPermissionsQuery();
+      throw new Error(`Unexpected table ${table}`);
+    });
+    const client = createAuthClient();
+    client.auth.signInWithPassword.mockImplementation(async () => {
+      const [notify] = client.auth.onAuthStateChange.mock.calls[0];
+      notify('SIGNED_IN', { user: { id: 'towing-admin-fixture' } });
+      return { error: null };
+    });
+    render(<AuthProvider client={client as never}><MemoryRouter initialEntries={['/modules/towingPlan?preview=1']}>
+      <App previewModeOverride />
+    </MemoryRouter></AuthProvider>);
+    expect(await screen.findByRole('heading', { name: 'Connexion à SeaPilot' })).toBeVisible();
+    expect(supabaseMock.from).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'towing@example.test' } });
+    fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'fixture' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }));
+    expect(await screen.findByRole('heading', { name: 'towing-admin-fixture · admin' })).toHaveAttribute('data-authenticated', 'true');
+    expect(screen.getByRole('link', { name: 'Plan de remorquage' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByText('Préversion · données de démonstration')).not.toBeInTheDocument();
+  });
+
   it('opens the dedicated medical register route within the authenticated application', async () => {
     vi.stubEnv('VITE_APP_BASE_URL', 'https://sea-pilot-ten.vercel.app');
     supabaseMock.from.mockReset();
@@ -121,6 +154,7 @@ describe('App', () => {
     );
 
     expect(await screen.findByText('Préversion · données de démonstration')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Plan de remorquage' })).not.toBeInTheDocument();
     const planningContent = within(screen.getByRole('main'));
     // Await the real lazy route before checking its ready-state controls.
     expect(await planningContent.findByRole('heading', { name: 'Planning' }, { timeout: 20_000 })).toHaveTextContent('Planning BBTM');

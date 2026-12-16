@@ -1,0 +1,111 @@
+begin;
+
+do $test$
+declare
+  company bigint;
+  other_company bigint;
+  landemer bigint;
+  suroit bigint;
+  rozel bigint;
+  inactive bigint;
+  unsupported bigint;
+  quay bigint;
+  foreign_ship bigint;
+  forbidden bigint;
+  actor uuid;
+  employee bigint;
+  profile_role text;
+  plan uuid := gen_random_uuid();
+  old_plan uuid := gen_random_uuid();
+  first_save public.towing_plan_versions%rowtype;
+  next_save public.towing_plan_versions%rowtype;
+begin
+  assert not has_table_privilege('anon', 'public.towing_plan_versions', 'SELECT');
+  assert not has_function_privilege('anon', 'public.save_towing_plan_version(bigint,uuid,integer,text,jsonb)', 'EXECUTE');
+  assert not has_function_privilege('anon', 'private.save_towing_plan_version(bigint,uuid,integer,text,jsonb)', 'EXECUTE');
+  assert not has_table_privilege('authenticated', 'public.towing_plan_versions', 'INSERT,UPDATE,DELETE,TRUNCATE');
+  insert into public.companies(code, name) values ('towing-plans', 'Towing fixture') returning id into company;
+  insert into public.companies(code, name) values ('towing-plans-other', 'Other fixture') returning id into other_company;
+  insert into public.vessels(company_id, name, acronym, active) values (company, 'LANDEMER', 'TL1', true) returning id into landemer;
+  insert into public.vessels(company_id, name, acronym, active) values (company, 'SUROIT', 'TL2', true) returning id into suroit;
+  insert into public.vessels(company_id, name, acronym, active) values (company, 'LE ROZEL', 'TL3', true) returning id into rozel;
+  insert into public.vessels(company_id, name, acronym, active) values (company, 'SUROIT', 'TL4', false) returning id into inactive;
+  insert into public.vessels(company_id, name, acronym, active) values (company, 'OTHER', 'TL5', true) returning id into unsupported;
+  insert into public.vessels(company_id, name, acronym, active, asset_kind)
+    values (company, 'LANDEMER', 'TL6', true, 'quay') returning id into quay;
+  insert into public.vessels(company_id, name, acronym, active) values (other_company, 'LANDEMER', 'TL7', true) returning id into foreign_ship;
+  insert into public.towing_plan_versions(company_id, vessel_id, plan_id, version, title, created_on, saved_at, payload, created_by)
+    values (company, rozel, old_plan, 1, 'Old', date '2024-01-02', '2024-01-02 10:00Z', '{}', gen_random_uuid()),
+           (other_company, foreign_ship, gen_random_uuid(), 1, 'Foreign', current_date, now(), '{}', gen_random_uuid());
+
+  foreach profile_role in array array['admin', 'direction', 'armement', 'capitaine', 'marin'] loop
+    perform set_config('request.jwt.claim.sub', '', true);
+    perform set_config('request.jwt.claims', '{}', true);
+    actor := gen_random_uuid();
+    insert into auth.users(id, email) values (actor, actor::text || '@example.invalid');
+    insert into public.profiles(id, email, display_name, active_company_id)
+      values (actor, actor::text || '@example.invalid', 'Towing ' || profile_role, company);
+    insert into public.company_memberships(company_id, user_id, active)
+      values (company, actor, true) on conflict (company_id, user_id) do update set active = true;
+    insert into public.user_roles(user_id, company_id, role_key) values (actor, company, profile_role);
+    if profile_role in ('capitaine', 'marin') then
+      insert into public.people(company_id, user_id, first_name, last_name, function_label, sailor_number, active)
+        values (company, actor, 'Towing', 'Fixture', profile_role, actor::text, true) returning id into employee;
+      insert into public.planning_assignments(company_id, vessel_id, crew_person_id, starts_on, ends_on, assignment_role, confirmation_status)
+        values (company, landemer, employee, current_date - 1, current_date + 1, profile_role, 'confirmed');
+    end if;
+    perform set_config('request.jwt.claim.sub', actor::text, true);
+    perform set_config('request.jwt.claims', json_build_object('sub', actor, 'role', 'authenticated')::text, true);
+    execute 'set local role authenticated';
+
+    if profile_role = 'admin' then
+      assert not exists(select 1 from public.towing_plan_versions where company_id = other_company);
+      first_save := public.save_towing_plan_version(landemer, plan, 0, ' Plan ', '{"markers":[1]}');
+      assert first_save.version = 1 and first_save.title = 'Plan' and first_save.company_id = company;
+      assert first_save.created_by = actor and first_save.created_on = (first_save.saved_at at time zone 'Europe/Paris')::date;
+      next_save := public.save_towing_plan_version(landemer, plan, 1, 'Updated', '{"markers":[2]}');
+      assert next_save.version = 2 and next_save.id <> first_save.id and next_save.created_on = first_save.created_on;
+      assert (select v = first_save from public.towing_plan_versions v where v.id = first_save.id), 'History overwritten';
+      next_save := public.save_towing_plan_version(rozel, old_plan, 1, 'New', '{}');
+      assert next_save.version = 2 and next_save.created_on = date '2024-01-02', 'Creation date lost';
+      perform public.save_towing_plan_version(suroit, gen_random_uuid(), 0, 'Other vessel', '{}');
+      foreach forbidden in array array[foreign_ship, inactive, unsupported, quay] loop
+        begin
+          perform public.save_towing_plan_version(forbidden, gen_random_uuid(), 0, 'Forbidden', '{}');
+          raise exception 'Wrong vessel accepted';
+        exception when insufficient_privilege then
+          assert sqlerrm = 'TOWING_PLAN_PERMISSION_DENIED';
+        end;
+      end loop;
+      begin
+        perform public.save_towing_plan_version(suroit, plan, 2, 'Moved', '{}');
+        raise exception 'Cross-vessel move accepted';
+      exception when insufficient_privilege then null;
+      end;
+      begin
+        perform public.save_towing_plan_version(landemer, plan, 1, 'Stale', '{}');
+        raise exception 'Stale write accepted';
+      exception when sqlstate 'PT409' then
+        assert sqlerrm = 'TOWING_PLAN_VERSION_CONFLICT';
+      end;
+      begin
+        perform public.save_towing_plan_version(landemer, plan, 2, 'Invalid', '[]');
+        raise exception 'Invalid payload accepted';
+      exception when invalid_parameter_value then null;
+      end;
+      assert (select count(*) = 5 from public.towing_plan_versions where company_id = company);
+    else
+      assert not exists(select 1 from public.towing_plan_versions), 'Non-admin read plan history';
+      begin
+        perform public.save_towing_plan_version(landemer, plan, 2, 'Forbidden', '{}');
+        raise exception 'Unauthorized role saved a version';
+      exception when insufficient_privilege then
+        assert sqlerrm = 'TOWING_PLAN_PERMISSION_DENIED';
+      end;
+    end if;
+    execute 'reset role';
+  end loop;
+end;
+$test$;
+
+rollback;

@@ -115,6 +115,7 @@ const assertionTests = [
   'fleet_certificate_vessel_categories_test.sql',
   'fleet_certificate_visit_edit_test.sql',
   'fleet_certificate_visit_cancel_test.sql',
+  'towing_plan_versions_test.sql',
   'fleet_vessel_capacities_test.sql',
   'fleet_vessel_measurements_test.sql',
   'fleet_vessel_layouts_test.sql',

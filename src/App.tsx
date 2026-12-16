@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
+import { matchPath, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { ActionPlanPage } from './features/actionPlan/ActionPlanPage';
 import { AdminPage } from './features/admin/AdminPage';
 import { LoginPage } from './features/auth/LoginPage';
@@ -9,7 +9,7 @@ import { DprPage } from './features/dpr/DprPage';
 import { FleetCertificatesRoute } from './features/fleetCertificates/FleetCertificatesRoute';
 import { HumanResourcesRoute } from './features/humanResources/HumanResourcesPage';
 import { ModulePage } from './features/modules/ModulePage';
-import { APP_MODULES } from './features/permissions/moduleAccess';
+import { APP_MODULES, TOWING_PLAN_ROUTE } from './features/permissions/moduleAccess';
 import { isSeaPilotPreviewDeployment } from './features/preview/previewMode';
 import { previewQuoteSupabaseClient, previewSupabaseClient } from './features/preview/previewSupabaseClient';
 import { ProceduresPage } from './features/procedures/ProceduresPage';
@@ -45,6 +45,7 @@ const MedicalLogbookPage = lazy(() => import('./features/medicalLogbook/MedicalL
 const RegulatoryLibraryPage = lazy(() => import('./features/regulatoryLibrary/RegulatoryLibraryPage').then((module) => ({ default: module.RegulatoryLibraryPage })));
 const PortCallsPage = lazy(() => import('./features/portCalls/PortCallsPage').then((module) => ({ default: module.PortCallsPage })));
 const SeaOperationsPage = lazy(() => import('./features/seaOperations/SeaOperationsPage').then((module) => ({ default: module.SeaOperationsPage })));
+const TowingPlanPage = lazy(() => import('./features/towingPlan/TowingPlanPage').then((module) => ({ default: module.TowingPlanPage })));
 
 const InternalAuditsPage = lazy(() => import('./features/internalAudits/InternalAuditsPage').then((module) => ({ default: module.InternalAuditsPage })));
 const DocumentaryAuditsPage = lazy(() => import('./features/documentaryAudits/DocumentaryAuditsPage').then((module) => ({ default: module.DocumentaryAuditsPage })));
@@ -71,12 +72,16 @@ interface AppProps {
 }
 
 export default function App({ previewModeOverride }: AppProps) {
-  const previewMode = previewModeOverride ?? isSeaPilotPreviewDeployment();
+  // This route always requires a real session, including on a public preview deployment.
+  const isTowingPlan = useMatch(TOWING_PLAN_ROUTE.path) !== null;
+  const loginFrom = useLocation().state?.from?.pathname;
+  const isTowingPlanLogin = typeof loginFrom === 'string' && matchPath(TOWING_PLAN_ROUTE.path, loginFrom);
+  const previewMode = !isTowingPlan && (previewModeOverride ?? isSeaPilotPreviewDeployment());
   const previewRoles: RoleKey[] | undefined = previewMode ? ['admin'] : undefined;
 
   return (
     <Routes>
-      <Route path="/login" element={previewMode ? <Navigate to="/modules/planning" replace /> : <LoginPage />} />
+      <Route path="/login" element={previewMode && !isTowingPlanLogin ? <Navigate to="/modules/planning" replace /> : <LoginPage />} />
       <Route
         path="/auth/update-password"
         element={previewMode ? <Navigate to="/modules/planning" replace /> : <PasswordUpdatePage />}
@@ -85,6 +90,7 @@ export default function App({ previewModeOverride }: AppProps) {
         <Route
           element={
             <AppShell
+              key={previewMode ? 'preview' : 'authenticated'}
               client={previewMode ? previewSupabaseClient : undefined}
               previewMode={previewMode}
               rolesOverride={previewRoles}
@@ -95,6 +101,7 @@ export default function App({ previewModeOverride }: AppProps) {
           <Route path="manual/:moduleKey?" element={<Suspense fallback={<div className="admin-state" role="status">Chargement du manuel…</div>}><UserManualPage /></Suspense>} />
           {LIFTING_SECTIONS.map((section) => <Route key={section.key} path={`modules/lifting/${section.path}`} element={<Suspense fallback={<div className="admin-state" role="status">Chargement du registre de levage…</div>}><LiftingPage section={section.key} /></Suspense>} />)}
           <Route path="modules/projects/devis?" element={<ProjectsRoute previewMode={previewMode} />} />
+          <Route path={TOWING_PLAN_ROUTE.path} element={<Suspense fallback={<div className="admin-state" role="status">Chargement du plan de remorquage…</div>}><TowingPlanPage /></Suspense>} />
           {APP_MODULES.filter((module) => module.key !== 'home' && module.key !== 'projects').map((module) => (
             <Route
               key={module.key}
