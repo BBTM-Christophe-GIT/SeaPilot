@@ -1,0 +1,61 @@
+.tp-train-line {
+  container: train-line / inline-size;
+}
+
+.tp-train-chip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-space-1);
+  padding-block: var(--sp-space-1);
+  border-top: 1px solid var(--sp-border);
+}
+
+.tp-train-chip .tp-marker {
+  min-width: 0;
+  gap: var(--sp-space-2);
+  padding: var(--sp-space-1);
+  border-top: 0;
+  border-radius: var(--sp-control-radius);
+}
+
+.tp-train-tools {
+  display: grid;
+  grid-template-columns: repeat(3, var(--sp-control-height));
+  align-self: center;
+  gap: var(--sp-space-1);
+}
+
+.tp-train-tools .sp-button {
+  min-height: var(--sp-control-height);
+  padding: 0;
+}
+
+.tp-train-tools .sp-button:disabled {
+  color: var(--sp-muted);
+  opacity: .4;
+  cursor: default;
+}
+
+.tp-train-chip .tp-train-tools .sp-button.tp-train-delete:enabled {
+  color: var(--sp-danger);
+}
+
+@container train-line (max-width: 21rem) {
+  .tp-train-tools {
+    grid-template-columns: repeat(2, var(--sp-control-height));
+  }
+
+  .tp-train-delete {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+
+  .tp-train-chip .tp-marker {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .tp-train-chip .tp-marker > svg {
+    display: none;
+  }
+}

@@ -1,10 +1,119 @@
+import { useState } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
-import { marker, newTowingPlan, symbols, type Marker, type TowingDraft } from './towingPlanModel';
+import { marker, newTowingPlan, readTowingPlan, symbols, type Marker, type TowingDraft } from './towingPlanModel';
+import { junctionShackle } from './towingJunction';
 import { SymbolDesignContext } from './towingSymbolCatalog';
 import { TowingTrain } from './TowingTrain';
 
 const cableImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC';
+
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+
+function interactiveTrain(initial: TowingDraft, disabled = false) {
+  let latest = initial;
+  function Train() {
+    const [plan, setPlan] = useState(initial);
+    return <TowingTrain plan={plan} items={[]} disabled={disabled} settings={{}} change={patch => {
+      latest = { ...plan, ...patch };
+      setPlan(latest);
+    }}/>;
+  }
+  render(<Train/>);
+  return () => readTowingPlan(latest, initial.vessel);
+}
+
+it('déplace le premier repère au clavier avec ses matériels sans déplacer le treuil ni modifier les autres lignes', async () => {
+  const user = userEvent.setup();
+  const wire: Marker = { ...marker('wire'), details: 'Détail conservé', items: [
+    { id: 21, service: 2, assignment: 4, reference: 'R21', kind: 'towing', swl: '2 t', description: 'Remorque' },
+  ] };
+  const markers = [wire, marker('line'), marker('hook'), marker('winch')];
+  const extraLines = [[marker('chain')]];
+  const otherLayout = { tug: { x: 45, y: 25 }, rise: 3 };
+  const plan = interactiveTrain({ ...newTowingPlan('LE ROZEL'), markers, extraLines,
+    layout: { lines: [{ divisions: [0.3, 0.6] }, otherLayout] } });
+
+  expect(button('Monter le repère 01')).toBeDisabled();
+  expect(button('Descendre le repère 03')).toBeDisabled();
+  expect(button('Monter le repère 04')).toBeDisabled();
+  expect(button('Supprimer le repère 04')).toBeDisabled();
+  button('Descendre le repère 01').focus();
+  await user.keyboard('{Enter}');
+  expect(button('Descendre le repère 02')).toHaveFocus();
+  expect(plan().markers).toEqual([markers[1], wire, markers[2], markers[3]]);
+  expect(plan().extraLines).toEqual(extraLines);
+  expect(plan().layout?.lines?.[1]).toEqual(otherLayout);
+  expect(plan().layout?.lines?.[0].divisions).toBeUndefined();
+  fireEvent.click(button('Monter le repère 02'));
+  expect(plan().markers).toEqual(markers);
+  expect(button(/01.*Câble acier/)).toHaveFocus();
+});
+
+it('garde la patte d’oie en tête et confirme le retrait de ses seules manilles de brin', () => {
+  const markers = [marker('bridle'), junctionShackle('port'), junctionShackle('starboard'),
+    marker('plate'), junctionShackle(), marker('wire'), marker('winch')];
+  const plan = interactiveTrain({ ...newTowingPlan('LE ROZEL'), markers, extraLines: [[marker('line')]],
+    layout: { lines: [{ angle: 54, divisions: [0.5] }, { rise: 2 }] } });
+  expect(button('Descendre le repère 01')).toBeDisabled();
+  expect(button('Descendre le repère 02')).toBeDisabled();
+  expect(button('Monter le repère 03')).toBeDisabled();
+  expect(button('Monter le repère 04')).toBeDisabled();
+  fireEvent.click(button('Supprimer le repère 01'));
+  expect(screen.getByRole('dialog')).toHaveTextContent('Les deux manilles de brin associées seront également retirées');
+  fireEvent.click(button('Annuler'));
+  expect(plan().markers).toEqual(markers);
+  fireEvent.click(button('Supprimer le repère 01'));
+  fireEvent.click(button('Supprimer le repère'));
+  expect(plan().markers).toEqual(markers.slice(3));
+  expect(plan().layout?.lines?.[0].angle).toBeUndefined();
+  expect(plan().layout?.lines?.[1]).toEqual({ rise: 2 });
+  expect(button(/05.*Cordage/)).toBeVisible();
+});
+
+it('conserve le dernier repère principal et passe par la confirmation de ligne pour le dernier repère secondaire', () => {
+  const markers = [marker('bridle'), junctionShackle('port'), junctionShackle('starboard'), marker('winch')];
+  const other = [marker('chain'), marker('hook')];
+  const plan = interactiveTrain({ ...newTowingPlan('LE ROZEL'), markers, extraLines: [[marker('line')], other],
+    layout: { lines: [{ angle: 30 }, { rise: 2 }, { rise: 5 }] } });
+  expect(button('Supprimer le repère 01')).toBeDisabled();
+  fireEvent.click(button('Supprimer le repère 02'));
+  fireEvent.click(button('Supprimer le repère'));
+  expect(plan().markers).toEqual([markers[0], markers[2], markers[3]]);
+  expect(button('Supprimer la ligne 2')).toBeEnabled();
+  fireEvent.click(button('Supprimer le repère 04'));
+  expect(screen.getByRole('dialog', { name: 'Supprimer la ligne 2 ?' })).toHaveTextContent('La ligne deviendra vide');
+  fireEvent.click(button('Supprimer la ligne'));
+  expect(plan().extraLines).toEqual([other]);
+  expect(plan().layout?.lines).toEqual([{ angle: 30 }, { rise: 5 }]);
+  fireEvent.click(button('Descendre le repère 04'));
+  expect(plan().extraLines).toEqual([[other[1], other[0]]]);
+  fireEvent.click(button('Supprimer le repère 04'));
+  fireEvent.click(button('Supprimer le repère'));
+  expect(plan().extraLines).toEqual([[other[0]]]);
+});
+
+it('applique aussi les limites de déplacement et de retrait dans la fiche d’un repère', () => {
+  const markers = [marker('line'), marker('wire'), marker('winch')];
+  const plan = interactiveTrain({ ...newTowingPlan('LE ROZEL'), markers });
+  fireEvent.click(button(/01.*Cordage/));
+  fireEvent.click(button('Reculer le repère'));
+  expect(button('Reculer le repère')).toBeDisabled();
+  expect(within(screen.getByLabelText('Symbole')).queryByRole('option', { name: 'Patte d’oie' })).not.toBeInTheDocument();
+  fireEvent.click(button('Appliquer'));
+  expect(plan().markers).toEqual([markers[1], markers[0], markers[2]]);
+  fireEvent.click(button('Supprimer le repère 01'));
+  fireEvent.click(button('Supprimer le repère'));
+  expect(button('Supprimer le repère 01')).toBeDisabled();
+  fireEvent.click(button(/01.*Cordage/));
+  expect(screen.queryByRole('button', { name: 'Retirer du plan' })).not.toBeInTheDocument();
+});
+
+it('désactive les actions de la carte quand le plan ne peut pas être modifié', () => {
+  interactiveTrain(newTowingPlan('LE ROZEL'), true);
+  for (const action of ['Monter', 'Descendre', 'Supprimer']) expect(button(action + ' le repère 03')).toBeDisabled();
+});
 
 function renderTrain(markers: Marker[]) {
   const plan = { ...newTowingPlan('LE ROZEL'), markers };

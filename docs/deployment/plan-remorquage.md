@@ -1,6 +1,6 @@
 # Plan de remorquage
 
-## Accès dans SeaPilot 3.147.2
+## Accès dans SeaPilot 3.148.0
 
 Dans SeaPilot, ouvrir **Opérations → Plan de remorquage** avec un compte administrateur autorisé à accéder aux opérations en mer. Sur un déploiement de prévisualisation Vercel, ouvrir directement `/modules/towingPlan` et se connecter. Le reste de la démo publique utilise ses données fictives et ne présente pas le lien. Le paramètre de démonstration ne déverrouille pas cet écran.
 
@@ -9,28 +9,34 @@ Dans SeaPilot, ouvrir **Opérations → Plan de remorquage** avec un compte admi
 1. Choisir le remorqueur. Son dessin et le document APAVE de la société se chargent automatiquement pour chaque administrateur, y compris sur un navigateur vierge.
 2. Nommer le plan. Les deux inventaires viennent des registres du navire. Le schéma initial est un modèle sans sélection de matériel. **Orientation du SUROIT** propose 0° ou 180° (par défaut sur les nouveaux plans). Le choix et la position correspondante du repère fixe sont repris dans l’aperçu, chaque version et les deux exports. Les anciennes versions sans orientation gardent le sens d’origine.
 3. Ouvrir les repères numérotés. La recherche porte sur la référence, la désignation, le type et le numéro de série. Un repère peut réunir deux matériels. Un matériel déjà affecté ne peut pas être ajouté ailleurs. Le dernier repère décrit le point fixe du navire. Sur le LANDEMER, ce repère (06 par défaut) reste à l’extrémité du câble sur le dessin de pont, même si sa numérotation change.
-4. Utiliser **+** pour ajouter un repère intermédiaire. Les flèches du dialogue déplacent les repères intermédiaires et actualisent la numérotation sur le plan, dans le tableau et en annexe. Un plan comporte au maximum dix repères.
+4. Utiliser **+** pour ajouter un repère intermédiaire. Sur chaque repère de la carte **Train de remorque**, les flèches déplacent l’élément vers le haut ou le bas dans sa ligne. La corbeille demande confirmation avant de retirer le repère du plan. Les registres restent intacts. Le point fixe reste en fin de train et la patte d’oie en tête, avec ses raccords. Le schéma, le tableau et les annexes reprennent le nouvel ordre. Un plan comporte au maximum dix repères.
 5. Contrôler les détails, les valeurs et unités du tableau. Les précisions manuelles restent propres au plan et sont réinitialisées lors d’un changement de matériel. Le cartouche reprend le remorqueur, l’armateur, la date de création et la version. Le tableau de 131 × 53,5 mm reste en bas à droite.
-6. **Enregistrer** ajoute une version. **Versions** ouvre les plans du navire et leurs versions antérieures. Toute modification crée la version suivante du même plan, y compris si elle part d’une ancienne version. **Nouveau plan** ouvre une série indépendante. La date de création est fixée au premier enregistrement, heure de Paris.
+6. **Enregistrer** ajoute une version au plan. **Nouveau plan** ouvre une série indépendante. La date de création est fixée au premier enregistrement, heure de Paris.
 7. Vérifier les avertissements puis choisir **PDF unique** ou **PDF séparés**. Le second mode produit une archive ZIP.
 
 La planche A3 paysage indique l’échelle commune des navires lorsque les deux longueurs et les dessins sont disponibles. Le train de remorque reste schématique. Confirmer les positions sur les plans de bord. Le module produit une préversion documentaire. Il ne valide ni le montage ni les caractéristiques mécaniques.
+
+## Plans et versions par navire
+
+**Plans du navire** ouvre la dernière version de chaque plan du remorqueur sélectionné. **Versions** regroupe les enregistrements par plan et distingue la version ouverte de la dernière enregistrée. Rechercher un nom actuel ou ancien, sélectionner le plan puis une version. **Actualiser** recharge la liste partagée sans modifier le brouillon. Une confirmation protège les changements en cours avant de changer de plan ou de navire.
+
+- **Dupliquer** enregistre une copie du dessin et des modifications en cours sous un nouveau nom, en V01 avec sa propre date de création. Le plan de départ conserve ses versions enregistrées.
+- **Renommer** crée une version pour un plan déjà enregistré. Les versions antérieures conservent leur nom.
+- Pour reprendre une version antérieure, l’ouvrir puis choisir **Restaurer en V…**. Après confirmation, une nouvelle version reprend ce contenu sous le nom actuel du plan. Il est également possible de modifier le dessin avant d’enregistrer la version suivante ou de revenir à la dernière version.
 
 ## Dessins du navire et apparaux
 
 Dans **Flotte → Fiche du navire → Dessins du navire**, enregistrer les vues en plan (dessus) et de profil (latérale). La vue en plan d’origine reste disponible pour chaque remorqueur tant qu’aucune vue personnalisée ne la remplace. Un administrateur ayant accès au module peut ouvrir le dernier enregistrement d’un plan directement depuis cette fiche.
 
-Dans **Vues et apparaux**, choisir une vue ou les deux. L’option de profil devient disponible à l’ajout de son dessin. Cocher les équipements des cartes **Apparaux de levage** et **LSA**, sélectionner une lettre puis cliquer sur sa position dans chaque vue. Le clavier permet de déplacer la lettre par pas de 1 % avec les flèches et de 5 % avec Maj et les flèches. Vérifier les positions proposées avant export. La feuille accepte dix lettres, de A à J, dans un tableau indépendant.
+Dans **Prévisualisation → Vues et apparaux**, choisir une vue ou les deux. L’option de profil devient disponible à l’ajout de son dessin. Cocher les équipements des cartes **Apparaux de levage** et **LSA**, sélectionner une lettre puis cliquer sur sa position dans chaque vue. Le clavier permet de déplacer la lettre par pas de 1 % avec les flèches et de 5 % avec Maj et les flèches. Vérifier les positions proposées avant export. La feuille accepte dix lettres, de A à J, dans un tableau indépendant.
 
 Dans la fiche du navire, ouvrir **Apparaux de levage → Modifier** pour joindre le manuel de chaque treuil, du cabestan ou de la grue. Le manuel de la grue et son **Load Chart** sont deux PDF distincts. Dans **LSA → Modifier**, joindre le manuel du bossoir, même sans description. Chaque PDF est limité à 10 Mo. Enregistrer pour appliquer un ajout, un remplacement ou un retrait. Les documents se téléchargent depuis les cartes et restent associés à l’appareil quand les treuils sont renumérotés. Ils ne sont pas ajoutés aux annexes du plan.
 
-Dans **Projets → Remorqués**, renseigner les dimensions ou joindre une vue en plan, une vue de profil ou les deux. Sélectionner la fiche dans **Remorqué ou bouée**. Le catalogue et les sélecteurs de remorqués suivent l’ordre alphabétique français, avec « Barge 2 » avant « Barge 10 ».
+Dans **Projets → Remorqués**, renseigner les dimensions ou joindre une vue en plan, une vue de profil ou les deux. Dans **Prévisualisation → Remorqué ou bouée**, saisir les premières lettres du nom, puis sélectionner la fiche et valider. Le catalogue et les sélecteurs de remorqués suivent l’ordre alphabétique français, avec « Barge 2 » avant « Barge 10 ».
 
 Un schéma automatique complète chaque vue manquante si la longueur et la largeur sont utilisables. La vue en plan peut pivoter par quart de tour. L’aperçu et le PDF identifient les projections automatiques affichées et les caractéristiques inconnues. Vérifier la géométrie et placer les connexions sur chaque vue avec les plans de référence avant utilisation.
 
 Chaque version conserve les dimensions, le tirant d’eau, les indicateurs d’étrave et de spuds et la version du tracé pour ses schémas automatiques. Les chemins des vues fournies restent inchangés. Pour reprendre des mesures corrigées ou une vue importée ultérieurement, sélectionner de nouveau le remorqué et enregistrer une nouvelle version. Voir [la gestion des dessins](vessel-gear-towed-drawings.md).
-
-**Plans du navire** propose la dernière version de chaque plan. **Renommer** enregistre une nouvelle version du même plan, y compris les modifications en cours. Les précédentes conservent leur intitulé. Sur un nouveau plan, le nom prend effet au premier enregistrement.
 
 ## Disposition du schéma
 
@@ -40,20 +46,20 @@ En plan, la plaque pivote autour du trou de sortie selon la bissectrice des deux
 
 De profil, les deux brins se superposent. Une seule connexion **Patte d’oie** est déplaçable et le dessin reprend le matériau bâbord. Le tableau conserve les deux brins. Sur une ancienne version, le profil privilégie le point bâbord, puis le point tribord si seul ce dernier est renseigné. Déplacer la connexion réunit les deux points de profil sans modifier ceux de la vue en plan.
 
-Ouvrir **Disposition** près de l’aperçu. Sélectionner une ligne si le plan en possède plusieurs. Faire glisser une poignée ou sélectionner un élément et cliquer à l’endroit voulu. Les flèches déplacent la poignée de 0,25 mm sur la feuille, ou de 2 mm avec Maj. Le zoom facilite le placement précis.
+Dans **Prévisualisation**, les poignées et les outils sont directement disponibles. Les déplacements modifient le brouillon. **Agrandir** ouvre la feuille A3 complète. Sélectionner une ligne si le plan en possède plusieurs. Faire glisser une poignée ou sélectionner un élément et cliquer à l’endroit voulu. Les flèches déplacent la poignée de 0,25 mm sur la feuille, ou de 2 mm avec Maj. Le zoom facilite le placement précis.
 
-- **Centrer sur le même axe** aligne le train, le remorqueur et le remorqué ou la bouée dans chaque vue. Plusieurs lignes se répartissent de part et d’autre de l’axe. Les navires et la plaque restent déplaçables horizontalement. Les connexions gardent leur position sur chaque dessin et restent réglables, même hors de l’axe. Désactiver le centrage rétablit les hauteurs manuelles. Cliquer sur **Appliquer**, puis enregistrer la version pour conserver ce réglage. L’aperçu et le PDF reprennent le même alignement.
+- **Centrer sur le même axe** aligne le train, le remorqueur et le remorqué ou la bouée dans chaque vue. Plusieurs lignes se répartissent de part et d’autre de l’axe. Les navires et la plaque restent déplaçables horizontalement. Les connexions gardent leur position sur chaque dessin et restent réglables, même hors de l’axe. Désactiver le centrage rétablit les hauteurs manuelles. Enregistrer la version pour conserver ce réglage. L’aperçu et le PDF reprennent le même alignement.
 - **Navires** déplace le remorqueur et le remorqué ou la bouée. Les dessins conservent un espace pour le train de remorque.
 - **Connexions** permet de positionner le point de connexion du remorqueur. Côté remorqué, placer les deux points de la patte d’oie ou le point unique de la ligne. Chaque ligne a ses propres réglages. Les points suivent le dessin lors des changements de taille ou d’orientation.
 - **Train de remorque** déplace la plaque triangulaire et les jonctions entre éléments. Pour modifier l’ouverture graphique, utiliser le curseur, les boutons ou saisir un angle de 1 à 179°. L’angle calculé et l’alerte de dépassement se fondent toujours sur les dimensions saisies. **Ouverture automatique** rétablit le tracé d’origine.
 
-La vue du remorqué suit par défaut celle du remorqueur lorsque les deux dessins existent. **Vue du remorqué** permet de choisir indépendamment le plan, le profil ou les deux. En affichage double, la feuille A3 montre le même train en haut sur le profil et en bas sur la vue en plan. Les deux tracés partagent les mêmes accessoires, dans le même ordre. Les repères, l’angle, le tableau et les certificats ne sont comptés qu’une fois. L’écartement graphique des brins en vue de profil facilite la lecture et ne représente pas une mesure d’angle.
+La vue du remorqué suit par défaut celle du remorqueur lorsque les deux dessins existent. **Vue du remorqué** permet de choisir indépendamment le plan, le profil ou les deux. En affichage double, le profil est encadré en haut à droite et occupe 30 % de la largeur utile du dessin. **Agrandir le profil** permet de régler ses connexions précisément. Le train reprend les mêmes accessoires que sur la vue en plan, avec un seul brin visible pour la patte d’oie. La bouée possède une silhouette de profil avec ligne de flottaison et œil de connexion. Les repères, l’angle, le tableau et les certificats ne sont comptés qu’une fois.
 
-Dans **Disposition → Connexions**, chaque point porte le nom de sa vue. Déplacer les points du profil et de la vue en plan indépendamment. **Rétablir les connexions de cette vue** agit sur la vue et la ligne sélectionnées. Pour régler les deux extrémités du train dans les deux vues, afficher le plan et le profil de chaque navire. Les vues automatiques du remorqué permettent aussi ce réglage. Chaque version conserve les points de connexion, même lorsqu’une vue est temporairement masquée.
+Dans **Prévisualisation → Connexions**, chaque point porte le nom de sa vue. Déplacer les points du profil et de la vue en plan indépendamment. **Rétablir les connexions de cette vue** agit sur la vue et la ligne sélectionnées. Pour régler les deux extrémités du train dans les deux vues, afficher le plan et le profil de chaque navire. Les vues automatiques du remorqué permettent aussi ce réglage. Chaque version conserve les points de connexion, même lorsqu’une vue est temporairement masquée.
 
-Vérifier les deux longueurs hors tout en mètres, reprises des fiches lorsqu’elles sont disponibles. Une saisie dans **Disposition** s’applique uniquement à ce plan. Recadrer les vues sur les extrémités de la coque avant import. Les marges faussent le rapport de longueur. La mention **Hors échelle** signale une longueur ou un dessin manquant. Pour conserver l’échelle sur papier, imprimer en A3 à 100 %.
+Vérifier les deux longueurs hors tout en mètres, reprises des fiches lorsqu’elles sont disponibles. Une saisie dans **Prévisualisation** s’applique uniquement à ce plan. Recadrer les vues sur les extrémités de la coque avant import. Les marges faussent le rapport de longueur. La mention **Hors échelle** signale une longueur ou un dessin manquant. Pour conserver l’échelle sur papier, imprimer en A3 à 100 %.
 
-**Appliquer** reporte les réglages sur l’aperçu. **Enregistrer** les conserve dans une nouvelle version. **Annuler** abandonne les changements de la fenêtre.
+Les modifications de disposition sont visibles immédiatement. **Réinitialiser** rétablit la disposition par défaut dans le brouillon. **Enregistrer** conserve les réglages dans une nouvelle version.
 
 ## Lignes, symboles et charges
 
@@ -65,11 +71,11 @@ La géométrie des brins et les perçages de la plaque restent liés aux raccord
 
 Chaque version de plan mémorise le numéro du catalogue utilisé. Les plans antérieurs aux personnalisations utilisent les symboles intégrés. Pour reprendre la dernière présentation sur un ancien plan, choisir **Appliquer les symboles actuels**, puis enregistrer une nouvelle version.
 
-Le repère 01, centré au-dessus d’une accolade, désigne les deux brins de la patte d’oie. La légende présente une seule fois chaque symbole dessiné sur les différentes lignes, y compris les matériaux des brins et la plaque triangulaire. La manille est représentée par un corps en lyre et un axe à tête percée dans le sélecteur, la légende et le plan.
+Le repère 01, centré au-dessus d’une accolade, désigne les deux brins de la patte d’oie. La légende présente une seule fois chaque symbole dessiné sur les différentes lignes, y compris les matériaux des brins. Avec une patte d’oie, la plaque triangulaire reste dessinée et conserve son éventuel repère dans le tableau, sans entrée distincte dans la légende. La manille est représentée par un corps en lyre et un axe à tête percée dans le sélecteur, la légende et le plan.
 
 **Ajouter une ligne** crée une ligne indépendante et son premier repère. Le bouton **+** complète la ligne sélectionnée. L’A3 accueille trois lignes et dix repères numérotés en tout. Les annexes suivent la numérotation continue. Supprimer une ligne retire ses éléments de cette composition et libère le matériel pour une autre ligne.
 
-**Symboles** associe un dessin à chaque catégorie de levage ou de remorque, y compris les catégories personnalisées du levage. La correspondance est commune aux administrateurs de la société. Elle s’applique au premier matériel sélectionné pour le repère. Un autre symbole peut être choisi pour ce repère uniquement. La patte d’oie se place en tête de ligne. La plaque triangulaire est une pièce distincte. La légende imprimée explicite la convention graphique locale. [ISO 1964](https://www.iso.org/standard/6692.html) décrit les symboles des plans d’ensemble des navires. Aucune conformité normative des pictogrammes du train de remorque n’est revendiquée.
+**Prévisualisation → Symboles** associe un dessin à chaque catégorie de levage ou de remorque, y compris les catégories personnalisées du levage. La correspondance est commune aux administrateurs de la société. Elle s’applique au premier matériel sélectionné pour le repère. Un autre symbole peut être choisi pour ce repère uniquement. La patte d’oie se place en tête de ligne. La plaque triangulaire est une pièce distincte. La légende imprimée explicite la convention graphique locale. [ISO 1964](https://www.iso.org/standard/6692.html) décrit les symboles des plans d’ensemble des navires. Aucune conformité normative des pictogrammes du train de remorque n’est revendiquée.
 
 Chaque repère reprend la CMU et la [charge de rupture minimale documentée](lifting-minimum-breaking-load.md) de ses pièces. Un tiret indique une valeur inconnue. La CMU de deux pièces n’est pas additionnée. Un coefficient ne s’applique qu’au modèle et à la configuration documentés par le fabricant. Voir par exemple [la fiche technique d’une manille Green Pin](https://www.greenpin.com/fr/product/green-pinr-manille-droite-fn).
 

@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
 import { TowingJunctionDialog } from './TowingJunctionDialog';
-import { rep, TowingMarkerDialog } from './TowingMarkerDialog';
+import { movableMarker, rep, TowingMarkerDialog } from './TowingMarkerDialog';
 import {
   allMarkers, bridleAngle, bridleLimitExceeded, marker, matchEquipment, MAX_EXTRA_LINES, MAX_MARKERS,
   type Marker, type TowingDraft,
@@ -10,6 +10,7 @@ import {
 import type { TowingPlanItem } from './towingPlanQueries';
 import { markerLabel, useSymbolDesigns } from './towingSymbolCatalog';
 import type { SymbolMap } from './towingSymbols';
+import './towingTrain.css';
 
 interface Props {
   plan: TowingDraft;
@@ -20,16 +21,39 @@ interface Props {
 }
 
 type Edit = { line: number; index: number; adding?: boolean };
+type Removal = { line: number; index?: number };
+
+function withoutMarker(rows: Marker[], index: number) {
+  const bridle = rows[index].symbol === 'bridle';
+  return rows.filter((row, i) => i !== index && !(bridle && row.leg));
+}
 
 export function TowingTrain({ plan, items, disabled, settings, change }: Props) {
   const designs = useSymbolDesigns();
   const [edit, setEdit] = useState<Edit>();
-  const [remove, setRemove] = useState<number>();
+  const [remove, setRemove] = useState<Removal>();
   const [junction, setJunction] = useState<number>();
+  const panel = useRef<HTMLDivElement>(null);
+  const focusAfterChange = useRef<{ number: number; direction?: number } | null>(null);
   const lines = [plan.markers, ...plan.extraLines ?? []];
   const full = allMarkers(plan).length >= MAX_MARKERS;
   const offset = (line: number) => lines.slice(0, line).flat().length;
   const otherIds = (line: number) => lines.filter((_, n) => n !== line).flatMap(rows => rows.flatMap(row => row.items.map(item => item.id)));
+  const remaining = remove?.index == null ? [] : withoutMarker(lines[remove.line], remove.index);
+  const removedBridle = remove?.index === 0 && lines[remove.line][0].symbol === 'bridle';
+  const pins = remove && removedBridle ? lines[remove.line].filter(row => row.leg).length : 0;
+
+  // Positions are renumbered on each change. Keep keyboard focus on the moved
+  // equipment instead of the item that took its former place.
+  useEffect(() => {
+    const next = focusAfterChange.current;
+    if (!next) return;
+    focusAfterChange.current = null;
+    const chip = panel.current?.querySelector('[data-marker="' + next.number + '"]');
+    const action = chip?.querySelector<HTMLButtonElement>('[data-move="' + next.direction + '"]:enabled');
+    (action ?? chip?.querySelector<HTMLButtonElement>('.tp-marker'))?.focus();
+  }, [plan]);
+
   function rowsFor({ line, index, adding }: Edit) {
     const rows = [...(lines[line] ?? [])];
     if (adding) rows.splice(index, 0, marker('line'));
@@ -37,28 +61,51 @@ export function TowingTrain({ plan, items, disabled, settings, change }: Props) 
   }
   function save(line: number, rows: Marker[]) {
     const previous = lines[line];
-    lines[line] = rows;
+    const updated = [...lines];
+    updated[line] = rows;
     const same = previous?.length === rows.length && previous.every((row, i) => row.symbol === rows[i].symbol && row.leg === rows[i].leg);
     const layout = plan.layout;
     const adjusted = layout?.lines?.map((value, i) => i !== line || same ? value : {
       ...value, divisions: undefined, angle: rows[0].symbol === 'bridle' ? value.angle : undefined,
     });
-    change({ markers: lines[0], extraLines: lines.slice(1), ...(adjusted && { layout: { ...layout, lines: adjusted } }) });
+    change({ markers: updated[0], extraLines: updated.slice(1), ...(adjusted && { layout: { ...layout, lines: adjusted } }) });
     setEdit(undefined);
     setJunction(undefined);
   }
-  return <div className="tp-sidebar sp-panel">
+  function move(line: number, index: number, direction: -1 | 1) {
+    const rows = [...lines[line]];
+    const to = index + direction;
+    [rows[index], rows[to]] = [rows[to], rows[index]];
+    focusAfterChange.current = { number: offset(line) + to + 1, direction };
+    save(line, rows);
+  }
+
+  function confirmRemoval() {
+    if (!remove || disabled) return;
+    const { line, index } = remove;
+    if (remaining.length && index != null) {
+      focusAfterChange.current = { number: offset(line) + Math.min(index + 1, remaining.length) };
+      save(line, remaining);
+    } else if (line > 0) {
+      focusAfterChange.current = { number: offset(line) };
+      change({ extraLines: lines.slice(1).filter((_, i) => i + 1 !== line),
+        ...(plan.layout && { layout: { ...plan.layout, lines: plan.layout.lines?.filter((_, i) => i !== line) } }) });
+    }
+    setRemove(undefined);
+  }
+
+  return <div ref={panel} className="tp-sidebar sp-panel">
     <header>
       <h2>Train de remorque</h2>
       <button className="sp-button sp-button--secondary" type="button" disabled={disabled || full || lines.length > MAX_EXTRA_LINES}
         onClick={() => setEdit({ line: lines.length, index: 0, adding: true })}><Plus size={15}/> Ajouter une ligne</button>
     </header>
-    {lines.map((rows, line) => <section key={line}>
+    {lines.map((rows, line) => <section className="tp-train-line" key={line}>
       <div className="tp-line-head">
         <h3>{line === 0 ? 'Ligne principale' : 'Ligne ' + (line + 1)}</h3>
         <div className="tp-arrows">
           {line > 0 && <button className="sp-button sp-button--secondary" disabled={disabled} type="button" aria-label={'Supprimer la ligne ' + (line + 1)}
-            onClick={() => setRemove(line)}><Trash2 size={15}/></button>}
+            onClick={() => setRemove({ line })}><Trash2 size={15}/></button>}
           <button className="sp-button sp-button--secondary" type="button" disabled={disabled || full}
             aria-label={line ? 'Ajouter un repère à la ligne ' + (line + 1) : 'Ajouter un repère'} title="Ajouter un repère"
             onClick={() => setEdit({ line, index: rows.length - (line ? 0 : 1), adding: true })}><Plus size={17}/></button>
@@ -76,20 +123,45 @@ export function TowingTrain({ plan, items, disabled, settings, change }: Props) 
         const certificates = row.items.map(s => matchEquipment(items, s)?.certificates.length ?? 0);
         const status = unavailable ? 'À remplacer' : row.items.length ? 'N° ' + row.items.map(s => s.reference).join(' / ') : row.symbol === 'winch' ? 'Point fixe' : 'À choisir';
         const angle = bridleAngle(row);
-        return <button key={i} type="button" className="tp-marker" disabled={disabled} onClick={() => setEdit({ line, index: i })}>
-          <span className="tp-number">{rep(offset(line) + i + 1)}</span><span><strong>{markerLabel(row, designs)}</strong>
-            <small className={unavailable ? 'tp-caution' : ''}>{status}
-              {!unavailable && certificates.length > 0 && (certificates.includes(0)
-                ? <span className="tp-caution"> · Certificat manquant</span>
-                : <span className="tp-ok"> · Certificat joint</span>)}
-            </small>
-            {row.symbol === 'bridle' && plan.layout?.lines?.[line]?.angle != null &&
-              <small>Ouverture du dessin · {plan.layout.lines[line].angle?.toLocaleString('fr-FR')}°</small>}
-            {angle !== null && <small className={bridleLimitExceeded(row) ? 'tp-caution' : ''}>
-              Angle · {angle.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}°{bridleLimitExceeded(row) ? ' · Limite dépassée' : ''}
-            </small>}
-          </span><ChevronRight size={16}/>
-        </button>;
+        const number = offset(line) + i + 1;
+        const label = 'le repère ' + rep(number);
+        const movable = !disabled && movableMarker(row);
+        const removable = row.symbol !== 'winch' && (line > 0 || withoutMarker(rows, i).length >= 2);
+        return <div className="tp-train-chip" key={i} data-marker={number}>
+          <button type="button" className="tp-marker" disabled={disabled} onClick={() => setEdit({ line, index: i })}>
+            <span className="tp-number">{rep(number)}</span><span><strong>{markerLabel(row, designs)}</strong>
+              <small className={unavailable ? 'tp-caution' : ''}>{status}
+                {!unavailable && certificates.length > 0 && (certificates.includes(0)
+                  ? <span className="tp-caution"> · Certificat manquant</span>
+                  : <span className="tp-ok"> · Certificat joint</span>)}
+              </small>
+              {row.symbol === 'bridle' && plan.layout?.lines?.[line]?.angle != null &&
+                <small>Ouverture du dessin · {plan.layout.lines[line].angle?.toLocaleString('fr-FR')}°</small>}
+              {angle !== null && <small className={bridleLimitExceeded(row) ? 'tp-caution' : ''}>
+                Angle · {angle.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}°{bridleLimitExceeded(row) ? ' · Limite dépassée' : ''}
+              </small>}
+            </span><ChevronRight size={16} aria-hidden="true"/>
+          </button>
+          <div className="tp-train-tools">
+            <button type="button" className="sp-button sp-button--secondary" data-move="-1"
+              aria-label={'Monter ' + label} title={'Monter ' + label}
+              disabled={!movable || !movableMarker(rows[i - 1])} onClick={() => move(line, i, -1)}>
+              <ArrowUp size={16} aria-hidden="true"/>
+            </button>
+            <button type="button" className="sp-button sp-button--secondary" data-move="1"
+              aria-label={'Descendre ' + label} title={'Descendre ' + label}
+              disabled={!movable || !movableMarker(rows[i + 1])} onClick={() => move(line, i, 1)}>
+              <ArrowDown size={16} aria-hidden="true"/>
+            </button>
+            <button type="button" className="sp-button sp-button--secondary tp-train-delete"
+              aria-label={'Supprimer ' + label} disabled={disabled || !removable}
+              title={row.symbol === 'winch' ? 'Point fixe du remorqueur' : !removable
+                ? 'Conservez au moins un repère avant le point fixe.' : 'Supprimer ' + label + ' du plan'}
+              onClick={() => setRemove({ line, index: i })}>
+              <Trash2 size={16} aria-hidden="true"/>
+            </button>
+          </div>
+        </div>;
       })}
     </section>)}
     {full && <small>Les dix repères du tableau A3 sont utilisés.</small>}
@@ -100,14 +172,20 @@ export function TowingTrain({ plan, items, disabled, settings, change }: Props) 
     {junction !== undefined && <TowingJunctionDialog rows={lines[junction]} taken={otherIds(junction)}
       maximum={MAX_MARKERS - allMarkers(plan).length + lines[junction].length} inventory={items} settings={settings}
       onClose={() => setJunction(undefined)} onSave={rows => save(junction, rows)}/>}
-    {remove !== undefined && <AppDialog title={'Supprimer la ligne ' + (remove + 1) + ' ?'} onClose={() => setRemove(undefined)}
+    {remove && <AppDialog title={remaining.length && remove.index != null
+      ? 'Supprimer le repère ' + rep(offset(remove.line) + remove.index + 1) + ' ?'
+      : 'Supprimer la ligne ' + (remove.line + 1) + ' ?'} onClose={() => setRemove(undefined)}
       footer={<div className="app-dialog__actions">
         <button className="is-secondary" type="button" onClick={() => setRemove(undefined)}>Annuler</button>
-        <button className="is-danger" type="button" onClick={() => {
-          change({ extraLines: lines.slice(1).filter((_, i) => i + 1 !== remove),
-            ...(plan.layout && { layout: { ...plan.layout, lines: plan.layout.lines?.filter((_, i) => i !== remove) } }) });
-          setRemove(undefined);
-        }}>Supprimer la ligne</button>
-      </div>}><p>Les repères de cette ligne seront retirés du plan. Les autres seront renumérotés.</p></AppDialog>}
+        <button className="is-danger" type="button" disabled={disabled} onClick={confirmRemoval}>
+          {remaining.length ? 'Supprimer le repère' : 'Supprimer la ligne'}
+        </button>
+      </div>}>
+      {remove.index != null && <p>« {markerLabel(lines[remove.line][remove.index], designs)} » sera retiré du plan.</p>}
+      {pins > 0 && <p>{pins === 1 ? 'La manille de brin associée sera également retirée.'
+        : 'Les deux manilles de brin associées seront également retirées.'}</p>}
+      {!remaining.length && <p>{remove.index != null ? 'La ligne deviendra vide et sera supprimée.' : 'Tous les repères de cette ligne seront retirés du plan.'}</p>}
+      <p>Les autres repères seront renumérotés. Les registres de matériel resteront inchangés.</p>
+    </AppDialog>}
   </div>;
 }

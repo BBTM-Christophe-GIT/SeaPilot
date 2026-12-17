@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
-import { Archive, ChevronRight, CircleCheck, FileDown, FilePlus2, History, Maximize2, Move, Pencil, Save, Settings2, Ship, ShipWheel, TriangleAlert } from 'lucide-react';
+import { Archive, CircleCheck, Copy, FileDown, FilePlus2, History, Maximize2, Pencil, Save, Settings2, Ship, ShipWheel, TriangleAlert } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
 import { downloadBlob } from '../../lib/elementPng';
@@ -12,7 +12,8 @@ import { fetchVesselGear } from '../fleet/vesselGear';
 import { TowingSymbolDialog } from './TowingSymbolDialog';
 import { fetchSymbolCatalog, SymbolDesignContext, type SymbolCatalog } from './towingSymbolCatalog';
 import { TowingTargetDialog } from './TowingTargetDialog';
-import { TowingLayoutDialog } from './TowingLayoutDialog';
+import { TowingLayoutEditor } from './TowingLayoutEditor';
+import { groupPlans, TowingPlanHistory } from './TowingPlanHistory';
 import { TowingGearDialog } from './TowingGearDialog';
 import { TowingTrain } from './TowingTrain';
 import { fetchSymbols, type SymbolMap } from './towingSymbols';
@@ -20,15 +21,15 @@ import { drawingKey, needsDrawingFiles, planFiles, type DrawingSources as Source
 import { loadTowingAssets } from './towingPlanAssets';
 import { makeTowingDrawing } from './towingPlanDrawing';
 import { exportTowingPlan, towingPlanWarnings } from './towingPlanExport';
-import { allMarkers, matchEquipment, newTowingPlan, readTowingPlan, towedViewLabel, type TowingDraft } from './towingPlanModel';
+import { allMarkers, matchEquipment, newTowingPlan, readTowingPlan, todayInParis, towedViewLabel, type TowingDraft } from './towingPlanModel';
 import { fetchTowingPlanInventory, fetchTowingPlanVessels, towingVesselLength, type LiftingVessel, type TowingPlanInventory } from './towingPlanQueries';
 import { loadPlanHistory, storePlanVersion, type TowingPlanVersion } from './towingPlanVersions';
 import './towingPlan.css';
 
 type Session = Required<Pick<AppShellOutletContext, 'client' | 'userId'>>;
 type Loaded = { gear?: VesselGear; settings?: SymbolMap; catalog: SymbolCatalog; inventory: TowingPlanInventory; assets: Sources; versions: TowingPlanVersion[]; local: boolean };
-type Modal = 'history' | 'preview' | 'pdf' | 'zip' | 'symbols' | 'target' | 'rename' | 'gear' | 'layout';
-type Selection = { vessel: LiftingVessel; version?: TowingPlanVersion };
+type Modal = 'history' | 'preview' | 'pdf' | 'zip' | 'symbols' | 'target' | 'rename' | 'gear' | 'duplicate' | 'restore';
+type Selection = { vessel: LiftingVessel; version?: TowingPlanVersion; history?: TowingPlanVersion[] };
 
 function errorText(reason: unknown) {
   return reason instanceof Error ? reason.message : 'Chargement impossible. Vérifiez votre connexion et vos droits.';
@@ -149,7 +150,7 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
   const tugLength = towingVesselLength(vessel);
   const freshPlan = () => ({ ...newTowingPlan(name), ...(tugLength && { layout: { tugLengthM: tugLength } }), planPath: initial.gear?.planPath, symbolRevision: catalog.revision || undefined });
   const [entry] = useState(() => {
-    const saved = initial.versions.find(record => record.plan_id === requestedPlan);
+    const saved = groupPlans(initial.versions).find(({ latest }) => latest.plan_id === requestedPlan)?.latest;
     if (saved) {
       try { return { draft: savedDraft(saved, name), id: saved.plan_id, error: '' }; }
       catch (reason) { return { draft: freshPlan(), id: crypto.randomUUID(), error: errorText(reason) }; }
@@ -179,10 +180,13 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
   const [busy, setBusy] = useState('');
   const [error, setError] = useState(entry.error);
   const [message, setMessage] = useState('');
-  const latest = versions.find(record => record.plan_id === planId)?.version ?? 0;
+  const plans = useMemo(() => groupPlans(versions).map(group => group.latest), [versions]);
+  const current = plans.find(record => record.plan_id === planId);
+  const latest = current?.version ?? 0;
+  const [openedVersion, setOpenedVersion] = useState<number | undefined>(current?.version);
+  const historical = openedVersion !== undefined && openedVersion < latest;
   const nextVersion = latest + 1;
   const warnings = towingPlanWarnings(plan, inventory, assets);
-  const plans = versions.filter((record, index) => versions.findIndex(v => v.plan_id === record.plan_id) === index);
   const count = allMarkers(plan).flatMap(row => row.items).reduce((sum, item) =>
     sum + (matchEquipment(items, item)?.certificates.length ?? 0), 0);
   const disabled = Boolean(busy);
@@ -212,6 +216,8 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
     try {
       const row = selection.version;
       setPlan(row ? savedDraft(row, name) : freshPlan());
+      if (selection.history) setVersions(selection.history);
+      setOpenedVersion(row?.version);
       setPlanId(row?.plan_id ?? crypto.randomUUID());
       setDirty(false);
       setError('');
@@ -229,10 +235,13 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
     finally { setBusy(''); }
   }
 
-  function save(draft: TowingDraft) {
+  function save(draft: TowingDraft, duplicate = false) {
     void act('Enregistrement…', async () => {
-      const saved = await storePlanVersion(client, userId, local, vessel.id, planId, latest, draft.title, draft);
+      const saved = await storePlanVersion(client, userId, local, vessel.id, duplicate ? crypto.randomUUID() : planId,
+        duplicate ? 0 : latest, draft.title, draft);
       setPlan(savedDraft(saved, name));
+      setPlanId(saved.plan_id);
+      setOpenedVersion(saved.version);
       setVersions([saved, ...versions]);
       setDirty(false);
       return 'Version ' + rep(saved.version) + ' enregistrée' + (local ? ' sur ce navigateur.' : '.');
@@ -256,13 +265,10 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
     <ModuleRibbon singleRow ariaLabel="Commandes du plan de remorquage">
       <ModuleRibbonGroup label="Plan">
         <ModuleRibbonCommand icon={<FilePlus2/>} label="Nouveau plan" disabled={disabled} onClick={() => open({ vessel })}/>
+        <ModuleRibbonCommand icon={<Copy/>} label="Dupliquer" disabled={disabled || awaitingFiles}
+          onClick={() => { setRename(('Copie de ' + plan.title.trim()).slice(0, 92)); setModal('duplicate'); }}/>
         <ModuleRibbonCommand icon={<Save/>} label={'Enregistrer V' + rep(nextVersion)} disabled={disabled || untitled || (!!latest && !dirty)} onClick={() => save(plan)}/>
         <ModuleRibbonCommand icon={<History/>} label="Versions" count={versions.length} disabled={disabled} onClick={() => setModal('history')}/>
-      </ModuleRibbonGroup>
-      <ModuleRibbonGroup label="Dessin">
-        <ModuleRibbonCommand icon={<Ship/>} label="Remorqué ou bouée" disabled={disabled} onClick={() => setModal('target')}/>
-        <ModuleRibbonCommand icon={<ShipWheel/>} label="Vues et apparaux" disabled={disabled} onClick={() => setModal('gear')}/>
-        <ModuleRibbonCommand icon={<Settings2/>} label="Symboles" disabled={disabled} onClick={() => setModal('symbols')}/>
       </ModuleRibbonGroup>
       <ModuleRibbonGroup label="Exporter">
         <ModuleRibbonCommand icon={<FileDown/>} label="PDF unique" disabled={disabled || untitled || awaitingFiles} onClick={() => requestExport('pdf')}/>
@@ -279,38 +285,53 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
         if (version) open({ vessel, version });
       }}>
         {!latest && <option value="">Nouveau plan</option>}
-        {plans.map(p => <option key={p.plan_id} value={p.plan_id}>{p.title} · V{rep(p.version)}{plans.some(q => q !== p && q.title === p.title) ? ' · ' + p.plan_id.slice(0, 6) : ''}</option>)}
+        {plans.map(p => <option key={p.plan_id} value={p.plan_id}>{p.title} · V{rep(p.plan_id === planId ? openedVersion ?? p.version : p.version)}{plans.some(q => q !== p && q.title === p.title) ? ' · ' + p.plan_id.slice(0, 6) : ''}</option>)}
       </select></label>
-      {name === 'SUROIT' && plan.view !== 'profile' && <label>Orientation du SUROIT
-        <select value={plan.orientation} disabled={disabled} onChange={event => change({ orientation: event.target.value === '180' ? 180 : 0 })}>
-          <option value="0">Sens d’origine · 0°</option>
-          <option value="180">Sens retourné · 180°</option>
-        </select>
-      </label>}
       <label className="tp-title">Intitulé du plan<input maxLength={92} required disabled={disabled} value={plan.title} onChange={event => change({ title: event.target.value })}/></label>
       <button className="sp-button sp-button--secondary" type="button" disabled={disabled}
         onClick={() => { setRename(plan.title); setModal('rename'); }}><Pencil size={15}/> Renommer</button>
-      <div className="tp-meta"><strong>{versionLabel} · {displayDate}{dirty ? ' · Non enregistré' : latest ? '' : ' · Nouveau'}</strong>
+      <div className="tp-meta"><strong>{versionLabel} · {displayDate}{dirty ? ' · Non enregistré' : historical ? ' · Historique' : latest ? ' · Dernière version' : ' · Nouveau'}</strong>
         <small>{local ? 'Versions locales · ce navigateur uniquement' : 'Versions partagées entre administrateurs'}</small>
       </div>
     </div>
+    {historical && current && <div className="tp-revision-note">
+      <span>{dirty ? 'Modifications à partir de la version ' : 'Version ouverte '}V{rep(openedVersion)} · Dernière version V{rep(latest)}</span>
+      <button type="button" className="sp-button sp-button--secondary" disabled={disabled}
+        onClick={() => open({ vessel, version: current })}>Ouvrir V{rep(latest)}</button>
+      {!dirty && <button type="button" className="sp-button sp-button--secondary" disabled={disabled || awaitingFiles}
+        onClick={() => setModal('restore')}>Restaurer en V{rep(nextVersion)}</button>}
+    </div>}
     {error && <p role="alert" className="form-error">{error}</p>}
     {(busy || message) && <div role="status">{busy || message}</div>}
     <div className="tp-layout">
       <SymbolDesignContext.Provider value={assets.catalog?.designs ?? {}}>
         <TowingTrain plan={plan} items={items} settings={settings ?? {}} disabled={disabled || awaitingFiles} change={change}/>
       </SymbolDesignContext.Provider>
-      <div className="tp-plan sp-panel">
-        <header><h2>Préversion · A3 paysage</h2>
-          <div className="tp-arrows">
-          <button type="button" className="sp-button sp-button--secondary" disabled={disabled || awaitingFiles}
-            onClick={() => setModal('layout')}><Move size={15}/> Disposition</button>
-          <button type="button" className="sp-button sp-button--secondary" disabled={awaitingFiles} onClick={() => setModal('preview')}><Maximize2 size={15}/> Agrandir</button>
+      <section className="tp-plan sp-panel" aria-label="Prévisualisation">
+        <header>
+          <h2>Prévisualisation</h2>
+          <div className="tp-creation-tools" role="group" aria-label="Outils de création du plan">
+            <button type="button" className="sp-button sp-button--secondary" disabled={disabled}
+              onClick={() => setModal('gear')}><ShipWheel size={16}/>Vues et apparaux</button>
+            <button type="button" className="sp-button sp-button--secondary" disabled={disabled}
+              onClick={() => setModal('target')}><Ship size={16}/>Remorqué ou bouée</button>
+            <button type="button" className="sp-button sp-button--secondary" disabled={disabled}
+              onClick={() => setModal('symbols')}><Settings2 size={16}/>Symboles</button>
+            <button type="button" className="sp-button sp-button--secondary" disabled={disabled || awaitingFiles}
+              title="Agrandir la feuille A3 complète" onClick={() => setModal('preview')}><Maximize2 size={16}/>Agrandir</button>
           </div>
         </header>
+        {name === 'SUROIT' && plan.view !== 'profile' && <label className="tp-orientation">Orientation du SUROIT
+          <select value={plan.orientation} disabled={disabled} onChange={event => change({ orientation: event.target.value === '180' ? 180 : 0 })}>
+            <option value="0">Sens d’origine · 0°</option>
+            <option value="180">Sens retourné · 180°</option>
+          </select>
+        </label>}
         {awaitingFiles ? currentFiles?.error ? <div role="alert">{currentFiles.error}
           <button type="button" className="sp-button sp-button--secondary" onClick={() => setFiles(undefined)}>Réessayer</button></div>
-          : <p role="status">Chargement des dessins…</p> : <Drawing plan={plan} assets={assets}/>}
+          : <p role="status">Chargement des dessins…</p> : <TowingLayoutEditor
+            key={planId + ':' + openedVersion + ':' + fileKey} plan={plan} assets={assets} disabled={disabled} tugLength={tugLength}
+            onChange={layout => change({ layout })}/>}
         <div className="tp-summary">
           {catalog.revision > (plan.symbolRevision ?? 0) && <button type="button" className="sp-button sp-button--secondary"
             disabled={disabled} onClick={() => change({ symbolRevision: catalog.revision })}>Appliquer les symboles actuels</button>}
@@ -326,7 +347,7 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
         {warnings.length ? <details className="tp-review"><summary><TriangleAlert size={16}/>{warnings.length} point{warnings.length > 1 ? 's' : ''} à vérifier avant export</summary>
           <ul>{warnings.map((text, i) => <li key={i}>{text}</li>)}</ul>
         </details> : <span className="tp-ok"><CircleCheck size={16}/> Pièces disponibles</span>}
-      </div>
+      </section>
     </div>
     {modal === 'symbols' && (settings ? <TowingSymbolDialog client={client} inventory={inventory} settings={settings} catalog={catalog}
       onCatalog={next => {
@@ -343,8 +364,6 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
           return '';
         })}>Réessayer</button>
       </AppDialog>)}
-    {modal === 'layout' && <TowingLayoutDialog plan={plan} assets={assets} tugLength={tugLength}
-      onClose={() => setModal(undefined)} onSave={layout => { change({ layout }); setModal(undefined); }}/>}
     {modal === 'target' && <TowingTargetDialog client={client} companyId={vessel.company_id} target={plan.target}
       placed={!!plan.layout?.targetCenter} centered={plan.layout?.centered}
       onClose={() => setModal(undefined)} onSave={target => {
@@ -383,12 +402,31 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
     {modal === 'preview' && <AppDialog size="fullscreen" variant="preview" title={plan.title || name} onClose={() => setModal(undefined)}>
       <Drawing plan={plan} assets={assets}/>
     </AppDialog>}
-    {modal === 'history' && <AppDialog title="Plans et versions" eyebrow={name} onClose={() => setModal(undefined)}
-      description={local ? 'Historique limité à ce navigateur. Chaque enregistrement ajoute une version.' : 'Modifier une version antérieure crée une nouvelle version du même plan.'}>
-      {!versions.length && <p>Aucun plan enregistré pour ce navire.</p>}
-      {versions.map(row => <button className="tp-marker" type="button" key={row.id} onClick={() => open({ vessel, version: row })}>
-        <span className="tp-number">V{rep(row.version)}</span><span><strong>{row.title}</strong><small>{new Date(row.saved_at).toLocaleString('fr-FR')} · {row.plan_id.slice(0, 6)}</small></span><ChevronRight size={16}/>
-      </button>)}
+    {modal === 'history' && <TowingPlanHistory vessel={name} currentId={planId} openedVersion={openedVersion}
+      versions={versions} onClose={() => setModal(undefined)} onOpen={(version, history) => open({ vessel, version, history })}
+      refresh={async () => {
+        const result = await loadPlanHistory(client, userId, vessel.id);
+        if (result.local !== local) throw new Error('Le stockage des plans a changé. Rechargez la page.');
+        return result.versions;
+      }}/>}
+    {modal === 'duplicate' && <AppDialog title="Dupliquer le plan" eyebrow={name} onClose={() => setModal(undefined)}
+      description="La copie inclut les modifications en cours. Elle sera enregistrée en V01 avec son propre historique sur ce navire."
+      onSubmit={event => {
+        event.preventDefault();
+        if (rename.trim()) save({ ...plan, version: 1, title: rename.trim(), date: todayInParis() }, true);
+      }} footer={<div className="app-dialog__actions">
+        <button type="button" className="is-secondary" onClick={() => setModal(undefined)}>Annuler</button>
+        <button type="submit" className="is-primary" disabled={!rename.trim()}>Créer la copie</button>
+      </div>}>
+      <div className="tp-fields"><label>Nom du nouveau plan<input maxLength={92} required value={rename} onChange={event => setRename(event.target.value)}/></label></div>
+    </AppDialog>}
+    {modal === 'restore' && current && <AppDialog title={'Restaurer ' + versionLabel + ' en V' + rep(nextVersion) + ' ?'}
+      eyebrow={name} onClose={() => setModal(undefined)}
+      footer={<div className="app-dialog__actions">
+        <button type="button" className="is-secondary" onClick={() => setModal(undefined)}>Annuler</button>
+        <button type="button" className="is-primary" onClick={() => save({ ...plan, title: current.title, version: nextVersion })}>Confirmer la restauration</button>
+      </div>}>
+      <p>Le contenu de {versionLabel} deviendra une nouvelle version de « {current.title} ». Le nom actuel et toutes les versions précédentes seront conservés.</p>
     </AppDialog>}
     {pending && <AppDialog title="Quitter le plan en cours ?" onClose={() => setPending(undefined)}
       footer={<div className="app-dialog__actions"><button type="button" className="is-secondary" onClick={() => setPending(undefined)}>Rester</button>

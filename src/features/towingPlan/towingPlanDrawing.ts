@@ -1,5 +1,8 @@
 import type { jsPDF } from 'jspdf';
-import { bridleRotation, drawingRatios, legGeometry, profileBridleAnchor, rail, sheetLayout, towAnchor, targetView, type Frame, type Lane, type Projection, type SheetLayout } from './towingLayout';
+import {
+  bridleRotation, drawingRatios, legGeometry, profileBridleAnchor, profileInset, rail, sheetLayout, towAnchor, targetView,
+  type Frame, type Lane, type Projection, type SheetLayout,
+} from './towingLayout';
 import { drawEye, drawRope, ropeDiameter } from './towingRopes';
 import { markerLabel, symbolLabel, type SymbolDesigns } from './towingSymbolCatalog';
 import { bowCurves, bowReach, bowStart } from './towingShackle';
@@ -187,9 +190,10 @@ function fitting(doc: jsPDF, symbol: SymbolKind, x: number, y: number, w: number
 function legend(doc: jsPDF, rows: Marker[], strip: boolean, designs: SymbolDesigns, profileOnly: boolean) {
   const { text, box, fill, line } = tools(doc);
   const used = new Set(rows.map(row => row.symbol));
+  // The bridle icon already shows its plate. Its inventory row is independent.
+  if (used.has('bridle')) used.delete('plate');
   for (const row of rows) {
     if (row.symbol !== 'bridle') continue;
-    used.add('plate'); // Also drawn when the plate has no inventory number.
     row.legSymbols?.slice(0, profileOnly ? 1 : 2).forEach(kind => used.add(kind));
   }
   const order: SymbolKind[] = ['bridle', 'shackle', 'plate', 'hook', 'line', 'dyneema', 'dyneema_eye', 'wire', 'chain'];
@@ -228,8 +232,34 @@ function legend(doc: jsPDF, rows: Marker[], strip: boolean, designs: SymbolDesig
   });
 }
 
+function buoyProfile(doc: jsPDF, { x, y, w }: Frame) {
+  const { line } = tools(doc);
+  const eye = x + w / 2;
+  doc.setDrawColor(ink).setLineWidth(.62).setFillColor('#DEF0F3')
+    .roundedRect(x - 2.4, y - 10.1, 4.8, 21, .6, .6, 'FD');
+  doc.setFillColor(paper).setLineWidth(.9).circle(x, y - 12, 2.3, 'FD');
+  // The float straddles the waterline. The connection eye stays at the
+  // right-hand midpoint of the same frame used by the layout editor.
+  doc.setDrawColor(sea).setLineWidth(.78).setLineJoin('round').setFillColor('#DEF0F3')
+    .moveTo(x - 9, y - 6).lineTo(x + 9, y - 6).lineTo(x + 12.5, y - 3)
+    .lineTo(x + 12.5, y + 3).lineTo(x + 8.5, y + 8).lineTo(x - 8.5, y + 8)
+    .lineTo(x - 12.5, y + 3).lineTo(x - 12.5, y - 3).close().fillStroke().setLineJoin('miter');
+  doc.setFillColor('#ACD4DE')
+    .moveTo(x - 12, y + 3).lineTo(x + 12, y + 3).lineTo(x + 8.3, y + 7.6).lineTo(x - 8.3, y + 7.6).close().fill();
+  for (const sign of [-1, 1]) {
+    line(x + sign * 7, y - 6, x + sign * 7, y + 8, .36, sea);
+    line(x + sign * 12.5, y - 2, x + sign * 7, y - 2, .36, sea);
+  }
+  line(x - 4.2, y - 6, x + 4.2, y - 6, 1.1, ink);
+  line(x + 12.5, y, eye, y, 1.7, ink);
+  doc.setDrawColor(ink).setFillColor(paper).setLineWidth(.65).circle(eye, y, 1.65, 'FD');
+  doc.setLineDashPattern([4, 1.2, .7, 1.2], 0);
+  line(x - 19, y + 3, x + 19, y + 3, .46, blue);
+  doc.setLineDashPattern([], 0);
+}
+
 // x and y always describe the centre after rotation, in A3 millimetres.
-function drawTarget(doc: jsPDF, target: TowTarget, frame: Frame, image?: Uint8Array) {
+function drawTarget(doc: jsPDF, target: TowTarget, frame: Frame, profile: boolean, image?: Uint8Array) {
   const { line } = tools(doc);
   const { x, y, rotation } = frame;
   const radians = rotation * Math.PI / 180;
@@ -238,6 +268,7 @@ function drawTarget(doc: jsPDF, target: TowTarget, frame: Frame, image?: Uint8Ar
   const portrait = rotation === 90 || rotation === 270;
   const rx = 15;
   if (target.kind === 'buoy') {
+    if (profile) return buoyProfile(doc, frame);
     doc.setDrawColor(sea).setLineWidth(.85).setFillColor('#DEF0F3').circle(x, y, rx, 'FD');
     doc.setFillColor(paper).setLineWidth(.45).circle(x, y, 11, 'FD').circle(x, y, 4.5, 'FD');
     for (const sign of [-1, 1]) {
@@ -607,19 +638,41 @@ function vesselView(doc: jsPDF, plan: TowingDraft, frame: Frame, winchX: number,
   }
 }
 
+function inset(doc: jsPDF, scale: number | undefined, draw: () => void) {
+  const { box, fill, line, text } = tools(doc);
+  const { x, y, w, h, dx, dy, scale: reduction } = profileInset;
+  const header = 6.5;
+  fill(x, y, w, header, '#F1F6F9');
+  box(x, y, w, h, .28);
+  line(x, y + header, x + w, y + header, .18);
+  text('Vue de profil', x + 3, y + 4.35, 8.5, true, blue);
+  const caption = scale ? 'Vue réduite · Navires env. 1:' + Math.round(scale / reduction) + ' · Train hors échelle' : 'Réduction indicative';
+  text(caption, x + w - 3, y + 4.35, 7.5, false, detail, 'right', w - 34);
+
+  // jsPDF uses millimetres from the top left. The outer PDF transform uses
+  // points from the bottom left, including for nested image and rope frames.
+  const { scaleFactor, pageSize } = doc.internal;
+  doc.saveGraphicsState();
+  try {
+    doc.setCurrentTransformationMatrix(doc.Matrix(reduction, 0, 0, reduction,
+      dx * scaleFactor, (pageSize.getHeight() * (1 - reduction) - dy) * scaleFactor));
+    draw();
+  } finally {
+    doc.restoreGraphicsState();
+  }
+}
+
 function diagram(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, designs: SymbolDesigns, drawing?: Uint8Array,
   targetImage?: Uint8Array, profileImage?: Uint8Array, targetProfileImage?: Uint8Array) {
   const { text, line } = tools(doc);
-  const { tug, tugSide, tow, towSide, profile, side, left, right } = sheet;
-  const winchX = sheet.lanes[0].winch.x;
-  if (tugSide) vesselView(doc, plan, tugSide, winchX, true, profileImage);
-  vesselView(doc, plan, tug, winchX, profile, profile ? profileImage : drawing);
-  if (plan.target && tow) {
-    if (towSide) drawTarget(doc, plan.target, towSide, targetProfileImage);
-    drawTarget(doc, plan.target, tow, side ? targetProfileImage : targetImage);
+  const { tug, tow, towSide, side, left, right, main, upper } = sheet;
+  function projection(view: Projection) {
+    if (view.tug) vesselView(doc, plan, view.tug, view.lanes[0].winch.x, view.profile, view.profile ? profileImage : drawing);
+    if (plan.target && view.tow) drawTarget(doc, plan.target, view.tow, view.side, view.side ? targetProfileImage : targetImage);
+    drawTrains(doc, plan, sheet, designs, view);
   }
-  if (sheet.upper) drawTrains(doc, plan, sheet, designs, sheet.upper);
-  drawTrains(doc, plan, sheet, designs, sheet.main);
+  if (upper) inset(doc, sheet.scale, () => projection(upper));
+  projection(main);
   function caption(label: string, center: number, start: number, end: number) {
     text(label, center, 212, 9.5, true, detail, 'center');
     const gap = doc.getTextWidth(label) / 2 + 5;
@@ -732,7 +785,7 @@ export async function makeTowingDrawing(plan: TowingDraft, drawing?: Uint8Array,
     }
   }
   const sheet = sheetLayout(plan, drawingRatios(doc, { drawing, profileImage, targetImage, targetProfileImage }));
-  const view = sheet.upper ? 'PROFIL ET VUE EN PLAN' : plan.view === 'profile' ? 'VUE DE PROFIL' : 'VUE EN PLAN';
+  const view = !sheet.upper && plan.view === 'profile' ? 'VUE DE PROFIL' : 'VUE EN PLAN';
   const scale = sheet.scale ? 'NAVIRES 1:' + sheet.scale + '  /  TRAIN HORS ÉCHELLE' : 'HORS ÉCHELLE';
   text(view + '     /     ' + scale, 403, 41, 9.5, true, detail, 'right');
   diagram(doc, plan, sheet, designs, drawing, targetImage, profileImage, targetProfileImage);

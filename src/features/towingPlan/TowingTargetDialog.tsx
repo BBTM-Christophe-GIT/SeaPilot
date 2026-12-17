@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AppDialog } from '../../components/AppDialog';
+import { normalizeFleetName } from '../fleet/fleetDisplay';
 import { compareTowedAssets } from '../projects/towedAssetOrder';
 import { fetchTowedDrawings, type TowedDrawing } from '../projects/projectTowedDrawings';
 import { towedFeatureLabel } from '../projects/ProjectTowedFeatures';
@@ -21,8 +22,15 @@ function optionValue(drawing: TowedDrawing) {
   return drawing.path || drawing.profilePath || 'automatic-' + drawing.id;
 }
 
+function searchKey(name: string) {
+  return normalizeFleetName(name).replaceAll(' ', '');
+}
+
 export function TowingTargetDialog({ client, companyId, target, placed, centered, onClose, onSave }: Props) {
   const [drawings, setDrawings] = useState<TowedDrawing[]>();
+  const [query, setQuery] = useState('');
+  const listId = useId();
+  const listRef = useRef<HTMLSelectElement>(null);
   const [error, setError] = useState('');
   const [value, setValue] = useState(target);
   const previewY = centered ? mid : value?.y;
@@ -40,10 +48,32 @@ export function TowingTargetDialog({ client, companyId, target, placed, centered
     && (target.lengthOverallM === undefined || row.lengthOverallM === target.lengthOverallM)) ? target : undefined;
   const selected = value?.kind === 'towed' ? (saved && towedDrawingKey(value) === towedDrawingKey(saved)
     && value.lengthOverallM === saved.lengthOverallM ? 'saved' : optionValue(value)) : value?.kind ?? '';
+  const prefix = searchKey(query);
+  const matches = prefix ? drawings?.filter(row => searchKey(row.name).startsWith(prefix)) : drawings;
+  // Keep the controlled selection in the list even when the filter excludes it.
+  const retained = prefix && value?.kind === 'towed' && selected !== 'saved'
+    && !matches?.some(row => optionValue(row) === selected) ? value : undefined;
+  const listSize = prefix && matches?.length
+    ? Math.min(7, 2 + Number(Boolean(saved)) + Number(Boolean(retained)) + matches.length) : undefined;
   const shape = value?.kind === 'towed' ? value.automatic : undefined;
   const recordedLength = value?.kind === 'towed'
     ? value.lengthOverallM ?? drawings?.find(row => row.id === value.id)?.lengthOverallM : undefined;
   const length = recordedLength && recordedLength <= 10000 ? recordedLength : undefined;
+
+  function handleSearchKey(event: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Escape' && query) {
+      event.preventDefault();
+      event.stopPropagation();
+      setQuery('');
+    } else if (event.currentTarget !== listRef.current && (event.key === 'Enter' || event.key === 'ArrowDown')) {
+      event.preventDefault();
+      if (matches?.length) listRef.current?.focus();
+    } else if (event.key === 'Enter' && listSize) {
+      event.preventDefault();
+      setQuery('');
+    }
+  }
 
   function select(key: string) {
     const position = { x: value?.x ?? 45, y: value?.y ?? 134, rotation: value?.rotation ?? 0 };
@@ -56,7 +86,7 @@ export function TowingTargetDialog({ client, companyId, target, placed, centered
   }
 
   return <AppDialog title="Remorqué ou bouée" onClose={onClose}
-    description="Les dessins fournis dans Projets sont prioritaires. Si la longueur et la largeur sont renseignées, les vues manquantes sont générées automatiquement. Réglez ensuite les connexions et l’échelle dans « Disposition »."
+    description="Les dessins fournis dans Projets sont prioritaires. Si la longueur et la largeur sont renseignées, les vues manquantes sont générées automatiquement. Réglez ensuite les connexions et l’échelle directement sur le schéma."
     onSubmit={event => {
       event.preventDefault();
       onSave(value?.kind === 'towed' ? { ...value, lengthOverallM: length } : value);
@@ -66,12 +96,21 @@ export function TowingTargetDialog({ client, companyId, target, placed, centered
       <button className="is-primary" type="submit" disabled={value && !value.name.trim()}>Appliquer</button>
     </div>}>
     <div className="tp-fields">
+      <label>Rechercher un remorqué
+        <input type="search" autoComplete="off" enterKeyHint="next" placeholder="Premières lettres du nom"
+          aria-controls={listId} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={handleSearchKey}/>
+      </label>
+      {prefix && matches && <small role="status">{matches.length
+        ? matches.length + (matches.length === 1 ? ' remorqué trouvé' : ' remorqués trouvés')
+        : 'Aucun remorqué ne correspond à cette recherche.'}</small>}
       <label>Élément à gauche du plan
-        <select value={selected} onChange={event => select(event.target.value)}>
+        <select id={listId} ref={listRef} size={listSize} value={selected}
+          onKeyDown={handleSearchKey} onChange={event => select(event.target.value)}>
           <option value="">Aucun</option>
           <option value="buoy">Bouée</option>
           {saved && <option value="saved">{saved.name} · Dessin enregistré</option>}
-          {drawings?.map(d => <option key={d.id} value={optionValue(d)}>{d.name}</option>)}
+          {retained && <option value={selected}>{retained.name} · Sélection actuelle</option>}
+          {matches?.map(d => <option key={d.id} value={optionValue(d)}>{d.name}</option>)}
         </select>
       </label>
       {error ? <small role="alert">{error}</small> : !drawings ? <small role="status">Chargement des dessins…</small>
@@ -95,7 +134,7 @@ export function TowingTargetDialog({ client, companyId, target, placed, centered
           </select></label>}
       </>}
       {value?.kind === 'buoy' && !(placed && target?.kind === 'buoy') && <>
-        {centered && <small>La bouée suit l’axe du train. Pour régler sa hauteur, désactivez le centrage dans Disposition.</small>}
+        {centered && <small>La bouée suit l’axe du train. Pour régler sa hauteur, désactivez le centrage au-dessus du schéma.</small>}
         {(['x', 'y'] as const).map(axis => !(centered && axis === 'y') && <label key={axis}>
           {axis === 'x' ? 'Depuis le bord gauche' : 'Depuis le bord supérieur'} · {value[axis]} mm
           <input type="range" min={targetBounds[axis][0]} max={targetBounds[axis][1]} value={value[axis]}

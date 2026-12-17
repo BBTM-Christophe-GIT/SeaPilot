@@ -2,7 +2,8 @@ import type { jsPDF } from 'jspdf';
 import { describe, expect, it, vi } from 'vitest';
 import { drawingKey } from './towingDrawingSources';
 import {
-  bridleRotation, drawingRatios, extent, imagePoint, legGeometry, lengths, mid, profileBridleAnchor, rail, sheetLayout, sheetPoint,
+  bridleRotation, drawingRatios, extent, imagePoint, insetPoint, legGeometry, lengths, mid, profileBridleAnchor, profileInset,
+  projectionPoint, rail, sheetLayout, sheetPoint,
   targetView, towAnchor, type Frame,
 } from './towingLayout';
 import {
@@ -146,6 +147,27 @@ describe('Dessins automatiques du remorqué', () => {
 });
 
 describe('Ancrages liés aux dessins', () => {
+  it('projette les poignées dans le profil réduit et retrouve leurs coordonnées après un déplacement', () => {
+    expect(profileInset.w).toBe(400 * .3);
+    for (const point of [{ x: 10, y: 54 }, { x: 410, y: 90 }, { x: 210, y: 72 }]) {
+      const local = insetPoint(point);
+      expect(local.x).toBeGreaterThan(profileInset.x);
+      expect(local.x).toBeLessThan(profileInset.x + profileInset.w);
+      expect(local.y).toBeGreaterThan(profileInset.y);
+      expect(local.y).toBeLessThan(profileInset.y + profileInset.h);
+      const moved = projectionPoint({ x: local.x + 2.9, y: local.y - 1.45 });
+      expect(moved.x).toBeCloseTo(point.x + 10);
+      expect(moved.y).toBeCloseTo(point.y - 5);
+    }
+  });
+
+  it('raccorde la bouée de profil à son œil sauf placement manuel', () => {
+    const buoy = { x: 40, y: 72, w: 30, h: 30, rotation: 0 };
+    expect(towAnchor(buoy, {}, 'single', true, 55, true, 72, 22)).toEqual({ x: 55, y: 72 });
+    expect(profileBridleAnchor(buoy, {}, 90, true, 72, 22)).toEqual({ x: 55, y: 72 });
+    expect(profileBridleAnchor(buoy, { portSide: { x: 80, y: 20 } }, 90, true, 72, 22)).toEqual({ x: 49, y: 63 });
+  });
+
   it.each([
     [0, 120, 115], [90, 95, 100], [180, 80, 125], [270, 105, 140],
   ] as const)('retrouve le point original après une rotation de %i°', (rotation, x, y) => {

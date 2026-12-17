@@ -23,6 +23,10 @@ interface Props {
 
 export const rep = (n: number) => String(n).padStart(2, '0');
 
+export function movableMarker(row?: Marker) {
+  return !!row && !row.leg && row.symbol !== 'winch' && row.symbol !== 'bridle';
+}
+
 const dimensions = [
   ['port', 'Brin bâbord (m)'], ['starboard', 'Brin tribord (m)'],
   ['spacing', 'Écartement des points de connexion (m)'], ['limit', 'Limite du montage (°, facultative)'],
@@ -70,10 +74,8 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
   const winch = row.symbol === 'winch';
   const locked = !!row.leg || (index === 0 && rows.some(r => r.leg));
   const assembled = !!row.legSymbols && row.symbol === 'bridle';
-  const movable = !winch && index !== 0 && !locked;
-  const firstPosition = 1 + rows.filter(r => r.leg).length;
+  const movable = movableMarker(row) && !locked;
   const fixedIds = new Set([...taken, ...rows.filter((_, n) => n !== index).flatMap(r => r.items.map(e => e.id))]);
-  const lastPosition = rows.length - (rows.at(-1)?.symbol === 'winch' ? 2 : 1);
   const autoSwl = row.items.some(item => item.swl) && !row.capacity;
   const autoMbl = row.items.some(item => item.mbl) && !row.breaking;
   const invalid = !(editedName ?? label).trim() || Boolean(bridleError(row));
@@ -107,7 +109,7 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
       onSave(next);
     }}
     footer={<div className="app-dialog__actions">
-      {movable && !adding && <button className="sp-button sp-button--danger" type="button" onClick={() => onSave(remaining)}>
+      {movable && !adding && remaining.some(r => r.symbol !== 'winch') && <button className="sp-button sp-button--danger" type="button" onClick={() => onSave(remaining)}>
         <Trash2 size={16}/> Retirer du plan
       </button>}
       <button className="sp-button sp-button--secondary" type="button" onClick={onClose}>Annuler</button>
@@ -122,11 +124,11 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
           setRow(symbol === 'auto' ? autoSymbol({ ...row, manualSymbol: false }) : withSymbol({ ...row, manualSymbol: true }, symbol as SymbolKind));
         }}>
           <option value="auto">Automatique · {symbolLabel(row.symbol, designs)}</option>
-          {materialSymbols.filter(s => !index || s !== 'bridle').map(s => <option value={s} key={s}>{symbolLabel(s, designs)}</option>)}
+          {materialSymbols.filter(s => !position || s !== 'bridle').map(s => <option value={s} key={s}>{symbolLabel(s, designs)}</option>)}
         </select></label><SymbolSample symbol={row.symbol}/></>}
         {movable && <div className="tp-arrows">
-          <button type="button" aria-label="Avancer le repère" title="Avancer" disabled={position <= firstPosition} className="sp-button sp-button--secondary" onClick={() => setPosition(position - 1)}><ArrowUp size={16}/></button>
-          <button type="button" aria-label="Reculer le repère" title="Reculer" disabled={position >= lastPosition} className="sp-button sp-button--secondary" onClick={() => setPosition(position + 1)}><ArrowDown size={16}/></button>
+          <button type="button" aria-label="Avancer le repère" title="Avancer" disabled={!movableMarker(remaining[position - 1])} className="sp-button sp-button--secondary" onClick={() => setPosition(position - 1)}><ArrowUp size={16}/></button>
+          <button type="button" aria-label="Reculer le repère" title="Reculer" disabled={!movableMarker(remaining[position])} className="sp-button sp-button--secondary" onClick={() => setPosition(position + 1)}><ArrowDown size={16}/></button>
         </div>}
       </div>
       {assembled && <small>Modifiez les matériels de chaque brin et leurs raccords dans « Assembler la patte d’oie ».</small>}
