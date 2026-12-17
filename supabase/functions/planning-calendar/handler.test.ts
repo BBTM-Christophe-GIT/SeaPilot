@@ -28,6 +28,24 @@ describe('personal planning read-only feed handler', () => {
     expect(content).not.toContain(token);
   });
 
+  it.each([
+    { scenario: 'active subscription', status: 200, getFeed: vi.fn().mockResolvedValue(feed) },
+    { scenario: 'revoked subscription', status: 404, getFeed: vi.fn().mockResolvedValue(null) },
+    { scenario: 'invalid calendar', status: 503, getFeed: vi.fn().mockResolvedValue({ ...feed, published_at: null }) },
+    { scenario: 'database failure', status: 503, getFeed: vi.fn().mockRejectedValue(new Error('RPC failed')) },
+  ])('authenticates HEAD like GET and sends the same status and headers without a body for $scenario', async ({ status, getFeed }) => {
+    const handler = createPlanningCalendarHandler({ getFeed });
+    const get = await handler(new Request(feedUrl));
+    getFeed.mockClear();
+    const head = await handler(new Request(feedUrl, { method: 'HEAD' }));
+    expect(getFeed).toHaveBeenCalledExactlyOnceWith(createHash('sha256').update(token).digest('hex'));
+    expect(head.status).toBe(status);
+    expect(head.status).toBe(get.status);
+    expect(Object.fromEntries(head.headers)).toEqual(Object.fromEntries(get.headers));
+    expect(head.body).toBeNull();
+    expect(await head.text()).toBe('');
+  });
+
   it('accepts the local gateway path as well as the Supabase Cloud path', async () => {
     const getFeed = vi.fn().mockResolvedValue(feed);
     const response = await createPlanningCalendarHandler({ getFeed })(new Request(`http://127.0.0.1:54321/planning-calendar/${token}/planning.ics`));
@@ -39,7 +57,7 @@ describe('personal planning read-only feed handler', () => {
     const getFeed = vi.fn();
     const response = await createPlanningCalendarHandler({ getFeed })(new Request(feedUrl, { method }));
     expect(response.status).toBe(405);
-    expect(response.headers.get('allow')).toBe('GET, OPTIONS');
+    expect(response.headers.get('allow')).toBe('GET, HEAD, OPTIONS');
     expect(getFeed).not.toHaveBeenCalled();
   });
 
@@ -47,7 +65,7 @@ describe('personal planning read-only feed handler', () => {
     const getFeed = vi.fn();
     const response = await createPlanningCalendarHandler({ getFeed })(new Request(feedUrl, { method: 'OPTIONS' }));
     expect(response.status).toBe(204);
-    expect(response.headers.get('access-control-allow-methods')).toBe('GET, OPTIONS');
+    expect(response.headers.get('access-control-allow-methods')).toBe('GET, HEAD, OPTIONS');
     expect(getFeed).not.toHaveBeenCalled();
   });
 
@@ -57,8 +75,13 @@ describe('personal planning read-only feed handler', () => {
     `https://example.supabase.co/functions/v1/other/${token}/planning.ics`,
   ])('rejects malformed capability paths before querying the database', async (url) => {
     const getFeed = vi.fn();
-    const response = await createPlanningCalendarHandler({ getFeed })(new Request(url));
-    expect(response.status).toBe(404);
+    const handler = createPlanningCalendarHandler({ getFeed });
+    const get = await handler(new Request(url));
+    const head = await handler(new Request(url, { method: 'HEAD' }));
+    expect(get.status).toBe(404);
+    expect(head.status).toBe(404);
+    expect(Object.fromEntries(head.headers)).toEqual(Object.fromEntries(get.headers));
+    expect(head.body).toBeNull();
     expect(getFeed).not.toHaveBeenCalled();
   });
 
