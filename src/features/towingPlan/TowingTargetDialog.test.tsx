@@ -21,12 +21,15 @@ async function open(drawings: TowedDrawing[], target?: TowTarget) {
   return onSave;
 }
 
-it('sélectionne une vue de profil seule, conserve sa longueur et trie les remorqués par longueur', async () => {
+it('trie les remorqués par nom et conserve la longueur du profil sélectionné', async () => {
   const profileOnly = { ...original, path: '', profilePath, lengthOverallM: 42.75 };
   const onSave = await open([
-    { id: 7, name: 'Annexe', path: '7/4614e02c-e537-43b4-9ccd-18260d50e49d.png', lengthOverallM: 12 }, profileOnly,
+    profileOnly,
+    { ...generated, id: 10, name: 'Écluse 10' },
+    { ...generated, id: 2, name: 'ecluse 2' },
+    { id: 7, name: 'Annexe', path: '7/4614e02c-e537-43b4-9ccd-18260d50e49d.png', lengthOverallM: 12 },
   ]);
-  expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['Aucun', 'Bouée', 'Ponton', 'Annexe']);
+  expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['Aucun', 'Bouée', 'Annexe', 'ecluse 2', 'Écluse 10', 'Ponton']);
   select(profilePath);
   expect(screen.getByText('Vue de profil · Longueur hors tout 42,75 m')).toBeVisible();
   apply();

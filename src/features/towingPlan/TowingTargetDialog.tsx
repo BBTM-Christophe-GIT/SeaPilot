@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AppDialog } from '../../components/AppDialog';
-import { compareFleetAssets } from '../fleet/fleetDisplay';
+import { compareTowedAssets } from '../projects/towedAssetOrder';
 import { fetchTowedDrawings, type TowedDrawing } from '../projects/projectTowedDrawings';
 import { towedFeatureLabel } from '../projects/ProjectTowedFeatures';
 import { mid } from './towingLayout';
@@ -29,9 +29,7 @@ export function TowingTargetDialog({ client, companyId, target, placed, centered
   useEffect(() => {
     let active = true;
     void fetchTowedDrawings(client, companyId).then(rows => {
-      if (active) setDrawings([...rows].sort((a, b) => compareFleetAssets(
-        { name: a.name, lengthOverall: a.lengthOverallM }, { name: b.name, lengthOverall: b.lengthOverallM },
-      )));
+      if (active) setDrawings([...rows].sort(compareTowedAssets));
     }).catch(() => { if (active) setError('Les dessins des remorqués sont indisponibles. Fermez puis rouvrez cette fenêtre pour réessayer.'); });
     return () => { active = false; };
   }, [client, companyId]);

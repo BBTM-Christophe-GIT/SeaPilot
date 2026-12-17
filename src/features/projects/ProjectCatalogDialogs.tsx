@@ -17,6 +17,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { AppDialog } from '../../components/AppDialog';
 import { ProjectTowedDrawing, ProjectTowedThumbnail, type DrawingFiles } from './ProjectTowedDrawing';
 import { ProjectTowedFeatures, towedFeatureLabel } from './ProjectTowedFeatures';
+import { compareTowedAssets } from './towedAssetOrder';
 import { towedShape } from './towedSchematic';
 import {
   fetchTowedDrawings, prepareTowedDrawing, saveTowedDrawings, validateTowedDrawing, type TowedDrawing,
@@ -571,7 +572,7 @@ export function TowedAssetCatalogDialog({
   onClose,
   towedAssets,
 }: TowedAssetCatalogDialogProps) {
-  const availableAssets = useMemo(() => towedAssets.filter((item) => item.active), [towedAssets]);
+  const availableAssets = useMemo(() => towedAssets.filter((item) => item.active).sort(compareTowedAssets), [towedAssets]);
   const [items, setItems] = useState(availableAssets);
   const [selectedId, setSelectedId] = useState<number | null>(availableAssets[0]?.id ?? null);
   const [query, setQuery] = useState('');
@@ -748,8 +749,7 @@ export function TowedAssetCatalogDialog({
         photoStoragePath: effectivePath,
         photoUrl: uploadedPath ? '' : normalizedPhotoUrl,
       };
-      setItems((current) => [...current.filter((item) => item.id !== savedId), optimistic]
-        .sort((left, right) => left.name.localeCompare(right.name, 'fr')));
+      setItems((current) => [...current.filter((item) => item.id !== savedId), optimistic].sort(compareTowedAssets));
       setSelectedId(savedId);
       setForm(towedAssetForm(optimistic));
       setPhotoFile(null);
