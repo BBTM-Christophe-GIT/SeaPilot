@@ -777,7 +777,7 @@ describe('ProjectEditor contract hire periods', () => {
         onSaved={onSaved}
         project={{ ...project, contractType: 'Offre Commerciale', status: 'Non validé', clientId: null, primaryVesselId: null, secondaryVesselId: null, deliveryPort: '', redeliveryPort: '', operationArea: '' } as never}
         statuses={['Non validé']}
-        towedAssets={[towedAsset]}
+        towedAssets={[towedAsset, { ...towedAsset, id: 9, name: 'AR MOR', lengthOverallM: 30 }]}
         vessels={vessels}
       />,
     );
@@ -791,6 +791,8 @@ describe('ProjectEditor contract hire periods', () => {
     expect(assetSection.compareDocumentPosition(secondary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(assetSelect).not.toBeRequired();
     expect(assetSelect).toHaveDisplayValue('Sans remorqué');
+    expect(within(assetSelect).getAllByRole('option').map(option => option.textContent))
+      .toEqual(['Sans remorqué', 'AR MOR', 'DENVER']);
     await user.selectOptions(assetSelect, String(towedAsset.id));
     expect(within(assetSection).getByRole('textbox', { name: 'Nom' })).toHaveValue('DENVER');
     expect(within(assetSection).getByLabelText('Étrave')).toHaveDisplayValue('Non');

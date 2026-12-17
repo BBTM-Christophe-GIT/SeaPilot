@@ -34,6 +34,7 @@ import {
 } from './projectQueries';
 import { ProjectPortCombobox } from './ProjectPortCombobox';
 import { ProjectTowedFeatures } from './ProjectTowedFeatures';
+import { compareTowedAssets } from './towedAssetOrder';
 import { ProjectContractPreview } from './ProjectContractPreview';
 import { ProjectStoredDocumentLink } from './ProjectStoredDocumentLink';
 import { ClientLocationFields } from './ClientLocationFields';
@@ -492,6 +493,10 @@ export function ProjectEditor({
     secondaryVesselId: initialOperation.vesselIds[1] ?? null,
   } : baseInitialForm;
   const initialHirePeriods = projectContractHirePeriodsToWriteInput(project, contract);
+  const availableTowedAssets = useMemo(
+    () => towedAssets.filter((asset) => asset.active || asset.id === contract?.towedAssetId).sort(compareTowedAssets),
+    [towedAssets, contract?.towedAssetId],
+  );
   const initialTowedAsset = towedAssetToWriteInput(
     towedAssets.find((asset) => asset.id === contract?.towedAssetId),
   );
@@ -1022,7 +1027,7 @@ export function ProjectEditor({
           {towedAsset?.id != null && !towedAssets.some((asset) => asset.id === towedAsset.id) ? (
             <option value={towedAsset.id}>{towedAsset.name}</option>
           ) : null}
-          {towedAssets.filter((asset) => asset.active || asset.id === contract?.towedAssetId).map((asset) => (
+          {availableTowedAssets.map((asset) => (
             <option key={asset.id} value={asset.id}>{asset.name}</option>
           ))}
         </select>

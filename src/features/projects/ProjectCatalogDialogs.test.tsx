@@ -205,6 +205,22 @@ describe('ProjectCatalogDialogs', () => {
     expect(await screen.findByText('Client enregistré dans Supabase.')).toBeInTheDocument();
   });
 
+  it('sorts tows by French name and natural number, ignoring case, accents, length and input order', () => {
+    const { client } = createClient();
+    const assets = [
+      { ...towedAssets[0], id: 1, name: 'ecluse 10', lengthOverallM: 75 },
+      { ...towedAssets[0], id: 2, name: 'ZÉPHYR', lengthOverallM: 28 },
+      { ...towedAssets[0], id: 3, name: 'BARGE', lengthOverallM: 42 },
+      { ...towedAssets[0], id: 4, name: 'Écluse 2', lengthOverallM: 60 },
+      { ...towedAssets[0], id: 5, name: 'albatros', lengthOverallM: 20 },
+    ];
+    render(<TowedAssetCatalogDialog canManage={false} client={client as never} onChanged={vi.fn()} onClose={vi.fn()} towedAssets={assets} />);
+    const list = within(screen.getByRole('listbox', { name: 'Remorqués' }));
+    expect(list.getByRole('option', { selected: true })).toHaveTextContent('albatros');
+    expect(list.getAllByRole('option').map(row => row.querySelector('strong')?.textContent))
+      .toEqual(['albatros', 'BARGE', 'Écluse 2', 'ecluse 10', 'ZÉPHYR']);
+  });
+
   it('creates a towed asset with every captured field and a private photo upload', async () => {
     const user = userEvent.setup();
     const { client, rpc, upload } = createClient();
@@ -354,7 +370,7 @@ describe('ProjectCatalogDialogs', () => {
       return { data: null, error: null };
     });
     render(<TowedAssetCatalogDialog canManage client={client as never} onChanged={vi.fn()} onClose={vi.fn()}
-      towedAssets={[{ ...towedAssets[0], id: 9, name: 'BARGE' }, { ...towedAssets[0], photoUrl }]} />);
+      towedAssets={[{ ...towedAssets[0], id: 9, name: 'ALPHA BARGE' }, { ...towedAssets[0], photoUrl }]} />);
 
     const option = screen.getByRole('option', { name: /ARGO/ });
     const thumbnail = () => option.querySelector('img');
@@ -379,7 +395,7 @@ describe('ProjectCatalogDialogs', () => {
       data: name === 'projects_towed_drawing_sources' ? [{ id: 8, name: 'ARGO', path }] : null, error: null,
     }));
     render(<TowedAssetCatalogDialog canManage client={client as never} onChanged={vi.fn()} onClose={vi.fn()}
-      towedAssets={[{ ...towedAssets[0], id: 9, name: 'BARGE', breadthOverallM: null }, { ...towedAssets[0], photoStoragePath: 'towed-assets/8/photo.jpg' }]} />);
+      towedAssets={[{ ...towedAssets[0], id: 9, name: 'ALPHA BARGE', breadthOverallM: null }, { ...towedAssets[0], photoStoragePath: 'towed-assets/8/photo.jpg' }]} />);
 
     const argo = screen.getByRole('option', { name: /ARGO/ });
     await waitFor(() => expect(argo.querySelector('img')).toHaveAttribute('src', signedUrl));
