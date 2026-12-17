@@ -25,6 +25,14 @@ declare
   assets jsonb;
   ship bigint;
   invalid bytea;
+  png_uri text := 'data:image/png;base64,' || translate(encode(png, 'base64'), E'\r\n', '');
+  jpeg_uri text := 'data:image/jpeg;base64,' || encode(decode('ffd8ffe000104a464946ffd9', 'hex'), 'base64');
+  designs_v1 jsonb := jsonb_build_object(
+    'wire', jsonb_build_object('label', 'Câble acier', 'image', png_uri),
+    'dyneema_eye', jsonb_build_object('image', jpeg_uri),
+    'plate', jsonb_build_object('label', repeat('é', 40))
+  );
+  bad_designs jsonb;
 begin
   assert (select relrowsecurity from pg_class where oid = 'private.towing_plan_assets'::regclass);
   assert not has_table_privilege('anon', 'private.towing_plan_assets', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE');
@@ -38,8 +46,12 @@ begin
   assert not has_table_privilege('authenticated', 'public.towing_plan_versions', 'INSERT,UPDATE,DELETE,TRUNCATE');
   assert not has_table_privilege('anon', 'public.towing_category_symbols', 'SELECT,INSERT,UPDATE,DELETE');
   assert not has_table_privilege('authenticated', 'public.towing_category_symbols', 'DELETE,TRUNCATE');
+  assert (select relrowsecurity from pg_class where oid = 'public.towing_symbol_catalogs'::regclass);
+  assert not has_table_privilege('anon', 'public.towing_symbol_catalogs', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE');
+  assert not has_table_privilege('authenticated', 'public.towing_symbol_catalogs', 'UPDATE,DELETE,TRUNCATE');
   insert into public.companies(code, name) values ('towing-plans', 'Towing fixture') returning id into company;
   insert into public.companies(code, name) values ('towing-plans-other', 'Other fixture') returning id into other_company;
+  insert into public.towing_symbol_catalogs(company_id, revision, designs) values (other_company, 1, '{}');
   insert into public.vessels(company_id, name, acronym, active) values (company, 'LANDEMER', 'TL1', true) returning id into landemer;
   insert into public.vessels(company_id, name, acronym, active) values (company, 'SUROIT', 'TL2', true) returning id into suroit;
   insert into public.vessels(company_id, name, acronym, active) values (company, 'LE ROZEL', 'TL3', true) returning id into rozel;
@@ -97,20 +109,75 @@ begin
       insert into public.towing_category_symbols values (company, 'lifting:SH', 'plate')
         on conflict (company_id,category) do update set symbol = excluded.symbol;
       assert (select symbol = 'plate' from public.towing_category_symbols where company_id = company and category = 'lifting:SH');
+      insert into public.towing_category_symbols values
+        (company, 'towing:towing_wire', 'wire'),
+        (company, 'towing:textile_line', 'dyneema'),
+        (company, 'towing:textile_bridle', 'dyneema');
+      update public.towing_category_symbols set symbol = 'dyneema_eye'
+        where company_id = company and category = 'towing:textile_bridle';
+      assert (select symbol = 'dyneema_eye' from public.towing_category_symbols where company_id = company and category = 'towing:textile_bridle');
+      assert (select symbol = 'dyneema' from public.towing_category_symbols where company_id = company and category = 'towing:textile_line');
+      assert (select symbol = 'wire' from public.towing_category_symbols where company_id = company and category = 'towing:towing_wire');
       begin
-        insert into public.towing_category_symbols values (other_company, 'lifting:SH', 'hook');
+        insert into public.towing_category_symbols values (other_company, 'towing:textile_line', 'dyneema_eye');
         raise exception 'cross-company symbol change';
       exception when insufficient_privilege then null;
       end;
       begin
-        insert into public.towing_category_symbols values (company, 'towing:textile_line', 'bad');
+        insert into public.towing_category_symbols values (company, 'towing:winch_wire', 'bad');
         raise exception 'invalid symbol accepted';
       exception when check_violation then null;
       end;
+
+      assert not exists(select from public.towing_symbol_catalogs where company_id = other_company);
+      insert into public.towing_symbol_catalogs(company_id, revision, designs) values
+        (company, 1, designs_v1),
+        (company, 2, '{"wire":{"label":"Autre dessin"}}'),
+        (company, 3, '{}');
+      assert (select designs = '{}'::jsonb and revision = 3 and created_at is not null
+        from public.towing_symbol_catalogs where company_id = company order by revision desc limit 1);
+      assert (select designs = designs_v1 from public.towing_symbol_catalogs where company_id = company and revision = 1);
+      begin
+        insert into public.towing_symbol_catalogs(company_id, revision, designs) values (company, 3, designs_v1);
+        raise exception 'Duplicate revision accepted';
+      exception when unique_violation then null;
+      end;
+      begin
+        insert into public.towing_symbol_catalogs(company_id, revision, designs) values (other_company, 2, designs_v1);
+        raise exception 'Cross-company catalogue insertion';
+      exception when insufficient_privilege then null;
+      end;
+      begin
+        insert into public.towing_symbol_catalogs(company_id, revision, designs) values (company, 0, '{}');
+        raise exception 'Non-positive revision accepted';
+      exception when check_violation then null;
+      end;
+      foreach bad_designs in array array[
+        '[]'::jsonb, '{"default":{}}', '{"winch":{}}', '{"unknown":{}}', '{"wire":null}',
+        '{"wire":{"extra":1}}', '{"wire":{"label":42}}', '{"wire":{"label":""}}', '{"wire":{"label":"   "}}',
+        jsonb_build_object('wire', jsonb_build_object('label', repeat('x', 41))),
+        '{"wire":{"image":null}}', '{"wire":{"image":"https://example.invalid/file.png"}}',
+        '{"wire":{"image":"data:image/svg+xml;base64,PHN2Zz4="}}',
+        '{"wire":{"image":"data:image/png;base64,iVBORw0KGgo"}}',
+        jsonb_build_object('wire', jsonb_build_object('image', replace(jpeg_uri, 'jpeg', 'png'))),
+        jsonb_build_object('wire', jsonb_build_object('image', jpeg_uri || repeat('A', 700000)))
+      ] loop
+        begin
+          insert into public.towing_symbol_catalogs(company_id, revision, designs) values (company, 4, bad_designs);
+          raise exception 'Invalid symbol design accepted';
+        exception when check_violation then null;
+        end;
+      end loop;
     else
       assert not exists(select from public.towing_category_symbols);
+      assert not exists(select from public.towing_symbol_catalogs);
       begin
-        insert into public.towing_category_symbols values (company, 'towing:textile_line', 'dyneema');
+        insert into public.towing_symbol_catalogs(company_id, revision, designs) values (company, 4, designs_v1);
+        raise exception 'Non-admin saved a catalogue';
+      exception when insufficient_privilege then null;
+      end;
+      begin
+        insert into public.towing_category_symbols values (company, 'lifting:RO', 'dyneema_eye');
         raise exception 'unauthorized symbol change';
       exception when insufficient_privilege then null;
       end;

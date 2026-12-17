@@ -1,4 +1,5 @@
 import { marker, markerDetails, ropeSymbols, symbols, type Equipment, type Marker, type RopeSymbol } from './towingPlanModel';
+import { symbolLabel, type SymbolDesigns } from './towingSymbolCatalog';
 
 export interface Junction {
   bridle: Marker;
@@ -23,7 +24,7 @@ export function junctionParts(rows: Marker[]): Junction {
   const outlet = rows[n]?.symbol === 'shackle' ? rows[n++] : undefined;
   // A separately named fuse or other intermediary has its own function.
   const next = rows[n];
-  const tow = next && (next.symbol === 'wire' || next.symbol === 'dyneema'
+  const tow = next && (next.symbol === 'wire' || next.symbol === 'dyneema' || next.symbol === 'dyneema_eye'
     || (ropeSymbols.includes(next.symbol as RopeSymbol) && next.name === symbols[next.symbol])) ? rows[n++] : undefined;
   const [first, second] = bridle.items;
   const starboardFirst = first?.bridleSide === 'starboard';
@@ -52,8 +53,8 @@ export function junctionShackle(side?: 'port' | 'starboard'): Marker {
   return { ...marker('shackle', label), leg: side, manualSymbol: true };
 }
 
-export function bridleDescription(row: Marker) {
+export function bridleDescription(row: Marker, designs: SymbolDesigns = {}) {
   const [a, b] = row.legSymbols ?? [];
   if (!a || !b) return markerDetails(row);
-  return ['Bâbord ' + symbols[a] + ' / Tribord ' + symbols[b], markerDetails(row)].filter(Boolean).join(' · ');
+  return ['Bâbord ' + symbolLabel(a, designs) + ' / Tribord ' + symbolLabel(b, designs), markerDetails(row)].filter(Boolean).join(' · ');
 }

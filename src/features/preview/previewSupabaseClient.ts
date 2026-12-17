@@ -2605,13 +2605,21 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     if (current.revision !== form.revision) {
       return createPreviewQuery({ data: null, error: { code: 'PT409', message: 'VESSEL_GEAR_CONFLICT' } });
     }
-    const files = args.p_files as Record<string, string>;
+    const files = args.p_files as Partial<Record<'profile' | 'plan' | 'loadChart', string>> & { manuals?: Record<string, string> };
     for (const key of ['profile', 'plan', 'loadChart'] as const) {
       const file = files[key];
       if (!file) continue;
       const path = id + '/' + crypto.randomUUID() + (key === 'loadChart' ? '.pdf' : file.startsWith('/9j/') ? '.jpg' : '.png');
       previewGearFiles.set(path, file);
       form[`${key}Path`] = path;
+    }
+    for (const [key, file] of Object.entries(files.manuals ?? {})) {
+      const path = id + '/' + crypto.randomUUID() + '.pdf';
+      const entry = form.entries.find(item => item.id === key);
+      if (key === 'davit') form.davitManualPath = path;
+      else if (entry) entry.manualPath = path;
+      else return createPreviewQuery({ data: null, error: PREVIEW_WRITE_ERROR });
+      previewGearFiles.set(path, file);
     }
     form.revision++;
     previewVesselGear.set(id, form);

@@ -7,11 +7,13 @@ export interface VesselGearEntry {
   brand: string;
   model: string;
   swlTonnes: number | null;
+  manualPath?: string;
 }
 
 export interface VesselGearForm {
   entries: VesselGearEntry[];
   davit: string;
+  davitManualPath?: string;
   profilePath?: string;
   planPath?: string;
   loadChartPath?: string;
@@ -22,6 +24,7 @@ export interface VesselGearFiles {
   profile?: File | null;
   plan?: File | null;
   loadChart?: File | null;
+  manuals?: Record<string, File | null>;
 }
 
 export function emptyVesselGearForm(): VesselGearForm {
@@ -34,13 +37,14 @@ function checkForm(data: unknown, vesselId: number) {
   if (!form || typeof form.davit !== 'string' || form.davit.length > 1000
     || !Number.isSafeInteger(form.revision) || form.revision < 0 || !Array.isArray(form.entries)
     || [form.profilePath, form.planPath].some(path => path !== undefined && !validVesselFilePath(path, vesselId))
-    || (form.loadChartPath !== undefined && !validVesselFilePath(form.loadChartPath, vesselId, true))) {
+    || [form.loadChartPath, form.davitManualPath].some(path => path !== undefined && !validVesselFilePath(path, vesselId, true))) {
     throw new Error('Données des apparaux du navire invalides.');
   }
   for (const entry of form.entries) {
     if (!entry || !['winch', 'capstan', 'crane'].includes(entry.kind)
       || typeof entry.id !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(entry.id)
       || ids.has(entry.id) || ids.has(entry.kind)
+      || (entry.manualPath !== undefined && !validVesselFilePath(entry.manualPath, vesselId, true))
       || [entry.brand, entry.model].some(text => typeof text !== 'string' || text.length > 250)
       || (entry.swlTonnes !== null && (!Number.isFinite(entry.swlTonnes) || entry.swlTonnes <= 0))) {
       throw new Error('Vérifiez les apparaux et les CMU du navire.');
@@ -61,11 +65,20 @@ export async function saveVesselGearForm(
   client: SupabaseClient, vesselId: number, form: VesselGearForm, files: VesselGearFiles = {},
 ): Promise<VesselGearForm> {
   checkForm(form, vesselId);
-  const uploads: Record<string, string> = {};
+  const uploads: Record<string, string | Record<string, string>> = {};
   for (const key of ['profile', 'plan', 'loadChart'] as const) {
     const file = files[key];
     if (file) uploads[key] = await prepareVesselFile(file, key === 'loadChart');
   }
+  const manuals: Record<string, string> = {};
+  for (const [id, file] of Object.entries(files.manuals ?? {})) {
+    if (!file) continue;
+    if (id !== 'davit' && !form.entries.some(entry => entry.id === id)) {
+      throw new Error('Cet appareil ne figure plus dans la fiche du navire.');
+    }
+    manuals[id] = await prepareVesselFile(file, true);
+  }
+  if (Object.keys(manuals).length) uploads.manuals = manuals;
   const { data, error } = await client.rpc('save_vessel_gear', {
     p_vessel_id: vesselId, p_form: form, p_files: uploads,
   });
@@ -99,6 +112,8 @@ export function downloadVesselProfile(client: SupabaseClient, vesselId: number, 
   return downloadFile(client, vesselId, path, false);
 }
 
-export async function downloadVesselLoadChart(client: SupabaseClient, vesselId: number, path: string): Promise<Blob> {
+export async function downloadVesselGearPdf(client: SupabaseClient, vesselId: number, path: string): Promise<Blob> {
   return new Blob([await downloadFile(client, vesselId, path, true)], { type: 'application/pdf' });
 }
+
+export const downloadVesselLoadChart = downloadVesselGearPdf;

@@ -8,6 +8,7 @@ import {
   type Marker, type TowingDraft,
 } from './towingPlanModel';
 import type { TowingPlanItem } from './towingPlanQueries';
+import { markerLabel, useSymbolDesigns } from './towingSymbolCatalog';
 import type { SymbolMap } from './towingSymbols';
 
 interface Props {
@@ -21,6 +22,7 @@ interface Props {
 type Edit = { line: number; index: number; adding?: boolean };
 
 export function TowingTrain({ plan, items, disabled, settings, change }: Props) {
+  const designs = useSymbolDesigns();
   const [edit, setEdit] = useState<Edit>();
   const [remove, setRemove] = useState<number>();
   const [junction, setJunction] = useState<number>();
@@ -69,7 +71,7 @@ export function TowingTrain({ plan, items, disabled, settings, change }: Props) 
         const status = unavailable ? 'À remplacer' : row.items.length ? 'N° ' + row.items.map(s => s.reference).join(' / ') : row.symbol === 'winch' ? 'Point fixe' : 'À choisir';
         const angle = bridleAngle(row);
         return <button key={i} type="button" className="tp-marker" disabled={disabled} onClick={() => setEdit({ line, index: i })}>
-          <span className="tp-number">{rep(offset(line) + i + 1)}</span><span><strong>{row.name}</strong>
+          <span className="tp-number">{rep(offset(line) + i + 1)}</span><span><strong>{markerLabel(row, designs)}</strong>
             <small className={unavailable ? 'tp-caution' : ''}>{status}
               {!unavailable && certificates.length > 0 && (certificates.includes(0)
                 ? <span className="tp-caution"> · Certificat manquant</span>

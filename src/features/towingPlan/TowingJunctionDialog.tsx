@@ -6,7 +6,8 @@ import {
 } from './towingPlanModel';
 import { assembleJunction, junctionParts, junctionShackle, type Junction } from './towingJunction';
 import { itemSymbol, type SymbolMap } from './towingSymbols';
-import { SymbolSample } from './TowingSymbolDialog';
+import { markerLabel, symbolLabel, useSymbolDesigns } from './towingSymbolCatalog';
+import { SymbolSample } from './TowingSymbolSample';
 import type { TowingPlanItem } from './towingPlanQueries';
 
 interface Props {
@@ -22,6 +23,7 @@ interface Props {
 type Part = 'portPin' | 'starboardPin' | 'plate' | 'outlet' | 'tow';
 
 export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings, onClose, onSave }: Props) {
+  const designs = useSymbolDesigns();
   const [parts, setParts] = useState(() => junctionParts(rows));
   const result = assembleJunction(parts);
   const used = new Set([...taken, ...result.flatMap(row => row.items.map(i => i.id))]);
@@ -61,7 +63,7 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
     if (part.items.length > 1) return <small>{title} · {part.items.map(i => i.reference).join(' / ')} · Modifiable depuis le repère.</small>;
     return equipment(title, part.items[0], part.symbol, item => {
       const symbol = key === 'tow' ? ropeType(item, part.symbol as RopeSymbol) : part.symbol;
-      const name = part.name === symbols[part.symbol] ? symbols[symbol] : part.name;
+      const name = markerLabel(part, {}) === symbols[part.symbol] ? symbols[symbol] : part.name;
       toggle(key, { ...selectEquipment(part, item ? [item] : []), symbol, name, manualSymbol: true });
     });
   }
@@ -72,7 +74,9 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
       {itemField(key, 'Matériel · ' + label)}
     </div>;
   }
-  const options = ropeSymbols.map(s => <option key={s} value={s}>{symbols[s]}</option>);
+  const options = ropeSymbols.map(s => <option key={s} value={s}>{symbolLabel(s, designs)}</option>);
+  const plate = symbolLabel('plate', designs);
+  const identifyPlate = plate === symbols.plate ? 'Identifier la plaque' : 'Identifier la plaque · ' + plate;
   function leg(side: 'port' | 'starboard') {
     const port = side === 'port';
     const name = port ? 'bâbord' : 'tribord';
@@ -84,7 +88,7 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
       </label><SymbolSample symbol={type}/></div>
       {equipment('Matériel du brin ' + name, parts[side], type,
         item => change({ [side]: item, [port ? 'left' : 'right']: ropeType(item, type) }))}
-      {connection(port ? 'portPin' : 'starboardPin', 'Manille ' + name, () => junctionShackle(side))}
+      {connection(port ? 'portPin' : 'starboardPin', markerLabel(junctionShackle(side), designs), () => junctionShackle(side))}
     </fieldset>;
   }
   return <AppDialog size="lg" title="Assembler la plaque triangulaire" onClose={onClose}
@@ -100,20 +104,21 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
       <fieldset className="tp-geometry">
         <legend>Plaque et sortie vers le remorqueur</legend>
         <div className="tp-dimensions">
-          {connection('plate', 'Identifier la plaque', () => ({ ...marker('plate'), manualSymbol: true }))}
-          {connection('outlet', 'Manille de sortie', () => junctionShackle())}
+          {connection('plate', identifyPlate, () => ({ ...marker('plate'), manualSymbol: true }))}
+          {connection('outlet', markerLabel(junctionShackle(), designs), () => junctionShackle())}
           <label>Liaison en sortie
             <select value={parts.tow?.symbol ?? ''} onChange={e => {
               const type = e.target.value as RopeSymbol;
               if (!type) { toggle('tow', undefined); return; }
               const next = parts.tow ?? marker(type);
-              toggle('tow', { ...next, symbol: type, name: next.name === symbols[next.symbol] ? symbols[type] : next.name, manualSymbol: true });
+              const name = markerLabel(next, {}) === symbols[next.symbol] ? symbols[type] : next.name;
+              toggle('tow', { ...next, symbol: type, name, manualSymbol: true });
             }}><option value="">Suite du train existant</option>{options}</select>
           </label>
           {itemField('tow', 'Matériel de sortie')}
         </div>
       </fieldset>
-      <small>La plaque est toujours dessinée. Cochez « Identifier la plaque » pour lui attribuer un repère et joindre ses certificats. Les deux brins partagent le repère de la patte d’oie.</small>
+      <small>La plaque est toujours dessinée. Cochez « {identifyPlate} » pour lui attribuer un repère et joindre ses certificats. Les deux brins partagent le repère de la patte d’oie.</small>
     </div>
   </AppDialog>;
 }

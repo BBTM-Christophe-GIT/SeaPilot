@@ -1,6 +1,6 @@
 # Plan de remorquage
 
-## Accès dans SeaPilot 3.143.1
+## Accès dans SeaPilot 3.144.0
 
 Dans SeaPilot, ouvrir **Opérations → Plan de remorquage** avec un compte administrateur autorisé à accéder aux opérations en mer. Sur un déploiement de prévisualisation Vercel, ouvrir directement `/modules/towingPlan` et se connecter. Le reste de la démo publique utilise ses données fictives et ne présente pas le lien. Le paramètre de démonstration ne déverrouille pas cet écran.
 
@@ -20,13 +20,23 @@ La planche A3 paysage est hors échelle. Les positions dessinées sont indicativ
 
 Dans **Flotte → Fiche du navire → Dessins du navire**, enregistrer les vues en plan (dessus) et de profil (latérale). La vue en plan d’origine reste disponible pour chaque remorqueur tant qu’aucune vue personnalisée ne la remplace. Un administrateur ayant accès au module peut ouvrir le dernier enregistrement d’un plan directement depuis cette fiche.
 
-Dans **Vues et apparaux**, choisir une vue ou les deux. L’option de profil devient disponible à l’ajout de son dessin. Cocher les équipements des cartes **Apparaux de levage** et **LSA**, sélectionner une lettre puis cliquer sur sa position dans chaque vue. Le clavier permet de déplacer la lettre par pas de 1 % avec les flèches et de 5 % avec Maj et les flèches. Vérifier les positions proposées avant export. La feuille accepte dix lettres, de A à J, dans un tableau indépendant. Le Load Chart de la grue reste accessible dans sa fiche.
+Dans **Vues et apparaux**, choisir une vue ou les deux. L’option de profil devient disponible à l’ajout de son dessin. Cocher les équipements des cartes **Apparaux de levage** et **LSA**, sélectionner une lettre puis cliquer sur sa position dans chaque vue. Le clavier permet de déplacer la lettre par pas de 1 % avec les flèches et de 5 % avec Maj et les flèches. Vérifier les positions proposées avant export. La feuille accepte dix lettres, de A à J, dans un tableau indépendant.
+
+Dans la fiche du navire, ouvrir **Apparaux de levage → Modifier** pour joindre le manuel de chaque treuil, du cabestan ou de la grue. Le manuel de la grue et son **Load Chart** sont deux PDF distincts. Dans **LSA → Modifier**, joindre le manuel du bossoir, même sans description. Chaque PDF est limité à 10 Mo. Enregistrer pour appliquer un ajout, un remplacement ou un retrait. Les documents se téléchargent depuis les cartes et restent associés à l’appareil quand les treuils sont renumérotés. Ils ne sont pas ajoutés aux annexes du plan.
 
 Pour placer un remorqué, joindre son dessin à sa fiche dans **Projets → Remorqués** puis le sélectionner dans **Remorqué ou bouée**. Régler la position du centre sur l’A3 et éventuellement faire pivoter le dessin par quart de tour. Les dessins du navire et du remorqué sont conservés par révision. Voir [la gestion des fichiers](vessel-gear-towed-drawings.md).
 
 **Plans du navire** propose la dernière version de chaque plan. **Renommer** enregistre une nouvelle version du même plan, y compris les modifications en cours. Les précédentes conservent leur intitulé. Sur un nouveau plan, le nom prend effet au premier enregistrement.
 
 ## Lignes, symboles et charges
+
+**Symboles → Modifier les noms et les images** ouvre le catalogue de la société. Chaque administrateur peut renommer les neuf symboles de matériel (40 caractères maximum), importer une image PNG ou JPEG de 5 Mo maximum et restaurer le nom ou le dessin d’origine séparément. Préférer un dessin horizontal sur fond transparent. Les marges transparentes sont retirées. **Enregistrer les noms et images** applique cette présentation au plan en cours et aux nouveaux plans de la société. Enregistrer ensuite une version du plan pour conserver ce choix. Le nom saisi librement sur un repère reste prioritaire.
+
+Le symbole **Cordage** reprend la tresse claire de l’aussière. Le câble acier reprend les torons gris. Le Dyneema est disponible en tresse bleue ou avec boucle. **Assembler la plaque** permet de choisir la variante de chaque brin et de la sortie. Sur un brin, la boucle se place côté remorqué. Sur une ligne droite, elle se place côté remorqueur. Pour les matériaux continus, le motif se répète selon la longueur disponible. La boucle et sa tresse suivent le même axe. Le diamètre graphique commun aux motifs d’origine est de 1,9 mm sur la feuille A3, indépendamment du diamètre réel du matériel.
+
+La géométrie des brins et les perçages de la plaque restent liés aux raccords. Si la patte d’oie possède une image personnalisée, elle accompagne le numéro de l’accolade et figure dans la légende. Sur les manilles assemblées, l’axe reste centré sur son perçage. Confirmer visuellement l’alignement après tout remplacement d’image.
+
+Chaque version de plan mémorise le numéro du catalogue utilisé. Les plans antérieurs aux personnalisations utilisent les symboles intégrés. Pour reprendre la dernière présentation sur un ancien plan, choisir **Appliquer les symboles actuels**, puis enregistrer une nouvelle version.
 
 Le repère 01, centré au-dessus d’une accolade, désigne les deux brins de la patte d’oie. La légende présente une seule fois chaque symbole dessiné sur les différentes lignes, y compris les matériaux des brins et la plaque triangulaire. La manille est représentée par un corps en lyre et un axe à tête percée dans le sélecteur, la légende et le plan.
 
@@ -53,9 +63,13 @@ Le [rapport du Transport Safety Investigation Bureau de Singapour, note 61](http
 - Une pièce manquante est signalée. Un changement de navire, de matériel, de génération, d’affectation ou de pièces pendant l’export, ou l’échec du téléchargement d’une pièce annoncée, interrompt la génération. Recharger et contrôler les pièces avant de réessayer.
 - L’historique conserve la composition du plan. Les pièces sont recherchées à nouveau à l’export. Pour conserver un dossier exact, archiver le PDF ou le ZIP produit. Les copies assemblées et annotées ne se substituent pas aux originaux signés.
 - Les deux légendes sont centrées sous leurs dessins sur la même ligne. Le dessin du navire et le document APAVE sont relus avant chaque export. Si une pièce a changé depuis l’aperçu, recharger le plan avant d’exporter.
-- Les éventuels fichiers de l’ancien kit local sont ignorés. Aucun accès à IndexedDB n’est nécessaire pour charger les pièces et le module ne transfère aucun fichier du navigateur vers la base.
+- Les fichiers de l’ancien kit local sont ignorés. Aucun accès à IndexedDB n’est nécessaire pour charger les pièces.
 
 ## Déploiement
+
+Avant de publier la version 3.144.0, appliquer `20261217094000_towing_rope_symbols.sql` et exécuter `supabase/tests/towing_plan_versions_test.sql`. La migration autorise le choix `dyneema_eye` et crée le catalogue versionné `towing_symbol_catalogs`. Ses lignes sont accessibles en lecture et en insertion aux seuls administrateurs de la société. Une révision concurrente entraîne un conflit sans écrasement. Les dessins personnalisés sont conservés dans le catalogue et les versions de plan référencent leur révision.
+
+Appliquer également `20261217100000_vessel_gear_manuals.sql` et exécuter `supabase/tests/vessel_gear_test.sql`. Les documents du navire sont enregistrés avec sa fiche et contrôlés par les mêmes droits que le Load Chart. Chaque manuel est référencé par l’identifiant stable de l’appareil ou par la clé `davit` pour le bossoir. Une référence ne peut être transférée à un autre appareil. Le retrait détache le document de la fiche et conserve le fichier dans le stockage privé.
 
 Pour la version 3.143.0, appliquer dans l’ordre les migrations 20261217080001 à 20261217080004 après les deux migrations de décembre du module initial. Elles ajoutent la CRM, les dessins des remorqués, les correspondances de symboles et les équipements et dessins par navire. La table `towing_category_symbols` est protégée par société et réservée aux administrateurs. Les anciens plans restent lisibles. Exécuter les tests SQL `lifting_minimum_breaking_load_test`, `project_towed_drawings_test`, `towing_plan_versions_test` et `vessel_gear_test`.
 
