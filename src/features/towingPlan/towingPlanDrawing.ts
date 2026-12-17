@@ -61,6 +61,26 @@ function drawPlate(doc: jsPDF, { cx, y, k, inputX, offset, outputX }: ReturnType
   for (const [x, dy] of [[inputX, -offset], [inputX, offset], [outputX, 0]]) doc.circle(x, y + dy, .94 * k, 'FD');
 }
 
+const legReach = 8;
+const outletReach = 10.4;
+
+// Draw from the bore towards the line. Leave the plate visible inside the bow.
+function plateShackle(doc: jsPDF, x: number, y: number, dx: number, dy: number, reach: number) {
+  const scale = reach / legReach;
+  const r = 1.8 * scale;
+  const point = (along: number, across: number): [number, number] =>
+    [x + along * dx - across * dy, y + along * dy + across * dx];
+  const bend = reach - r;
+  const k = 4 / 3 * Math.tan(Math.PI / 8) * r; // cubic approximation of a quarter circle
+  doc.setDrawColor(blue).setLineWidth(.72 * scale).setLineJoin('round')
+    .moveTo(...point(0, -r)).lineTo(...point(bend, -r))
+    .curveTo(...point(bend + k, -r), ...point(reach, -k), ...point(reach, 0))
+    .curveTo(...point(reach, k), ...point(bend + k, r), ...point(bend, r))
+    .lineTo(...point(0, r)).stroke().setLineJoin('miter');
+  const halfPin = r + .48 * scale;
+  doc.line(...point(0, -halfPin), ...point(0, halfPin));
+}
+
 // The same vector glyphs appear in the train and its key. Return the clearance
 // above each item for the dot at the end of its leader.
 function fitting(doc: jsPDF, symbol: SymbolKind, x: number, y: number, w: number, onLeg = false) {
@@ -207,12 +227,11 @@ function drawTarget(doc: jsPDF, target: TowTarget, image?: Uint8Array) {
   };
 }
 
-function drawBridle(doc: jsPDF, parts: Junction, left: number, x: number, y: number, laneCount: number,
+function drawBridle(doc: jsPDF, parts: Junction, left: number, plate: ReturnType<typeof plateGeometry>, laneCount: number,
   connect?: ReturnType<typeof drawTarget>) {
   const { text, line } = tools(doc);
   const { bridle, portPin, starboardPin } = parts;
-  const plate = plateGeometry(x - 5, y, 1.2);
-  const { inputX, offset } = plate;
+  const { inputX, offset, y } = plate;
   const angle = bridleAngle(bridle);
   const maxRise = (laneCount === 1 ? 49 : laneCount === 2 ? 25 : 15) - offset;
   const maxRun = inputX - left - (connect ? 14 : 20);
@@ -223,7 +242,6 @@ function drawBridle(doc: jsPDF, parts: Junction, left: number, x: number, y: num
   const run = length * cos, rise = length * sin;
   const rx = connect ? 4.5 : 7, ry = Math.min(laneCount === 1 ? 4.3 : 2.8, (rise + offset) * .75);
   const fromX = inputX - run;
-  const pinDistance = 4.9;
   for (const sign of [-1, 1]) {
     const eyeY = y + sign * (offset + rise);
     const pin = sign < 0 ? portPin : starboardPin;
@@ -233,29 +251,33 @@ function drawBridle(doc: jsPDF, parts: Junction, left: number, x: number, y: num
     doc.setLineWidth(.9).setDrawColor(color).ellipse(left + rx, eyeY, rx, ry);
     const tail = left + rx * 2;
     line(tail, eyeY, fromX, eyeY, 1, color);
-    const span = pin ? length - 8 : length;
+    const span = pin ? length - legReach : length;
     if (symbol && span < 9 && fromX - tail >= 9) fitting(doc, symbol, tail, eyeY, fromX - tail, true);
-    // Work in millimetres along each leg, from the eye to its actual bore.
-    // advancedAPI scopes this transform to the line and its own shackle.
+    // Stop at the bow when a shackle connects this leg to the plate.
     doc.advancedAPI(pdf => {
       pdf.setCurrentTransformationMatrix(pdf.Matrix(cos, -sign * sin, sign * sin, cos, fromX, eyeY));
       if (symbol) {
-        line(0, 0, length, 0, .78, color);
+        line(0, 0, span, 0, .78, color);
         if (span >= 6) fitting(pdf, symbol, 0, 0, span, true);
       } else {
         pdf.setLineDashPattern([3, 1.15], 0);
-        line(0, 0, length, 0, 1.05, sea);
+        line(0, 0, span, 0, 1.05, sea);
         pdf.setLineDashPattern([], 0);
+        if (pin) line(span - 1.15, 0, span, 0, 1.05, sea);
       }
-      if (pin) fitting(pdf, 'shackle', length - pinDistance - 3.75, 0, 7.5);
     });
   }
   drawPlate(doc, plate);
   for (const sign of [-1, 1]) {
     const holeY = y + sign * offset;
-    line(inputX - 2.8 * cos, holeY + sign * 2.8 * sin, inputX - 1.15 * cos, holeY + sign * 1.15 * sin, .65, ink);
+    if (sign < 0 ? portPin : starboardPin) {
+      plateShackle(doc, inputX, holeY, -cos, sign * sin, legReach);
+    } else {
+      line(inputX - 2.8 * cos, holeY + sign * 2.8 * sin, inputX - 1.15 * cos, holeY + sign * 1.15 * sin, .65, ink);
+    }
   }
-  line(plate.outputX + 1.15, y, x + 2.2, y, .65, ink);
+  if (parts.outlet) plateShackle(doc, plate.outputX, y, 1, 0, outletReach);
+  else line(plate.outputX + 1.15, y, plate.cx + 7.2, y, .65, ink);
   if (angle !== null && sin > 0) {
     // The lines meet at a virtual apex beyond the bores. Span their actual
     // gap while keeping the arc centred on that apex, even for narrow angles.
@@ -276,7 +298,7 @@ function drawBridle(doc: jsPDF, parts: Junction, left: number, x: number, y: num
   }
   return {
     bridleX: (left + 2 * rx + fromX) / 2, bridleY: y - offset - rise - 2.5,
-    pinX: inputX - pinDistance * cos + 3.9 * sin, pinOffset: offset + pinDistance * sin + 3.9 * cos,
+    pinX: inputX - legReach / 2 * cos + 3.9 * sin, pinOffset: offset + legReach / 2 * sin + 3.9 * cos,
     plateX: plate.cx + 1.8, plateY: y - 4.2,
   };
 }
@@ -317,9 +339,11 @@ function drawTrains(doc: jsPDF, plan: TowingDraft, winchX: number, winchY: numbe
       doc.setFillColor(blue).circle(px, py, .84, 'F');
       badge(number++, tagX, top, radius, true);
     }
-    if (single && winchY === mid) line(start, y, winchX, winchY, .78, ink);
+    const plate = plateGeometry(start - 5, y, 1.2);
+    const lineStart = parts?.outlet ? plate.outputX + outletReach : start;
+    if (single && winchY === mid) line(lineStart, y, winchX, winchY, .78, ink);
     else {
-      line(start, y, end, y, .78, ink);
+      line(lineStart, y, end, y, .78, ink);
       // Route the upper line through the gap to the left of the profile.
       if (end < trainEnd && main) {
         line(end, y, trainEnd, 119, .78, ink);
@@ -330,7 +354,7 @@ function drawTrains(doc: jsPDF, plan: TowingDraft, winchX: number, winchY: numbe
     // Only selected hardware receives a number. The plate is always drawn.
     const first = number;
     if (parts) {
-      const p = drawBridle(doc, parts, left, start, y, rows.length, connect);
+      const p = drawBridle(doc, parts, left, plate, rows.length, connect);
       leader(classic ? 52 : left + 14, p.bridleX, p.bridleY);
       if (parts.portPin) leader(p.plateX - (classic ? 16 : 12), p.pinX, y - p.pinOffset, 'port');
       if (parts.starboardPin) leader(p.pinX, p.pinX, y + p.pinOffset, 'bottom');
@@ -352,13 +376,17 @@ function drawTrains(doc: jsPDF, plan: TowingDraft, winchX: number, winchY: numbe
     // Reserve room for every individual fitting in the shorter layouts.
     const minSpan = classic ? 0 : 10;
     const scale = (end - freeStart - minSpan * free.length) / Math.max(1, total);
-    let pos = parts?.outlet ? start + 1 : freeStart;
+    let pos = freeStart;
     sequence.forEach((row, i) => {
       const outlet = i === 0 && !!parts?.outlet;
-      const width = outlet ? 10 : minSpan + scale * weight(row);
-      const clearance = fitting(doc, row.symbol, pos, y, width);
       const tagX = classic ? 90 + (i + 1) * 130 / (sequence.length + 1)
         : outlet ? start + 6 : start + (i + .5) * (end - start) / sequence.length;
+      if (outlet) {
+        leader(tagX, plate.outputX + outletReach / 2, y - 4.7);
+        return;
+      }
+      const width = minSpan + scale * weight(row);
+      const clearance = fitting(doc, row.symbol, pos, y, width);
       leader(tagX, pos + width / 2, y - clearance);
       pos += width;
     });

@@ -73,7 +73,9 @@ it('aligne le repère 06 du LANDEMER sur le bout du câble, même après renumé
     const pdf = await PDFDocument.load(await makeTowingDrawing(plan, image));
     const stream = drawingStream(pdf.getPage(0));
     const lines = drawnLines(stream);
-    expect(lines).toContainEqual([91, 134, anchorX, 134].map(value => expect.closeTo(value, 2)));
+    const [plate] = plateBores(stream);
+    const cable = lines.filter(([x]) => x > plate.outlet[0] && x < anchorX);
+    expect(cable).toContainEqual([expect.any(Number), expect.closeTo(134, 2), expect.closeTo(anchorX, 2), expect.closeTo(134, 2)]);
     expect(lines).toContainEqual([anchorX, 77, anchorX, 134].map(value => expect.closeTo(value, 2)));
   }
 });
@@ -186,9 +188,29 @@ it('sépare les équipements fixes, retourne leurs positions sur le pont du SURO
   expect(stream).not.toContain('/I0 Do');
 });
 
-function triangles(stream: string) {
-  // A plate is a closed, filled and stroked triangle. Exclude all other glyphs.
-  return stream.match(/[\d.]+ [\d.]+ m\s+(?:[\d.]+ [\d.]+ l\s+){3}h\s+B/g) ?? [];
+// A plate is a closed, filled and stroked triangle followed by three bores.
+function plateBores(stream: string) {
+  const plates = stream.split(/[\d.]+ [\d.]+ m\s+(?:[\d.]+ [\d.]+ l\s+){3}h\s+B/g).slice(1);
+  return plates.map(section => {
+    // jsPDF circles consist of four cubic arcs. Average the two opposite
+    // endpoints to measure the centre on the page independently of the radius.
+    const circles = section.matchAll(/([\d.]+) ([\d.]+) m\s+[\d. ]+ c\s+(?:[\d.]+ ){4}([\d.]+) ([\d.]+) c\s+(?:[\d. ]+ c\s+){2}B/g);
+    const centres = Array.from(circles, ([, x1, y1, x2, y2]) => [
+      millimetres((Number(x1) + Number(x2)) / 2), 297 - millimetres((Number(y1) + Number(y2)) / 2),
+    ]).slice(0, 3);
+    expect(centres).toHaveLength(3);
+    const [port, outlet, starboard] = centres.sort((a, b) => a[1] - b[1]);
+    return { port, starboard, outlet };
+  });
+}
+
+function expectPin(lines: number[][], [x, y]: number[], direction?: [number, number]) {
+  const pins = lines.filter(([x1, y1, x2, y2]) => Math.hypot((x1 + x2) / 2 - x, (y1 + y2) / 2 - y) < .01);
+  expect(pins, 'Axe centré sur le perçage (' + x + ', ' + y + ')').toHaveLength(direction ? 1 : 0);
+  if (!direction) return;
+  const [x1, y1, x2, y2] = pins[0];
+  const dot = (x2 - x1) * direction[0] + (y2 - y1) * direction[1];
+  expect(dot / Math.hypot(x2 - x1, y2 - y1)).toBeCloseTo(0, 4);
 }
 
 it('dessine une seule plaque par patte, même sans plaque inventoriée, et conserve le repérage de la manille de sortie', async () => {
@@ -198,11 +220,14 @@ it('dessine une seule plaque par patte, même sans plaque inventoriée, et conse
     const pdf = await PDFDocument.load(await makeTowingDrawing(plan, image));
     const stream = drawingStream(pdf.getPage(0));
     const [train, key] = stream.split('(TRAIN DE REMORQUE)');
-    expect(triangles(train)).toHaveLength(1);
-    expect(triangles(key)).toHaveLength(2); // bridle and standalone plate
+    const plates = plateBores(train);
+    expect(plates).toHaveLength(1);
+    expect(plateBores(key)).toHaveLength(2); // bridle and standalone plate
     expect(train.match(/\(\d\d\) Tj/g)).toHaveLength(explicit ? 7 : 6);
-    // Bolt of the first shackle stays next to the plate, regardless of numbering.
-    expect(drawnLines(train)).toContainEqual([98.8, 130.5, 98.8, 137.5].map(n => expect.closeTo(n, 2)));
+    const lines = drawnLines(train);
+    expectPin(lines, plates[0].outlet, [1, 0]);
+    expectPin(lines, plates[0].port);
+    expectPin(lines, plates[0].starboard);
   }
 });
 
@@ -217,31 +242,34 @@ it('relie les deux manilles aux trous de la plaque sur les brins orientés, sans
   ];
   plan.extraLines = [
     [{ ...marker('bridle'), legSymbols: ['line', 'chain'] }],
-    [marker('bridle'), { ...marker('shackle'), leg: 'starboard' }],
+    [{ ...marker('bridle'), bridle: { port: 3, starboard: 4, spacing: 5 } }, { ...marker('shackle'), leg: 'starboard' }],
   ];
   const pdf = await PDFDocument.load(await makeTowingDrawing(plan, image, undefined, image));
   const stream = drawingStream(pdf.getPage(0));
   const train = stream.split('(PONTON)')[0];
-  expect(triangles(train)).toHaveLength(3);
+  const plates = plateBores(train);
+  expect(plates).toHaveLength(3);
   expect(train).toContain('(60°) Tj');
+  expect(train).toContain('(90°) Tj');
   expect(stream).toContain('Bâbord Dyneema / Tribord Câble');
   expect(Array.from(train.matchAll(/\((\d\d)\) Tj/g), m => m[1])).toEqual(['01', '02', '03', '04', '05', '06', '07', '08', '09', '10']);
-  // Transform each local axis back into page coordinates. Each bridle has two
-  // separate bores, with pin callouts on their respective sides of the axis.
+  // The axis of each leg still points to its bore even if the shackle now
+  // shortens the visible length of the rope.
   const legs = Array.from(train.matchAll(/\n([\d.]+) ([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) cm\n([\s\S]*?)\nQ/g))
     .filter(m => Number(m[1]) < 1);
   expect(legs).toHaveLength(6);
-  for (const [i, sign] of [[0, -1], [1, 1]]) {
-    const [, cos, sin, , , x, y, glyph] = legs[i];
-    const length = Number(glyph.match(/0\. 0\. m\s+([\d.]+) 0\. l/)?.[1]);
-    expect(Number(x) + length * Number(cos)).toBeCloseTo(126.28, 2);
-    expect(Number(y) + length * Number(sin)).toBeCloseTo(82 + sign * 2.82, 2);
-    expect(glyph).toContain('-2.625 m'); // shackle bolt, local coordinates
-  }
+  const lines = drawnLines(train);
+  plates.forEach(({ port, starboard, outlet }, row) => {
+    expectPin(lines, outlet, row === 0 ? [1, 0] : undefined);
+    [port, starboard].forEach((bore, side) => {
+      const [, cos, sin, , , x, y] = legs[row * 2 + side].map(Number);
+      expect((bore[0] - x) * sin - (bore[1] - y) * cos).toBeCloseTo(0, 2);
+      const selected = row === 0 || (row === 2 && side === 1);
+      expectPin(lines, bore, selected ? [cos, sin] : undefined);
+    });
+  });
   expect(legs[0][7]).toMatch(/2\.95\d* w/); // braided line
   expect(legs[1][7]).toContain('4. 2. re'); // wire break
   expect(legs[2][7]).toContain('[1.2 1.3]'); // rope
   expect(legs[3][7].match(/h\nB/g)?.length).toBeGreaterThan(1); // chain links
-  expect(legs[4][7]).not.toContain('-2.625 m');
-  expect(legs[5][7]).toContain('-2.625 m');
 });
