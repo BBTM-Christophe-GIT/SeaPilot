@@ -28,7 +28,7 @@ Pour placer un remorqué, joindre son dessin à sa fiche dans **Projets → Remo
 
 ## Lignes, symboles et charges
 
-Le repère 01 désigne les deux brins de la patte d’oie. Quand ils sont trop rapprochés pour placer le numéro entre eux, le repère se place au-dessus et pointe vers les deux œils. La légende présente une seule fois chaque symbole dessiné sur les différentes lignes, y compris les matériaux des brins et la plaque triangulaire.
+Le repère 01, centré au-dessus d’une accolade, désigne les deux brins de la patte d’oie. La légende présente une seule fois chaque symbole dessiné sur les différentes lignes, y compris les matériaux des brins et la plaque triangulaire. La manille est représentée par un corps en lyre et un axe à tête percée dans le sélecteur, la légende et le plan.
 
 **Ajouter une ligne** crée une ligne indépendante et son premier repère. Le bouton **+** complète la ligne sélectionnée. L’A3 accueille trois lignes et dix repères numérotés en tout. Les annexes suivent la numérotation continue. Supprimer une ligne retire ses éléments de cette composition et libère le matériel pour une autre ligne.
 

@@ -63,21 +63,27 @@ it('conserve le navire, la date et la version sur une page A3 paysage avec le ta
 
 const image = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC'), c => c.charCodeAt(0));
 
-it.each([2, 15])('pointe les deux brins avec un seul repère 01 pour un écartement de %i m', async spacing => {
+it.each([2, 15])('centre le repère 01 au-dessus de l’accolade de la patte d’oie pour un écartement de %i m', async spacing => {
   const plan = newTowingPlan('LE ROZEL');
   plan.markers[0].bridle = { port: 15, starboard: 15, spacing };
   const pdf = await PDFDocument.load(await makeTowingDrawing(plan));
   const train = drawingStream(pdf.getPage(0)).split('(TRAIN DE REMORQUE)')[0];
   expect(train.match(/\(01\) Tj/g)).toHaveLength(1);
   const beforeBadge = train.split('(01) Tj')[0];
-  const [upper, lower] = drawnLines(beforeBadge).slice(-2);
-  expect(upper[3]).toBeLessThan(134);
-  expect(lower[3]).toBeGreaterThan(134);
-  expect(upper[3] + lower[3]).toBeCloseTo(268, 2);
-  expect(upper[2]).toBeCloseTo(lower[2], 2);
-  expect(lower[0]).toBeCloseTo(upper[0], 2);
-  // With very little room the leader passes through both eyes from above.
-  expect(lower[1]).toBeCloseTo(spacing === 2 ? upper[3] : upper[1], 2);
+  // The brace is a symmetric open path. Its cusp is centred below the badge.
+  const brace = beforeBadge.match(/([\d.]+) ([\d.]+) m\s+[\d. ]+ c\s+[\d. ]+ l\s+(?:[\d.]+ ){4}([\d.]+) ([\d.]+) c\s+[\d. ]+ c\s+[\d. ]+ l\s+(?:[\d.]+ ){4}([\d.]+) ([\d.]+) c\s+S/);
+  expect(brace).not.toBeNull();
+  const [left, base, centre, cusp, right, end] = brace!.slice(1).map(Number).map(millimetres);
+  const [plate] = plateBores(train);
+  expect(left).toBeCloseTo(26, 2);
+  expect(right).toBeCloseTo(plate.port[0], 2);
+  expect(end).toBeCloseTo(base, 2);
+  expect(cusp).toBeGreaterThan(base);
+  expect(centre).toBeCloseTo((left + right) / 2, 2);
+  const circle = beforeBadge.slice(beforeBadge.indexOf(brace![0]) + brace![0].length);
+  const badge = circle.match(/[\d.]+ ([\d.]+) m\s+(?:[\d.]+ ){4}([\d.]+) [\d.]+ c/);
+  expect(millimetres(Number(badge?.[2]))).toBeCloseTo(centre, 2);
+  expect(millimetres(Number(badge?.[1]))).toBeGreaterThan(cusp);
 });
 
 it('aligne le repère 06 du LANDEMER sur le bout du câble, même après renumérotation', async () => {
