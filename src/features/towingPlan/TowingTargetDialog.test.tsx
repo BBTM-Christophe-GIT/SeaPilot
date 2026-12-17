@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import type { TowedDrawing } from '../projects/projectTowedDrawings';
 import type { TowTarget } from './towingPlanModel';
@@ -34,6 +35,48 @@ it('trie les remorqués par nom et conserve la longueur du profil sélectionné'
   expect(screen.getByText('Vue de profil · Longueur hors tout 42,75 m')).toBeVisible();
   apply();
   expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ ...profileOnly, kind: 'towed' }));
+});
+
+it('filtre dès les premières lettres sans perdre le tri, la version enregistrée ni les choix spéciaux', async () => {
+  const user = userEvent.setup();
+  const onSave = await open([
+    generated,
+    { ...generated, id: 10, name: 'Écluse 10' },
+    { ...generated, id: 2, name: 'ecluse 2' },
+    { ...generated, id: 3, name: 'Grande écluse' },
+  ], historical);
+  const search = screen.getByRole('searchbox', { name: 'Rechercher un remorqué' });
+  const list = screen.getByLabelText('Élément à gauche du plan') as HTMLSelectElement;
+  const names = () => Array.from(list.options, option => option.text);
+  await user.type(search, '  é C l ');
+  expect(names()).toEqual(['Aucun', 'Bouée', 'Ponton · Dessin enregistré', 'ecluse 2', 'Écluse 10']);
+  expect(list).toHaveValue('saved');
+  expect(screen.getByRole('status')).toHaveTextContent('2 remorqués trouvés');
+  await user.keyboard('{Enter}');
+  expect(list).toHaveFocus();
+  expect(onSave).not.toHaveBeenCalled();
+  await user.keyboard('{Escape}');
+  expect(search).toHaveValue('');
+  expect(names()).toContain('Grande écluse');
+  expect(list).toHaveValue('saved');
+});
+
+it('conserve le remorqué choisi même si la recherche ne donne plus de résultat', async () => {
+  const user = userEvent.setup();
+  const onSave = await open([original, { ...generated, id: 2, name: 'Écluse 2' }]);
+  const search = screen.getByRole('searchbox', { name: 'Rechercher un remorqué' });
+  const list = screen.getByLabelText('Élément à gauche du plan');
+  await user.type(search, 'ecluse2{ArrowDown}');
+  expect(list).toHaveFocus();
+  expect(screen.getByRole('status')).toHaveTextContent('1 remorqué trouvé');
+  select('automatic-2');
+  await user.type(search, 'xyz{Enter}');
+  expect(screen.getByRole('status')).toHaveTextContent('Aucun remorqué ne correspond');
+  expect(list).toHaveValue('automatic-2');
+  expect(list).toHaveDisplayValue('Écluse 2 · Sélection actuelle');
+  expect(onSave).not.toHaveBeenCalled();
+  apply();
+  expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ kind: 'towed', id: 2, name: 'Écluse 2' }));
 });
 
 it('permet d’adopter un profil ajouté après la sauvegarde sans modifier l’ancienne paire de dessins', async () => {

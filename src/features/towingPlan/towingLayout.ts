@@ -12,6 +12,24 @@ export const mid = 134;
 const profileY = 72;
 const deckY = 155;
 
+// Keep saved anchors in their original projection. Only the displayed profile
+// is reduced, in a frame spanning 30% of the 400 mm drawing area.
+const profileScale = .29;
+export const profileInset = {
+  x: 286, y: 49, w: 400 * .30, h: 30, scale: profileScale,
+  dx: 346 - 210 * profileScale, dy: 67 - profileY * profileScale,
+};
+
+export function insetPoint(point: Point): Point {
+  const { dx, dy, scale } = profileInset;
+  return { x: dx + point.x * scale, y: dy + point.y * scale };
+}
+
+export function projectionPoint(point: Point): Point {
+  const { dx, dy, scale } = profileInset;
+  return { x: (point.x - dx) / scale, y: (point.y - dy) / scale };
+}
+
 export function drawingRatios(doc: jsPDF, assets: DrawingSources): Ratios {
   const ratio = (bytes?: Uint8Array) => {
     if (!bytes) return;
@@ -174,6 +192,7 @@ export function towAnchor(frame: Frame, line: LineLayout, key: 'port' | 'starboa
   profile: boolean, endY: number, buoy: boolean, center = mid, span = 72) {
   const saved = profile ? line[`${key}Side` as const] : line[key];
   if (saved) return sheetPoint(frame, saved);
+  if (buoy && profile) return { x: frame.x + frame.w / 2, y: frame.y };
   const { width, height } = extent(frame);
   const f = clamp((endY - center) / span, -.95, .95);
   if (frame.automatic && frame.rotation === 0) {

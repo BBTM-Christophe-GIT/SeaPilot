@@ -1,5 +1,6 @@
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFStream, type PDFPage } from 'pdf-lib';
 import { expect, it } from 'vitest';
+import { profileInset } from './towingLayout';
 import { makeTowingDrawing } from './towingPlanDrawing';
 import { marker, newTowingPlan } from './towingPlanModel';
 
@@ -13,6 +14,27 @@ function drawingStream(page: PDFPage) {
 }
 
 const millimetres = (points: number) => points * 25.4 / 72;
+
+// Isolate the PDF graphics state containing the full reduced profile. Nested
+// pairs of q/Q also wrap images, rope clips and individual connections.
+function splitProfile(stream: string) {
+  const lines = stream.split('\n');
+  const start = lines.findIndex(line => line.endsWith(' cm') && Math.abs(parseFloat(line) - profileInset.scale) < 1e-6);
+  expect(start).toBeGreaterThan(0);
+  expect(lines[start - 1]).toBe('q');
+  const [a, b, c, d, x, y] = lines[start].split(' ').map(Number);
+  expect([a, b, c, d]).toEqual([expect.closeTo(.29), 0, 0, expect.closeTo(.29)]);
+  expect(millimetres(x) + a * 210).toBeCloseTo(346, 2);
+  expect(297 - millimetres(y) - d * (297 - 72)).toBeCloseTo(67, 2);
+  let depth = 1;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (lines[i] === 'q') depth++;
+    if (lines[i] === 'Q' && --depth === 0) {
+      return { upper: lines.slice(start + 1, i).join('\n'), main: lines.slice(i + 1).join('\n') };
+    }
+  }
+  throw new Error('Transformation du profil non refermée');
+}
 
 // In normal PDF space, the clipping rectangle is exactly the length of
 // the rope. For rotated connections jsPDF emits a local frame in mm.
@@ -153,7 +175,7 @@ it('retourne uniquement la vue du SUROIT autour de son centre en gardant les aut
   }
 });
 
-it('garde les deux vues du remorqué à échelle commune et distingue ouverture, calcul et limite', async () => {
+it('indique la réduction du profil et distingue ouverture, calcul et limite', async () => {
   const plan = newTowingPlan('LE ROZEL');
   plan.markers[0].bridle = { port: 3, starboard: 4, spacing: 5, limit: 80 };
   plan.layout = { tugLengthM: 25, targetView: 'both', lines: [{
@@ -164,8 +186,59 @@ it('garde les deux vues du remorqué à échelle commune et distingue ouverture,
   const pdf = await PDFDocument.load(await makeTowingDrawing(plan, image, undefined, image, undefined, {}, image));
   const stream = drawingStream(pdf.getPage(0)).replace(/\s+/g, ' ');
   expect(stream).toContain('NAVIRES 1:1389 / TRAIN HORS ÉCHELLE');
+  expect(stream).toContain('Navires env. 1:' + Math.round(1389 / .29) + ' · Train hors échelle');
   expect(stream).toContain('Dessin 45° / Calcul 90°');
   expect(stream).toContain('Limite dépassée · 80°');
+});
+
+it.each([
+  ['both', 'both', 2, 2], ['both', 'profile', 2, 1], ['both', 'plan', 1, 2],
+  ['profile', 'both', 2, 1], ['plan', 'both', 1, 2],
+] as const)('cadre le profil sur 120 mm et ne duplique aucun dessin (%s / %s)', async (view, targetView, upperCount, mainCount) => {
+  const plan = newTowingPlan('LE ROZEL');
+  plan.view = view;
+  plan.layout = { targetView };
+  plan.target = { kind: 'towed', id: 21, name: 'PONTON', rotation: 0, x: 45, y: 134,
+    path: '21/dessin.png', profilePath: '21/profil.png' };
+  // Use a vector chain so the only raster draws here are the vessels.
+  plan.markers = [marker('chain'), marker('winch')];
+  plan.gear = [{ id: 'winch', name: 'Cabestan', details: '', swl: '', x: 40, y: 25, profileX: 60, profileY: 75 }];
+  const pdf = await PDFDocument.load(await makeTowingDrawing(plan, image, undefined, image, image, {}, image));
+  const stream = drawingStream(pdf.getPage(0));
+  expect(stream.match(/\(Vue de profil\) Tj/g)).toHaveLength(1);
+  expect(stream).toContain('(Réduction indicative) Tj');
+  const boxes = Array.from(stream.matchAll(/([\d.]+) ([\d.]+) ([\d.]+) -([\d.]+) re\s+S/g),
+    ([, x, y, w, h]) => [millimetres(+x), 297 - millimetres(+y), millimetres(+w), millimetres(+h)]);
+  expect(boxes).toContainEqual([286, 49, 400 * .3, 30].map(v => expect.closeTo(v, 2)));
+  const { upper, main } = splitProfile(stream);
+  expect(tiles(upper)).toHaveLength(upperCount);
+  expect(tiles(main)).toHaveLength(mainCount);
+  expect(upper.includes('(A) Tj')).toBe(view !== 'plan');
+  expect(main.split('(TRAIN DE REMORQUE)')[0].includes('(A) Tj')).toBe(view !== 'profile');
+  expect(upper).not.toMatch(/\(0\d\) Tj|DÉSIGNATION|TRAIN DE REMORQUE/);
+  expect(main.match(/\(DÉSIGNATION\) Tj/g)).toHaveLength(1);
+});
+
+it('dessine la flottaison et la connexion de la bouée à droite en profil seul et en profil réduit', async () => {
+  const plan = newTowingPlan('LE ROZEL');
+  plan.target = { kind: 'buoy', name: 'BOUÉE B4', x: 45, y: 134, rotation: 0 };
+  for (const view of ['profile', 'both', 'plan'] as const) {
+    const pdf = await PDFDocument.load(await makeTowingDrawing({ ...plan, view }, image, undefined, undefined, image));
+    const stream = drawingStream(pdf.getPage(0)).split('(BOUÉE B4) Tj')[0];
+    if (view !== 'both') expect(stream).not.toContain('(Vue de profil) Tj');
+    const { upper, main } = view === 'both' ? splitProfile(stream) : { upper: stream, main: stream };
+    if (view !== 'plan') {
+      const y = view === 'both' ? 72 : 134;
+      const lines = drawnLines(upper);
+      expect(lines).toContainEqual([26, y + 3, 64, y + 3].map(v => expect.closeTo(v, 2)));
+      expect(lines.some(([from, , x, end]) => from > 60 && Math.abs(x - 60) < .01 && Math.abs(end - y) < .01)).toBe(true);
+    }
+    if (view !== 'profile') {
+      const y = view === 'both' ? 157 : 134;
+      expect(drawnLines(main)).toContainEqual([49.5, y, 56, y].map(v => expect.closeTo(v, 2)));
+      expect(drawnLines(main)).not.toContainEqual([26, y + 3, 64, y + 3].map(v => expect.closeTo(v, 2)));
+    }
+  }
 });
 
 it('signale seulement les vues générées du remorqué effectivement affichées', async () => {
@@ -199,13 +272,15 @@ it('superpose les deux brins de profil et garde les deux connexions en plan sans
   expect(pdf.getPageCount()).toBe(1);
   const stream = drawingStream(pdf.getPage(0)).split('(PONTON) Tj')[0];
   const lines = drawnLines(stream);
+  const { upper, main } = splitProfile(stream);
   // Square drawings are 50 and 79 mm on deck, 36 mm on the upper row.
   for (const [x, y, trainY] of [[65, 142, 155], [65, 172, 155], [52.2, 64.8, 72]]) {
-    expect(lines.some(([, b, c, d]) => Math.abs(c - x) < .01 && Math.abs(d - y) < .01 && Math.abs(b - trainY) < 38)).toBe(true);
+    expect(drawnLines(trainY === 72 ? upper : main).some(([, b, c, d]) =>
+      Math.abs(c - x) < .01 && Math.abs(d - y) < .01 && Math.abs(b - trainY) < 38)).toBe(true);
   }
   expect(lines.some(([, , x, y]) => Math.abs(x - 55.8) < .01 && Math.abs(y - 79.2) < .01)).toBe(false);
   for (const [y, x2, y2] of [[155, 294.7, 149.1], [72, 299.7, 63]]) {
-    const frame = connectionFrames(stream).find(m => Math.abs(+m[5] - 220) < .01 && Math.abs(+m[6] - y) < .01)!;
+    const frame = connectionFrames(y === 72 ? upper : main).find(m => Math.abs(+m[5] - 220) < .01 && Math.abs(+m[6] - y) < .01)!;
     const length = Math.hypot(x2 - 220, y2 - y);
     expect(+frame[1]).toBeCloseTo((x2 - 220) / length, 3);
     expect(+frame[2]).toBeCloseTo((y2 - y) / length, 3);
@@ -312,15 +387,21 @@ it.each(['tableau', 'bandeau'])('limite la légende aux symboles effectivement d
   }
   plan.markers = [marker('line'), marker('line'), marker('winch')];
   expect(await legendLabels()).toEqual(['Cordage']);
+  plan.markers = [marker('plate'), marker('winch')];
+  expect(await legendLabels()).toEqual(['Plaque triangulaire']);
+  plan.markers = [marker('line'), marker('winch')];
 
   // Both materials appear only on the legs. The plate has no inventory marker.
   plan.extraLines = [
     [{ ...marker('bridle'), legSymbols: ['dyneema', 'wire'] }, marker('shackle')],
     [marker('hook'), marker('shackle')],
   ];
-  expect(await legendLabels()).toEqual([
-    'Patte d\'oie', 'Plaque triangulaire', 'Dyneema', 'Câble acier', 'Manille', 'Cordage', 'Croc',
-  ].sort());
+  const expected = [
+    'Patte d\'oie', 'Dyneema', 'Câble acier', 'Manille', 'Cordage', 'Croc',
+  ].sort();
+  expect(await legendLabels()).toEqual(expected);
+  plan.extraLines[0].splice(1, 0, marker('plate'));
+  expect(await legendLabels()).toEqual(expected);
 });
 
 const tiles = (section: string) => section.match(/\/I\d+ Do/g) ?? [];
@@ -493,13 +574,19 @@ function expectPin(lines: number[][], [x, y]: number[], direction?: [number, num
 it('dessine une seule plaque par patte, même sans plaque inventoriée, et conserve le repérage de la manille de sortie', async () => {
   const plan = newTowingPlan('LANDEMER');
   for (const explicit of [false, true]) {
-    if (explicit) plan.markers.splice(1, 0, marker('plate'));
+    if (explicit) plan.markers.splice(1, 0, { ...marker('plate'), items: [{
+      id: 37, kind: 'lifting', reference: 'PL-37', description: 'Plaque', assignment: 1, service: 1, swl: '8 t',
+    }] });
     const pdf = await PDFDocument.load(await makeTowingDrawing(plan, image));
     const stream = drawingStream(pdf.getPage(0));
     const [train, key] = stream.split('(TRAIN DE REMORQUE)');
     const plates = plateBores(train);
     expect(plates).toHaveLength(1);
-    expect(plateBores(key)).toHaveLength(2); // bridle and standalone plate
+    expect(plateBores(key)).toHaveLength(1); // Composite bridle icon only
+    const [legend, table] = key.split('(DÉSIGNATION) Tj');
+    expect(legend).not.toContain('Plaque triangulaire');
+    expect(table.includes('(Plaque triangulaire) Tj')).toBe(explicit);
+    expect(table.includes('(PL-37) Tj')).toBe(explicit);
     expect(train.match(/\(\d\d\) Tj/g)).toHaveLength(explicit ? 7 : 6);
     const lines = drawnLines(train);
     expectPin(lines, plates[0].outlet, [1, 0]);
