@@ -193,6 +193,106 @@ describe('Ancrages liés aux dessins', () => {
   });
 });
 
+describe('Centrage du train de remorque', () => {
+  it.each(['plan', 'profile', 'both'] as const)('aligne les coques et la ligne sans déformer les dessins (%s)', view => {
+    const line = {
+      rise: 5, angle: 52, plateOffset: 4, divisions: [.22, .71],
+      tug: { x: 25, y: 30 }, tugSide: { x: 36, y: 78 },
+      port: { x: 85, y: 12 }, starboard: { x: 90, y: 74 }, portSide: { x: 92, y: 33 },
+    };
+    const plan = example({ tugCenter: { x: 367, y: 175 }, targetCenter: { x: 97, y: 105 }, lines: [line] });
+    plan.view = view;
+    plan.profilePath = '2/' + profilePath.slice(2);
+    plan.target!.rotation = 90;
+    const free = sheetLayout(plan, ratios);
+    const centered = sheetLayout({ ...plan, layout: { ...plan.layout, centered: true } }, ratios);
+    expect(centered.scale).toBeGreaterThan(0);
+    expect(centered.scale).toBe(free.scale);
+    if (view === 'both') expect(centered.upper!.center).toBeLessThan(centered.main.center);
+    else expect(centered.main.center).toBe(mid);
+    for (const projection of [centered.main, centered.upper]) {
+      if (!projection) continue;
+      const before = projection === centered.main ? free.main : free.upper!;
+      const { tug, tow, center, span, lanes: [lane] } = projection;
+      expect(tug).toEqual({ ...before.tug, y: center });
+      expect(tow).toEqual({ ...before.tow, y: center });
+      checkBounds(tug!);
+      checkBounds(tow!);
+      expect(lane).toMatchObject({ y: center, angle: line.angle, start: before.lanes[0].start });
+      expect(rail(lane, centered.railEnd, true).boundaries).toEqual(rail(before.lanes[0], free.railEnd, true).boundaries);
+      expect(imagePoint(tug!, lane.winch)).toEqual(projection.profile ? line.tugSide : line.tug);
+      if (projection.side) {
+        const point = profileBridleAnchor(tow!, lane.settings, lane.y, false, center, span);
+        expect(imagePoint(tow!, point)).toEqual(line.portSide);
+      } else {
+        for (const key of ['port', 'starboard'] as const) {
+          expect(imagePoint(tow!, towAnchor(tow!, lane.settings, key, false, lane.y, false))).toEqual(line[key]);
+        }
+      }
+    }
+  });
+
+  it.each([['plan', 2], ['profile', 3], ['both', 2], ['both', 3]] as const)(
+    'centre le groupe en laissant les lignes distinctes et ordonnées (%s, %i lignes)', (view, count) => {
+      const plan = example({ centered: true, lines: [{ rise: 3 }, { rise: 1 }, { rise: -2 }].slice(0, count) });
+      plan.view = view;
+      plan.extraLines = [[marker('wire')], [marker('chain')]].slice(0, count - 1);
+      const { main, upper } = sheetLayout(plan, ratios);
+      for (const projection of [main, upper]) {
+        if (!projection) continue;
+        const { center, lanes } = projection;
+        expect(projection.tow!.y).toBe(center);
+        expect(projection.tug!.y).toBe(center);
+        expect(lanes).toHaveLength(count);
+        lanes.forEach(({ y }, i) => {
+          expect((y + lanes[count - 1 - i].y) / 2).toBeCloseTo(center);
+          if (i) expect(y).toBeGreaterThan(lanes[i - 1].y);
+        });
+      }
+    },
+  );
+
+  it('respecte la rangée du profil seul lorsque le remorqué affiche les deux vues', () => {
+    const plan = example({ centered: true, targetView: 'both', lines: [{ rise: -4 }] });
+    plan.view = 'profile';
+    plan.target = generated;
+    const { main, upper } = sheetLayout(plan, ratios);
+    expect(main.tug).toBeUndefined();
+    expect(main.tow!.y).toBe(main.center);
+    expect(main.lanes[0].y).toBe(main.center);
+    expect(upper!.tug!.y).toBe(upper!.center);
+    expect(upper!.tow!.y).toBe(upper!.center);
+    expect(upper!.lanes[0].y).toBe(upper!.center);
+  });
+
+  it('centre aussi une ligne simple sans échelle et conserve les hauteurs pour un déplacement horizontal', () => {
+    const plan = example({ centered: true, tugCenter: { x: 300, y: 153 }, lines: [{ rise: 6 }] });
+    plan.markers = [marker('wire'), marker('winch')];
+    plan.target!.y = 109;
+    const { main, scale, freeY } = sheetLayout(plan, {});
+    expect(scale).toBeUndefined();
+    expect(freeY).toEqual({ tug: 153, tow: 109 });
+    const lane = main.lanes[0];
+    const connection = towAnchor(main.tow!, lane.settings, 'single', false, lane.y, false, main.center, main.span);
+    expect([main.tug!.y, main.tow!.y, lane.y, lane.winch.y, connection.y]).toEqual([mid, mid, mid, mid, mid]);
+  });
+
+  it('conserve les hauteurs libres après sauvegarde et les rétablit à la désactivation', () => {
+    const plan = example({ tugCenter: { x: 330, y: 162 }, targetCenter: { x: 46, y: 108 }, lines: [{ rise: -7 }] });
+    plan.target = { kind: 'buoy', name: 'Bouée', x: 52, y: 97, rotation: 0 };
+    const free = sheetLayout(plan, ratios);
+    expect([free.tug.y, free.tow!.y, free.lanes[0].y]).toEqual([162, 108, mid - 7]);
+    const snapshot = { ...plan, layout: { ...plan.layout, centered: true } };
+    const saved = readTowingPlan(JSON.parse(JSON.stringify(snapshot)), plan.vessel);
+    const { tug, tow, lanes } = sheetLayout(saved, ratios);
+    expect([tug.y, tow!.y, lanes[0].y]).toEqual([mid, mid, mid]);
+    expect(saved).toEqual(snapshot);
+    const disabled = readTowingPlan({ ...saved, layout: { ...saved.layout, centered: false } }, plan.vessel);
+    expect(disabled.layout?.centered).toBe(false);
+    expect(sheetLayout(disabled, ratios)).toEqual(free);
+  });
+});
+
 describe('Disposition du train de remorque', () => {
   it('oriente la plaque sur la bissectrice quelle que soit la longueur de chaque brin', () => {
     const pivot = { x: 90, y: 120 };
@@ -286,7 +386,8 @@ describe('Disposition du train de remorque', () => {
   it('refuse les coordonnées, longueurs, angles et divisions invalides des versions sauvegardées', () => {
     const plan = example();
     for (const layout of [
-      null, [], { tugLengthM: -1 }, { targetLengthM: 0 }, { tugLengthM: Infinity }, { targetView: 'front' },
+      null, [], { centered: null }, { centered: 'true' }, { centered: 1 },
+      { tugLengthM: -1 }, { targetLengthM: 0 }, { tugLengthM: Infinity }, { targetView: 'front' },
       { tugCenter: { x: 425, y: 0 } }, { targetCenter: { x: 0 } }, { lines: [{}, {}, {}, {}] },
       ...[null, { angle: 0 }, { angle: 180 }, { angle: '45' }, { plateOffset: NaN }, { rise: 180 }, { port: { x: 101, y: 8 } },
         { tugSide: { x: -1, y: 50 } }, { singleSide: null }, { divisions: [.6, .5] }, { divisions: [1.01] },

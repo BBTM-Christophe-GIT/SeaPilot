@@ -87,6 +87,7 @@ export interface LineLayout extends Partial<Record<AttachmentKey, Point>> {
   divisions?: number[];
 }
 export interface PlanLayout {
+  centered?: boolean;
   tugLengthM?: number;
   targetLengthM?: number;
   targetView?: 'plan' | 'profile' | 'both';
@@ -207,6 +208,7 @@ const validLength = (n?: number) => n === undefined || (Number.isFinite(n) && n 
 function validLayout(layout: PlanLayout) {
   const record = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
   return record(layout) && validLength(layout.tugLengthM) && validLength(layout.targetLengthM)
+    && (layout.centered === undefined || typeof layout.centered === 'boolean')
     && (layout.targetView === undefined || ['plan', 'profile', 'both'].includes(layout.targetView))
     && [layout.targetCenter, layout.tugCenter].every(p => p === undefined || (p && within(p.x, 0, 420) && within(p.y, 0, 297)))
     && (layout.lines === undefined || (Array.isArray(layout.lines) && layout.lines.length <= 1 + MAX_EXTRA_LINES

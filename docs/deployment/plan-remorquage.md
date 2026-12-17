@@ -1,6 +1,6 @@
 # Plan de remorquage
 
-## Accès dans SeaPilot 3.147.0
+## Accès dans SeaPilot 3.147.1
 
 Dans SeaPilot, ouvrir **Opérations → Plan de remorquage** avec un compte administrateur autorisé à accéder aux opérations en mer. Sur un déploiement de prévisualisation Vercel, ouvrir directement `/modules/towingPlan` et se connecter. Le reste de la démo publique utilise ses données fictives et ne présente pas le lien. Le paramètre de démonstration ne déverrouille pas cet écran.
 
@@ -40,6 +40,7 @@ De profil, les deux brins se superposent. Une seule connexion **Patte d’oie** 
 
 Ouvrir **Disposition** près de l’aperçu. Sélectionner une ligne si le plan en possède plusieurs. Faire glisser une poignée ou sélectionner un élément et cliquer à l’endroit voulu. Les flèches déplacent la poignée de 0,25 mm sur la feuille, ou de 2 mm avec Maj. Le zoom facilite le placement précis.
 
+- **Centrer sur le même axe** aligne le train, le remorqueur et le remorqué ou la bouée dans chaque vue. Plusieurs lignes se répartissent de part et d’autre de l’axe. Les navires et la plaque restent déplaçables horizontalement. Les connexions gardent leur position sur chaque dessin et restent réglables, même hors de l’axe. Désactiver le centrage rétablit les hauteurs manuelles. Cliquer sur **Appliquer**, puis enregistrer la version pour conserver ce réglage. L’aperçu et le PDF reprennent le même alignement.
 - **Navires** déplace le remorqueur et le remorqué ou la bouée. Les dessins conservent un espace pour le train de remorque.
 - **Connexions** permet de positionner le point de connexion du remorqueur. Côté remorqué, placer les deux points de la patte d’oie ou le point unique de la ligne. Chaque ligne a ses propres réglages. Les points suivent le dessin lors des changements de taille ou d’orientation.
 - **Train de remorque** déplace la plaque triangulaire et les jonctions entre éléments. Pour modifier l’ouverture graphique, utiliser le curseur, les boutons ou saisir un angle de 1 à 179°. L’angle calculé et l’alerte de dépassement se fondent toujours sur les dimensions saisies. **Ouverture automatique** rétablit le tracé d’origine.

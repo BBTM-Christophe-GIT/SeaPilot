@@ -246,6 +246,48 @@ describe('Éditeur du plan de remorquage', () => {
     });
   });
 
+  it('centre le train et le navire sans perdre leurs hauteurs manuelles ni les déplacements horizontaux', async () => {
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Disposition' }));
+    await screen.findByRole('button', { name: 'Déplacer · Remorqueur · LE ROZEL' });
+    const center = () => button('Centrer sur le même axe');
+    expect(center()).toHaveAttribute('aria-pressed', 'false');
+    const tug = () => button('Déplacer · LE ROZEL');
+    const plate = () => button('Déplacer · Plaque triangulaire');
+    const move = (pin: HTMLElement, key: string) => fireEvent.keyDown(pin, { key, shiftKey: true });
+    fireEvent.click(button('Train de remorque'));
+    move(plate(), 'ArrowUp');
+    const freePlate = plate().style.top;
+    fireEvent.click(button('Navires'));
+    move(tug(), 'ArrowDown');
+    const freeTug = tug().style.top;
+    fireEvent.click(center());
+    const axis = tug().style.top;
+    expect(axis).not.toBe(freeTug);
+    move(tug(), 'ArrowDown');
+    move(tug(), 'ArrowLeft');
+    expect(tug().style.top).toBe(axis);
+    fireEvent.click(button('Train de remorque'));
+    expect(plate().style.top).toBe(axis);
+    move(plate(), 'ArrowRight');
+    fireEvent.click(center());
+    expect(plate().style.top).toBe(freePlate);
+    fireEvent.click(button('Navires'));
+    expect(tug().style.top).toBe(freeTug);
+    fireEvent.click(center());
+    fireEvent.click(button('Appliquer'));
+    fireEvent.click(button('Disposition'));
+    expect(center()).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button('Réinitialiser la disposition'));
+    expect(center()).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(button('Annuler'));
+    fireEvent.click(button('Enregistrer V01'));
+    await screen.findByText('Version 01 enregistrée.');
+    expect(vi.mocked(storePlanVersion).mock.calls[0][7]).toMatchObject({
+      layout: { centered: true, tugCenter: { x: 308.5, y: 136 }, lines: [{ rise: -2, plateOffset: 2 }] },
+    });
+  });
+
   it('déplace les deux connexions en plan et la connexion commune de profil indépendamment', async () => {
     const anchors = {
       tug: { x: 42, y: 50 }, tugSide: { x: 32, y: 60 },

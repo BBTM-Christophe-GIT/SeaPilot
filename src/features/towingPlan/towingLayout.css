@@ -38,7 +38,7 @@
 .tp-layout-tools { justify-content: space-between; }
 .tp-layout-tools label { flex: 0 1 270px; }
 .tp-arrange .sp-button { font-size: .8125rem; gap: var(--sp-space-1); }
-.tp-arrange .tp-modes .sp-button.sp-button--secondary[aria-pressed=true] {
+.tp-arrange .tp-layout-tools .sp-button.sp-button--secondary[aria-pressed=true] {
   background: var(--sp-primary);
   border-color: var(--sp-primary);
   color: var(--sp-surface);
