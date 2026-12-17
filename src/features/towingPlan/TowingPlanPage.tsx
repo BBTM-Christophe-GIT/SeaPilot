@@ -20,7 +20,7 @@ import { drawingKey, needsDrawingFiles, planFiles, type DrawingSources as Source
 import { loadTowingAssets } from './towingPlanAssets';
 import { makeTowingDrawing } from './towingPlanDrawing';
 import { exportTowingPlan, towingPlanWarnings } from './towingPlanExport';
-import { allMarkers, matchEquipment, newTowingPlan, readTowingPlan, type TowingDraft } from './towingPlanModel';
+import { allMarkers, matchEquipment, newTowingPlan, readTowingPlan, towedViewLabel, type TowingDraft } from './towingPlanModel';
 import { fetchTowingPlanInventory, fetchTowingPlanVessels, towingVesselLength, type LiftingVessel, type TowingPlanInventory } from './towingPlanQueries';
 import { loadPlanHistory, storePlanVersion, type TowingPlanVersion } from './towingPlanVersions';
 import './towingPlan.css';
@@ -318,7 +318,9 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
           <span>{latestInspection?.storage_path ? 'Registre LEV-' + latestInspection.id : 'Inventaire'}</span>
           {plan.view !== 'profile' && <span className={assets.drawing?.length ? 'tp-ok' : 'tp-caution'}>Vue en plan {assets.drawing?.length ? 'disponible' : 'indisponible'}</span>}
           {plan.profilePath && <span>Vue de profil</span>}
-          {plan.target && <span>{plan.target.name}</span>}
+          {plan.target && <span>{plan.target.name}
+            {plan.target.kind === 'towed' && plan.target.automatic && ' · ' + towedViewLabel(plan.target)}
+          </span>}
           <span className={assets.apave?.length ? 'tp-ok' : 'tp-caution'}>APAVE {assets.apave?.length ? 'joint' : 'indisponible'}</span>
         </div>
         {warnings.length ? <details className="tp-review"><summary><TriangleAlert size={16}/>{warnings.length} point{warnings.length > 1 ? 's' : ''} à vérifier avant export</summary>

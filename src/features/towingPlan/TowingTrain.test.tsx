@@ -56,7 +56,10 @@ it('préserve les noms libres et les modifications locales lors du changement de
 
 it('reprend le catalogue dans l’assemblage sans figer ses libellés dans les données du plan', () => {
   const saved = renderTrain([marker('bridle'), marker('winch')]);
-  fireEvent.click(screen.getByRole('button', { name: /Assembler la plaque/ }));
+  const assemble = screen.getByRole('button', { name: 'Assembler la patte d’oie · Ligne 1' });
+  expect(assemble).toHaveTextContent('Assembler la patte d’oie');
+  fireEvent.click(assemble);
+  expect(screen.getByRole('dialog', { name: 'Assembler la patte d’oie' })).toBeVisible();
   for (const label of ['Type du brin bâbord', 'Type du brin tribord', 'Liaison en sortie']) {
     const selector = screen.getByLabelText(label);
     expect(within(selector).getByRole('option', { name: 'Tresse HMPE' })).toHaveValue('dyneema');

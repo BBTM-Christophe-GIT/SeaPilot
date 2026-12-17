@@ -7,6 +7,8 @@ import { TowingTargetDialog } from './TowingTargetDialog';
 const original = { id: 8, name: 'Ponton', path: '8/8315c92e-c216-41da-a294-cecfb5da20d1.png' };
 const profilePath = '8/b1bcb99c-1d3d-4c8f-bcb9-9db846e1ac97.jpg';
 const historical: TowTarget = { ...original, kind: 'towed', x: 45, y: 134, rotation: 90 };
+const automatic = { v: 1, length: 28, breadth: 9.5, draft: null, bow: false, spud: true } as const;
+const generated = { ...original, path: '', lengthOverallM: automatic.length, automatic };
 const apply = () => fireEvent.click(screen.getByRole('button', { name: 'Appliquer' }));
 const select = (value: string) => fireEvent.change(screen.getByLabelText('Élément à gauche du plan'), { target: { value } });
 
@@ -15,7 +17,7 @@ async function open(drawings: TowedDrawing[], target?: TowTarget) {
   const rpc = vi.fn().mockResolvedValue({ data: drawings });
   render(<TowingTargetDialog client={{ rpc } as never} companyId={12} target={target} onClose={vi.fn()} onSave={onSave}/>);
   await screen.findByRole('option', { name: drawings[0].name });
-  expect(rpc).toHaveBeenCalledWith('projects_towed_drawings', { p_company_id: 12 });
+  expect(rpc).toHaveBeenCalledWith('projects_towed_drawing_sources', { p_company_id: 12 });
   return onSave;
 }
 
@@ -62,4 +64,47 @@ it('ne remplace jamais silencieusement la longueur enregistrée d’une version 
   select(original.path);
   apply();
   expect(onSave).toHaveBeenLastCalledWith({ ...snapshot, lengthOverallM: 23 });
+});
+
+it('sélectionne et oriente un remorqué sans fichier parmi plusieurs vues automatiques', async () => {
+  const second = { ...generated, id: 9, name: 'Chaland' };
+  const onSave = await open([generated, second]);
+  const item = screen.getByRole('option', { name: second.name }) as HTMLOptionElement;
+  select(item.value);
+  expect(screen.getByText(/Vues en plan et de profil automatiques · Longueur hors tout 28 m · Largeur 9,5 m/)).toBeVisible();
+  expect(screen.getByText(/Tirant d’eau maximal · Non renseigné · Étrave · Non · Spud · Oui/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Rotation vers la gauche'), { target: { value: '180' } });
+  apply();
+  expect(onSave).toHaveBeenLastCalledWith({ ...second, kind: 'towed', x: 45, y: 134, rotation: 180 });
+});
+
+it.each([
+  { path: original.path, profilePath: undefined, label: 'Vue en plan fournie · Vue de profil automatique' },
+  { path: '', profilePath, label: 'Vue en plan automatique · Vue de profil fournie' },
+])('distingue la géométrie enregistrée de celle du projet pour « $label »', async ({ path, profilePath, label }) => {
+  const snapshot = { ...historical, ...generated, path, profilePath };
+  const latest = { ...generated, path, profilePath, automatic: { ...automatic, breadth: 11 } };
+  const onSave = await open([latest], snapshot);
+  expect(screen.getByRole('option', { name: /Dessin enregistré/ })).toHaveProperty('selected', true);
+  expect(screen.getByText(/Largeur 9,5 m/)).toHaveTextContent(label);
+  apply();
+  expect(onSave).toHaveBeenLastCalledWith(snapshot);
+  select(path || profilePath!);
+  expect(screen.getByText(/Largeur 11 m/)).toHaveTextContent(label);
+  apply();
+  expect(onSave).toHaveBeenLastCalledWith({ ...snapshot, ...latest });
+  select('saved');
+  apply();
+  expect(onSave).toHaveBeenLastCalledWith(snapshot);
+});
+
+it('conserve une ancienne vue seule même si le projet fournit maintenant une deuxième vue automatique', async () => {
+  const latest = { ...generated, path: original.path };
+  const snapshot = { ...historical, lengthOverallM: automatic.length };
+  const onSave = await open([latest], snapshot);
+  apply();
+  expect(onSave).toHaveBeenLastCalledWith(snapshot);
+  select(latest.path);
+  apply();
+  expect(onSave).toHaveBeenLastCalledWith({ ...snapshot, automatic });
 });

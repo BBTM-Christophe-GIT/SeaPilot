@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import * as generator from './towedSchematic';
 import {
   downloadTowedDrawing, fetchTowedDrawings, prepareTowedDrawing, saveTowedDrawing, saveTowedDrawings, validateTowedDrawing,
 } from './projectTowedDrawings';
@@ -11,11 +12,34 @@ it('lists the vessel company’s drawings and requests the exact immutable revis
   const rpc = vi.fn().mockResolvedValueOnce({ data: [drawing], error: null }).mockResolvedValueOnce({ data: png, error: null });
   const client = { rpc } as never;
   expect(await fetchTowedDrawings(client, 17)).toEqual([drawing]);
-  expect(rpc).toHaveBeenCalledWith('projects_towed_drawings', { p_company_id: 17 });
+  expect(rpc).toHaveBeenCalledWith('projects_towed_drawing_sources', { p_company_id: 17 });
   const bytes = await downloadTowedDrawing(client, drawing);
   expect(rpc).toHaveBeenCalledWith('projects_read_towed_drawing', { p_path: drawing.path });
   expect(btoa(String.fromCharCode(...bytes))).toEqual(png);
   expect(await prepareTowedDrawing(new File([bytes], 'image.png', { type: 'image/png' }))).toEqual(png);
+});
+
+it('generates only missing views and never conceals a failed file read', async () => {
+  const automatic = { v: 1 as const, length: 30, breadth: 10, draft: .7, bow: true, spud: null };
+  const pair = { ...drawing, lengthOverallM: 30, path: '', automatic };
+  const rpc = vi.fn().mockResolvedValueOnce({ data: [pair, { ...pair, profilePath }] })
+    .mockResolvedValueOnce({ error: { code: '42501' } });
+  const client = { rpc } as never;
+  const render = vi.spyOn(generator, 'schematicPng').mockResolvedValue(new Uint8Array([5]));
+  try {
+    const [generated, mixed] = await fetchTowedDrawings(client);
+    await downloadTowedDrawing(client, generated, 'profile');
+    await downloadTowedDrawing(client, mixed);
+    expect(render.mock.calls).toEqual([[automatic, 'profile'], [automatic, 'plan']]);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    await expect(downloadTowedDrawing(client, mixed, 'profile')).rejects.toThrow('indisponible');
+    expect(rpc).toHaveBeenLastCalledWith('projects_read_towed_drawing', { p_path: profilePath });
+    await expect(downloadTowedDrawing(client, { ...mixed, path: drawing.path })).rejects.toThrow('référence');
+    await expect(downloadTowedDrawing(client, { ...pair, lengthOverallM: 31 })).rejects.toThrow('référence');
+    expect(render).toHaveBeenCalledTimes(2);
+  } finally {
+    render.mockRestore();
+  }
 });
 
 it('loads the profile-only asset and keeps its recorded length with the revision', async () => {

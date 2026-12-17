@@ -1,3 +1,4 @@
+import { towedShape } from '../projects/towedSchematic';
 import { ACTION_PLAN_FLEET_PREVIEW, ACTION_PLAN_PREVIEW_VESSELS } from './actionPlanFleetPreview';
 import { LIFTING_REGISTER_TITLE } from '../lifting/liftingSections';
 import { ORG_HIERARCHY_DEMO } from '../organigramme/organigrammeFixtures';
@@ -3745,10 +3746,17 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
   if (functionName === 'projects_towed_assets') {
     return createPreviewQuery({ data: previewRows('project_towed_assets'), error: null });
   }
-  if (functionName === 'projects_towed_drawings') {
+  if (functionName === 'projects_towed_drawings' || functionName === 'projects_towed_drawing_sources') {
     const data = previewRows('project_towed_assets').flatMap(row => {
       const drawing = previewTowedDrawings.get(Number(row.id));
-      return row.active && drawing ? [{ id: Number(row.id), name: row.name, ...drawing,
+      const automatic = functionName === 'projects_towed_drawing_sources' && (!drawing?.path || !drawing.profilePath)
+        ? towedShape({
+          lengthOverallM: Number(row.length_overall_m), breadthOverallM: Number(row.breadth_overall_m),
+          maxDraftM: Number(row.max_draft_m), hasBow: typeof row.has_bow === 'boolean' ? row.has_bow : null,
+          hasSpud: typeof row.has_spud === 'boolean' ? row.has_spud : null,
+        }) : undefined;
+      return row.active && (drawing || automatic) ? [{ id: Number(row.id), name: row.name, path: '', ...drawing,
+        ...(automatic ? { automatic } : {}),
         ...(Number(row.length_overall_m) > 0 ? { lengthOverallM: Number(row.length_overall_m) } : {}) }] : [];
     });
     return createPreviewQuery({ data, error: null });

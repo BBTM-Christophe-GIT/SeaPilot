@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Anchor, Cable, Crosshair, Minus, Move, Plus, RotateCcw, Ship } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
 import type { DrawingSources } from './towingDrawingSources';
-import { bridleAngle, bridleLimitExceeded, type LineLayout, type PlanLayout, type Point, type TowingDraft } from './towingPlanModel';
+import { bridleAngle, bridleLimitExceeded, towedViewLabel, towedViews, type LineLayout, type PlanLayout, type Point, type TowingDraft } from './towingPlanModel';
 import {
-  clamp, decimal, drawingRatios, imagePoint, legGeometry, lengths, rail, sheetLayout, towAnchor, type Ratios,
+  clamp, decimal, drawingRatios, imagePoint, legGeometry, lengths, profileBridleAnchor, rail, sheetLayout, towAnchor, type Ratios,
 } from './towingLayout';
 import { TowingLayoutPaper } from './TowingLayoutPaper';
 import './towingLayout.css';
@@ -23,7 +23,7 @@ interface Handle {
   move: (p: Point) => void;
 }
 const modes = [
-  { title: 'Attaches', icon: Anchor }, { title: 'Train de remorque', icon: Cable }, { title: 'Navires', icon: Ship },
+  { title: 'Connexions', icon: Anchor }, { title: 'Train de remorque', icon: Cable }, { title: 'Navires', icon: Ship },
 ];
 const degrees = (value: number) => value.toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + '°';
 
@@ -140,6 +140,8 @@ export function TowingLayoutDialog({ plan, assets, tugLength, onSave, onClose }:
   const lane = sheet.lanes[line];
   const { tow, tug } = sheet;
   const { target } = plan;
+  const buoy = target?.kind === 'buoy';
+  const views = target?.kind === 'towed' && towedViews(target);
   const dimensions = lengths(draft);
   const calculated = bridleAngle(lane.rows[0]);
   const exceeded = bridleLimitExceeded(lane.rows[0]);
@@ -157,18 +159,28 @@ export function TowingLayoutDialog({ plan, assets, tugLength, onSave, onClose }:
       const { tug, tow } = view;
       const projected = view.lanes[line];
       const prefix = !sheet.upper ? '' : view === sheet.upper ? 'Vue de profil · ' : 'Vue en plan · ';
-      if (tow) {
+      const name = prefix + (buoy ? 'Bouée' : 'Remorqué');
+      if (tow && view.side && projected.parts) {
+        handles.push({
+          name: name + ' · Patte d’oie',
+          profile: true,
+          point: profileBridleAnchor(tow, projected.settings, projected.y, buoy, view.center, view.span),
+          move: p => {
+            const point = imagePoint(tow, p);
+            adjust({ portSide: point, starboardSide: point });
+          },
+        });
+      } else if (tow) {
         const leg = legGeometry(projected, sheet.left);
         const keys = projected.parts ? ['port', 'starboard'] as const : ['single'] as const;
         for (const key of keys) {
           const material = projected.parts?.bridle.legSymbols?.[key === 'port' ? 0 : 1];
           const inset = material === 'chain' ? .45 : .95;
           const y = projected.y + (key === 'single' ? 0 : (leg.rise + 2.82 - inset * leg.sin) * (key === 'port' ? -1 : 1));
-          const name = target?.kind === 'buoy' ? 'Bouée' : 'Remorqué';
           handles.push({
-            name: prefix + name + (key === 'single' ? '' : key === 'port' ? ' · Bâbord' : ' · Tribord'),
+            name: name + (key === 'single' ? '' : key === 'port' ? ' · Bâbord' : ' · Tribord'),
             profile: view.side,
-            point: towAnchor(tow, projected.settings, key, view.side, y, target?.kind === 'buoy', view.center, view.span),
+            point: towAnchor(tow, projected.settings, key, view.side, y, buoy, view.center, view.span),
             move: p => adjust({ [view.side ? key + 'Side' : key]: imagePoint(tow, p) }),
           });
         }
@@ -231,8 +243,10 @@ export function TowingLayoutDialog({ plan, assets, tugLength, onSave, onClose }:
           <section>
             <h3>{active.name}</h3>
             <p className="tp-layout-coords">X {decimal(active.point.x).toLocaleString('fr-FR')} mm · Y {decimal(active.point.y).toLocaleString('fr-FR')} mm</p>
-            {mode === 0 && !tow && <small>Ajoutez un remorqué ou une bouée pour placer les attaches de gauche.</small>}
-            {mode === 0 && sheet.upper && <small>Déplacez les attaches du profil en haut et celles de la vue en plan en bas. Chaque vue conserve ses réglages.</small>}
+            {mode === 0 && !tow && <small>Ajoutez un remorqué ou une bouée pour placer les points de connexion à gauche.</small>}
+            {mode === 0 && sheet.upper && <small>Déplacez les connexions du profil en haut et celles de la vue en plan en bas. Chaque vue conserve ses réglages.</small>}
+            {mode === 0 && lane.parts && (sheet.upper?.tow || (sheet.main.side && sheet.main.tow)) &&
+              <small>En profil, un seul brin représente la patte d’oie. Si les matériaux diffèrent, le brin bâbord est affiché.</small>}
             {mode === 1 && <small>Déplacez les jonctions pour répartir les éléments le long de la ligne.</small>}
             {mode !== 2 && <button type="button" className="sp-button sp-button--secondary" onClick={() => {
               if (mode === 1) adjust({ divisions: undefined, rise: undefined, plateOffset: undefined });
@@ -243,7 +257,7 @@ export function TowingLayoutDialog({ plan, assets, tugLength, onSave, onClose }:
                   : { port: undefined, starboard: undefined, single: undefined };
                 adjust({ ...resetTug, ...resetTow });
               }
-            }}>{mode === 0 && sheet.upper ? 'Rétablir les attaches de cette vue' : 'Rétablir les positions de la ligne'}</button>}
+            }}>{mode === 0 && sheet.upper ? 'Rétablir les connexions de cette vue' : 'Rétablir les positions de la ligne'}</button>}
           </section>
           {lane.parts && <section>
             <h3>Patte d’oie</h3>
@@ -267,7 +281,7 @@ export function TowingLayoutDialog({ plan, assets, tugLength, onSave, onClose }:
           </section>}
           {target?.kind === 'towed' && <section>
             <h3>Échelle des navires {sheet.scale ? '· 1:' + sheet.scale : ''}</h3>
-            {target.path && target.profilePath && <label>Vue du remorqué
+            {views && views.plan && views.profile && <label>Vue du remorqué
               <select value={layout.targetView ?? 'auto'} onChange={e => { setSelected(0);
                 update({ targetView: e.target.value === 'auto' ? undefined : e.target.value as PlanLayout['targetView'] });
               }}>
@@ -277,6 +291,7 @@ export function TowingLayoutDialog({ plan, assets, tugLength, onSave, onClose }:
                 <option value="both">Profil et vue en plan</option>
               </select>
             </label>}
+            {target.automatic && <small>{towedViewLabel(target)}</small>}
             <label>Longueur du remorqueur (m)
               <Dimension value={dimensions.tug} change={value => update({ tugLengthM: value })}/>
             </label>

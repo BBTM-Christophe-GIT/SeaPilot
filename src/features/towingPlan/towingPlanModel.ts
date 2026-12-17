@@ -1,5 +1,5 @@
 import type { TowingPlanItem } from './towingPlanQueries';
-import type { TowedDrawing } from '../projects/projectTowedDrawings';
+import { isTowedDrawing, type TowedDrawing } from '../projects/projectTowedDrawings';
 
 export const symbols = {
   bridle: 'Patte d’oie', shackle: 'Manille', line: 'Cordage', wire: 'Câble acier', winch: 'Treuil',
@@ -33,6 +33,25 @@ export type TowTarget = {
   y: number;
   rotation: 0 | 90 | 180 | 270;
 } & ({ kind: 'buoy'; name: string } | ({ kind: 'towed' } & TowedDrawing));
+
+// Project files are immutable. Generated views also depend on the exact
+// geometry saved with each plan, regardless of JSON property order.
+export function towedDrawingKey({ id, path, profilePath, automatic: shape }: TowedDrawing) {
+  return JSON.stringify([id, path, profilePath, shape && [
+    shape.v, shape.length, shape.breadth, shape.draft, shape.bow, shape.spud,
+  ]]);
+}
+
+export function towedViews({ path, profilePath, automatic }: TowedDrawing) {
+  return { plan: !!(path || automatic), profile: !!(profilePath || automatic) };
+}
+
+export function towedViewLabel({ path, profilePath, automatic }: TowedDrawing) {
+  if (!automatic) return path ? (profilePath ? 'Vue en plan et vue de profil' : 'Vue en plan') : 'Vue de profil';
+  if (path) return 'Vue en plan fournie · Vue de profil automatique';
+  if (profilePath) return 'Vue en plan automatique · Vue de profil fournie';
+  return 'Vues en plan et de profil automatiques';
+}
 
 export interface Marker {
   symbol: SymbolKind;
@@ -203,15 +222,11 @@ function validLayout(layout: PlanLayout) {
 }
 
 function validTarget(target: TowTarget) {
-  const path = (key: string) => target.kind === 'towed' && typeof key === 'string'
-    && key.startsWith(target.id + '/') && /^\d+\/[a-f0-9-]{36}\.(png|jpe?g)$/i.test(key);
   return target && typeof target.name === 'string' && target.name.trim()
     && [0, 90, 180, 270].includes(target.rotation)
     && (['x', 'y'] as const).every(k => Number.isFinite(target[k])
       && target[k] >= targetBounds[k][0] && target[k] <= targetBounds[k][1])
-    && (target.kind === 'buoy' || (target.kind === 'towed' && Number.isSafeInteger(target.id) && target.id > 0
-      && validLength(target.lengthOverallM) && (path(target.path) || (target.path === '' && !!target.profilePath))
-      && (target.profilePath === undefined || path(target.profilePath))));
+    && (target.kind === 'buoy' || (target.kind === 'towed' && isTowedDrawing(target) && validLength(target.lengthOverallM)));
 }
 
 function validRow(row: Marker, index: number) {

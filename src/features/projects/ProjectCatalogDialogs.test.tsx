@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClientCatalogDialog, ServiceCatalogDialog, TowedAssetCatalogDialog } from './ProjectCatalogDialogs';
+import { schematicUrl, towedShape } from './towedSchematic';
 import { previewSupabaseClient } from '../preview/previewSupabaseClient';
 import type { ClientRecord, ProjectTowedAssetRecord } from './projectQueries';
 import * as billing from './projectBilling';
@@ -81,7 +82,7 @@ function createClient() {
     args?: Record<string, unknown>,
   ): Promise<{ data: unknown; error: { message: string } | null }> => {
     if (functionName === 'clients_save') return { data: { id: Number(args?.target_client_id || 52) }, error: null };
-    if (functionName === 'projects_towed_drawings') return { data: [], error: null };
+    if (functionName === 'projects_towed_drawing_sources') return { data: [], error: null };
     if (functionName === 'projects_save_towed_asset') return { data: Number(args?.target_towed_asset_id || 9), error: null };
     return { data: null, error: null };
   });
@@ -223,6 +224,10 @@ describe('ProjectCatalogDialogs', () => {
     await user.type(screen.getByLabelText('Nom *'), 'BARGE 12');
     await user.type(screen.getByLabelText('Type d’engin, de navire ou de colis'), 'Barge de travaux');
     await user.type(screen.getByLabelText('Longueur hors tout (m)'), '32.5');
+    expect(screen.queryByText('Schéma automatique')).not.toBeInTheDocument();
+    expect(screen.getByText(/Pour générer les vues manquantes/)).toBeVisible();
+    await user.type(screen.getByLabelText('Largeur hors tout (m)'), '9');
+    expect(screen.getAllByText('Schéma automatique')).toHaveLength(2);
     expect(screen.getByLabelText('Étrave')).toHaveDisplayValue('Non renseigné');
     expect(screen.getByLabelText('Spud')).toHaveDisplayValue('Non renseigné');
     await user.selectOptions(screen.getByLabelText('Étrave'), 'Oui');
@@ -237,12 +242,86 @@ describe('ProjectCatalogDialogs', () => {
     ));
     expect(rpc).toHaveBeenLastCalledWith('projects_save_towed_asset', expect.objectContaining({
       target_length_overall_m: 32.5,
+      target_breadth_overall_m: 9,
       target_has_bow: true,
       target_has_spud: false,
       target_name: 'BARGE 12',
       target_photo_storage_path: 'towed-assets/9/catalog-media.webp',
     }));
     expect(await screen.findByText('Remorqué enregistré dans Supabase.')).toBeInTheDocument();
+    expect(screen.getAllByText('Schéma automatique')).toHaveLength(2);
+    expect(rpc).not.toHaveBeenCalledWith('projects_save_towed_drawings', expect.anything());
+  });
+
+  it('draws and exports both missing views from current dimensions, including unsaved edits and the saved record', async () => {
+    const user = userEvent.setup();
+    const { client, rpc, upload } = createClient();
+    const asset = towedAssets[0];
+    rpc.mockResolvedValueOnce({ data: [{
+      id: asset.id, name: asset.name, path: '', lengthOverallM: asset.lengthOverallM, automatic: towedShape(asset),
+    }], error: null });
+    render(<TowedAssetCatalogDialog canManage client={client as never} onChanged={vi.fn()} onClose={vi.fn()} towedAssets={towedAssets} />);
+
+    const thumbnail = () => screen.getByRole('option', { name: /ARGO/ }).querySelector('img');
+    const plan = () => screen.getByAltText('Vue en plan du remorqué');
+    const profile = () => screen.getByAltText('Vue de profil du remorqué');
+    expect(await screen.findAllByText('Schéma automatique')).toHaveLength(2);
+    expect(screen.getByText(/la hauteur émergée et la position des spuds/)).toHaveTextContent('Les caractéristiques non renseignées ne sont pas déduites.');
+    expect(plan()).toHaveAttribute('src', schematicUrl(towedShape(asset)!, 'plan'));
+    expect(profile()).toHaveAttribute('src', schematicUrl(towedShape(asset)!, 'profile'));
+    expect(thumbnail()).toHaveAttribute('src', profile().getAttribute('src'));
+    expect(thumbnail()).toHaveAttribute('data-source', 'automatic');
+    for (const [view, image] of [['Vue en plan', plan()], ['Vue de profil', profile()]] as const) {
+      const link = screen.getByRole('link', { name: 'Télécharger le SVG · ' + view });
+      expect(link).toHaveAttribute('href', image.getAttribute('src'));
+      expect(link).toHaveAttribute('download', 'ARGO - ' + view + '.svg');
+    }
+
+    await user.click(screen.getByRole('button', { name: 'Modifier' }));
+    const length = screen.getByLabelText('Longueur hors tout (m)');
+    await user.clear(length);
+    expect(screen.queryByAltText('Vue de profil du remorqué')).not.toBeInTheDocument();
+    expect(thumbnail()).toBeNull();
+    await user.type(length, '36');
+    await user.selectOptions(screen.getByLabelText('Étrave'), 'Oui');
+    await user.selectOptions(screen.getByLabelText('Spud'), 'Non');
+    const changed = towedShape({ ...asset, lengthOverallM: 36, hasBow: true, hasSpud: false })!;
+    expect(plan()).toHaveAttribute('src', schematicUrl(changed, 'plan'));
+    expect(thumbnail()).toHaveAttribute('src', schematicUrl(changed, 'profile'));
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(await screen.findByText('Remorqué enregistré dans Supabase.')).toBeVisible();
+    expect(plan()).toHaveAttribute('src', schematicUrl(changed, 'plan'));
+    expect(profile()).toHaveAttribute('src', schematicUrl(changed, 'profile'));
+    expect(thumbnail()).toHaveAttribute('src', schematicUrl(changed, 'profile'));
+    expect(rpc).not.toHaveBeenCalledWith('projects_read_towed_drawing', expect.anything());
+    expect(rpc).not.toHaveBeenCalledWith('projects_save_towed_drawings', expect.anything());
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('keeps a failed drawing list visible as an error instead of assuming the files are missing', async () => {
+    const user = userEvent.setup();
+    const { client, rpc } = createClient();
+    rpc.mockResolvedValueOnce({ data: null, error: { message: 'Network' } });
+    render(<TowedAssetCatalogDialog canManage client={client as never} onChanged={vi.fn()} onClose={vi.fn()} towedAssets={towedAssets} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Dessins enregistrés indisponibles');
+    expect(screen.queryByText('Schéma automatique')).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /ARGO/ }).querySelector('img')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Modifier' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Dessins enregistrés indisponibles');
+    expect(screen.getByLabelText('Ajouter la vue de profil')).toBeEnabled();
+    expect(screen.queryByText('Schéma automatique')).not.toBeInTheDocument();
+  });
+
+  it('indicates an unavailable uploaded plan and generates only the missing profile', async () => {
+    const { client, rpc } = createClient();
+    const path = '8/b6e99ea1-8c3f-4d9d-9891-b7b47584875a.png';
+    rpc.mockResolvedValueOnce({ data: [{ id: 8, name: 'ARGO', path }], error: null })
+      .mockResolvedValueOnce({ data: null, error: { message: 'Network' } });
+    render(<TowedAssetCatalogDialog canManage client={client as never} onChanged={vi.fn()} onClose={vi.fn()} towedAssets={towedAssets} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Dessin indisponible');
+    expect(screen.queryByAltText('Vue en plan du remorqué')).not.toBeInTheDocument();
+    expect(screen.getByAltText('Vue de profil du remorqué')).toHaveAttribute('data-source', 'automatic');
+    expect(screen.getAllByText('Schéma automatique')).toHaveLength(1);
   });
 
   it('keeps No and unknown distinct when clearing the bow or spud on an existing tow', async () => {
@@ -268,7 +347,7 @@ describe('ProjectCatalogDialogs', () => {
     const profilePath = '8/b6e99ea1-8c3f-4d9d-9891-b7b47584875a.png';
     const photoUrl = 'https://photos.example/argo.jpg';
     rpc.mockImplementation(async (name, args) => {
-      if (name === 'projects_towed_drawings') return { data: [{ id: 8, name: 'ARGO', path: '', profilePath }], error: null };
+      if (name === 'projects_towed_drawing_sources') return { data: [{ id: 8, name: 'ARGO', path: '', profilePath }], error: null };
       if (name === 'projects_read_towed_drawing' && args?.p_path === profilePath) {
         return { data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC', error: null };
       }
@@ -291,20 +370,22 @@ describe('ProjectCatalogDialogs', () => {
     expect(option.querySelector('svg')).toBeInTheDocument();
   });
 
-  it('uses the private photo when only a plan exists and keeps an icon for a tow without media', async () => {
+  it('prefers the private photo over a generated profile and keeps the icon without dimensions or media', async () => {
     const { client, rpc, createSignedUrl } = createClient();
     const path = '8/b6e99ea1-8c3f-4d9d-9891-b7b47584875a.png';
     const signedUrl = 'https://photos.example/argo.jpg?token=preview';
     createSignedUrl.mockResolvedValue({ data: { signedUrl }, error: null });
     rpc.mockImplementation(async name => ({
-      data: name === 'projects_towed_drawings' ? [{ id: 8, name: 'ARGO', path }] : null, error: null,
+      data: name === 'projects_towed_drawing_sources' ? [{ id: 8, name: 'ARGO', path }] : null, error: null,
     }));
     render(<TowedAssetCatalogDialog canManage client={client as never} onChanged={vi.fn()} onClose={vi.fn()}
-      towedAssets={[{ ...towedAssets[0], id: 9, name: 'BARGE' }, { ...towedAssets[0], photoStoragePath: 'towed-assets/8/photo.jpg' }]} />);
+      towedAssets={[{ ...towedAssets[0], id: 9, name: 'BARGE', breadthOverallM: null }, { ...towedAssets[0], photoStoragePath: 'towed-assets/8/photo.jpg' }]} />);
 
     const argo = screen.getByRole('option', { name: /ARGO/ });
     await waitFor(() => expect(argo.querySelector('img')).toHaveAttribute('src', signedUrl));
     expect(argo.querySelector('img')).toHaveAttribute('data-source', 'photo');
+    fireEvent.error(argo.querySelector('img')!);
+    await waitFor(() => expect(argo.querySelector('img')).toHaveAttribute('data-source', 'automatic'));
     expect(rpc).not.toHaveBeenCalledWith('projects_read_towed_drawing', { p_path: path });
     const barge = screen.getByRole('option', { name: /BARGE/ });
     expect(barge.querySelector('img')).toBeNull();
@@ -320,7 +401,7 @@ describe('ProjectCatalogDialogs', () => {
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC';
     const jpg = new Uint8Array([255, 216, 255, 1, 2, 3, 4, 5, 6, 7]);
     rpc.mockImplementation(async (name, args) => {
-      if (name === 'projects_towed_drawings') return { data: [{ id: 8, name: 'ARGO', path: original, profilePath }], error: null };
+      if (name === 'projects_towed_drawing_sources') return { data: [{ id: 8, name: 'ARGO', path: original, profilePath }], error: null };
       if (name === 'projects_read_towed_drawing') return {
         data: args?.p_path === original ? png : btoa(String.fromCharCode(...jpg)), error: null,
       };
@@ -331,6 +412,7 @@ describe('ProjectCatalogDialogs', () => {
       towedAssets={[{ ...towedAssets[0], photoStoragePath: 'towed-assets/8/photo.jpg' }]} />);
     expect(await screen.findByAltText('Vue en plan du remorqué')).toBeVisible();
     expect(await screen.findByAltText('Vue de profil du remorqué')).toBeVisible();
+    expect(screen.queryByText('Schéma automatique')).not.toBeInTheDocument();
     expect(rpc).toHaveBeenCalledWith('projects_read_towed_drawing', { p_path: original });
     expect(rpc).toHaveBeenCalledWith('projects_read_towed_drawing', { p_path: profilePath });
     await user.click(screen.getByRole('button', { name: 'Modifier' }));
@@ -361,7 +443,7 @@ describe('ProjectCatalogDialogs', () => {
     const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1]);
     const png = btoa(String.fromCharCode(...bytes));
     rpc.mockImplementation(async name => {
-      if (name === 'projects_towed_drawings') return { data: [], error: null };
+      if (name === 'projects_towed_drawing_sources') return { data: [], error: null };
       if (name === 'projects_save_towed_drawings') return { data: { path: '', profilePath }, error: null };
       if (name === 'projects_read_towed_drawing') return { data: png, error: null };
       return { data: 8, error: null };
@@ -370,14 +452,18 @@ describe('ProjectCatalogDialogs', () => {
     await user.click(screen.getByRole('button', { name: 'Modifier' }));
     await user.upload(screen.getByLabelText('Ajouter la vue de profil'), new File([bytes], 'profil.png', { type: 'image/png' }));
     await user.upload(screen.getByLabelText('Ajouter la vue en plan'), new File([bytes], 'pont.png', { type: 'image/png' }));
+    expect(screen.queryByText('Schéma automatique')).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /ARGO/ }).querySelector('img')).toHaveAttribute('data-source', 'profile');
     await user.click(screen.getByRole('button', { name: 'Annuler le choix · Vue en plan' }));
+    expect(screen.getByAltText('Vue en plan du remorqué')).toHaveAttribute('data-source', 'automatic');
     expect(screen.queryByText('pont.png')).not.toBeInTheDocument();
     expect(screen.getByText('profil.png')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
     expect(await screen.findByText('Remorqué enregistré dans Supabase.')).toBeVisible();
     expect(rpc).toHaveBeenCalledWith('projects_save_towed_drawings', { p_asset_id: 8, p_plan: null, p_profile: png });
     expect(await screen.findByAltText('Vue de profil du remorqué')).toBeVisible();
-    expect(screen.queryByAltText('Vue en plan du remorqué')).not.toBeInTheDocument();
+    expect(screen.getByAltText('Vue de profil du remorqué')).not.toHaveAttribute('data-source', 'automatic');
+    expect(screen.getByAltText('Vue en plan du remorqué')).toHaveAttribute('data-source', 'automatic');
     expect(rpc).toHaveBeenCalledWith('projects_read_towed_drawing', { p_path: profilePath });
     expect(rpc).not.toHaveBeenCalledWith('projects_read_towed_drawing', { p_path: '' });
     await user.click(screen.getByRole('button', { name: 'Modifier' }));
@@ -405,7 +491,7 @@ describe('ProjectCatalogDialogs', () => {
     const { client, rpc, remove, upload } = createClient();
     let fails = true;
     rpc.mockImplementation(async name => {
-      if (name === 'projects_towed_drawings') return { data: [], error: null };
+      if (name === 'projects_towed_drawing_sources') return { data: [], error: null };
       if (name === 'projects_save_towed_drawings') {
         if (fails) return { data: null, error: { message: 'Network' } };
         return { data: {
@@ -445,6 +531,8 @@ describe('ProjectCatalogDialogs', () => {
     expect(screen.queryByRole('button', { name: 'Modifier' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Ajouter la vue en plan')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Ajouter la vue de profil')).not.toBeInTheDocument();
+    expect(screen.queryByText('Schéma automatique')).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /ARGO/ }).querySelector('img')).toBeNull();
     expect(screen.queryByLabelText('Spud')).not.toBeInTheDocument();
     expect(screen.getByText('Étrave').nextElementSibling).toHaveTextContent(/^Non$/);
     expect(screen.getByText('Spud').nextElementSibling).toHaveTextContent('Oui');

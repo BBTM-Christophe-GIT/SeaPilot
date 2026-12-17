@@ -1,6 +1,6 @@
 # Plan de remorquage
 
-## Accès dans SeaPilot 3.146.1
+## Accès dans SeaPilot 3.147.0
 
 Dans SeaPilot, ouvrir **Opérations → Plan de remorquage** avec un compte administrateur autorisé à accéder aux opérations en mer. Sur un déploiement de prévisualisation Vercel, ouvrir directement `/modules/towingPlan` et se connecter. Le reste de la démo publique utilise ses données fictives et ne présente pas le lien. Le paramètre de démonstration ne déverrouille pas cet écran.
 
@@ -24,21 +24,29 @@ Dans **Vues et apparaux**, choisir une vue ou les deux. L’option de profil dev
 
 Dans la fiche du navire, ouvrir **Apparaux de levage → Modifier** pour joindre le manuel de chaque treuil, du cabestan ou de la grue. Le manuel de la grue et son **Load Chart** sont deux PDF distincts. Dans **LSA → Modifier**, joindre le manuel du bossoir, même sans description. Chaque PDF est limité à 10 Mo. Enregistrer pour appliquer un ajout, un remplacement ou un retrait. Les documents se téléchargent depuis les cartes et restent associés à l’appareil quand les treuils sont renumérotés. Ils ne sont pas ajoutés aux annexes du plan.
 
-Dans **Projets → Remorqués**, joindre une vue en plan, une vue de profil ou les deux. Sélectionner la fiche dans **Remorqué ou bouée**. La vue en plan peut pivoter par quart de tour. Les versions antérieures conservent leurs dessins. Voir [la gestion des fichiers](vessel-gear-towed-drawings.md).
+Dans **Projets → Remorqués**, renseigner les dimensions ou joindre une vue en plan, une vue de profil ou les deux. Sélectionner la fiche dans **Remorqué ou bouée**. Un schéma automatique complète chaque vue manquante si la longueur et la largeur sont utilisables. La vue en plan peut pivoter par quart de tour. L’aperçu et le PDF identifient les projections automatiques affichées et les caractéristiques inconnues. Vérifier la géométrie et placer les connexions sur chaque vue avec les plans de référence avant utilisation.
+
+Chaque version conserve les dimensions, le tirant d’eau, les indicateurs d’étrave et de spuds et la version du tracé pour ses schémas automatiques. Les chemins des vues fournies restent inchangés. Pour reprendre des mesures corrigées ou une vue importée ultérieurement, sélectionner de nouveau le remorqué et enregistrer une nouvelle version. Voir [la gestion des dessins](vessel-gear-towed-drawings.md).
 
 **Plans du navire** propose la dernière version de chaque plan. **Renommer** enregistre une nouvelle version du même plan, y compris les modifications en cours. Les précédentes conservent leur intitulé. Sur un nouveau plan, le nom prend effet au premier enregistrement.
 
 ## Disposition du schéma
 
+Dans **Connexions**, déplacer les points du remorqué et du remorqueur sur chaque vue. Le cordage, le câble ou la chaîne se prolonge jusqu’au bord des pièces et au point choisi. Chaque brin de patte d’oie reprend son propre matériau. Un pointillé indique une liaison dont le matériau reste à choisir.
+
+En plan, la plaque pivote autour du trou de sortie selon la bissectrice des deux directions de connexion. Les axes des manilles suivent les trous. L’ouverture réglée ou calculée reste indépendante de cette rotation.
+
+De profil, les deux brins se superposent. Une seule connexion **Patte d’oie** est déplaçable et le dessin reprend le matériau bâbord. Le tableau conserve les deux brins. Sur une ancienne version, le profil privilégie le point bâbord, puis le point tribord si seul ce dernier est renseigné. Déplacer la connexion réunit les deux points de profil sans modifier ceux de la vue en plan.
+
 Ouvrir **Disposition** près de l’aperçu. Sélectionner une ligne si le plan en possède plusieurs. Faire glisser une poignée ou sélectionner un élément et cliquer à l’endroit voulu. Les flèches déplacent la poignée de 0,25 mm sur la feuille, ou de 2 mm avec Maj. Le zoom facilite le placement précis.
 
 - **Navires** déplace le remorqueur et le remorqué ou la bouée. Les dessins conservent un espace pour le train de remorque.
-- **Attaches** règle le point du remorqueur et les deux attaches de la patte d’oie ou l’attache unique côté remorqué. Chaque ligne a ses propres réglages. Les attaches suivent le dessin lors des changements de taille ou d’orientation.
+- **Connexions** permet de positionner le point de connexion du remorqueur. Côté remorqué, placer les deux points de la patte d’oie ou le point unique de la ligne. Chaque ligne a ses propres réglages. Les points suivent le dessin lors des changements de taille ou d’orientation.
 - **Train de remorque** déplace la plaque triangulaire et les jonctions entre éléments. Pour modifier l’ouverture graphique, utiliser le curseur, les boutons ou saisir un angle de 1 à 179°. L’angle calculé et l’alerte de dépassement se fondent toujours sur les dimensions saisies. **Ouverture automatique** rétablit le tracé d’origine.
 
 La vue du remorqué suit par défaut celle du remorqueur lorsque les deux dessins existent. **Vue du remorqué** permet de choisir indépendamment le plan, le profil ou les deux. En affichage double, la feuille A3 montre le même train en haut sur le profil et en bas sur la vue en plan. Les deux tracés partagent les mêmes accessoires, dans le même ordre. Les repères, l’angle, le tableau et les certificats ne sont comptés qu’une fois. L’écartement graphique des brins en vue de profil facilite la lecture et ne représente pas une mesure d’angle.
 
-Dans **Disposition → Attaches**, chaque point porte le nom de sa vue. Déplacer les points du profil et de la vue en plan indépendamment. **Rétablir les attaches de cette vue** agit sur la vue et la ligne sélectionnées. Une vue absente ou masquée ne reçoit pas d’attache. Pour modifier ensuite les deux extrémités du train dans les deux vues, joindre les deux dessins de chaque navire et sélectionner les deux vues. Les points sont enregistrés avec chaque version, y compris lors du passage temporaire à une vue unique.
+Dans **Disposition → Connexions**, chaque point porte le nom de sa vue. Déplacer les points du profil et de la vue en plan indépendamment. **Rétablir les connexions de cette vue** agit sur la vue et la ligne sélectionnées. Pour régler les deux extrémités du train dans les deux vues, afficher le plan et le profil de chaque navire. Les vues automatiques du remorqué permettent aussi ce réglage. Chaque version conserve les points de connexion, même lorsqu’une vue est temporairement masquée.
 
 Vérifier les deux longueurs hors tout en mètres, reprises des fiches lorsqu’elles sont disponibles. Une saisie dans **Disposition** s’applique uniquement à ce plan. Recadrer les vues sur les extrémités de la coque avant import. Les marges faussent le rapport de longueur. La mention **Hors échelle** signale une longueur ou un dessin manquant. Pour conserver l’échelle sur papier, imprimer en A3 à 100 %.
 
@@ -48,7 +56,7 @@ Vérifier les deux longueurs hors tout en mètres, reprises des fiches lorsqu’
 
 **Symboles → Modifier les noms et les images** ouvre le catalogue de la société. Chaque administrateur peut renommer les neuf symboles de matériel (40 caractères maximum), importer une image PNG ou JPEG de 5 Mo maximum et restaurer le nom ou le dessin d’origine séparément. Préférer un dessin horizontal sur fond transparent. Les marges transparentes sont retirées. **Enregistrer les noms et images** applique cette présentation au plan en cours et aux nouveaux plans de la société. Enregistrer ensuite une version du plan pour conserver ce choix. Le nom saisi librement sur un repère reste prioritaire.
 
-Le symbole **Cordage** reprend la tresse claire de l’aussière. Le câble acier reprend les torons gris. Le Dyneema est disponible en tresse bleue ou avec boucle. **Assembler la plaque** permet de choisir la variante de chaque brin et de la sortie. Sur un brin, la boucle se place côté remorqué. Sur une ligne droite, elle se place côté remorqueur. Pour les matériaux continus, le motif se répète selon la longueur disponible. La boucle et sa tresse suivent le même axe. Le diamètre graphique commun aux motifs d’origine est de 1,9 mm sur la feuille A3, indépendamment du diamètre réel du matériel.
+Le symbole **Cordage** reprend la tresse claire de l’aussière. Le câble acier reprend les torons gris. Le Dyneema est disponible en tresse bleue ou avec boucle. **Assembler la patte d’oie** permet de choisir la variante de chaque brin et de la sortie. Sur un brin, la boucle se place côté remorqué. Sur une ligne droite, elle se place côté remorqueur. Pour les matériaux continus, le motif se répète selon la longueur disponible. La boucle et sa tresse suivent le même axe. Le diamètre graphique commun aux motifs d’origine est de 1,9 mm sur la feuille A3, indépendamment du diamètre réel du matériel.
 
 La géométrie des brins et les perçages de la plaque restent liés aux raccords. Si la patte d’oie possède une image personnalisée, elle accompagne le numéro de l’accolade et figure dans la légende. Sur les manilles assemblées, l’axe reste centré sur son perçage. Confirmer visuellement l’alignement après tout remplacement d’image.
 
@@ -66,11 +74,11 @@ Chaque repère reprend la CMU et la [charge de rupture minimale documentée](lif
 
 Dans l’aperçu et les PDF, le milieu de l’axe de chaque manille coïncide avec le centre de son perçage. L’axe reste perpendiculaire au brin ou à la liaison de sortie lorsque l’angle de la patte d’oie change.
 
-Chaque patte d’oie montre une plaque triangulaire à trois perçages à la jonction de ses deux brins. **Assembler la plaque** permet de choisir indépendamment chaque brin et la liaison de sortie, ainsi que les manilles aux trois raccords. Cocher **Identifier la plaque** pour lui attribuer sa propre ligne dans le tableau et l’associer à un accessoire. Une plaque dessinée sans référence ne constitue pas un matériel certifié. La sortie peut aussi rejoindre directement le reste du train. Le premier repère rassemble les deux brins, dans l’ordre bâbord puis tribord. Les raccords ajoutés reçoivent leurs propres repères.
+Chaque patte d’oie montre une plaque triangulaire à trois perçages à la jonction de ses deux brins. **Assembler la patte d’oie** permet de choisir indépendamment chaque brin et la liaison de sortie, ainsi que les manilles aux trois raccords. Cocher **Identifier la plaque** pour lui attribuer sa propre ligne dans le tableau et l’associer à un accessoire. Une plaque dessinée sans référence ne constitue pas un matériel certifié. La sortie peut aussi rejoindre directement le reste du train. Le premier repère rassemble les deux brins, dans l’ordre bâbord puis tribord. Les raccords ajoutés reçoivent leurs propres repères.
 
-Pour deux brins tendus rectilignes de longueurs utiles a et b et une distance d entre les deux attaches, l’angle inclus au sommet vaut `acos((a² + b² − d²) / (2ab)) × 180 / π`. Les trois dimensions doivent former un triangle strict. Avec des brins de 12 m et des attaches distantes de 12 m, le résultat est 60°. L’angle est indiqué en degrés sur le schéma hors échelle. Le calcul géométrique ne modélise ni la flèche, ni l’allongement en service, ni les efforts dynamiques.
+Pour deux brins tendus rectilignes de longueurs utiles a et b et une distance d entre les deux points de connexion, l’angle inclus au sommet vaut `acos((a² + b² − d²) / (2ab)) × 180 / π`. Les trois dimensions doivent former un triangle strict. Avec des brins de 12 m et des points de connexion distants de 12 m, le résultat est 60°. L’angle est indiqué en degrés sur le schéma hors échelle. Le calcul géométrique ne modélise ni la flèche, ni l’allongement en service, ni les efforts dynamiques.
 
-Le [rapport du Transport Safety Investigation Bureau de Singapour, note 61](https://www.mot.gov.sg/docs/default-source/default-document-library/capsize-of-barge-cb100-01-towed-by-asl-osprey-off-the-indian-coast.pdf#page=34) cite une plage usuelle de 45° à 60° selon DNV-ST-N001. La limite du montage doit être établie pour le matériel et les points d’attache concernés. L’éditeur ne fixe aucune limite par défaut. Il signale les dépassements de la limite saisie dans l’éditeur, sur la planche et avant l’export.
+Le [rapport du Transport Safety Investigation Bureau de Singapour, note 61](https://www.mot.gov.sg/docs/default-source/default-document-library/capsize-of-barge-cb100-01-towed-by-asl-osprey-off-the-indian-coast.pdf#page=34) cite une plage usuelle de 45° à 60° selon DNV-ST-N001. La limite du montage doit être établie pour le matériel et les points de connexion concernés. L’éditeur ne fixe aucune limite par défaut. Il signale les dépassements de la limite saisie dans l’éditeur, sur la planche et avant l’export.
 
 ## Contenu et traçabilité
 

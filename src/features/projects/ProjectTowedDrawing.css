@@ -72,9 +72,25 @@
 .project-towed-drawings small {
   color: var(--sp-muted);
   font-size: .8125rem;
+  line-height: 1.5;
 }
 
-.project-towed-drawing label:focus-within {
+.project-towed-drawing-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-space-2);
+}
+
+.project-towed-drawing-title small {
+  padding-inline: var(--sp-space-2);
+  border-radius: var(--sp-control-radius);
+  background: var(--sp-primary-soft);
+  color: var(--sp-primary);
+}
+
+.project-towed-drawing label:focus-within,
+.project-towed-drawing a:focus-visible {
   outline: 2px solid var(--sp-focus);
   outline-offset: 2px;
 }
@@ -82,4 +98,7 @@
 .project-towed-drawing .sp-button {
   max-width: 100%;
   white-space: normal;
+  text-decoration: none;
+  min-height: var(--sp-control-height);
+  border-radius: var(--sp-control-radius);
 }

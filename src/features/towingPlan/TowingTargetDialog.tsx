@@ -3,7 +3,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { AppDialog } from '../../components/AppDialog';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
 import { fetchTowedDrawings, type TowedDrawing } from '../projects/projectTowedDrawings';
-import { targetBounds, type TowTarget } from './towingPlanModel';
+import { towedFeatureLabel } from '../projects/ProjectTowedFeatures';
+import { targetBounds, towedDrawingKey, towedViewLabel, towedViews, type TowTarget } from './towingPlanModel';
 
 interface Props {
   client: SupabaseClient;
@@ -14,8 +15,8 @@ interface Props {
   onSave: (target?: TowTarget) => void;
 }
 
-function drawingKey(drawing: TowedDrawing) {
-  return drawing.path || drawing.profilePath;
+function optionValue(drawing: TowedDrawing) {
+  return drawing.path || drawing.profilePath || 'automatic-' + drawing.id;
 }
 
 export function TowingTargetDialog({ client, companyId, target, placed, onClose, onSave }: Props) {
@@ -32,14 +33,13 @@ export function TowingTargetDialog({ client, companyId, target, placed, onClose,
     return () => { active = false; };
   }, [client, companyId]);
 
-  // An existing plan can reference an earlier profile with the same plan view.
-  // Keep that pair selectable separately from the latest project drawings.
+  // Keep the saved views selectable when the project changes its files or dimensions.
   const saved = target?.kind === 'towed' && !drawings?.some(row => row.id === target.id
-    && row.path === target.path && row.profilePath === target.profilePath
+    && towedDrawingKey(row) === towedDrawingKey(target)
     && (target.lengthOverallM === undefined || row.lengthOverallM === target.lengthOverallM)) ? target : undefined;
-  const selected = value?.kind === 'towed' ? (saved && value.path === saved.path
-    && value.profilePath === saved.profilePath && value.lengthOverallM === saved.lengthOverallM
-    ? 'saved' : drawingKey(value)) : value?.kind ?? '';
+  const selected = value?.kind === 'towed' ? (saved && towedDrawingKey(value) === towedDrawingKey(saved)
+    && value.lengthOverallM === saved.lengthOverallM ? 'saved' : optionValue(value)) : value?.kind ?? '';
+  const shape = value?.kind === 'towed' ? value.automatic : undefined;
   const recordedLength = value?.kind === 'towed'
     ? value.lengthOverallM ?? drawings?.find(row => row.id === value.id)?.lengthOverallM : undefined;
   const length = recordedLength && recordedLength <= 10000 ? recordedLength : undefined;
@@ -49,13 +49,13 @@ export function TowingTargetDialog({ client, companyId, target, placed, onClose,
     if (key === 'buoy') setValue({ ...position, kind: 'buoy', name: 'Bouée' });
     else if (saved && key === 'saved') setValue({ ...saved, ...position });
     else {
-      const row = drawings?.find(d => drawingKey(d) === key);
+      const row = drawings?.find(d => optionValue(d) === key);
       setValue(row ? { ...row, ...position, kind: 'towed' } : undefined);
     }
   }
 
   return <AppDialog title="Remorqué ou bouée" onClose={onClose}
-    description="Les vues et la longueur hors tout proviennent de la fiche du remorqué dans Projets. Utilisez ensuite « Disposition » pour ajuster la position, les points d’attache et l’échelle."
+    description="Les dessins fournis dans Projets sont prioritaires. Si la longueur et la largeur sont renseignées, les vues manquantes sont générées automatiquement. Réglez ensuite les connexions et l’échelle dans « Disposition »."
     onSubmit={event => {
       event.preventDefault();
       onSave(value?.kind === 'towed' ? { ...value, lengthOverallM: length } : value);
@@ -70,19 +70,25 @@ export function TowingTargetDialog({ client, companyId, target, placed, onClose,
           <option value="">Aucun</option>
           <option value="buoy">Bouée</option>
           {saved && <option value="saved">{saved.name} · Dessin enregistré</option>}
-          {drawings?.map(d => <option key={d.id} value={drawingKey(d)}>{d.name}</option>)}
+          {drawings?.map(d => <option key={d.id} value={optionValue(d)}>{d.name}</option>)}
         </select>
       </label>
       {error ? <small role="alert">{error}</small> : !drawings ? <small role="status">Chargement des dessins…</small>
-        : !drawings.length && <small>Ajoutez une vue en plan ou de profil dans Projets → Remorqué.</small>}
+        : !drawings.length && <small>Ajoutez une vue en plan ou de profil, ou renseignez la longueur et la largeur dans Projets → Remorqué.</small>}
       {value && <>
         {value.kind === 'towed' && <small>
-          {value.path ? (value.profilePath ? 'Vue en plan et vue de profil' : 'Vue en plan') : 'Vue de profil'}
+          {towedViewLabel(value)}
           {' · '}{length ? 'Longueur hors tout ' + length.toLocaleString('fr-FR') + ' m' : 'Longueur hors tout non renseignée'}
+          {shape && ' · Largeur ' + shape.breadth.toLocaleString('fr-FR') + ' m'}
         </small>}
+        {shape && <small>
+          Tirant d’eau maximal · {shape.draft == null ? 'Non renseigné' : shape.draft.toLocaleString('fr-FR') + ' m'}
+          {' · '}Étrave · {towedFeatureLabel(shape.bow)} · Spud · {towedFeatureLabel(shape.spud)}
+        </small>}
+        {shape && <small>La forme de la coque est indicative.{shape.spud && ' Les spuds sont représentés symboliquement.'}</small>}
         {value.kind === 'buoy' ? <label>Nom de la bouée<input required maxLength={54} value={value.name}
           onChange={e => setValue({ ...value, name: e.target.value })}/></label>
-          : value.path && <label>Rotation vers la gauche<select value={value.rotation}
+          : towedViews(value).plan && <label>Rotation vers la gauche<select value={value.rotation}
             onChange={e => setValue({ ...value, rotation: Number(e.target.value) as TowTarget['rotation'] })}>
             {[0, 90, 180, 270].map(n => <option key={n} value={n}>{n}°</option>)}
           </select></label>}
