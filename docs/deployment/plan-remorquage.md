@@ -28,6 +28,8 @@ Pour placer un remorqué, joindre son dessin à sa fiche dans **Projets → Remo
 
 ## Lignes, symboles et charges
 
+Le repère 01 désigne les deux brins de la patte d’oie. Quand ils sont trop rapprochés pour placer le numéro entre eux, le repère se place au-dessus et pointe vers les deux œils. La légende présente une seule fois chaque symbole dessiné sur les différentes lignes, y compris les matériaux des brins et la plaque triangulaire.
+
 **Ajouter une ligne** crée une ligne indépendante et son premier repère. Le bouton **+** complète la ligne sélectionnée. L’A3 accueille trois lignes et dix repères numérotés en tout. Les annexes suivent la numérotation continue. Supprimer une ligne retire ses éléments de cette composition et libère le matériel pour une autre ligne.
 
 **Symboles** associe un dessin à chaque catégorie de levage ou de remorque, y compris les catégories personnalisées du levage. La correspondance est commune aux administrateurs de la société. Elle s’applique au premier matériel sélectionné pour le repère. Un autre symbole peut être choisi pour ce repère uniquement. La patte d’oie se place en tête de ligne. La plaque triangulaire est une pièce distincte. La légende imprimée explicite la convention graphique locale. [ISO 1964](https://www.iso.org/standard/6692.html) décrit les symboles des plans d’ensemble des navires. Aucune conformité normative des pictogrammes du train de remorque n’est revendiquée.

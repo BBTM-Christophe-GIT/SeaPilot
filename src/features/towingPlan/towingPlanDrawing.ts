@@ -147,18 +147,32 @@ function fitting(doc: jsPDF, symbol: SymbolKind, x: number, y: number, w: number
   return 2;
 }
 
-function legend(doc: jsPDF, strip: boolean) {
+function legend(doc: jsPDF, rows: Marker[], strip: boolean) {
   const { text, box, fill, line } = tools(doc);
-  const kinds: SymbolKind[] = ['bridle', 'shackle', 'plate', 'hook', 'line', 'dyneema', 'wire', 'chain'];
+  const used = new Set(rows.map(row => row.symbol));
+  for (const row of rows) {
+    if (row.symbol !== 'bridle') continue;
+    used.add('plate'); // Also drawn when the plate has no inventory number.
+    row.legSymbols?.forEach(kind => used.add(kind));
+  }
+  const order: SymbolKind[] = ['bridle', 'shackle', 'plate', 'hook', 'line', 'dyneema', 'wire', 'chain'];
+  const kinds = order.filter(kind => used.has(kind));
+  if (!kinds.length) return;
+  const twoColumns = kinds.length > 3;
+  const leftCount = twoColumns ? Math.ceil(kinds.length / 2) : kinds.length;
+  const step = Math.min(66, 394 / kinds.length);
   if (!strip) {
     fill(144, 231.5, 127, 6, ink);
     text('LÉGENDE DES SYMBOLES', 147, 235.3, 6.1, true, paper);
     box(144, 231.5, 127, 53.5, .26, ink);
-    line(207.5, 237.5, 207.5, 285, .15);
+    if (twoColumns) line(207.5, 237.5, 207.5, 285, .15);
   }
   kinds.forEach((kind, i) => {
-    const x = strip ? 15 + i * 49.25 : i < 4 ? 149 : 212.5;
-    const y = strip ? 222 : 243.5 + (i % 4) * 11.8;
+    const right = i >= leftCount;
+    const count = right ? kinds.length - leftCount : leftCount;
+    const columnX = twoColumns ? 149 + (right ? 63.5 : 0) : 181;
+    const x = strip ? 187 + (i - (kinds.length - 1) / 2) * step : columnX;
+    const y = strip ? 222 : 237.5 + ((i % leftCount) + .5) * 47.5 / count;
     if (kind === 'bridle') {
       const plate = plateGeometry(x + 15.8, y, .75);
       for (const s of [-1, 1]) {
@@ -297,7 +311,8 @@ function drawBridle(doc: jsPDF, parts: Junction, left: number, plate: ReturnType
     text(degrees(angle), labelX, labelY, 9.5, true, color, 'center', 12);
   }
   return {
-    bridleX: (left + 2 * rx + fromX) / 2, bridleY: y - offset - rise - 2.5,
+    eyeX: left + rx, eyeOffset: offset + rise, eyeRadius: ry,
+    bridleX: (left + 2 * rx + fromX) / 2,
     pinX: inputX - legReach / 2 * cos + 3.9 * sin, pinOffset: offset + legReach / 2 * sin + 3.9 * cos,
     plateX: plate.cx + 1.8, plateY: y - 4.2,
   };
@@ -355,7 +370,19 @@ function drawTrains(doc: jsPDF, plan: TowingDraft, winchX: number, winchY: numbe
     const first = number;
     if (parts) {
       const p = drawBridle(doc, parts, left, plate, rows.length, connect);
-      leader(classic ? 52 : left + 14, p.bridleX, p.bridleY);
+      // One shared reference points to both legs, without numbering them twice.
+      const radius = classic ? 5.7 : 4.3;
+      const between = p.eyeOffset > radius + p.eyeRadius + 2;
+      const badgeY = between ? y : tagY;
+      const tipX = between ? p.bridleX : p.eyeX;
+      const tipOffset = between ? p.eyeOffset - 2.5 : p.eyeOffset;
+      for (const sign of [-1, 1]) {
+        const tipY = y + sign * tipOffset;
+        const fromY = !between && sign > 0 ? y - tipOffset : badgeY;
+        line(p.eyeX, fromY, tipX, tipY, .35, blue);
+        doc.setFillColor(blue).circle(tipX, tipY, .84, 'F');
+      }
+      badge(number++, p.eyeX, badgeY, radius, true);
       if (parts.portPin) leader(p.plateX - (classic ? 16 : 12), p.pinX, y - p.pinOffset, 'port');
       if (parts.starboardPin) leader(p.pinX, p.pinX, y + p.pinOffset, 'bottom');
       if (parts.plate) leader(p.plateX, p.plateX, p.plateY);
@@ -567,8 +594,9 @@ export async function makeTowingDrawing(plan: TowingDraft, drawing?: Uint8Array,
     text(head, pos, 273, 9.1, true, detail);
     text(val, pos, 280.5, 12.5, true);
   }
-  legend(doc, !!plan.gear?.length);
+  const rows = allMarkers(plan);
+  legend(doc, rows, !!plan.gear?.length);
   if (plan.gear?.length) gearSchedule(doc, plan.gear);
-  schedule(doc, allMarkers(plan));
+  schedule(doc, rows);
   return new Uint8Array(doc.output('arraybuffer'));
 }

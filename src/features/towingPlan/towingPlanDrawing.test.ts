@@ -63,6 +63,23 @@ it('conserve le navire, la date et la version sur une page A3 paysage avec le ta
 
 const image = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC'), c => c.charCodeAt(0));
 
+it.each([2, 15])('pointe les deux brins avec un seul repère 01 pour un écartement de %i m', async spacing => {
+  const plan = newTowingPlan('LE ROZEL');
+  plan.markers[0].bridle = { port: 15, starboard: 15, spacing };
+  const pdf = await PDFDocument.load(await makeTowingDrawing(plan));
+  const train = drawingStream(pdf.getPage(0)).split('(TRAIN DE REMORQUE)')[0];
+  expect(train.match(/\(01\) Tj/g)).toHaveLength(1);
+  const beforeBadge = train.split('(01) Tj')[0];
+  const [upper, lower] = drawnLines(beforeBadge).slice(-2);
+  expect(upper[3]).toBeLessThan(134);
+  expect(lower[3]).toBeGreaterThan(134);
+  expect(upper[3] + lower[3]).toBeCloseTo(268, 2);
+  expect(upper[2]).toBeCloseTo(lower[2], 2);
+  expect(lower[0]).toBeCloseTo(upper[0], 2);
+  // With very little room the leader passes through both eyes from above.
+  expect(lower[1]).toBeCloseTo(spacing === 2 ? upper[3] : upper[1], 2);
+});
+
 it('aligne le repère 06 du LANDEMER sur le bout du câble, même après renumérotation', async () => {
   const plan = newTowingPlan('LANDEMER');
   // The square fixture occupies 105 mm centered at 310.5 mm on the A3 page.
@@ -140,6 +157,34 @@ it('dessine chaque symbole en tête et gère une patte d’oie isolée avec son 
     trains.add(stream.split('(01) Tj')[0]);
   }
   expect(trains.size).toBe(7);
+});
+
+it.each(['tableau', 'bandeau'])('limite la légende aux symboles effectivement dessinés, sans doublons (%s)', async mode => {
+  const plan = newTowingPlan('LE ROZEL');
+  if (mode === 'bandeau') {
+    plan.gear = [{ id: 'winch', name: 'Treuil', details: '', swl: '', x: 10, y: 30, profileX: 20, profileY: 40 }];
+  }
+  async function legendLabels() {
+    const pdf = await PDFDocument.load(await makeTowingDrawing(plan, image));
+    const stream = drawingStream(pdf.getPage(0));
+    const labels = Array.from(stream.matchAll(/\(([^()]*)\)\s*Tj/g), m => m[1]);
+    // Isolate the key between the title block and the first equipment table.
+    // Names in that table, including the winch, are not part of the key.
+    expect(labels.includes('ÉQUIPEMENTS FIXES DU NAVIRE')).toBe(mode === 'bandeau');
+    return labels.slice(labels.indexOf('VERSION') + 2, labels.indexOf('REP.'))
+      .filter(label => label !== 'LÉGENDE DES SYMBOLES').sort();
+  }
+  plan.markers = [marker('line'), marker('line'), marker('winch')];
+  expect(await legendLabels()).toEqual(['Cordage']);
+
+  // Both materials appear only on the legs. The plate has no inventory marker.
+  plan.extraLines = [
+    [{ ...marker('bridle'), legSymbols: ['dyneema', 'wire'] }, marker('shackle')],
+    [marker('hook'), marker('shackle')],
+  ];
+  expect(await legendLabels()).toEqual([
+    'Patte d\'oie', 'Plaque triangulaire', 'Dyneema', 'Câble', 'Manille', 'Cordage', 'Croc',
+  ].sort());
 });
 
 it.each([0, 90, 180, 270] as const)('conserve le centre du remorqué pour une rotation de %i°', async rotation => {
