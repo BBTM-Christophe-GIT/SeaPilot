@@ -159,7 +159,7 @@ it('dessine chaque symbole en tête et gère une patte d’oie isolée avec son 
     expect(stream).toContain('(60°) Tj');
     expect(stream).not.toContain('Limite dépassée');
     expect(stream.match(/\(03\) Tj/g)).toHaveLength(2);
-    expect(/\/I\d+ Do/.test(stream)).toBe(['wire', 'dyneema', 'dyneema_eye'].includes(kind));
+    expect(/\/I\d+ Do/.test(stream)).toBe(['line', 'wire', 'dyneema', 'dyneema_eye'].includes(kind));
     // Compare paths before any caption, key or table can introduce different text.
     trains.add(stream.split('(01) Tj')[0]);
   }
@@ -330,11 +330,10 @@ it('sépare les équipements fixes, retourne leurs positions sur le pont du SURO
   const pdf = await PDFDocument.load(await makeTowingDrawing({ ...plan, view: 'profile' }, image));
   const stream = drawingStream(pdf.getPage(0));
   expect(stream).toContain('Vue de profil indisponible');
-  // The cable still has its own image. The 1×1 plan fixture must not substitute for the missing profile.
+  // Both ropes have a texture. The 1×1 plan fixture must not substitute for the missing profile.
   const images = pdf.getPage(0).node.Resources()!.lookup(PDFName.of('XObject'), PDFDict);
-  expect(images.keys()).toHaveLength(1);
-  const onlyImage = images.lookup(images.keys()[0], PDFStream);
-  expect(onlyImage.dict.lookup(PDFName.of('Width'), PDFNumber).asNumber()).toBeGreaterThan(1);
+  expect(images.keys().map(key => images.lookup(key, PDFStream).dict.lookup(PDFName.of('Width'), PDFNumber).asNumber()))
+    .toEqual([70, 404]);
 });
 
 // A plate is a closed, filled and stroked triangle followed by three bores.
@@ -418,8 +417,10 @@ it('relie les deux manilles aux trous de la plaque sur les brins orientés, sans
     });
   });
   const textures = legs.map(leg => leg[7].match(/\/I\d+ Do/)?.[0]);
-  expect(textures).toEqual([expect.any(String), expect.any(String), undefined, undefined, undefined, undefined]);
-  expect(textures[0]).not.toBe(textures[1]);
-  expect(legs[2][7]).toContain('[1.2 1.3]'); // rope
+  expect(textures).toEqual([expect.any(String), expect.any(String), expect.any(String), undefined, undefined, undefined]);
+  expect(new Set(textures.slice(0, 3)).size).toBe(3);
+  const hawser = legs[2][7].match(/[\d.]+ 0 0 ([\d.]+) [\d.]+ [\d.]+ cm/);
+  expect(Number(hawser?.[1]) * 40 / 46).toBeCloseTo(1.9, 4);
+  expect(new Set(tiles(legendIcon(stream.split('(LÉGENDE DES SYMBOLES) Tj')[1], 'Cordage')))).toEqual(new Set([textures[2]]));
   expect(legs[3][7].match(/h\nB/g)?.length).toBeGreaterThan(1); // chain links
 });

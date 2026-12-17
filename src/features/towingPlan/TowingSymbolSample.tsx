@@ -5,7 +5,8 @@ import { ropeTextures } from './towingRopes';
 
 // The key follows the strokes used on the A3 sheet, including the shape of the braid.
 const glyphs = {
-  line: <><path d="M1 10H51" strokeWidth="5"/><path d="M1 10H51" stroke="white" strokeDasharray="4 3"/></>,
+  line: <>{[1, 13.5, 26, 38.5].map(x =>
+    <image key={x} href={ropeTextures.line.src} x={x} width="12.5" height="20"/>)}</>,
   dyneema: <image href={ropeTextures.dyneema.src} x="1" width="50" height="20"/>,
   dyneema_eye: <image href={ropeTextures.dyneema_eye.src} x="1" width="50" height="20"/>,
   chain: <>{[2, 20, 38].map(x => <rect key={x} x={x} y="6" width="12" height="8" rx="4"/>)}<path d="M10 10H24M28 10H42"/></>,

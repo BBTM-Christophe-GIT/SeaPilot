@@ -110,7 +110,7 @@ function fitting(doc: jsPDF, symbol: SymbolKind, x: number, y: number, w: number
   const image = symbol !== 'winch' && designs[symbol]?.image;
   if (image) {
     const rope = symbol === 'wire' || symbol === 'dyneema' || symbol === 'line' || symbol === 'chain';
-    if (rope) drawRope(doc, symbol === 'wire' ? 'wire' : 'dyneema', x, y, w, { image, symbol });
+    if (rope) drawRope(doc, symbol === 'chain' ? 'line' : symbol, x, y, w, { image, symbol });
     else if (symbol === 'dyneema_eye') {
       const { width, height } = doc.getImageProperties(image);
       const length = Math.min(w, 7.6 * width / height);
@@ -148,21 +148,22 @@ function fitting(doc: jsPDF, symbol: SymbolKind, x: number, y: number, w: number
       }
       return 3;
     }
+    case 'line':
     case 'wire':
     case 'dyneema':
       drawRope(doc, symbol, x, y, w);
+      if (symbol === 'line') {
+        // Keep the pale hawser legible on white paper at whole-page zoom.
+        const stroke = .13;
+        const edge = (ropeDiameter - stroke) / 2;
+        for (const dy of [-edge, edge]) line(x, y + dy, x + w, y + dy, stroke, detail);
+      }
       return 3.4;
     case 'dyneema_eye': {
       fill(x, y - .55, w, 1.1, paper);
       drawEye(doc, x, y, w);
       return 5.3;
     }
-    case 'line':
-      line(x, y, x + w, y, ropeDiameter, sea);
-      doc.setLineDashPattern([1.2, 1.3], 0);
-      line(x, y, x + w, y, .31, paper);
-      doc.setLineDashPattern([], 0);
-      return 2;
     case 'bridle':
     case 'winch':
       return 2;
@@ -286,7 +287,7 @@ function drawBridle(doc: jsPDF, parts: Junction, left: number, plate: ReturnType
     const eyeY = y + sign * (offset + rise);
     const pin = sign < 0 ? portPin : starboardPin;
     const symbol = bridle.legSymbols?.[sign < 0 ? 0 : 1];
-    const color = symbol === 'wire' || symbol === 'chain' ? ink : sea;
+    const color = symbol === 'line' ? detail : symbol === 'wire' || symbol === 'chain' ? ink : sea;
     const span = pin ? length - legReach : length;
     const inset = symbol === 'chain' ? .45 : ropeDiameter / 2;
     connect?.(fromX + inset * cos, eyeY - sign * inset * sin);
