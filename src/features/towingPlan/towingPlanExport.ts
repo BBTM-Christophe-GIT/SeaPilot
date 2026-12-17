@@ -1,15 +1,16 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { normalizeFleetName } from '../fleet/fleetDisplay';
+import { planFiles, verifyGear, type DrawingSources } from './towingDrawingSources';
 import type { TowingPlanAnnexInput } from './towingPlanAnnexes';
-import { loadTowingAssets, type TowingAssets } from './towingPlanAssets';
+import { loadTowingAssets } from './towingPlanAssets';
 import { makeTowingDrawing } from './towingPlanDrawing';
-import { equipmentSnapshot, matchEquipment, todayInParis, type TowingDraft } from './towingPlanModel';
+import { allMarkers, bridleAngle, bridleLimitExceeded, equipmentSnapshot, matchEquipment, todayInParis, type TowingDraft } from './towingPlanModel';
 import {
   downloadLiftingCertificate, downloadLiftingReport, fetchTowingPlanInventory, fetchTowingPlanVessels,
   type LiftingCertificate, type TowingPlanInventory, type TowingPlanItem,
 } from './towingPlanQueries';
 
-interface ExportAssets extends TowingAssets { logo?: Uint8Array; demo?: boolean }
+interface ExportAssets extends DrawingSources { demo?: boolean }
 interface Selection { number: number; item: TowingPlanItem; certificates: LiftingCertificate[] }
 
 function review(plan: TowingDraft, inventory: TowingPlanInventory) {
@@ -24,15 +25,29 @@ function review(plan: TowingDraft, inventory: TowingPlanInventory) {
     || report.vessel_id !== vessel.id || report.company_id !== vessel.company_id)) {
     blocking.push('Le rapport de visite ne correspond pas au registre de ce navire.');
   }
-  plan.markers.forEach((row, index) => {
+  for (const [i, line] of [plan.markers, ...plan.extraLines ?? []].entries()) {
+    if (line[0].symbol !== 'bridle') continue;
+    const join = line.slice(1).find(item => !item.leg);
+    if (join?.symbol !== 'plate') missing.push('Ligne ' + (i + 1) + ' — plaque triangulaire représentée sans repère de registre.');
+    if (line[0].legSymbols && line[0].items.length === 1 && line[0].items[0].bridleSide) {
+      missing.push('Ligne ' + (i + 1) + ' — vérifiez que les deux brins sont couverts par les certificats.');
+    }
+  }
+  allMarkers(plan).forEach((row, index) => {
     const number = index + 1;
+    if (row.symbol === 'bridle') {
+      if (bridleAngle(row) === null) missing.push('Repère ' + number + ' — angle de patte d’oie non renseigné.');
+      else if (bridleLimitExceeded(row)) missing.push('Repère ' + number + ' — l’angle dépasse la limite renseignée de ' + row.bridle?.limit + '°. Vérifiez la géométrie.');
+      else if (!row.bridle?.limit) missing.push('Repère ' + number + ' — limite d’angle à vérifier pour ce montage.');
+    }
     if (!row.items.length && row.symbol !== 'winch') empty.push(number);
     for (const snapshot of row.items) {
       const item = matchEquipment(items, snapshot);
       const current = item && equipmentSnapshot(item);
       const label = 'Repère ' + number + ' (' + snapshot.reference + ')';
       if (!item || item.vessel_id !== vessel.id || item.company_id !== vessel.company_id
-        || current?.reference !== snapshot.reference || current.description !== snapshot.description || current.swl !== snapshot.swl) {
+        || current?.reference !== snapshot.reference || current.description !== snapshot.description || current.swl !== snapshot.swl
+        || (current.mbl ?? '') !== (snapshot.mbl ?? '')) {
         blocking.push(label + ' — matériel modifié ou indisponible. Sélectionnez à nouveau le matériel avant d’exporter.');
         continue;
       }
@@ -57,7 +72,7 @@ function review(plan: TowingDraft, inventory: TowingPlanInventory) {
 
 export function towingPlanWarnings(plan: TowingDraft, inventory: TowingPlanInventory, assets: ExportAssets): string[] {
   const { blocking, missing } = review(plan, inventory);
-  if (!assets.drawing?.length) missing.push('Vue de pont absente des pièces partagées de ' + plan.vessel + '.');
+  if (plan.view !== 'profile' && !assets.drawing?.length) missing.push('Vue de pont absente des pièces partagées de ' + plan.vessel + '.');
   if (!assets.apave?.length) missing.push('Document APAVE absent des pièces partagées.');
   return [...blocking, ...missing];
 }
@@ -98,7 +113,11 @@ async function currentSources(client: SupabaseClient, plan: TowingDraft, invento
   if (key !== sourceKey(fresh, selected)) {
     throw new Error('Le matériel, les certificats ou le rapport de visite ont changé. Rechargez le plan et vérifiez les pièces avant d’exporter.');
   }
-  const shared = await loadTowingAssets(client, vessel.id);
+  await verifyGear(client, vessel.id, plan);
+  const shared = await planFiles(client, vessel.id, plan, await loadTowingAssets(client, vessel.id));
+  if (!sameBytes(assets.targetImage, shared.targetImage) || !sameBytes(assets.profileImage, shared.profileImage)) {
+    throw new Error('Le dessin du remorqué ou du profil a changé. Vérifiez la prévisualisation avant d’exporter.');
+  }
   if (!sameBytes(assets.drawing, shared.drawing)) {
     throw new Error('La vue de pont a changé depuis l’aperçu. Rechargez le plan et vérifiez les pièces partagées.');
   }
@@ -122,7 +141,7 @@ export async function exportTowingPlan(
   client: SupabaseClient, plan: TowingDraft, inventory: TowingPlanInventory, assets: ExportAssets, format: 'zip' | 'pdf',
 ): Promise<{ blob: Blob; fileName: string }> {
   const { fresh, selected, shared } = await currentSources(client, plan, inventory, assets);
-  const drawing = await makeTowingDrawing(plan, shared.drawing, assets.logo);
+  const drawing = await makeTowingDrawing(plan, shared.drawing, assets.logo, shared.targetImage, shared.profileImage);
   const input: TowingPlanAnnexInput = {
     drawing, vesselName: plan.vessel, markers: [], inventory: fresh.items, apave: shared.apave, demo: assets.demo,
   };

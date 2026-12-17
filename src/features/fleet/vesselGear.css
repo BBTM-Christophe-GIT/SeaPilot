@@ -1,0 +1,81 @@
+.vessel-gear-card { min-width: 0; overflow-wrap: anywhere; }
+.vessel-gear-card p,
+.vessel-gear-attachment small {
+  margin-block: var(--sp-space-2) 0;
+  color: var(--sp-muted);
+  font-size: .8125rem;
+}
+
+.vessel-gear-heading,
+.vessel-gear-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-space-2);
+}
+.vessel-gear-heading { justify-content: space-between; }
+.vessel-gear-heading h3 { margin: 0; }
+.vessel-gear-plans { display: grid; gap: var(--sp-space-2); margin-top: var(--sp-space-3); font-size: .8125rem; }
+.vessel-gear-plans a { color: var(--sp-primary); }
+.vessel-gear-plans a:first-child { font-weight: 650; }
+.vessel-gear-card .sp-button,
+.vessel-gear-form .sp-button {
+  gap: var(--sp-space-1);
+  white-space: normal;
+  font-size: .8125rem;
+}
+.vessel-gear-card > .sp-button,
+.vessel-gear-card > .vessel-gear-actions:not(:empty) { margin-top: var(--sp-space-2); }
+
+.vessel-gear-form,
+.vessel-gear-row {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--sp-space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.vessel-gear-row {
+  align-items: end;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  padding: var(--sp-space-3);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-control-radius);
+}
+.vessel-gear-form label,
+.vessel-gear-row legend {
+  color: var(--sp-heading);
+  font-size: .875rem;
+  font-weight: 650;
+}
+.vessel-gear-form label {
+  display: grid;
+  min-width: 0;
+  gap: var(--sp-space-1);
+}
+.vessel-gear-form input,
+.vessel-gear-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--sp-control-height);
+  padding: var(--sp-space-2);
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-control-radius);
+  font: inherit;
+  font-weight: 400;
+}
+.vessel-gear-form :is(input,textarea):focus-visible {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: 2px;
+}
+.vessel-gear-attachment { min-width: 0; overflow-wrap: anywhere; }
+.vessel-gear-attachment .vessel-gear-heading { margin-top: var(--sp-space-2); font-size: .8125rem; }
+
+@media (max-width: 680px) {
+  .vessel-gear-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vessel-gear-row > button { justify-self: end; }
+}

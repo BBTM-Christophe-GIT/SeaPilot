@@ -24,6 +24,32 @@ describe('inventory lifecycle and equipment certificates', () => {
     await user.click(screen.getByRole('button', { name: 'Enregistrer le matériel' }));
     expect(await screen.findByText('MATÉRIEL AJOUTÉ')).toBeInTheDocument();
   });
+  it.each(['lifting', 'towing'] as const)('saves and clears a documented MBL independently of the SWL in %s', async (kind) => {
+    const user = userEvent.setup();
+    const client = createLiftingPreviewClient();
+    render(<MemoryRouter><LiftingPage client={client} roles={['admin']} section={kind} /></MemoryRouter>);
+    await user.click(await screen.findByRole('button', { name: 'Ajouter un matériel' }));
+    await user.type(screen.getByLabelText('Description'), 'MATÉRIEL MBL');
+    await user.type(screen.getByLabelText('CMU (tonnes)'), '6.5');
+    const mblField = screen.getByRole('spinbutton', { name: /Charge de rupture minimale/ });
+    expect(mblField).toHaveValue(null);
+    await user.type(mblField, '0');
+    expect(mblField).toBeInvalid();
+    await user.clear(mblField);
+    await user.type(mblField, '27.45');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le matériel' }));
+    expect(await screen.findByText('27,45 tf')).toBeInTheDocument();
+    const readItem = async () => (await fetchLiftingRegister(client, demoVessel.id, kind)).items.find(item => item.description === 'MATÉRIEL MBL')!;
+    const item = await readItem();
+    expect(item).toMatchObject({ swl_tonnes: 6.5, mbl_tonnes: 27.45 });
+    await user.click(screen.getByRole('button', { name: `Modifier ${item.reference}` }));
+    const edit = screen.getByRole('spinbutton', { name: /Charge de rupture minimale/ });
+    expect(edit).toHaveValue(27.45);
+    await user.clear(edit);
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le matériel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(await readItem()).toMatchObject({ swl_tonnes: 6.5, mbl_tonnes: null });
+  });
   it('keeps creation available for an explicitly authorized captain', async () => {
     render(<MemoryRouter><LiftingPage client={createLiftingPreviewClient({ roles: ['capitaine'], inspectorGrant: true })} roles={['capitaine']} /></MemoryRouter>);
     await screen.findByText('ÉLINGUE TEXTILE RONDE — 3 M');
@@ -49,6 +75,9 @@ describe('inventory lifecycle and equipment certificates', () => {
     await user.click(screen.getByRole('button', { name: `Remplacer ${original.reference}` }));
     const dialog = within(screen.getByRole('dialog'));
     await dialog.findByText(/Un nouveau certificat est requis/);
+    const mbl = dialog.getByLabelText(/Charge de rupture minimale/);
+    expect(mbl).toHaveValue(null);
+    await user.type(mbl, '17.5');
     expect(dialog.getByRole('button', { name: 'Remplacer le matériel' })).toBeDisabled();
     await user.upload(dialog.getByLabelText('Nouveaux certificats'), new File(['%PDF new fixture'], 'Nouveau certificat.pdf', { type: 'application/pdf' }));
     await user.click(dialog.getByRole('button', { name: 'Remplacer le matériel' }));
@@ -56,6 +85,7 @@ describe('inventory lifecycle and equipment certificates', () => {
     const current = (await fetchLiftingRegister(client, demoVessel.id, kind)).items.find((item) => item.id === original.id)!;
     expect(current).toMatchObject({ reference: original.reference, description: original.description, serial_number: original.serial_number, notes: original.notes, swl_tonnes: original.swl_tonnes, service_version: 2, commissioned_on: todayLocal(), inspection_due_on: annualExpiry(todayLocal()), last_control_on: null });
     const certificates = await fetchLiftingCertificates(client, current.id);
+    expect(current.mbl_tonnes).toEqual(17.5);
     expect(certificates).toHaveLength(2);
     expect(certificates.find((file) => file.file_name === 'Certificat origine.pdf')?.service_version).toBe(1);
     expect(certificates.find((file) => file.file_name === 'Nouveau certificat.pdf')?.service_version).toBe(2);

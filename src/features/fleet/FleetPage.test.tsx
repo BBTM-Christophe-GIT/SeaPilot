@@ -23,6 +23,9 @@ vi.mock('./fleetBrochure', () => ({ downloadFleetBrochure: vi.fn() }));
 vi.mock('./fleetLayoutQueries', () => ({ fetchFleetLayout: vi.fn(), saveFleetLayout: vi.fn() }));
 vi.mock('./fleetListPdf', () => ({ downloadFleetListPdfs: vi.fn() }));
 vi.mock('./FleetCapacityPlans', () => ({ FleetCapacityPlans: () => <section aria-label="Plans" /> }));
+vi.mock('./vesselGear', () => ({
+  fetchVesselGearForm: async () => ({ entries: [], davit: 'Bossoir tribord', revision: 1 }),
+}));
 
 const baseVessel: FleetVessel = {
   id: 1, companyId: 1, name: 'GOURY', acronym: 'GRY', assetKind: 'vessel', typeLabel: 'Navire de charge',
@@ -84,6 +87,8 @@ describe('FleetPage', () => {
       const profile = within(await screen.findByRole('dialog', { name: 'A NAVIRE COURT' }));
       expect(profile.getByRole('tab', { name: 'Vue d’ensemble' })).toHaveAttribute('aria-selected', 'true');
       expect(profile.getByRole('heading', { name: 'Capacités' })).toBeVisible();
+      expect(await profile.findByRole('region', { name: 'LSA' })).toHaveTextContent('Bossoir tribord');
+      expect(profile.getByRole('region', { name: 'Apparaux de levage' })).toBeVisible();
       expect(profile.getByRole('button', { name: 'Éditer brochure' })).toBeVisible();
       expect(profile.queryByRole('button', { name: 'Modifier' })).not.toBeInTheDocument();
       expect(fetchPlanningP11Data).not.toHaveBeenCalled();

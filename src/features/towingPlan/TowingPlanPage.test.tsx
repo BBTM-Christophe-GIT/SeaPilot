@@ -4,6 +4,9 @@ import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { downloadBlob } from '../../lib/elementPng';
 import type { AppShellOutletContext } from '../shell/AppShell';
+import { fetchVesselGear, downloadVesselProfile } from '../fleet/vesselGear';
+import { fetchTowedDrawings, downloadTowedDrawing } from '../projects/projectTowedDrawings';
+import { fetchSymbols, saveSymbols } from './towingSymbols';
 import { TowingPlanPage } from './TowingPlanPage';
 import { loadTowingAssets } from './towingPlanAssets';
 import { makeTowingDrawing } from './towingPlanDrawing';
@@ -12,6 +15,11 @@ import { newTowingPlan } from './towingPlanModel';
 import { fetchTowingPlanInventory, fetchTowingPlanVessels, type LiftingVessel, type TowingPlanItem } from './towingPlanQueries';
 import { loadPlanHistory, storePlanVersion, type TowingPlanVersion } from './towingPlanVersions';
 
+vi.mock('../fleet/vesselGear', () => ({ fetchVesselGear: vi.fn(), downloadVesselProfile: vi.fn() }));
+vi.mock('../projects/projectTowedDrawings', () => ({ fetchTowedDrawings: vi.fn(), downloadTowedDrawing: vi.fn() }));
+vi.mock('./towingSymbols', async importOriginal => ({
+  ...await importOriginal<typeof import('./towingSymbols')>(), fetchSymbols: vi.fn(), saveSymbols: vi.fn(),
+}));
 vi.mock('./towingPlanQueries', () => ({ fetchTowingPlanVessels: vi.fn(), fetchTowingPlanInventory: vi.fn() }));
 vi.mock('./towingPlanVersions', () => ({ loadPlanHistory: vi.fn(), storePlanVersion: vi.fn() }));
 vi.mock('./towingPlanAssets', () => ({ loadTowingAssets: vi.fn() }));
@@ -45,11 +53,11 @@ function version(n: number): TowingPlanVersion {
   };
 }
 
-function mount(overrides: Partial<AppShellOutletContext> = {}) {
+function mount(overrides: Partial<AppShellOutletContext> = {}, url = '/') {
   const context: AppShellOutletContext = {
     client, userId, roles: ['admin'], previewMode: false, currentPerson: null, ...overrides,
   };
-  render(<MemoryRouter><Routes><Route element={<Outlet context={context}/>}>
+  render(<MemoryRouter initialEntries={[url]}><Routes><Route element={<Outlet context={context}/>}>
     <Route index element={<TowingPlanPage/>}/>
   </Route></Routes></MemoryRouter>);
 }
@@ -59,6 +67,9 @@ const change = (field: HTMLElement, value: string) => fireEvent.change(field, { 
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(fetchSymbols).mockResolvedValue({});
+  vi.mocked(fetchVesselGear).mockResolvedValue({ gear: [], profilePath: undefined, planPath: undefined });
+  vi.mocked(fetchTowedDrawings).mockResolvedValue([]);
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
   vi.stubGlobal('URL', class extends URL {
     static createObjectURL = vi.fn(() => 'blob:preview');
@@ -80,6 +91,135 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Éditeur du plan de remorquage', () => {
+  it('assemble les trois connexions sur la plaque et conserve les matériels et leurs repères à la réouverture', async () => {
+    const items = ['Dyneema', 'Câble', 'Manille 1', 'Manille 2', 'Plaque', 'Manille 3', 'Câble 2'].map((description, i) =>
+      ({ ...shackle, id: i + 1, reference: 'R' + (i + 1), swl_tonnes: i + 1, mbl_tonnes: i + 8, description }));
+    vi.mocked(fetchTowingPlanInventory).mockResolvedValue({ vessel: rozel, items, latestInspection: null, entries: [] });
+    mount();
+    await screen.findByLabelText('Remorqueur');
+    fireEvent.click(button(/Assembler la plaque/));
+    change(screen.getByLabelText('Type du brin bâbord'), 'dyneema');
+    change(screen.getByLabelText('Type du brin tribord'), 'wire');
+    change(screen.getByLabelText('Matériel du brin bâbord'), '1');
+    expect(within(screen.getByLabelText('Matériel du brin tribord')).queryByText(/R1 ·/)).not.toBeInTheDocument();
+    change(screen.getByLabelText('Matériel du brin tribord'), '2');
+    for (const [label, id] of [['Manille bâbord', '3'], ['Manille tribord', '4'], ['Identifier la plaque', '5'], ['Manille de sortie', '6']]) {
+      const box = screen.getByRole('checkbox', { name: label }) as HTMLInputElement;
+      if (!box.checked) fireEvent.click(box);
+      change(screen.getByLabelText('Matériel · ' + label), id);
+    }
+    change(screen.getByLabelText('Liaison en sortie'), 'wire');
+    change(screen.getByLabelText('Matériel de sortie'), '7');
+    fireEvent.click(button('Appliquer l’assemblage'));
+    expect(button(/04.*Plaque triangulaire/)).toHaveTextContent('R5');
+    fireEvent.click(button(/Assembler la plaque/));
+    expect(screen.getByLabelText('Matériel du brin tribord')).toHaveValue('2');
+    expect(screen.getByLabelText('Matériel de sortie')).toHaveValue('7');
+    fireEvent.click(button('Appliquer l’assemblage'));
+    fireEvent.click(button('Enregistrer V01'));
+    await screen.findByText('Version 01 enregistrée.');
+    const { markers } = vi.mocked(storePlanVersion).mock.calls[0][7] as ReturnType<typeof newTowingPlan>;
+    expect(markers.map(m => m.symbol)).toEqual(['bridle', 'shackle', 'shackle', 'plate', 'shackle', 'wire', 'line', 'shackle', 'wire', 'winch']);
+    expect(markers[0].legSymbols).toEqual(['dyneema', 'wire']);
+    expect(markers.flatMap(m => m.items.map(i => i.id))).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(markers[3].items[0]).toMatchObject({ swl: '5 t', mbl: '12 tf' });
+  });
+
+  it('ouvre le dernier instantané du plan depuis la fiche du navire', async () => {
+    mount({}, '/?navire=2&plan=plan-rozel');
+    expect(await screen.findByLabelText('Intitulé du plan')).toHaveValue('Plan historique 2');
+    expect(button('Enregistrer V03')).toBeDisabled();
+  });
+
+  it('cible le bon navire depuis sa fiche', async () => {
+    mount({}, '/?navire=1');
+    expect(await screen.findByLabelText('Remorqueur')).toHaveValue('1');
+    expect(loadPlanHistory).toHaveBeenCalledWith(client, userId, 1);
+  });
+
+  it('partage la correspondance par catégorie et reprend les charges de chaque pièce sur une autre ligne', async () => {
+    const item = { ...shackle, mbl_tonnes: 7.5, swl_tonnes: 1.25, accessory_code: 'SH' };
+    vi.mocked(fetchTowingPlanInventory).mockResolvedValue({ vessel: rozel, items: [item], latestInspection: null, entries: [] });
+    mount();
+    await screen.findByLabelText('Remorqueur');
+    fireEvent.click(button('Symboles'));
+    change(screen.getByLabelText('Manilles'), 'plate');
+    fireEvent.click(button('Enregistrer les symboles'));
+    await screen.findByText('Symboles enregistrés pour la société.');
+    expect(saveSymbols).toHaveBeenCalledWith(client, 1, { 'lifting:SH': 'plate' });
+    fireEvent.click(button('Ajouter une ligne'));
+    fireEvent.click(screen.getByRole('checkbox', { name: /101/ }));
+    expect(screen.getByLabelText('CMU / SWL')).toHaveValue('1,25 t');
+    expect(screen.getByLabelText('CRM / MBL')).toHaveValue('7,5 tf');
+    expect(screen.getByLabelText('Nom du repère')).toHaveValue('Plaque triangulaire');
+    fireEvent.click(button('Appliquer'));
+    expect(button(/07.*Plaque triangulaire/)).toHaveTextContent('101');
+    fireEvent.click(button(/02.*Manille lyre/));
+    expect(screen.getByRole('checkbox', { name: /101/ })).toBeDisabled();
+    fireEvent.click(button('Annuler'));
+    fireEvent.click(button('Supprimer la ligne 2'));
+    fireEvent.click(button('Supprimer la ligne'));
+    expect(screen.queryByText('Ligne 2')).not.toBeInTheDocument();
+  });
+
+  it('calcule l’angle et permet de placer une bouée sur un deuxième plan renommé sans toucher au premier', async () => {
+    mount();
+    change(await screen.findByLabelText('Plans du navire'), 'plan-rozel');
+    fireEvent.click(button('Nouveau plan'));
+    fireEvent.click(button(/01.*Patte/));
+    change(screen.getByLabelText('Brin bâbord (m)'), '12,5');
+    expect(button('Appliquer')).toBeDisabled();
+    change(screen.getByLabelText('Brin tribord (m)'), '12,5');
+    change(screen.getByLabelText(/Écartement/), '12,5');
+    change(screen.getByLabelText(/Limite du montage/), '55');
+    expect(screen.getByText(/60°.*Limite dépassée/)).toBeInTheDocument();
+    fireEvent.click(button('Appliquer'));
+    fireEvent.click(button('Remorqué ou bouée'));
+    await screen.findByText(/Ajoutez une vue de dessus/);
+    change(screen.getByLabelText('Élément à gauche du plan'), 'buoy');
+    change(screen.getByLabelText(/Depuis le bord gauche/), '52');
+    fireEvent.click(button('Appliquer'));
+    fireEvent.click(button('Enregistrer V01'));
+    await screen.findByText('Version 01 enregistrée.');
+    fireEvent.click(button('Renommer'));
+    change(screen.getByLabelText('Nouveau nom'), 'Bouée de travail');
+    fireEvent.click(button('Renommer et enregistrer V02'));
+    await screen.findByText('Version 02 enregistrée.');
+    const calls = vi.mocked(storePlanVersion).mock.calls;
+    expect(calls[0][4]).not.toBe('plan-rozel');
+    expect(calls[1][4]).toEqual(calls[0][4]);
+    expect(calls[1][7]).toMatchObject({ title: 'Bouée de travail', target: { x: 52, kind: 'buoy' } });
+    expect(within(screen.getByLabelText('Plans du navire')).getAllByRole('option')).toHaveLength(2);
+  });
+
+  it('utilise les révisions du remorqué et du profil, et place les apparaux indépendamment sur chaque vue', async () => {
+    const path = '8/c3ad0a1c-6e62-4b9e-97e3-4365748c46af.png';
+    const profilePath = '2/c3ad0a1c-6e62-4b9e-97e3-4365748c46af.jpg';
+    const gear = [{ id: 'winch1', name: 'Treuil 1', details: 'Marque A', swl: '4 t' }];
+    const top = Uint8Array.of(1), side = Uint8Array.of(2), towed = Uint8Array.of(3);
+    vi.mocked(loadTowingAssets).mockResolvedValue({ drawing: top });
+    vi.mocked(fetchVesselGear).mockResolvedValue({ gear, profilePath, planPath: undefined });
+    vi.mocked(downloadVesselProfile).mockResolvedValue(side);
+    vi.mocked(fetchTowedDrawings).mockResolvedValue([{ id: 8, name: 'Ponton A', path }]);
+    vi.mocked(downloadTowedDrawing).mockResolvedValue(towed);
+    mount();
+    await screen.findByLabelText('Remorqueur');
+    fireEvent.click(button('Remorqué ou bouée'));
+    await screen.findByRole('option', { name: 'Ponton A' });
+    change(screen.getByLabelText('Élément à gauche du plan'), path);
+    change(screen.getByLabelText('Rotation vers la gauche'), '90');
+    fireEvent.click(button('Appliquer'));
+    fireEvent.click(button('Vues et apparaux'));
+    change(await screen.findByLabelText('Vues du remorqueur'), 'both');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Treuil 1/ }));
+    fireEvent.keyDown(button('Positionner Treuil 1 · Vue de profil'), { key: 'ArrowRight' });
+    fireEvent.click(button('Appliquer'));
+    await waitFor(() => expect(makeTowingDrawing).toHaveBeenLastCalledWith(expect.objectContaining({
+      view: 'both', gear: [expect.objectContaining({ profileX: 21, x: 20 })],
+      target: expect.objectContaining({ path, name: 'Ponton A', rotation: 90 }),
+    }), top, undefined, towed, side));
+  });
+
   it.each(['direction', 'armement', 'capitaine', 'marin'] as const)('refuse le profil %s avant toute lecture', role => {
     mount({ roles: [role] });
     expect(screen.getByRole('alert')).toHaveTextContent('réservé aux administrateurs');
@@ -108,10 +248,10 @@ describe('Éditeur du plan de remorquage', () => {
       expect(loadTowingAssets).toHaveBeenLastCalledWith(client, vessel.id);
       expect(screen.queryByRole('button', { name: /importer/i })).not.toBeInTheDocument();
       expect(screen.getByText('APAVE joint')).toBeInTheDocument();
-      expect(screen.getByText('Vue de pont disponible')).toBeInTheDocument();
+      expect(screen.getByText('Vue en plan disponible')).toBeInTheDocument();
       const drawing = Uint8Array.of(vessel.id);
       const plan = expect.objectContaining({ vessel: vessel.name });
-      await waitFor(() => expect(makeTowingDrawing).toHaveBeenLastCalledWith(plan, drawing, logo));
+      await waitFor(() => expect(makeTowingDrawing).toHaveBeenLastCalledWith(plan, drawing, logo, undefined, undefined));
       fireEvent.click(button('PDF unique'));
       await screen.findByText('Fichier préparé · Plan.pdf');
       expect(exportTowingPlan).toHaveBeenLastCalledWith(client, plan, expect.objectContaining({ vessel }), { drawing, apave, logo }, 'pdf');
@@ -121,7 +261,7 @@ describe('Éditeur du plan de remorquage', () => {
 
   it('signale les pièces indisponibles sans inviter à les importer', async () => {
     mount();
-    expect(await screen.findByText('Vue de pont indisponible')).toBeInTheDocument();
+    expect(await screen.findByText('Vue en plan indisponible')).toBeInTheDocument();
     expect(screen.getByText('APAVE indisponible')).toBeInTheDocument();
     expect(screen.queryByText(/importer/i)).not.toBeInTheDocument();
   });
@@ -136,7 +276,7 @@ describe('Éditeur du plan de remorquage', () => {
     expect(makeTowingDrawing).not.toHaveBeenCalled();
     fireEvent.click(button('Réessayer'));
     expect(await screen.findByText('APAVE joint')).toBeInTheDocument();
-    expect(screen.getByText('Vue de pont indisponible')).toBeInTheDocument();
+    expect(screen.getByText('Vue en plan indisponible')).toBeInTheDocument();
     expect(loadTowingAssets).toHaveBeenNthCalledWith(2, client, rozel.id);
   });
 

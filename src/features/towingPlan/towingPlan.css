@@ -17,6 +17,34 @@
 }
 .tp-layout { display: grid; grid-template-columns: minmax(270px, 26%) minmax(0, 1fr); gap: var(--sp-space-4); align-items: start; }
 .tp-sidebar.sp-panel { gap: 0; }
+.tp-sidebar header, .tp-line-head { flex-wrap: wrap; }
+.tp-line-head, .tp-symbol-row { align-items: center; gap: var(--sp-space-2); }
+.tp-line-head { display: flex; padding-block: var(--sp-space-2); justify-content: space-between; }
+.tp-sidebar h3, .tp-fields h3, .tp-geometry legend { margin: 0; font-size: .875rem; font-weight: 600; }
+.tp-fields h3 { margin-bottom: var(--sp-space-2); }
+.tp-fields .tp-symbol-row { grid-template-columns: minmax(0, 1fr) 52px minmax(190px, 42%); padding-block: var(--sp-space-1); border-top: 1px solid var(--sp-border); }
+.tp-symbol { color: var(--sp-text); align-self: center; }
+.tp-symbol-shackle { color: var(--sp-primary); }
+.tp-symbol-bridle, .tp-symbol-line, .tp-symbol-dyneema { color: var(--sp-success); }
+.tp-geometry { min-width: 0; border: 1px solid var(--sp-border); border-radius: var(--sp-control-radius); display: grid; gap: var(--sp-space-2); padding: var(--sp-space-3); margin: 0; }
+.tp-dimensions, .tp-gear-choice { display: grid; align-items: start; gap: var(--sp-space-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tp-fields label.tp-check:not(.tp-option) { display: flex; align-items: center; gap: var(--sp-space-2); }
+.tp-fields .tp-check input { width: 18px; height: 18px; accent-color: var(--sp-primary); }
+.tp-assemble.sp-button { width: 100%; margin-bottom: var(--sp-space-2); font-size: .8125rem; }
+.tp-gear-choice { grid-template-columns: minmax(210px, 1fr) minmax(0, 2fr); }
+.tp-gear-choice .tp-option { grid-template-columns: auto minmax(0, 1fr); }
+.tp-gear-choice p { font-size: .8125rem; color: var(--sp-muted); }
+.tp-place { min-width: 0; }
+.tp-view { position: relative; margin: var(--sp-space-3); }
+.tp-view img { display: block; width: 100%; }
+.tp-view button { position: absolute; inset: 0; width: 100%; height: 100%; background: transparent; padding: 0; border: none; cursor: crosshair; }
+.tp-view span { position: absolute; transform: translate(-50%, -50%); display: grid; place-items: center; background: var(--sp-text); color: var(--sp-surface); border: 1px solid var(--sp-surface); border-radius: 50%; width: 20px; height: 20px; font-size: .75rem; font-weight: 700; }
+.tp-view .is-selected { background: var(--sp-primary); outline: 2px solid var(--sp-focus); }
+.tp-position { width: min(100%, 360px); margin-inline: auto; color: var(--sp-muted); }
+.tp-fields input[type=range] { accent-color: var(--sp-primary); }
+.tp-fields input[readonly] { color: var(--sp-muted); }
+.tp-fields section { min-width: 0; }
+.tp-sidebar section { min-width: 0; }
 .tp-plan header, .tp-sidebar header { justify-content: space-between; }
 .tp-sidebar header { margin-bottom: var(--sp-space-2); }
 .tp-workspace h2 { font-size: 1rem; margin: 0; }
@@ -57,7 +85,14 @@
   .tp-workspace .sp-panel { padding: var(--sp-space-3); }
 }
 @media (max-width: 560px) {
-  .tp-workspace .planning-module-toolbar.is-single-row .planning-ribbon-actions { grid-template-rows: repeat(2, 65px); }
+  .tp-fields .tp-symbol-row { grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-space-1); }
+  .tp-symbol-row select { grid-column: 1 / -1; }
+  .tp-gear-choice, .tp-dimensions { grid-template-columns: minmax(0, 1fr); }
+  .tp-workspace .planning-ribbon-scroll { display: grid; grid-template-columns: 2fr 2fr 1fr; }
+  .tp-workspace .planning-ribbon-group { min-width: 0; padding-inline: 1px; }
+  .tp-workspace .planning-module-toolbar.is-single-row .planning-ribbon-actions { grid-template-rows: repeat(2, 68px); grid-auto-columns: minmax(0, 1fr); gap: 0; }
+  .tp-workspace .planning-ribbon-command { width: 100%; min-width: 0; padding-inline: 1px; }
+  .tp-workspace .planning-ribbon-command-label { overflow-wrap: anywhere; max-width: 100%; }
   .tp-option { grid-template-columns: auto minmax(3rem, auto) minmax(0, 1fr); gap: var(--sp-space-2); }
   .tp-option > small { grid-column: 3; }
   .tp-summary { gap: var(--sp-space-2); }

@@ -36,6 +36,8 @@ begin
   assert not has_function_privilege('anon', 'public.save_towing_plan_version(bigint,uuid,integer,text,jsonb)', 'EXECUTE');
   assert not has_function_privilege('anon', 'private.save_towing_plan_version(bigint,uuid,integer,text,jsonb)', 'EXECUTE');
   assert not has_table_privilege('authenticated', 'public.towing_plan_versions', 'INSERT,UPDATE,DELETE,TRUNCATE');
+  assert not has_table_privilege('anon', 'public.towing_category_symbols', 'SELECT,INSERT,UPDATE,DELETE');
+  assert not has_table_privilege('authenticated', 'public.towing_category_symbols', 'DELETE,TRUNCATE');
   insert into public.companies(code, name) values ('towing-plans', 'Towing fixture') returning id into company;
   insert into public.companies(code, name) values ('towing-plans-other', 'Other fixture') returning id into other_company;
   insert into public.vessels(company_id, name, acronym, active) values (company, 'LANDEMER', 'TL1', true) returning id into landemer;
@@ -89,6 +91,30 @@ begin
     perform set_config('request.jwt.claim.sub', actor::text, true);
     perform set_config('request.jwt.claims', json_build_object('sub', actor, 'role', 'authenticated')::text, true);
     execute 'set local role authenticated';
+
+    if profile_role = 'admin' then
+      insert into public.towing_category_symbols values (company, 'lifting:SH', 'shackle');
+      insert into public.towing_category_symbols values (company, 'lifting:SH', 'plate')
+        on conflict (company_id,category) do update set symbol = excluded.symbol;
+      assert (select symbol = 'plate' from public.towing_category_symbols where company_id = company and category = 'lifting:SH');
+      begin
+        insert into public.towing_category_symbols values (other_company, 'lifting:SH', 'hook');
+        raise exception 'cross-company symbol change';
+      exception when insufficient_privilege then null;
+      end;
+      begin
+        insert into public.towing_category_symbols values (company, 'towing:textile_line', 'bad');
+        raise exception 'invalid symbol accepted';
+      exception when check_violation then null;
+      end;
+    else
+      assert not exists(select from public.towing_category_symbols);
+      begin
+        insert into public.towing_category_symbols values (company, 'towing:textile_line', 'dyneema');
+        raise exception 'unauthorized symbol change';
+      exception when insufficient_privilege then null;
+      end;
+    end if;
 
     if profile_role = 'admin' then
       begin

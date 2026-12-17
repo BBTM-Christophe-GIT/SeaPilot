@@ -1,9 +1,14 @@
 import type { TowingPlanItem } from './towingPlanQueries';
+import type { TowedDrawing } from '../projects/projectTowedDrawings';
 
 export const symbols = {
   bridle: 'Patte d’oie', shackle: 'Manille', line: 'Cordage', wire: 'Câble', winch: 'Treuil',
+  dyneema: 'Dyneema', hook: 'Croc', chain: 'Chaîne', plate: 'Plaque triangulaire',
 } as const;
 export type SymbolKind = keyof typeof symbols;
+export const ropeSymbols = ['dyneema', 'wire', 'line', 'chain'] as const;
+export type RopeSymbol = typeof ropeSymbols[number];
+export type Leg = 'port' | 'starboard';
 export interface Equipment {
   id: number;
   reference: string;
@@ -12,7 +17,22 @@ export interface Equipment {
   assignment: number;
   description: string;
   swl: string;
+  mbl?: string;
+  bridleSide?: Leg;
 }
+
+export interface Bridle {
+  port?: number;
+  starboard?: number;
+  spacing?: number;
+  limit?: number;
+}
+
+export type TowTarget = {
+  x: number;
+  y: number;
+  rotation: 0 | 90 | 180 | 270;
+} & ({ kind: 'buoy'; name: string } | ({ kind: 'towed' } & TowedDrawing));
 
 export interface Marker {
   symbol: SymbolKind;
@@ -21,6 +41,21 @@ export interface Marker {
   details: string;
   capacity: string;
   breaking: string;
+  bridle?: Bridle;
+  manualSymbol?: boolean;
+  leg?: Leg;
+  legSymbols?: [RopeSymbol, RopeSymbol];
+}
+
+export interface GearMarker {
+  id: string;
+  name: string;
+  details: string;
+  swl: string;
+  x: number;
+  y: number;
+  profileX: number;
+  profileY: number;
 }
 
 export interface TowingDraft {
@@ -30,6 +65,45 @@ export interface TowingDraft {
   orientation: 0 | 180;
   version: number;
   markers: Marker[];
+  extraLines?: Marker[][];
+  target?: TowTarget;
+  view?: 'plan' | 'profile' | 'both';
+  gear?: GearMarker[];
+  profilePath?: string;
+  planPath?: string;
+}
+
+export const MAX_MARKERS = 10;
+export const MAX_EXTRA_LINES = 2;
+export const targetBounds = { x: [40, 56], y: [93, 165] } as const;
+
+export function allMarkers(plan: TowingDraft) {
+  return [plan.markers, ...plan.extraLines ?? []].flat();
+}
+
+// True included angle of the triangle of taut, straight legs, not the
+// apparent angle on the unscaled drawing. Reject flat/impossible triangles.
+export function bridleAngle(row: Marker): number | null {
+  if (row.symbol !== 'bridle' || !row.bridle) return null;
+  const { port: a, starboard: b, spacing: d } = row.bridle;
+  if (!a || !b || !d || ![a, b, d].every(n => Number.isFinite(n) && n > 0)
+    || d <= Math.abs(a - b) || d >= a + b) return null;
+  const cosine = (a * a + b * b - d * d) / (2 * a * b);
+  return Math.acos(Math.min(1, Math.max(-1, cosine))) * 180 / Math.PI;
+}
+
+export function bridleLimitExceeded(row: Marker) {
+  const angle = bridleAngle(row);
+  return angle !== null && row.bridle?.limit != null && angle > row.bridle.limit + 1e-8;
+}
+
+export function bridleError(row: Marker) {
+  if (!row.bridle) return '';
+  const { limit, port, starboard, spacing } = row.bridle;
+  if (limit != null && (!Number.isFinite(limit) || limit <= 0 || limit >= 180)) return 'La limite doit être comprise entre 0° et 180° exclus.';
+  if ([port, starboard, spacing].every(value => value == null)) return '';
+  if ([port, starboard, spacing].some(value => value == null)) return 'Indiquez les deux longueurs et l’écartement pour calculer l’angle.';
+  return bridleAngle(row) === null ? 'Les trois dimensions doivent former un triangle non aplati.' : '';
 }
 
 export function marker(symbol: SymbolKind, name: string = symbols[symbol]): Marker {
@@ -53,7 +127,7 @@ export function equipmentSnapshot(item: TowingPlanItem): Equipment {
   return {
     id: item.id, reference: item.reference, kind: item.kind, service: item.service_version ?? 1,
     assignment: item.assignment_version ?? 1, description: item.description || item.material_type,
-    swl: item.swl_tonnes == null ? '' : item.swl_tonnes.toLocaleString('fr-FR') + ' t',
+    swl: forceLabel(item.swl_tonnes, 't'), mbl: forceLabel(item.mbl_tonnes, 'tf'),
   };
 }
 
@@ -66,9 +140,20 @@ export function selectEquipment(row: Marker, items: Equipment[]): Marker {
   return { ...row, items, details: '', capacity: '', breaking: '' };
 }
 
+function forceLabel(value: number | null | undefined, unit: string) {
+  return value == null ? '' : value.toLocaleString('fr-FR', { maximumSignificantDigits: 17 }) + ' ' + unit;
+}
+
 export function markerCapacity(row: Marker) {
-  if (row.capacity) return row.capacity;
-  const values = row.items.map(item => item.swl || '-');
+  return row.capacity || pieceValues(row, 'swl');
+}
+
+export function markerBreaking(row: Marker) {
+  return row.breaking || pieceValues(row, 'mbl');
+}
+
+function pieceValues(row: Marker, field: 'swl' | 'mbl') {
+  const values = row.items.map(item => item[field] || '-');
   if (values.every(value => value === '-')) return '';
   return values.length === 2 && values[0] === values[1] ? values[0] + ' / pièce' : values.join(' / ');
 }
@@ -77,15 +162,56 @@ export function markerDetails(row: Marker) {
   return row.details || [...new Set(row.items.map(item => item.description))].join(' / ');
 }
 
+function validTarget(target: TowTarget) {
+  return target && typeof target.name === 'string' && target.name.trim()
+    && [0, 90, 180, 270].includes(target.rotation)
+    && (['x', 'y'] as const).every(k => Number.isFinite(target[k])
+      && target[k] >= targetBounds[k][0] && target[k] <= targetBounds[k][1])
+    && (target.kind === 'buoy' || (target.kind === 'towed' && Number.isSafeInteger(target.id)
+      && typeof target.path === 'string' && /^\d+\/[a-f0-9-]{36}\.(png|jpe?g)$/i.test(target.path)));
+}
+
+function validRow(row: Marker, index: number) {
+  return row && Object.hasOwn(symbols, row.symbol) && Array.isArray(row.items)
+    && row.items.length <= 2 && [row.name, row.details, row.capacity, row.breaking].every(field => typeof field === 'string')
+    && (row.symbol !== 'bridle' || index === 0)
+    && (row.leg === undefined || (row.symbol === 'shackle' && ['port', 'starboard'].includes(row.leg)))
+    && (row.legSymbols === undefined || (row.symbol === 'bridle' && Array.isArray(row.legSymbols)
+      && row.legSymbols.length === 2 && row.legSymbols.every(s => ropeSymbols.includes(s))))
+    && (row.bridle === undefined || (row.symbol === 'bridle' && !!row.bridle
+      && typeof row.bridle === 'object' && !Array.isArray(row.bridle) && !bridleError(row)))
+    && row.items.every((item: Equipment) => item && Number.isSafeInteger(item.id)
+      && (item.mbl === undefined || typeof item.mbl === 'string')
+      && [item.swl, item.description, item.reference].every(field => typeof field === 'string'));
+}
+
+function validLine(rows: Marker[]) {
+  if (!Array.isArray(rows) || !rows.length || !rows.every(validRow)) return false;
+  return rows.every((row, i) => !row.leg || (rows[0].symbol === 'bridle'
+    && (i === 1 || (i === 2 && rows[1].leg === 'port' && row.leg === 'starboard'))));
+}
+
+function validGear(item: GearMarker) {
+  return item && [item.id, item.name, item.details, item.swl].every(field => typeof field === 'string')
+    && [item.x, item.y, item.profileX, item.profileY].every(value => Number.isFinite(value) && value >= 0 && value <= 100);
+}
+
 export function readTowingPlan(payload: unknown, vessel: string) {
   const draft = payload as TowingDraft;
   if (!draft || draft.vessel !== vessel || typeof draft.title !== 'string'
     || (draft.orientation !== undefined && draft.orientation !== 0 && draft.orientation !== 180)
-    || !Array.isArray(draft.markers) || draft.markers.length < 2 || draft.markers.length > 10
-    || draft.markers.some(row => !row || !Object.hasOwn(symbols, row.symbol) || !Array.isArray(row.items)
-      || row.items.length > 2 || [row.name, row.details, row.capacity, row.breaking].some(field => typeof field !== 'string')
-      || row.items.some((item: Equipment) => !item || !Number.isSafeInteger(item.id)
-        || [item.swl, item.description, item.reference].some(field => typeof field !== 'string')))) {
+    || (draft.target !== undefined && !validTarget(draft.target))
+    || (draft.view !== undefined && !['plan', 'profile', 'both'].includes(draft.view))
+    || (draft.planPath !== undefined && typeof draft.planPath !== 'string')
+    || (draft.profilePath !== undefined && typeof draft.profilePath !== 'string')
+    || ((draft.view === 'profile' || draft.view === 'both') && !draft.profilePath)
+    || (draft.gear !== undefined && (!Array.isArray(draft.gear) || draft.gear.length > 10 || !draft.gear.every(validGear)))
+    || !validLine(draft.markers) || draft.markers.length < 2
+    || draft.markers.at(-1)?.symbol !== 'winch' || draft.markers.slice(0, -1).some(row => row.symbol === 'winch')
+    || (draft.extraLines !== undefined && (!Array.isArray(draft.extraLines) || draft.extraLines.length > MAX_EXTRA_LINES
+      || draft.extraLines.some(line => !validLine(line)
+        || line.some(row => row.symbol === 'winch'))))
+    || allMarkers(draft).length > MAX_MARKERS) {
     throw new Error('Cette version ne correspond pas au navire ou au format du plan.');
   }
   // Snapshots created before the orientation selector used the source image as supplied.

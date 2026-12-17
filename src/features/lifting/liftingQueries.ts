@@ -29,11 +29,11 @@ export async function fetchLiftingCanStart(client: SupabaseClient): Promise<bool
   if (error) throw error;
   return data === true;
 }
-export async function replaceLiftingItem(client: SupabaseClient, item: LiftingItem, date: string, files: File[] = []) {
+export async function replaceLiftingItem(client: SupabaseClient, item: LiftingItem, date: string, files: File[] = [], mbl: number | null = null) {
   files.forEach(validateLiftingCertificate);
   const certificates: UploadedLiftingCertificate[] = [];
   for (const file of files) certificates.push(await uploadLiftingCertificate(client, item, file, (item.service_version ?? 1) + 1));
-  const { error } = await client.rpc('replace_lifting_item', { p_id: item.id, p_service_version: item.service_version ?? 1, p_commissioned_on: date, p_certificates: certificates });
+  const { error } = await client.rpc('replace_lifting_item', { p_id: item.id, p_service_version: item.service_version ?? 1, p_commissioned_on: date, p_certificates: certificates, p_mbl_tonnes: mbl });
   if (error) throw error;
 }
 

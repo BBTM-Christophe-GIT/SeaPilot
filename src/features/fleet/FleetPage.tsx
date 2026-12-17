@@ -26,6 +26,8 @@ import { DEFAULT_FLEET_LAYOUT, hasValidEnglishBrochureMissions, type FleetBrochu
 import { fetchFleetLayout, saveFleetLayout } from './fleetLayoutQueries';
 import { resolveFleetCoverPhotos } from './fleetMedia';
 import { FleetCapacityPlans } from './FleetCapacityPlans';
+import { VesselGearCards } from './VesselGearCards';
+import { TOWING_PLAN_ROUTE } from '../permissions/moduleAccess';
 import { FleetCapacitySectionFields } from './FleetCapacitySections';
 import { createFleetCapacitySectionDrafts, parseFleetCapacitySections, type FleetCapacitySectionDraft } from './fleetCapacityModel';
 import { FleetFuelFields, type FleetFuelDraft } from './FleetFuelFields';
@@ -442,6 +444,8 @@ export function FleetPage({ client, roles, navigator }: FleetPageProps & { navig
           <FleetVesselOverview
             vessel={selected}
             layout={selectedLayout}
+            gear={<VesselGearCards key={selected.id} client={effectiveClient} vessel={selected} canManage={canManage}
+              towingPlans={!!context?.userId && !context.previewMode && context.visibleModules?.some(module => module.key === TOWING_PLAN_ROUTE.permission)} />}
             plans={selected.assetKind === 'vessel' ? <FleetCapacityPlans key={selected.id} client={effectiveClient} vessel={selected} canManage={canManage} /> : null}
           />
         }

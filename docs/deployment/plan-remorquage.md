@@ -1,6 +1,6 @@
 # Plan de remorquage
 
-## Accès dans SeaPilot 3.142.11
+## Accès dans SeaPilot 3.143.0
 
 Dans SeaPilot, ouvrir **Opérations → Plan de remorquage** avec un compte administrateur autorisé à accéder aux opérations en mer. Sur un déploiement de prévisualisation Vercel, ouvrir directement `/modules/towingPlan` et se connecter. Le reste de la démo publique utilise ses données fictives et ne présente pas le lien. Le paramètre de démonstration ne déverrouille pas cet écran.
 
@@ -16,6 +16,32 @@ Dans SeaPilot, ouvrir **Opérations → Plan de remorquage** avec un compte admi
 
 La planche A3 paysage est hors échelle. Les positions dessinées sont indicatives et doivent être confirmées sur les plans de bord. Le module produit une préversion documentaire. Il ne valide ni le montage ni les caractéristiques mécaniques.
 
+## Dessins du navire et apparaux
+
+Dans **Flotte → Fiche du navire → Dessins du navire**, enregistrer les vues en plan (dessus) et de profil (latérale). La vue en plan d’origine reste disponible pour chaque remorqueur tant qu’aucune vue personnalisée ne la remplace. Un administrateur ayant accès au module peut ouvrir le dernier enregistrement d’un plan directement depuis cette fiche.
+
+Dans **Vues et apparaux**, choisir une vue ou les deux. L’option de profil devient disponible à l’ajout de son dessin. Cocher les équipements des cartes **Apparaux de levage** et **LSA**, sélectionner une lettre puis cliquer sur sa position dans chaque vue. Le clavier permet de déplacer la lettre par pas de 1 % avec les flèches et de 5 % avec Maj et les flèches. Vérifier les positions proposées avant export. La feuille accepte dix lettres, de A à J, dans un tableau indépendant. Le Load Chart de la grue reste accessible dans sa fiche.
+
+Pour placer un remorqué, joindre son dessin à sa fiche dans **Projets → Remorqués** puis le sélectionner dans **Remorqué ou bouée**. Régler la position du centre sur l’A3 et éventuellement faire pivoter le dessin par quart de tour. Les dessins du navire et du remorqué sont conservés par révision. Voir [la gestion des fichiers](vessel-gear-towed-drawings.md).
+
+**Plans du navire** propose la dernière version de chaque plan. **Renommer** enregistre une nouvelle version du même plan, y compris les modifications en cours. Les précédentes conservent leur intitulé. Sur un nouveau plan, le nom prend effet au premier enregistrement.
+
+## Lignes, symboles et charges
+
+**Ajouter une ligne** crée une ligne indépendante et son premier repère. Le bouton **+** complète la ligne sélectionnée. L’A3 accueille trois lignes et dix repères numérotés en tout. Les annexes suivent la numérotation continue. Supprimer une ligne retire ses éléments de cette composition et libère le matériel pour une autre ligne.
+
+**Symboles** associe un dessin à chaque catégorie de levage ou de remorque, y compris les catégories personnalisées du levage. La correspondance est commune aux administrateurs de la société. Elle s’applique au premier matériel sélectionné pour le repère. Un autre symbole peut être choisi pour ce repère uniquement. La patte d’oie se place en tête de ligne. La plaque triangulaire est une pièce distincte. La légende imprimée explicite la convention graphique locale. [ISO 1964](https://www.iso.org/standard/6692.html) décrit les symboles des plans d’ensemble des navires. Aucune conformité normative des pictogrammes du train de remorque n’est revendiquée.
+
+Chaque repère reprend la CMU et la [charge de rupture minimale documentée](lifting-minimum-breaking-load.md) de ses pièces. Un tiret indique une valeur inconnue. La CMU de deux pièces n’est pas additionnée. Un coefficient ne s’applique qu’au modèle et à la configuration documentés par le fabricant. Voir par exemple [la fiche technique d’une manille Green Pin](https://www.greenpin.com/fr/product/green-pinr-manille-droite-fn).
+
+## Angle de la patte d’oie
+
+Chaque patte d’oie montre une plaque triangulaire à trois perçages à la jonction de ses deux brins. **Assembler la plaque** permet de choisir indépendamment chaque brin et la liaison de sortie, ainsi que les manilles aux trois raccords. Cocher **Identifier la plaque** pour lui attribuer sa propre ligne dans le tableau et l’associer à un accessoire. Une plaque dessinée sans référence ne constitue pas un matériel certifié. La sortie peut aussi rejoindre directement le reste du train. Le premier repère rassemble les deux brins, dans l’ordre bâbord puis tribord. Les raccords ajoutés reçoivent leurs propres repères.
+
+Pour deux brins tendus rectilignes de longueurs utiles a et b et une distance d entre les deux attaches, l’angle inclus au sommet vaut `acos((a² + b² − d²) / (2ab)) × 180 / π`. Les trois dimensions doivent former un triangle strict. Avec des brins de 12 m et des attaches distantes de 12 m, le résultat est 60°. L’angle est indiqué en degrés sur le schéma hors échelle. Le calcul géométrique ne modélise ni la flèche, ni l’allongement en service, ni les efforts dynamiques.
+
+Le [rapport du Transport Safety Investigation Bureau de Singapour, note 61](https://www.mot.gov.sg/docs/default-source/default-document-library/capsize-of-barge-cb100-01-towed-by-asl-osprey-off-the-indian-coast.pdf#page=34) cite une plage usuelle de 45° à 60° selon DNV-ST-N001. La limite du montage doit être établie pour le matériel et les points d’attache concernés. L’éditeur ne fixe aucune limite par défaut. Il signale les dépassements de la limite saisie dans l’éditeur, sur la planche et avant l’export.
+
 ## Contenu et traçabilité
 
 - Le tableau de la première page correspond aux repères du schéma. Les certificats PDF, PNG ou JPEG de la génération courante sont annexés dans l’ordre des repères. Les pages de certificat portent leur numéro dans un bandeau ajouté hors du contenu.
@@ -26,6 +52,8 @@ La planche A3 paysage est hors échelle. Les positions dessinées sont indicativ
 - Les éventuels fichiers de l’ancien kit local sont ignorés. Aucun accès à IndexedDB n’est nécessaire pour charger les pièces et le module ne transfère aucun fichier du navigateur vers la base.
 
 ## Déploiement
+
+Pour la version 3.143.0, appliquer dans l’ordre les migrations 20261217080001 à 20261217080004 après les deux migrations de décembre du module initial. Elles ajoutent la CRM, les dessins des remorqués, les correspondances de symboles et les équipements et dessins par navire. La table `towing_category_symbols` est protégée par société et réservée aux administrateurs. Les anciens plans restent lisibles. Exécuter les tests SQL `lifting_minimum_breaking_load_test`, `project_towed_drawings_test`, `towing_plan_versions_test` et `vessel_gear_test`.
 
 Appliquer la migration `20261216145959_towing_plan_versions.sql` avant la mise en service. Les versions partagées sont limitées aux administrateurs de la société et aux trois remorqueurs actifs. La lecture est contrôlée par RLS, les nouvelles versions passent par `save_towing_plan_version`. Les mises à jour et suppressions directes sont interdites. Deux écritures concurrentes sur la même version produisent un seul ajout et un conflit PT409.
 

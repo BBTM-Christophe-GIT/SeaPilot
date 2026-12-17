@@ -4,13 +4,17 @@ import { PDFDocument } from 'pdf-lib';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadTowingAssets } from './towingPlanAssets';
 import { exportTowingPlan, towingPlanWarnings } from './towingPlanExport';
-import { equipmentSnapshot, newTowingPlan } from './towingPlanModel';
+import { equipmentSnapshot, marker, newTowingPlan } from './towingPlanModel';
+import { downloadTowedDrawing } from '../projects/projectTowedDrawings';
+import { fetchVesselGear } from '../fleet/vesselGear';
 import {
   downloadLiftingCertificate, downloadLiftingReport, fetchTowingPlanInventory, fetchTowingPlanVessels,
   type LiftingCertificate, type TowingPlanInventory, type TowingPlanItem,
 } from './towingPlanQueries';
 
 vi.mock('./towingPlanAssets', () => ({ loadTowingAssets: vi.fn() }));
+vi.mock('../projects/projectTowedDrawings', () => ({ downloadTowedDrawing: vi.fn() }));
+vi.mock('../fleet/vesselGear', () => ({ fetchVesselGear: vi.fn() }));
 vi.mock('./towingPlanQueries', () => ({
   fetchTowingPlanVessels: vi.fn(), fetchTowingPlanInventory: vi.fn(),
   downloadLiftingCertificate: vi.fn(), downloadLiftingReport: vi.fn(),
@@ -52,6 +56,29 @@ function fixture() {
 
 describe('exportTowingPlan', () => {
   beforeEach(() => vi.resetAllMocks());
+
+  it('numérote aussi les certificats des autres lignes et contrôle le dessin du remorqué', async () => {
+    const { plan, displayed, fresh } = fixture();
+    displayed.latestInspection = fresh.latestInspection = null;
+    plan.extraLines = [[{ ...marker('dyneema'), items: plan.markers[0].items }]];
+    plan.markers[0].items = [];
+    plan.target = { kind: 'towed', id: 21, name: 'Ponton', x: 45, y: 134, rotation: 90, path: '21/11111111-2222-3333-4444-555555555555.png' };
+    vi.mocked(downloadTowedDrawing).mockResolvedValue(pixel.slice());
+    const result = await exportTowingPlan(client, plan, displayed, { targetImage: pixel }, 'zip');
+    const zip = await JSZip.loadAsync(await result.blob.arrayBuffer());
+    expect(Object.keys(zip.files)).toContain('02 - Repère 7 - A17 - Manilles - premier.pdf');
+    expect(downloadTowedDrawing).toHaveBeenCalledWith(client, plan.target);
+    await expect(exportTowingPlan(client, plan, displayed, {}, 'pdf')).rejects.toThrow('remorqué');
+  });
+
+  it('interrompt l’export si la CMU d’un treuil a changé', async () => {
+    const { plan, displayed } = fixture();
+    const winch = { id: 'winch1', name: 'Treuil 1', details: '', swl: '5 t' };
+    plan.gear = [{ ...winch, x: 25, y: 50, profileX: 25, profileY: 50 }];
+    vi.mocked(fetchVesselGear).mockResolvedValue({ gear: [{ ...winch, swl: '4 t' }], profilePath: undefined, planPath: undefined });
+    await expect(exportTowingPlan(client, plan, displayed, {}, 'pdf')).rejects.toThrow('Treuil 1 a changé');
+    expect(downloadLiftingCertificate).not.toHaveBeenCalled();
+  });
 
   it('reports an expired register and an overdue selected item separately', () => {
     const { displayed, plan } = fixture();
@@ -132,7 +159,7 @@ describe('exportTowingPlan', () => {
     expect(downloadLiftingCertificate).not.toHaveBeenCalled();
   });
 
-  it.each([{ active: false }, { assignment_version: 4 }, { service_version: 3 }, { vessel_id: 9 }, { reference: 'X' }, { swl_tonnes: 10 }])(
+  it.each([{ active: false }, { assignment_version: 4 }, { service_version: 3 }, { vessel_id: 9 }, { reference: 'X' }, { swl_tonnes: 10 }, { mbl_tonnes: 30 }])(
     'rejects stale equipment %o before downloading anything', async change => {
       const { displayed, fresh, plan } = fixture();
       Object.assign(fresh.items[0], change);
