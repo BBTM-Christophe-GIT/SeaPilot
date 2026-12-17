@@ -1,5 +1,5 @@
 import type { jsPDF } from 'jspdf';
-import { drawingRatios, legGeometry, rail, sheetLayout, towAnchor, targetView, type Frame, type Lane, type SheetLayout } from './towingLayout';
+import { drawingRatios, legGeometry, rail, sheetLayout, towAnchor, targetView, type Frame, type Lane, type Projection, type SheetLayout } from './towingLayout';
 import { drawEye, drawRope, ropeDiameter } from './towingRopes';
 import { markerLabel, symbolLabel, type SymbolDesigns } from './towingSymbolCatalog';
 import { bowCurves, bowReach, bowStart } from './towingShackle';
@@ -256,7 +256,7 @@ function drawTarget(doc: jsPDF, target: TowTarget, frame: Frame, image?: Uint8Ar
 type Connector = (x: number, y: number, key: 'single' | 'port' | 'starboard') => void;
 
 function drawBridle(doc: jsPDF, parts: Junction, left: number, plate: ReturnType<typeof plateGeometry>, lane: Lane,
-  designs: SymbolDesigns, connect?: Connector) {
+  designs: SymbolDesigns, connect: Connector | undefined, showAngle: boolean) {
   const { text, line } = tools(doc);
   const { bridle, portPin, starboardPin } = parts;
   const { inputX, offset, y } = plate;
@@ -308,7 +308,7 @@ function drawBridle(doc: jsPDF, parts: Junction, left: number, plate: ReturnType
   }
   if (parts.outlet) shackle(doc, plate.outputX, y, 1, 0, outletReach, 'outlet', designs.shackle?.image);
   else line(plate.outputX + 1.15, y, plate.cx + 7.2, y, .65, ink);
-  if (angle !== null && sin > 0) {
+  if (showAngle && angle !== null && sin > 0) {
     // The lines meet at a virtual apex beyond the bores. Span their actual
     // gap while keeping the arc centred on that apex, even for narrow angles.
     const color = bridleLimitExceeded(bridle) ? warning : blue;
@@ -353,32 +353,38 @@ function bridleBrace(doc: jsPDF, left: number, right: number, top: number, depth
     .stroke().setLineJoin('miter');
 }
 
-function drawTrains(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, designs: SymbolDesigns) {
+function drawTrains(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, designs: SymbolDesigns, view: Projection) {
   const { text, line, badge } = tools(doc);
-  const { lanes, left, right, railEnd: end, tow } = sheet;
+  const { left, railEnd: end } = sheet;
+  const { lanes, tow } = view;
+  const annotated = view === sheet.main;
+  const paired = !!sheet.upper;
   const single = lanes.length === 1;
   let number = 1;
   lanes.forEach((lane, index) => {
     const { parts, start, y, winch: { x: winchX, y: winchY } } = lane;
     const main = index === 0;
     const connect: Connector | undefined = tow && ((endX, endY, key) => {
-      const anchor = towAnchor(tow, lane.settings, key, sheet.side, endY, plan.target?.kind === 'buoy');
+      const anchor = towAnchor(tow, lane.settings, key, view.side, endY, plan.target?.kind === 'buoy', view.center, view.span);
       line(anchor.x, anchor.y, endX, endY, .72, ink);
       doc.setFillColor(paper).setLineWidth(.5).circle(anchor.x, anchor.y, 1, 'FD');
     });
-    const tagY = y - (single ? 71 : lanes.length === 2 ? 39 : 27);
-    const elbow = tagY + (single ? 14 : 9);
-    const classic = single && !!parts && !connect;
+    const tagY = paired ? (single ? 105 : lane.rowY - (lanes.length === 2 ? 25 : 17))
+      : y - (single ? 71 : lanes.length === 2 ? 39 : 27);
+    const elbow = tagY + (paired ? 7 : single ? 14 : 9);
+    const classic = !paired && single && !!parts && !connect;
     if (classic) {
       doc.setLineDashPattern([3, 1, .6, 1], 0);
-      line(15, y, right - 2, y, .18);
+      line(15, y, end - 2, y, .18);
       doc.setLineDashPattern([], 0);
     }
     function leader(tagX: number, px: number, py: number, position: 'top' | 'bottom' | 'gap' | 'port' = 'top') {
       const betweenViews = position === 'gap';
-      const radius = single && !connect && !betweenViews ? 5.7 : 4.3;
+      const radius = !paired && single && !connect && !betweenViews ? 5.7 : 4.3;
       const bottom = position === 'bottom';
-      const top = bottom ? y + (single ? 56 : lanes.length === 2 ? 26 : 15.5) : betweenViews ? 105 : tagY;
+      const below = paired ? lane.rowY + (single ? 43 : lanes.length === 2 ? 19 : 11)
+        : y + (single ? 56 : lanes.length === 2 ? 26 : 15.5);
+      const top = bottom ? below : betweenViews ? 105 : tagY;
       const bend = betweenViews ? 115 : position === 'port' ? top + radius + 2.5 : elbow;
       if (bottom) line(tagX, top - radius - .3, px, py, .35, blue);
       else {
@@ -394,16 +400,13 @@ function drawTrains(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, designs: 
     if (single && winchY === y) line(lineStart, y, winchX, winchY, .78, ink);
     else {
       line(lineStart, y, end, y, .78, ink);
-      // Route the upper line through the gap to the left of the profile.
-      if (end < right && main) {
-        line(end, y, right, 119, .78, ink);
-        line(right, 119, winchX, winchY, .78, ink);
-      } else line(end, y, winchX, winchY, .78, ink);
-      if (!single) text('LIGNE ' + String(index + 1).padStart(2, '0'), end - 2, y + 11, 8, true, detail, 'right');
+      line(end, y, winchX, winchY, .78, ink);
+      if (annotated && !single) text('LIGNE ' + String(index + 1).padStart(2, '0'), end - 2, y + 11, 8, true, detail, 'right');
     }
     // Only selected hardware receives a number. The plate is always drawn.
-    if (parts) {
-      const p = drawBridle(doc, parts, left, plate, lane, designs, connect);
+    if (!parts) connect?.(start, y, 'single');
+    const p = parts && drawBridle(doc, parts, left, plate, lane, designs, connect, annotated);
+    if (annotated && parts && p) {
       // Span both legs from the eyes to the junction, before the hardware callouts.
       const radius = classic ? 5.7 : 4.3;
       // Keep the brace readable even for near-vertical legs.
@@ -425,24 +428,24 @@ function drawTrains(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, designs: 
         text((exceeded ? 'Limite dépassée' : 'Limite') + ' · ' + degrees(limit), start + 2, y + 11,
           8.5, true, exceeded ? warning : detail);
       }
-    } else connect?.(start, y, 'single');
+    }
     const { sequence, boundaries } = rail(lane, end, main);
     sequence.forEach((row, i) => {
       const outlet = i === 0 && !!parts?.outlet;
       const tagX = classic ? start + (i + 1) * (end - start) / (sequence.length + 1)
         : outlet ? start + (parts.plate ? 7.6 : 6) : start + (i + .5) * (end - start) / sequence.length;
       if (outlet) {
-        leader(tagX, plate.outputX + outletReach / 2, y - 5.2);
+        if (annotated) leader(tagX, plate.outputX + outletReach / 2, y - 5.2);
         return;
       }
       const slot = i - Number(!!parts?.outlet);
       const pos = boundaries[slot];
       const width = boundaries[slot + 1] - pos;
       const clearance = fitting(doc, row.symbol, pos, y, width, designs);
-      leader(tagX, pos + width / 2, y - clearance);
+      if (annotated) leader(tagX, pos + width / 2, y - clearance);
     });
-    if (main) leader(winchX, winchX, winchY, plan.view === 'both' ? 'gap' : 'top');
-    else doc.setFillColor(blue).circle(winchX, winchY, .84, 'F');
+    if (main && annotated) leader(winchX, winchX, winchY, paired ? 'gap' : 'top');
+    else if (view.tug) doc.setFillColor(blue).circle(winchX, winchY, .84, 'F');
   });
 }
 
@@ -506,7 +509,8 @@ function diagram(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, designs: Sym
     if (towSide) drawTarget(doc, plan.target, towSide, targetProfileImage);
     drawTarget(doc, plan.target, tow, side ? targetProfileImage : targetImage);
   }
-  drawTrains(doc, plan, sheet, designs);
+  if (sheet.upper) drawTrains(doc, plan, sheet, designs, sheet.upper);
+  drawTrains(doc, plan, sheet, designs, sheet.main);
   function caption(label: string, center: number, start: number, end: number) {
     text(label, center, 212, 9.5, true, detail, 'center');
     const gap = doc.getTextWidth(label) / 2 + 5;
@@ -600,8 +604,8 @@ export async function makeTowingDrawing(plan: TowingDraft, drawing?: Uint8Array,
   text(plan.vessel, 400, 23.2, 24, true, blue, 'right', 120);
   line(8, 32, 412, 32, .42, ink);
   text('01    /    DISPOSITION GÉNÉRALE', 16, 41, 10.2, true, blue);
-  const view = plan.view === 'both' ? 'PROFIL ET VUE EN PLAN' : plan.view === 'profile' ? 'VUE DE PROFIL' : 'VUE EN PLAN';
   const sheet = sheetLayout(plan, drawingRatios(doc, { drawing, profileImage, targetImage, targetProfileImage }));
+  const view = sheet.upper ? 'PROFIL ET VUE EN PLAN' : plan.view === 'profile' ? 'VUE DE PROFIL' : 'VUE EN PLAN';
   const scale = sheet.scale ? 'NAVIRES 1:' + sheet.scale + '  /  TRAIN HORS ÉCHELLE' : 'HORS ÉCHELLE';
   text(view + '     /     ' + scale, 403, 41, 9.5, true, detail, 'right');
   diagram(doc, plan, sheet, designs, drawing, targetImage, profileImage, targetProfileImage);

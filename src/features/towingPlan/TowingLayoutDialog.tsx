@@ -18,6 +18,7 @@ interface Props {
 }
 interface Handle {
   name: string;
+  profile?: boolean;
   point: Point;
   move: (p: Point) => void;
 }
@@ -151,23 +152,30 @@ export function TowingLayoutDialog({ plan, assets, tugLength, onSave, onClose }:
   }
   const handles: Handle[] = [];
   if (mode === 0) {
-    if (tow) {
-      const leg = legGeometry(lane, sheet.left);
-      const keys = lane.parts ? ['port', 'starboard'] as const : ['single'] as const;
-      for (const key of keys) {
-        const material = lane.parts?.bridle.legSymbols?.[key === 'port' ? 0 : 1];
-        const inset = material === 'chain' ? .45 : .95;
-        const y = lane.y + (key === 'single' ? 0 : (leg.rise + 2.82 - inset * leg.sin) * (key === 'port' ? -1 : 1));
-        const name = target?.kind === 'buoy' ? 'Bouée' : 'Remorqué';
-        handles.push({
-          name: name + (key === 'single' ? '' : key === 'port' ? ' · Bâbord' : ' · Tribord'),
-          point: towAnchor(tow, lane.settings, key, sheet.side, y, target?.kind === 'buoy'),
-          move: p => adjust({ [sheet.side ? key + 'Side' : key]: imagePoint(tow, p) }),
-        });
+    for (const view of [sheet.main, sheet.upper]) {
+      if (!view) continue;
+      const { tug, tow } = view;
+      const projected = view.lanes[line];
+      const prefix = !sheet.upper ? '' : view === sheet.upper ? 'Vue de profil · ' : 'Vue en plan · ';
+      if (tow) {
+        const leg = legGeometry(projected, sheet.left);
+        const keys = projected.parts ? ['port', 'starboard'] as const : ['single'] as const;
+        for (const key of keys) {
+          const material = projected.parts?.bridle.legSymbols?.[key === 'port' ? 0 : 1];
+          const inset = material === 'chain' ? .45 : .95;
+          const y = projected.y + (key === 'single' ? 0 : (leg.rise + 2.82 - inset * leg.sin) * (key === 'port' ? -1 : 1));
+          const name = target?.kind === 'buoy' ? 'Bouée' : 'Remorqué';
+          handles.push({
+            name: prefix + name + (key === 'single' ? '' : key === 'port' ? ' · Bâbord' : ' · Tribord'),
+            profile: view.side,
+            point: towAnchor(tow, projected.settings, key, view.side, y, target?.kind === 'buoy', view.center, view.span),
+            move: p => adjust({ [view.side ? key + 'Side' : key]: imagePoint(tow, p) }),
+          });
+        }
       }
+      if (tug) handles.push({ name: prefix + 'Remorqueur · ' + plan.vessel, point: projected.winch, profile: view.profile,
+        move: p => adjust({ [view.profile ? 'tugSide' : 'tug']: imagePoint(tug, p) }) });
     }
-    handles.push({ name: 'Remorqueur · ' + plan.vessel, point: lane.winch,
-      move: p => adjust({ [sheet.profile ? 'tugSide' : 'tug']: imagePoint(tug, p) }) });
   } else if (mode === 1) {
     const vertical = (p: Point) => decimal(clamp(p.y - lane.rowY, -lane.dy, lane.dy));
     handles.push(lane.parts ? {
@@ -224,18 +232,24 @@ export function TowingLayoutDialog({ plan, assets, tugLength, onSave, onClose }:
             <h3>{active.name}</h3>
             <p className="tp-layout-coords">X {decimal(active.point.x).toLocaleString('fr-FR')} mm · Y {decimal(active.point.y).toLocaleString('fr-FR')} mm</p>
             {mode === 0 && !tow && <small>Ajoutez un remorqué ou une bouée pour placer les attaches de gauche.</small>}
+            {mode === 0 && sheet.upper && <small>Déplacez les attaches du profil en haut et celles de la vue en plan en bas. Chaque vue conserve ses réglages.</small>}
             {mode === 1 && <small>Déplacez les jonctions pour répartir les éléments le long de la ligne.</small>}
             {mode !== 2 && <button type="button" className="sp-button sp-button--secondary" onClick={() => {
               if (mode === 1) adjust({ divisions: undefined, rise: undefined, plateOffset: undefined });
-              else adjust({ tug: undefined, tugSide: undefined, port: undefined, starboard: undefined,
-                portSide: undefined, starboardSide: undefined, single: undefined, singleSide: undefined });
-            }}>Rétablir les positions de la ligne</button>}
+              else {
+                const resetTug = (sheet.upper ? active.profile : sheet.profile) ? { tugSide: undefined } : { tug: undefined };
+                const resetTow = (sheet.upper ? active.profile : sheet.side)
+                  ? { portSide: undefined, starboardSide: undefined, singleSide: undefined }
+                  : { port: undefined, starboard: undefined, single: undefined };
+                adjust({ ...resetTug, ...resetTow });
+              }
+            }}>{mode === 0 && sheet.upper ? 'Rétablir les attaches de cette vue' : 'Rétablir les positions de la ligne'}</button>}
           </section>
           {lane.parts && <section>
             <h3>Patte d’oie</h3>
             <label>Ouverture du dessin · {degrees(angle)}
-              <input aria-label="Ouverture du dessin" type="range" min="1" max="179" step=".1" value={angle}
-                onChange={e => adjust({ angle: e.target.valueAsNumber })}/>
+              <input aria-label="Ouverture du dessin" type="range" min="1" max="179" step="any" value={angle}
+                onChange={e => adjust({ angle: decimal(e.target.valueAsNumber) })}/>
             </label>
             <div className="tp-angle-controls">
               <button type="button" className="sp-button sp-button--secondary" aria-label="Diminuer de 1°"

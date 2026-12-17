@@ -433,6 +433,8 @@ describe('projectDocumentGeneration', () => {
           breadthOverallM: 7.5,
           maxDraftM: 2.6,
           lightDisplacementT: 305,
+          hasBow: null,
+          hasSpud: null,
           flag: 'FR',
           classificationSociety: '-',
           registrationNumber: '-',

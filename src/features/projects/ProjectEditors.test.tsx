@@ -88,6 +88,8 @@ const towedAsset = {
   breadthOverallM: 8.2,
   maxDraftM: 1,
   lightDisplacementT: 700,
+  hasBow: false,
+  hasSpud: true,
   flag: 'FR',
   classificationSociety: '',
   registrationNumber: '',
@@ -791,6 +793,8 @@ describe('ProjectEditor contract hire periods', () => {
     expect(assetSelect).toHaveDisplayValue('Sans remorqué');
     await user.selectOptions(assetSelect, String(towedAsset.id));
     expect(within(assetSection).getByRole('textbox', { name: 'Nom' })).toHaveValue('DENVER');
+    expect(within(assetSection).getByLabelText('Étrave')).toHaveDisplayValue('Non');
+    expect(within(assetSection).getByLabelText('Spud')).toHaveDisplayValue('Oui');
     await user.click(screen.getByRole('button', { name: 'Enregistrer le projet' }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -831,11 +835,15 @@ describe('ProjectEditor contract hire periods', () => {
     const assetName = assetSection.getByRole('textbox', { name: 'Nom' });
     expect(assetName).toHaveValue('');
     await user.type(assetName, 'Ponton de chantier');
+    expect(assetSection.getByLabelText('Étrave')).toHaveDisplayValue('Non renseigné');
+    expect(assetSection.getByLabelText('Spud')).toHaveDisplayValue('Non renseigné');
+    await user.selectOptions(assetSection.getByLabelText('Étrave'), 'Non');
+    await user.selectOptions(assetSection.getByLabelText('Spud'), 'Oui');
     await user.click(screen.getByRole('button', { name: 'Créer le projet' }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(mutationMocks.saveProjectTowedAsset).toHaveBeenCalledExactlyOnceWith(
-      expect.anything(), expect.objectContaining({ id: null, name: 'Ponton de chantier' }),
+      expect.anything(), expect.objectContaining({ id: null, name: 'Ponton de chantier', hasBow: false, hasSpud: true }),
     );
     expect(mutationMocks.saveProjectContractDetails).toHaveBeenCalledWith(
       expect.anything(), 145, expect.objectContaining({ title: project.title }), 9,
