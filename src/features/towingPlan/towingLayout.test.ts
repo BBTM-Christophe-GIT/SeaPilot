@@ -1,0 +1,193 @@
+import type { jsPDF } from 'jspdf';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  drawingRatios, extent, imagePoint, legGeometry, lengths, mid, rail, sheetLayout, sheetPoint,
+  targetView, towAnchor, type Frame,
+} from './towingLayout';
+import {
+  bridleAngle, bridleLimitExceeded, marker, newTowingPlan, readTowingPlan, type PlanLayout, type TowingDraft,
+} from './towingPlanModel';
+
+const path = '8/a41344a2-a9f1-4ae3-9059-f48864852c0a.png';
+const profilePath = '8/f8eb47d1-1abf-46a9-9b2c-7f24a400b307.jpg';
+const ratios = { tug: .35, side: .3, target: .25, targetSide: .18 };
+
+function example(layout: PlanLayout = {}): TowingDraft {
+  return {
+    ...newTowingPlan('SUROIT'),
+    layout: { tugLengthM: 24, ...layout },
+    target: { kind: 'towed', id: 8, name: 'Ponton', path, profilePath, lengthOverallM: 80, x: 45, y: mid, rotation: 0 },
+  };
+}
+
+function checkBounds(frame: Frame) {
+  const { width, height } = extent(frame);
+  expect(frame.x - width / 2).toBeGreaterThanOrEqual(10);
+  expect(frame.x + width / 2).toBeLessThanOrEqual(410);
+  expect(frame.y - height / 2).toBeGreaterThanOrEqual(47);
+  expect(frame.y + height / 2).toBeLessThanOrEqual(207);
+}
+
+describe('Échelle commune des navires', () => {
+  it('utilise le rapport hauteur/largeur propre à chaque fichier sans supposer de vue manquante', () => {
+    const getImageProperties = vi.fn(([width, height]: Uint8Array) => ({ width, height }));
+    const doc = { getImageProperties } as unknown as jsPDF;
+    expect(drawingRatios(doc, {
+      drawing: new Uint8Array([100, 35]), profileImage: new Uint8Array([100, 30]),
+      targetImage: new Uint8Array([100, 25]), targetProfileImage: new Uint8Array([100, 18]),
+    })).toEqual(ratios);
+    expect(drawingRatios(doc, {}).tug).toBeUndefined();
+    expect(getImageProperties).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([[24, 80], [40, 12], [12, 300], [31.55, 31.55]])(
+    'conserve les longueurs de %s et %s m à la même échelle dans les quatre vues',
+    (tugLengthM, targetLengthM) => {
+      const plan = example({ tugLengthM, targetLengthM, tugCenter: { x: 0, y: 297 }, targetCenter: { x: 420, y: 0 } });
+      plan.view = 'both';
+      const { tug, tugSide, tow, towSide, scale, left, right } = sheetLayout(plan, ratios);
+      expect(scale).toBeGreaterThan(0);
+      expect(left).toBeLessThan(right);
+      // Millimetres on paper × denominator / 1000 recovers the length in metres.
+      for (const [frame, length, ratio] of [
+        [tug, tugLengthM, ratios.tug], [tugSide!, tugLengthM, ratios.side],
+        [tow!, targetLengthM, ratios.target], [towSide!, targetLengthM, ratios.targetSide],
+      ] as const) {
+        checkBounds(frame);
+        expect(frame.w * scale! / 1000).toBeCloseTo(length, 6);
+        expect(frame.h / frame.w).toBeCloseTo(ratio, 6);
+      }
+    },
+  );
+
+  it('utilise la longueur du projet ou celle du plan, jamais une échelle inventée', () => {
+    const plan = example();
+    expect(lengths(plan)).toEqual({ tug: 24, target: 80 });
+    expect(sheetLayout(plan, ratios).tow!.w / sheetLayout(plan, ratios).tug.w).toBeCloseTo(80 / 24);
+    expect(lengths(example({ targetLengthM: 42 }))).toEqual({ tug: 24, target: 42 });
+    expect(sheetLayout({ ...plan, layout: undefined }, ratios).scale).toBeUndefined();
+    expect(sheetLayout(plan, { tug: .5 }).scale).toBeUndefined();
+    expect(sheetLayout({ ...plan, view: 'both' }, { ...ratios, side: undefined }).scale).toBeUndefined();
+    expect(sheetLayout({ ...plan, target: { kind: 'buoy', name: 'B', x: 45, y: mid, rotation: 0 } }, ratios).scale).toBeUndefined();
+  });
+
+  it('choisit les vues du remorqué indépendamment du remorqueur et accepte un profil seul', () => {
+    const plan = example({ targetView: 'profile' });
+    if (plan.target?.kind !== 'towed') throw new Error('Remorqué attendu');
+    plan.target.rotation = 90;
+    const { tow, side, profile } = sheetLayout(plan, ratios);
+    expect(side).toBe(true);
+    expect(profile).toBe(false);
+    expect(tow!.rotation).toBe(0);
+    expect(tow!.h / tow!.w).toBeCloseTo(ratios.targetSide);
+    expect(targetView({ ...plan, target: { ...plan.target, profilePath: undefined } })).toBe('plan');
+    const onlySide = { ...plan, layout: { tugLengthM: 24 }, target: { ...plan.target, path: '' } };
+    expect(targetView(onlySide)).toBe('profile');
+    expect(sheetLayout(onlySide, { tug: .35, targetSide: .18 }).scale).toBeGreaterThan(0);
+    expect(readTowingPlan(onlySide, plan.vessel)).toEqual(onlySide);
+  });
+});
+
+describe('Ancrages liés aux dessins', () => {
+  it.each([
+    [0, 120, 115], [90, 95, 100], [180, 80, 125], [270, 105, 140],
+  ] as const)('retrouve le point original après une rotation de %i°', (rotation, x, y) => {
+    const frame = { x: 100, y: 120, w: 80, h: 20, rotation };
+    const position = { x: 75, y: 25 };
+    const point = sheetPoint(frame, position);
+    expect(point.x).toBeCloseTo(x);
+    expect(point.y).toBeCloseTo(y);
+    expect(imagePoint(frame, point)).toEqual(position);
+    expect(imagePoint(frame, sheetPoint(frame, { x: 111, y: -7 }))).toEqual({ x: 100, y: 0 });
+    const plan = example();
+    plan.target!.rotation = rotation;
+    const { scale, tow } = sheetLayout(plan, ratios);
+    checkBounds(tow!);
+    expect(Math.max(...Object.values(extent(tow!))) * scale! / 1000).toBeCloseTo(80);
+  });
+
+  it('suit les deux coques après translation, changement de taille et demi-tour du SUROIT', () => {
+    const line = { tug: { x: 15, y: 20 }, port: { x: 90, y: 15 }, starboard: { x: 95, y: 85 } };
+    const plan = example({ lines: [line] });
+    for (const orientation of [0, 180] as const) {
+      const layout = { ...plan.layout, targetLengthM: 36, tugCenter: { x: 360, y: 149 }, targetCenter: { x: 95, y: 90 } };
+      const { tug, tow, lanes } = sheetLayout({ ...plan, layout, orientation }, ratios);
+      expect(tug.rotation).toBe(orientation);
+      expect(imagePoint(tug, lanes[0].winch)).toEqual(line.tug);
+      for (const key of ['port', 'starboard'] as const) {
+        const point = towAnchor(tow!, line, key, false, 134, false);
+        expect(imagePoint(tow!, point)).toEqual(line[key]);
+      }
+    }
+  });
+
+  it('distingue les amarrages de profil et de plan, et place les ancrages automatiques sur le cercle de la bouée', () => {
+    const line = { tug: { x: 8, y: 12 }, tugSide: { x: 9, y: 82 }, single: { x: 74, y: 44 }, singleSide: { x: 18, y: 72 } };
+    const plan = example({ lines: [line] });
+    plan.view = 'profile';
+    const { tug, tow, lanes } = sheetLayout(plan, ratios);
+    expect(imagePoint(tug, lanes[0].winch)).toEqual(line.tugSide);
+    expect(imagePoint(tow!, towAnchor(tow!, line, 'single', true, mid, false))).toEqual(line.singleSide);
+    const buoy = { x: 40, y: mid, w: 30, h: 30, rotation: 0 };
+    for (const y of [mid - 70, mid, mid + 70]) {
+      const point = towAnchor(buoy, {}, 'single', false, y, true);
+      expect(Math.hypot(point.x - buoy.x, point.y - buoy.y)).toBeCloseTo(15, 6);
+    }
+  });
+});
+
+describe('Disposition du train de remorque', () => {
+  it.each([1, 45, 115, 179])('dessine %i° sans modifier le calcul physique ni ses alertes', angle => {
+    const plan = example({ lines: [{ angle }] });
+    const bridle = plan.markers[0];
+    bridle.bridle = { port: 3, starboard: 4, spacing: 5, limit: 80 };
+    const { left, lanes: [lane] } = sheetLayout(plan, ratios);
+    const leg = legGeometry(lane, left);
+    expect(leg.x).toBeGreaterThanOrEqual(left - .0001);
+    expect(leg.rise).toBeLessThanOrEqual(lane.maxRise + .0001);
+    expect(2 * Math.atan2(leg.rise, leg.length * leg.cos) * 180 / Math.PI).toBeCloseTo(angle, 6);
+    expect(lane.autoAngle).toBeCloseTo(90);
+    expect(bridleAngle(bridle)).toBeCloseTo(90);
+    expect(bridleLimitExceeded(bridle)).toBe(true);
+    expect(sheetLayout({ ...plan, layout: undefined }, ratios).lanes[0].angle).toBeCloseTo(90);
+  });
+
+  it('conserve les trois lignes et leurs réglages indépendants sans écraser un accessoire adjacent', () => {
+    const plan = example({ lines: [
+      { angle: 40, rise: -2, plateOffset: 4, divisions: [.1, .95] },
+      { angle: 70, rise: 2, plateOffset: -3 }, { rise: 1, divisions: [.7] },
+    ] });
+    plan.extraLines = [[marker('bridle'), marker('wire')], [marker('dyneema'), marker('hook')]];
+    const { lanes, railEnd } = sheetLayout(plan, ratios);
+    expect(lanes.map(lane => lane.y - lane.rowY)).toEqual([-2, 2, 1]);
+    expect(lanes.slice(0, 2).map(lane => lane.angle)).toEqual([40, 70]);
+    expect(lanes.slice(0, 2).map(lane => lane.start - lane.base)).toEqual([4, -3]);
+    const [main, second, third] = lanes.map((lane, i) => rail(lane, railEnd, i === 0));
+    expect(main.boundaries).toHaveLength(4);
+    expect(second.boundaries).toHaveLength(2);
+    expect(third.boundaries).toHaveLength(3);
+    expect(third.boundaries[1]).toBeCloseTo(third.boundaries[0] + .7 * (railEnd - third.boundaries[0]));
+    for (const { boundaries, min } of [main, second, third]) {
+      expect(boundaries.at(-1)).toBe(railEnd);
+      expect(min).toBeGreaterThan(0);
+      for (let i = 1; i < boundaries.length; i++) expect(boundaries[i] - boundaries[i - 1]).toBeGreaterThanOrEqual(min - .0001);
+    }
+    const restored = readTowingPlan(JSON.parse(JSON.stringify(plan)), plan.vessel);
+    expect(restored).toEqual(plan);
+    expect(sheetLayout(restored, ratios)).toEqual(sheetLayout(plan, ratios));
+  });
+
+  it('refuse les coordonnées, longueurs, angles et divisions invalides des versions sauvegardées', () => {
+    const plan = example();
+    for (const layout of [
+      null, [], { tugLengthM: -1 }, { targetLengthM: 0 }, { tugLengthM: Infinity }, { targetView: 'front' },
+      { tugCenter: { x: 425, y: 0 } }, { targetCenter: { x: 0 } }, { lines: [{}, {}, {}, {}] },
+      ...[null, { angle: 0 }, { angle: 180 }, { angle: '45' }, { plateOffset: NaN }, { rise: 180 }, { port: { x: 101, y: 8 } },
+        { tugSide: { x: -1, y: 50 } }, { singleSide: null }, { divisions: [.6, .5] }, { divisions: [1.01] },
+      ].map(line => ({ lines: [line] })),
+    ]) expect(() => readTowingPlan({ ...plan, layout }, plan.vessel)).toThrow('format du plan');
+    for (const fields of [{ profilePath: '9/' + profilePath.slice(2) }, { path: '', profilePath: undefined }, { lengthOverallM: -1 }]) {
+      expect(() => readTowingPlan({ ...plan, target: { ...plan.target, ...fields } }, plan.vessel)).toThrow('format du plan');
+    }
+  });
+});

@@ -24,8 +24,11 @@ vi.mock('./towingSymbols', async importOriginal => ({
 vi.mock('./towingSymbolCatalog', async importOriginal => ({
   ...await importOriginal<typeof import('./towingSymbolCatalog')>(), fetchSymbolCatalog: vi.fn(), saveSymbolCatalog: vi.fn(),
 }));
-vi.mock('./towingPlanQueries', () => ({ fetchTowingPlanVessels: vi.fn(), fetchTowingPlanInventory: vi.fn() }));
+vi.mock('./towingPlanQueries', async importOriginal => ({
+  ...await importOriginal<typeof import('./towingPlanQueries')>(), fetchTowingPlanVessels: vi.fn(), fetchTowingPlanInventory: vi.fn(),
+}));
 vi.mock('./towingPlanVersions', () => ({ loadPlanHistory: vi.fn(), storePlanVersion: vi.fn() }));
+vi.mock('./TowingLayoutPaper', () => ({ TowingLayoutPaper: () => null }));
 vi.mock('./towingPlanAssets', () => ({ loadTowingAssets: vi.fn() }));
 vi.mock('./towingPlanExport', () => ({ exportTowingPlan: vi.fn(), towingPlanWarnings: vi.fn() }));
 vi.mock('./towingPlanDrawing', () => ({ makeTowingDrawing: vi.fn(async () => new Uint8Array()) }));
@@ -108,7 +111,7 @@ describe('Éditeur du plan de remorquage', () => {
     await screen.findByText(/Noms et images enregistrés/);
     expect(saveSymbolCatalog).toHaveBeenCalledWith(client, 1, 0, designs);
     await waitFor(() => expect(makeTowingDrawing).toHaveBeenLastCalledWith(
-      expect.objectContaining({ symbolRevision: 1 }), undefined, undefined, undefined, undefined, designs));
+      expect.objectContaining({ symbolRevision: 1 }), undefined, undefined, undefined, undefined, designs, undefined));
     fireEvent.click(button(/Enregistrer V01/));
     await waitFor(() => expect(storePlanVersion).toHaveBeenCalledTimes(1));
     const saved = vi.mocked(storePlanVersion).mock.calls[0][7];
@@ -200,7 +203,7 @@ describe('Éditeur du plan de remorquage', () => {
     expect(screen.getByText(/60°.*Limite dépassée/)).toBeInTheDocument();
     fireEvent.click(button('Appliquer'));
     fireEvent.click(button('Remorqué ou bouée'));
-    await screen.findByText(/Ajoutez une vue de dessus/);
+    await screen.findByText(/Ajoutez une vue en plan ou de profil/);
     change(screen.getByLabelText('Élément à gauche du plan'), 'buoy');
     change(screen.getByLabelText(/Depuis le bord gauche/), '52');
     fireEvent.click(button('Appliquer'));
@@ -215,6 +218,28 @@ describe('Éditeur du plan de remorquage', () => {
     expect(calls[1][4]).toEqual(calls[0][4]);
     expect(calls[1][7]).toMatchObject({ title: 'Bouée de travail', target: { x: 52, kind: 'buoy' } });
     expect(within(screen.getByLabelText('Plans du navire')).getAllByRole('option')).toHaveLength(2);
+  });
+
+  it('enregistre les attaches et l’ouverture graphique uniquement après application', async () => {
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Disposition' }));
+    const handle = await screen.findByRole('button', { name: 'Déplacer · Remorqueur · LE ROZEL' });
+    fireEvent.keyDown(handle, { key: 'ArrowLeft', shiftKey: true });
+    const angle = screen.getByLabelText('Angle graphique en degrés');
+    change(angle, '180');
+    fireEvent.blur(angle);
+    expect(angle).toBeInvalid();
+    change(angle, '70');
+    fireEvent.click(button('Appliquer'));
+    fireEvent.click(button('Disposition'));
+    expect(screen.getByLabelText('Angle graphique en degrés')).toHaveValue(70);
+    fireEvent.click(button('Ouverture automatique'));
+    fireEvent.click(button('Annuler'));
+    fireEvent.click(button('Enregistrer V01'));
+    await screen.findByText('Version 01 enregistrée.');
+    expect(vi.mocked(storePlanVersion).mock.calls[0][7]).toMatchObject({
+      layout: { lines: [{ angle: 70, tug: { x: 46.88, y: 50 } }] },
+    });
   });
 
   it('utilise les révisions du remorqué et du profil, et place les apparaux indépendamment sur chaque vue', async () => {
@@ -242,7 +267,7 @@ describe('Éditeur du plan de remorquage', () => {
     await waitFor(() => expect(makeTowingDrawing).toHaveBeenLastCalledWith(expect.objectContaining({
       view: 'both', gear: [expect.objectContaining({ profileX: 21, x: 20 })],
       target: expect.objectContaining({ path, name: 'Ponton A', rotation: 90 }),
-    }), top, undefined, towed, side, undefined));
+    }), top, undefined, towed, side, undefined, undefined));
   });
 
   it.each(['direction', 'armement', 'capitaine', 'marin'] as const)('refuse le profil %s avant toute lecture', role => {
@@ -276,7 +301,7 @@ describe('Éditeur du plan de remorquage', () => {
       expect(screen.getByText('Vue en plan disponible')).toBeInTheDocument();
       const drawing = Uint8Array.of(vessel.id);
       const plan = expect.objectContaining({ vessel: vessel.name });
-      await waitFor(() => expect(makeTowingDrawing).toHaveBeenLastCalledWith(plan, drawing, logo, undefined, undefined, undefined));
+      await waitFor(() => expect(makeTowingDrawing).toHaveBeenLastCalledWith(plan, drawing, logo, undefined, undefined, undefined, undefined));
       fireEvent.click(button('PDF unique'));
       await screen.findByText('Fichier préparé · Plan.pdf');
       expect(exportTowingPlan).toHaveBeenLastCalledWith(client, plan, expect.objectContaining({ vessel }), { drawing, apave, logo }, 'pdf');

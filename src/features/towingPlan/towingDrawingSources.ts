@@ -6,10 +6,10 @@ import type { TowingDraft } from './towingPlanModel';
 import { fetchSymbolCatalog, type SymbolCatalog } from './towingSymbolCatalog';
 
 export type VesselGear = Awaited<ReturnType<typeof fetchVesselGear>>;
-export interface DrawingSources extends TowingAssets { logo?: Uint8Array; profileImage?: Uint8Array; targetImage?: Uint8Array; catalog?: SymbolCatalog }
+export interface DrawingSources extends TowingAssets { logo?: Uint8Array; profileImage?: Uint8Array; targetImage?: Uint8Array; targetProfileImage?: Uint8Array; catalog?: SymbolCatalog }
 
 export function drawingKey(plan: TowingDraft) {
-  return JSON.stringify([plan.planPath, plan.profilePath, plan.target?.kind === 'towed' && plan.target.path, plan.symbolRevision]);
+  return JSON.stringify([plan.planPath, plan.profilePath, plan.target?.kind === 'towed' && [plan.target.path, plan.target.profilePath], plan.symbolRevision]);
 }
 
 export function needsDrawingFiles(plan: TowingDraft) {
@@ -18,16 +18,18 @@ export function needsDrawingFiles(plan: TowingDraft) {
 
 export async function planFiles(client: SupabaseClient, vessel: { id: number; company_id: number }, plan: TowingDraft, shared: DrawingSources, current?: SymbolCatalog): Promise<DrawingSources> {
   const vesselId = vessel.id;
-  const [drawing, profileImage, targetImage, catalog] = await Promise.all([
+  const [drawing, profileImage, targetImage, targetProfileImage, catalog] = await Promise.all([
     plan.planPath ? downloadVesselProfile(client, vesselId, plan.planPath) : shared.drawing,
     plan.profilePath ? downloadVesselProfile(client, vesselId, plan.profilePath) : undefined,
-    plan.target?.kind === 'towed' ? downloadTowedDrawing(client, plan.target) : undefined,
+    plan.target?.kind === 'towed' && plan.target.path ? downloadTowedDrawing(client, plan.target) : undefined,
+    plan.target?.kind === 'towed' && plan.target.profilePath ? downloadTowedDrawing(client, plan.target, 'profile') : undefined,
     plan.symbolRevision && plan.symbolRevision === current?.revision ? current
       : plan.symbolRevision ? fetchSymbolCatalog(client, vessel.company_id, plan.symbolRevision) : undefined,
   ]);
   if ((plan.planPath && !drawing?.length) || (plan.profilePath && !profileImage?.length)
-    || (plan.target?.kind === 'towed' && !targetImage?.length)) throw new Error('Dessin absent ou incomplet.');
-  return { ...shared, drawing, profileImage, targetImage, catalog };
+    || (plan.target?.kind === 'towed' && ((plan.target.path && !targetImage?.length)
+      || (plan.target.profilePath && !targetProfileImage?.length)))) throw new Error('Dessin absent ou incomplet.');
+  return { ...shared, drawing, profileImage, targetImage, targetProfileImage, catalog };
 }
 
 export async function verifyGear(client: SupabaseClient, vesselId: number, plan: TowingDraft) {
