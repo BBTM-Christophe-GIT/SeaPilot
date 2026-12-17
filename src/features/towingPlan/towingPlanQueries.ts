@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fleetAssetKind, normalizeFleetName } from '../fleet/fleetDisplay';
 import type { LiftingCertificate } from '../lifting/liftingCertificateQueries';
-import { applyLiftingCategory, inspectionCategories } from '../lifting/liftingControls';
+import { applyLiftingCategory, inspectionCategories, type LiftingInspectionCategory } from '../lifting/liftingControls';
 import { todayLocal, type InspectionEntry, type LiftingInspection, type LiftingItem, type LiftingVessel } from '../lifting/liftingModel';
 import { fetchInspectionEntries, fetchLiftingInspectionCategories, fetchLiftingRegister, fetchLiftingVessels } from '../lifting/liftingQueries';
 import { liftingReportHistory } from '../lifting/liftingReportHistory';
@@ -16,6 +16,7 @@ export interface TowingPlanItem extends LiftingItem {
 }
 
 export interface TowingPlanInventory {
+  categories?: LiftingInspectionCategory[];
   vessel: LiftingVessel;
   items: TowingPlanItem[];
   latestInspection: LiftingInspection | null;
@@ -107,5 +108,5 @@ export async function fetchTowingPlanInventory(
       latestEntry: latestInspection && entry && sameEquipment(item, entry, latestInspection) ? entry : null,
     };
   });
-  return { vessel, items, latestInspection, entries };
+  return { vessel, items, latestInspection, entries, categories: [...catalog.values()] };
 }

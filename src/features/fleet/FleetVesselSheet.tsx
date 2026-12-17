@@ -3,6 +3,7 @@ import { Anchor, Building2, Ship } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AppDialog } from '../../components/AppDialog';
 import { FleetVesselOverview } from './FleetVesselOverview';
+import { VesselGearCards } from './VesselGearCards';
 import { fetchFleetLayout } from './fleetLayoutQueries';
 import type { FleetLayout } from './fleetLayout';
 import { fetchFleetVessel, type FleetVessel } from './fleetQueries';
@@ -46,7 +47,8 @@ export function FleetVesselSheet({ client, vesselId, vesselName, onClose }: {
           {type ? <span>{type}</span> : null}
           <span className={`fleet-status${vessel.active ? ' is-active' : ''}`}>{vessel.active ? 'Actif' : 'Retiré'}</span>
         </div>
-        <FleetVesselOverview compact layout={state.status === 'ready' ? state.layout : undefined} vessel={vessel} />
+        <FleetVesselOverview compact layout={state.status === 'ready' ? state.layout : undefined} vessel={vessel}
+          gear={<VesselGearCards key={vessel.id} client={client} vessel={vessel} canManage={false} compact />} />
       </> : state.status === 'loading' ? <p role="status">Chargement de la fiche…</p> : <>
         <p role="status">{state.status === 'error' ? 'Impossible de charger la fiche du navire.' : 'Fiche du navire indisponible.'}</p>
         {state.status === 'error' ? <button className="sp-button sp-button--secondary" onClick={() => {

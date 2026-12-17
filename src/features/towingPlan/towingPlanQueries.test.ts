@@ -79,7 +79,7 @@ describe('towing plan inventory', () => {
 
   it('supports empty registers, drafts without published reports and missing certificates', async () => {
     const { client, from } = clientFor({ lifting_inspections: [{ ...published, status: 'draft' }] });
-    expect(await fetchTowingPlanInventory(client, vessel)).toEqual({ vessel, items: [], latestInspection: null, entries: [] });
+    expect(await fetchTowingPlanInventory(client, vessel)).toEqual({ vessel, items: [], latestInspection: null, entries: [], categories: expect.any(Array) });
     expect(from).not.toHaveBeenCalledWith('lifting_inspection_entries');
     expect(from).not.toHaveBeenCalledWith('lifting_item_certificates');
     const inventory = await fetchTowingPlanInventory(clientFor({ lifting_inventory: [item] }).client, vessel);

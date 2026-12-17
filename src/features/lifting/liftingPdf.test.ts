@@ -51,11 +51,12 @@ async function readPdf(blob: Blob) {
 
 describe('recorded lifting control points in PDFs', () => {
   it('prints results and groups the frozen criteria by the equipment they apply to in a signed report', async () => {
-    const first = configuredEntry(244, recordedPoints);
+    const first = configuredEntry(244, recordedPoints, { mbl_tonnes: 32.65 });
     const second = configuredEntry(245, recordedPoints);
     const third = configuredEntry(246, [{ code: 'EG', fr: 'Point propre au troisième matériel.' }]);
     const { blob, filename } = await buildLiftingPdf(report, [first, second, third], stamp);
     const { pdf, pageText } = await readPdf(blob);
+    expect(pageText.join('')).toContain('MBL 32,65 tf');
 
     expect(filename).toBe('DEMO - Registre des Accessoires de Levage - 2026-11-29 - LEV-1.pdf');
     expect(pdf.getTitle()).toBe('Registre des Accessoires de Levage');

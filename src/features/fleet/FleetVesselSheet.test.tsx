@@ -12,12 +12,15 @@ describe('FleetVesselSheet', () => {
     }, error: null }) });
     const from = vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ eq }) });
     const onClose = vi.fn();
-    render(<FleetVesselSheet client={{ from } as unknown as SupabaseClient} onClose={onClose} vesselId={21} vesselName="GOURY" />);
+    const rpc = vi.fn().mockResolvedValue({ data: { davit: 'Bossoir bâbord', entries: [], revision: 1 } });
+    render(<FleetVesselSheet client={{ from, rpc } as unknown as SupabaseClient} onClose={onClose} vesselId={21} vesselName="GOURY" />);
 
     const sheet = await screen.findByRole('dialog', { name: 'GOURY' });
     expect(sheet).toHaveClass('app-dialog--modal');
     const dialog = within(sheet);
     expect(await dialog.findByText('750 kW')).toBeVisible();
+    expect(await dialog.findByText('Bossoir bâbord')).toBeVisible();
+    expect(dialog.queryByRole('button', { name: 'Modifier · LSA' })).not.toBeInTheDocument();
     expect(dialog.getByText('30,62 m')).toBeVisible();
     expect(dialog.getByRole('heading', { name: 'Identification maritime' })).toBeVisible();
     expect(dialog.getByRole('heading', { name: 'Dimensions et tonnage' })).toBeVisible();

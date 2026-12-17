@@ -48,7 +48,7 @@ export function createLiftingPreviewClient(options: { roles?: RoleKey[]; inspect
       date.setUTCDate(date.getUTCDate() + offset);
       commissioned = date.toISOString().slice(0, 10);
     }
-    Object.assign(item, { added_on: commissioned, commissioned_on: commissioned, service_version: 1, assignment_version: 1, inspection_due_on: annualExpiry(commissioned) });
+    Object.assign(item, { mbl_tonnes: null, added_on: commissioned, commissioned_on: commissioned, service_version: 1, assignment_version: 1, inspection_due_on: annualExpiry(commissioned) });
   });
   const counters: Record<string, number> = {};
   items.forEach((item) => { const key = `${item.vessel_id}:${item.kind}`; counters[key] = Math.max(counters[key] || 0, Number(item.reference)); });
@@ -174,11 +174,13 @@ export function createLiftingPreviewClient(options: { roles?: RoleKey[]; inspect
         const item = items.find((row) => row.id === args.p_id);
         const date = String(args.p_commissioned_on);
         if (!item?.active || item.service_version !== args.p_service_version || !date || date > todayLocal() || date < (item.commissioned_on || '')) return denied();
+        const mbl = args.p_mbl_tonnes ?? null;
+        if (mbl !== null && (typeof mbl !== 'number' || !Number.isFinite(mbl) || mbl <= 0)) return denied();
         const uploaded = (args.p_certificates || []) as UploadedLiftingCertificate[];
         if (!uploaded.length && certificates.some((file) => file.item_id === item.id && file.service_version === item.service_version)) return { data: null, error: { message: 'Joignez un nouveau certificat pour remplacer les pièces jointes existantes.' } };
         const version = (item.service_version || 1) + 1;
         if (uploaded.some((file) => !file.storage_path.startsWith(`${item.company_id}/${item.vessel_id}/${item.id}/${version}/`) || !files.has(file.storage_path))) return denied();
-        Object.assign(item, { commissioned_on: date, replaced_on: date, last_control_on: null, service_version: (item.service_version || 1) + 1, inspection_due_on: annualExpiry(date) });
+        Object.assign(item, { mbl_tonnes: mbl, commissioned_on: date, replaced_on: date, last_control_on: null, service_version: (item.service_version || 1) + 1, inspection_due_on: annualExpiry(date) });
         certificates.push(...uploaded.map((file) => ({ ...file, id: crypto.randomUUID(), item_id: item.id, service_version: version, created_at: new Date().toISOString() })));
         return { data: null, error: null };
       }
@@ -186,7 +188,9 @@ export function createLiftingPreviewClient(options: { roles?: RoleKey[]; inspect
       if (name === 'save_lifting_item') {
         if (args.p_id && !manager) return denied();
         const draft = args.p_item as Partial<LiftingItem>;
+        if (draft.mbl_tonnes != null && (!Number.isFinite(draft.mbl_tonnes) || draft.mbl_tonnes <= 0)) return denied();
         const old = items.find((i) => i.id === args.p_id);
+        if (old && draft.service_version != null && old.service_version !== draft.service_version) return denied();
         const kind = String(args.p_kind);
         const selected = categories.find((row) => row.accessory_code === draft.accessory_code);
         if (isCustomLiftingCategory(draft.accessory_code) && (!selected?.name_fr || kind !== 'lifting')) return denied();
@@ -194,7 +198,7 @@ export function createLiftingPreviewClient(options: { roles?: RoleKey[]; inspect
         const counterKey = `${args.p_vessel_id}:${kind}`;
         const reference = old && old.kind === kind ? old.reference : String(counters[counterKey] = (counters[counterKey] || 0) + 1);
         if (old) Object.assign(old, draft, { reference, kind, updated_at: nextUpdatedAt() });
-        else items.push({ ...items[0], ...draft, reference, id: Math.max(0, ...items.map((item) => item.id))+1, vessel_id: Number(args.p_vessel_id), kind,
+        else items.push({ ...items[0], mbl_tonnes: null, ...draft, reference, id: Math.max(0, ...items.map((item) => item.id))+1, vessel_id: Number(args.p_vessel_id), kind,
           added_on: todayLocal(), commissioned_on: draft.commissioned_on || todayLocal(), last_control_on: null,
           replaced_on: null, service_version: 1, assignment_version: 1, updated_at: nextUpdatedAt(), inspection_due_on: annualExpiry(todayLocal()),
         } as LiftingItem);

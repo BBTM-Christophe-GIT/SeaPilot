@@ -1,0 +1,108 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { AppDialog } from '../../components/AppDialog';
+import { VesselGearCards } from './VesselGearCards';
+import { emptyVesselGearForm, fetchVesselGear, type VesselGearForm } from './vesselGear';
+
+const vessel = { id: 21, name: 'LANDEMER' };
+const identifier = '65c471e6-17e8-4865-bead-ec81779396d9';
+const pdf = `21/${identifier}.pdf`;
+const png = `21/${identifier}.png`;
+
+function fixture(initial = emptyVesselGearForm()) {
+  let current = initial;
+  const rpc = vi.fn(async (name: string, args: { p_form: VesselGearForm; p_files: Record<string, string> }) => {
+    if (name === 'save_vessel_gear') {
+      current = { ...args.p_form, revision: current.revision + 1 };
+      if (args.p_files.loadChart) current.loadChartPath = pdf;
+      if (args.p_files.profile) current.profilePath = png;
+    }
+    return { data: current, error: null };
+  });
+  return { client: { rpc } as unknown as SupabaseClient, rpc, read: () => current };
+}
+
+const save = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Enregistrer' })).not.toBeInTheDocument());
+};
+
+describe('Fiche navire', () => {
+  it('donne accès aux dessins et à chaque dernier plan depuis la fiche du remorqueur pour un administrateur autorisé', async () => {
+    const { client } = fixture();
+    const versions = [{ plan_id: 'p1', version: 2, title: 'Port' }, { plan_id: 'p1', version: 1, title: 'Ancien nom' }];
+    const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), data: versions };
+    const from = vi.fn(() => query);
+    const admin = { ...client, from } as unknown as SupabaseClient;
+    const { rerender } = render(<VesselGearCards client={admin} vessel={vessel} canManage towingPlans/>);
+    expect(await screen.findByRole('link', { name: 'Port · V02' })).toHaveAttribute('href', '/modules/towingPlan?navire=21&plan=p1');
+    expect(query.eq).toHaveBeenCalledWith('vessel_id', vessel.id);
+    expect(screen.queryByText(/Ancien nom/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Télécharger · Vue en plan' })).toBeVisible();
+    rerender(<VesselGearCards client={admin} vessel={vessel} canManage={false} towingPlans/>);
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('conserve les ID de plusieurs treuils, du cabestan et de la grue, et associe le Load Chart à la grue', async () => {
+    const { client, read } = fixture();
+    const user = userEvent.setup();
+    render(<VesselGearCards client={client} vessel={vessel} canManage />);
+    await user.click(await screen.findByRole('button', { name: 'Modifier · Apparaux de levage' }));
+    for (const name of ['un treuil', 'un treuil', 'un cabestan', 'une grue']) {
+      await user.click(screen.getByRole('button', { name: `Ajouter ${name}` }));
+    }
+    const first = within(screen.getByRole('group', { name: 'Treuil 1' }));
+    await user.type(first.getByLabelText('Marque'), 'Fabricant');
+    await user.type(first.getByLabelText('Type'), 'Hydraulique');
+    await user.type(first.getByLabelText('CMU (t)'), '15.5');
+    await user.type(within(screen.getByRole('group', { name: 'Cabestan' })).getByLabelText('CMU (t)'), '2');
+    const crane = within(screen.getByRole('group', { name: 'Grue' }));
+    await user.type(crane.getByLabelText('Modèle'), 'Grue test');
+    await user.upload(screen.getByLabelText('Load Chart de la grue'), new File(['%PDF-1.7 fixture'], 'Grue.pdf', { type: 'application/pdf' }));
+    await save(user);
+    expect(screen.getByText('Fabricant · Hydraulique · CMU 15,5 t')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Télécharger · Load Chart de la grue' })).toBeVisible();
+    const snapshot = await fetchVesselGear(client, vessel.id);
+    expect(snapshot.gear.map(row => row.name)).toEqual(['Treuil 1', 'Treuil 2', 'Cabestan', 'Grue']);
+    expect(snapshot.gear[0]).toMatchObject({ swl: '15,5 t', details: 'Fabricant · Hydraulique' });
+    expect(snapshot.gear[2].swl).toBe('2 t');
+    await user.click(screen.getByRole('button', { name: 'Modifier · Apparaux de levage' }));
+    await user.click(screen.getByRole('button', { name: 'Retirer · Treuil 1' }));
+    await user.click(screen.getByRole('button', { name: 'Retirer · Grue' }));
+    await save(user);
+    expect(read().entries[0].id).toBe(snapshot.gear[1].id);
+    expect(read().loadChartPath).toBeUndefined();
+  });
+
+  it('préserve la fiche parente et la vue en plan lors de la modification du profil et du bossoir', async () => {
+    const { client, read } = fixture({ ...emptyVesselGearForm(), planPath: png });
+    const close = vi.fn();
+    const user = userEvent.setup();
+    render(<AppDialog title="Navire" onClose={close}><VesselGearCards client={client} vessel={vessel} canManage /></AppDialog>);
+    await user.click(await screen.findByRole('button', { name: 'Modifier · LSA' }));
+    await user.click(screen.getByLabelText('Bossoir'));
+    await user.keyboard('{Escape}');
+    expect(close).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Modifier · LSA' }));
+    await user.type(screen.getByLabelText('Bossoir'), 'Tribord');
+    await save(user);
+    await user.click(screen.getByRole('button', { name: 'Modifier · Dessins du navire' }));
+    const input = screen.getByLabelText('Vue de profil');
+    await user.upload(input, new File(['faux'], 'erreur.png', { type: 'image/png' }));
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/PNG ou JPEG/);
+    await user.upload(input, new File([new Uint8Array([137,80,78,71,13,10,26,10,0])], 'Profil.png', { type: 'image/png' }));
+    await save(user);
+    expect(read()).toMatchObject({ davit: 'Tribord', profilePath: png, planPath: png });
+  });
+
+  it('présente les données en lecture seule et limite les dessins aux remorqueurs', async () => {
+    const { client } = fixture({ ...emptyVesselGearForm(), davit: 'Bâbord', profilePath: png });
+    render(<VesselGearCards client={client} vessel={{ ...vessel, name: 'GOURY' }} canManage={false} />);
+    expect(await screen.findByText('Bâbord')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Modifier/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('Dessins du navire')).not.toBeInTheDocument();
+  });
+});

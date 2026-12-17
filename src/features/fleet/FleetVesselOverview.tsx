@@ -50,10 +50,11 @@ function PlaceOverview({ vessel, compact }: { vessel: FleetVessel; compact: bool
     icon={BadgeCheck} title="Identification" />;
 }
 
-export function FleetVesselOverview({ vessel, compact = false, plans, layout }: {
+export function FleetVesselOverview({ vessel, compact = false, plans, gear, layout }: {
   vessel: FleetVessel;
   compact?: boolean;
   plans?: ReactNode;
+  gear?: ReactNode;
   layout?: FleetLayout;
 }) {
   if (vessel.assetKind !== 'vessel') return <div className={compact ? 'fleet-vessel-sheet__sections' : 'fleet-overview'}>
@@ -77,6 +78,6 @@ export function FleetVesselOverview({ vessel, compact = false, plans, layout }: 
       fields={fields} fullWidth={section.id === 'capacities'} icon={icons[section.id] ?? BadgeCheck} title={section.label} />;
   });
 
-  if (!compact) return <div className="fleet-overview"><div className="fleet-overview-grid">{details}</div></div>;
-  return <div className="fleet-vessel-sheet__sections">{details}</div>;
+  if (!compact) return <div className="fleet-overview"><div className="fleet-overview-grid">{details}{gear}</div></div>;
+  return <div className="fleet-vessel-sheet__sections">{details}{gear}</div>;
 }

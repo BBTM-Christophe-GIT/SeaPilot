@@ -16,6 +16,7 @@ import { DEFAULT_PROCEDURE_TAGS } from '../procedures/procedureTagCatalogue';
 import { isSeaOperationPreviewProject, seaOperationPreviewDocumentLocationVisible, seaOperationPreviewRpc } from '../seaOperations/seaOperationPreview';
 import { GOURY_WEATHER_MATRIX, isVesselWeatherMatrix, cloneVesselWeatherMatrix } from '../fleet/vesselWeatherMatrix';
 import { FLEET_CAPACITY_PLANS_BUCKET } from '../fleet/fleetCapacityPlanQueries';
+import { emptyVesselGearForm, type VesselGearForm } from '../fleet/vesselGear';
 import { FLEET_CERTIFICATE_CATEGORY_CATALOG } from '../fleetCertificates/fleetCertificateCategories';
 import { parseProjectLocationPlan } from '../projects/projectLocation';
 import { DEFAULT_PROJECT_DOCUMENT_CATEGORIES, validateProjectDocumentCategories } from '../projects/projectDocumentCategories';
@@ -29,6 +30,9 @@ const PREVIEW_WRITE_ERROR = {
   message: 'Les données de cette préversion sont démonstratives et ne peuvent pas être enregistrées.',
 };
 const previewCapacityPlans = new Map<string, string>();
+const previewTowedDrawings = new Map<number, { path: string; image: string }>();
+const previewVesselGear = new Map<number, VesselGearForm>();
+const previewGearFiles = new Map<string, string>();
 
 const previewCapacityPlanStorage = {
   async list(folder: string, { limit, offset }: { limit: number; offset: number }) {
@@ -2586,6 +2590,33 @@ function previewQhsePolicyRpc(functionName: string, args: Record<string, unknown
 }
 
 function previewRpc(functionName: string, args: Record<string, unknown> = {}): object {
+  if (['get_vessel_gear', 'save_vessel_gear', 'read_vessel_gear_file'].includes(functionName)) {
+    const id = Number(args.p_vessel_id);
+    if (!previewRows('vessels').some(row => Number(row.id) === id && (!row.asset_kind || row.asset_kind === 'vessel'))) {
+      return createPreviewQuery({ data: null, error: PREVIEW_WRITE_ERROR });
+    }
+    if (functionName === 'read_vessel_gear_file') {
+      const path = String(args.p_path);
+      return createPreviewQuery({ data: path.startsWith(id + '/') ? previewGearFiles.get(path) ?? null : null, error: null });
+    }
+    const current = previewVesselGear.get(id) ?? emptyVesselGearForm();
+    if (functionName === 'get_vessel_gear') return createPreviewQuery({ data: structuredClone(current), error: null });
+    const form = structuredClone(args.p_form as VesselGearForm);
+    if (current.revision !== form.revision) {
+      return createPreviewQuery({ data: null, error: { code: 'PT409', message: 'VESSEL_GEAR_CONFLICT' } });
+    }
+    const files = args.p_files as Record<string, string>;
+    for (const key of ['profile', 'plan', 'loadChart'] as const) {
+      const file = files[key];
+      if (!file) continue;
+      const path = id + '/' + crypto.randomUUID() + (key === 'loadChart' ? '.pdf' : file.startsWith('/9j/') ? '.jpg' : '.png');
+      previewGearFiles.set(path, file);
+      form[`${key}Path`] = path;
+    }
+    form.revision++;
+    previewVesselGear.set(id, form);
+    return createPreviewQuery({ data: structuredClone(form), error: null });
+  }
   if (functionName === 'radar_safety_scores') {
     // The demonstration ledger has exposure on GOURY only and no lost-time injuries.
     const today = todayPlanningDate();
@@ -3703,6 +3734,27 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
   }
   if (functionName === 'projects_towed_assets') {
     return createPreviewQuery({ data: previewRows('project_towed_assets'), error: null });
+  }
+  if (functionName === 'projects_towed_drawings') {
+    const data = previewRows('project_towed_assets').flatMap(row => {
+      const drawing = previewTowedDrawings.get(Number(row.id));
+      return row.active && drawing ? [{ id: Number(row.id), name: row.name, path: drawing.path }] : [];
+    });
+    return createPreviewQuery({ data, error: null });
+  }
+  if (functionName === 'projects_save_towed_drawing') {
+    const id = Number(args.p_asset_id);
+    if (!previewRows('project_towed_assets').some(row => Number(row.id) === id && row.active)) {
+      return createPreviewQuery({ data: null, error: PREVIEW_WRITE_ERROR });
+    }
+    const image = String(args.p_image);
+    const path = id + '/' + crypto.randomUUID() + (image.startsWith('/9j/') ? '.jpg' : '.png');
+    previewTowedDrawings.set(id, { path, image });
+    return createPreviewQuery({ data: path, error: null });
+  }
+  if (functionName === 'projects_read_towed_drawing') {
+    const drawing = [...previewTowedDrawings.values()].find(record => record.path === args.p_path);
+    return createPreviewQuery({ data: drawing?.image ?? null, error: null });
   }
   if (functionName === 'projects_save_towed_asset') {
     const requestedId = Number(args.target_towed_asset_id || 0);
