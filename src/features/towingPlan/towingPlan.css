@@ -17,7 +17,7 @@
 }
 .tp-layout { display: grid; grid-template-columns: minmax(270px, 26%) minmax(0, 1fr); gap: var(--sp-space-4); align-items: start; }
 .tp-sidebar.sp-panel { gap: 0; }
-.tp-sidebar header, .tp-line-head { flex-wrap: wrap; }
+.tp-sidebar header, .tp-line-head, .tp-plan header, .tp-plan header .tp-arrows { flex-wrap: wrap; }
 .tp-line-head, .tp-symbol-row { align-items: center; gap: var(--sp-space-2); }
 .tp-line-head { display: flex; padding-block: var(--sp-space-2); justify-content: space-between; }
 .tp-sidebar h3, .tp-fields h3, .tp-geometry legend { margin: 0; font-size: .875rem; font-weight: 600; }

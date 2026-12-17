@@ -3,6 +3,7 @@ import { localCalendarDate } from './projectPortfolioMetrics';
 import { useProjectFavorites } from './useProjectFavorites';
 import { ProjectHistory } from './ProjectHistory';
 import { ProjectDetailMap } from './ProjectDetailMap';
+import { towedFeatureLabel } from './ProjectTowedFeatures';
 import { ProjectFuelPriceControl } from './ProjectFuelPriceControl';
 import { applyProjectFuelPrice, projectFuelPriceForVessel, type ProjectFuelPrice, type ProjectFuelReference } from './projectFuelEstimate';
 import { saveProjectFuelPrice } from './projectFuelQueries';
@@ -1002,6 +1003,8 @@ function ProjectDetail({
             { label: 'Remorqué', value: towedAsset?.name },
             { label: 'Type de remorqué', value: towedAsset?.assetType },
             { label: 'Dimensions', value: towedAsset ? `${towedAsset.lengthOverallM ?? '—'} m × ${towedAsset.breadthOverallM ?? '—'} m` : '' },
+            { label: 'Étrave', value: towedAsset ? towedFeatureLabel(towedAsset.hasBow) : '' },
+            { label: 'Spud', value: towedAsset ? towedFeatureLabel(towedAsset.hasSpud) : '' },
             { label: 'Conditions du remorqué', value: supplytime.towed_conditions, wide: true },
           ]}
           title="Parties & convoi"

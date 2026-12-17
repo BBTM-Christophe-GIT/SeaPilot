@@ -51,7 +51,7 @@ Les champs transférés sont le navire, la section/catégorie, le titre document
 3. Dès le dépôt, la nouvelle version devient courante et l’ancienne est archivée. La fiche et les dates sont mises à jour dans la même transaction.
 4. Les événements et versions restent disponibles dans `fleet_certificate_renewal_events` et `fleet_certificate_versions`.
 
-Depuis la version 3.145.0, les fonctions `plan_fleet_certificate_renewal` et `submit_fleet_certificate_renewal` suffisent pour ce parcours. Voir [Activation dès le dépôt](./fleet-certificate-pending-uploads.md) pour la reprise des fichiers en attente et les droits des profils.
+Depuis la version 3.146.2, les fonctions `plan_fleet_certificate_renewal` et `submit_fleet_certificate_renewal` suffisent pour ce parcours. Voir [Activation dès le dépôt](./fleet-certificate-pending-uploads.md) pour la reprise des fichiers en attente et les droits des profils.
 
 ## Référentiel de renommage
 

@@ -58,6 +58,24 @@ export interface GearMarker {
   profileY: number;
 }
 
+export interface Point { x: number; y: number }
+export const attachmentKeys = ['tug', 'tugSide', 'single', 'port', 'starboard', 'singleSide', 'portSide', 'starboardSide'] as const;
+export type AttachmentKey = typeof attachmentKeys[number];
+export interface LineLayout extends Partial<Record<AttachmentKey, Point>> {
+  angle?: number;
+  plateOffset?: number;
+  rise?: number;
+  divisions?: number[];
+}
+export interface PlanLayout {
+  tugLengthM?: number;
+  targetLengthM?: number;
+  targetView?: 'plan' | 'profile' | 'both';
+  tugCenter?: Point;
+  targetCenter?: Point;
+  lines?: LineLayout[];
+}
+
 export interface TowingDraft {
   title: string;
   date: string;
@@ -67,6 +85,7 @@ export interface TowingDraft {
   markers: Marker[];
   extraLines?: Marker[][];
   symbolRevision?: number;
+  layout?: PlanLayout;
   target?: TowTarget;
   view?: 'plan' | 'profile' | 'both';
   gear?: GearMarker[];
@@ -163,13 +182,36 @@ export function markerDetails(row: Marker) {
   return row.details || [...new Set(row.items.map(item => item.description))].join(' / ');
 }
 
+const within = (value: number, min: number, max: number) => Number.isFinite(value) && value >= min && value <= max;
+const validLength = (n?: number) => n === undefined || (Number.isFinite(n) && n > 0 && n <= 10000);
+
+function validLayout(layout: PlanLayout) {
+  const record = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
+  return record(layout) && validLength(layout.tugLengthM) && validLength(layout.targetLengthM)
+    && (layout.targetView === undefined || ['plan', 'profile', 'both'].includes(layout.targetView))
+    && [layout.targetCenter, layout.tugCenter].every(p => p === undefined || (p && within(p.x, 0, 420) && within(p.y, 0, 297)))
+    && (layout.lines === undefined || (Array.isArray(layout.lines) && layout.lines.length <= 1 + MAX_EXTRA_LINES
+      && layout.lines.every(line => record(line) && (line.angle === undefined || within(line.angle, 1, 179))
+        && (line.plateOffset === undefined || within(line.plateOffset, -420, 420))
+        && (line.rise === undefined || within(line.rise, -160, 160))
+        && (line.divisions === undefined || (Array.isArray(line.divisions) && line.divisions.length < MAX_MARKERS
+          && line.divisions.every((value, i, a) => within(value, 0, 1) && (!i || value > a[i - 1]))))
+        && attachmentKeys.every(key => {
+          const point = line[key];
+          return point === undefined || (point && within(point.x, 0, 100) && within(point.y, 0, 100));
+        }))));
+}
+
 function validTarget(target: TowTarget) {
+  const path = (key: string) => target.kind === 'towed' && typeof key === 'string'
+    && key.startsWith(target.id + '/') && /^\d+\/[a-f0-9-]{36}\.(png|jpe?g)$/i.test(key);
   return target && typeof target.name === 'string' && target.name.trim()
     && [0, 90, 180, 270].includes(target.rotation)
     && (['x', 'y'] as const).every(k => Number.isFinite(target[k])
       && target[k] >= targetBounds[k][0] && target[k] <= targetBounds[k][1])
-    && (target.kind === 'buoy' || (target.kind === 'towed' && Number.isSafeInteger(target.id)
-      && typeof target.path === 'string' && /^\d+\/[a-f0-9-]{36}\.(png|jpe?g)$/i.test(target.path)));
+    && (target.kind === 'buoy' || (target.kind === 'towed' && Number.isSafeInteger(target.id) && target.id > 0
+      && validLength(target.lengthOverallM) && (path(target.path) || (target.path === '' && !!target.profilePath))
+      && (target.profilePath === undefined || path(target.profilePath))));
 }
 
 function validRow(row: Marker, index: number) {
@@ -200,6 +242,7 @@ function validGear(item: GearMarker) {
 export function readTowingPlan(payload: unknown, vessel: string) {
   const draft = payload as TowingDraft;
   if (!draft || draft.vessel !== vessel || typeof draft.title !== 'string'
+    || (draft.layout !== undefined && !validLayout(draft.layout))
     || (draft.symbolRevision !== undefined && (!Number.isSafeInteger(draft.symbolRevision) || draft.symbolRevision < 1))
     || (draft.orientation !== undefined && draft.orientation !== 0 && draft.orientation !== 180)
     || (draft.target !== undefined && !validTarget(draft.target))

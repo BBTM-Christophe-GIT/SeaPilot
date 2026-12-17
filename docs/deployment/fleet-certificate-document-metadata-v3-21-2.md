@@ -18,7 +18,7 @@ La version et le fichier restent en lecture seule. Leur remplacement continue de
 
 La fonction `update_fleet_certificate_document_metadata` est exécutée avec les droits de l’utilisateur connecté. Elle contrôle l’entreprise courante et les rôles bureau avant toute modification.
 
-L’enregistrement met à jour le certificat et les dates de sa version active dans une même transaction. Il recalcule également l’état `valid`, `renew_due` ou `expired` et la date d’alarme à J-90. Les lignes sans document restent dans l’état `missing`. Depuis la version 3.145.0, [le dépôt active directement le document](./fleet-certificate-pending-uploads.md).
+L’enregistrement met à jour le certificat et les dates de sa version active dans une même transaction. Il recalcule également l’état `valid`, `renew_due` ou `expired` et la date d’alarme à J-90. Les lignes sans document restent dans l’état `missing`. Depuis la version 3.146.2, [le dépôt active directement le document](./fleet-certificate-pending-uploads.md).
 
 Les profils `capitaine` et `marin` conservent un accès en lecture seule aux informations du document.
 

@@ -33,6 +33,7 @@ import {
   type VesselRecord,
 } from './projectQueries';
 import { ProjectPortCombobox } from './ProjectPortCombobox';
+import { ProjectTowedFeatures } from './ProjectTowedFeatures';
 import { ProjectContractPreview } from './ProjectContractPreview';
 import { ProjectStoredDocumentLink } from './ProjectStoredDocumentLink';
 import { ClientLocationFields } from './ClientLocationFields';
@@ -372,6 +373,8 @@ const EMPTY_TOWED_ASSET: ProjectTowedAssetWriteInput = {
   breadthOverallM: null,
   maxDraftM: null,
   lightDisplacementT: null,
+  hasBow: null,
+  hasSpud: null,
   flag: '',
   classificationSociety: '',
   registrationNumber: '',
@@ -392,6 +395,8 @@ function towedAssetToWriteInput(asset?: ProjectTowedAssetRecord): ProjectTowedAs
     breadthOverallM: asset.breadthOverallM,
     maxDraftM: asset.maxDraftM,
     lightDisplacementT: asset.lightDisplacementT,
+    hasBow: asset.hasBow,
+    hasSpud: asset.hasSpud,
     flag: asset.flag,
     classificationSociety: asset.classificationSociety,
     registrationNumber: asset.registrationNumber,
@@ -1030,6 +1035,7 @@ export function ProjectEditor({
           <Field label="Largeur hors tout (m)"><input min="0" onChange={(event) => updateTowedAsset('breadthOverallM', optionalNumber(event.target.value))} step="0.01" type="number" value={towedAsset.breadthOverallM ?? ''} /></Field>
           <Field label="Tirant d’eau max (m)"><input min="0" onChange={(event) => updateTowedAsset('maxDraftM', optionalNumber(event.target.value))} step="0.01" type="number" value={towedAsset.maxDraftM ?? ''} /></Field>
           <Field label="Déplacement léger (T)"><input min="0" onChange={(event) => updateTowedAsset('lightDisplacementT', optionalNumber(event.target.value))} step="0.01" type="number" value={towedAsset.lightDisplacementT ?? ''} /></Field>
+          <ProjectTowedFeatures asset={towedAsset} onChange={updateTowedAsset} />
           <Field label="Pavillon"><input maxLength={2} onChange={(event) => updateTowedAsset('flag', event.target.value.toUpperCase())} placeholder="FR" value={towedAsset.flag} /></Field>
           <Field label="Société de classification"><input onChange={(event) => updateTowedAsset('classificationSociety', event.target.value)} value={towedAsset.classificationSociety} /></Field>
           <Field label="N° d’enregistrement"><input onChange={(event) => updateTowedAsset('registrationNumber', event.target.value)} value={towedAsset.registrationNumber} /></Field>

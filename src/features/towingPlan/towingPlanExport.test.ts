@@ -71,6 +71,20 @@ describe('exportTowingPlan', () => {
     await expect(exportTowingPlan(client, plan, displayed, {}, 'pdf')).rejects.toThrow('remorqué');
   });
 
+  it('exporte un profil seul et refuse tout changement de son contenu après prévisualisation', async () => {
+    const { plan, displayed, fresh } = fixture();
+    displayed.latestInspection = fresh.latestInspection = null;
+    plan.target = { kind: 'towed', id: 21, name: 'Ponton', x: 45, y: 134, rotation: 0, path: '',
+      profilePath: '21/11111111-2222-3333-4444-555555555555.png' };
+    vi.mocked(downloadTowedDrawing).mockResolvedValue(pixel.slice());
+    const result = await exportTowingPlan(client, plan, displayed, { targetProfileImage: pixel }, 'zip');
+    expect(result.blob.size).toBeGreaterThan(0);
+    expect(downloadTowedDrawing).toHaveBeenCalledTimes(1);
+    expect(downloadTowedDrawing).toHaveBeenCalledWith(client, plan.target, 'profile');
+    vi.mocked(downloadTowedDrawing).mockResolvedValue(pixel.slice(1));
+    await expect(exportTowingPlan(client, plan, displayed, { targetProfileImage: pixel }, 'pdf')).rejects.toThrow('profil a changé');
+  });
+
   it('interrompt l’export si la CMU d’un treuil a changé', async () => {
     const { plan, displayed } = fixture();
     const winch = { id: 'winch1', name: 'Treuil 1', details: '', swl: '5 t' };

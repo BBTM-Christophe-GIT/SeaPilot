@@ -15,9 +15,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { AppDialog } from '../../components/AppDialog';
-import { ProjectTowedDrawing } from './ProjectTowedDrawing';
+import { ProjectTowedDrawing, ProjectTowedThumbnail, type DrawingFiles } from './ProjectTowedDrawing';
+import { ProjectTowedFeatures, towedFeatureLabel } from './ProjectTowedFeatures';
 import {
-  fetchTowedDrawings, prepareTowedDrawing, saveTowedDrawing, validateTowedDrawing, type TowedDrawing,
+  fetchTowedDrawings, prepareTowedDrawing, saveTowedDrawings, validateTowedDrawing, type TowedDrawing,
 } from './projectTowedDrawings';
 import { ClientContactDetails } from '../../components/ClientContactDetails';
 import {
@@ -495,6 +496,8 @@ function emptyTowedAssetForm(): ProjectTowedAssetWriteInput {
     breadthOverallM: null,
     classificationSociety: '',
     flag: '',
+    hasBow: null,
+    hasSpud: null,
     hullMachineryInsurer: '',
     id: null,
     lengthOverallM: null,
@@ -516,6 +519,8 @@ function towedAssetForm(asset?: ProjectTowedAssetRecord): ProjectTowedAssetWrite
     breadthOverallM: asset.breadthOverallM,
     classificationSociety: asset.classificationSociety,
     flag: asset.flag,
+    hasBow: asset.hasBow,
+    hasSpud: asset.hasSpud,
     hullMachineryInsurer: asset.hullMachineryInsurer,
     id: asset.id,
     lengthOverallM: asset.lengthOverallM,
@@ -545,6 +550,8 @@ function TowedAssetDetails({ asset, imageUrl, children }: { asset: ProjectTowedA
         <div><dt>Largeur hors tout</dt><dd>{asset.breadthOverallM === null ? 'Non renseigné' : `${asset.breadthOverallM} m`}</dd></div>
         <div><dt>Tirant d’eau max</dt><dd>{asset.maxDraftM === null ? 'Non renseigné' : `${asset.maxDraftM} m`}</dd></div>
         <div><dt>Déplacement lège</dt><dd>{asset.lightDisplacementT === null ? 'Non renseigné' : `${asset.lightDisplacementT} T`}</dd></div>
+        <div><dt>Étrave</dt><dd>{towedFeatureLabel(asset.hasBow)}</dd></div>
+        <div><dt>Spud</dt><dd>{towedFeatureLabel(asset.hasSpud)}</dd></div>
         <div><dt>Pavillon</dt><dd>{displayValue(asset.flag)}</dd></div>
         <div><dt>Société de classification</dt><dd>{displayValue(asset.classificationSociety)}</dd></div>
         <div><dt>N° d’enregistrement</dt><dd>{displayValue(asset.registrationNumber)}</dd></div>
@@ -571,10 +578,11 @@ export function TowedAssetCatalogDialog({
   const [form, setForm] = useState<ProjectTowedAssetWriteInput>(() => towedAssetForm(availableAssets[0]));
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoRemoved, setPhotoRemoved] = useState(false);
-  const [drawingFile, setDrawingFile] = useState<File | null>(null);
+  const [drawingFiles, setDrawingFiles] = useState<DrawingFiles>({});
   const [drawings, setDrawings] = useState<TowedDrawing[]>([]);
   const [drawingError, setDrawingError] = useState(false);
-  const drawing = drawings.find(item => item.id === selectedId);
+  const drawingsById = useMemo(() => new Map(drawings.map(item => [item.id, item])), [drawings]);
+  const drawing = selectedId === null ? undefined : drawingsById.get(selectedId);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
@@ -617,7 +625,7 @@ export function TowedAssetCatalogDialog({
     const next = items.find((item) => item.id === assetId);
     setSelectedId(assetId);
     setForm(towedAssetForm(next));
-    setDrawingFile(null);
+    setDrawingFiles({});
     setPhotoFile(null);
     setPhotoRemoved(false);
     setMode('view');
@@ -628,7 +636,7 @@ export function TowedAssetCatalogDialog({
   function beginCreate() {
     setSelectedId(null);
     setForm(emptyTowedAssetForm());
-    setDrawingFile(null);
+    setDrawingFiles({});
     setPhotoFile(null);
     setPhotoRemoved(false);
     setMode('create');
@@ -639,7 +647,7 @@ export function TowedAssetCatalogDialog({
   function beginEdit() {
     if (!selected) return;
     setForm(towedAssetForm(selected));
-    setDrawingFile(null);
+    setDrawingFiles({});
     setPhotoFile(null);
     setPhotoRemoved(false);
     setMode('edit');
@@ -649,17 +657,17 @@ export function TowedAssetCatalogDialog({
 
   function cancelEdit() {
     setForm(towedAssetForm(selected));
-    setDrawingFile(null);
+    setDrawingFiles({});
     setPhotoFile(null);
     setPhotoRemoved(false);
     setMode('view');
     setErrorMessage('');
   }
 
-  function chooseDrawing(file: File | null) {
+  function chooseDrawing(view: keyof DrawingFiles, file?: File) {
     try {
       if (file) validateTowedDrawing(file);
-      setDrawingFile(file);
+      setDrawingFiles(current => ({ ...current, [view]: file }));
       setErrorMessage('');
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Impossible d’ajouter ce dessin.');
@@ -685,7 +693,10 @@ export function TowedAssetCatalogDialog({
     setSuccessMessage('');
     let uploadedPath = '';
     try {
-      const preparedDrawing = drawingFile ? await prepareTowedDrawing(drawingFile) : null;
+      const [plan, profile] = await Promise.all([
+        drawingFiles.plan && prepareTowedDrawing(drawingFiles.plan),
+        drawingFiles.profile && prepareTowedDrawing(drawingFiles.profile),
+      ]);
       const normalizedPhotoUrl = photoRemoved || photoFile ? '' : normalizeProjectCatalogUrl(form.photoUrl);
       const originalId = form.id;
       let savedId = originalId;
@@ -725,16 +736,16 @@ export function TowedAssetCatalogDialog({
       setForm(towedAssetForm(optimistic));
       setPhotoFile(null);
       setPhotoRemoved(false);
-      if (preparedDrawing) {
+      if (plan || profile) {
         // The metadata and photo have already been committed. A failed
         // drawing must not delete the photo or duplicate the asset on retry.
         try {
-          const saved = await saveTowedDrawing(client, savedId, form.name.trim(), preparedDrawing);
+          const saved = await saveTowedDrawings(client, savedId, form.name.trim(), { plan, profile });
           setDrawings(current => [saved, ...current.filter(row => row.id !== savedId)]);
-          setDrawingFile(null);
+          setDrawingFiles({});
         } catch {
           setMode('edit');
-          setErrorMessage('Fiche enregistrée, mais le dessin n’a pas pu être ajouté. Réessayez en cliquant sur Enregistrer.');
+          setErrorMessage('Fiche enregistrée. Échec de l’envoi des dessins. Cliquez sur Enregistrer pour réessayer.');
           onChanged();
           return;
         }
@@ -791,7 +802,7 @@ export function TowedAssetCatalogDialog({
             </label>
             {canManage ? <button className="project-catalog-add" disabled={isSaving} onClick={beginCreate} type="button"><Plus aria-hidden="true" size={17} />Ajouter</button> : null}
           </div>
-          <div className="project-catalog-list" role="listbox" aria-label="Remorqués">
+          <div className="project-catalog-list project-towed-list" role="listbox" aria-label="Remorqués">
             {filteredItems.map((item) => (
               <button
                 aria-selected={item.id === selectedId}
@@ -802,7 +813,7 @@ export function TowedAssetCatalogDialog({
                 role="option"
                 type="button"
               >
-                <span className="project-catalog-list-avatar"><Ship aria-hidden="true" size={17} /></span>
+                <ProjectTowedThumbnail client={client} asset={item} drawing={canManage ? drawingsById.get(item.id) : undefined}/>
                 <span><strong>{item.name}</strong><small>{[item.assetType, item.flag].filter(Boolean).join(' · ') || 'Sans caractéristiques'}</small></span>
               </button>
             ))}
@@ -837,7 +848,7 @@ export function TowedAssetCatalogDialog({
                   </div>
                 </div>
               </div>
-              <ProjectTowedDrawing client={client} drawing={drawing} file={drawingFile} onFile={chooseDrawing}
+              <ProjectTowedDrawing client={client} drawing={drawing} files={drawingFiles} onFile={chooseDrawing}
                 disabled={isSaving} listError={drawingError && !drawing && mode === 'edit'} />
               <div className="project-catalog-form-grid">
                 <label><span>Nom *</span><input autoFocus required onChange={(event) => update('name', event.target.value)} value={form.name} /></label>
@@ -846,6 +857,7 @@ export function TowedAssetCatalogDialog({
                 <label><span>Largeur hors tout (m)</span><input min="0" onChange={(event) => update('breadthOverallM', optionalNumber(event.target.value))} step="0.01" type="number" value={form.breadthOverallM ?? ''} /></label>
                 <label><span>Tirant d’eau max (m)</span><input min="0" onChange={(event) => update('maxDraftM', optionalNumber(event.target.value))} step="0.01" type="number" value={form.maxDraftM ?? ''} /></label>
                 <label><span>Déplacement lège (T)</span><input min="0" onChange={(event) => update('lightDisplacementT', optionalNumber(event.target.value))} step="0.01" type="number" value={form.lightDisplacementT ?? ''} /></label>
+                <ProjectTowedFeatures asset={form} onChange={update} disabled={isSaving} />
                 <label><span>Pavillon</span><input maxLength={2} onChange={(event) => update('flag', event.target.value.toUpperCase())} placeholder="FR" value={form.flag} /></label>
                 <label><span>Société de classification</span><input onChange={(event) => update('classificationSociety', event.target.value)} value={form.classificationSociety} /></label>
                 <label><span>N° d’enregistrement</span><input onChange={(event) => update('registrationNumber', event.target.value)} value={form.registrationNumber} /></label>

@@ -1,6 +1,6 @@
 # SeaPilot Vercel Production Notes
 
-La version **3.145.0**, build **2026-12-17.004**, active les certificats flotte dès le dépôt. Appliquer `20261217110159_fleet_certificate_direct_activation.sql` avant le client web. Le radar regroupe les accessoires de levage et les remorques et affiche les axes **Suivi des Certificats** et **SMS**. [Certificats flotte](./fleet-certificate-pending-uploads.md) · [Radar](./home-process-performance.md)
+La version **3.146.2**, build **2026-12-17.007**, active les certificats flotte dès le dépôt. Appliquer `20261217110159_fleet_certificate_direct_activation.sql` avant le client web. Le radar regroupe les accessoires de levage et les remorques et affiche les axes **Suivi des Certificats** et **SMS**. [Certificats flotte](./fleet-certificate-pending-uploads.md) · [Radar](./home-process-performance.md)
 
 La version **3.141.0**, build **2026-12-14.005**, affiche les statuts collectifs du Planning sous forme de bandes anthracite avec un texte libre. Appliquer `20261214141500_planning_collective_bands.sql` avant le déploiement. Les périodes travaillées, absences et compteurs restent indépendants de ces bandes. [Planning](../PLANNING_ARCHITECTURE.md)
 

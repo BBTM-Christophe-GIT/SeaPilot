@@ -1,11 +1,67 @@
+.project-catalog-list.project-towed-list {
+  display: grid;
+  grid-auto-rows: 58px;
+  align-content: start;
+  gap: var(--sp-space-1);
+}
+
+.project-catalog-list.project-towed-list > button {
+  box-sizing: border-box;
+  height: 58px;
+  min-height: 0;
+  grid-template-columns: 76px minmax(0, 1fr);
+  padding: var(--sp-space-2);
+}
+
+.project-towed-list .project-catalog-list-avatar {
+  width: 100%;
+  height: 40px;
+  overflow: hidden;
+  background: var(--sp-surface);
+  color: var(--sp-primary);
+}
+
+.project-towed-list .project-catalog-list-avatar img {
+  width: 100%;
+  height: 40px;
+  object-fit: contain;
+}
+
+.project-towed-list img[data-source="photo"] {
+  object-fit: cover;
+}
+
+.project-towed-drawings {
+  display: grid;
+  gap: var(--sp-space-2);
+  padding-block: var(--sp-space-4);
+  border-bottom: 1px solid var(--sp-border);
+  color: var(--sp-heading);
+  font-size: .875rem;
+}
+
+.project-towed-views {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--sp-space-3);
+}
+
 .project-towed-drawing {
-  padding-top: var(--sp-space-4);
-  flex-wrap: wrap;
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: var(--sp-space-2);
+  padding: var(--sp-space-3);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-control-radius);
+  background: var(--sp-surface-subtle);
+  overflow-wrap: anywhere;
 }
 
 .project-towed-drawing img {
-  max-width: 100%;
-  width: 240px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   height: 110px;
   object-fit: contain;
   border: 1px solid var(--sp-border);
@@ -13,13 +69,7 @@
   background: var(--sp-surface);
 }
 
-.project-towed-drawing > div {
-  min-width: 0;
-  flex: 1 1 230px;
-  overflow-wrap: anywhere;
-}
-
-.project-towed-drawing small {
+.project-towed-drawings small {
   color: var(--sp-muted);
   font-size: .8125rem;
 }
@@ -29,9 +79,7 @@
   outline-offset: 2px;
 }
 
-@media (max-width: 720px) {
-  .project-towed-drawing > div {
-    flex: none;
-    width: 100%;
-  }
+.project-towed-drawing .sp-button {
+  max-width: 100%;
+  white-space: normal;
 }

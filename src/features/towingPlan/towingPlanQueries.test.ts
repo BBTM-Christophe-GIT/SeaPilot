@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
-import { fetchTowingPlanInventory, fetchTowingPlanVessels, type LiftingVessel } from './towingPlanQueries';
+import { fetchTowingPlanInventory, fetchTowingPlanVessels, towingVesselLength, type LiftingVessel } from './towingPlanQueries';
 
 const vessel: LiftingVessel = {
   id: 8, company_id: 7, name: 'LE ROZEL', acronym: 'RZL',
@@ -32,6 +32,17 @@ function clientFor(tables: Record<string, object[]>) {
 }
 
 describe('towing plan inventory', () => {
+  it('uses the recorded overall length in metres only, never the default length used to sort the fleet', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: [{ ...vessel, length_overall: ' 19,25 m ' }] });
+    const [ship] = await fetchTowingPlanVessels({ rpc } as unknown as SupabaseClient);
+    expect(towingVesselLength(ship)).toBe(19.25);
+    expect(towingVesselLength({ ...ship, length_overall: '20.1' })).toBe(20.1);
+    expect(towingVesselLength({ ...ship, length_overall: '18 mètres' })).toBe(18);
+    for (const value of [null, '', '0', '-1', '12 cm', '20 ft', '10 x 3', 'inconnue']) {
+      expect(towingVesselLength({ ...vessel, length_overall: value })).toBeUndefined();
+    }
+  });
+
   it('only offers eligible active vessels returned by the existing role-scoped RPC', async () => {
     const rpc = vi.fn().mockResolvedValue({ data: [
       vessel, { ...vessel, id: 2, name: 'Suroît' }, { ...vessel, id: 3, name: 'Landemer' },

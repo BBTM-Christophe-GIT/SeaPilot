@@ -30,7 +30,8 @@ const PREVIEW_WRITE_ERROR = {
   message: 'Les données de cette préversion sont démonstratives et ne peuvent pas être enregistrées.',
 };
 const previewCapacityPlans = new Map<string, string>();
-const previewTowedDrawings = new Map<number, { path: string; image: string }>();
+const previewTowedDrawings = new Map<number, { path: string; profilePath?: string }>();
+const previewTowedFiles = new Map<string, string>();
 const previewVesselGear = new Map<number, VesselGearForm>();
 const previewGearFiles = new Map<string, string>();
 
@@ -972,6 +973,8 @@ const PREVIEW_ROWS: Record<string, unknown[]> = {
       breadth_overall_m: 8.2,
       max_draft_m: 1,
       light_displacement_t: 700,
+      has_bow: null,
+      has_spud: null,
       flag: 'FR',
       classification_society: null,
       registration_number: null,
@@ -3745,23 +3748,29 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
   if (functionName === 'projects_towed_drawings') {
     const data = previewRows('project_towed_assets').flatMap(row => {
       const drawing = previewTowedDrawings.get(Number(row.id));
-      return row.active && drawing ? [{ id: Number(row.id), name: row.name, path: drawing.path }] : [];
+      return row.active && drawing ? [{ id: Number(row.id), name: row.name, ...drawing,
+        ...(Number(row.length_overall_m) > 0 ? { lengthOverallM: Number(row.length_overall_m) } : {}) }] : [];
     });
     return createPreviewQuery({ data, error: null });
   }
-  if (functionName === 'projects_save_towed_drawing') {
+  if (functionName === 'projects_save_towed_drawing' || functionName === 'projects_save_towed_drawings') {
     const id = Number(args.p_asset_id);
     if (!previewRows('project_towed_assets').some(row => Number(row.id) === id && row.active)) {
       return createPreviewQuery({ data: null, error: PREVIEW_WRITE_ERROR });
     }
-    const image = String(args.p_image);
-    const path = id + '/' + crypto.randomUUID() + (image.startsWith('/9j/') ? '.jpg' : '.png');
-    previewTowedDrawings.set(id, { path, image });
-    return createPreviewQuery({ data: path, error: null });
+    const single = functionName === 'projects_save_towed_drawing';
+    const drawing = { path: '', ...previewTowedDrawings.get(id) };
+    for (const [view, image] of [['path', single ? args.p_image : args.p_plan], ['profilePath', args.p_profile]] as const) {
+      if (typeof image !== 'string' || !image) continue;
+      const path = id + '/' + crypto.randomUUID() + (image.startsWith('/9j/') ? '.jpg' : '.png');
+      previewTowedFiles.set(path, image);
+      drawing[view] = path;
+    }
+    previewTowedDrawings.set(id, drawing);
+    return createPreviewQuery({ data: single ? drawing.path : drawing, error: null });
   }
   if (functionName === 'projects_read_towed_drawing') {
-    const drawing = [...previewTowedDrawings.values()].find(record => record.path === args.p_path);
-    return createPreviewQuery({ data: drawing?.image ?? null, error: null });
+    return createPreviewQuery({ data: previewTowedFiles.get(String(args.p_path)) ?? null, error: null });
   }
   if (functionName === 'projects_save_towed_asset') {
     const requestedId = Number(args.target_towed_asset_id || 0);
@@ -3777,6 +3786,8 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
       breadth_overall_m: args.target_breadth_overall_m ?? null,
       max_draft_m: args.target_max_draft_m ?? null,
       light_displacement_t: args.target_light_displacement_t ?? null,
+      has_bow: 'target_has_bow' in args ? args.target_has_bow : asset.has_bow ?? null,
+      has_spud: 'target_has_spud' in args ? args.target_has_spud : asset.has_spud ?? null,
       flag: args.target_flag || null,
       classification_society: args.target_classification_society || null,
       registration_number: args.target_registration_number || null,

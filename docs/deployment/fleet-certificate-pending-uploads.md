@@ -8,7 +8,7 @@ Le panneau **Versions du document** indique la version actuelle et les versions 
 
 Administration, Direction et Armement peuvent déposer un fichier. Capitaine et Marin conservent leurs droits de lecture sur les documents accessibles. Le traitement des écarts et les validations RH restent indépendants.
 
-## Déploiement de la version 3.145.0
+## Déploiement de la version 3.146.2
 
 Appliquer `20261217110159_fleet_certificate_direct_activation.sql` dans une seule transaction avant de publier le client web. La signature de `submit_fleet_certificate_renewal` et son retour, l’identifiant de la version créée, restent inchangés. La RPC verrouille la fiche, archive la version courante, active la nouvelle et actualise les dates, le fichier et l’alarme à J−90. Le journal enregistre la réception sans attribuer de validation manuelle. L’ancienne RPC `validate_fleet_certificate_renewal` est retirée.
 

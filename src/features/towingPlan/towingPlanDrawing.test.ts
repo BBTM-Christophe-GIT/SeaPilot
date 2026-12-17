@@ -119,6 +119,47 @@ it('retourne uniquement la vue du SUROIT autour de son centre en gardant les aut
   }
 });
 
+it('garde les deux vues du remorqué à échelle commune et distingue ouverture, calcul et limite', async () => {
+  const plan = newTowingPlan('LE ROZEL');
+  plan.markers[0].bridle = { port: 3, starboard: 4, spacing: 5, limit: 80 };
+  plan.layout = { tugLengthM: 25, targetView: 'both', lines: [{
+    angle: 45, port: { x: 80, y: 25 }, starboard: { x: 80, y: 75 }, tug: { x: 33, y: 60 },
+  }] };
+  plan.target = { kind: 'towed', id: 21, name: 'PONTON', rotation: 0, x: 45, y: 134,
+    path: '21/dessin.png', profilePath: '21/profil.png', lengthOverallM: 50 };
+  const pdf = await PDFDocument.load(await makeTowingDrawing(plan, image, undefined, image, undefined, {}, image));
+  const stream = drawingStream(pdf.getPage(0)).replace(/\s+/g, ' ');
+  expect(stream).toContain('NAVIRES 1:1389 / TRAIN HORS ÉCHELLE');
+  expect(stream).toContain('Dessin 45° / Calcul 90°');
+  expect(stream).toContain('Limite dépassée · 80°');
+});
+
+it('relie chaque projection aux six points enregistrés et ne duplique pas les repères sur la planche A3', async () => {
+  const plan = newTowingPlan('LE ROZEL');
+  plan.view = 'both';
+  plan.markers[0].bridle = { port: 3, starboard: 4, spacing: 5, limit: 80 };
+  plan.target = { kind: 'towed', id: 21, name: 'PONTON', rotation: 0, x: 45, y: 134,
+    path: '21/dessin.png', profilePath: '21/profil.png' };
+  plan.layout = { lines: [{
+    port: { x: 90, y: 20 }, starboard: { x: 90, y: 80 }, tug: { x: 30, y: 40 },
+    portSide: { x: 70, y: 30 }, starboardSide: { x: 80, y: 70 }, tugSide: { x: 20, y: 25 },
+  }] };
+  const pdf = await PDFDocument.load(await makeTowingDrawing(plan, image, undefined, image, image, {}, image));
+  expect(pdf.getPageCount()).toBe(1);
+  const stream = drawingStream(pdf.getPage(0)).split('(PONTON) Tj')[0];
+  const lines = drawnLines(stream);
+  // Square drawings are 50 and 79 mm on deck, 36 mm on the upper row.
+  for (const [x, y, trainY] of [[65, 142, 155], [65, 172, 155], [52.2, 64.8, 72], [55.8, 79.2, 72]]) {
+    expect(lines.some(([a, b, , d]) => Math.abs(a - x) < .01 && Math.abs(b - y) < .01 && Math.abs(d - trainY) < 38)).toBe(true);
+  }
+  for (const [y, x2, y2] of [[155, 294.7, 149.1], [72, 299.7, 63]]) {
+    expect(lines).toContainEqual([220, y, x2, y2].map(value => expect.closeTo(value, 2)));
+  }
+  expect(plateBores(stream)).toHaveLength(2);
+  expect(stream.match(/\(0\d\) Tj/g)).toHaveLength(plan.markers.length);
+  expect(stream.match(/Limite dépassée/g)).toHaveLength(1);
+});
+
 it('relie trois lignes au même point et conserve dix repères et les valeurs individuelles sur une seule planche', async () => {
   const plan = newTowingPlan('LANDEMER');
   plan.markers[0].bridle = { port: 3, starboard: 4, spacing: 5, limit: 80 };

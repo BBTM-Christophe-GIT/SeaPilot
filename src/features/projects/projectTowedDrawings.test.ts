@@ -1,7 +1,10 @@
 import { expect, it, vi } from 'vitest';
-import { downloadTowedDrawing, fetchTowedDrawings, prepareTowedDrawing, validateTowedDrawing } from './projectTowedDrawings';
+import {
+  downloadTowedDrawing, fetchTowedDrawings, prepareTowedDrawing, saveTowedDrawing, saveTowedDrawings, validateTowedDrawing,
+} from './projectTowedDrawings';
 
 const drawing = { id: 42, name: 'Ponton', path: '42/1d2b3c4d-1234-41ab-8123-55f999119999.png' };
+const profilePath = '42/7d2b3c4d-1234-41ab-8123-55f999119999.png';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC';
 
 it('lists the vessel company’s drawings and requests the exact immutable revision', async () => {
@@ -13,6 +16,32 @@ it('lists the vessel company’s drawings and requests the exact immutable revis
   expect(rpc).toHaveBeenCalledWith('projects_read_towed_drawing', { p_path: drawing.path });
   expect(btoa(String.fromCharCode(...bytes))).toEqual(png);
   expect(await prepareTowedDrawing(new File([bytes], 'image.png', { type: 'image/png' }))).toEqual(png);
+});
+
+it('loads the profile-only asset and keeps its recorded length with the revision', async () => {
+  const profile = { ...drawing, path: '', profilePath, lengthOverallM: 44.6 };
+  const rpc = vi.fn().mockResolvedValueOnce({ data: [profile] }).mockResolvedValueOnce({ data: png });
+  const client = { rpc } as never;
+  expect(await fetchTowedDrawings(client, 17)).toEqual([profile]);
+  await expect(downloadTowedDrawing(client, profile)).rejects.toThrow('indisponible');
+  await expect(downloadTowedDrawing(client, { ...profile, id: 41 }, 'profile')).rejects.toThrow('référence');
+  await downloadTowedDrawing(client, profile, 'profile');
+  expect(rpc).toHaveBeenLastCalledWith('projects_read_towed_drawing', { p_path: profilePath });
+  expect(rpc).toHaveBeenCalledTimes(2);
+});
+
+it('saves a pair atomically, retaining the unchanged view when replacing its counterpart', async () => {
+  const both = { ...drawing, profilePath };
+  const rpc = vi.fn().mockResolvedValue({ data: { path: drawing.path, profilePath } });
+  const client = { rpc } as never;
+  expect(await saveTowedDrawings(client, 42, 'Ponton', { plan: png, profile: png })).toEqual(both);
+  expect(rpc).toHaveBeenLastCalledWith('projects_save_towed_drawings', { p_asset_id: 42, p_plan: png, p_profile: png });
+  expect(await saveTowedDrawing(client, 42, 'Ponton', png, 'profile')).toEqual(both);
+  expect(rpc).toHaveBeenLastCalledWith('projects_save_towed_drawings', { p_asset_id: 42, p_plan: null, p_profile: png });
+  await expect(saveTowedDrawings(client, 42, 'Ponton', {})).rejects.toThrow('Sélectionnez');
+  expect(rpc).toHaveBeenCalledTimes(2);
+  rpc.mockResolvedValueOnce({ data: { path: drawing.path } });
+  await expect(saveTowedDrawings(client, 42, 'Ponton', { profile: png })).rejects.toThrow('enregistrer');
 });
 
 it('refuses mismatched assets and inaccessible or invalid files', async () => {

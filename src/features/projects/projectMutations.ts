@@ -48,6 +48,8 @@ export interface ProjectTowedAssetWriteInput {
   breadthOverallM: number | null;
   maxDraftM: number | null;
   lightDisplacementT: number | null;
+  hasBow: boolean | null;
+  hasSpud: boolean | null;
   flag: string;
   classificationSociety: string;
   registrationNumber: string;
@@ -353,6 +355,8 @@ export async function saveProjectTowedAsset(
     target_breadth_overall_m: input.breadthOverallM,
     target_max_draft_m: input.maxDraftM,
     target_light_displacement_t: input.lightDisplacementT,
+    target_has_bow: input.hasBow,
+    target_has_spud: input.hasSpud,
     target_flag: optionalText(input.flag.toUpperCase()),
     target_classification_society: optionalText(input.classificationSociety),
     target_registration_number: optionalText(input.registrationNumber),
