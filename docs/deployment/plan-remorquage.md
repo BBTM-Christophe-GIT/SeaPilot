@@ -1,6 +1,6 @@
 # Plan de remorquage
 
-## Accès dans SeaPilot 3.143.0
+## Accès dans SeaPilot 3.143.1
 
 Dans SeaPilot, ouvrir **Opérations → Plan de remorquage** avec un compte administrateur autorisé à accéder aux opérations en mer. Sur un déploiement de prévisualisation Vercel, ouvrir directement `/modules/towingPlan` et se connecter. Le reste de la démo publique utilise ses données fictives et ne présente pas le lien. Le paramètre de démonstration ne déverrouille pas cet écran.
 
@@ -28,6 +28,8 @@ Pour placer un remorqué, joindre son dessin à sa fiche dans **Projets → Remo
 
 ## Lignes, symboles et charges
 
+Le repère 01, centré au-dessus d’une accolade, désigne les deux brins de la patte d’oie. La légende présente une seule fois chaque symbole dessiné sur les différentes lignes, y compris les matériaux des brins et la plaque triangulaire. La manille est représentée par un corps en lyre et un axe à tête percée dans le sélecteur, la légende et le plan.
+
 **Ajouter une ligne** crée une ligne indépendante et son premier repère. Le bouton **+** complète la ligne sélectionnée. L’A3 accueille trois lignes et dix repères numérotés en tout. Les annexes suivent la numérotation continue. Supprimer une ligne retire ses éléments de cette composition et libère le matériel pour une autre ligne.
 
 **Symboles** associe un dessin à chaque catégorie de levage ou de remorque, y compris les catégories personnalisées du levage. La correspondance est commune aux administrateurs de la société. Elle s’applique au premier matériel sélectionné pour le repère. Un autre symbole peut être choisi pour ce repère uniquement. La patte d’oie se place en tête de ligne. La plaque triangulaire est une pièce distincte. La légende imprimée explicite la convention graphique locale. [ISO 1964](https://www.iso.org/standard/6692.html) décrit les symboles des plans d’ensemble des navires. Aucune conformité normative des pictogrammes du train de remorque n’est revendiquée.
@@ -35,6 +37,8 @@ Pour placer un remorqué, joindre son dessin à sa fiche dans **Projets → Remo
 Chaque repère reprend la CMU et la [charge de rupture minimale documentée](lifting-minimum-breaking-load.md) de ses pièces. Un tiret indique une valeur inconnue. La CMU de deux pièces n’est pas additionnée. Un coefficient ne s’applique qu’au modèle et à la configuration documentés par le fabricant. Voir par exemple [la fiche technique d’une manille Green Pin](https://www.greenpin.com/fr/product/green-pinr-manille-droite-fn).
 
 ## Angle de la patte d’oie
+
+Dans l’aperçu et les PDF, le milieu de l’axe de chaque manille coïncide avec le centre de son perçage. L’axe reste perpendiculaire au brin ou à la liaison de sortie lorsque l’angle de la patte d’oie change.
 
 Chaque patte d’oie montre une plaque triangulaire à trois perçages à la jonction de ses deux brins. **Assembler la plaque** permet de choisir indépendamment chaque brin et la liaison de sortie, ainsi que les manilles aux trois raccords. Cocher **Identifier la plaque** pour lui attribuer sa propre ligne dans le tableau et l’associer à un accessoire. Une plaque dessinée sans référence ne constitue pas un matériel certifié. La sortie peut aussi rejoindre directement le reste du train. Le premier repère rassemble les deux brins, dans l’ordre bâbord puis tribord. Les raccords ajoutés reçoivent leurs propres repères.
 

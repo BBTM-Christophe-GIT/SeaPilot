@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { AppDialog } from '../../components/AppDialog';
 import type { TowingPlanInventory } from './towingPlanQueries';
 import { symbols, type SymbolKind } from './towingPlanModel';
+import { bowCurves, bowStart } from './towingShackle';
 import { materialSymbols, registerCategories, saveSymbols, symbolChoice, type SymbolMap } from './towingSymbols';
 
 // The key follows the strokes used on the A3 sheet, including the shape of the braid.
@@ -14,7 +15,12 @@ const glyphs = {
   hook: <><path d="M31 4C13 -4 10 20 25 17Q30 16 34 10H38"/><circle cx="41" cy="10" r="3"/><path d="M30 5L35 11" stroke="var(--sp-primary)"/></>,
   plate: <><path d="M13 1L41 10 13 19Z" fill="var(--sp-primary-soft)"/><circle cx="17" cy="6" r="1.5"/><circle cx="17" cy="14" r="1.5"/><circle cx="32" cy="10" r="1.5"/></>,
   bridle: <><ellipse cx="9" cy="4" rx="5" ry="2.5"/><ellipse cx="9" cy="16" rx="5" ry="2.5"/><path d="M14 4L34 8M14 16L34 12" strokeDasharray="4 2"/><path d="M34 4L45 10 34 16Z"/></>,
-  shackle: <><rect x="14" y="4" width="24" height="12" rx="6"/><path d="M32 2V18"/></>,
+  shackle: <g transform="translate(36 10) scale(-2.6 2.6)">
+    <path d={'M' + bowStart.join(' ') + bowCurves.map(c => 'C' + c.join(' ')).join('')} strokeWidth=".94"/>
+    <path d="M0 -2.58V2.58" stroke="var(--sp-text)" strokeWidth=".66"/>
+    <path d="M-.57 -1.84H.57M-.57 1.84H.57" strokeWidth="1.06" strokeLinecap="round"/>
+    <circle cx="0" cy="-2.99" r=".55" strokeWidth=".46"/>
+  </g>,
   winch: <><circle cx="26" cy="10" r="7"/><circle cx="26" cy="10" r="3"/><path d="M5 10H19"/></>,
 };
 
