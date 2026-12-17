@@ -205,6 +205,84 @@ select is(current_setting('test.calendar.fourth')::jsonb#>>'{events,6,location}'
 select is(current_setting('test.calendar.fourth')::jsonb#>>'{events,7,summary}', 'RTT', 'the safe RTT planning status remains visible');
 select is(current_setting('test.calendar.fourth')::jsonb#>>'{events,8,summary}', 'Extra', 'the safe Extra planning status remains visible');
 
+-- Reactivate four removed dates. The same vessel has a shorter, newer
+-- assignment under a different name. Resolve each day independently.
+insert into public.planning_releases(company_id, version_number, snapshot, published_by, published_by_name, published_at)
+select company, 5, jsonb_build_object(
+  'scope', jsonb_build_object('company_id', company),
+  'assignments', jsonb_build_array(
+    jsonb_build_object('id', 701, 'crew_person_id', person::text, 'vessel_id', 5001, 'vessel_name', 'PREVIOUS NAME',
+      'starts_on', '2037-01-01', 'ends_on', '2037-01-02', 'status_label', 'En Mer', 'updated_at', '2036-12-01T10:00:00Z'),
+    jsonb_build_object('id', 700, 'crew_person_id', person, 'vessel_id', 5001, 'vessel_name', 'NEW NAME',
+      'starts_on', '2037-01-01', 'ends_on', '2037-01-01', 'status_label', 'A Terre', 'updated_at', '2036-12-02T10:00:00Z')
+  ),
+  'periods', jsonb_build_array(
+    jsonb_build_object('id', 801, 'person_id', person::text, 'vessel_id', 5002, 'manual_vessel_name', 'PERIOD VESSEL',
+      'starts_on', '2037-01-01', 'ends_on', '2037-01-03', 'sailor_status', 'En Mer'),
+    jsonb_build_object('id', 802, 'person_id', person, 'vessel_id', 5003,
+      'starts_on', '2037-01-01', 'ends_on', '2037-01-01', 'sailor_status', 'Repos')
+  ),
+  'days', jsonb_build_array(
+    jsonb_build_object('id', 902, 'person_id', person::text, 'work_date', '2037-01-02', 'sailor_status', 'Formation',
+      'source_label', 'seapilot-assignment-note', 'slot365', 'assignment:701'),
+    jsonb_build_object('id', 901, 'person_id', person, 'work_date', '2037-01-02', 'sailor_status', 'Repos',
+      'source_label', 'seapilot-assignment-note', 'slot365', 'assignment:701'),
+    jsonb_build_object('id', 903, 'person_id', person, 'work_date', '2037-01-03', 'vessel_id', 5004, 'sailor_status', 'Repos'),
+    jsonb_build_object('id', 904, 'person_id', person, 'work_date', '2037-01-03', 'vessel_id', 5005, 'sailor_status', 'Extra'),
+    jsonb_build_object('id', 905, 'person_id', person, 'work_date', '2037-01-04', 'sailor_status', '', 'day_status', 'RTT'),
+    jsonb_build_object('id', 906, 'person_id', person, 'work_date', '2037-01-05', 'sailor_status', 'Repos'),
+    jsonb_build_object('id', 907, 'person_id', person, 'work_date', '2037-01-06', 'sailor_status', 'Extra',
+      'source_label', 'seapilot-assignment-note', 'slot365', 'assignment:701')
+  )
+), '86100000-0000-0000-0000-000000000001', 'SECRET PUBLISHER', '2036-12-05T10:00:00Z'
+from (select current_setting('test.calendar.company')::bigint as company, current_setting('test.calendar.marin')::bigint as person) fixture;
+do $$ begin perform set_config('test.calendar.fifth', public.planning_calendar_feed(encode(extensions.digest(current_setting('test.calendar.token'), 'sha256'), 'hex'))::text, true); end $$;
+select is((
+  select jsonb_agg(jsonb_build_array(item->>'start_date', item->>'status', item->>'summary', item->>'location') order by n)
+  from jsonb_array_elements(current_setting('test.calendar.fifth')::jsonb->'events') with ordinality as events(item, n)
+  where item->>'start_date' < '2037-01-07'
+), '[
+  ["2037-01-01", "confirmed", "À terre", "NEW NAME"],
+  ["2037-01-02", "confirmed", "Formation", null],
+  ["2037-01-03", "confirmed", "En Mer", "PERIOD VESSEL"],
+  ["2037-01-04", "confirmed", "RTT", null],
+  ["2037-01-05", "cancelled", "Planning supprimé", null]
+]'::jsonb, 'daily precedence uses the latest assignment and note, then periods, then ordinary days, ignoring orphan notes');
+select is((
+  select jsonb_agg(item->'uid' order by n)
+  from jsonb_array_elements(current_setting('test.calendar.fifth')::jsonb->'events') with ordinality as events(item, n)
+  where item->>'status' = 'confirmed'
+), (
+  select jsonb_agg(item->'uid' order by n)
+  from jsonb_array_elements(current_setting('test.calendar.first')::jsonb->'events') with ordinality as events(item, n)
+), 'reactivated days keep their original UIDs with no duplicate active or stale events');
+
+-- A subscriber can skip several distributions, even when none contains
+-- this person's dates. Keep one cancellation per date with its last state.
+insert into public.planning_releases(company_id, version_number, snapshot, published_by, published_by_name, published_at)
+select company_id, n, jsonb_build_object('scope', snapshot->'scope'), published_by, published_by_name,
+  published_at + (n - 5) * interval '1 day'
+from public.planning_releases cross join generate_series(6, 8) as versions(n)
+where company_id = current_setting('test.calendar.company')::bigint and version_number = 5;
+do $$ begin perform set_config('test.calendar.eighth', public.planning_calendar_feed(encode(extensions.digest(current_setting('test.calendar.token'), 'sha256'), 'hex'))::text, true); end $$;
+select is(current_setting('test.calendar.eighth')::jsonb->>'revision', '8', 'empty distributions advance the subscription revision');
+select is(jsonb_array_length(current_setting('test.calendar.eighth')::jsonb->'events'), 10, 'all historical dates survive three empty releases');
+select is(current_setting('test.calendar.eighth')::jsonb->'events', (
+  select jsonb_agg(item || '{"status":"cancelled"}'::jsonb order by n)
+  from jsonb_array_elements(current_setting('test.calendar.fifth')::jsonb->'events') with ordinality as events(item, n)
+), 'cancellations retain the last released state, UID and order even after removal, reinstatement and removal again');
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '86100000-0000-0000-0000-000000000002', true);
+select is(public.personal_planning_calendar(), current_setting('test.calendar.eighth')::jsonb, 'download and subscription agree on durable cancellations');
+reset role;
+
+-- A repeated snapshot must be dated by its last appearance, not its first.
+insert into public.planning_releases(company_id, version_number, snapshot, published_by, published_by_name, published_at)
+select company_id, 9, snapshot, published_by, published_by_name, published_at + interval '4 days'
+from public.planning_releases where company_id = current_setting('test.calendar.company')::bigint and version_number = 5;
+select is(public.planning_calendar_feed(encode(extensions.digest(current_setting('test.calendar.token'), 'sha256'), 'hex'))->'events',
+  current_setting('test.calendar.fifth')::jsonb->'events', 'returning to a previous snapshot reactivates the correct events');
+
 update public.company_memberships set active = false where user_id = '86100000-0000-0000-0000-000000000002';
 select is(public.planning_calendar_feed(encode(extensions.digest(current_setting('test.calendar.token'), 'sha256'), 'hex')), null::jsonb, 'deactivation immediately blocks an already-issued capability');
 update public.company_memberships set active = true where user_id = '86100000-0000-0000-0000-000000000002';
@@ -222,6 +300,9 @@ insert into public.user_roles(user_id, company_id, role_key) values ('86100000-0
 update public.people set user_id = null where id = current_setting('test.calendar.marin')::bigint;
 select is(public.planning_calendar_feed(encode(extensions.digest(current_setting('test.calendar.token'), 'sha256'), 'hex')), null::jsonb, 'unlinking a person invalidates the existing subscription');
 update public.people set user_id = '86100000-0000-0000-0000-000000000002' where id = current_setting('test.calendar.marin')::bigint;
+-- RESET ROLE does not clear the previous sailor's JWT. These are fixture
+-- inserts by the test owner, outside any authenticated user session.
+select set_config('request.jwt.claim.sub', '', true);
 insert into public.people(company_id, first_name, last_name, active)
 values (current_setting('test.calendar.company')::bigint, 'Replacement', 'PERSON', true);
 update public.people set user_id = null where id = current_setting('test.calendar.marin')::bigint;
@@ -260,7 +341,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '86100000-0000-0000-0000-000000000002', true);
 select public.revoke_planning_calendar_subscription();
 select is(public.get_planning_calendar_subscription()->>'active', 'false', 'the user can revoke their subscription from the account menu');
-select is(public.personal_planning_calendar()->>'revision', '4', 'revoking an external subscription preserves authenticated downloads');
+select is(public.personal_planning_calendar()->>'revision', '9', 'revoking an external subscription preserves authenticated downloads');
 reset role;
 select is(public.planning_calendar_feed(encode(extensions.digest(current_setting('test.calendar.new_token'), 'sha256'), 'hex')), null::jsonb, 'a revoked capability never returns planning');
 

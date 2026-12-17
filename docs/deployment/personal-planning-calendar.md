@@ -1,6 +1,6 @@
 # Calendrier personnel du planning
 
-Version frontend : **3.72.0**, build **2026-10-11.003**.
+SeaPilot **3.148.1** · **2026-12-17.012**.
 
 Le menu du compte, sous l’adresse de l’utilisateur, propose **Ajouter mon planning (.ics)**.
 La fenêtre crée un lien d’abonnement personnel à ajouter une seule fois à un calendrier.
@@ -8,7 +8,10 @@ Le compte doit être associé à une fiche du personnel active et disposer d’u
 
 ## Utilisation
 
-- Copier le lien puis choisir un abonnement par URL dans Outlook, Google Agenda ou Calendrier Apple.
+- Conserver le lien HTTPS complet. Un lien actif n’a pas à être remplacé après un incident du service. Le dialogue vérifie l’abonnement à chaque ouverture et masque le lien en cas de vérification impossible, de remplacement, de révocation ou de retrait des droits.
+- Sur [iPhone et iPad](https://support.apple.com/fr-fr/102301), ouvrir Calendrier → Calendriers → Nouv. calendrier → Ajouter un calendrier avec abonnement. Coller le lien puis toucher **S’abonner**.
+- Sur Mac, choisir Calendrier → Fichier → Nouvel abonnement à un calendrier. Dans Outlook et Google Agenda, choisir l’abonnement par URL.
+- Si l’appareil indique « Connexion non sécurisée », annuler. Vérifier le préfixe HTTPS et réessayer après rétablissement du service. Ne transmettre ni le lien ni le jeton au support.
 - Le même abonnement suit chaque nouvelle diffusion, sans télécharger ou importer un nouveau fichier.
 - Une importation locale d’un fichier `.ics` reste figée. L’interface propose l’abonnement pour répondre au besoin de mises à jour automatiques.
 - Le calendrier fournit des événements à la journée en lecture seule. Les changements sont disponibles dès la diffusion et récupérés au rythme du calendrier client ; le délai n’est pas garanti par SeaPilot.
@@ -42,7 +45,16 @@ Les avis Supabase sur cette table privée sans policy (refus par défaut) et les
 dans chaque RPC de lecture/création, révocation limitée au propriétaire et `search_path` fixé. Aucun accès anonyme
 n’est accordé à ces RPC. Les helpers non filtrés restent privés.
 
-## Déploiement
+## Correctif du 17 décembre 2026
+
+Les lectures du calendrier personnel dépassaient parfois le délai de la passerelle. La migration `20261217164142_optimize_personal_planning_calendar.sql` ne change que deux fonctions privées. Elle filtre les instantanés par société et par personne, regroupe les contenus identiques en conservant leur dernière apparition et détermine en une passe la priorité par jour. Pour chaque date, seul le dernier état connu est retenu. Une date absente de la dernière diffusion ou en repos reste annulée. Les identifiants, les liens, le contrôle des droits et le délai serveur sont inchangés.
+
+1. Tester les deux suites SQL `personal_planning_calendar_test.sql` et `personal_planning_calendar_statuses_test.sql` sur une base de test, puis appliquer cette migration après les migrations historiques.
+2. Redéployer la fonction `planning-calendar` avec ses trois fichiers. La requête HEAD effectue les mêmes vérifications que GET et ne renvoie aucun corps. Contrôler GET et HEAD sur une adresse fictive invalide (404), POST (405) et OPTIONS (204). Aucun abonnement réel ne doit figurer dans les commandes, les journaux ou les captures.
+3. Déployer l’interface et surveiller les statuts HTTP agrégés ainsi que les temps de réponse de la fonction SQL. Réessayer l’abonnement sur appareil lorsque le service répond.
+4. Si nécessaire, rétablir les définitions privées antérieures de `planning_calendar_days` (11 octobre) et `personal_planning_calendar` (16 octobre), puis la version précédente du service et du client. Ne pas supprimer la table des abonnements.
+
+## Déploiement initial
 
 1. Vérifier et appliquer `supabase/migrations/20261011065558_personal_planning_calendar_subscription.sql` (version alignée sur la migration distante).
 2. Exécuter `supabase/tests/personal_planning_calendar_test.sql` sur une base de test (fixtures transactionnelles annulées).
