@@ -153,7 +153,12 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
       </button>)}
     </div></div>
     {!comparing && selected && !entityPending ? <div className={`process-performance-detail is-${tone(selected.score)}`} id={detailId}>
-      <header><div><span className="process-performance-eyebrow">Comprendre le score · {[activeScopeLabel, selected.scopeNote].filter(Boolean).join(' · ')}</span><h3>{selected.label} <span>{processScoreLabel(selected)}</span></h3>{selected.key !== 'maintenance' ? <p>{selected.unavailableSources.length ? 'La lecture est incomplète ; les compteurs et les actions seront actualisés au chargement des sources.' : selected.summary}</p> : null}</div><Link className="process-open-module" to={selected.to}>Ouvrir le module <ArrowUpRight size={16} /></Link></header>
+      <header><div><span className="process-performance-eyebrow">Comprendre le score · {[activeScopeLabel, selected.scopeNote].filter(Boolean).join(' · ')}</span><h3>{selected.label} <span>{processScoreLabel(selected)}</span></h3>{selected.key !== 'maintenance' ? <p>{selected.unavailableSources.length ? 'La lecture est incomplète ; les compteurs et les actions seront actualisés au chargement des sources.' : selected.summary}</p> : null}</div>
+        {selected.key === 'lifting' ? <div className="process-register-links">
+          <Link className="process-open-module" to="/modules/lifting/apparaux">Accessoires de levage <ArrowUpRight size={16} /></Link>
+          <Link className="process-open-module" to="/modules/lifting/remorques">Remorques <ArrowUpRight size={16} /></Link>
+        </div> : <Link className="process-open-module" to={selected.to}>Ouvrir le module <ArrowUpRight size={16} /></Link>}
+      </header>
       {selected.unavailableSources.length ? <p className="process-unavailable" role="status"><TriangleAlert size={17} />Sources indisponibles : {selected.unavailableSources.join(', ')}. Le score sera calculé après leur chargement.</p> : null}
       {selected.key === 'maintenance' ? <>
         <div className="process-maintenance-controls" aria-busy={maintenance.loading}><p role="status">{selected.summary}</p><button className="sp-button sp-button--secondary" disabled={maintenance.disabled} onClick={() => void maintenance.load()} type="button">{maintenance.label}</button></div>

@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.146.2**, build **2026-12-17.007**, active les certificats flotte dès le dépôt. Appliquer `20261217110159_fleet_certificate_direct_activation.sql` avant le client web. Le radar regroupe les accessoires de levage et les remorques et affiche les axes **Suivi des Certificats** et **SMS**. [Certificats flotte](./fleet-certificate-pending-uploads.md) · [Radar](./home-process-performance.md)
+
 La version **3.141.0**, build **2026-12-14.005**, affiche les statuts collectifs du Planning sous forme de bandes anthracite avec un texte libre. Appliquer `20261214141500_planning_collective_bands.sql` avant le déploiement. Les périodes travaillées, absences et compteurs restent indépendants de ces bandes. [Planning](../PLANNING_ARCHITECTURE.md)
 
 La version **3.140.0**, build **2026-12-14.004**, simplifie la justification des journées non conformes et ouvre le réglage **Modification des datas du registre** dans **Administration → Planning**. Appliquer `20261214134332_working_time_simplify_non_compliance.sql` puis `20261214134333_working_time_recorded_data_permission.sql` avant le déploiement. Le compte habilité et l’état du réglage existants sont conservés. [Suivi du temps de travail](../WORKING_TIME.md)

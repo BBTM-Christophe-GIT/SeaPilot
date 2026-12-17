@@ -48,6 +48,24 @@ function maradRadar(entities = radarCatalogue) {
 }
 
 describe('interactive process radar', () => {
+  it('opens both registers from one keyboard-selectable axis', async () => {
+    const user = userEvent.setup();
+    const equipment = process({ key: 'lifting', label: 'Levage et remorques', shortLabel: 'Levage et remorques',
+      score: 50, to: '/modules/lifting', summary: '1 contrôle échu', tasks: [], criteria: [
+        { id: 'lifting-controls', label: 'Accessoires de levage', weight: 50, score: 100, detail: '' },
+        { id: 'towing-controls', label: 'Remorques', weight: 50, score: 0, detail: '' },
+      ] });
+    render(<MemoryRouter><ProcessPerformancePanel processes={[equipment]} /></MemoryRouter>);
+    const list = screen.getByRole('group', { name: 'Sélectionner un processus' });
+    expect(within(list).getAllByRole('button')).toHaveLength(1);
+    within(list).getByRole('button', { name: /Levage et remorques/ }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('progressbar', { name: 'Accessoires de levage' })).toHaveAttribute('value', '100');
+    expect(screen.getByRole('progressbar', { name: 'Remorques' })).toHaveAttribute('value', '0');
+    expect(screen.getByRole('link', { name: 'Accessoires de levage' })).toHaveAttribute('href', '/modules/lifting/apparaux');
+    expect(screen.getByRole('link', { name: 'Remorques' })).toHaveAttribute('href', '/modules/lifting/remorques');
+  });
+
   it('presents the safety sources and component scores by keyboard without losing the exercise link', async () => {
     const user = userEvent.setup();
     const axes = withSafetyPerformance([process({ key: 'emergencyExercises', to: '/modules/emergencyExercises',

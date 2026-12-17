@@ -636,7 +636,7 @@ function inferHrDocumentCategory(title: string): string {
   return 'administrative';
 }
 
-function statusFromLabel(value: string | null): string | null {
+function statusFromLabel(value: string | null, kind: 'hr' | 'fleet'): string | null {
   const normalized = normalizeSearchText(value || '');
 
   if (!normalized) {
@@ -656,8 +656,10 @@ function statusFromLabel(value: string | null): string | null {
   }
 
   if (normalized.includes('validation')) {
-    return 'pending_validation';
+    return kind === 'hr' ? 'pending_validation' : null;
   }
+
+  if (kind === 'fleet' && normalized.includes('a valider')) return null;
 
   if (normalized.includes('valide')) {
     return 'valid';
@@ -666,8 +668,8 @@ function statusFromLabel(value: string | null): string | null {
   return null;
 }
 
-function inferHrDocumentStatus(statusLabel: string | null, expiresOn: string | null): string {
-  const explicitStatus = statusFromLabel(statusLabel);
+function inferDocumentStatus(kind: 'hr' | 'fleet', statusLabel: string | null, expiresOn: string | null): string {
+  const explicitStatus = statusFromLabel(statusLabel, kind);
 
   if (explicitStatus) {
     return explicitStatus;
@@ -791,7 +793,7 @@ function mapHrDocumentPayload(item: SharePointListItem, source: SharePointMigrat
     ]),
     category_key: categoryKey,
     title,
-    status: inferHrDocumentStatus(text(item, ['Status', 'Statut']), expiresOn),
+    status: inferDocumentStatus('hr', text(item, ['Status', 'Statut']), expiresOn),
     issued_on: dateOnly(item, ['DateDelivrance', 'Date_x0020_delivrance', 'IssuedOn']),
     expires_on: expiresOn,
     requires_captain_validation: booleanValue(item, ['RequiresCaptainValidation', 'ValidationCapitaine'], false),
@@ -824,7 +826,7 @@ function mapFleetCertificatePayload(item: SharePointListItem, source: SharePoint
   const expiresOn = dateOnly(item, ['DateEch_x00e9_ance', 'DateEcheance', 'DateExpiration', 'ExpiresOn']);
   const plannedOn = dateOnly(item, ['Planification', 'PlannedOn']);
   const categoryKey = text(item, ['CategoryKey', 'Categorie']) || inferFleetCertificateCategory(title);
-  const status = inferHrDocumentStatus(text(item, ['Status', 'Statut']), expiresOn);
+  const status = inferDocumentStatus('fleet', text(item, ['Status', 'Statut']), expiresOn);
   const fileUrl = text(item, ['EncodedAbsUrl']) || stringifyValue(item.webUrl);
 
   return withReconciliation(item, source, {

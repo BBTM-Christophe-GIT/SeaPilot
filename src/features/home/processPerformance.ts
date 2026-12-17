@@ -13,7 +13,7 @@ import { derivePurchaseRequestStage, isPurchaseRequestRejected } from '../purcha
 import { getAnnualReviewDueDate } from '../procedures/procedureReview';
 
 export type PerformanceProcessKey = 'humanResources' | 'purchases' | 'internalAudits' | 'fleet' | 'procedures'
-  | 'chemicals' | 'emergencyExercises' | 'lsa' | 'pharmacy' | 'lifting' | 'towing' | 'medicalLogbook' | 'maintenance';
+  | 'chemicals' | 'emergencyExercises' | 'lsa' | 'pharmacy' | 'lifting' | 'medicalLogbook' | 'maintenance';
 export type PerformanceTaskState = 'overdue' | 'unplanned' | 'in_progress' | 'planned';
 export interface ProcessPerformanceTask {
   id: string;
@@ -383,7 +383,7 @@ function fleet(sources: ProcessPerformanceSources, today: string): ProcessPerfor
   const scores = documents.map((row) => {
     const expiry = row.expires_on || '';
     const status = normalized(row.status);
-    const missing = /missing|manquant|pending|a valider/.test(status) || (!expiry && !/^(valid|valide)$/.test(status));
+    const missing = /missing|manquant/.test(status) || (!expiry && !/^(valid|valide|pending_validation|a valider)$/.test(status));
     const expired = isPast(expiry, today) || /expired|echu|expire/.test(status);
     const due = Boolean(expiry && daysUntil(expiry, today) <= 90) || /renew|revalid/.test(status);
     if (!missing && !expired && !due) return 100;
@@ -394,11 +394,11 @@ function fleet(sources: ProcessPerformanceSources, today: string): ProcessPerfor
       to: `/modules/certificates?certificate=${row.id}` });
     return expired || missing ? 0 : booked ? 65 : 25;
   });
-  return finish({ key: 'fleet', label: 'Conformité de la flotte', shortLabel: 'Flotte', to: '/modules/certificates',
+  return finish({ key: 'fleet', label: 'Suivi des Certificats', shortLabel: 'Suivi des Certificats', to: '/modules/certificates',
     summary: `${tasks.length} document${tasks.length > 1 ? 's' : ''} à suivre · ${documents.length} contrôlé${documents.length > 1 ? 's' : ''}`, tasks,
     unavailableSources: sources.fleetDocuments === null ? ['Documents flotte'] : [],
     criteria: [{ id: 'documents', label: 'Validité et anticipation', weight: 100, score: average(scores),
-      detail: 'Documents de la flotte active. Valide au-delà de 90 jours : 100 %, renouvellement réservé à temps : 65 %, à renouveler sans rendez-vous : 25 %, échu/manquant/à valider : 0 %.' }] });
+      detail: 'Chaque document de la flotte active vaut 100 % au-delà de 90 jours de validité, 65 % si le renouvellement est réservé à temps, 25 % s’il est à renouveler sans rendez-vous et 0 % s’il est échu ou manquant.' }] });
 }
 
 function procedures(sources: ProcessPerformanceSources, today: string): ProcessPerformance {
@@ -408,13 +408,13 @@ function procedures(sources: ProcessPerformanceSources, today: string): ProcessP
     const dueOn = getAnnualReviewDueDate(row.diffusion_on || '');
     if (dueOn && daysUntil(dueOn, today) > 90) return 100;
     tasks.push({ id: `procedure-${row.id}`, title: [row.procedure_code, row.title].filter(Boolean).join(' · '),
-      context: 'Revue annuelle QHSE', state: isPast(dueOn, today) ? 'overdue' : 'unplanned', dueOn, scheduledOn: '', location: '',
+      context: 'Revue annuelle SMS', state: isPast(dueOn, today) ? 'overdue' : 'unplanned', dueOn, scheduledOn: '', location: '',
       to: '/modules/procedures' });
     return !dueOn || isPast(dueOn, today) ? 0 : 50;
   });
-  return finish({ key: 'procedures', label: 'Procédures QHSE', shortLabel: 'QHSE', to: '/modules/procedures',
+  return finish({ key: 'procedures', label: 'SMS', shortLabel: 'SMS', to: '/modules/procedures',
     summary: `${tasks.length} revue${tasks.length > 1 ? 's' : ''} à anticiper · ${rows.length} procédure${rows.length > 1 ? 's' : ''}`, tasks,
-    unavailableSources: sources.procedures === null ? ['Revues QHSE'] : [],
+    unavailableSources: sources.procedures === null ? ['Revues SMS'] : [],
     criteria: [{ id: 'reviews', label: 'Actualisation documentaire', weight: 100, score: average(scores),
       detail: 'Procédures avec revue annuelle, hors archives. Revue à plus de 90 jours : 100 %, attendue dans les 90 jours : 50 %, échue ou date de diffusion manquante : 0 %.' }] });
 }

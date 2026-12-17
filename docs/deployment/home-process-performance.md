@@ -36,12 +36,11 @@ Les notes sont des indices de suivi de 0 à 100, pas des certifications régleme
 | RH | Conformité médicale 30 %, brevets/certificats 25 %, prise en charge des renouvellements et formations 20 %, entretiens de l’année 25 %. |
 | Demandes d’achats | Demandes ouvertes et demandes clôturées créées dans l’année : clôturée/refusée 100, réception attendue 75, commandée 60, sans traitement ou livraison en retard 0. |
 | Audits ISM internes | Campagnes annuelles par site 75 %, traitement des écarts 25 %. Une campagne absente vaut 0 ; un audit réservé vaut 50 ; réalisé vaut 100. Les profils équipage n’infèrent aucune campagne annuelle à partir de leurs seuls écarts accessibles. |
-| Documents flotte | Validité, échéances à 90 jours et planification des contrôles, détaillées dans l’interface. |
-| Procédures QHSE | Revues annuelles selon la date de diffusion et leur échéance. Armement et équipage utilisent la bibliothèque publiée. |
+| Suivi des Certificats | Validité, échéances à 90 jours et planification des contrôles, détaillées dans l’interface. |
+| SMS | Revues annuelles selon la date de diffusion et leur échéance. Armement et équipage utilisent la bibliothèque publiée. |
 | Produits chimiques | Présence d’une FDS référencée 70 %, emplacement de stockage renseigné 30 %. La présence d’une pièce ne certifie pas son contenu. |
 | LSA | Validité et présence des registres 80 %, traçabilité des dates 20 %, moyennes par navire. À jour 100, échéance à 30 jours 50, périmé ou registre absent 0. Un bureau ou quai sans obligation est non applicable. |
-| Apparaux de levage | Échéance officielle des matériels actifs : à jour 100, à 30 jours 50, échue ou non datée 0. Sans apparau identifié : non applicable. Un brouillon ne renouvelle pas la validité. |
-| Registre des remorques | Indicateur distinct sous la permission Levage. Même calcul des échéances ; un registre absent sur un navire autorisé vaut 0 et génère une action de saisie. Il n’est pas compensé par les apparaux de levage à jour. |
+| Levage et remorques | Un axe pour **Accessoires de levage** et **Remorques**, à parts égales si les deux sont notés. Chaque contrôle vaut 100 à jour, 50 à 30 jours et 0 si échu ou non daté. Un registre de remorques absent vaut 0 sur un navire autorisé. Sans accessoire identifié, seule la note Remorques compte. |
 | Pharmacie | Péremption 30 %, seuils de stock 30 %, données vérifiables (quantités et dates) 20 %, justificatifs de contrôle 20 %. Les formats de quantité inconnus restent à vérifier. |
 | Exercices | Un incendie et un abandon par marin et par mois ; chaque autre exercice actif une fois par bimestre fixe (janvier–février, etc.), dès un jour de présence à bord. Population reconstituée quotidiennement depuis le Planning, bordées et remplacements inclus. La note compte les obligations closes remplies ; les périodes ouvertes restent à organiser. Le détail affiche les présents d’une date, les marins distincts du mois et les journées de présence. Les TBT sont un complément hors score. |
 

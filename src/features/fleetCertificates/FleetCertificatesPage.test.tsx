@@ -161,12 +161,15 @@ function renewalFixture({ alreadyReceived = false, concurrent = false } = {}) {
     mime_type: 'application/pdf', file_size_bytes: 20, issued_on: current.issued_on, expires_on: current.expires_on,
     created_at: current.updated_at, validated_at: current.updated_at }];
   function receive(path: string, name = 'nouveau.pdf') {
-    const received = { id: 7331, version_no: 2, status: 'pending_validation', is_current: false,
+    const received = { id: 7331, version_no: 2, status: 'active', is_current: true,
       original_file_name: name, normalized_file_name: 'GOURY - Certificat de Franc-Bord - 2026.pdf',
       storage_bucket: 'fleet-certificates', storage_path: path, mime_type: 'application/pdf', file_size_bytes: 30,
       issued_on: '2026-11-01', expires_on: '2027-11-01', created_at: '2026-11-04T10:00:00Z', validated_at: null };
+    Object.assign(versionRows[0], { status: 'archived', is_current: false });
     versionRows.push(received);
-    Object.assign(current, { status: 'pending_validation', workflow_status: 'pending_validation', updated_at: received.created_at });
+    Object.assign(current, { status: 'valid', workflow_status: 'document_received', updated_at: received.created_at,
+      issued_on: received.issued_on, expires_on: received.expires_on, storage_path: path,
+      file_name: received.normalized_file_name, current_version_no: received.version_no });
     return received;
   }
   if (alreadyReceived) receive('1/GRY/42/renewals/already-received.pdf');
@@ -175,16 +178,14 @@ function renewalFixture({ alreadyReceived = false, concurrent = false } = {}) {
   fixture.rpc.mockImplementation(async (name, args) => {
     if (name === 'list_fleet_certificate_vessels') return { data: vesselRows, error: null };
     if (name === 'submit_fleet_certificate_renewal') {
-      receive(args.p_storage_path, args.p_original_file_name);
-      if (concurrent) versionRows.push({ ...versionRows[1], id: 8999, version_no: 3, storage_path: '1/GRY/42/renewals/another-deposit.pdf' });
+      const received = receive(args.p_storage_path, args.p_original_file_name);
+      if (concurrent) {
+        const newer = { ...received, id: 8999, version_no: 3, storage_path: '1/GRY/42/renewals/another-deposit.pdf' };
+        Object.assign(received, { status: 'archived', is_current: false });
+        versionRows.push(newer);
+        Object.assign(current, { current_version_no: newer.version_no, storage_path: newer.storage_path });
+      }
       return { data: 7331, error: null };
-    }
-    if (name === 'validate_fleet_certificate_renewal') {
-      const received = versionRows.find(version => version.id === args.p_version_id)!;
-      Object.assign(versionRows[0], { status: 'archived', is_current: false });
-      Object.assign(received, { status: 'active', is_current: true, validated_at: '2026-11-04T10:01:00Z' });
-      Object.assign(current, { storage_path: received.storage_path, file_name: received.normalized_file_name,
-        current_version_no: received.version_no, status: 'valid', workflow_status: 'validated', updated_at: received.validated_at });
     }
     return { data: 42, error: null };
   });
@@ -207,7 +208,7 @@ async function openRenewal(user: ReturnType<typeof userEvent.setup>) {
 describe('received fleet certificate previews', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-  it('previews and downloads its exact new version before validation, then makes it official without losing history', async () => {
+  it('previews and downloads its own deposit even if another upload immediately supersedes it', async () => {
     const user = userEvent.setup();
     const { client, rpc, storageApi, current, oldPath, versionRows } = renewalFixture({ concurrent: true });
     const revoke = vi.fn();
@@ -219,10 +220,10 @@ describe('received fleet certificate previews', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer la nouvelle version' }));
     const receivedPath = String(versionRows[1].storage_path);
     await waitFor(() => expect(screen.getByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('href', `https://signed.test/${encodeURIComponent(receivedPath)}`));
-    expect(current.storage_path).toBe(oldPath);
-    expect(current.current_version_no).toBe(1);
+    expect(current.storage_path).toBe(versionRows[2].storage_path);
+    expect(current.current_version_no).toBe(3);
     expect(screen.getByText('Informations de la version affichée')).toBeInTheDocument();
-    expect(screen.getByText('v2 · À valider', { selector: 'strong' })).toBeInTheDocument();
+    expect(screen.getByText('v2 · Archivée', { selector: 'strong' })).toBeInTheDocument();
     expect(rpc).not.toHaveBeenCalledWith('validate_fleet_certificate_renewal', expect.anything());
     await user.click(screen.getByRole('button', { name: 'Télécharger Certificat de Franc-Bord' }));
     await waitFor(() => expect(storageApi.download).toHaveBeenCalledWith(receivedPath));
@@ -238,22 +239,37 @@ describe('received fleet certificate previews', () => {
     expect(scheduleCleanup).toHaveBeenCalledWith(expect.any(Function), 60_000);
     scheduleCleanup.mockRestore();
     expect(storageApi.createSignedUrl).not.toHaveBeenCalledWith('1/GRY/42/renewals/another-deposit.pdf', 300);
-    await user.click(screen.getByRole('button', { name: 'Valider la version v2' }));
-    expect(await screen.findByText('Version validée et document disponible.')).toBeInTheDocument();
-    expect(current.storage_path).toBe(receivedPath);
-    expect(current.current_version_no).toBe(2);
-    expect(versionRows[0]).toMatchObject({ status: 'archived', is_current: false });
-    expect(await screen.findByText('v2 · Version actuelle', { selector: 'strong' })).toBeInTheDocument();
+    expect(screen.getByText('v3 · Version actuelle', { selector: 'strong' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Valider la version/ })).not.toBeInTheDocument();
     expect(storageApi.upload).toHaveBeenCalledOnce();
   });
 
-  it('reopens an already received pending version without another upload, and preserves an explicit historical choice', async () => {
+  it('activates a renewal immediately and keeps the previous file available', async () => {
+    const user = userEvent.setup();
+    const { client, rpc, storageApi, current, versionRows, oldPath } = renewalFixture();
+    render(<FleetCertificatesPage client={client as never} roles={['armement']} />);
+    const dialog = await openRenewal(user);
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer la nouvelle version' }));
+    expect(await screen.findByText('Nouvelle version enregistrée.')).toBeInTheDocument();
+    expect(await screen.findByText('v2 · Version actuelle', { selector: 'strong' })).toBeInTheDocument();
+    expect(screen.getByText('v1 · Archivée')).toBeInTheDocument();
+    expect(screen.queryByText(/À valider|en attente de validation/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Valider la version/ })).not.toBeInTheDocument();
+    expect(current.storage_path).toBe(versionRows[1].storage_path);
+    expect(rpc).not.toHaveBeenCalledWith('validate_fleet_certificate_renewal', expect.anything());
+    await user.click(screen.getByRole('button', { name: 'Afficher la version v1' }));
+    await waitFor(() => expect(storageApi.createSignedUrl).toHaveBeenCalledWith(oldPath, 300));
+    expect(storageApi.upload).toHaveBeenCalledOnce();
+  });
+
+  it.each(['capitaine', 'marin'] as const)('opens the current file for %s and preserves an explicit historical choice', async (role) => {
     const user = userEvent.setup();
     const { client, rpc, storageApi, oldPath, versionRows, current } = renewalFixture({ alreadyReceived: true });
-    render(<FleetCertificatesPage client={client as never} roles={['capitaine']} />, '/modules/certificates?certificate=42');
+    render(<FleetCertificatesPage client={client as never} roles={[role]} />, '/modules/certificates?certificate=42');
     const receivedPath = String(versionRows[1].storage_path);
     expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('href', `https://signed.test/${encodeURIComponent(receivedPath)}`);
-    expect(current.storage_path).toBe(oldPath);
+    expect(current.storage_path).toBe(receivedPath);
+    expect(screen.queryByRole('button', { name: 'Renouveler Certificat de Franc-Bord' })).not.toBeInTheDocument();
     expect(storageApi.upload).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalledWith('submit_fleet_certificate_renewal', expect.anything());
     expect(screen.queryByRole('button', { name: /Valider la version/ })).not.toBeInTheDocument();
@@ -295,7 +311,7 @@ describe('received fleet certificate previews', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer la nouvelle version' }));
     expect(await screen.findByText('Le document a été reçu, mais la liste des certificats n’a pas pu être actualisée.')).toBeInTheDocument();
     expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'Valider la version v2' })).toBeInTheDocument();
+    expect(await screen.findByText('v2 · Version actuelle', { selector: 'strong' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(rpc.mock.calls.filter(([name]) => name === 'submit_fleet_certificate_renewal')).toHaveLength(1);
     expect(storageApi.upload).toHaveBeenCalledOnce();
@@ -356,7 +372,7 @@ describe('received fleet certificate previews', () => {
     await user.click(within(otherDialog).getByRole('button', { name: 'Annuler' }));
     await user.click(screen.getByRole('link', { name: 'Retour au certificat déposé' }));
     expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('href', `https://signed.test/${encodeURIComponent(String(versionRows[1].storage_path))}`);
-    expect(screen.getByText('v2 · À valider', { selector: 'strong' })).toBeInTheDocument();
+    expect(screen.getByText('v2 · Version actuelle', { selector: 'strong' })).toBeInTheDocument();
     expect(storageApi.upload).toHaveBeenCalledOnce();
     expect(rpc.mock.calls.filter(([name]) => name === 'submit_fleet_certificate_renewal')).toHaveLength(1);
   });
@@ -1379,7 +1395,7 @@ describe('FleetCertificatesPage', () => {
     );
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer la nouvelle version' }));
 
-    expect(await screen.findByText('Nouvelle version reçue, en attente de validation.')).toBeInTheDocument();
+    expect(await screen.findByText('Nouvelle version enregistrée.')).toBeInTheDocument();
     expect(storageApi.upload).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledWith('submit_fleet_certificate_renewal', expect.objectContaining({
       p_certificate_id: 42,
@@ -1389,7 +1405,7 @@ describe('FleetCertificatesPage', () => {
     }));
   });
 
-  it('shows a first uploaded file awaiting validation and activates it only after validation', async () => {
+  it('makes the first upload available immediately in the library and preview', async () => {
     const user = userEvent.setup();
     const missing = { ...certificates[0], status: 'missing', workflow_status: 'not_started', storage_path: null,
       storage_bucket: null, file_name: null, current_version_no: 0 };
@@ -1397,19 +1413,14 @@ describe('FleetCertificatesPage', () => {
     const { client, rpc, storageApi } = createClient(findings, [], [missing], versionRows);
     rpc.mockImplementation(async (name, args) => {
       if (name === 'submit_fleet_certificate_renewal') {
-        missing.status = 'pending_validation'; missing.workflow_status = 'pending_validation';
-        missing.updated_at = '2026-10-01T08:07:09Z';
-        versionRows.push({ id: 202, version_no: 1, status: 'pending_validation', is_current: false,
+        Object.assign(missing, { storage_bucket: 'fleet-certificates', storage_path: args.p_storage_path,
+          file_name: args.p_normalized_file_name, current_version_no: 1, status: 'valid', issued_on: args.p_issued_on,
+          expires_on: args.p_expires_on, workflow_status: 'document_received', updated_at: '2026-10-01T08:07:09Z' });
+        versionRows.push({ id: 202, version_no: 1, status: 'active', is_current: true,
           original_file_name: args.p_original_file_name, normalized_file_name: args.p_normalized_file_name,
           storage_bucket: 'fleet-certificates', storage_path: args.p_storage_path, mime_type: args.p_mime_type,
           file_size_bytes: args.p_file_size_bytes, issued_on: args.p_issued_on, expires_on: args.p_expires_on,
           created_at: missing.updated_at, validated_at: null });
-      }
-      if (name === 'validate_fleet_certificate_renewal') {
-        Object.assign(missing, { storage_bucket: 'fleet-certificates', storage_path: versionRows[0].storage_path,
-          file_name: versionRows[0].normalized_file_name, current_version_no: 1, status: 'valid',
-          workflow_status: 'validated', updated_at: '2026-10-01T08:08:00Z' });
-        Object.assign(versionRows[0], { status: 'active', is_current: true, validated_at: missing.updated_at });
       }
       return { data: 202, error: null };
     });
@@ -1424,67 +1435,31 @@ describe('FleetCertificatesPage', () => {
     await user.upload(within(dialog).getByLabelText('Nouveau certificat signé'), new File(['certificat'], 'signe.pdf', { type: 'application/pdf' }));
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter le document' }));
 
-    expect(await screen.findByText('Document reçu, en attente de validation.')).toBeInTheDocument();
-    expect(await screen.findByText('v1 · À valider', { selector: 'strong' })).toBeInTheDocument();
-    expect(within(library).getByText('Document reçu · À valider')).toBeInTheDocument();
-    expect(screen.queryByText('Cette ligne ne contient pas encore de document.')).not.toBeInTheDocument();
-    expect(missing.storage_path).toBeNull();
+    expect(await screen.findByText('Document ajouté.')).toBeInTheDocument();
+    expect(await screen.findByText('v1 · Version actuelle', { selector: 'strong' })).toBeInTheDocument();
+    expect(within(library).getByText(String(versionRows[0].normalized_file_name))).toBeInTheDocument();
+    expect(screen.queryByText(/À valider|en attente de validation/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Valider la version/ })).not.toBeInTheDocument();
     expect(rpc).not.toHaveBeenCalledWith('validate_fleet_certificate_renewal', expect.anything());
-    await user.click(screen.getByRole('button', { name: 'Afficher la version v1' }));
     expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('href', 'https://signed.test/document');
     expect(storageApi.createSignedUrl).toHaveBeenCalledWith(versionRows[0].storage_path, 300);
-    expect(screen.queryByRole('button', { name: 'Télécharger le document' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Valider la version v1' })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Valider la version v1' }));
-    expect(await screen.findByText('Version validée et document disponible.')).toBeInTheDocument();
-    expect(rpc).toHaveBeenCalledWith('validate_fleet_certificate_renewal', { p_version_id: 202 });
-    expect(await screen.findByText('v1 · Version actuelle', { selector: 'strong' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Valider la version v1' })).not.toBeInTheDocument();
     expect(within(library).getByRole('button', { name: 'Télécharger Certificat de Franc-Bord' })).toBeEnabled();
   });
 
-  it('allows a captain to view a received version without offering validation', async () => {
+  it('keeps the previous file available when the renewal fails and cleans up the failed upload', async () => {
     const user = userEvent.setup();
-    const pending = { ...certificates[0], status: 'pending_validation', storage_path: null, storage_bucket: null,
-      file_name: null, current_version_no: 0 };
-    const versions = [{ id: 202, version_no: 1, status: 'pending_validation', is_current: false,
-      original_file_name: 'signe.pdf', normalized_file_name: 'GOURY - Certificat de Franc-Bord - 2026.pdf',
-      storage_bucket: 'fleet-certificates', storage_path: '1/GRY/42/renewals/signe.pdf', mime_type: 'application/pdf',
-      issued_on: '2026-10-01', expires_on: '2027-10-01', created_at: '2026-10-01T08:07:09Z' }];
-    const { client, rpc, storageApi } = createClient(findings, [], [pending], versions);
-    render(<FleetCertificatesPage client={client as never} roles={['capitaine']} />);
-    const library = (await screen.findByRole('heading', { name: 'Bibliothèque documentaire' })).closest('section')!;
-    await user.click(within(library).getByRole('button', { name: /GOURY/ }));
-    await user.click(within(library).getByRole('button', { name: /02 - Centre de Sécurité des Navires/ }));
-    await user.click(within(library).getByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' }));
-    expect(await screen.findByText('v1 · À valider', { selector: 'strong' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Valider la version/ })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Afficher la version v1' }));
-    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toBeInTheDocument();
-    expect(storageApi.createSignedUrl).toHaveBeenCalledWith(versions[0].storage_path, 300);
-    expect(rpc).not.toHaveBeenCalledWith('validate_fleet_certificate_renewal', expect.anything());
-  });
-
-  it('reports a refused validation and preserves the received version', async () => {
-    const user = userEvent.setup();
-    const versions = [{ id: 202, version_no: 2, status: 'pending_validation', is_current: false,
-      original_file_name: 'signe.pdf', normalized_file_name: 'GOURY - Certificat de Franc-Bord - 2026.pdf',
-      storage_bucket: 'fleet-certificates', storage_path: '1/GRY/42/renewals/signe.pdf', mime_type: 'application/pdf',
-      issued_on: '2026-10-01', expires_on: '2027-10-01', created_at: '2026-10-01T08:07:09Z' }];
-    const { client, rpc, storageApi } = createClient(findings, [], certificates, versions);
-    rpc.mockResolvedValue({ data: null, error: { message: 'Accès refusé.' } });
-    render(<FleetCertificatesPage client={client as never} roles={['direction']} />);
-    const library = (await screen.findByRole('heading', { name: 'Bibliothèque documentaire' })).closest('section')!;
-    await user.click(within(library).getByRole('button', { name: /GOURY/ }));
-    await user.click(within(library).getByRole('button', { name: /02 - Centre de Sécurité des Navires/ }));
-    await user.click(within(library).getByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' }));
-    await user.click(await screen.findByRole('button', { name: 'Valider la version v2' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Accès refusé.');
-    expect(screen.getByRole('button', { name: 'Valider la version v2' })).toBeEnabled();
-    expect(screen.getByText('v2 · À valider')).toBeInTheDocument();
-    expect(storageApi.remove).not.toHaveBeenCalled();
-    await waitFor(() => expect(storageApi.createSignedUrl).toHaveBeenCalledWith(certificates[0].storage_path, 300));
+    const { client, rpc, storageApi, oldPath } = renewalFixture();
+    render(<FleetCertificatesPage client={client as never} roles={['direction']} />, '/modules/certificates?certificate=42');
+    const dialog = await openRenewal(user);
+    rpc.mockResolvedValueOnce({ data: null, error: new Error('Accès refusé.') });
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer la nouvelle version' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Accès refusé.');
+    expect(storageApi.remove).toHaveBeenCalledWith([storageApi.upload.mock.calls[0][0]]);
+    expect(storageApi.remove).not.toHaveBeenCalledWith([oldPath]);
+    await user.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+    await user.click(screen.getByRole('button', { name: 'Prévisualiser Certificat de Franc-Bord' }));
+    expect(await screen.findByText('v1 · Version actuelle', { selector: 'strong' })).toBeInTheDocument();
+    expect(await screen.findByTitle('Aperçu de Certificat de Franc-Bord')).toHaveAttribute('href', 'https://signed.test/' + encodeURIComponent(oldPath));
   });
 
   it('opens the centered visit agenda from the Planning-style ribbon with searchable grouped ports', async () => {

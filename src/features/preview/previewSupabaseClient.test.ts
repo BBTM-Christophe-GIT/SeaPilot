@@ -366,6 +366,7 @@ describe('previewSupabaseClient', () => {
   it('updates fleet certificate metadata for the interactive preview', async () => {
     const before = await previewSupabaseClient.from('fleet_certificates').select('*').order('id');
     const certificate = before.data?.find((item) => item.id === 5000);
+    if (certificate) certificate.status = 'pending_validation';
     const metadata = {
       p_certificate_id: 5000,
       p_vessel_id: 9211,

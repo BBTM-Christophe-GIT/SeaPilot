@@ -93,7 +93,6 @@ describe('Calendrier des Visites de la flotte', () => {
     ['2027-03-10', 'valid', 'renew_due'],
     ['2027-03-11', 'renew_due', null],
     ['2026-12-09', 'missing', null],
-    ['2026-12-09', 'pending_validation', null],
   ] as const)('calcule le halo du %s malgré le statut enregistré %s', (expiresOn, status, expected) => {
     renderMarkers([{ ...extinguisher, expiresOn, status }]);
     const marker = screen.getByRole('button', { name: /Visite Extinction Fixe/ });
@@ -251,7 +250,6 @@ describe('Calendrier des Visites de la flotte', () => {
       { ...waterReport, id: 67, expiresOn: '' },
       { ...waterReport, id: 68, expiresOn: today, status: 'expired' as const },
       { ...waterReport, id: 69, expiresOn: '2026-02-02', status: 'missing' as const },
-      { ...waterReport, id: 70, expiresOn: '2026-02-03', status: 'pending_validation' as const },
       { ...waterReport, id: 71, expiresOn: '2026-11-30' },
       { ...waterReport, id: 72, expiresOn: '2026-12-01', status: 'valid' as const },
       { ...waterReport, id: 73, expiresOn: '2026-12-11', status: 'expired' as const },

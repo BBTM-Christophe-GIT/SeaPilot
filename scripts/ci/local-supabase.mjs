@@ -112,6 +112,7 @@ const assertionTests = [
   'planning_sedentary_leave_test.sql',
   'planning_hors_projet_test.sql',
   'planning_billing_project_status_test.sql',
+  'fleet_certificate_direct_renewal_test.sql',
   'fleet_certificate_vessel_categories_test.sql',
   'fleet_certificate_visit_edit_test.sql',
   'fleet_certificate_visit_cancel_test.sql',

@@ -39,14 +39,13 @@ const FLEET_CERTIFICATE_SELECT = [
   'vessel:vessels!fleet_certificates_vessel_id_fkey(acronym, navigation_category, type_label)',
 ].join(', ');
 
-export type FleetCertificateStatus = 'valid' | 'renew_due' | 'expired' | 'missing' | 'pending_validation';
+export type FleetCertificateStatus = 'valid' | 'renew_due' | 'expired' | 'missing';
 export type FleetCertificateWorkflowStatus =
   | 'not_started'
   | 'due'
   | 'planned'
   | 'requested'
   | 'document_received'
-  | 'pending_validation'
   | 'validated'
   | 'cancelled';
 
@@ -105,7 +104,6 @@ interface FleetCertificateVersionRow {
   expires_on: string | null;
   is_current: boolean;
   created_at: string;
-  validated_at: string | null;
 }
 
 export interface FleetCertificateRecord {
@@ -147,7 +145,7 @@ export interface FleetCertificateRecord {
 export interface FleetCertificateVersion {
   id: number;
   versionNo: number;
-  status: 'active' | 'archived' | 'pending_validation' | 'rejected';
+  status: 'active' | 'archived' | 'rejected';
   originalFileName: string;
   normalizedFileName: string;
   storageBucket: string;
@@ -158,8 +156,11 @@ export interface FleetCertificateVersion {
   expiresOn: string;
   isCurrent: boolean;
   createdAt: string;
-  validatedAt: string;
 }
+
+export const FLEET_CERTIFICATE_VERSION_LABELS: Record<FleetCertificateVersion['status'], string> = {
+  active: 'Version actuelle', archived: 'Archivée', rejected: 'Refusée',
+};
 
 export interface FleetCertificateMetrics {
   total: number;
@@ -224,8 +225,7 @@ function normalizeStatus(status: string | null): FleetCertificateStatus {
     status === 'valid' ||
     status === 'renew_due' ||
     status === 'expired' ||
-    status === 'missing' ||
-    status === 'pending_validation'
+    status === 'missing'
   ) {
     return status;
   }
@@ -235,7 +235,7 @@ function normalizeStatus(status: string | null): FleetCertificateStatus {
 function normalizeWorkflowStatus(status: string | null): FleetCertificateWorkflowStatus {
   const statuses: FleetCertificateWorkflowStatus[] = [
     'not_started', 'due', 'planned', 'requested', 'document_received',
-    'pending_validation', 'validated', 'cancelled',
+    'validated', 'cancelled',
   ];
   return statuses.includes(status as FleetCertificateWorkflowStatus)
     ? (status as FleetCertificateWorkflowStatus)
@@ -275,7 +275,6 @@ export function getFleetCertificateStatusLabel(status: FleetCertificateStatus): 
   const labels: Record<FleetCertificateStatus, string> = {
     expired: 'Expiré',
     missing: 'Manquant',
-    pending_validation: 'À valider',
     renew_due: 'À renouveler',
     valid: 'Valide',
   };
@@ -295,7 +294,7 @@ export function getEffectiveFleetCertificateStatus(
   certificate: Pick<FleetCertificateRecord, 'status' | 'expiresOn'>,
   today = new Date(),
 ): FleetCertificateStatus {
-  if (certificate.status === 'missing' || certificate.status === 'pending_validation') return certificate.status;
+  if (certificate.status === 'missing') return certificate.status;
   if (!certificate.expiresOn) return 'valid';
   const currentDate = isoDate(today);
   if (certificate.expiresOn < currentDate) return 'expired';
@@ -437,7 +436,7 @@ export async function fetchFleetCertificateVersions(
 ): Promise<FleetCertificateVersion[]> {
   const { data, error } = await client
     .from('fleet_certificate_versions')
-    .select('id, version_no, status, original_file_name, normalized_file_name, storage_bucket, storage_path, mime_type, file_size_bytes, issued_on, expires_on, is_current, created_at, validated_at')
+    .select('id, version_no, status, original_file_name, normalized_file_name, storage_bucket, storage_path, mime_type, file_size_bytes, issued_on, expires_on, is_current, created_at')
     .eq('certificate_id', certificateId)
     .order('version_no', { ascending: false });
   if (error) throw error;
@@ -455,7 +454,6 @@ export async function fetchFleetCertificateVersions(
     expiresOn: nullableText(row.expires_on),
     isCurrent: row.is_current,
     createdAt: row.created_at,
-    validatedAt: nullableText(row.validated_at),
   }));
 }
 
@@ -720,9 +718,4 @@ export async function submitFleetCertificateRenewal(
   const versionId = typeof data === 'number' || typeof data === 'string' && /^\d+$/.test(data) ? Number(data) : 0;
   if (!Number.isSafeInteger(versionId) || versionId <= 0) throw new FleetCertificateRenewalReceiptError();
   return versionId;
-}
-
-export async function validateFleetCertificateRenewal(client: SupabaseClient, versionId: number): Promise<void> {
-  const { error } = await client.rpc('validate_fleet_certificate_renewal', { p_version_id: versionId });
-  if (error) throw error;
 }

@@ -132,7 +132,7 @@ describe('fleet certificate library tree', () => {
     const onRenew = vi.fn();
     const onAddFinding = vi.fn();
     const onEdit = vi.fn();
-    const downloadable = { ...certificate, status: 'pending_validation' as const, storageBucket: 'documents', storagePath: 'fleet/certificate.pdf' };
+    const downloadable = { ...certificate, status: 'valid' as const, expiresOn: '2099-08-19', storageBucket: 'documents', storagePath: 'fleet/certificate.pdf' };
     const other = { ...certificate, id: 43, documentTitle: 'Radeau de survie tribord' };
     render(<FleetCertificateLibraryTree
       canManage
@@ -161,7 +161,7 @@ describe('fleet certificate library tree', () => {
     expect(document.getElementById(groupId!)).toHaveAttribute('hidden');
     expect(row).toHaveAttribute('aria-expanded', 'false');
     expect(unrelatedRow).not.toHaveAttribute('aria-expanded');
-    expect(row).toHaveAccessibleDescription('À valider 2027-08-19');
+    expect(row).toHaveAccessibleDescription('Valide 2099-08-19');
     expect(row.querySelector('svg.lucide-file-text')).not.toBeInTheDocument();
 
     const checkbox = screen.getByRole('checkbox', { name: 'Sélectionner Radeau de survie bâbord' });
