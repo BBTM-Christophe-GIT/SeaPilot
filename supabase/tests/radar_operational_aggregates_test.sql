@@ -56,7 +56,7 @@ begin
     (company, vessel, null, 'Long validity', 'valid', today + 91, null, true),
     (company, null, legacy_label, 'Booked before expiry', 'valid', today + 90, today + 90, true),
     (company, vessel, null, 'Booking after expiry', 'renew_due', today + 15, today + 16, true),
-    (company, vessel, null, 'Pending approval', 'pending_validation', today + 300, null, true),
+    (company, vessel, null, 'Missing certificate', 'missing', today + 300, null, true),
     (company, vessel, null, 'Legacy inactive', 'expired', today - 1, null, false),
     (foreign_company, null, legacy_label, 'Foreign certificate excluded', 'valid', today + 300, null, true);
 

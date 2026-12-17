@@ -82,9 +82,15 @@ describe('home deadline horizon', () => {
     expect(buildManagerHomeItems(sources({ fleetCertificates: [certificate] }), TODAY)).toEqual([]);
   });
 
-  it.each(['missing', 'pending_validation'])('keeps undated %s document actions visible today', (status) => {
+  it.each(['pending_validation', 'À valider'])('uses only the expiry for legacy fleet status %s', (status) => {
+    expect(buildManagerHomeItems(sources({ fleetCertificates: [fleetDocument(status, null)] }), TODAY)).toEqual([]);
+    const items = buildManagerHomeItems(sources({ fleetCertificates: [fleetDocument(status, expiryIn(60))] }), TODAY);
+    expect(items).toMatchObject([{ action: 'Ouvrir le certificat', queueTone: 'warning', urgent: false }]);
+  });
+
+  it.each(['missing', 'pending_validation'])('keeps undated missing certificates and %s HR documents visible today', (status) => {
     const items = buildManagerHomeItems(sources({
-      fleetCertificates: [fleetDocument(status, null)], hrDocuments: [hrDocument(status, null)],
+      fleetCertificates: [fleetDocument('missing', null)], hrDocuments: [hrDocument(status, null)],
     }), TODAY);
     expect(items.map((item) => item.id)).toEqual(['fleet-1', 'hr-document-2']);
     for (const item of items) expect(item.queueVisibleDates).toContain(toLocalIsoDate(TODAY));

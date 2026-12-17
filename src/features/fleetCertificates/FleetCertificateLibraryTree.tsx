@@ -346,7 +346,7 @@ export function FleetCertificateLibraryTree({
               {!compact ? <FileText size={17} /> : null}
               <span>
                 <b>{certificate.documentTitle}</b>
-                <small className={compact ? 'fcx-document-filename' : undefined} id={documentFileId}>{certificate.fileName || (certificate.status === 'pending_validation' ? 'Document reçu · À valider' : 'Aucun fichier joint')}</small>
+                <small className={compact ? 'fcx-document-filename' : undefined} id={documentFileId}>{certificate.fileName || 'Aucun fichier joint'}</small>
                 <small className="fcx-mobile-doc-meta" id={documentExpiryId}>{expiryDate}{!compact ? ` · ${getFleetCertificateStatusLabel(state)}` : null}</small>
               </span>
               {actionCount > 0 && <i className="fcx-action-count">{actionCount} à traiter</i>}

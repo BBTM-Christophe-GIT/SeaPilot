@@ -28,7 +28,7 @@ describe('administrator design preview for process performance', () => {
     const processes = await fetchProcessPerformance(previewSupabaseClient, ['admin'], performanceToday(), 9301,
       ['humanResources', 'annualReviews', 'purchaseRequests', 'internalAudits', 'certificates', 'procedures',
         'chemicals', 'emergencyExercises', 'lsa', 'pharmacy', 'lifting', 'medicalLogbook']);
-    expect(processes).toHaveLength(11);
+    expect(processes).toHaveLength(10);
     expect(processes.every((process) => process.unavailableSources.length === 0)).toBe(true);
     expect(processes.filter((process) => process.score !== null).length).toBeGreaterThanOrEqual(8);
     expect(processes.find((process) => process.key === 'humanResources')?.summary).toContain('1 entretien réalisé · 2 planifiés');
@@ -40,7 +40,10 @@ describe('administrator design preview for process performance', () => {
     expect(exercises.criteria.slice(2).every((criterion) => /période fixe de (2|deux) mois/.test(criterion.detail))).toBe(true);
     if (Number(performanceToday().slice(5, 7)) > 1) expect(exercises.score).toEqual(expect.any(Number));
     else expect(exercises.score).toBeNull();
-    expect(processes.some((process) => process.key === 'towing')).toBe(true);
+    expect(processes.find((process) => process.key === 'lifting')).toMatchObject({
+      label: 'Levage et remorques', shortLabel: 'Levage et remorques',
+      criteria: [{ label: 'Accessoires de levage', weight: 50 }, { label: 'Remorques', weight: 50 }],
+    });
     expect(JSON.stringify(processes)).not.toMatch(/ADAM|DEBORDEAUX|LEPRETRE|HARACHE/);
   });
 
@@ -71,6 +74,10 @@ describe('administrator design preview for process performance', () => {
     const office = dashboard.entities.find((entity) => entity.assetKind === 'office')!;
     const quay = dashboard.entities.find((entity) => entity.assetKind === 'quay')!;
     expect(goury.id).toBe(1);
+    for (const { processes } of [dashboard, ...dashboard.entities]) {
+      expect(processes.map(({ key }) => key)).not.toContain('towing');
+      expect(processes.filter(({ key }) => key === 'lifting')).toHaveLength(1);
+    }
     const registers = safety(goury.processes).safetyRegisters!;
     for (const key of ['lsa', 'pharmacy']) {
       expect(registers.find((process) => process.key === key)?.score, key).toEqual(expect.any(Number));

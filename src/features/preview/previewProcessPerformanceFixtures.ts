@@ -234,12 +234,12 @@ interface PreviewLinkedDashboard {
 /** Independent register pages keep their native fictional IDs; only their links need translating back. */
 export async function resolvePerformancePreviewDashboardLinks<T extends PreviewLinkedDashboard>(dashboard: T): Promise<T> {
   const registerKeys: Record<string, Register> = {
-    chemicals: 'chemical', emergencyExercises: 'exercise', lifting: 'lifting', towing: 'lifting', lsa: 'lsa', pharmacy: 'pharmacy',
+    chemicals: 'chemical', emergencyExercises: 'exercise', lifting: 'lifting', lsa: 'lsa', pharmacy: 'pharmacy',
   };
   const mappings = new Map<Register, Promise<Map<number, Row>>>();
   async function processLinks<P extends PreviewLinkedProcess>(process: P): Promise<P> {
     const kind = registerKeys[process.key];
-    const modulePath = `/modules/${process.key === 'towing' ? 'lifting' : process.key}`;
+    const modulePath = `/modules/${process.key}`;
     if (!kind || !process.tasks.some((task) => task.to.startsWith(modulePath) && task.to.includes('vessel='))) return process;
     let mapping = mappings.get(kind);
     if (!mapping) { mapping = registerVesselMapping(kind); mappings.set(kind, mapping); }

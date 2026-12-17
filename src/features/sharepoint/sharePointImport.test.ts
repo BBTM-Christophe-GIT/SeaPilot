@@ -1405,6 +1405,20 @@ describe('SharePoint import mapping', () => {
     });
   });
 
+  it('uses expiry instead of pending validation only for fleet certificate imports', () => {
+    const items = [
+      { fields: { ID: 1, Statut: 'En attente de validation', ExpiresOn: '2020-01-15' } },
+      { fields: { ID: 2, Statut: 'À valider', ExpiresOn: '2020-01-15' } },
+      { fields: { ID: 3, Statut: 'pending_validation' } },
+    ];
+    expect(buildSharePointUpsertBatch('library-certificats-flotte', items).rows).toMatchObject([
+      { status: 'expired', workflow_status: 'due' },
+      { status: 'expired', workflow_status: 'due' },
+      { status: 'valid', workflow_status: 'not_started' },
+    ]);
+    expect(buildSharePointUpsertBatch('library-brevets-visites-medicales', [items[0]]).rows[0].status).toBe('pending_validation');
+  });
+
   it('maps Certificats Flotte BBTM library items to fleet certificate upserts', () => {
     const batch = buildSharePointUpsertBatch('library-certificats-flotte', [
       {
