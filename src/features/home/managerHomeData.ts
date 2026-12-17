@@ -424,19 +424,14 @@ function purchaseItems(rows: PurchaseRequestRow[], today: Date, vessels: Manager
 }
 
 function effectiveFleetStatus(row: FleetCertificateRow, today: Date): string {
-  if (row.register === 'lsa') {
-    if (!row.expires_on) return 'valid';
-    const days = daysFromToday(row.expires_on.slice(0, 10), today);
-    return days < 0 ? 'expired' : days <= UPCOMING_HORIZON_DAYS ? 'renew_due' : 'valid';
-  }
   const status = normalize(row.status);
-  if (['missing', 'manquant', 'pending_validation', 'a valider'].some((value) => status.includes(value))) return status;
+  const expiryOnly = row.register === 'lsa' || status === 'pending_validation' || status === 'a valider';
+  if (!expiryOnly && /missing|manquant/.test(status)) return 'missing';
   const expiry = row.expires_on?.slice(0, 10) || '';
-  if (!expiry) return status || 'valid';
+  if (!expiry) return expiryOnly ? 'valid' : status || 'valid';
   const remainingDays = daysFromToday(expiry, today);
   if (remainingDays < 0) return 'expired';
-  if (remainingDays <= UPCOMING_HORIZON_DAYS) return 'renew_due';
-  return status || 'valid';
+  return remainingDays <= UPCOMING_HORIZON_DAYS ? 'renew_due' : 'valid';
 }
 
 function fleetCertificateItems(rows: FleetCertificateRow[], today: Date, vessels: ManagerHomeVesselIndex): ManagerHomeItem[] {
@@ -444,7 +439,7 @@ function fleetCertificateItems(rows: FleetCertificateRow[], today: Date, vessels
   return rows.flatMap((row) => {
     if (row.is_active_fleet === false) return [];
     const expiry = row.expires_on?.slice(0, 10) || '';
-    // Imported missing/pending/expired statuses must not turn a distant expiry
+    // Imported missing/expired statuses must not turn a distant expiry
     // into an immediate alarm on the home dashboard.
     if (expiry && daysFromToday(expiry, today) > UPCOMING_HORIZON_DAYS) return [];
     const status = effectiveFleetStatus(row, today);
@@ -454,16 +449,12 @@ function fleetCertificateItems(rows: FleetCertificateRow[], today: Date, vessels
     const plannedIsUpcoming = planned && daysFromToday(planned, today) >= 0;
     const expiryIsUpcoming = expiry && daysFromToday(expiry, today) >= 0;
     const dueDate = plannedIsUpcoming ? planned : expiryIsUpcoming ? expiry : todayKey;
-    const forceDanger = status.includes('expired') || status.includes('missing') || status.includes('manquant') || status.includes('pending');
+    const forceDanger = status.includes('expired') || status === 'missing';
     const alarmDate = expiry || dueDate;
     const tone = toneForDueDate(alarmDate, today, forceDanger);
     const queueTone = queueToneForDueDate(alarmDate, today, forceDanger);
     const urgent = queueTone === 'danger';
-    const action = status.includes('pending')
-      ? 'Valider le document'
-      : status.includes('missing') || status.includes('manquant')
-        ? 'Planifier la régularisation'
-        : 'Ouvrir le certificat';
+    const action = status === 'missing' ? 'Planifier la régularisation' : 'Ouvrir le certificat';
     const deadline = plannedIsUpcoming
       ? `Visite le ${formatShortDate(planned)}`
       : expiry ? deadlineForDate(expiry, today, 'Expire') : 'Document manquant';

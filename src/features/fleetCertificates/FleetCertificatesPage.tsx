@@ -17,7 +17,7 @@ import type { AppShellOutletContext } from '../shell/AppShell';
 import {
   buildFleetCertificateFileName, createFleetCertificateDocument, createFleetCertificateLine, deleteFleetCertificateDocuments,
   fetchFleetCertificateDocumentNames, fetchFleetCertificates, fetchFleetCertificateVersions,
-  FleetCertificateRenewalReceiptError,
+  FleetCertificateRenewalReceiptError, FLEET_CERTIFICATE_VERSION_LABELS,
   getDefaultFleetCertificateExpiryDate,
   getEffectiveFleetCertificateStatus, loadFleetCertificatePreview, submitFleetCertificateRenewal,
   normalizeFleetCertificateDocumentName, prepareFleetCertificateDownload, updateFleetCertificateDocumentMetadata,
@@ -488,12 +488,12 @@ function FleetCertificateDocumentPreview({
   return <div className="fcx-document-preview">
     <section className="fcx-preview-stage" aria-label={`Aperçu de ${certificate.documentTitle}`}>
       <header>
-        <span><FileText size={17} /><strong>{certificate.fileName || (certificate.status === 'pending_validation' ? 'Document reçu · À valider' : 'Aucun fichier joint')}</strong></span>
+        <span><FileText size={17} /><strong>{certificate.fileName || 'Aucun fichier joint'}</strong></span>
         {hasFile && !isLoading && !error && previewUrl && canEmbed && <a className="fcx-preview-open" href={previewUrl} target="_blank" rel="noopener noreferrer"
           title={`Aperçu de ${certificate.documentTitle}`} aria-label={`Ouvrir ${certificate.documentTitle} dans un nouvel onglet`}><ExternalLink size={16} /></a>}
       </header>
       <div>
-        {!hasFile ? <div className="fcx-preview-status"><FilePlus2 /> {certificate.status === 'pending_validation' ? 'Document reçu, en attente de validation. Affichez sa version ci-dessous.' : 'Cette ligne ne contient pas encore de document.'}</div> : null}
+        {!hasFile ? <div className="fcx-preview-status"><FilePlus2 /> Cette ligne ne contient pas encore de document.</div> : null}
         {isLoading ? <div className="fcx-preview-status"><RefreshCw className="spin" /> Chargement de l’aperçu…</div> : null}
         {hasFile && !isLoading && error ? <div className="fcx-preview-status is-error"><AlertCircle /> {error}</div> : null}
         {hasFile && !isLoading && !error && previewUrl && isImage ? <img alt={`Aperçu de ${certificate.documentTitle}`} src={previewUrl} /> : null}
@@ -509,7 +509,7 @@ function FleetCertificateDocumentPreview({
         <div><dt>Document</dt><dd>{certificate.documentTitle}</dd></div>
         <div><dt>Date d’émission</dt><dd>{formatDate(certificate.issuedOn)}</dd></div>
         <div><dt>Date d’échéance</dt><dd>{formatDate(certificate.expiresOn)}</dd></div>
-        <div><dt>Version</dt><dd>{hasFile ? `v${certificate.currentVersionNo}${previewVersion?.status === 'pending_validation' ? ' · À valider' : previewVersion?.status === 'archived' ? ' · Archivée' : previewVersion?.status === 'rejected' ? ' · Refusée' : ' · Version actuelle'}` : 'Aucune version validée'}</dd></div>
+        <div><dt>Version</dt><dd>{hasFile ? `v${certificate.currentVersionNo} · ${FLEET_CERTIFICATE_VERSION_LABELS[previewVersion?.status ?? 'active']}` : 'Aucune version déposée'}</dd></div>
         <div><dt>Fichier</dt><dd>{hasFile ? formatFileSize(certificate.fileSizeBytes) : 'Aucun fichier joint'}</dd></div>
       </dl>
       {!hasFile && canEdit && <button className="fcx-secondary" onClick={onRenew} type="button"><UploadCloud size={16} /> Ajouter un fichier</button>}
@@ -593,12 +593,9 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [versionToPreview, setVersionToPreview] = useState<{ certificateId: number; version: FleetCertificateVersion } | null>(null);
   const [renewalPreviewTarget, setRenewalPreviewTarget] = useState<{
-    client: SupabaseClient; certificateId: number; versionId: number | null; origin: 'submitted' | 'existing'; loading: boolean; error: string;
+    client: SupabaseClient; certificateId: number; versionId: number | null; loading: boolean; error: string;
   } | null>(null);
-  const [pendingPreviewRetry, setPendingPreviewRetry] = useState(0);
   const [versionListRefresh, setVersionListRefresh] = useState(0);
-  const previewIntent = useRef({ version: versionToPreview, target: renewalPreviewTarget });
-  previewIntent.current = { version: versionToPreview, target: renewalPreviewTarget };
   const previewRequest = useRef(0);
   const pageMounted = useRef(true);
   const previewContext = useRef({ client: effectiveClient, certificateId: selectedCertificateId });
@@ -734,7 +731,6 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
   useEffect(() => {
     if (previewPanel.current) previewPanel.current.scrollTop = 0;
   }, [selectedCertificateId, previewVersion?.id]);
-  const pendingPreviewUnresolved = selectedCertificate?.status === 'pending_validation' && !previewVersion;
   const previewCertificate = useMemo(() => selectedCertificate && previewVersion ? {
     ...selectedCertificate, storageBucket: previewVersion.storageBucket, storagePath: previewVersion.storagePath,
     fileName: previewVersion.normalizedFileName, originalFileName: previewVersion.originalFileName,
@@ -759,7 +755,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
     setComment('');
   }, [selectedFinding?.id, selectedFinding?.progress]);
   useEffect(() => {
-    if (renewalPreview || pendingPreviewUnresolved || !previewVisible || !previewCertificate || !previewCertificate.storageBucket || !previewCertificate.storagePath) {
+    if (renewalPreview || !previewVisible || !previewCertificate || !previewCertificate.storageBucket || !previewCertificate.storagePath) {
       setPreviewUrl('');
       setPreviewError('');
       setIsPreviewLoading(false);
@@ -785,30 +781,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
       cancelled = true;
       if (copyUrl) URL.revokeObjectURL(copyUrl);
     };
-  }, [effectiveClient, previewCertificate, previewVisible, renewalPreview, pendingPreviewUnresolved]);
-
-  const pendingCertificateId = selectedCertificate?.status === 'pending_validation' ? selectedCertificate.id : null;
-  const pendingCertificateRevision = selectedCertificate?.updatedAt;
-  useEffect(() => {
-    if (!previewVisible || pendingCertificateId === null) return;
-    const intent = previewIntent.current;
-    if (intent.version?.certificateId === pendingCertificateId
-      || intent.target?.client === effectiveClient && intent.target.certificateId === pendingCertificateId) return;
-    const request = ++previewRequest.current;
-    const current = () => request === previewRequest.current && previewContext.current.client === effectiveClient
-      && previewContext.current.certificateId === pendingCertificateId;
-    setRenewalPreviewTarget({ client: effectiveClient, certificateId: pendingCertificateId, versionId: null, origin: 'existing', loading: true, error: '' });
-    void fetchFleetCertificateVersions(effectiveClient, pendingCertificateId).then(versions => {
-      if (!current()) return;
-      const pending = versions.filter(version => version.status === 'pending_validation').sort((left, right) => right.versionNo - left.versionNo)[0];
-      if (!pending) throw new Error('Version reçue indisponible.');
-      setVersionToPreview({ certificateId: pendingCertificateId, version: pending });
-      setRenewalPreviewTarget(null);
-    }).catch(() => {
-      if (current()) setRenewalPreviewTarget({ client: effectiveClient, certificateId: pendingCertificateId, versionId: null, origin: 'existing', loading: false,
-        error: 'La version reçue ne peut pas être affichée. Réessayez l’aperçu sans déposer à nouveau le fichier.' });
-    });
-  }, [effectiveClient, pendingCertificateId, pendingCertificateRevision, pendingPreviewRetry, previewVersion, previewVisible]);
+  }, [effectiveClient, previewCertificate, previewVisible, renewalPreview]);
 
   const active = useMemo(() => certificates.filter((item) => item.isActiveFleet), [certificates]);
   const certificateVessels = useMemo(() => {
@@ -1044,7 +1017,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
     const current = () => isPreviewContextCurrent(certificateId, request);
     if (!current()) return;
     setError('');
-    setRenewalPreviewTarget({ client: effectiveClient, certificateId, versionId, origin: 'submitted', loading: true, error: '' });
+    setRenewalPreviewTarget({ client: effectiveClient, certificateId, versionId, loading: true, error: '' });
     setVersionToPreview(null); setPreviewUrl(''); setActiveTab('preview');
     const [versions, refreshed] = await Promise.allSettled([
       fetchFleetCertificateVersions(effectiveClient, certificateId), load(current),
@@ -1053,7 +1026,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
     if (refreshed.status === 'rejected') setError('Le document a été reçu, mais la liste des certificats n’a pas pu être actualisée.');
     const submitted = versions.status === 'fulfilled' ? versions.value.find(version => version.id === versionId) : null;
     if (!submitted) {
-      setRenewalPreviewTarget({ client: effectiveClient, certificateId, versionId, origin: 'submitted', loading: false,
+      setRenewalPreviewTarget({ client: effectiveClient, certificateId, versionId, loading: false,
         error: 'Le document a bien été reçu, mais sa version ne peut pas encore être affichée. Réessayez l’aperçu sans déposer à nouveau le fichier.' });
       return;
     }
@@ -1074,15 +1047,16 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
       if (isPreviewContextCurrent(certificate.id, request)) {
         setVersionListRefresh(current => current + 1);
         setModal(null); setActiveTab('preview'); setVersionToPreview(null); setPreviewUrl('');
-        setMessage('Document reçu, en attente de validation.');
-        setRenewalPreviewTarget({ client: effectiveClient, certificateId: certificate.id, versionId: null, origin: 'submitted', loading: false, error: caught.message });
-      } else await refreshReceivedCertificates();
+        setMessage('Document enregistré.');
+        setRenewalPreviewTarget({ client: effectiveClient, certificateId: certificate.id, versionId: null, loading: false, error: caught.message });
+      }
+      await refreshReceivedCertificates();
       return;
     }
     if (!isPreviewContextCurrent(certificate.id, request)) { await refreshReceivedCertificates(); return; }
     setVersionListRefresh(current => current + 1);
     setModal(null); setError('');
-    setMessage(certificate.storagePath ? 'Nouvelle version reçue, en attente de validation.' : 'Document reçu, en attente de validation.');
+    setMessage(certificate.storagePath ? 'Nouvelle version enregistrée.' : 'Document ajouté.');
     await showSubmittedVersion(certificate.id, versionId, request);
   }
 
@@ -1100,9 +1074,7 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
   }
 
   function retrySubmittedPreview() {
-    if (!renewalPreview || renewalPreview.loading) return;
-    if (renewalPreview.origin === 'existing') { setRenewalPreviewTarget(null); setPendingPreviewRetry(current => current + 1); return; }
-    if (renewalPreview.versionId === null) return;
+    if (!renewalPreview || renewalPreview.loading || renewalPreview.versionId === null) return;
     void showSubmittedVersion(renewalPreview.certificateId, renewalPreview.versionId, ++previewRequest.current);
   }
 
@@ -1194,18 +1166,13 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
         if (certificate) previewFromWorkspace(certificate);
       }} visits={scopedVisits} /> : null}
 
-    {tab === 'preview' ? <>{renewalPreview || pendingPreviewUnresolved ? <section className="fcx-preview-status" aria-label="Aperçu du document reçu">
-        {!renewalPreview || renewalPreview.loading ? <p role="status">Document reçu. Chargement de sa nouvelle version…</p> : <p role="alert">{renewalPreview.error}</p>}
-        {renewalPreview && !renewalPreview.loading && (renewalPreview.versionId !== null || renewalPreview.origin === 'existing') ? <button className="fcx-secondary" onClick={retrySubmittedPreview} type="button"><RefreshCw size={14} /> Réessayer l’aperçu</button> : null}
+    {tab === 'preview' ? <>{renewalPreview ? <section className="fcx-preview-status" aria-label="Aperçu du document reçu">
+        {renewalPreview.loading ? <p role="status">Document reçu. Chargement de sa nouvelle version…</p> : <p role="alert">{renewalPreview.error}</p>}
+        {!renewalPreview.loading && renewalPreview.versionId !== null ? <button className="fcx-secondary" onClick={retrySubmittedPreview} type="button"><RefreshCw size={14} /> Réessayer l’aperçu</button> : null}
       </section> : <FleetCertificateDocumentPreview canEdit={manager && (!previewVersion || previewVersion.isCurrent)} certificate={previewCertificate} error={previewError} isLoading={isPreviewLoading}
         onRenew={() => selectedCertificate && renewCertificate(selectedCertificate)} previewUrl={previewUrl} previewVersion={previewVersion} />}
-      {selectedCertificate ? <FleetCertificateVersionsPanel key={`${selectedCertificate.id}:${versionListRefresh}`} canValidate={manager} certificate={selectedCertificate} client={effectiveClient}
-        onPreview={(version) => { previewRequest.current += 1; setRenewalPreviewTarget(null); setVersionToPreview({ certificateId: selectedCertificate.id, version }); }}
-        onValidated={async () => { const certificateId = selectedCertificate.id; const request = ++previewRequest.current;
-          const current = () => isPreviewContextCurrent(certificateId, request);
-          await load(current);
-          if (current()) { setVersionToPreview(null); setRenewalPreviewTarget(null); setMessage('Version validée et document disponible.'); }
-        }} /> : null}
+      {selectedCertificate ? <FleetCertificateVersionsPanel key={`${selectedCertificate.id}:${versionListRefresh}`} certificate={selectedCertificate} client={effectiveClient}
+        onPreview={(version) => { previewRequest.current += 1; setRenewalPreviewTarget(null); setVersionToPreview({ certificateId: selectedCertificate.id, version }); }} /> : null}
     </> : null}
     </>;
   }

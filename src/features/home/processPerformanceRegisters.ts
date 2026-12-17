@@ -6,7 +6,6 @@ import type { ProcessPerformanceScope } from './processPerformanceScope';
 import { PHARMACY_ALERT_DAYS, pharmacyExpiryStatus, pharmacyItemExpiryStatus, pharmacyStockStatus, type PharmacyItem } from '../pharmacy/pharmacyModel';
 import { countVesselExpiries, VESSEL_EXPIRY_ALERT_DAYS } from '../fleet/vesselExpiryAlerts';
 import { fleetAssetKind } from '../fleet/fleetDisplay';
-import { LIFTING_REGISTER_TITLE } from '../lifting/liftingSections';
 import { buildExercisePerformance, validateExerciseSnapshot } from './exercisePerformance';
 export { buildExercisePerformance, type ExercisePerformanceSnapshot } from './exercisePerformance';
 
@@ -32,10 +31,10 @@ function cached<T>(cache: RegisterPerformanceCache | undefined, key: string, loa
   return value as Promise<T>;
 }
 
-type RegisterKey = 'chemicals' | 'emergencyExercises' | 'lsa' | 'pharmacy' | 'lifting' | 'towing';
+type RegisterKey = 'chemicals' | 'emergencyExercises' | 'lsa' | 'pharmacy' | 'lifting';
 const NAMES: Record<RegisterKey, string> = {
   chemicals: 'Produits chimiques', emergencyExercises: 'Exercices d’urgence', lsa: 'Registre LSA',
-  pharmacy: 'Pharmacie', lifting: LIFTING_REGISTER_TITLE, towing: 'Registre des remorques',
+  pharmacy: 'Pharmacie', lifting: 'Levage et remorques',
 };
 const PAGE = 500;
 const pct = (ok: number, total: number): number | null => total ? Math.round(100 * ok / total) : null;
@@ -47,8 +46,8 @@ function result(key: RegisterKey, summary: string, criteria: ProcessPerformanceC
   const valid = criteria.filter((criterion) => criterion.score !== null);
   const totalWeight = valid.reduce((sum, criterion) => sum + criterion.weight, 0);
   const stateOrder = { overdue: 0, unplanned: 1, in_progress: 2, planned: 3 };
-  return { key, label: NAMES[key], shortLabel: key === 'emergencyExercises' ? 'Exercices' : key === 'lifting' ? 'Levage' : key === 'towing' ? 'Remorques' : NAMES[key],
-    to: key === 'towing' ? '/modules/lifting/remorques' : `/modules/${key}`, summary, criteria,
+  return { key, label: NAMES[key], shortLabel: key === 'emergencyExercises' ? 'Exercices' : NAMES[key],
+    to: `/modules/${key}`, summary, criteria,
     score: unavailableSources.length || !totalWeight ? null : Math.round(valid.reduce((sum, criterion) => sum + criterion.score! * criterion.weight, 0) / totalWeight),
     tasks: unavailableSources.length ? [] : tasks.sort((a, b) => stateOrder[a.state] - stateOrder[b.state] || (a.dueOn || '9999').localeCompare(b.dueOn || '9999')),
     unavailableSources };
@@ -182,35 +181,49 @@ async function lsa(client: SupabaseClient, scope: ProcessPerformanceScope, today
   ], tasks);
 }
 
-async function lifting(client: SupabaseClient, scope: ProcessPerformanceScope, today: string, cache?: RegisterPerformanceCache): Promise<ProcessPerformance[]> {
+async function lifting(client: SupabaseClient, scope: ProcessPerformanceScope, today: string, cache?: RegisterPerformanceCache): Promise<ProcessPerformance> {
   const vessels = await availableVessels(client, 'lifting_available_vessels', scope, cache);
-  if (!vessels.length) return [noVessels('lifting'), noVessels('towing')];
+  if (!vessels.length) return noVessels('lifting');
   const items = await rows<LiftingRow>(client, 'lifting_inventory', 'id,vessel_id,reference,kind,inspection_due_on', vessels.map((vessel) => vessel.id), { eq: [['active', true]] }, cache);
-  const values = items.map((item) => deadlineValue({ ...item, title: item.reference, expires_on: item.inspection_due_on }, today));
-  const tasks: ProcessPerformanceTask[] = items.flatMap((item, index) => values[index] === 100 ? [] : [{
-    id: `lifting-${item.id}`, title: `${item.reference || 'Équipement'}${values[index] === null ? ' · contrôle à dater' : ''}`,
-    context: `${vesselName(vessels, item.vessel_id)} · ${item.kind === 'towing' ? 'Remorques' : 'Accessoires de levage'}`,
-    state: values[index] === 0 ? 'overdue' : 'unplanned', dueOn: dateValid(item.inspection_due_on) ? item.inspection_due_on : '', scheduledOn: '', location: '',
+  const labels = { lifting: 'Accessoires de levage', towing: 'Remorques' };
+  const checks = items.map((item) => ({ ...item, value: deadlineValue({ ...item, title: item.reference, expires_on: item.inspection_due_on }, today) }));
+  const tasks: ProcessPerformanceTask[] = checks.flatMap((item) => item.value === 100 ? [] : [{
+    id: `lifting-${item.id}`, title: `${item.reference || 'Équipement'}${item.value === null ? ' · contrôle à dater' : ''}`,
+    context: `${vesselName(vessels, item.vessel_id)} · ${labels[item.kind]}`,
+    state: item.value === 0 ? 'overdue' : 'unplanned', dueOn: dateValid(item.inspection_due_on) ? item.inspection_due_on : '', scheduledOn: '', location: '',
     to: `/modules/lifting/${item.kind === 'towing' ? 'remorques' : 'apparaux'}?vessel=${item.vessel_id}&item=${item.id}`,
   }]);
-  const missingTowing = vessels.filter((vessel) => fleetAssetKind(vessel) === 'vessel'
-    && !items.some((item) => item.vessel_id === vessel.id && item.kind === 'towing'));
+  // An absent historical snapshot cannot establish a missing register.
+  const missingTowing = cache?.archiveThrough ? [] : vessels.filter((vessel) => fleetAssetKind(vessel) === 'vessel'
+    && !checks.some((item) => item.vessel_id === vessel.id && item.kind === 'towing'));
   for (const vessel of missingTowing) tasks.push({ id: `lifting-register-towing-${vessel.id}`, title: 'Registre des remorques à renseigner',
     context: vessel.name, state: 'unplanned', dueOn: '', scheduledOn: '', location: '', to: `/modules/lifting/remorques?vessel=${vessel.id}` });
-  return (['lifting', 'towing'] as const).map((kind) => {
-      const perVessel = vessels.flatMap((vessel) => {
-        const subset = items.filter((item) => item.vessel_id === vessel.id && item.kind === kind);
-        if (!subset.length) return !cache?.archiveThrough && kind === 'towing' && fleetAssetKind(vessel) === 'vessel' ? [0] : [];
-        return [subset.reduce((sum, item) => sum + (deadlineValue({ ...item, title: item.reference, expires_on: item.inspection_due_on }, today) ?? 0), 0) / subset.length];
-      });
-      const criterion = { id: kind === 'towing' ? 'towing-controls' : 'lifting-controls', label: kind === 'towing' ? 'Registre et contrôles des remorques' : 'Contrôles des accessoires de levage', weight: 100,
-        score: perVessel.length ? Math.round(perVessel.reduce((sum, value) => sum + value, 0) / perVessel.length) : null,
-        detail: 'Moyenne par unité et catégorie. À jour = 100, à 30 jours = 50, contrôle échu ou non daté = 0. '
-          + (kind === 'towing' ? 'Un registre de remorques absent sur un navire autorisé vaut 0, même si ses accessoires de levage sont à jour.' : 'Sans accessoire de levage identifié, le critère est non applicable. Un brouillon ne renouvelle pas le contrôle.') };
-      const categoryValues = items.filter((item) => item.kind === kind).map((item) => deadlineValue({ ...item, title: item.reference, expires_on: item.inspection_due_on }, today));
-      const summary = `${kind === 'towing' ? `${missingTowing.length} registre(s) absent(s) · ` : ''}${categoryValues.filter((value) => value === 0).length} contrôle(s) échu(s) · ${categoryValues.filter((value) => value === 50).length} à prévoir · ${categoryValues.filter((value) => value === null).length} non daté(s)`;
-      return result(kind, summary, [criterion], tasks.filter((task) => task.to.startsWith(`/modules/lifting/${kind === 'towing' ? 'remorques' : 'apparaux'}`)));
+  const criteria = (['lifting', 'towing'] as const).map((kind) => {
+    const perVessel = vessels.flatMap((vessel) => {
+      const subset = checks.filter((item) => item.vessel_id === vessel.id && item.kind === kind);
+      if (!subset.length) return kind === 'towing' && missingTowing.includes(vessel) ? [0] : [];
+      return [subset.reduce((sum, item) => sum + (item.value ?? 0), 0) / subset.length];
     });
+    return {
+      id: `${kind}-controls`, label: labels[kind],
+      score: perVessel.length ? Math.round(perVessel.reduce((sum, value) => sum + value, 0) / perVessel.length) : null,
+      detail: 'Moyenne par unité et catégorie. À jour = 100, à 30 jours = 50, contrôle échu ou non daté = 0. '
+        + (kind === 'towing' ? 'Un registre de remorques absent sur un navire autorisé vaut 0, même si ses accessoires de levage sont à jour.' : 'Sans accessoire de levage identifié, le critère est non applicable. Un brouillon ne renouvelle pas le contrôle.'),
+    };
+  });
+  const rated = criteria.filter(({ score }) => score !== null).length;
+  const expired = checks.filter(({ value }) => value === 0).length;
+  const upcoming = checks.filter(({ value }) => value === 50).length;
+  const undated = checks.filter(({ value }) => value === null).length;
+  const summary = [
+    missingTowing.length === 1 ? '1 registre de remorques absent' : missingTowing.length && `${missingTowing.length} registres de remorques absents`,
+    expired === 1 ? '1 contrôle échu' : expired && `${expired} contrôles échus`,
+    upcoming === 1 ? '1 contrôle à prévoir' : upcoming && `${upcoming} contrôles à prévoir`,
+    undated === 1 ? '1 contrôle non daté' : undated && `${undated} contrôles non datés`,
+  ].filter(Boolean).join(' · ') || (rated ? 'Contrôles à jour' : 'Aucun contrôle applicable');
+  return result('lifting', summary, criteria.map((criterion) => ({
+    ...criterion, weight: criterion.score === null ? 0 : 100 / rated,
+  })), tasks);
 }
 
 async function pharmacy(client: SupabaseClient, scope: ProcessPerformanceScope, today: string, cache?: RegisterPerformanceCache): Promise<ProcessPerformance> {
@@ -275,7 +288,7 @@ async function exercises(client: SupabaseClient, scope: ProcessPerformanceScope,
 
 /** Read permission is checked before resolving any register's vessels or rows. */
 export async function loadRegisterPerformance(client: SupabaseClient, moduleKeys: ModuleKey[], scope: ProcessPerformanceScope, today: string, cache?: RegisterPerformanceCache): Promise<ProcessPerformance[]> {
-  const keys: Array<Exclude<RegisterKey, 'towing'>> = ['chemicals', 'emergencyExercises', 'lsa', 'pharmacy', 'lifting'];
+  const keys: RegisterKey[] = ['chemicals', 'emergencyExercises', 'lsa', 'pharmacy', 'lifting'];
   return Promise.all(keys.filter((key) => moduleKeys.includes(key)).map(async (key) => {
     try {
       if (key === 'chemicals') return await chemicals(client, scope, cache);
@@ -284,10 +297,9 @@ export async function loadRegisterPerformance(client: SupabaseClient, moduleKeys
       if (key === 'pharmacy') return await pharmacy(client, scope, today, cache);
       return await lifting(client, scope, today, cache);
     } catch {
-      const unavailable = (kind: RegisterKey) => result(kind, 'Les données du registre n’ont pas pu être chargées. Actualisez pour réessayer.', [], [], [NAMES[kind]]);
-      return key === 'lifting' ? [unavailable('lifting'), unavailable('towing')] : unavailable(key);
+      return result(key, 'Les données du registre n’ont pas pu être chargées. Actualisez pour réessayer.', [], [], [NAMES[key]]);
     }
-  })).then((processes) => processes.flat());
+  }));
 }
 
 /** Load authorized register data once, then reuse the same snapshot for every comparison. */

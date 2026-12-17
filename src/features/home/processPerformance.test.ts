@@ -110,6 +110,29 @@ describe('process performance evidence and scoring', () => {
     expect(result.find((item) => item.key === 'internalAudits')?.score).toBe(0);
   });
 
+  it('names both the axes and their details without changing the module destinations', () => {
+    const processes = buildProcessPerformance(sources(), TODAY);
+    expect(processes.find(({ key }) => key === 'fleet')).toMatchObject({
+      label: 'Suivi des Certificats', shortLabel: 'Suivi des Certificats', to: '/modules/certificates',
+    });
+    expect(processes.find(({ key }) => key === 'procedures')).toMatchObject({ label: 'SMS', shortLabel: 'SMS', to: '/modules/procedures' });
+  });
+
+  it.each(['pending_validation', 'À valider'])('scores legacy %s fleet documents by expiry', (status) => {
+    const base = { title: 'BV - Load Test', document_title: null, vessel_name: 'GOURY', status, planned_on: null, is_active_fleet: true };
+    const result = buildProcessPerformance(sources({ fleetDocuments: [
+      { ...base, id: 1, expires_on: null },
+      { ...base, id: 2, expires_on: '2027-12-01' },
+      { ...base, id: 3, expires_on: '2026-12-01' },
+      { ...base, id: 4, expires_on: '2026-10-31' },
+      { ...base, id: 5, expires_on: null, status: 'missing' },
+    ] }), TODAY).find((item) => item.key === 'fleet')!;
+    expect(result.score).toBe(45);
+    expect(result.tasks).toHaveLength(3);
+    expect(result.tasks).toContainEqual(expect.objectContaining({ id: 'fleet-document-3', state: 'unplanned' }));
+    expect(result.criteria[0].detail).not.toContain('à valider');
+  });
+
   it('recognizes purchasing workflow progress and overdue deliveries using actual statuses', () => {
     const base = { request_number: 'DA2026', title: 'Pièce moteur', approval_status: 'Approuvée', requested_on: '2026-09-01', ordered_on: null,
       expected_delivery_on: null, received_on: null, urgent: false, vessel_name: 'GOURY', owner_name: 'Alice' };

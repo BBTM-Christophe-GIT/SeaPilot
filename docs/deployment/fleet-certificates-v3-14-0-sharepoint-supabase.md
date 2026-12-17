@@ -48,12 +48,10 @@ Les champs transférés sont le navire, la section/catégorie, le titre document
 
 1. L'alarme est calculée à `échéance - 90 jours`.
 2. Armement, Direction ou Admin planifie la visite avec date, prestataire, lieu et commentaire.
-3. Le nouveau fichier est déposé dans le bucket privé et enregistré comme version `pending_validation`.
-4. Une version en attente n'écrase jamais le document courant.
-5. Armement, Direction ou Admin valide la version ; l'ancienne devient `archived`, la nouvelle devient `active` et les dates du certificat sont actualisées atomiquement.
-6. Chaque étape alimente `fleet_certificate_renewal_events` ; toutes les versions restent dans `fleet_certificate_versions`.
+3. Dès le dépôt, la nouvelle version devient courante et l’ancienne est archivée. La fiche et les dates sont mises à jour dans la même transaction.
+4. Les événements et versions restent disponibles dans `fleet_certificate_renewal_events` et `fleet_certificate_versions`.
 
-Les fonctions SQL `plan_fleet_certificate_renewal`, `submit_fleet_certificate_renewal` et `validate_fleet_certificate_renewal` appliquent ce workflow. Les capitaines et marins disposent d'un accès en lecture ; les écritures restent limitées aux rôles de bureau.
+Depuis la version 3.145.0, les fonctions `plan_fleet_certificate_renewal` et `submit_fleet_certificate_renewal` suffisent pour ce parcours. Voir [Activation dès le dépôt](./fleet-certificate-pending-uploads.md) pour la reprise des fichiers en attente et les droits des profils.
 
 ## Référentiel de renommage
 

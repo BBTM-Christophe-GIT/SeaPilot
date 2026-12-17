@@ -3448,7 +3448,6 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     const today = new Date().toISOString().slice(0, 10);
     const renewalLimit = new Date(`${today}T00:00:00Z`);
     renewalLimit.setUTCDate(renewalLimit.getUTCDate() + 90);
-    const specialStatus = certificate.status === 'missing' || certificate.status === 'pending_validation';
     if (preferredProviderId !== undefined) certificate.preferred_provider_id = preferredProviderId;
     certificate.vessel_id = vesselSource.id;
     certificate.vessel_name = vesselSource.name;
@@ -3459,7 +3458,7 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     certificate.title = documentTitle;
     certificate.issued_on = issuedOn;
     certificate.expires_on = expiresOn;
-    if (!specialStatus) {
+    if (certificate.status !== 'missing') {
       certificate.status = !expiresOn ? 'valid' : expiresOn < today ? 'expired' : expiresOn <= renewalLimit.toISOString().slice(0, 10) ? 'renew_due' : 'valid';
     }
     if (expiresOn) {

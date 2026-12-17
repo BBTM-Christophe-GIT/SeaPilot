@@ -67,11 +67,28 @@ describe('Permission-scoped register performance', () => {
 
   it('does not hide an absent towing register behind current lifting equipment', async () => {
     const fixture = fixtureClient({ lifting_inventory: [{ id: 1, vessel_id: 2, reference: 'Accessoires', kind: 'lifting', active: true, inspection_due_on: '2027-01-01' }] });
-    const [lifting, towing] = await loadRegisterPerformance(fixture.client, ['lifting'], watch, '2026-11-01');
-    expect(lifting.score).toBe(100);
-    expect(towing.score).toBe(0);
-    expect(towing.criteria[0]).toMatchObject({ id: 'towing-controls', score: 0 });
-    expect(towing.tasks[0]).toMatchObject({ id: 'lifting-register-towing-2', to: '/modules/lifting/remorques?vessel=2' });
+    const processes = await loadRegisterPerformance(fixture.client, ['lifting'], watch, '2026-11-01');
+    expect(processes).toMatchObject([{
+      key: 'lifting', label: 'Levage et remorques', shortLabel: 'Levage et remorques', score: 50,
+      criteria: [
+        { id: 'lifting-controls', label: 'Accessoires de levage', weight: 50, score: 100 },
+        { id: 'towing-controls', label: 'Remorques', weight: 50, score: 0 },
+      ],
+      tasks: [{ id: 'lifting-register-towing-2', to: '/modules/lifting/remorques?vessel=2' }],
+    }]);
+  });
+
+  it('normalizes the applicable criterion when only towing equipment is recorded', async () => {
+    const fixture = fixtureClient({ lifting_inventory: [
+      { id: 1, vessel_id: 2, reference: 'Remorque', kind: 'towing', active: true, inspection_due_on: '2027-01-01' },
+      { id: 2, vessel_id: 2, reference: 'Manille', kind: 'lifting', active: false, inspection_due_on: '2026-01-01' },
+    ] });
+    const [process] = await loadRegisterPerformance(fixture.client, ['lifting'], watch, '2026-11-01');
+    expect(process.criteria.map(({ score }) => score)).toEqual([null, 100]);
+    expect(process.criteria.map(({ weight }) => weight)).toEqual([0, 100]);
+    expect(process.summary).toBe('Contrôles à jour');
+    expect(process.score).toBe(100);
+    expect(process.tasks).toEqual([]);
   });
 
   it('shares authorized inventory reads across entity comparisons and leaves an office non-applicable', async () => {
@@ -81,9 +98,10 @@ describe('Permission-scoped register performance', () => {
     ] });
     const entityScopes = [1, 2, 3].map((id) => ({ ...watch, vesselIds: [id], label: `Entité ${id}` }));
     const result = await loadRegisterPerformanceDashboard(fixture.client, ['lifting', 'medicalLogbook'], company, '2026-11-01', entityScopes);
-    expect(result.processes[0].score).toBe(50);
-    expect(result.entities.map((processes) => processes[0].score)).toEqual([100, 0, null]);
-    expect(result.entities.every((processes) => processes.map((process) => process.key).join() === 'lifting,towing')).toBe(true);
+    expect(result.processes).toMatchObject([{ key: 'lifting', score: 25, criteria: [{ score: 50 }, { score: 0 }] }]);
+    expect(result.entities).toMatchObject([
+      [{ key: 'lifting', score: 50 }], [{ key: 'lifting', score: 0 }], [{ key: 'lifting', score: null }],
+    ]);
     expect(fixture.rpc).toHaveBeenCalledTimes(1);
     expect(fixture.from).toHaveBeenCalledTimes(1);
     expect(fixture.selections[0].table).toBe('lifting_inventory');
@@ -124,7 +142,7 @@ describe('Permission-scoped register performance', () => {
   it('never falls back to company-wide data for a self/watch scope without vessels', async () => {
     const fixture = fixtureClient();
     const results = await loadRegisterPerformance(fixture.client, ['chemicals', 'lsa', 'lifting', 'pharmacy', 'emergencyExercises'], { ...watch, kind: 'self', vesselIds: [] }, '2026-11-01');
-    expect(results).toHaveLength(6);
+    expect(results).toHaveLength(5);
     expect(results.every((process) => process.score === null && process.tasks.length === 0)).toBe(true);
     expect(fixture.from).not.toHaveBeenCalled();
     expect(fixture.rpc).not.toHaveBeenCalled();
@@ -136,9 +154,7 @@ describe('Permission-scoped register performance', () => {
       { id: 2, vessel_id: 2, kind: 'lifting', reference: 'GOURY 02', active: true, inspection_due_on: '2025-01-01' },
     ] });
     const [process] = await loadRegisterPerformance(fixture.client, ['lifting'], watch, '2026-11-01');
-    expect(process.tasks.map((task) => task.title)).toEqual(['GOURY 02']);
-    expect(process.label).toBe('Registre des Accessoires de Levage');
-    expect(process.criteria[0].label).toBe('Contrôles des accessoires de levage');
+    expect(process.tasks.map((task) => task.title)).toEqual(['GOURY 02', 'Registre des remorques à renseigner']);
     expect(process.tasks[0]).toMatchObject({ context: 'GOURY · Accessoires de levage', to: '/modules/lifting/apparaux?vessel=2&item=2' });
     expect(fixture.rpc).toHaveBeenCalledWith('lifting_available_vessels');
     expect(fixture.selections.every((selection) => selection.filters.some(([operator, key, value]) => operator === 'in' && key === 'vessel_id' && JSON.stringify(value) === '[2]'))).toBe(true);
@@ -167,16 +183,38 @@ describe('Permission-scoped register performance', () => {
     expect(results[0].tasks[0].state).toBe('unplanned');
   });
 
-  it('uses current lifting inventory deadlines without querying draft/report snapshots', async () => {
+  it('sorts actions across both registers and weights the criteria independently of equipment counts', async () => {
     const fixture = fixtureClient({ lifting_inventory: [
       { id: 1, vessel_id: 2, kind: 'lifting', reference: 'À jour', active: true, inspection_due_on: '2027-01-01' },
       { id: 2, vessel_id: 2, kind: 'towing', reference: 'Remorque', active: true, inspection_due_on: null },
+      { id: 3, vessel_id: 2, kind: 'lifting', reference: 'Manille', active: true, inspection_due_on: '2026-11-20' },
+      { id: 4, vessel_id: 2, kind: 'towing', reference: 'Câble', active: true, inspection_due_on: '2026-10-10' },
+      { id: 5, vessel_id: 2, kind: 'lifting', reference: 'Croc', active: true, inspection_due_on: '2026-10-20' },
     ] });
-    const [lifting, towing] = await loadRegisterPerformance(fixture.client, ['lifting'], watch, '2026-11-01');
-    expect(lifting.score).toBe(100);
-    expect(towing.score).toBe(0);
-    expect(towing.tasks[0]).toMatchObject({ state: 'unplanned', to: '/modules/lifting/remorques?vessel=2&item=2' });
+    const [process] = await loadRegisterPerformance(fixture.client, ['lifting'], watch, '2026-11-01');
+    expect(process.criteria.map(({ score }) => score)).toEqual([50, 0]);
+    expect(process.summary).toBe('2 contrôles échus · 1 contrôle à prévoir · 1 contrôle non daté');
+    expect(process.score).toBe(25);
+    expect(process.tasks).toMatchObject([
+      { state: 'overdue', to: '/modules/lifting/remorques?vessel=2&item=4' },
+      { state: 'overdue', to: '/modules/lifting/apparaux?vessel=2&item=5' },
+      { state: 'unplanned', to: '/modules/lifting/apparaux?vessel=2&item=3' },
+      { state: 'unplanned', to: '/modules/lifting/remorques?vessel=2&item=2', context: 'GOURY · Remorques' },
+    ]);
     expect(fixture.from.mock.calls.map(([table]) => table)).toEqual(['lifting_inventory']);
+  });
+
+  it('rates only known register versions in a historical snapshot', async () => {
+    const fixture = fixtureClient({ lifting_inventory: [
+      { id: 1, vessel_id: 2, kind: 'lifting', active: true, updated_at: '2026-03-01', inspection_due_on: '2027-01-01' },
+      { id: 2, vessel_id: 2, kind: 'towing', active: true, updated_at: '2026-06-01', inspection_due_on: '2026-06-10' },
+    ] });
+    const data = new Map<string, Promise<unknown>>();
+    const snapshot = (archiveThrough: string) => loadRegisterPerformance(fixture.client, ['lifting'], watch, archiveThrough, { data, archiveThrough });
+    expect(await snapshot('2026-02-28')).toMatchObject([{ key: 'lifting', score: null, tasks: [] }]);
+    expect(await snapshot('2026-03-31')).toMatchObject([{ score: 100, criteria: [{ score: 100 }, { score: null }], tasks: [] }]);
+    expect(await snapshot('2026-06-30')).toMatchObject([{ score: 50, criteria: [{ score: 100 }, { score: 0 }] }]);
+    expect(fixture.from).toHaveBeenCalledTimes(1);
   });
 
   it('never applies a future FDS or an inventory version to a previous month', async () => {
@@ -250,10 +288,8 @@ describe('Permission-scoped register performance', () => {
 
     expect(fixture.selections.map((selection) => selection.offset)).toEqual([0, 500]);
     const failing = fixtureClient({ lifting_inventory: inventory }, { failedTable: 'lifting_inventory', failedOffset: 500 });
-    const [unavailable] = await loadRegisterPerformance(failing.client, ['lifting'], watch, '2026-11-01');
-    expect(unavailable.score).toBeNull();
-    expect(unavailable.tasks).toEqual([]);
-    expect(unavailable.unavailableSources).toEqual(['Registre des Accessoires de Levage']);
+    const unavailable = await loadRegisterPerformance(failing.client, ['lifting'], watch, '2026-11-01');
+    expect(unavailable).toMatchObject([{ key: 'lifting', score: null, tasks: [], unavailableSources: ['Levage et remorques'] }]);
   });
 
   it('rates exactly one fire and one abandon objective per eligible person-month, capping repeat exercises', async () => {

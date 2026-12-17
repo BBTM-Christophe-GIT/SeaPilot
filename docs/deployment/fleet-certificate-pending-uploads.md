@@ -1,29 +1,17 @@
-# Certificats flotte — fichiers reçus en attente de validation
+# Certificats flotte — activation dès le dépôt
 
-Depuis `3.64.4`, les lignes de navire dans la bibliothèque passent le nom sur une ligne distincte des compteurs sur mobile. Les noms restent lisibles à 320 et 390 px, même avec des documents à traiter et échus ; aucun compteur, document ou droit n’est masqué ou modifié.
+## Ajout et renouvellement
 
-L’ajout d’un fichier à une ligne sans document utilise le même workflow qu’un renouvellement : le fichier est téléversé dans le bucket privé `fleet-certificates`, puis `submit_fleet_certificate_renewal` enregistre une version `pending_validation`. Cette version n’est pas encore le document courant. La fiche peut donc conserver un `storage_path` vide ou celui de sa version précédente jusqu’à validation.
+Dans la bibliothèque, **Ajouter un fichier** complète une ligne vide. **Renouveler** remplace le document courant. Dans les deux cas, dès que le dépôt est enregistré, le fichier est consultable et téléchargeable. La bibliothèque affiche son nom et son état selon l’échéance. Le dépôt ne demande aucune validation supplémentaire.
 
-L’interface ne chargeait pas ces versions et ne proposait pas la validation existante. Elle annonçait un ajout réussi tout en affichant « Aucun fichier joint » pour une première pièce. Une lecture des journaux et de la fiche en production a confirmé un téléversement et une soumission réussis, avec une première version reçue sans version actuelle. Aucun fichier ni enregistrement de production n’a été modifié pendant le diagnostic.
+Le panneau **Versions du document** indique la version actuelle et les versions archivées. **Afficher** ouvre le fichier choisi avec ses propres dates. Après un dépôt, l’aperçu utilise l’identifiant retourné par le serveur, y compris si un autre dépôt intervient juste après. À la réouverture de la fiche, l’aperçu utilise la version courante. Une erreur de lecture peut être relancée sans déposer une seconde fois le fichier. Le téléchargement groupé utilise les versions courantes.
 
-Après ajout, l’écran récupère l’identifiant de version retourné par le dépôt et ouvre automatiquement cette version dans l’aperçu, même lorsqu’un ancien fichier officiel existe déjà. Il annonce « Document reçu, en attente de validation » ou « Nouvelle version reçue, en attente de validation ». Le nom, les dates, le type de fichier et les commandes de téléchargement de l’aperçu correspondent à la version affichée, marquée « À valider ». La bibliothèque indique le document reçu. Le panneau **Versions du document** affiche les fichiers, leur état et leurs propres dates. **Afficher** permet aussi de prévisualiser et télécharger une version reçue ou historique à partir de son chemin et de son type MIME.
+Administration, Direction et Armement peuvent déposer un fichier. Capitaine et Marin conservent leurs droits de lecture sur les documents accessibles. Le traitement des écarts et les validations RH restent indépendants.
 
-À la réouverture d’un certificat en attente, la plus récente version réellement reçue et accessible est affichée par défaut, sans nouvel envoi. Un choix manuel dans l’historique ou la cible exacte retournée par son propre dépôt reste prioritaire.
+## Déploiement de la version 3.145.0
 
-Si le dépôt réussit mais que la lecture de cette version échoue, le formulaire d’envoi se ferme et la réception reste confirmée. L’ancien aperçu est masqué ; une nouvelle tentative relit uniquement l’identifiant reçu, sans renvoyer le fichier ni créer de doublon. L’interface ne devine pas le numéro de version et ne choisit pas une autre soumission arrivée en parallèle.
+Appliquer `20261217110159_fleet_certificate_direct_activation.sql` dans une seule transaction avant de publier le client web. La signature de `submit_fleet_certificate_renewal` et son retour, l’identifiant de la version créée, restent inchangés. La RPC verrouille la fiche, archive la version courante, active la nouvelle et actualise les dates, le fichier et l’alarme à J−90. Le journal enregistre la réception sans attribuer de validation manuelle. L’ancienne RPC `validate_fleet_certificate_renewal` est retirée.
 
-Les profils Administration, Direction et Armement disposent de **Valider** sur une version reçue. L’action appelle la RPC existante `validate_fleet_certificate_renewal`, puis recharge la fiche et les versions. Le document devient courant seulement après réussite. Une erreur laisse la version reçue visible, affiche le message du serveur et permet de réessayer. Capitaine et Marin peuvent consulter les versions des certificats déjà accessibles dans leur périmètre ; aucune action de validation ne leur est proposée. Les protections RLS et Storage restent appliquées par le serveur.
+La migration reprend le dernier dépôt en attente de chaque fiche lorsque son chemin appartient à la société et qu’aucune version plus récente n’est courante. Elle conserve les versions précédentes et les événements historiques. Aucun fichier n’est déplacé ou supprimé. Une ligne en attente sans fichier ni lien redevient manquante. Les contraintes empêchent de réintroduire l’état `pending_validation` sur les fiches et versions de certificats.
 
-Le téléchargement groupé de la bibliothèque continue d’utiliser uniquement les documents courants. Une version reçue peut être téléchargée individuellement après **Afficher**. Aucun fichier courant n’est remplacé automatiquement et aucun objet Storage n’est supprimé par ce correctif.
-
-## Validation et déploiement
-
-Frontend uniquement, sans migration ni changement de droits. Déployer avec le client web habituel.
-
-- Régression : ligne sans fichier et ligne avec une version actuelle → téléversement → nouvelle version reçue affichée automatiquement → aperçu signé et téléchargement de son propre fichier → validation explicite → fichier courant disponible dans la bibliothèque.
-- Une erreur de lecture après dépôt réussi permet de relire la version reçue, sans nouvel envoi ; un changement de sélection ignore les réponses asynchrones obsolètes.
-- Lecture seule : un profil Capitaine voit la version reçue et son aperçu, sans bouton de validation.
-- Refus serveur : une erreur de validation est affichée ; la version et le document courant sont conservés.
-- Le changement de certificat charge uniquement les versions du certificat sélectionné, avec annulation des résultats asynchrones obsolètes.
-
-Retour arrière : redéployer le frontend précédent. Les données, versions et RPC restent compatibles.
+Le test transactionnel `supabase/tests/fleet_certificate_direct_renewal_test.sql` contrôle les cinq profils, les dépôts successifs, les noms de fichier identiques, les limites d’échéance et l’isolation des sociétés. Après migration, vérifier l’absence de versions en attente, l’unicité de la version courante et la correspondance de ses dates et de son chemin avec la fiche.
