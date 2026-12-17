@@ -242,6 +242,60 @@ describe('Éditeur du plan de remorquage', () => {
     });
   });
 
+  it('déplace et enregistre séparément les six attaches en vue en plan et en vue de profil', async () => {
+    const pixel = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC'), c => c.charCodeAt(0));
+    const anchors = {
+      tug: { x: 42, y: 50 }, tugSide: { x: 32, y: 60 },
+      port: { x: 85, y: 20 }, portSide: { x: 65, y: 30 },
+      starboard: { x: 75, y: 80 }, starboardSide: { x: 55, y: 70 },
+    };
+    const payload = {
+      ...newTowingPlan(rozel.name), view: 'both', profilePath: '2/c3ad0a1c-6e62-4b9e-97e3-4365748c46af.png',
+      target: {
+        kind: 'towed', id: 8, name: 'Ponton A', x: 45, y: 134, rotation: 0,
+        path: '8/8315c92e-c216-41da-a294-cecfb5da20d1.png', profilePath: '8/cfe56c3b-5111-4eb6-84ff-b28ae20a6a22.png',
+      },
+      layout: { lines: [anchors] },
+    } satisfies ReturnType<typeof newTowingPlan>;
+    vi.mocked(loadPlanHistory).mockResolvedValue({ versions: [{ ...version(2), payload }], local: false });
+    vi.mocked(loadTowingAssets).mockResolvedValue({ drawing: pixel });
+    vi.mocked(downloadVesselProfile).mockResolvedValue(pixel);
+    vi.mocked(downloadTowedDrawing).mockResolvedValue(pixel);
+    mount({}, '/?navire=2&plan=plan-rozel');
+    await waitFor(() => expect(button('Disposition')).toBeEnabled());
+    fireEvent.click(button('Disposition'));
+    const moves = [
+      ['tug', 'Vue en plan · Remorqueur · LE ROZEL', 'ArrowLeft'],
+      ['tugSide', 'Vue de profil · Remorqueur · LE ROZEL', 'ArrowRight'],
+      ['port', 'Vue en plan · Remorqué · Bâbord', 'ArrowLeft'],
+      ['portSide', 'Vue de profil · Remorqué · Bâbord', 'ArrowRight'],
+      ['starboard', 'Vue en plan · Remorqué · Tribord', 'ArrowLeft'],
+      ['starboardSide', 'Vue de profil · Remorqué · Tribord', 'ArrowRight'],
+    ] as const;
+    expect(await screen.findAllByRole('button', { name: /^Déplacer · / })).toHaveLength(6);
+    const pins = moves.map(([, name]) => button('Déplacer · ' + name));
+    const positions = () => pins.map(pin => [pin.style.left, pin.style.top]);
+    moves.forEach(([, , key], i) => {
+      const before = positions();
+      fireEvent.keyDown(pins[i], { key, shiftKey: true });
+      const after = positions();
+      expect(after[i]).not.toEqual(before[i]);
+      after.forEach((point, j) => { if (j !== i) expect(point).toEqual(before[j]); });
+    });
+    expect(screen.getByLabelText('Ouverture du dessin')).toBeValid();
+    fireEvent.click(button('Appliquer'));
+    expect(button('Enregistrer V03')).toBeEnabled();
+    fireEvent.click(button('Enregistrer V03'));
+    await screen.findByText('Version 03 enregistrée.');
+    const saved = vi.mocked(storePlanVersion).mock.calls[0][7] as ReturnType<typeof newTowingPlan>;
+    const line = saved.layout?.lines?.[0];
+    for (const [field, , key] of moves) {
+      expect(line?.[field]?.y).toBe(anchors[field].y);
+      if (key === 'ArrowLeft') expect(line?.[field]?.x).toBeLessThan(anchors[field].x);
+      else expect(line?.[field]?.x).toBeGreaterThan(anchors[field].x);
+    }
+  });
+
   it('utilise les révisions du remorqué et du profil, et place les apparaux indépendamment sur chaque vue', async () => {
     const path = '8/c3ad0a1c-6e62-4b9e-97e3-4365748c46af.png';
     const profilePath = '2/c3ad0a1c-6e62-4b9e-97e3-4365748c46af.jpg';

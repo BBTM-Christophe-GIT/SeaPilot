@@ -131,6 +131,8 @@ describe('projectQueries', () => {
       breadth_overall_m: '8.20',
       max_draft_m: '1.00',
       light_displacement_t: '700.00',
+      has_bow: true,
+      has_spud: false,
       flag: 'FR',
       classification_society: null,
       registration_number: null,
@@ -146,6 +148,8 @@ describe('projectQueries', () => {
       lengthOverallM: 82,
       breadthOverallM: 8.2,
       lightDisplacementT: 700,
+      hasBow: true,
+      hasSpud: false,
       photoStoragePath: 'towed-assets/8/denver.webp',
     })]);
   });

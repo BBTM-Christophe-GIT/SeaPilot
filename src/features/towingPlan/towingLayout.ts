@@ -8,6 +8,8 @@ export interface Ratios { tug?: number; side?: number; target?: number; targetSi
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 export const decimal = (n: number) => Math.round(n * 100) / 100;
 export const mid = 134;
+const profileY = 72;
+const deckY = 155;
 
 export function drawingRatios(doc: jsPDF, assets: DrawingSources): Ratios {
   const ratio = (bytes?: Uint8Array) => {
@@ -56,12 +58,15 @@ export function sheetLayout(plan: TowingDraft, ratios: Ratios) {
   const actual = lengths(plan);
   const both = plan.view === 'both', profile = plan.view === 'profile';
   const towView = targetView(plan), side = towView === 'profile', dual = towView === 'both';
+  const paired = both || dual;
+  const upperTugOnly = paired && profile;
+  const upperTowOnly = paired && side;
   const tugRatio = profile ? ratios.side : ratios.tug;
   const targetRatio = side ? ratios.targetSide : ratios.target;
   const rotation = !side && target?.kind === 'towed' ? target.rotation : 0;
   const upright = !!(rotation % 180);
-  const tugMaxH = both ? 79 : 105;
-  const towMaxH = dual ? 79 : 115;
+  const tugMaxH = upperTugOnly ? 36 : paired ? 79 : 105;
+  const towMaxH = upperTowOnly ? 36 : paired ? 79 : 115;
   const shape = targetRatio ?? .375;
   const tw = (upright ? shape : 1) / Math.max(1, shape);
   const th = (upright ? 1 : shape) / Math.max(1, shape);
@@ -82,7 +87,7 @@ export function sheetLayout(plan: TowingDraft, ratios: Ratios) {
   const sideWidth = factor * (actual.tug ?? 0) || Math.min(179, 36 / (ratios.side ?? .2));
   const towLength = factor * (actual.target ?? 0);
   const targetWidth = towLength ? towLength / Math.max(1, shape)
-    : Math.min(upright ? 58 : 50, (upright ? 50 : 58) / shape);
+    : Math.min(upright ? 58 : 50, (upperTowOnly ? 36 : upright ? 50 : 58) / shape);
   const targetSideWidth = towLength || Math.min(50, 36 / (ratios.targetSide ?? .25));
   const towW = target?.kind === 'buoy' ? 30 : Math.max(targetWidth * (upright ? shape : 1), dual ? targetSideWidth : 0);
   const towH = target?.kind === 'buoy' ? 30 : targetWidth * (upright ? 1 : shape);
@@ -91,49 +96,75 @@ export function sheetLayout(plan: TowingDraft, ratios: Ratios) {
   const margin = Math.max(0, free / 2);
   const tugX = !scale && !layout?.tugCenter ? 310.5 : clamp(layout?.tugCenter?.x ?? (402 - tugW / 2),
     target ? 403 - tugW / 2 - margin : 174 + tugW / 2, 403 - tugW / 2);
-  const tugY = clamp(layout?.tugCenter?.y ?? (both ? 157 : mid), (both ? 117 : 61) + tugHeight / 2, 197 - tugHeight / 2);
+  const tugY = upperTugOnly ? profileY : clamp(layout?.tugCenter?.y ?? (paired ? 157 : mid),
+    (paired ? 117 : 61) + tugHeight / 2, 197 - tugHeight / 2);
   const tug: Frame = { x: tugX, y: tugY, w: tugWidth, h: tugHeight,
     rotation: !profile && ratios.tug && plan.vessel === 'SUROIT' ? plan.orientation : 0 };
-  const tugSide = both ? { x: tugX, y: 72, w: sideWidth, h: ratios.side ? sideWidth * ratios.side : 36, rotation: 0 } : undefined;
+  const tugSide = both ? { x: tugX, y: profileY, w: sideWidth, h: ratios.side ? sideWidth * ratios.side : 36, rotation: 0 } : undefined;
   const tx = !scale && !layout?.targetCenter ? target?.x ?? 45 : clamp(layout?.targetCenter?.x ?? (17 + towW / 2 + (target?.x ?? 45) - 45),
     15 + towW / 2, 17 + towW / 2 + margin);
-  const ty = clamp(layout?.targetCenter?.y ?? (dual ? 157 + (target?.y ?? mid) - mid : target?.y ?? mid),
-    (dual ? 117 : 53) + towH / 2, 202 - towH / 2);
+  const ty = upperTowOnly ? profileY : clamp(layout?.targetCenter?.y ?? (paired ? 157 + (target?.y ?? mid) - mid : target?.y ?? mid),
+    (paired ? 117 : 53) + towH / 2, 202 - towH / 2);
   const tow: Frame | undefined = target && { x: tx, y: ty, rotation, w: target.kind === 'buoy' ? 30 : targetWidth,
     h: target.kind === 'buoy' ? 30 : targetWidth * shape };
-  const towSide = dual ? { x: tx, y: 72, w: targetSideWidth, h: targetSideWidth * (ratios.targetSide ?? .25), rotation: 0 } : undefined;
+  const towSide = dual ? { x: tx, y: profileY, w: targetSideWidth, h: targetSideWidth * (ratios.targetSide ?? .25), rotation: 0 }
+    : paired && tow && target?.kind === 'buoy' ? { ...tow, y: profileY } : undefined;
   const left = !target ? 26 : scale || layout?.targetCenter ? tx + towW / 2 + 9 : 86;
   const right = scale || layout?.tugCenter ? tugX - tugW / 2 - 4 : 220;
-  const railEnd = both && plan.extraLines?.length ? right - 11 : right;
+  const railEnd = right;
   const defaultX = !tugRatio ? 48 : plan.vessel === 'SUROIT' ? 37 : plan.vessel === 'LANDEMER' ? 38.5 : 48.5;
   const lanes = [plan.markers, ...plan.extraLines ?? []].map((rows, i, all) => {
     const settings = layout?.lines?.[i] ?? {};
     const count = all.length;
-    const rowY = mid + (i - (count - 1) / 2) * (count === 2 ? 76 : 52);
-    const dy = count === 1 ? 10 : count === 2 ? 5 : 2;
+    const spacing = paired ? (count === 2 ? 50 : 33) : (count === 2 ? 76 : 52);
+    const rowY = (paired ? deckY : mid) + (i - (count - 1) / 2) * spacing;
+    const dy = paired ? (count === 1 ? 6 : count === 2 ? 3 : 1) : (count === 1 ? 10 : count === 2 ? 5 : 2);
     const y = rowY + clamp(settings.rise ?? 0, -dy, dy);
     const parts = rows[0].symbol === 'bridle' ? junctionParts(rows) : undefined;
     const base = left + (target ? 49 : 65);
     const free = parts ? parts.rest.length + Number(!!parts.tow) - Number(i === 0) : rows.length;
     const start = parts ? clamp(base + (settings.plateOffset ?? 0), left + 31,
       railEnd - (parts.outlet ? 12 : 3) - Math.max(9, free * 9)) : left;
-    const winch = sheetPoint(tug, (profile ? settings.tugSide : settings.tug) ?? { x: defaultX, y: 50 });
-    const maxRise = (count === 1 ? 49 : count === 2 ? 25 : 15) - 2.82;
+    const winch = upperTugOnly ? { x: right + 5, y }
+      : sheetPoint(tug, (profile ? settings.tugSide : settings.tug) ?? { x: defaultX, y: 50 });
+    const maxRise = paired ? (count === 1 ? 31 : count === 2 ? 14 : 10)
+      : (count === 1 ? 49 : count === 2 ? 25 : 15) - 2.82;
     const autoAngle = bridleAngle(rows[0]) ?? Math.atan2(maxRise, start - 8.72 - left) * 360 / Math.PI;
     return { settings, rows, parts, y, rowY, dy, start, base, winch, angle: settings.angle ?? autoAngle, autoAngle, maxRise };
   });
-  return { tug, tugSide, tow, towSide, profile, side, scale, left, right, railEnd, lanes };
+  // Both projections share the same equipment, chain order and longitudinal
+  // positions. A single supplied view stays on its own row, without a diagonal
+  // connection to the other projection.
+  const main = { lanes, tug: upperTugOnly ? undefined : tug, tow: upperTowOnly ? undefined : tow,
+    profile, side, center: paired ? deckY : mid, span: paired ? 46 : 72 };
+  const profileTug = upperTugOnly ? tug : tugSide;
+  const profileTow = upperTowOnly ? tow : towSide;
+  const upper = paired ? {
+    tug: profileTug, tow: profileTow, profile: true, side: true, center: profileY, span: 22,
+    lanes: lanes.map((lane, i) => {
+      const count = lanes.length;
+      const y = profileY + (i - (count - 1) / 2) * (count === 2 ? 23 : 16);
+      const winch = profileTug ? sheetPoint(profileTug, lane.settings.tugSide ?? { x: defaultX, y: 50 }) : { x: right, y };
+      // The included angle belongs to the plan view. Show both legs in
+      // elevation with enough separation to distinguish the two attachments.
+      const maxRise = count === 1 ? 11 : count === 2 ? 4 : 1.6;
+      const angle = Math.atan2(maxRise, lane.start - 8.72 - left) * 360 / Math.PI;
+      return { ...lane, y, winch, angle, maxRise };
+    }),
+  } : undefined;
+  return { tug, tugSide, tow, towSide, profile, side, scale, left, right, railEnd, lanes, main, upper };
 }
 
 export type SheetLayout = ReturnType<typeof sheetLayout>;
 export type Lane = SheetLayout['lanes'][number];
+export type Projection = SheetLayout['main'];
 
 export function towAnchor(frame: Frame, line: LineLayout, key: 'port' | 'starboard' | 'single',
-  profile: boolean, endY: number, buoy: boolean) {
+  profile: boolean, endY: number, buoy: boolean, center = mid, span = 72) {
   const saved = profile ? line[`${key}Side` as const] : line[key];
   if (saved) return sheetPoint(frame, saved);
   const { width, height } = extent(frame);
-  const f = clamp((endY - mid) / 72, -.95, .95);
+  const f = clamp((endY - center) / span, -.95, .95);
   return { x: frame.x + width / 2 * (buoy ? Math.sqrt(1 - f * f) : 1), y: frame.y + f * height / 2 };
 }
 

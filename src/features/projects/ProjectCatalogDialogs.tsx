@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { AppDialog } from '../../components/AppDialog';
-import { ProjectTowedDrawing, type DrawingFiles } from './ProjectTowedDrawing';
+import { ProjectTowedDrawing, ProjectTowedThumbnail, type DrawingFiles } from './ProjectTowedDrawing';
+import { ProjectTowedFeatures, towedFeatureLabel } from './ProjectTowedFeatures';
 import {
   fetchTowedDrawings, prepareTowedDrawing, saveTowedDrawings, validateTowedDrawing, type TowedDrawing,
 } from './projectTowedDrawings';
@@ -495,6 +496,8 @@ function emptyTowedAssetForm(): ProjectTowedAssetWriteInput {
     breadthOverallM: null,
     classificationSociety: '',
     flag: '',
+    hasBow: null,
+    hasSpud: null,
     hullMachineryInsurer: '',
     id: null,
     lengthOverallM: null,
@@ -516,6 +519,8 @@ function towedAssetForm(asset?: ProjectTowedAssetRecord): ProjectTowedAssetWrite
     breadthOverallM: asset.breadthOverallM,
     classificationSociety: asset.classificationSociety,
     flag: asset.flag,
+    hasBow: asset.hasBow,
+    hasSpud: asset.hasSpud,
     hullMachineryInsurer: asset.hullMachineryInsurer,
     id: asset.id,
     lengthOverallM: asset.lengthOverallM,
@@ -545,6 +550,8 @@ function TowedAssetDetails({ asset, imageUrl, children }: { asset: ProjectTowedA
         <div><dt>Largeur hors tout</dt><dd>{asset.breadthOverallM === null ? 'Non renseigné' : `${asset.breadthOverallM} m`}</dd></div>
         <div><dt>Tirant d’eau max</dt><dd>{asset.maxDraftM === null ? 'Non renseigné' : `${asset.maxDraftM} m`}</dd></div>
         <div><dt>Déplacement lège</dt><dd>{asset.lightDisplacementT === null ? 'Non renseigné' : `${asset.lightDisplacementT} T`}</dd></div>
+        <div><dt>Étrave</dt><dd>{towedFeatureLabel(asset.hasBow)}</dd></div>
+        <div><dt>Spud</dt><dd>{towedFeatureLabel(asset.hasSpud)}</dd></div>
         <div><dt>Pavillon</dt><dd>{displayValue(asset.flag)}</dd></div>
         <div><dt>Société de classification</dt><dd>{displayValue(asset.classificationSociety)}</dd></div>
         <div><dt>N° d’enregistrement</dt><dd>{displayValue(asset.registrationNumber)}</dd></div>
@@ -574,7 +581,8 @@ export function TowedAssetCatalogDialog({
   const [drawingFiles, setDrawingFiles] = useState<DrawingFiles>({});
   const [drawings, setDrawings] = useState<TowedDrawing[]>([]);
   const [drawingError, setDrawingError] = useState(false);
-  const drawing = drawings.find(item => item.id === selectedId);
+  const drawingsById = useMemo(() => new Map(drawings.map(item => [item.id, item])), [drawings]);
+  const drawing = selectedId === null ? undefined : drawingsById.get(selectedId);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
@@ -794,7 +802,7 @@ export function TowedAssetCatalogDialog({
             </label>
             {canManage ? <button className="project-catalog-add" disabled={isSaving} onClick={beginCreate} type="button"><Plus aria-hidden="true" size={17} />Ajouter</button> : null}
           </div>
-          <div className="project-catalog-list" role="listbox" aria-label="Remorqués">
+          <div className="project-catalog-list project-towed-list" role="listbox" aria-label="Remorqués">
             {filteredItems.map((item) => (
               <button
                 aria-selected={item.id === selectedId}
@@ -805,7 +813,7 @@ export function TowedAssetCatalogDialog({
                 role="option"
                 type="button"
               >
-                <span className="project-catalog-list-avatar"><Ship aria-hidden="true" size={17} /></span>
+                <ProjectTowedThumbnail client={client} asset={item} drawing={canManage ? drawingsById.get(item.id) : undefined}/>
                 <span><strong>{item.name}</strong><small>{[item.assetType, item.flag].filter(Boolean).join(' · ') || 'Sans caractéristiques'}</small></span>
               </button>
             ))}
@@ -849,6 +857,7 @@ export function TowedAssetCatalogDialog({
                 <label><span>Largeur hors tout (m)</span><input min="0" onChange={(event) => update('breadthOverallM', optionalNumber(event.target.value))} step="0.01" type="number" value={form.breadthOverallM ?? ''} /></label>
                 <label><span>Tirant d’eau max (m)</span><input min="0" onChange={(event) => update('maxDraftM', optionalNumber(event.target.value))} step="0.01" type="number" value={form.maxDraftM ?? ''} /></label>
                 <label><span>Déplacement lège (T)</span><input min="0" onChange={(event) => update('lightDisplacementT', optionalNumber(event.target.value))} step="0.01" type="number" value={form.lightDisplacementT ?? ''} /></label>
+                <ProjectTowedFeatures asset={form} onChange={update} disabled={isSaving} />
                 <label><span>Pavillon</span><input maxLength={2} onChange={(event) => update('flag', event.target.value.toUpperCase())} placeholder="FR" value={form.flag} /></label>
                 <label><span>Société de classification</span><input onChange={(event) => update('classificationSociety', event.target.value)} value={form.classificationSociety} /></label>
                 <label><span>N° d’enregistrement</span><input onChange={(event) => update('registrationNumber', event.target.value)} value={form.registrationNumber} /></label>

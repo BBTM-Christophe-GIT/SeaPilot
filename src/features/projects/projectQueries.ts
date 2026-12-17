@@ -438,6 +438,8 @@ interface ProjectTowedAssetRow {
   breadth_overall_m: number | string | null;
   max_draft_m: number | string | null;
   light_displacement_t: number | string | null;
+  has_bow: boolean | null;
+  has_spud: boolean | null;
   flag: string | null;
   classification_society: string | null;
   registration_number: string | null;
@@ -457,6 +459,8 @@ export interface ProjectTowedAssetRecord {
   breadthOverallM: number | null;
   maxDraftM: number | null;
   lightDisplacementT: number | null;
+  hasBow: boolean | null;
+  hasSpud: boolean | null;
   flag: string;
   classificationSociety: string;
   registrationNumber: string;
@@ -798,6 +802,8 @@ export function mapProjectTowedAssetRows(rows: ProjectTowedAssetRow[]): ProjectT
     breadthOverallM: nullableNumber(row.breadth_overall_m),
     maxDraftM: nullableNumber(row.max_draft_m),
     lightDisplacementT: nullableNumber(row.light_displacement_t),
+    hasBow: row.has_bow ?? null,
+    hasSpud: row.has_spud ?? null,
     flag: nullableText(row.flag),
     classificationSociety: nullableText(row.classification_society),
     registrationNumber: nullableText(row.registration_number),

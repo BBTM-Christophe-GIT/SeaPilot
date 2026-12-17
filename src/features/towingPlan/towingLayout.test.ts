@@ -137,6 +137,41 @@ describe('Ancrages liés aux dessins', () => {
 });
 
 describe('Disposition du train de remorque', () => {
+  it('répartit les trois lignes sur deux rangées sans croiser les vues ni partager les attaches', () => {
+    const plan = example({ lines: [{}, { single: { x: 75, y: 49 }, singleSide: { x: 20, y: 15 },
+      tug: { x: 88, y: 81 }, tugSide: { x: 40, y: 10 } }, {}] });
+    plan.view = 'both';
+    plan.extraLines = [[marker('wire')], [marker('bridle'), marker('chain')]];
+    const { main, upper, left } = sheetLayout(plan, ratios);
+    for (const view of [main, upper!]) {
+      expect(view.lanes).toHaveLength(3);
+      const { settings, winch, y } = view.lanes[1];
+      expect(imagePoint(view.tug!, winch)).toEqual(view.profile ? settings.tugSide : settings.tug);
+      const anchor = towAnchor(view.tow!, settings, 'single', view.side, y, false, view.center, view.span);
+      expect(imagePoint(view.tow!, anchor)).toEqual(view.side ? settings.singleSide : settings.single);
+      for (const lane of view.lanes) {
+        const leg = legGeometry(lane, left);
+        expect(lane.y - leg.rise - 3).toBeGreaterThan(view.side ? 47 : 98);
+        expect(lane.y + leg.rise + 3).toBeLessThan(view.side ? 98 : 207);
+      }
+    }
+    expect(main.lanes.map(l => l.start)).toEqual(upper!.lanes.map(l => l.start));
+  });
+
+  it('rattache une vue unique du navire opposé à la bonne rangée et garde les deux vues de la bouée', () => {
+    const plan = example();
+    plan.view = 'both';
+    const deckOnly = sheetLayout({ ...plan, layout: { targetView: 'plan' } }, ratios);
+    expect(deckOnly.upper?.tow).toBeUndefined();
+    expect(deckOnly.main.tow!.y).toBeGreaterThan(100);
+    const sideOnly = sheetLayout({ ...plan, layout: { targetView: 'profile' } }, ratios);
+    expect(sideOnly.main.tow).toBeUndefined();
+    expect(sideOnly.upper!.tow!.y).toBe(72);
+    const buoy = sheetLayout({ ...plan, target: { kind: 'buoy', name: 'B', x: 45, y: mid, rotation: 0 } }, ratios);
+    expect(buoy.upper!.tow!.y).toBe(72);
+    expect(buoy.main.tow!.y).toBeGreaterThan(100);
+  });
+
   it.each([1, 45, 115, 179])('dessine %i° sans modifier le calcul physique ni ses alertes', angle => {
     const plan = example({ lines: [{ angle }] });
     const bridle = plan.markers[0];

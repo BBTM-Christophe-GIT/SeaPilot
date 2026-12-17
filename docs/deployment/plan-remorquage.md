@@ -1,6 +1,6 @@
 # Plan de remorquage
 
-## Accès dans SeaPilot 3.146.0
+## Accès dans SeaPilot 3.146.1
 
 Dans SeaPilot, ouvrir **Opérations → Plan de remorquage** avec un compte administrateur autorisé à accéder aux opérations en mer. Sur un déploiement de prévisualisation Vercel, ouvrir directement `/modules/towingPlan` et se connecter. Le reste de la démo publique utilise ses données fictives et ne présente pas le lien. Le paramètre de démonstration ne déverrouille pas cet écran.
 
@@ -36,7 +36,9 @@ Ouvrir **Disposition** près de l’aperçu. Sélectionner une ligne si le plan 
 - **Attaches** règle le point du remorqueur et les deux attaches de la patte d’oie ou l’attache unique côté remorqué. Chaque ligne a ses propres réglages. Les attaches suivent le dessin lors des changements de taille ou d’orientation.
 - **Train de remorque** déplace la plaque triangulaire et les jonctions entre éléments. Pour modifier l’ouverture graphique, utiliser le curseur, les boutons ou saisir un angle de 1 à 179°. L’angle calculé et l’alerte de dépassement se fondent toujours sur les dimensions saisies. **Ouverture automatique** rétablit le tracé d’origine.
 
-La vue du remorqué suit par défaut celle du remorqueur lorsque les deux dessins existent. **Vue du remorqué** permet de choisir indépendamment le plan, le profil ou les deux. Si les deux vues sont affichées, le profil figure au-dessus et les attaches sont placées sur la vue en plan. Le profil seul a ses propres attaches.
+La vue du remorqué suit par défaut celle du remorqueur lorsque les deux dessins existent. **Vue du remorqué** permet de choisir indépendamment le plan, le profil ou les deux. En affichage double, la feuille A3 montre le même train en haut sur le profil et en bas sur la vue en plan. Les deux tracés partagent les mêmes accessoires, dans le même ordre. Les repères, l’angle, le tableau et les certificats ne sont comptés qu’une fois. L’écartement graphique des brins en vue de profil facilite la lecture et ne représente pas une mesure d’angle.
+
+Dans **Disposition → Attaches**, chaque point porte le nom de sa vue. Déplacer les points du profil et de la vue en plan indépendamment. **Rétablir les attaches de cette vue** agit sur la vue et la ligne sélectionnées. Une vue absente ou masquée ne reçoit pas d’attache. Pour modifier ensuite les deux extrémités du train dans les deux vues, joindre les deux dessins de chaque navire et sélectionner les deux vues. Les points sont enregistrés avec chaque version, y compris lors du passage temporaire à une vue unique.
 
 Vérifier les deux longueurs hors tout en mètres, reprises des fiches lorsqu’elles sont disponibles. Une saisie dans **Disposition** s’applique uniquement à ce plan. Recadrer les vues sur les extrémités de la coque avant import. Les marges faussent le rapport de longueur. La mention **Hors échelle** signale une longueur ou un dessin manquant. Pour conserver l’échelle sur papier, imprimer en A3 à 100 %.
 

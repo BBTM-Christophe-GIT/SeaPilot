@@ -1,7 +1,9 @@
-import { ImagePlus, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ImagePlus, Ship, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { downloadTowedDrawing, type TowedDrawing } from './projectTowedDrawings';
+import { resolveProjectCatalogImageUrl } from './projectCatalogMedia';
+import type { ProjectTowedAssetRecord } from './projectQueries';
 import './ProjectTowedDrawing.css';
 
 type View = 'plan' | 'profile';
@@ -32,10 +34,8 @@ export function ProjectTowedDrawing(props: Props) {
   );
 }
 
-function DrawingView({ client, drawing, files, onFile, disabled, view }: Props & { view: View }) {
-  const title = view === 'plan' ? 'Vue en plan' : 'Vue de profil';
+function useDrawingPreview(client: SupabaseClient, view: View, drawing?: TowedDrawing, file?: File) {
   const path = view === 'plan' ? drawing?.path : drawing?.profilePath;
-  const file = files?.[view];
   const [url, setUrl] = useState('');
   const [failed, setFailed] = useState(false);
 
@@ -61,11 +61,59 @@ function DrawingView({ client, drawing, files, onFile, disabled, view }: Props &
     };
   }, [client, drawing, file, path, view]);
 
+  return { path, url, failed, onError: () => setFailed(true) };
+}
+
+type ThumbnailProps = Pick<Props, 'client' | 'drawing'> & { asset: ProjectTowedAssetRecord };
+
+function ThumbnailImage({ client, drawing, asset }: ThumbnailProps) {
+  const profile = useDrawingPreview(client, 'profile', drawing);
+  const { photoStoragePath, photoUrl } = asset;
+  const [photo, setPhoto] = useState('');
+  const usePhoto = !profile.path || profile.failed;
+  useEffect(() => {
+    if (!usePhoto || (!photoStoragePath && !photoUrl)) return;
+    let active = true;
+    void resolveProjectCatalogImageUrl(client, photoStoragePath, photoUrl)
+      .then(url => { if (active) setPhoto(url); })
+      .catch(() => { if (active) setPhoto(photoUrl); });
+    return () => { active = false; };
+  }, [client, photoStoragePath, photoUrl, usePhoto]);
+
+  if (!usePhoto && profile.url) return <img alt="" data-source="profile" src={profile.url} onError={profile.onError}/>;
+  if (usePhoto && photo) return <img alt="" data-source="photo" src={photo} onError={() => setPhoto('')}/>;
+  return <Ship size={17}/>;
+}
+
+export function ProjectTowedThumbnail(props: ThumbnailProps) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined');
+  const { drawing, asset } = props;
+  const hasMedia = Boolean(drawing?.profilePath || asset.photoStoragePath || asset.photoUrl);
+  // Only keep the visible rows and a small scroll buffer of private images in memory.
+  useEffect(() => {
+    if (!hasMedia || !ref.current || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting),
+      { root: ref.current.closest('[role="listbox"]'), rootMargin: '116px 0px' });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [hasMedia]);
+  return <span ref={ref} className="project-catalog-list-avatar" aria-hidden="true">
+    {hasMedia && visible
+      ? <ThumbnailImage {...props} key={JSON.stringify([drawing?.profilePath, asset.photoStoragePath, asset.photoUrl])}/>
+      : <Ship size={17}/>}
+  </span>;
+}
+
+function DrawingView({ client, drawing, files, onFile, disabled, view }: Props & { view: View }) {
+  const title = view === 'plan' ? 'Vue en plan' : 'Vue de profil';
+  const file = files?.[view];
+  const { path, url, failed, onError } = useDrawingPreview(client, view, drawing, file);
   if (!onFile && !path) return null;
   return (
     <div className="project-towed-drawing" role="group" aria-label={title}>
       <strong>{title}</strong>
-      {url && !failed && <img alt={title + ' du remorqué'} src={url} onError={() => setFailed(true)} />}
+      {url && !failed && <img alt={title + ' du remorqué'} src={url} onError={onError} />}
       {failed && <small role="alert">Dessin indisponible. Rechargez la fiche ou choisissez un autre fichier.</small>}
       {file && <small>{file.name}</small>}
       {onFile && <div className="project-catalog-media-actions">

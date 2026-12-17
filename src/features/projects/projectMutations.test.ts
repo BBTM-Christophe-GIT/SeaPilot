@@ -379,6 +379,8 @@ describe('projectMutations', () => {
       breadthOverallM: 8.2,
       maxDraftM: 1,
       lightDisplacementT: 700,
+      hasBow: false,
+      hasSpud: null,
       flag: 'fr',
       classificationSociety: '',
       registrationNumber: '',
@@ -393,6 +395,8 @@ describe('projectMutations', () => {
       target_name: 'DENVER',
       target_asset_type: 'AUTOMOTEUR FLUVIAL',
       target_length_overall_m: 82,
+      target_has_bow: false,
+      target_has_spud: null,
       target_flag: 'FR',
       target_photo_storage_path: null,
     }));
