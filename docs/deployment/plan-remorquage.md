@@ -1,6 +1,6 @@
 # Plan de remorquage
 
-## Accès dans SeaPilot 3.146.1
+## Accès dans SeaPilot 3.147.0
 
 Dans SeaPilot, ouvrir **Opérations → Plan de remorquage** avec un compte administrateur autorisé à accéder aux opérations en mer. Sur un déploiement de prévisualisation Vercel, ouvrir directement `/modules/towingPlan` et se connecter. Le reste de la démo publique utilise ses données fictives et ne présente pas le lien. Le paramètre de démonstration ne déverrouille pas cet écran.
 
@@ -24,7 +24,9 @@ Dans **Vues et apparaux**, choisir une vue ou les deux. L’option de profil dev
 
 Dans la fiche du navire, ouvrir **Apparaux de levage → Modifier** pour joindre le manuel de chaque treuil, du cabestan ou de la grue. Le manuel de la grue et son **Load Chart** sont deux PDF distincts. Dans **LSA → Modifier**, joindre le manuel du bossoir, même sans description. Chaque PDF est limité à 10 Mo. Enregistrer pour appliquer un ajout, un remplacement ou un retrait. Les documents se téléchargent depuis les cartes et restent associés à l’appareil quand les treuils sont renumérotés. Ils ne sont pas ajoutés aux annexes du plan.
 
-Dans **Projets → Remorqués**, joindre une vue en plan, une vue de profil ou les deux. Sélectionner la fiche dans **Remorqué ou bouée**. La vue en plan peut pivoter par quart de tour. Les versions antérieures conservent leurs dessins. Voir [la gestion des fichiers](vessel-gear-towed-drawings.md).
+Dans **Projets → Remorqués**, renseigner les dimensions ou joindre une vue en plan, une vue de profil ou les deux. Sélectionner la fiche dans **Remorqué ou bouée**. Un schéma automatique complète chaque vue manquante si la longueur et la largeur sont utilisables. La vue en plan peut pivoter par quart de tour. L’aperçu et le PDF identifient les projections automatiques affichées et les caractéristiques inconnues. Vérifier la géométrie et placer les attaches sur chaque vue avec les plans de référence avant utilisation.
+
+Chaque version conserve les dimensions, le tirant d’eau, les indicateurs d’étrave et de spuds et la version du tracé pour ses schémas automatiques. Les chemins des vues fournies restent inchangés. Pour reprendre des mesures corrigées ou une vue importée ultérieurement, sélectionner de nouveau le remorqué et enregistrer une nouvelle version. Voir [la gestion des dessins](vessel-gear-towed-drawings.md).
 
 **Plans du navire** propose la dernière version de chaque plan. **Renommer** enregistre une nouvelle version du même plan, y compris les modifications en cours. Les précédentes conservent leur intitulé. Sur un nouveau plan, le nom prend effet au premier enregistrement.
 

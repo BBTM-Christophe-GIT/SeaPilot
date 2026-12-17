@@ -17,6 +17,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { AppDialog } from '../../components/AppDialog';
 import { ProjectTowedDrawing, ProjectTowedThumbnail, type DrawingFiles } from './ProjectTowedDrawing';
 import { ProjectTowedFeatures, towedFeatureLabel } from './ProjectTowedFeatures';
+import { towedShape } from './towedSchematic';
 import {
   fetchTowedDrawings, prepareTowedDrawing, saveTowedDrawings, validateTowedDrawing, type TowedDrawing,
 } from './projectTowedDrawings';
@@ -580,7 +581,7 @@ export function TowedAssetCatalogDialog({
   const [photoRemoved, setPhotoRemoved] = useState(false);
   const [drawingFiles, setDrawingFiles] = useState<DrawingFiles>({});
   const [drawings, setDrawings] = useState<TowedDrawing[]>([]);
-  const [drawingError, setDrawingError] = useState(false);
+  const [drawingStatus, setDrawingStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const drawingsById = useMemo(() => new Map(drawings.map(item => [item.id, item])), [drawings]);
   const drawing = selectedId === null ? undefined : drawingsById.get(selectedId);
   const [isSaving, setIsSaving] = useState(false);
@@ -591,10 +592,12 @@ export function TowedAssetCatalogDialog({
     if (!canManage) return;
     let active = true;
     setDrawings([]);
-    setDrawingError(false);
+    setDrawingStatus('loading');
     void fetchTowedDrawings(client).then(records => {
-      if (active) setDrawings(current => [...current, ...records.filter(item => !current.some(row => row.id === item.id))]);
-    }).catch(() => { if (active) setDrawingError(true); });
+      if (!active) return;
+      setDrawings(current => [...current, ...records.filter(item => !current.some(row => row.id === item.id))]);
+      setDrawingStatus('ready');
+    }).catch(() => { if (active) setDrawingStatus('error'); });
     return () => { active = false; };
   }, [client, canManage]);
 
@@ -616,6 +619,21 @@ export function TowedAssetCatalogDialog({
   const storedImageUrl = useCatalogImageUrl(client, selected?.photoStoragePath || '', selected?.photoUrl || '');
   const filePreview = useFilePreview(photoFile);
   const editorImageUrl = filePreview || (photoRemoved ? '' : storedImageUrl || form.photoUrl);
+  // The drawing catalogue can predate an edit. Always rebuild missing views
+  // from the live dimensions, once we know which files are already attached.
+  const currentAsset = mode === 'view' ? selected : form;
+  const viewStatus = mode === 'create' || drawing ? 'ready' : drawingStatus;
+  const automatic = canManage && viewStatus === 'ready' && currentAsset ? towedShape(currentAsset) : undefined;
+
+  function thumbnailProps(item: ProjectTowedAssetRecord) {
+    if (!canManage) return { asset: item };
+    if (item.id === selectedId && mode === 'edit') {
+      const asset = photoFile || photoRemoved ? { photoStoragePath: '', photoUrl: filePreview } : item;
+      return { asset, drawing, automatic, file: drawingFiles.profile };
+    }
+    const source = drawingsById.get(item.id);
+    return { asset: item, drawing: source, automatic: source || drawingStatus === 'ready' ? towedShape(item) : undefined };
+  }
 
   function update<K extends keyof ProjectTowedAssetWriteInput>(key: K, value: ProjectTowedAssetWriteInput[K]) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -813,7 +831,7 @@ export function TowedAssetCatalogDialog({
                 role="option"
                 type="button"
               >
-                <ProjectTowedThumbnail client={client} asset={item} drawing={canManage ? drawingsById.get(item.id) : undefined}/>
+                <ProjectTowedThumbnail client={client} {...thumbnailProps(item)} />
                 <span><strong>{item.name}</strong><small>{[item.assetType, item.flag].filter(Boolean).join(' · ') || 'Sans caractéristiques'}</small></span>
               </button>
             ))}
@@ -831,7 +849,8 @@ export function TowedAssetCatalogDialog({
           </div>
 
           {mode === 'view' && selected && <TowedAssetDetails asset={selected} imageUrl={storedImageUrl}>
-            {canManage && <ProjectTowedDrawing key={selected.id} client={client} drawing={drawing} listError={drawingError && !drawing} />}
+            {canManage && <ProjectTowedDrawing key={selected.id} client={client} name={selected.name} drawing={drawing}
+              automatic={automatic} status={viewStatus} />}
           </TowedAssetDetails>}
           {mode === 'view' && !selected ? <div className="project-catalog-empty-detail"><Ship aria-hidden="true" size={34} /><p>Sélectionnez un remorqué.</p></div> : null}
           {mode !== 'view' ? (
@@ -848,8 +867,8 @@ export function TowedAssetCatalogDialog({
                   </div>
                 </div>
               </div>
-              <ProjectTowedDrawing client={client} drawing={drawing} files={drawingFiles} onFile={chooseDrawing}
-                disabled={isSaving} listError={drawingError && !drawing && mode === 'edit'} />
+              {canManage && <ProjectTowedDrawing client={client} name={form.name} drawing={drawing} files={drawingFiles}
+                onFile={chooseDrawing} disabled={isSaving} automatic={automatic} status={viewStatus} />}
               <div className="project-catalog-form-grid">
                 <label><span>Nom *</span><input autoFocus required onChange={(event) => update('name', event.target.value)} value={form.name} /></label>
                 <label><span>Type d’engin, de navire ou de colis</span><input onChange={(event) => update('assetType', event.target.value)} value={form.assetType} /></label>

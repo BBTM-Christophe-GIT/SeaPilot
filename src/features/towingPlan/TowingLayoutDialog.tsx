@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Anchor, Cable, Crosshair, Minus, Move, Plus, RotateCcw, Ship } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
 import type { DrawingSources } from './towingDrawingSources';
-import { bridleAngle, bridleLimitExceeded, type LineLayout, type PlanLayout, type Point, type TowingDraft } from './towingPlanModel';
+import { bridleAngle, bridleLimitExceeded, towedViewLabel, towedViews, type LineLayout, type PlanLayout, type Point, type TowingDraft } from './towingPlanModel';
 import {
   clamp, decimal, drawingRatios, imagePoint, legGeometry, lengths, rail, sheetLayout, towAnchor, type Ratios,
 } from './towingLayout';
@@ -140,6 +140,7 @@ export function TowingLayoutDialog({ plan, assets, tugLength, onSave, onClose }:
   const lane = sheet.lanes[line];
   const { tow, tug } = sheet;
   const { target } = plan;
+  const views = target?.kind === 'towed' && towedViews(target);
   const dimensions = lengths(draft);
   const calculated = bridleAngle(lane.rows[0]);
   const exceeded = bridleLimitExceeded(lane.rows[0]);
@@ -267,7 +268,7 @@ export function TowingLayoutDialog({ plan, assets, tugLength, onSave, onClose }:
           </section>}
           {target?.kind === 'towed' && <section>
             <h3>Échelle des navires {sheet.scale ? '· 1:' + sheet.scale : ''}</h3>
-            {target.path && target.profilePath && <label>Vue du remorqué
+            {views && views.plan && views.profile && <label>Vue du remorqué
               <select value={layout.targetView ?? 'auto'} onChange={e => { setSelected(0);
                 update({ targetView: e.target.value === 'auto' ? undefined : e.target.value as PlanLayout['targetView'] });
               }}>
@@ -277,6 +278,7 @@ export function TowingLayoutDialog({ plan, assets, tugLength, onSave, onClose }:
                 <option value="both">Profil et vue en plan</option>
               </select>
             </label>}
+            {target.automatic && <small>{towedViewLabel(target)}</small>}
             <label>Longueur du remorqueur (m)
               <Dimension value={dimensions.tug} change={value => update({ tugLengthM: value })}/>
             </label>

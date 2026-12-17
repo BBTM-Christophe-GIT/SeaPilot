@@ -17,7 +17,9 @@ import { fetchTowingPlanInventory, fetchTowingPlanVessels, type LiftingVessel, t
 import { loadPlanHistory, storePlanVersion, type TowingPlanVersion } from './towingPlanVersions';
 
 vi.mock('../fleet/vesselGear', () => ({ fetchVesselGear: vi.fn(), downloadVesselProfile: vi.fn() }));
-vi.mock('../projects/projectTowedDrawings', () => ({ fetchTowedDrawings: vi.fn(), downloadTowedDrawing: vi.fn() }));
+vi.mock('../projects/projectTowedDrawings', async importOriginal => ({
+  ...await importOriginal<typeof import('../projects/projectTowedDrawings')>(), fetchTowedDrawings: vi.fn(), downloadTowedDrawing: vi.fn(),
+}));
 vi.mock('./towingSymbols', async importOriginal => ({
   ...await importOriginal<typeof import('./towingSymbols')>(), fetchSymbols: vi.fn(), saveSymbols: vi.fn(),
 }));
@@ -37,6 +39,7 @@ vi.mock('../../lib/elementPng', () => ({ downloadBlob: vi.fn() }));
 
 const client = {} as SupabaseClient;
 const userId = 'admin-1';
+const pixel = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC'), c => c.charCodeAt(0));
 const rozel: LiftingVessel = {
   id: 2, company_id: 1, name: 'LE ROZEL', acronym: 'RZL', registration_number: '', call_sign: '', registration_port: '',
 };
@@ -243,7 +246,6 @@ describe('Éditeur du plan de remorquage', () => {
   });
 
   it('déplace et enregistre séparément les six attaches en vue en plan et en vue de profil', async () => {
-    const pixel = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC'), c => c.charCodeAt(0));
     const anchors = {
       tug: { x: 42, y: 50 }, tugSide: { x: 32, y: 60 },
       port: { x: 85, y: 20 }, portSide: { x: 65, y: 30 },
@@ -294,6 +296,46 @@ describe('Éditeur du plan de remorquage', () => {
       if (key === 'ArrowLeft') expect(line?.[field]?.x).toBeLessThan(anchors[field].x);
       else expect(line?.[field]?.x).toBeGreaterThan(anchors[field].x);
     }
+  });
+
+  it('régénère les deux vues depuis chaque version et conserve leur géométrie après un changement de vue', async () => {
+    const snapshot = (breadth: number) => ({
+      ...newTowingPlan(rozel.name),
+      target: {
+        kind: 'towed', id: 8, name: 'Chaland', x: 45, y: 134, rotation: 0, path: '', lengthOverallM: 32,
+        automatic: { v: 1, length: 32, breadth, draft: null, bow: true, spud: false },
+      },
+    } satisfies ReturnType<typeof newTowingPlan>);
+    const latest = snapshot(10), earlier = snapshot(8);
+    vi.mocked(loadPlanHistory).mockResolvedValue({ local: false, versions: [
+      { ...version(2), payload: latest }, { ...version(1), payload: earlier },
+    ] });
+    vi.mocked(downloadTowedDrawing).mockResolvedValue(pixel);
+    mount({}, '/?navire=2&plan=plan-rozel');
+    await waitFor(() => expect(button('Disposition')).toBeEnabled());
+    expect(downloadTowedDrawing).toHaveBeenNthCalledWith(1, client, latest.target);
+    expect(downloadTowedDrawing).toHaveBeenNthCalledWith(2, client, latest.target, 'profile');
+    fireEvent.click(button('Versions (2)'));
+    fireEvent.click(button(/V01.*Plan historique 1/));
+    await waitFor(() => expect(button('Disposition')).toBeEnabled());
+    expect(downloadTowedDrawing).toHaveBeenNthCalledWith(3, client, earlier.target);
+    expect(downloadTowedDrawing).toHaveBeenNthCalledWith(4, client, earlier.target, 'profile');
+    expect(fetchTowedDrawings).not.toHaveBeenCalled();
+    fireEvent.click(button('Disposition'));
+    const views = await screen.findByLabelText('Vue du remorqué');
+    expect(within(views).getAllByRole('option').map(o => o.textContent)).toEqual([
+      'Suivre le remorqueur', 'Vue en plan', 'Vue de profil', 'Profil et vue en plan',
+    ]);
+    change(views, 'both');
+    await screen.findByRole('button', { name: 'Déplacer · Vue de profil · Remorqué · Bâbord' });
+    expect(button('Déplacer · Vue en plan · Remorqué · Bâbord')).toBeVisible();
+    fireEvent.click(button('Appliquer'));
+    fireEvent.click(button('Enregistrer V03'));
+    await screen.findByText('Version 03 enregistrée.');
+    expect(vi.mocked(storePlanVersion).mock.calls[0][7]).toMatchObject({
+      target: earlier.target, layout: { targetView: 'both' },
+    });
+    expect(downloadTowedDrawing).toHaveBeenCalledTimes(4);
   });
 
   it('utilise les révisions du remorqué et du profil, et place les apparaux indépendamment sur chaque vue', async () => {

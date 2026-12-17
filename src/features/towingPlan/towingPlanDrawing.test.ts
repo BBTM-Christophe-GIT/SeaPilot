@@ -134,6 +134,23 @@ it('garde les deux vues du remorqué à échelle commune et distingue ouverture,
   expect(stream).toContain('Limite dépassée · 80°');
 });
 
+it('signale seulement les vues générées du remorqué effectivement affichées', async () => {
+  const plan = newTowingPlan('LE ROZEL');
+  plan.target = { kind: 'towed', id: 21, name: 'PONTON', rotation: 0, x: 45, y: 134,
+    path: '21/dessin.png', lengthOverallM: 50,
+    automatic: { v: 1, length: 50, breadth: 16.8, draft: .8, bow: null, spud: true } };
+  const render = async () => drawingStream((await PDFDocument.load(
+    await makeTowingDrawing(plan, image, undefined, image, undefined, {}, image)
+  )).getPage(0));
+  expect(await render()).not.toContain('SCHÉMA AUTOMATIQUE');
+  plan.layout = { targetView: 'both' };
+  const stream = await render();
+  expect(stream).toContain('SCHÉMA AUTOMATIQUE');
+  expect(stream).toContain('PROFIL');
+  expect(stream).toContain('L 50 m · B 16,8 m · TE 0,8 m');
+  expect(stream).toContain('Étrave non renseignée · Spuds symboliques');
+});
+
 it('relie chaque projection aux six points enregistrés et ne duplique pas les repères sur la planche A3', async () => {
   const plan = newTowingPlan('LE ROZEL');
   plan.view = 'both';

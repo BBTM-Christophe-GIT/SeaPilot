@@ -604,6 +604,24 @@ export async function makeTowingDrawing(plan: TowingDraft, drawing?: Uint8Array,
   text(plan.vessel, 400, 23.2, 24, true, blue, 'right', 120);
   line(8, 32, 412, 32, .42, ink);
   text('01    /    DISPOSITION GÉNÉRALE', 16, 41, 10.2, true, blue);
+  const target = plan.target;
+  if (target?.kind === 'towed' && target.automatic) {
+    const projection = targetView(plan);
+    const deck = projection !== 'profile' && !target.path;
+    const side = projection !== 'plan' && !target.profilePath;
+    if (deck || side) {
+      const { length, breadth, draft, bow, spud } = target.automatic;
+      const metres = (m: number) => m.toLocaleString('fr-FR') + ' m';
+      const views = deck && side ? 'PLAN ET PROFIL' : deck ? 'PLAN' : 'PROFIL';
+      const dimensions = 'L ' + metres(length) + ' · B ' + metres(breadth)
+        + (side ? ' · TE ' + (draft ? metres(draft) : 'inconnu') : '');
+      const notes = [side ? 'Coque et franc-bord indicatifs' : 'Coque indicative',
+        bow === null && 'Étrave non renseignée', spud === null ? 'Spuds non renseignés' : spud && 'Spuds symboliques',
+        plan.layout?.targetLengthM && plan.layout.targetLengthM !== length && 'Longueur ajustée dans le plan'];
+      text('REMORQUÉ · SCHÉMA AUTOMATIQUE (' + views + ') · ' + dimensions, 194, 39, 8.5, true, sea, 'center', 159);
+      text(notes.filter(Boolean).join(' · '), 194, 43, 8, false, detail, 'center', 159);
+    }
+  }
   const sheet = sheetLayout(plan, drawingRatios(doc, { drawing, profileImage, targetImage, targetProfileImage }));
   const view = sheet.upper ? 'PROFIL ET VUE EN PLAN' : plan.view === 'profile' ? 'VUE DE PROFIL' : 'VUE EN PLAN';
   const scale = sheet.scale ? 'NAVIRES 1:' + sheet.scale + '  /  TRAIN HORS ÉCHELLE' : 'HORS ÉCHELLE';

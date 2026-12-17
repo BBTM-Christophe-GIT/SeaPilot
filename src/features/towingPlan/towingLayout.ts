@@ -1,9 +1,10 @@
 import type { jsPDF } from 'jspdf';
+import { schematicAnchor, type TowedShape } from '../projects/towedSchematic';
 import type { DrawingSources } from './towingDrawingSources';
 import { junctionParts } from './towingJunction';
-import { bridleAngle, type LineLayout, type Point, type TowingDraft } from './towingPlanModel';
+import { bridleAngle, towedViews, type LineLayout, type Point, type TowingDraft } from './towingPlanModel';
 
-export interface Frame extends Point { w: number; h: number; rotation: number }
+export interface Frame extends Point { w: number; h: number; rotation: number; automatic?: TowedShape }
 export interface Ratios { tug?: number; side?: number; target?: number; targetSide?: number }
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 export const decimal = (n: number) => Math.round(n * 100) / 100;
@@ -23,8 +24,10 @@ export function drawingRatios(doc: jsPDF, assets: DrawingSources): Ratios {
 
 export function targetView(plan: TowingDraft) {
   const target = plan.target;
-  if (target?.kind !== 'towed' || !target.profilePath) return 'plan';
-  if (!target.path) return 'profile';
+  if (target?.kind !== 'towed') return 'plan';
+  const views = towedViews(target);
+  if (!views.profile) return 'plan';
+  if (!views.plan) return 'profile';
   return plan.layout?.targetView ?? plan.view ?? 'plan';
 }
 
@@ -107,8 +110,12 @@ export function sheetLayout(plan: TowingDraft, ratios: Ratios) {
     (paired ? 117 : 53) + towH / 2, 202 - towH / 2);
   const tow: Frame | undefined = target && { x: tx, y: ty, rotation, w: target.kind === 'buoy' ? 30 : targetWidth,
     h: target.kind === 'buoy' ? 30 : targetWidth * shape };
-  const towSide = dual ? { x: tx, y: profileY, w: targetSideWidth, h: targetSideWidth * (ratios.targetSide ?? .25), rotation: 0 }
+  const towSide: Frame | undefined = dual ? { x: tx, y: profileY, w: targetSideWidth, h: targetSideWidth * (ratios.targetSide ?? .25), rotation: 0 }
     : paired && tow && target?.kind === 'buoy' ? { ...tow, y: profileY } : undefined;
+  if (target?.kind === 'towed' && target.automatic) {
+    if (tow && !(side ? target.profilePath : target.path)) tow.automatic = target.automatic;
+    if (towSide && !target.profilePath) towSide.automatic = target.automatic;
+  }
   const left = !target ? 26 : scale || layout?.targetCenter ? tx + towW / 2 + 9 : 86;
   const right = scale || layout?.tugCenter ? tugX - tugW / 2 - 4 : 220;
   const railEnd = right;
@@ -165,6 +172,12 @@ export function towAnchor(frame: Frame, line: LineLayout, key: 'port' | 'starboa
   if (saved) return sheetPoint(frame, saved);
   const { width, height } = extent(frame);
   const f = clamp((endY - center) / span, -.95, .95);
+  if (frame.automatic && frame.rotation === 0) {
+    return sheetPoint(frame, schematicAnchor(frame.automatic, profile ? 'profile' : 'plan', f));
+  }
+  if (frame.automatic?.bow && frame.rotation % 180) {
+    return { x: frame.x + width / 2, y: frame.y + clamp(f, -.6, .6) * height / 2 };
+  }
   return { x: frame.x + width / 2 * (buoy ? Math.sqrt(1 - f * f) : 1), y: frame.y + f * height / 2 };
 }
 

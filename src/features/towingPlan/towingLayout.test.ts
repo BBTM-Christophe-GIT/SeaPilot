@@ -1,5 +1,6 @@
 import type { jsPDF } from 'jspdf';
 import { describe, expect, it, vi } from 'vitest';
+import { drawingKey } from './towingDrawingSources';
 import {
   drawingRatios, extent, imagePoint, legGeometry, lengths, mid, rail, sheetLayout, sheetPoint,
   targetView, towAnchor, type Frame,
@@ -11,6 +12,10 @@ import {
 const path = '8/a41344a2-a9f1-4ae3-9059-f48864852c0a.png';
 const profilePath = '8/f8eb47d1-1abf-46a9-9b2c-7f24a400b307.jpg';
 const ratios = { tug: .35, side: .3, target: .25, targetSide: .18 };
+const automatic = { v: 1, length: 80, breadth: 20, draft: 1.8, bow: null, spud: false } as const;
+const generated = {
+  kind: 'towed', id: 8, name: 'Ponton', path: '', lengthOverallM: 80, x: 45, y: mid, rotation: 0, automatic,
+} as const;
 
 function example(layout: PlanLayout = {}): TowingDraft {
   return {
@@ -29,6 +34,20 @@ function checkBounds(frame: Frame) {
 }
 
 describe('Échelle commune des navires', () => {
+  it('place les attaches automatiques sur l’étrave et le pont sous les spuds, sans déplacer un choix manuel', () => {
+    const target = { ...generated, automatic: { ...automatic, spud: true, bow: true } };
+    const { tow, towSide } = sheetLayout({ ...example({ targetView: 'both' }), target }, ratios);
+    const deck = imagePoint(tow!, towAnchor(tow!, {}, 'port', false, mid - 50, false));
+    expect(deck.x).toBeLessThan(99);
+    expect(deck.x).toBeGreaterThan(85);
+    const side = imagePoint(towSide!, towAnchor(towSide!, {}, 'port', true, mid - 50, false));
+    expect(side.y).toBeCloseTo(100 * 108 / (108 + 39 + 27), 2);
+    const portSide = { x: 56, y: 72 };
+    expect(towAnchor(towSide!, { portSide }, 'port', true, mid, false)).toEqual(sheetPoint(towSide!, portSide));
+    const mixed = sheetLayout({ ...example({ targetView: 'both' }), target: { ...target, profilePath } }, ratios);
+    expect(mixed.towSide!.automatic).toBeUndefined();
+  });
+
   it('utilise le rapport hauteur/largeur propre à chaque fichier sans supposer de vue manquante', () => {
     const getImageProperties = vi.fn(([width, height]: Uint8Array) => ({ width, height }));
     const doc = { getImageProperties } as unknown as jsPDF;
@@ -85,6 +104,44 @@ describe('Échelle commune des navires', () => {
     expect(targetView(onlySide)).toBe('profile');
     expect(sheetLayout(onlySide, { tug: .35, targetSide: .18 }).scale).toBeGreaterThan(0);
     expect(readTowingPlan(onlySide, plan.vessel)).toEqual(onlySide);
+  });
+});
+
+describe('Dessins automatiques du remorqué', () => {
+  it.each([generated, { ...generated, path }, { ...generated, profilePath }])(
+    'propose les deux vues à l’échelle et conserve les données de la version %#', target => {
+      const plan: TowingDraft = { ...example(), target, view: 'both', profilePath: '2/' + profilePath.slice(2) };
+      const restored = readTowingPlan(JSON.parse(JSON.stringify(plan)), plan.vessel);
+      expect(restored).toEqual(plan);
+      expect(targetView(restored)).toBe('both');
+      const { main, upper, scale } = sheetLayout(restored, ratios);
+      expect(main.tow!.w * scale! / 1000).toBeCloseTo(80);
+      expect(upper!.tow!.w * scale! / 1000).toBeCloseTo(80);
+      for (const view of ['plan', 'profile', 'both'] as const) {
+        expect(targetView({ ...plan, view: 'plan', layout: { targetView: view } })).toBe(view);
+      }
+    },
+  );
+
+  it('recharge un dessin après chaque changement de géométrie, indépendamment de l’ordre des propriétés', () => {
+    const key = drawingKey({ ...example(), target: generated });
+    for (const patch of [{ length: 75 }, { breadth: 21 }, { draft: null }, { bow: false }, { spud: true }]) {
+      const shape = { ...automatic, ...patch };
+      const target = { ...generated, lengthOverallM: shape.length, automatic: shape };
+      expect(drawingKey({ ...example(), target })).not.toBe(key);
+    }
+    const reordered = { spud: false, bow: null, draft: 1.8, v: 1, breadth: 20, length: 80 } as const;
+    expect(drawingKey({ ...example(), target: { ...generated, automatic: reordered } })).toBe(key);
+  });
+
+  it('refuse une génération incohérente ou un chemin invalide même en présence des dimensions', () => {
+    const plan = example();
+    for (const patch of [
+      { automatic: null }, { automatic: { ...automatic, v: 2 } }, { automatic: { ...automatic, breadth: 0 } },
+      { automatic: { ...automatic, bow: 'oui' } }, { lengthOverallM: 75 }, { lengthOverallM: undefined },
+      { path, profilePath }, { profilePath: '9/' + profilePath.slice(2) }, { path: '9/' + path.slice(2) },
+      { path: '../' + path }, { profilePath: 'https://example.com/image.png' }, { path: null }, { profilePath: '' },
+    ]) expect(() => readTowingPlan({ ...plan, target: { ...generated, ...patch } }, plan.vessel)).toThrow('format du plan');
   });
 });
 
