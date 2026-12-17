@@ -5,7 +5,8 @@ import { normalizeFleetName } from '../fleet/fleetDisplay';
 import type { TowingPlanItem } from './towingPlanQueries';
 import { bridleAngle, bridleError, bridleLimitExceeded, equipmentSnapshot, markerBreaking, markerCapacity, markerDetails, matchEquipment, selectEquipment, symbols, type Bridle, type Marker, type SymbolKind } from './towingPlanModel';
 import { itemSymbol, materialSymbols, type SymbolMap } from './towingSymbols';
-import { SymbolSample } from './TowingSymbolDialog';
+import { markerLabel, symbolLabel, useSymbolDesigns } from './towingSymbolCatalog';
+import { SymbolSample } from './TowingSymbolSample';
 
 interface Props {
   rows: Marker[];
@@ -53,12 +54,16 @@ function BridleFields({ row, onChange }: { row: Marker; onChange: (value: Bridle
 }
 
 function withSymbol(row: Marker, symbol: SymbolKind): Marker {
-  return { ...row, symbol, name: row.name === symbols[row.symbol] ? symbols[symbol] : row.name,
+  return { ...row, symbol, name: markerLabel(row, {}) === symbols[row.symbol] ? symbols[symbol] : row.name,
     bridle: symbol === 'bridle' ? row.bridle : undefined, legSymbols: symbol === 'bridle' ? row.legSymbols : undefined };
 }
 
 export function TowingMarkerDialog({ rows, index, offset, taken, settings, adding, inventory, vessel, onSave, onClose }: Props) {
+  const designs = useSymbolDesigns();
   const [row, setRow] = useState(rows[index]);
+  // Keep the catalogue label out of the stored marker name until explicitly edited.
+  const [editedName, setEditedName] = useState<string>();
+  const label = markerLabel(row, designs);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState('');
   const [position, setPosition] = useState(index);
@@ -71,7 +76,7 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
   const lastPosition = rows.length - (rows.at(-1)?.symbol === 'winch' ? 2 : 1);
   const autoSwl = row.items.some(item => item.swl) && !row.capacity;
   const autoMbl = row.items.some(item => item.mbl) && !row.breaking;
-  const invalid = !row.name.trim() || Boolean(bridleError(row));
+  const invalid = !(editedName ?? label).trim() || Boolean(bridleError(row));
   const matches = inventory.filter(item => (!kind || item.kind === kind)
     && normalizeFleetName([item.reference, item.description, item.material_type, item.serial_number].join(' ')).includes(normalizeFleetName(query)));
   const remaining = rows.filter((_, n) => n !== index);
@@ -98,7 +103,7 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
       event.preventDefault();
       if (invalid) return;
       const next = [...remaining];
-      next.splice(position, 0, { ...row, name: row.name.trim() });
+      next.splice(position, 0, { ...row, name: (editedName ?? row.name).trim() });
       onSave(next);
     }}
     footer={<div className="app-dialog__actions">
@@ -110,13 +115,14 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
     </div>}>
     <div className="tp-fields">
       <div className="tp-line">
-        <label>Nom du repère<input required maxLength={54} value={row.name} onChange={e => setRow({ ...row, name: e.target.value })}/></label>
+        <label>Nom du repère<input required maxLength={54} value={editedName ?? label}
+          onChange={e => setEditedName(e.target.value === label ? undefined : e.target.value)}/></label>
         {!winch && <><label>Symbole<select disabled={locked} value={row.manualSymbol ? row.symbol : 'auto'} onChange={e => {
           const symbol = e.target.value;
           setRow(symbol === 'auto' ? autoSymbol({ ...row, manualSymbol: false }) : withSymbol({ ...row, manualSymbol: true }, symbol as SymbolKind));
         }}>
-          <option value="auto">Automatique · {symbols[row.symbol]}</option>
-          {materialSymbols.filter(s => !index || s !== 'bridle').map(s => <option value={s} key={s}>{symbols[s]}</option>)}
+          <option value="auto">Automatique · {symbolLabel(row.symbol, designs)}</option>
+          {materialSymbols.filter(s => !index || s !== 'bridle').map(s => <option value={s} key={s}>{symbolLabel(s, designs)}</option>)}
         </select></label><SymbolSample symbol={row.symbol}/></>}
         {movable && <div className="tp-arrows">
           <button type="button" aria-label="Avancer le repère" title="Avancer" disabled={position <= firstPosition} className="sp-button sp-button--secondary" onClick={() => setPosition(position - 1)}><ArrowUp size={16}/></button>

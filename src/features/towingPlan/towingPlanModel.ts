@@ -2,11 +2,11 @@ import type { TowingPlanItem } from './towingPlanQueries';
 import type { TowedDrawing } from '../projects/projectTowedDrawings';
 
 export const symbols = {
-  bridle: 'Patte d’oie', shackle: 'Manille', line: 'Cordage', wire: 'Câble', winch: 'Treuil',
-  dyneema: 'Dyneema', hook: 'Croc', chain: 'Chaîne', plate: 'Plaque triangulaire',
+  bridle: 'Patte d’oie', shackle: 'Manille', line: 'Cordage', wire: 'Câble acier', winch: 'Treuil',
+  dyneema: 'Dyneema', dyneema_eye: 'Dyneema avec boucle', hook: 'Croc', chain: 'Chaîne', plate: 'Plaque triangulaire',
 } as const;
 export type SymbolKind = keyof typeof symbols;
-export const ropeSymbols = ['dyneema', 'wire', 'line', 'chain'] as const;
+export const ropeSymbols = ['dyneema', 'dyneema_eye', 'wire', 'line', 'chain'] as const;
 export type RopeSymbol = typeof ropeSymbols[number];
 export type Leg = 'port' | 'starboard';
 export interface Equipment {
@@ -66,6 +66,7 @@ export interface TowingDraft {
   version: number;
   markers: Marker[];
   extraLines?: Marker[][];
+  symbolRevision?: number;
   target?: TowTarget;
   view?: 'plan' | 'profile' | 'both';
   gear?: GearMarker[];
@@ -199,6 +200,7 @@ function validGear(item: GearMarker) {
 export function readTowingPlan(payload: unknown, vessel: string) {
   const draft = payload as TowingDraft;
   if (!draft || draft.vessel !== vessel || typeof draft.title !== 'string'
+    || (draft.symbolRevision !== undefined && (!Number.isSafeInteger(draft.symbolRevision) || draft.symbolRevision < 1))
     || (draft.orientation !== undefined && draft.orientation !== 0 && draft.orientation !== 180)
     || (draft.target !== undefined && !validTarget(draft.target))
     || (draft.view !== undefined && !['plan', 'profile', 'both'].includes(draft.view))

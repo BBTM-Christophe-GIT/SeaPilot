@@ -10,14 +10,22 @@ const vessel = { id: 21, name: 'LANDEMER' };
 const identifier = '65c471e6-17e8-4865-bead-ec81779396d9';
 const pdf = `21/${identifier}.pdf`;
 const png = `21/${identifier}.png`;
+const manualFile = (name: string) => new File([`%PDF-1.7 ${name}`], name + '.pdf', { type: 'application/pdf' });
 
 function fixture(initial = emptyVesselGearForm()) {
   let current = initial;
-  const rpc = vi.fn(async (name: string, args: { p_form: VesselGearForm; p_files: Record<string, string> }) => {
+  const rpc = vi.fn(async (name: string, args: {
+    p_form: VesselGearForm; p_files: { loadChart?: string; profile?: string; manuals?: Record<string, string> };
+  }) => {
+    if (name === 'read_vessel_gear_file') return { data: null, error: 'indisponible' };
     if (name === 'save_vessel_gear') {
       current = { ...args.p_form, revision: current.revision + 1 };
       if (args.p_files.loadChart) current.loadChartPath = pdf;
       if (args.p_files.profile) current.profilePath = png;
+      const { manuals } = args.p_files;
+      if (manuals?.davit) current.davitManualPath = `21/${crypto.randomUUID()}.pdf`;
+      current.entries = current.entries.map(entry => manuals?.[entry.id]
+        ? { ...entry, manualPath: `21/${crypto.randomUUID()}.pdf` } : entry);
     }
     return { data: current, error: null };
   });
@@ -25,8 +33,9 @@ function fixture(initial = emptyVesselGearForm()) {
 }
 
 const save = async (user: ReturnType<typeof userEvent.setup>) => {
-  await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Enregistrer' })).not.toBeInTheDocument());
+  const submit = screen.getByRole('button', { name: 'Enregistrer' });
+  await user.click(submit);
+  await waitFor(() => expect(submit).not.toBeInTheDocument());
 };
 
 describe('Fiche navire', () => {
@@ -74,6 +83,60 @@ describe('Fiche navire', () => {
     await save(user);
     expect(read().entries[0].id).toBe(snapshot.gear[1].id);
     expect(read().loadChartPath).toBeUndefined();
+  });
+
+  it('lie les manuels à chaque appareil, même après renumérotation, et garde le Load Chart séparé', async () => {
+    const names = ['Treuil 1', 'Treuil 2', 'Cabestan', 'Grue'];
+    const kinds = ['winch', 'winch', 'capstan', 'crane'] as const;
+    const entries = kinds.map(kind => ({ id: crypto.randomUUID(), kind, brand: '', model: '', swlTonnes: null }));
+    const { client, read, rpc } = fixture({ ...emptyVesselGearForm(), entries, loadChartPath: pdf });
+    const user = userEvent.setup();
+    render(<VesselGearCards client={client} vessel={vessel} canManage />);
+    await user.click(await screen.findByRole('button', { name: 'Modifier · Apparaux de levage' }));
+    for (const name of names) {
+      await user.upload(screen.getByLabelText(`Manuel · ${name}`), manualFile(name));
+    }
+    await save(user);
+    expect(rpc.mock.calls.at(-1)?.[1].p_files.manuals).toEqual(Object.fromEntries(
+      entries.map((entry, index) => [entry.id, btoa(`%PDF-1.7 ${names[index]}`)]),
+    ));
+    for (const name of names) {
+      expect(screen.getByRole('button', { name: `Télécharger · Manuel · ${name}` })).toBeVisible();
+    }
+    const previous = read().entries;
+    await user.click(screen.getByRole('button', { name: 'Modifier · Apparaux de levage' }));
+    await user.upload(screen.getByLabelText('Manuel · Treuil 1'), manualFile('Abandon'));
+    await user.click(screen.getByRole('button', { name: 'Retirer · Treuil 1' }));
+    await user.click(screen.getByRole('button', { name: 'Retirer · Manuel · Cabestan' }));
+    await user.upload(screen.getByLabelText('Manuel · Grue'), manualFile('Remplacement'));
+    await save(user);
+    expect(rpc.mock.calls.at(-1)?.[1].p_files.manuals).toEqual({ [entries[3].id]: btoa('%PDF-1.7 Remplacement') });
+    expect(read().entries[0]).toEqual(previous[1]);
+    expect(read().entries[1].manualPath).toBeUndefined();
+    expect(read().entries[2].manualPath).not.toBe(previous[3].manualPath);
+    expect(read().loadChartPath).toBe(pdf);
+    expect(screen.getByRole('button', { name: 'Télécharger · Load Chart de la grue' })).toBeVisible();
+  });
+
+  it('joint un manuel LSA sans description, le rend accessible en lecture seule et permet d’annuler son retrait', async () => {
+    const { client, read, rpc } = fixture();
+    const user = userEvent.setup();
+    const { rerender } = render(<VesselGearCards client={client} vessel={vessel} canManage />);
+    await user.click(await screen.findByRole('button', { name: 'Modifier · LSA' }));
+    await user.upload(screen.getByLabelText('Manuel · Bossoir'), manualFile('Bossoir'));
+    await save(user);
+    const path = read().davitManualPath;
+    expect(path).toBeDefined();
+    await user.click(screen.getByRole('button', { name: 'Modifier · LSA' }));
+    await user.click(screen.getByRole('button', { name: 'Retirer · Manuel · Bossoir' }));
+    await user.click(screen.getByRole('button', { name: 'Annuler la modification · Manuel · Bossoir' }));
+    await save(user);
+    expect(read().davitManualPath).toBe(path);
+    rerender(<VesselGearCards client={client} vessel={vessel} canManage={false} compact />);
+    expect(screen.queryByRole('button', { name: /Modifier/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Télécharger · Manuel · Bossoir' }));
+    expect(rpc).toHaveBeenCalledWith('read_vessel_gear_file', { p_vessel_id: vessel.id, p_path: path });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Manuel · Bossoir/);
   });
 
   it('préserve la fiche parente et la vue en plan lors de la modification du profil et du bossoir', async () => {

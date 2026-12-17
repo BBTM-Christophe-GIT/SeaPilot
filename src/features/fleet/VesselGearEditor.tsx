@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Plus, Trash2 } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AppDialog } from '../../components/AppDialog';
 import type { FleetVessel } from './fleetQueries';
@@ -13,6 +13,7 @@ function Attachment({ title, path, value, pdf, onChange }: {
   title: string; path?: string; value?: File | null; pdf?: boolean; onChange: (value: File | null | undefined) => void;
 }) {
   const hint = useId();
+  const action = value === undefined ? 'Retirer' : 'Annuler la modification';
   return <div className="vessel-gear-attachment">
     <label>{title}<input type="file" accept={pdf ? 'application/pdf,.pdf' : 'image/png,image/jpeg,.png,.jpg,.jpeg'}
       aria-describedby={hint} onChange={event => {
@@ -23,16 +24,17 @@ function Attachment({ title, path, value, pdf, onChange }: {
     <small id={hint}>{pdf ? 'PDF · 10 Mo maximum' : 'PNG ou JPEG · 5 Mo maximum'}</small>
     {(path || value) && <div className="vessel-gear-heading">
       <span>{value?.name ?? (value === null ? 'Retrait à l’enregistrement' : 'Fichier enregistré')}</span>
-      <button type="button" className="sp-button sp-button--secondary"
+      <button type="button" className="sp-button sp-button--secondary" aria-label={`${action} · ${title}`}
         onClick={() => onChange(value === undefined ? null : undefined)}>
-        {value === undefined ? 'Retirer' : 'Annuler la modification'}
+        {action}
       </button>
     </div>}
   </div>;
 }
 
-function GearFields({ entry, name, onChange, onRemove }: {
+function GearFields({ entry, name, onChange, onRemove, children }: {
   entry: VesselGearEntry; name: string; onChange: (entry: VesselGearEntry) => void; onRemove: () => void;
+  children: ReactNode;
 }) {
   return <fieldset className="vessel-gear-row">
     <legend>{name}</legend>
@@ -46,6 +48,7 @@ function GearFields({ entry, name, onChange, onRemove }: {
     <button type="button" aria-label={`Retirer · ${name}`} className="sp-button sp-button--secondary" onClick={onRemove}>
       <Trash2 aria-hidden="true" size={16} />Retirer
     </button>
+    <div className="vessel-gear-documents">{children}</div>
   </fieldset>;
 }
 
@@ -61,13 +64,28 @@ export function VesselGearEditor({ client, vessel, panel, initial, onSaved, onCl
     const row = { id: crypto.randomUUID(), kind, brand: '', model: '', swlTonnes: null };
     setForm({ ...form, entries: [...form.entries, row] });
   }
+  function manual(id: string, name: string, path?: string) {
+    return <Attachment title={`Manuel · ${name}`} pdf path={path} value={files.manuals?.[id]} onChange={value => {
+      const manuals = { ...files.manuals };
+      if (value === undefined) delete manuals[id];
+      else manuals[id] = value;
+      setFiles({ ...files, manuals });
+    }} />;
+  }
   function fields(entry: VesselGearEntry, name: string) {
     return <GearFields key={entry.id} entry={entry} name={name}
       onChange={next => setForm({ ...form, entries: form.entries.map(current => current.id === entry.id ? next : current) })}
       onRemove={() => {
-        if (entry.kind === 'crane') setFiles(previous => ({ ...previous, loadChart: undefined }));
+        const manuals = { ...files.manuals };
+        delete manuals[entry.id];
+        setFiles({ ...files, manuals, loadChart: entry.kind === 'crane' ? undefined : files.loadChart });
         setForm({ ...form, entries: form.entries.filter(current => current.id !== entry.id) });
-      }} />;
+      }}>
+      {manual(entry.id, name, entry.manualPath)}
+      {entry.kind === 'crane' && <Attachment title="Load Chart de la grue" pdf value={files.loadChart}
+        path={initial.entries.some(row => row.id === entry.id) ? form.loadChartPath : undefined}
+        onChange={loadChart => setFiles({ ...files, loadChart })} />}
+    </GearFields>;
   }
   async function save() {
     if (busy) return;
@@ -78,6 +96,8 @@ export function VesselGearEditor({ client, vessel, panel, initial, onSaved, onCl
       const originalCrane = initial.entries.find(entry => entry.kind === 'crane');
       const updated = {
         ...form, davit: form.davit.trim(),
+        entries: form.entries.map(entry => files.manuals?.[entry.id] === null ? { ...entry, manualPath: undefined } : entry),
+        davitManualPath: files.manuals?.davit === null ? undefined : form.davitManualPath,
         profilePath: files.profile === null ? undefined : form.profilePath,
         planPath: files.plan === null ? undefined : form.planPath,
         loadChartPath: files.loadChart === null || currentCrane?.id !== originalCrane?.id ? undefined : form.loadChartPath,
@@ -110,15 +130,13 @@ export function VesselGearEditor({ client, vessel, panel, initial, onSaved, onCl
           </div>
           {winches.map((entry, index) => fields(entry, `Treuil ${index + 1}`))}
           {capstan && fields(capstan, 'Cabestan')}
-          {crane && <>
-            {fields(crane, 'Grue')}
-            <Attachment title="Load Chart de la grue" pdf value={files.loadChart}
-              path={initial.entries.some(entry => entry.id === crane.id) ? form.loadChartPath : undefined}
-              onChange={loadChart => setFiles({ ...files, loadChart })} />
-          </>}
+          {crane && fields(crane, 'Grue')}
         </>}
-        {panel === 'lsa' && <label>Bossoir<textarea rows={4} maxLength={1000} value={form.davit}
-          onChange={event => setForm({ ...form, davit: event.currentTarget.value })} /></label>}
+        {panel === 'lsa' && <>
+          <label>Bossoir<textarea rows={4} maxLength={1000} value={form.davit}
+            onChange={event => setForm({ ...form, davit: event.currentTarget.value })} /></label>
+          {manual('davit', 'Bossoir', form.davitManualPath)}
+        </>}
         {panel === 'drawings' && <>
           <Attachment title="Vue de profil" path={form.profilePath} value={files.profile}
             onChange={profile => setFiles({ ...files, profile })} />

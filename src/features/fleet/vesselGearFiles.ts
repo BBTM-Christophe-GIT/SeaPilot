@@ -8,7 +8,7 @@ const signatures = {
 const imageLimit = 5 * 1024 * 1024;
 const pdfLimit = 10 * 1024 * 1024;
 const invalidImage = 'Le dessin doit être une image PNG ou JPEG valide de 5 Mo maximum.';
-const invalidPdf = 'La courbe de charge doit être un PDF valide de 10 Mo maximum.';
+const invalidPdf = 'La pièce jointe doit être un PDF valide de 10 Mo maximum.';
 
 export function validVesselFilePath(path: unknown, id: number, pdf = false): path is string {
   return typeof path === 'string' && path.startsWith(id + '/')

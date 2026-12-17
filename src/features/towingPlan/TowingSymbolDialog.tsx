@@ -2,79 +2,85 @@ import { useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AppDialog } from '../../components/AppDialog';
 import type { TowingPlanInventory } from './towingPlanQueries';
-import { symbols, type SymbolKind } from './towingPlanModel';
-import { bowCurves, bowStart } from './towingShackle';
+import { SymbolSample } from './TowingSymbolSample';
+import { TowingSymbolEditor } from './TowingSymbolEditor';
+import { saveSymbolCatalog, symbolLabel, type SymbolCatalog, type SymbolDesigns } from './towingSymbolCatalog';
 import { materialSymbols, registerCategories, saveSymbols, symbolChoice, type SymbolMap } from './towingSymbols';
-
-// The key follows the strokes used on the A3 sheet, including the shape of the braid.
-const glyphs = {
-  line: <><path d="M1 10H51" strokeWidth="5"/><path d="M1 10H51" stroke="white" strokeDasharray="4 3"/></>,
-  dyneema: <><path d="M1 10H51" strokeWidth="8"/><path d="M8 6l4 4-4 4m8-8 4 4-4 4m8-8 4 4-4 4m8-8 4 4-4 4m8-8 4 4-4 4" stroke="white"/></>,
-  chain: <>{[2, 20, 38].map(x => <rect key={x} x={x} y="6" width="12" height="8" rx="4"/>)}<path d="M10 10H24M28 10H42"/></>,
-  wire: <path d="M1 10H22M30 10H51M19 17l8-14M25 17l8-14"/>,
-  hook: <><path d="M31 4C13 -4 10 20 25 17Q30 16 34 10H38"/><circle cx="41" cy="10" r="3"/><path d="M30 5L35 11" stroke="var(--sp-primary)"/></>,
-  plate: <><path d="M13 1L41 10 13 19Z" fill="var(--sp-primary-soft)"/><circle cx="17" cy="6" r="1.5"/><circle cx="17" cy="14" r="1.5"/><circle cx="32" cy="10" r="1.5"/></>,
-  bridle: <><ellipse cx="9" cy="4" rx="5" ry="2.5"/><ellipse cx="9" cy="16" rx="5" ry="2.5"/><path d="M14 4L34 8M14 16L34 12" strokeDasharray="4 2"/><path d="M34 4L45 10 34 16Z"/></>,
-  shackle: <g transform="translate(36 10) scale(-2.6 2.6)">
-    <path d={'M' + bowStart.join(' ') + bowCurves.map(c => 'C' + c.join(' ')).join('')} strokeWidth=".94"/>
-    <path d="M0 -2.58V2.58" stroke="var(--sp-text)" strokeWidth=".66"/>
-    <path d="M-.57 -1.84H.57M-.57 1.84H.57" strokeWidth="1.06" strokeLinecap="round"/>
-    <circle cx="0" cy="-2.99" r=".55" strokeWidth=".46"/>
-  </g>,
-  winch: <><circle cx="26" cy="10" r="7"/><circle cx="26" cy="10" r="3"/><path d="M5 10H19"/></>,
-};
-
-export function SymbolSample({ symbol }: { symbol: SymbolKind }) {
-  return <svg viewBox="0 0 52 20" width="52" height="20" className={'tp-symbol tp-symbol-' + symbol}
-    aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">{glyphs[symbol]}</svg>;
-}
 
 interface Props {
   client: SupabaseClient;
   inventory: TowingPlanInventory;
   settings: SymbolMap;
+  catalog: SymbolCatalog;
+  onCatalog: (catalog: SymbolCatalog) => void;
   onClose: () => void;
   onSave: (settings: SymbolMap) => void;
 }
 
-export function TowingSymbolDialog({ client, inventory, settings, onClose, onSave }: Props) {
+export function TowingSymbolDialog({ client, inventory, settings, catalog, onCatalog, onClose, onSave }: Props) {
   const [changes, setChanges] = useState<SymbolMap>({});
+  const [draft, setDraft] = useState<SymbolDesigns>();
+  const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const locked = saving || reading;
   const merged = { ...settings, ...changes };
+  function back() {
+    if (locked) return;
+    setError('');
+    if (draft) setDraft(undefined);
+    else onClose();
+  }
   async function save() {
+    if (locked) return;
     setSaving(true);
+    setError('');
     try {
+      if (draft) {
+        const updated = await saveSymbolCatalog(client, inventory.vessel.company_id, catalog.revision, draft);
+        onCatalog(updated);
+        setDraft(undefined);
+        if (!Object.keys(changes).length) onClose();
+        return;
+      }
       await saveSymbols(client, inventory.vessel.company_id, changes);
       onSave(merged);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Échec de l’enregistrement.');
+    } finally {
       setSaving(false);
     }
   }
-  return <AppDialog title="Symboles des registres" size="lg" onClose={() => { if (!saving) onClose(); }}
-    description="Ces correspondances s’appliquent aux prochaines sélections de matériel pour tous les administrateurs de la société. Les plans déjà composés conservent leurs symboles."
+  return <AppDialog key={draft ? 'designs' : 'categories'} title={draft ? 'Noms et images des symboles' : 'Symboles des registres'} size="lg" onClose={back}
+    description={draft ? 'Les modifications s’appliquent au plan ouvert et aux nouveaux plans de la société. Les versions enregistrées gardent leurs symboles.'
+      : 'Associez un symbole à chaque catégorie. Le choix sera repris lors des prochaines sélections de matériel.'}
     onSubmit={event => { event.preventDefault(); void save(); }}
     footer={<div className="app-dialog__actions">
-      <button type="button" className="is-secondary" disabled={saving} onClick={onClose}>Annuler</button>
-      <button type="submit" className="is-primary" disabled={saving}>{saving ? 'Enregistrement…' : 'Enregistrer les symboles'}</button>
+      <button type="button" className="is-secondary" disabled={locked} onClick={back}>Annuler</button>
+      <button type="submit" className="is-primary" disabled={locked || draft === catalog.designs}>
+        {saving ? 'Enregistrement…' : draft ? 'Enregistrer les noms et images' : 'Enregistrer les symboles'}
+      </button>
     </div>}>
     {error && <p role="alert" className="form-error">{error}</p>}
-    <div className="tp-fields">
+    {draft ? <TowingSymbolEditor designs={draft} onChange={setDraft} onReading={setReading} disabled={saving}/> : <div className="tp-fields">
+      <div><button type="button" className="sp-button sp-button--secondary" disabled={locked} onClick={() => {
+        setError('');
+        setDraft(catalog.designs);
+      }}>Modifier les noms et les images</button></div>
       {registerCategories(inventory).map(group => <section key={group.title}>
         <h3>{group.title}</h3>
         {group.rows.map(({ key, label }) => {
           const value = symbolChoice(key, merged);
           return <label className="tp-symbol-row" key={key}>
             <span>{label}</span>
-            {value === 'default' ? <span/> : <SymbolSample symbol={value}/>}
+            {value === 'default' ? <span/> : <SymbolSample symbol={value} designs={catalog.designs}/>}
             <select value={value} disabled={saving} onChange={event => setChanges({ ...changes, [key]: event.target.value as SymbolMap[string] })}>
               <option value="default">Conserver le symbole du repère</option>
-              {materialSymbols.map(s => <option value={s} key={s}>{symbols[s]}</option>)}
+              {materialSymbols.map(s => <option value={s} key={s}>{symbolLabel(s, catalog.designs)}</option>)}
             </select>
           </label>;
         })}
       </section>)}
-    </div>
+    </div>}
   </AppDialog>;
 }

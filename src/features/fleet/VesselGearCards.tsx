@@ -5,7 +5,7 @@ import { normalizeFleetName } from './fleetDisplay';
 import { TOWING_PLAN_ROUTE } from '../permissions/moduleAccess';
 import { loadTowingAssets } from '../towingPlan/towingPlanAssets';
 import type { FleetVessel } from './fleetQueries';
-import { downloadVesselLoadChart, downloadVesselProfile, fetchVesselGearForm, type VesselGearForm } from './vesselGear';
+import { downloadVesselGearPdf, downloadVesselProfile, fetchVesselGearForm, type VesselGearForm } from './vesselGear';
 import { VesselGearEditor, type GearPanel } from './VesselGearEditor';
 import './vesselGear.css';
 
@@ -83,7 +83,7 @@ export function VesselGearCards({ client, vessel, canManage, compact = false, to
         if (!drawing) throw new Error('Dessin d’origine indisponible.');
         file = new Blob([new Uint8Array(drawing)], { type: 'image/png' });
       } else {
-        file = pdf ? await downloadVesselLoadChart(client, vessel.id, path)
+        file = pdf ? await downloadVesselGearPdf(client, vessel.id, path)
           : new Blob([await downloadVesselProfile(client, vessel.id, path)]);
       }
       const link = document.createElement('a');
@@ -108,14 +108,20 @@ export function VesselGearCards({ client, vessel, canManage, compact = false, to
           if (!row) return null;
           const name = row.kind === 'winch' ? `Treuil ${index + 1}` : row.kind === 'capstan' ? 'Cabestan' : 'Grue';
           const load = row.swlTonnes == null ? 'CMU non renseignée' : `CMU ${String(row.swlTonnes).replace('.', ',')} t`;
+          const chart = row.kind === 'crane' ? form.loadChartPath : undefined;
           return <div className="is-wide" key={row.id}><dt>{name}</dt>
-            <dd>{[row.brand, row.model, load].filter(Boolean).join(' · ')}</dd></div>;
+            <dd>{[row.brand, row.model, load].filter(Boolean).join(' · ')}</dd>
+            {(row.manualPath || chart) && <dd className="vessel-gear-actions">
+              {fileButton(row.manualPath, `Manuel · ${name}`, true)}
+              {fileButton(chart, 'Load Chart de la grue', true)}
+            </dd>}
+          </div>;
         })}
       </dl>}
-      {fileButton(form.loadChartPath, 'Load Chart de la grue', true)}
     </Card>}
-    {(!compact || form.davit) && <Card icon={LifeBuoy} title="LSA" onEdit={edit('lsa')}>
+    {(!compact || form.davit || form.davitManualPath) && <Card icon={LifeBuoy} title="LSA" onEdit={edit('lsa')}>
       <dl className="fleet-detail-grid"><div className="is-wide"><dt>Bossoir</dt><dd>{form.davit || '—'}</dd></div></dl>
+      {fileButton(form.davitManualPath, 'Manuel · Bossoir', true)}
     </Card>}
     {isTug && (!compact || form.profilePath || form.planPath) && <Card icon={Ship} title="Dessins du navire" onEdit={edit('drawings')}>
       <div className="vessel-gear-actions">

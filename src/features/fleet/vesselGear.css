@@ -25,6 +25,7 @@
   font-size: .8125rem;
 }
 .vessel-gear-card > .sp-button,
+.vessel-gear-card .fleet-detail-grid dd.vessel-gear-actions,
 .vessel-gear-card > .vessel-gear-actions:not(:empty) { margin-top: var(--sp-space-2); }
 
 .vessel-gear-form,
@@ -71,6 +72,12 @@
 .vessel-gear-form :is(input,textarea):focus-visible {
   outline: 2px solid var(--sp-focus);
   outline-offset: 2px;
+}
+.vessel-gear-documents {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--sp-space-3);
 }
 .vessel-gear-attachment { min-width: 0; overflow-wrap: anywhere; }
 .vessel-gear-attachment .vessel-gear-heading { margin-top: var(--sp-space-2); font-size: .8125rem; }

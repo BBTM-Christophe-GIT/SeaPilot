@@ -7,6 +7,7 @@ import type { AppShellOutletContext } from '../shell/AppShell';
 import { fetchVesselGear, downloadVesselProfile } from '../fleet/vesselGear';
 import { fetchTowedDrawings, downloadTowedDrawing } from '../projects/projectTowedDrawings';
 import { fetchSymbols, saveSymbols } from './towingSymbols';
+import { fetchSymbolCatalog, saveSymbolCatalog } from './towingSymbolCatalog';
 import { TowingPlanPage } from './TowingPlanPage';
 import { loadTowingAssets } from './towingPlanAssets';
 import { makeTowingDrawing } from './towingPlanDrawing';
@@ -19,6 +20,9 @@ vi.mock('../fleet/vesselGear', () => ({ fetchVesselGear: vi.fn(), downloadVessel
 vi.mock('../projects/projectTowedDrawings', () => ({ fetchTowedDrawings: vi.fn(), downloadTowedDrawing: vi.fn() }));
 vi.mock('./towingSymbols', async importOriginal => ({
   ...await importOriginal<typeof import('./towingSymbols')>(), fetchSymbols: vi.fn(), saveSymbols: vi.fn(),
+}));
+vi.mock('./towingSymbolCatalog', async importOriginal => ({
+  ...await importOriginal<typeof import('./towingSymbolCatalog')>(), fetchSymbolCatalog: vi.fn(), saveSymbolCatalog: vi.fn(),
 }));
 vi.mock('./towingPlanQueries', () => ({ fetchTowingPlanVessels: vi.fn(), fetchTowingPlanInventory: vi.fn() }));
 vi.mock('./towingPlanVersions', () => ({ loadPlanHistory: vi.fn(), storePlanVersion: vi.fn() }));
@@ -68,6 +72,7 @@ const change = (field: HTMLElement, value: string) => fireEvent.change(field, { 
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(fetchSymbols).mockResolvedValue({});
+  vi.mocked(fetchSymbolCatalog).mockResolvedValue({ revision: 0, designs: {} });
   vi.mocked(fetchVesselGear).mockResolvedValue({ gear: [], profilePath: undefined, planPath: undefined });
   vi.mocked(fetchTowedDrawings).mockResolvedValue([]);
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
@@ -91,6 +96,26 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Éditeur du plan de remorquage', () => {
+  it('renomme le câble pour la société et ne sauvegarde dans le plan que la révision du catalogue', async () => {
+    const designs = { wire: { label: 'Filin acier' } };
+    vi.mocked(saveSymbolCatalog).mockResolvedValue({ revision: 1, designs });
+    mount();
+    await screen.findByLabelText('Remorqueur');
+    fireEvent.click(button('Symboles'));
+    fireEvent.click(button('Modifier les noms et les images'));
+    change(screen.getByLabelText('Nom · Câble acier'), 'Filin acier');
+    fireEvent.click(button('Enregistrer les noms et images'));
+    await screen.findByText(/Noms et images enregistrés/);
+    expect(saveSymbolCatalog).toHaveBeenCalledWith(client, 1, 0, designs);
+    await waitFor(() => expect(makeTowingDrawing).toHaveBeenLastCalledWith(
+      expect.objectContaining({ symbolRevision: 1 }), undefined, undefined, undefined, undefined, designs));
+    fireEvent.click(button(/Enregistrer V01/));
+    await waitFor(() => expect(storePlanVersion).toHaveBeenCalledTimes(1));
+    const saved = vi.mocked(storePlanVersion).mock.calls[0][7];
+    expect(saved).toMatchObject({ symbolRevision: 1 });
+    expect(JSON.stringify(saved)).not.toContain('Filin acier');
+  });
+
   it('assemble les trois connexions sur la plaque et conserve les matériels et leurs repères à la réouverture', async () => {
     const items = ['Dyneema', 'Câble', 'Manille 1', 'Manille 2', 'Plaque', 'Manille 3', 'Câble 2'].map((description, i) =>
       ({ ...shackle, id: i + 1, reference: 'R' + (i + 1), swl_tonnes: i + 1, mbl_tonnes: i + 8, description }));
@@ -217,7 +242,7 @@ describe('Éditeur du plan de remorquage', () => {
     await waitFor(() => expect(makeTowingDrawing).toHaveBeenLastCalledWith(expect.objectContaining({
       view: 'both', gear: [expect.objectContaining({ profileX: 21, x: 20 })],
       target: expect.objectContaining({ path, name: 'Ponton A', rotation: 90 }),
-    }), top, undefined, towed, side));
+    }), top, undefined, towed, side, undefined));
   });
 
   it.each(['direction', 'armement', 'capitaine', 'marin'] as const)('refuse le profil %s avant toute lecture', role => {
@@ -251,7 +276,7 @@ describe('Éditeur du plan de remorquage', () => {
       expect(screen.getByText('Vue en plan disponible')).toBeInTheDocument();
       const drawing = Uint8Array.of(vessel.id);
       const plan = expect.objectContaining({ vessel: vessel.name });
-      await waitFor(() => expect(makeTowingDrawing).toHaveBeenLastCalledWith(plan, drawing, logo, undefined, undefined));
+      await waitFor(() => expect(makeTowingDrawing).toHaveBeenLastCalledWith(plan, drawing, logo, undefined, undefined, undefined));
       fireEvent.click(button('PDF unique'));
       await screen.findByText('Fichier préparé · Plan.pdf');
       expect(exportTowingPlan).toHaveBeenLastCalledWith(client, plan, expect.objectContaining({ vessel }), { drawing, apave, logo }, 'pdf');

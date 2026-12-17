@@ -1,4 +1,4 @@
-import { decodePDFRawStream, PDFArray, PDFDocument, PDFRawStream, type PDFPage } from 'pdf-lib';
+import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFStream, type PDFPage } from 'pdf-lib';
 import { expect, it } from 'vitest';
 import { makeTowingDrawing } from './towingPlanDrawing';
 import { marker, newTowingPlan } from './towingPlanModel';
@@ -152,17 +152,18 @@ it('dessine chaque symbole en tête et gère une patte d’oie isolée avec son 
   const plan = newTowingPlan('LE ROZEL');
   plan.extraLines = [[{ ...marker('bridle'), bridle: { port: 20, starboard: 20, spacing: 20, limit: 60 } }]];
   const trains = new Set<string>();
-  for (const kind of ['line', 'dyneema', 'wire', 'chain', 'shackle', 'plate', 'hook'] as const) {
+  for (const kind of ['line', 'dyneema', 'dyneema_eye', 'wire', 'chain', 'shackle', 'plate', 'hook'] as const) {
     plan.markers = [marker(kind), marker('winch')];
     const pdf = await PDFDocument.load(await makeTowingDrawing(plan));
     const stream = drawingStream(pdf.getPage(0));
     expect(stream).toContain('(60°) Tj');
     expect(stream).not.toContain('Limite dépassée');
     expect(stream.match(/\(03\) Tj/g)).toHaveLength(2);
+    expect(/\/I\d+ Do/.test(stream)).toBe(['wire', 'dyneema', 'dyneema_eye'].includes(kind));
     // Compare paths before any caption, key or table can introduce different text.
     trains.add(stream.split('(01) Tj')[0]);
   }
-  expect(trains.size).toBe(7);
+  expect(trains.size).toBe(8);
 });
 
 it.each(['tableau', 'bandeau'])('limite la légende aux symboles effectivement dessinés, sans doublons (%s)', async mode => {
@@ -189,8 +190,101 @@ it.each(['tableau', 'bandeau'])('limite la légende aux symboles effectivement d
     [marker('hook'), marker('shackle')],
   ];
   expect(await legendLabels()).toEqual([
-    'Patte d\'oie', 'Plaque triangulaire', 'Dyneema', 'Câble', 'Manille', 'Cordage', 'Croc',
+    'Patte d\'oie', 'Plaque triangulaire', 'Dyneema', 'Câble acier', 'Manille', 'Cordage', 'Croc',
   ].sort());
+});
+
+const tiles = (section: string) => section.match(/\/I\d+ Do/g) ?? [];
+
+function legendIcon(key: string, label: string) {
+  const parts = key.split(/\(([^()]*)\)\s*Tj/);
+  expect(parts).toContain(label);
+  return parts[parts.indexOf(label) - 1];
+}
+
+it('réutilise chaque texture sur le bon brin, la ligne et sa légende, sans déborder sur les autres symboles', async () => {
+  const plan = newTowingPlan('LE ROZEL');
+  plan.markers = [
+    { ...marker('bridle'), legSymbols: ['dyneema', 'wire'] },
+    marker('wire', 'Remorque principale'), marker('dyneema'), marker('chain'), marker('winch'),
+  ];
+  // No ship drawing or logo: only the two textures are raster resources.
+  const pdf = await PDFDocument.load(await makeTowingDrawing(plan));
+  const page = pdf.getPage(0);
+  const images = page.node.Resources()!.lookup(PDFName.of('XObject'), PDFDict).keys();
+  expect(images).toHaveLength(2);
+  function texture(section: string) {
+    const draws = tiles(section);
+    expect(new Set(draws).size).toBe(1);
+    expect(section.match(/\bW\s+n\b/g)).toHaveLength(1);
+    return { id: draws[0], count: draws.length };
+  }
+  const [train, key] = drawingStream(page).split('(LÉGENDE DES SYMBOLES) Tj');
+  const [legs, cable, braid, otherMarkers] = train.split(/\(0[123]\) Tj/);
+  const steel = texture(cable), dyneema = texture(braid);
+  expect(steel.id).not.toBe(dyneema.id);
+  expect([...new Set(tiles(legs))]).toEqual([dyneema.id, steel.id]);
+  expect(legs.match(/\bW\s+n\b/g)).toHaveLength(2);
+  expect(tiles(otherMarkers)).toHaveLength(0);
+
+  // Every legend icon precedes its own label. Long segments repeat the same tile.
+  const wireKey = texture(legendIcon(key, 'Câble acier'));
+  const braidKey = texture(legendIcon(key, 'Dyneema'));
+  expect(wireKey.id).toBe(steel.id);
+  expect(braidKey.id).toBe(dyneema.id);
+  expect(steel.count).toBeGreaterThan(wireKey.count);
+  expect(dyneema.count).toBeGreaterThan(braidKey.count);
+  expect(tiles(key)).toHaveLength(wireKey.count + braidKey.count);
+});
+
+it('réserve l’œil au Dyneema avec boucle et prolonge sa tresse sur la ligne longue', async () => {
+  const plan = newTowingPlan('LE ROZEL');
+  plan.markers = [
+    { ...marker('bridle'), legSymbols: ['dyneema_eye', 'dyneema'] },
+    marker('dyneema_eye'), marker('dyneema'), marker('winch'),
+  ];
+  const pdf = await PDFDocument.load(await makeTowingDrawing(plan));
+  const [train, key] = drawingStream(pdf.getPage(0)).split('(LÉGENDE DES SYMBOLES) Tj');
+  const [legs, looped, plain] = train.split(/\(0[123]\) Tj/);
+  const braid = tiles(plain)[0];
+  expect(new Set(tiles(plain)).size).toBe(1);
+  const eye = tiles(looped).filter(tile => tile !== braid);
+  expect(eye).toHaveLength(1);
+  expect(tiles(legs).filter(tile => tile !== braid)).toEqual(eye);
+  expect(tiles(looped)).toContain(braid);
+  expect(tiles(legendIcon(key, 'Dyneema avec boucle'))).toContain(eye[0]);
+  expect(new Set(tiles(legendIcon(key, 'Dyneema')))).toEqual(new Set([braid]));
+});
+
+it.each([1, 3])('aligne les yeux et conserve le diamètre de la tresse, du col de boucle et du câble (%i ligne(s))', async count => {
+  const plan = newTowingPlan('LE ROZEL');
+  plan.markers = [
+    { ...marker('bridle'), legSymbols: ['dyneema_eye', 'wire'], bridle: { port: 15, starboard: 15, spacing: 12 } },
+    marker('winch'),
+  ];
+  if (count === 3) plan.extraLines = [[marker('line')], [marker('chain')]];
+  const page = (await PDFDocument.load(await makeTowingDrawing(plan))).getPage(0);
+  const legs = drawingStream(page).split('(01) Tj')[0];
+  // Both legs have one rotation from the bore through the eye. sin(half-angle) = 12 / 30.
+  const axes = [...legs.matchAll(/^(-[\d.]+) ([-\d.]+) ([-\d.]+) (-[\d.]+) [\d.]+ [\d.]+ cm$/gm)];
+  expect(axes).toHaveLength(2);
+  const images = page.node.Resources()!.lookup(PDFName.of('XObject'), PDFDict);
+  const widths: Record<number, number> = { 448: 58 / 61, 744: 52 / 226, 404: 60 / 63 };
+  for (const [i, axis] of axes.entries()) {
+    expect(Number(axis[2])).toBeCloseTo(i === 0 ? -.4 : .4, 5);
+    const part = legs.slice(axis.index, axes[i + 1]?.index);
+    const draws = [...part.matchAll(/[\d.]+ 0 0 ([\d.]+) [\d.]+ ([\d.]+) cm\s+1 0 0 -1 0 0 cm\s+\/(I\d+) Do/g)];
+    expect(draws.length).toBeGreaterThan(0);
+    const types = draws.map(([, height, bottom, id]) => {
+      const img = images.lookup(PDFName.of(id), PDFStream);
+      const w = img.dict.lookup(PDFName.of('Width'), PDFNumber).asNumber();
+      expect(Number(bottom)).toBeCloseTo(Number(height) / 2, 4);
+      expect(Number(height) * widths[w]).toBeCloseTo(1.9, 4);
+      return w;
+    });
+    expect(new Set(types)).toEqual(new Set(i ? [404] : [448, 744]));
+    if (i) expect(part).toMatch(/(?:[\d. -]+ c\s+){4}S/);
+  }
 });
 
 it.each([0, 90, 180, 270] as const)('conserve le centre du remorqué pour une rotation de %i°', async rotation => {
@@ -236,7 +330,11 @@ it('sépare les équipements fixes, retourne leurs positions sur le pont du SURO
   const pdf = await PDFDocument.load(await makeTowingDrawing({ ...plan, view: 'profile' }, image));
   const stream = drawingStream(pdf.getPage(0));
   expect(stream).toContain('Vue de profil indisponible');
-  expect(stream).not.toContain('/I0 Do');
+  // The cable still has its own image. The 1×1 plan fixture must not substitute for the missing profile.
+  const images = pdf.getPage(0).node.Resources()!.lookup(PDFName.of('XObject'), PDFDict);
+  expect(images.keys()).toHaveLength(1);
+  const onlyImage = images.lookup(images.keys()[0], PDFStream);
+  expect(onlyImage.dict.lookup(PDFName.of('Width'), PDFNumber).asNumber()).toBeGreaterThan(1);
 });
 
 // A plate is a closed, filled and stroked triangle followed by three bores.
@@ -302,12 +400,12 @@ it('relie les deux manilles aux trous de la plaque sur les brins orientés, sans
   expect(plates).toHaveLength(3);
   expect(train).toContain('(60°) Tj');
   expect(train).toContain('(90°) Tj');
-  expect(stream).toContain('Bâbord Dyneema / Tribord Câble');
+  expect(stream).toContain('Bâbord Dyneema / Tribord Câble acier');
   expect(Array.from(train.matchAll(/\((\d\d)\) Tj/g), m => m[1])).toEqual(['01', '02', '03', '04', '05', '06', '07', '08', '09', '10']);
   // The axis of each leg still points to its bore even if the shackle now
   // shortens the visible length of the rope.
-  const legs = Array.from(train.matchAll(/\n([\d.]+) ([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) cm\n([\s\S]*?)\nQ/g))
-    .filter(m => Number(m[1]) < 1);
+  const legs = Array.from(train.matchAll(/\n(-[\d.]+) ([-\d.]+) ([-\d.]+) (-[\d.]+) ([\d.]+) ([\d.]+) cm\n([\s\S]*?)\nQ/g))
+    .filter(m => Number(m[5]) > 0); // Exclude the SUROIT's half-turn about its local origin.
   expect(legs).toHaveLength(6);
   const lines = drawnLines(train);
   plates.forEach(({ port, starboard, outlet }, row) => {
@@ -319,8 +417,9 @@ it('relie les deux manilles aux trous de la plaque sur les brins orientés, sans
       expectPin(lines, bore, selected ? [cos, sin] : undefined);
     });
   });
-  expect(legs[0][7]).toMatch(/2\.95\d* w/); // braided line
-  expect(legs[1][7]).toContain('4. 2. re'); // wire break
+  const textures = legs.map(leg => leg[7].match(/\/I\d+ Do/)?.[0]);
+  expect(textures).toEqual([expect.any(String), expect.any(String), undefined, undefined, undefined, undefined]);
+  expect(textures[0]).not.toBe(textures[1]);
   expect(legs[2][7]).toContain('[1.2 1.3]'); // rope
   expect(legs[3][7].match(/h\nB/g)?.length).toBeGreaterThan(1); // chain links
 });

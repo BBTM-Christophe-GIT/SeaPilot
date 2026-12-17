@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { previewSupabaseClient } from '../preview/previewSupabaseClient';
 import { fetchTowedDrawings, downloadTowedDrawing, saveTowedDrawing } from '../projects/projectTowedDrawings';
 import {
-  downloadVesselLoadChart, downloadVesselProfile, emptyVesselGearForm, fetchVesselGear, fetchVesselGearForm,
+  downloadVesselGearPdf, downloadVesselLoadChart, downloadVesselProfile, emptyVesselGearForm, fetchVesselGear, fetchVesselGearForm,
   saveVesselGearForm, type VesselGearForm,
 } from './vesselGear';
 
@@ -51,11 +51,30 @@ it('blocks invalid and cross-vessel data, handles concurrent edits and does not 
   expect((await fetchVesselGear(client, 15)).gear[0].swl).toBe('');
 });
 
+it('rejects foreign manual paths, stale equipment and malformed manuals before saving', async () => {
+  const rpc = vi.fn();
+  const client = { rpc } as never;
+  const foreign = '15/' + id + '.pdf';
+  const invalid = new File([bytes], 'manuel.pdf', { type: 'application/pdf' });
+  await expect(saveVesselGearForm(client, 1, { ...initial, davitManualPath: foreign })).rejects.toThrow('invalides');
+  await expect(saveVesselGearForm(client, 1, { ...initial, entries: [{ ...initial.entries[0], manualPath: foreign }] })).rejects.toThrow('Vérifiez');
+  await expect(saveVesselGearForm(client, 1, initial, { manuals: { removed: invalid } })).rejects.toThrow('appareil');
+  await expect(saveVesselGearForm(client, 1, initial, { manuals: { [id]: invalid } })).rejects.toThrow('PDF');
+  await expect(downloadVesselGearPdf(client, 1, foreign)).rejects.toThrow('invalide');
+  expect(rpc).not.toHaveBeenCalled();
+});
+
 it('keeps demo vessel and catalog uploads in the fixture, independent of production access', async () => {
   const client = previewSupabaseClient;
   expect(await fetchVesselGearForm(client, 1)).toEqual(emptyVesselGearForm());
-  const saved = await saveVesselGearForm(client, 1, initial, { loadChart: new File(['%PDF-1.6 test'], 'chart.pdf', { type: 'application/pdf' }) });
+  const pdf = (name: string) => new File(['%PDF-1.6 ' + name], name + '.pdf', { type: 'application/pdf' });
+  const saved = await saveVesselGearForm(client, 1, initial, {
+    loadChart: pdf('test'), manuals: { davit: pdf('bossoir'), [id]: pdf('grue') },
+  });
   expect(await fetchVesselGearForm(client, 1)).toEqual(saved);
+  expect(new Set([saved.loadChartPath, saved.entries[0].manualPath, saved.davitManualPath]).size).toBe(3);
+  expect((await downloadVesselGearPdf(client, 1, saved.entries[0].manualPath!)).size).toBe(pdf('grue').size);
+  expect((await downloadVesselGearPdf(client, 1, saved.davitManualPath!)).size).toBe(pdf('bossoir').size);
   expect((await downloadVesselLoadChart(client, 1, saved.loadChartPath!)).type).toBe('application/pdf');
   await expect(saveVesselGearForm(client, 1, initial)).rejects.toThrow('modifiée');
   const drawing = await saveTowedDrawing(client, 9351, 'DENVER', png);

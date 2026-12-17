@@ -114,7 +114,7 @@ async function currentSources(client: SupabaseClient, plan: TowingDraft, invento
     throw new Error('Le matériel, les certificats ou le rapport de visite ont changé. Rechargez le plan et vérifiez les pièces avant d’exporter.');
   }
   await verifyGear(client, vessel.id, plan);
-  const shared = await planFiles(client, vessel.id, plan, await loadTowingAssets(client, vessel.id));
+  const shared = await planFiles(client, vessel, plan, await loadTowingAssets(client, vessel.id));
   if (!sameBytes(assets.targetImage, shared.targetImage) || !sameBytes(assets.profileImage, shared.profileImage)) {
     throw new Error('Le dessin du remorqué ou du profil a changé. Vérifiez la prévisualisation avant d’exporter.');
   }
@@ -141,7 +141,7 @@ export async function exportTowingPlan(
   client: SupabaseClient, plan: TowingDraft, inventory: TowingPlanInventory, assets: ExportAssets, format: 'zip' | 'pdf',
 ): Promise<{ blob: Blob; fileName: string }> {
   const { fresh, selected, shared } = await currentSources(client, plan, inventory, assets);
-  const drawing = await makeTowingDrawing(plan, shared.drawing, assets.logo, shared.targetImage, shared.profileImage);
+  const drawing = await makeTowingDrawing(plan, shared.drawing, assets.logo, shared.targetImage, shared.profileImage, shared.catalog?.designs);
   const input: TowingPlanAnnexInput = {
     drawing, vesselName: plan.vessel, markers: [], inventory: fresh.items, apave: shared.apave, demo: assets.demo,
   };

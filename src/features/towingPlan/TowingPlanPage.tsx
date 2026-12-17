@@ -10,6 +10,7 @@ import type { AppShellOutletContext } from '../shell/AppShell';
 import { rep } from './TowingMarkerDialog';
 import { fetchVesselGear } from '../fleet/vesselGear';
 import { TowingSymbolDialog } from './TowingSymbolDialog';
+import { fetchSymbolCatalog, SymbolDesignContext, type SymbolCatalog } from './towingSymbolCatalog';
 import { TowingTargetDialog } from './TowingTargetDialog';
 import { TowingGearDialog } from './TowingGearDialog';
 import { TowingTrain } from './TowingTrain';
@@ -24,7 +25,7 @@ import { loadPlanHistory, storePlanVersion, type TowingPlanVersion } from './tow
 import './towingPlan.css';
 
 type Session = Required<Pick<AppShellOutletContext, 'client' | 'userId'>>;
-type Loaded = { gear?: VesselGear; settings?: SymbolMap; inventory: TowingPlanInventory; assets: Sources; versions: TowingPlanVersion[]; local: boolean };
+type Loaded = { gear?: VesselGear; settings?: SymbolMap; catalog: SymbolCatalog; inventory: TowingPlanInventory; assets: Sources; versions: TowingPlanVersion[]; local: boolean };
 type Modal = 'history' | 'preview' | 'pdf' | 'zip' | 'symbols' | 'target' | 'rename' | 'gear';
 type Selection = { vessel: LiftingVessel; version?: TowingPlanVersion };
 
@@ -43,7 +44,7 @@ function Drawing({ plan, assets }: { plan: TowingDraft; assets: Sources }) {
   useEffect(() => {
     let active = true;
     const timeout = window.setTimeout(() => {
-      void makeTowingDrawing(plan, assets.drawing, assets.logo, assets.targetImage, assets.profileImage).then(bytes => {
+      void makeTowingDrawing(plan, assets.drawing, assets.logo, assets.targetImage, assets.profileImage, assets.catalog?.designs).then(bytes => {
         if (!active) return;
         setUrl(URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' })));
         setError('');
@@ -104,8 +105,9 @@ function Workspace({ client, userId }: Session) {
       loadTowingAssets(client, vessel.id), logoBytes().catch(() => undefined),
       fetchSymbols(client, vessel.company_id).catch(() => undefined),
       fetchVesselGear(client, vessel.id).catch(() => undefined),
-    ]).then(([inventory, history, assets, logo, settings, gear]) => {
-      if (active) setLoaded({ inventory, ...history, assets: { ...assets, logo }, settings, gear });
+      fetchSymbolCatalog(client, vessel.company_id),
+    ]).then(([inventory, history, assets, logo, settings, gear, catalog]) => {
+      if (active) setLoaded({ inventory, ...history, assets: { ...assets, logo }, settings, gear, catalog });
     }).catch(reason => { if (active) setError(errorText(reason)); });
     return () => { active = false; };
   }, [vessel, client, userId]);
@@ -141,8 +143,9 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
   const name = normalizeFleetName(vessel.name);
   const [versions, setVersions] = useState(initial.versions);
   const [settings, setSettings] = useState(initial.settings);
+  const [catalog, setCatalog] = useState(initial.catalog);
   const [rename, setRename] = useState('');
-  const freshPlan = () => ({ ...newTowingPlan(name), planPath: initial.gear?.planPath });
+  const freshPlan = () => ({ ...newTowingPlan(name), planPath: initial.gear?.planPath, symbolRevision: catalog.revision || undefined });
   const [entry] = useState(() => {
     const saved = initial.versions.find(record => record.plan_id === requestedPlan);
     if (saved) {
@@ -160,13 +163,13 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
   useEffect(() => {
     if (!needsDrawingFiles(plan) || currentFiles) return;
     let active = true;
-    void planFiles(client, vessel.id, plan, initial.assets).then(sources => {
+    void planFiles(client, vessel, plan, initial.assets, catalog).then(sources => {
       if (active) setFiles({ key: fileKey, sources });
     }).catch(reason => {
       if (active) setFiles({ key: fileKey, error: errorText(reason) });
     });
     return () => { active = false; };
-  }, [client, currentFiles, fileKey, initial.assets, plan, vessel.id]);
+  }, [catalog, client, currentFiles, fileKey, initial.assets, plan, vessel]);
   const [planId, setPlanId] = useState<string>(entry.id);
   const [dirty, setDirty] = useState(false);
   const [modal, setModal] = useState<Modal>();
@@ -292,7 +295,9 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
     {error && <p role="alert" className="form-error">{error}</p>}
     {(busy || message) && <div role="status">{busy || message}</div>}
     <div className="tp-layout">
-      <TowingTrain plan={plan} items={items} settings={settings ?? {}} disabled={disabled} change={change}/>
+      <SymbolDesignContext.Provider value={assets.catalog?.designs ?? {}}>
+        <TowingTrain plan={plan} items={items} settings={settings ?? {}} disabled={disabled || awaitingFiles} change={change}/>
+      </SymbolDesignContext.Provider>
       <div className="tp-plan sp-panel">
         <header><h2>Préversion · A3 paysage</h2>
           <button type="button" className="sp-button sp-button--secondary" disabled={awaitingFiles} onClick={() => setModal('preview')}><Maximize2 size={15}/> Agrandir</button>
@@ -301,6 +306,8 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
           <button type="button" className="sp-button sp-button--secondary" onClick={() => setFiles(undefined)}>Réessayer</button></div>
           : <p role="status">Chargement des dessins…</p> : <Drawing plan={plan} assets={assets}/>}
         <div className="tp-summary">
+          {catalog.revision > (plan.symbolRevision ?? 0) && <button type="button" className="sp-button sp-button--secondary"
+            disabled={disabled} onClick={() => change({ symbolRevision: catalog.revision })}>Appliquer les symboles actuels</button>}
           <span>{count} certificat{count > 1 ? 's' : ''}</span>
           <span>{latestInspection?.storage_path ? 'Registre LEV-' + latestInspection.id : 'Inventaire'}</span>
           {plan.view !== 'profile' && <span className={assets.drawing?.length ? 'tp-ok' : 'tp-caution'}>Vue en plan {assets.drawing?.length ? 'disponible' : 'indisponible'}</span>}
@@ -313,7 +320,12 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
         </details> : <span className="tp-ok"><CircleCheck size={16}/> Pièces disponibles</span>}
       </div>
     </div>
-    {modal === 'symbols' && (settings ? <TowingSymbolDialog client={client} inventory={inventory} settings={settings}
+    {modal === 'symbols' && (settings ? <TowingSymbolDialog client={client} inventory={inventory} settings={settings} catalog={catalog}
+      onCatalog={next => {
+        setCatalog(next);
+        change({ symbolRevision: next.revision });
+        setMessage('Noms et images enregistrés pour la société. Enregistrez le plan pour conserver cette présentation.');
+      }}
       onClose={() => setModal(undefined)} onSave={next => { setSettings(next); setModal(undefined); setMessage('Symboles enregistrés pour la société.'); }}/>
       : <AppDialog title="Symboles des registres" onClose={() => setModal(undefined)}>
         <p>Les réglages partagés sont indisponibles. Les symboles par défaut sont utilisés.</p>
