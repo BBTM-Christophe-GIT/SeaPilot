@@ -97,16 +97,24 @@ export function sheetLayout(plan: TowingDraft, ratios: Ratios) {
   const tugW = both ? Math.max(tugWidth, sideWidth) : tugWidth;
   const free = 386 - tugW - towW - 142;
   const margin = Math.max(0, free / 2);
+  // The paired plan can contain a 79 mm hull between 117 and 197 mm.
+  // Keep the free heights so horizontal edits never erase a manual placement.
+  const vesselAxis = paired ? 157 : mid;
+  const center = layout?.centered ? vesselAxis : paired ? deckY : mid;
+  const freeY = {
+    tug: layout?.tugCenter?.y ?? vesselAxis,
+    tow: layout?.targetCenter?.y ?? vesselAxis + ((target?.y ?? mid) - mid),
+  };
   const tugX = !scale && !layout?.tugCenter ? 310.5 : clamp(layout?.tugCenter?.x ?? (402 - tugW / 2),
     target ? 403 - tugW / 2 - margin : 174 + tugW / 2, 403 - tugW / 2);
-  const tugY = upperTugOnly ? profileY : clamp(layout?.tugCenter?.y ?? (paired ? 157 : mid),
+  const tugY = upperTugOnly ? profileY : clamp(layout?.centered ? center : freeY.tug,
     (paired ? 117 : 61) + tugHeight / 2, 197 - tugHeight / 2);
   const tug: Frame = { x: tugX, y: tugY, w: tugWidth, h: tugHeight,
     rotation: !profile && ratios.tug && plan.vessel === 'SUROIT' ? plan.orientation : 0 };
   const tugSide = both ? { x: tugX, y: profileY, w: sideWidth, h: ratios.side ? sideWidth * ratios.side : 36, rotation: 0 } : undefined;
   const tx = !scale && !layout?.targetCenter ? target?.x ?? 45 : clamp(layout?.targetCenter?.x ?? (17 + towW / 2 + (target?.x ?? 45) - 45),
     15 + towW / 2, 17 + towW / 2 + margin);
-  const ty = upperTowOnly ? profileY : clamp(layout?.targetCenter?.y ?? (paired ? 157 + (target?.y ?? mid) - mid : target?.y ?? mid),
+  const ty = upperTowOnly ? profileY : clamp(layout?.centered ? center : freeY.tow,
     (paired ? 117 : 53) + towH / 2, 202 - towH / 2);
   const tow: Frame | undefined = target && { x: tx, y: ty, rotation, w: target.kind === 'buoy' ? 30 : targetWidth,
     h: target.kind === 'buoy' ? 30 : targetWidth * shape };
@@ -124,9 +132,9 @@ export function sheetLayout(plan: TowingDraft, ratios: Ratios) {
     const settings = layout?.lines?.[i] ?? {};
     const count = all.length;
     const spacing = paired ? (count === 2 ? 50 : 33) : (count === 2 ? 76 : 52);
-    const rowY = (paired ? deckY : mid) + (i - (count - 1) / 2) * spacing;
+    const rowY = center + (i - (count - 1) / 2) * spacing;
     const dy = paired ? (count === 1 ? 6 : count === 2 ? 3 : 1) : (count === 1 ? 10 : count === 2 ? 5 : 2);
-    const y = rowY + clamp(settings.rise ?? 0, -dy, dy);
+    const y = layout?.centered ? rowY : rowY + clamp(settings.rise ?? 0, -dy, dy);
     const parts = rows[0].symbol === 'bridle' ? junctionParts(rows) : undefined;
     const base = left + (target ? 49 : 65);
     const free = parts ? parts.rest.length + Number(!!parts.tow) - Number(i === 0) : rows.length;
@@ -143,7 +151,7 @@ export function sheetLayout(plan: TowingDraft, ratios: Ratios) {
   // positions. A single supplied view stays on its own row, without a diagonal
   // connection to the other projection.
   const main = { lanes, tug: upperTugOnly ? undefined : tug, tow: upperTowOnly ? undefined : tow,
-    profile, side, center: paired ? deckY : mid, span: paired ? 46 : 72 };
+    profile, side, center, span: paired ? 46 : 72 };
   const profileTug = upperTugOnly ? tug : tugSide;
   const profileTow = upperTowOnly ? tow : towSide;
   const upper = paired ? {
@@ -155,7 +163,7 @@ export function sheetLayout(plan: TowingDraft, ratios: Ratios) {
       return { ...lane, y, winch };
     }),
   } : undefined;
-  return { tug, tugSide, tow, towSide, profile, side, scale, left, right, railEnd, lanes, main, upper };
+  return { tug, tugSide, tow, towSide, profile, side, scale, left, right, railEnd, lanes, main, upper, freeY };
 }
 
 export type SheetLayout = ReturnType<typeof sheetLayout>;

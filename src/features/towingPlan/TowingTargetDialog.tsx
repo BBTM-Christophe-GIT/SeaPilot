@@ -4,6 +4,7 @@ import { AppDialog } from '../../components/AppDialog';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
 import { fetchTowedDrawings, type TowedDrawing } from '../projects/projectTowedDrawings';
 import { towedFeatureLabel } from '../projects/ProjectTowedFeatures';
+import { mid } from './towingLayout';
 import { targetBounds, towedDrawingKey, towedViewLabel, towedViews, type TowTarget } from './towingPlanModel';
 
 interface Props {
@@ -11,6 +12,7 @@ interface Props {
   companyId: number;
   target?: TowTarget;
   placed?: boolean;
+  centered?: boolean;
   onClose: () => void;
   onSave: (target?: TowTarget) => void;
 }
@@ -19,10 +21,11 @@ function optionValue(drawing: TowedDrawing) {
   return drawing.path || drawing.profilePath || 'automatic-' + drawing.id;
 }
 
-export function TowingTargetDialog({ client, companyId, target, placed, onClose, onSave }: Props) {
+export function TowingTargetDialog({ client, companyId, target, placed, centered, onClose, onSave }: Props) {
   const [drawings, setDrawings] = useState<TowedDrawing[]>();
   const [error, setError] = useState('');
   const [value, setValue] = useState(target);
+  const previewY = centered ? mid : value?.y;
   useEffect(() => {
     let active = true;
     void fetchTowedDrawings(client, companyId).then(rows => {
@@ -94,7 +97,8 @@ export function TowingTargetDialog({ client, companyId, target, placed, onClose,
           </select></label>}
       </>}
       {value?.kind === 'buoy' && !(placed && target?.kind === 'buoy') && <>
-        {(['x', 'y'] as const).map(axis => <label key={axis}>
+        {centered && <small>La bouée suit l’axe du train. Pour régler sa hauteur, désactivez le centrage dans Disposition.</small>}
+        {(['x', 'y'] as const).map(axis => !(centered && axis === 'y') && <label key={axis}>
           {axis === 'x' ? 'Depuis le bord gauche' : 'Depuis le bord supérieur'} · {value[axis]} mm
           <input type="range" min={targetBounds[axis][0]} max={targetBounds[axis][1]} value={value[axis]}
             onChange={e => setValue({ ...value, [axis]: Number(e.target.value) })}/>
@@ -102,8 +106,8 @@ export function TowingTargetDialog({ client, companyId, target, placed, onClose,
         <svg viewBox="0 0 420 297" className="tp-position" role="img" aria-label="Position sur la feuille A3">
           <rect x="1" y="1" width="418" height="295" stroke="currentColor" fill="none"/>
           <path d="M215 104H365L401 134 365 164H215Z" fill="var(--sp-border)"/>
-          <path d={'M' + value.x + ' ' + value.y + 'L137 134H287'} fill="none" stroke="currentColor" strokeWidth="2"/>
-          <g transform={'translate(' + value.x + ' ' + value.y + ') rotate(' + (-value.rotation) + ')'} fill="var(--sp-primary)">
+          <path d={'M' + value.x + ' ' + previewY + 'L137 134H287'} fill="none" stroke="currentColor" strokeWidth="2"/>
+          <g transform={'translate(' + value.x + ' ' + previewY + ') rotate(' + (-value.rotation) + ')'} fill="var(--sp-primary)">
             <circle r="9"/>
           </g>
           <text x="255" y="187" fontSize="13" fill="currentColor">Remorqueur</text>

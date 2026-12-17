@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Anchor, Cable, Crosshair, Minus, Move, Plus, RotateCcw, Ship } from 'lucide-react';
+import { AlignVerticalJustifyCenter, Anchor, Cable, Crosshair, Minus, Move, Plus, RotateCcw, Ship } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
 import type { DrawingSources } from './towingDrawingSources';
 import { bridleAngle, bridleLimitExceeded, towedViewLabel, towedViews, type LineLayout, type PlanLayout, type Point, type TowingDraft } from './towingPlanModel';
@@ -58,14 +58,14 @@ function Board({ plan, assets, handles, selected, select }: {
     if (!viewport || !pin || drag.current) return;
     viewport.scrollLeft = pin.offsetLeft - viewport.clientWidth / 2;
     viewport.scrollTop = pin.offsetTop - viewport.clientHeight / 2;
-  }, [selected, zoom, active.name]);
+  }, [selected, zoom, active?.name]);
   return <section className="tp-layout-board">
     <div className="tp-layout-tools">
-      <label>Élément à déplacer
+      {active && <label>Élément à déplacer
         <select value={handles.indexOf(active)} onChange={e => select(Number(e.target.value))}>
           {handles.map(({ name }, i) => <option key={name} value={i}>{name}</option>)}
         </select>
-      </label>
+      </label>}
       <div className="tp-zoom">
         <button type="button" className="sp-button sp-button--secondary" aria-label="Réduire le schéma" disabled={zoom <= 1}
           onClick={() => setZoom(zoom - .5)}><Minus size={16}/></button>
@@ -77,14 +77,14 @@ function Board({ plan, assets, handles, selected, select }: {
     <div className="tp-layout-scroll">
       <div className="tp-layout-sheet" ref={panel} style={{ width: zoom * 100 + '%' }}>
         <TowingLayoutPaper plan={plan} assets={assets}/>
-        <button type="button" aria-label={'Placer · ' + active.name} tabIndex={-1} className="tp-placement-area"
+        {active && <button type="button" aria-label={'Placer · ' + active.name} tabIndex={-1} className="tp-placement-area"
           onClick={event => {
             const rect = event.currentTarget.getBoundingClientRect();
             if (event.detail && rect.width) active.move({
               x: 10 + (event.clientX - rect.left) * 400 / rect.width,
               y: 47 + (event.clientY - rect.top) * 160 / rect.height,
             });
-          }}/>
+          }}/>}
         {handles.map(({ point, name, move }, i) => <button key={name} type="button" aria-label={'Déplacer · ' + name}
           title={name} aria-pressed={i === selected} className="tp-layout-pin"
           style={{ left: (point.x - 10) / 4 + '%', top: (point.y - 47) / 1.6 + '%' }}
@@ -112,9 +112,9 @@ function Board({ plan, assets, handles, selected, select }: {
           }}>{i === selected ? <Crosshair size={19}/> : <span/>}</button>)}
       </div>
     </div>
-    <div className="tp-layout-hint"><Move aria-hidden="true" size={16}/>
+    {active && <div className="tp-layout-hint"><Move aria-hidden="true" size={16}/>
       Glissez un point ou cliquez à l’emplacement voulu. Les flèches déplacent le point de 0,25 mm, Maj + flèche de 2 mm.
-    </div>
+    </div>}
   </section>;
 }
 
@@ -189,11 +189,14 @@ export function TowingLayoutDialog({ plan, assets, tugLength, onSave, onClose }:
         move: p => adjust({ [view.profile ? 'tugSide' : 'tug']: imagePoint(tug, p) }) });
     }
   } else if (mode === 1) {
-    const vertical = (p: Point) => decimal(clamp(p.y - lane.rowY, -lane.dy, lane.dy));
-    handles.push(lane.parts ? {
+    const vertical = (p: Point) => layout.centered ? lane.settings.rise : decimal(clamp(p.y - lane.rowY, -lane.dy, lane.dy));
+    if (lane.parts) handles.push({
       name: 'Plaque triangulaire', point: { x: lane.start - 5, y: lane.y },
       move: p => adjust({ plateOffset: decimal(clamp(p.x + 5 - lane.base, -420, 420)), rise: vertical(p) }),
-    } : { name: 'Hauteur de la ligne', point: { x: lane.start, y: lane.y }, move: p => adjust({ rise: vertical(p) }) });
+    });
+    else if (!layout.centered) handles.push({
+      name: 'Hauteur de la ligne', point: { x: lane.start, y: lane.y }, move: p => adjust({ rise: vertical(p) }),
+    });
     const { boundaries, min, offset } = rail(lane, sheet.railEnd, line === 0);
     const first = sheet.lanes.slice(0, line).reduce((n, l) => n + l.rows.length, 0) + offset + Number(!!lane.parts?.outlet);
     boundaries.slice(1, -1).forEach((x, i) => handles.push({
@@ -206,9 +209,12 @@ export function TowingLayoutDialog({ plan, assets, tugLength, onSave, onClose }:
       },
     }));
   } else {
-    const position = (p: Point) => ({ x: decimal(clamp(p.x, 10, 410)), y: decimal(clamp(p.y, 47, 207)) });
-    if (tow) handles.push({ name: target!.name, point: tow, move: p => update({ targetCenter: position(p) }) });
-    handles.push({ name: plan.vessel, point: tug, move: p => update({ tugCenter: position(p) }) });
+    const moveShip = (p: Point, key: 'targetCenter' | 'tugCenter', current: Point, freeY: number) => {
+      if (layout.centered && p.x === current.x) return;
+      update({ [key]: { x: decimal(clamp(p.x, 10, 410)), y: layout.centered ? freeY : decimal(clamp(p.y, 47, 207)) } });
+    };
+    if (tow) handles.push({ name: target!.name, point: tow, move: p => moveShip(p, 'targetCenter', tow, sheet.freeY.tow) });
+    handles.push({ name: plan.vessel, point: tug, move: p => moveShip(p, 'tugCenter', tug, sheet.freeY.tug) });
   }
   const manual = lane.settings.angle;
   const angle = manual ?? clamp(decimal(lane.autoAngle), 1, 179);
@@ -230,25 +236,34 @@ export function TowingLayoutDialog({ plan, assets, tugLength, onSave, onClose }:
             {sheet.lanes.map((_, i) => <option key={i} value={i}>{i ? 'Ligne ' + (i + 1) : 'Ligne principale'}</option>)}
           </select>
         </label>}
+        <button type="button" className="sp-button sp-button--secondary" aria-pressed={!!layout.centered}
+          onClick={() => { setSelected(0); update({ centered: !layout.centered }); }}>
+          <AlignVerticalJustifyCenter size={16}/>Centrer sur le même axe
+        </button>
         <button type="button" className="sp-button sp-button--secondary" onClick={() => {
           setLayout({ tugLengthM: tugLength ?? layout.tugLengthM });
           setSelected(0);
         }}><RotateCcw size={15}/>Réinitialiser la disposition</button>
       </div>
+      {layout.centered && <div className="tp-layout-hint" role="status">
+        {sheet.lanes.length > 1 ? 'Les lignes sont réparties autour de l’axe des navires.' : 'Le train et les navires sont alignés dans chaque vue.'}
+        {' '}Les connexions restent réglables. Désactivez le centrage pour retrouver les hauteurs manuelles.
+      </div>}
       <div className="tp-layout-main">
         {failed ? <p role="alert">Impossible de charger les dessins.</p> : ratios
           ? <Board plan={draft} assets={assets} handles={handles} selected={selected} select={setSelected}/>
           : <p role="status">Chargement du schéma…</p>}
         <aside className="tp-layout-controls">
           <section>
-            <h3>{active.name}</h3>
-            <p className="tp-layout-coords">X {decimal(active.point.x).toLocaleString('fr-FR')} mm · Y {decimal(active.point.y).toLocaleString('fr-FR')} mm</p>
+            <h3>{active?.name ?? 'Ligne centrée'}</h3>
+            {active && <p className="tp-layout-coords">X {decimal(active.point.x).toLocaleString('fr-FR')} mm · Y {decimal(active.point.y).toLocaleString('fr-FR')} mm</p>}
             {mode === 0 && !tow && <small>Ajoutez un remorqué ou une bouée pour placer les points de connexion à gauche.</small>}
             {mode === 0 && sheet.upper && <small>Déplacez les connexions du profil en haut et celles de la vue en plan en bas. Chaque vue conserve ses réglages.</small>}
             {mode === 0 && lane.parts && (sheet.upper?.tow || (sheet.main.side && sheet.main.tow)) &&
               <small>En profil, un seul brin représente la patte d’oie. Si les matériaux diffèrent, le brin bâbord est affiché.</small>}
-            {mode === 1 && <small>Déplacez les jonctions pour répartir les éléments le long de la ligne.</small>}
-            {mode !== 2 && <button type="button" className="sp-button sp-button--secondary" onClick={() => {
+            {layout.centered && mode === 2 && <small>Déplacez les navires horizontalement le long de l’axe.</small>}
+            {mode === 1 && active && <small>Déplacez les jonctions pour répartir les éléments le long de la ligne.</small>}
+            {mode !== 2 && active && <button type="button" className="sp-button sp-button--secondary" onClick={() => {
               if (mode === 1) adjust({ divisions: undefined, rise: undefined, plateOffset: undefined });
               else {
                 const resetTug = (sheet.upper ? active.profile : sheet.profile) ? { tugSide: undefined } : { tug: undefined };

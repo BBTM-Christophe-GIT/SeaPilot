@@ -346,7 +346,7 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
     {modal === 'layout' && <TowingLayoutDialog plan={plan} assets={assets} tugLength={tugLength}
       onClose={() => setModal(undefined)} onSave={layout => { change({ layout }); setModal(undefined); }}/>}
     {modal === 'target' && <TowingTargetDialog client={client} companyId={vessel.company_id} target={plan.target}
-      placed={!!plan.layout?.targetCenter}
+      placed={!!plan.layout?.targetCenter} centered={plan.layout?.centered}
       onClose={() => setModal(undefined)} onSave={target => {
         const previous = plan.target;
         const same = previous?.kind === target?.kind && (target?.kind !== 'towed'
