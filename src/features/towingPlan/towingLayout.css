@@ -88,6 +88,7 @@
 .tp-angle-controls { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: var(--sp-space-1); }
 .tp-angle-controls input { text-align: center; }
 .tp-layout-controls input[type=range] { padding: 0; }
+.tp-layout-controls .sp-button { white-space: normal; min-width: 0; }
 @media (max-width: 960px) {
   .tp-layout-sheet .tp-layout-pin { width: 20px; height: 20px; }
   .tp-layout-main { grid-template-columns: minmax(0,1fr); }

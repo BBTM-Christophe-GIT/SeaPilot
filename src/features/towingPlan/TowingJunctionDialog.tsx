@@ -91,7 +91,7 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
       {connection(port ? 'portPin' : 'starboardPin', markerLabel(junctionShackle(side), designs), () => junctionShackle(side))}
     </fieldset>;
   }
-  return <AppDialog size="lg" title="Assembler la plaque triangulaire" onClose={onClose}
+  return <AppDialog size="lg" title="Assembler la patte d’oie" onClose={onClose}
     description="Les deux brins rejoignent les deux perçages de la plaque. La sortie part du troisième perçage vers le remorqueur."
     onSubmit={event => { event.preventDefault(); if (excess <= 0) onSave(result); }}
     footer={<div className="app-dialog__actions">

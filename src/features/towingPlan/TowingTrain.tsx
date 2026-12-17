@@ -65,11 +65,11 @@ export function TowingTrain({ plan, items, disabled, settings, change }: Props) 
         </div>
       </div>
       {rows[0].symbol === 'bridle' && <button className="tp-assemble sp-button sp-button--secondary" type="button" disabled={disabled}
-        onClick={() => setJunction(line)} aria-label={'Assembler la plaque · Ligne ' + (line + 1)}>
+        onClick={() => setJunction(line)} aria-label={'Assembler la patte d’oie · Ligne ' + (line + 1)}>
         <svg width="35" height="20" viewBox="0 0 35 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
           <path d="M1 1L12 7M1 19L12 13M12 3L25 10 12 17ZM25 10H35"/>
           <circle cx="15" cy="8" r=".7"/><circle cx="15" cy="12" r=".7"/><circle cx="20" cy="10" r=".7"/>
-        </svg>Assembler la plaque
+        </svg>Assembler la patte d’oie
       </button>}
       {rows.map((row, i) => {
         const unavailable = row.items.some(s => !matchEquipment(items, s));

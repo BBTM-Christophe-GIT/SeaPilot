@@ -14,7 +14,7 @@ Une longueur et une largeur hors tout positives, avec une largeur au plus égale
 
 La vue en plan reprend le rapport largeur sur longueur. Sur le profil, le tirant d’eau positif détermine la distance entre la flottaison et le fond de coque. La flottaison est omise si la valeur manque ou sort du cadre. La partie émergée reste indicative. Le [guide de Transports Canada](https://tc.canada.ca/sites/default/files/migrated/tp15392f.pdf#page=20) distingue le franc-bord du tirant d’eau.
 
-L’étrave est figurée à droite si elle est renseignée. Un contour interrompu signale une extrémité incertaine. Les spuds apparaissent uniquement si leur présence est confirmée. Leur nombre, leurs emplacements et leur hauteur sont symboliques. Une [fiche technique de ponton ENKA](https://www.enkamarine.com/wp-content/uploads/2020/09/CORUH.pdf#page=2) illustre les données distinctes nécessaires pour décrire ces équipements. Un dessin constructeur reste nécessaire pour connaître les formes réelles et les points d’attache.
+L’étrave est figurée à droite si elle est renseignée. Un contour interrompu signale une extrémité incertaine. Les spuds apparaissent uniquement si leur présence est confirmée. Leur nombre, leurs emplacements et leur hauteur sont symboliques. Une [fiche technique de ponton ENKA](https://www.enkamarine.com/wp-content/uploads/2020/09/CORUH.pdf#page=2) illustre les données distinctes nécessaires pour décrire ces équipements. Un dessin constructeur reste nécessaire pour connaître les formes réelles et les points de connexion.
 
 Les champs **Étrave** et **Spud** proposent chacun **Oui**, **Non** et **Non renseigné**. Les deux valeurs sont indépendantes. Le tirant d’eau est exprimé en mètres dans le champ **Tirant d’eau max**.
 

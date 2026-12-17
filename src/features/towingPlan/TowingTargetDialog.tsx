@@ -55,7 +55,7 @@ export function TowingTargetDialog({ client, companyId, target, placed, onClose,
   }
 
   return <AppDialog title="Remorqué ou bouée" onClose={onClose}
-    description="Les dessins fournis dans Projets sont prioritaires. Si la longueur et la largeur sont renseignées, les vues manquantes sont générées automatiquement. Réglez ensuite les attaches et l’échelle dans « Disposition »."
+    description="Les dessins fournis dans Projets sont prioritaires. Si la longueur et la largeur sont renseignées, les vues manquantes sont générées automatiquement. Réglez ensuite les connexions et l’échelle dans « Disposition »."
     onSubmit={event => {
       event.preventDefault();
       onSave(value?.kind === 'towed' ? { ...value, lengthOverallM: length } : value);

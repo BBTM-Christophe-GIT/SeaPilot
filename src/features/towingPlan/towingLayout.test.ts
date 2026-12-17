@@ -2,7 +2,7 @@ import type { jsPDF } from 'jspdf';
 import { describe, expect, it, vi } from 'vitest';
 import { drawingKey } from './towingDrawingSources';
 import {
-  drawingRatios, extent, imagePoint, legGeometry, lengths, mid, rail, sheetLayout, sheetPoint,
+  bridleRotation, drawingRatios, extent, imagePoint, legGeometry, lengths, mid, profileBridleAnchor, rail, sheetLayout, sheetPoint,
   targetView, towAnchor, type Frame,
 } from './towingLayout';
 import {
@@ -194,7 +194,15 @@ describe('Ancrages liés aux dessins', () => {
 });
 
 describe('Disposition du train de remorque', () => {
-  it('répartit les trois lignes sur deux rangées sans croiser les vues ni partager les attaches', () => {
+  it('oriente la plaque sur la bissectrice quelle que soit la longueur de chaque brin', () => {
+    const pivot = { x: 90, y: 120 };
+    expect(bridleRotation(pivot, { x: 80, y: 110 }, { x: 70, y: 140 })).toBeCloseTo(0);
+    expect(bridleRotation(pivot, { x: 80, y: 110 }, { x: 60, y: 120 })).toBeCloseTo(Math.PI / 8);
+    expect(bridleRotation(pivot, { x: 10, y: 120 }, { x: 80, y: 130 })).toBeCloseTo(-Math.PI / 8);
+    expect(bridleRotation(pivot, pivot, pivot)).toBe(0);
+  });
+
+  it('répartit les trois lignes sur deux rangées sans croiser les vues ni partager les connexions', () => {
     const plan = example({ lines: [{}, { single: { x: 75, y: 49 }, singleSide: { x: 20, y: 15 },
       tug: { x: 88, y: 81 }, tugSide: { x: 40, y: 10 } }, {}] });
     plan.view = 'both';
@@ -207,6 +215,12 @@ describe('Disposition du train de remorque', () => {
       const anchor = towAnchor(view.tow!, settings, 'single', view.side, y, false, view.center, view.span);
       expect(imagePoint(view.tow!, anchor)).toEqual(view.side ? settings.singleSide : settings.single);
       for (const lane of view.lanes) {
+        if (view.side) {
+          const point = profileBridleAnchor(view.tow!, lane.settings, lane.y, false, view.center, view.span);
+          expect(point.y).toBeGreaterThan(47);
+          expect(point.y).toBeLessThan(98);
+          continue;
+        }
         const leg = legGeometry(lane, left);
         expect(lane.y - leg.rise - 3).toBeGreaterThan(view.side ? 47 : 98);
         expect(lane.y + leg.rise + 3).toBeLessThan(view.side ? 98 : 207);

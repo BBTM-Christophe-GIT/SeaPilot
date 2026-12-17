@@ -25,7 +25,7 @@ export const rep = (n: number) => String(n).padStart(2, '0');
 
 const dimensions = [
   ['port', 'Brin bâbord (m)'], ['starboard', 'Brin tribord (m)'],
-  ['spacing', 'Écartement des points d’attache (m)'], ['limit', 'Limite du montage (°, facultative)'],
+  ['spacing', 'Écartement des points de connexion (m)'], ['limit', 'Limite du montage (°, facultative)'],
 ] as const;
 
 function BridleFields({ row, onChange }: { row: Marker; onChange: (value: Bridle) => void }) {
@@ -46,7 +46,7 @@ function BridleFields({ row, onChange }: { row: Marker; onChange: (value: Bridle
         }}/>
       </label>)}
     </div>
-    <small>Mesurez les deux brins tendus du sommet aux attaches et la distance entre les attaches. Utilisez la limite documentée pour ce montage.</small>
+    <small>Mesurez chaque brin tendu du sommet à son point de connexion, puis la distance entre les deux points. Utilisez la limite documentée pour ce montage.</small>
     {error ? <span className="tp-caution" role="alert">{error}</span> : angle !== null &&
       <strong className={exceeded ? 'form-error' : ''} role="status">Angle inclus · {angle.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}°
         {exceeded ? ' · Limite dépassée' : !row.bridle?.limit ? ' · Limite à vérifier' : ''}</strong>}
@@ -129,7 +129,7 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
           <button type="button" aria-label="Reculer le repère" title="Reculer" disabled={position >= lastPosition} className="sp-button sp-button--secondary" onClick={() => setPosition(position + 1)}><ArrowDown size={16}/></button>
         </div>}
       </div>
-      {assembled && <small>Modifiez les matériels de chaque brin et leurs raccords dans « Assembler la plaque ».</small>}
+      {assembled && <small>Modifiez les matériels de chaque brin et leurs raccords dans « Assembler la patte d’oie ».</small>}
       {!winch && !assembled && <>
         <div className="tp-line">
           <label>Rechercher dans les registres<input type="search" value={query} placeholder="N°, description, série…" onChange={e => setQuery(e.target.value)}/></label>

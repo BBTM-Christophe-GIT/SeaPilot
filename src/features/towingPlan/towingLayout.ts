@@ -60,7 +60,7 @@ export function sheetLayout(plan: TowingDraft, ratios: Ratios) {
   const { target, layout } = plan;
   const actual = lengths(plan);
   const both = plan.view === 'both', profile = plan.view === 'profile';
-  const towView = targetView(plan), side = towView === 'profile', dual = towView === 'both';
+  const towView = targetView(plan), side = towView === 'profile' || (profile && target?.kind !== 'towed'), dual = towView === 'both';
   const paired = both || dual;
   const upperTugOnly = paired && profile;
   const upperTowOnly = paired && side;
@@ -152,11 +152,7 @@ export function sheetLayout(plan: TowingDraft, ratios: Ratios) {
       const count = lanes.length;
       const y = profileY + (i - (count - 1) / 2) * (count === 2 ? 23 : 16);
       const winch = profileTug ? sheetPoint(profileTug, lane.settings.tugSide ?? { x: defaultX, y: 50 }) : { x: right, y };
-      // The included angle belongs to the plan view. Show both legs in
-      // elevation with enough separation to distinguish the two attachments.
-      const maxRise = count === 1 ? 11 : count === 2 ? 4 : 1.6;
-      const angle = Math.atan2(maxRise, lane.start - 8.72 - left) * 360 / Math.PI;
-      return { ...lane, y, winch, angle, maxRise };
+      return { ...lane, y, winch };
     }),
   } : undefined;
   return { tug, tugSide, tow, towSide, profile, side, scale, left, right, railEnd, lanes, main, upper };
@@ -179,6 +175,24 @@ export function towAnchor(frame: Frame, line: LineLayout, key: 'port' | 'starboa
     return { x: frame.x + width / 2, y: frame.y + clamp(f, -.6, .6) * height / 2 };
   }
   return { x: frame.x + width / 2 * (buoy ? Math.sqrt(1 - f * f) : 1), y: frame.y + f * height / 2 };
+}
+
+// The outlet stays fixed. The sum of the two unit vectors gives the angular
+// bisector without weighting the longer bridle leg more heavily.
+export function bridleRotation(outlet: Point, port: Point, starboard: Point) {
+  const directions = [port, starboard].map(p => {
+    const dx = outlet.x - p.x, dy = outlet.y - p.y;
+    const d = Math.hypot(dx, dy) || 1;
+    return { x: dx / d, y: dy / d };
+  });
+  const x = directions[0].x + directions[1].x, y = directions[0].y + directions[1].y;
+  return Math.hypot(x, y) < 1e-8 ? 0 : Math.atan2(y, x);
+}
+
+export function profileBridleAnchor(frame: Frame, settings: LineLayout, endY: number, buoy: boolean, center: number, span: number) {
+  // Keep old placements intact on load, including an independently moved starboard end.
+  const saved = settings.portSide ?? settings.starboardSide;
+  return saved ? sheetPoint(frame, saved) : towAnchor(frame, settings, 'port', true, endY, buoy, center, span);
 }
 
 export function legGeometry(lane: Lane, left: number) {
