@@ -36,8 +36,14 @@ export function TowingTrain({ plan, items, disabled, settings, change }: Props) 
     return rows;
   }
   function save(line: number, rows: Marker[]) {
+    const previous = lines[line];
     lines[line] = rows;
-    change({ markers: lines[0], extraLines: lines.slice(1) });
+    const same = previous?.length === rows.length && previous.every((row, i) => row.symbol === rows[i].symbol && row.leg === rows[i].leg);
+    const layout = plan.layout;
+    const adjusted = layout?.lines?.map((value, i) => i !== line || same ? value : {
+      ...value, divisions: undefined, angle: rows[0].symbol === 'bridle' ? value.angle : undefined,
+    });
+    change({ markers: lines[0], extraLines: lines.slice(1), ...(adjusted && { layout: { ...layout, lines: adjusted } }) });
     setEdit(undefined);
     setJunction(undefined);
   }
@@ -77,6 +83,8 @@ export function TowingTrain({ plan, items, disabled, settings, change }: Props) 
                 ? <span className="tp-caution"> · Certificat manquant</span>
                 : <span className="tp-ok"> · Certificat joint</span>)}
             </small>
+            {row.symbol === 'bridle' && plan.layout?.lines?.[line]?.angle != null &&
+              <small>Ouverture du dessin · {plan.layout.lines[line].angle?.toLocaleString('fr-FR')}°</small>}
             {angle !== null && <small className={bridleLimitExceeded(row) ? 'tp-caution' : ''}>
               Angle · {angle.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}°{bridleLimitExceeded(row) ? ' · Limite dépassée' : ''}
             </small>}
@@ -96,7 +104,8 @@ export function TowingTrain({ plan, items, disabled, settings, change }: Props) 
       footer={<div className="app-dialog__actions">
         <button className="is-secondary" type="button" onClick={() => setRemove(undefined)}>Annuler</button>
         <button className="is-danger" type="button" onClick={() => {
-          change({ extraLines: lines.slice(1).filter((_, i) => i + 1 !== remove) });
+          change({ extraLines: lines.slice(1).filter((_, i) => i + 1 !== remove),
+            ...(plan.layout && { layout: { ...plan.layout, lines: plan.layout.lines?.filter((_, i) => i !== remove) } }) });
           setRemove(undefined);
         }}>Supprimer la ligne</button>
       </div>}><p>Les repères de cette ligne seront retirés du plan. Les autres seront renumérotés.</p></AppDialog>}

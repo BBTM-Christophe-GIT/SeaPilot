@@ -25,6 +25,13 @@ export interface TowingPlanInventory {
 
 const vesselNames = ['LANDEMER', 'SUROIT', 'LE ROZEL'];
 
+// Unlike the selector order, the scale must never use brochure fallbacks.
+export function towingVesselLength(vessel: LiftingVessel): number | undefined {
+  const match = String(vessel.length_overall ?? '').trim().match(/^(\d+(?:[.,]\d+)?)\s*(?:m|m[èe]tres?)?$/i);
+  const length = match ? Number(match[1].replace(',', '.')) : 0;
+  return Number.isFinite(length) && length > 0 && length <= 10000 ? length : undefined;
+}
+
 function eligible(vessel: LiftingVessel) {
   return vessel.active !== false && fleetAssetKind(vessel) === 'vessel'
     && vesselNames.includes(normalizeFleetName(vessel.name));

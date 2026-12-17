@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
-import { Archive, ChevronRight, CircleCheck, FileDown, FilePlus2, History, Maximize2, Pencil, Save, Settings2, Ship, ShipWheel, TriangleAlert } from 'lucide-react';
+import { Archive, ChevronRight, CircleCheck, FileDown, FilePlus2, History, Maximize2, Move, Pencil, Save, Settings2, Ship, ShipWheel, TriangleAlert } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
 import { downloadBlob } from '../../lib/elementPng';
@@ -12,6 +12,7 @@ import { fetchVesselGear } from '../fleet/vesselGear';
 import { TowingSymbolDialog } from './TowingSymbolDialog';
 import { fetchSymbolCatalog, SymbolDesignContext, type SymbolCatalog } from './towingSymbolCatalog';
 import { TowingTargetDialog } from './TowingTargetDialog';
+import { TowingLayoutDialog } from './TowingLayoutDialog';
 import { TowingGearDialog } from './TowingGearDialog';
 import { TowingTrain } from './TowingTrain';
 import { fetchSymbols, type SymbolMap } from './towingSymbols';
@@ -20,13 +21,13 @@ import { loadTowingAssets } from './towingPlanAssets';
 import { makeTowingDrawing } from './towingPlanDrawing';
 import { exportTowingPlan, towingPlanWarnings } from './towingPlanExport';
 import { allMarkers, matchEquipment, newTowingPlan, readTowingPlan, type TowingDraft } from './towingPlanModel';
-import { fetchTowingPlanInventory, fetchTowingPlanVessels, type LiftingVessel, type TowingPlanInventory } from './towingPlanQueries';
+import { fetchTowingPlanInventory, fetchTowingPlanVessels, towingVesselLength, type LiftingVessel, type TowingPlanInventory } from './towingPlanQueries';
 import { loadPlanHistory, storePlanVersion, type TowingPlanVersion } from './towingPlanVersions';
 import './towingPlan.css';
 
 type Session = Required<Pick<AppShellOutletContext, 'client' | 'userId'>>;
 type Loaded = { gear?: VesselGear; settings?: SymbolMap; catalog: SymbolCatalog; inventory: TowingPlanInventory; assets: Sources; versions: TowingPlanVersion[]; local: boolean };
-type Modal = 'history' | 'preview' | 'pdf' | 'zip' | 'symbols' | 'target' | 'rename' | 'gear';
+type Modal = 'history' | 'preview' | 'pdf' | 'zip' | 'symbols' | 'target' | 'rename' | 'gear' | 'layout';
 type Selection = { vessel: LiftingVessel; version?: TowingPlanVersion };
 
 function errorText(reason: unknown) {
@@ -44,7 +45,7 @@ function Drawing({ plan, assets }: { plan: TowingDraft; assets: Sources }) {
   useEffect(() => {
     let active = true;
     const timeout = window.setTimeout(() => {
-      void makeTowingDrawing(plan, assets.drawing, assets.logo, assets.targetImage, assets.profileImage, assets.catalog?.designs).then(bytes => {
+      void makeTowingDrawing(plan, assets.drawing, assets.logo, assets.targetImage, assets.profileImage, assets.catalog?.designs, assets.targetProfileImage).then(bytes => {
         if (!active) return;
         setUrl(URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' })));
         setError('');
@@ -145,7 +146,8 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
   const [settings, setSettings] = useState(initial.settings);
   const [catalog, setCatalog] = useState(initial.catalog);
   const [rename, setRename] = useState('');
-  const freshPlan = () => ({ ...newTowingPlan(name), planPath: initial.gear?.planPath, symbolRevision: catalog.revision || undefined });
+  const tugLength = towingVesselLength(vessel);
+  const freshPlan = () => ({ ...newTowingPlan(name), ...(tugLength && { layout: { tugLengthM: tugLength } }), planPath: initial.gear?.planPath, symbolRevision: catalog.revision || undefined });
   const [entry] = useState(() => {
     const saved = initial.versions.find(record => record.plan_id === requestedPlan);
     if (saved) {
@@ -300,7 +302,11 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
       </SymbolDesignContext.Provider>
       <div className="tp-plan sp-panel">
         <header><h2>Préversion · A3 paysage</h2>
+          <div className="tp-arrows">
+          <button type="button" className="sp-button sp-button--secondary" disabled={disabled || awaitingFiles}
+            onClick={() => setModal('layout')}><Move size={15}/> Disposition</button>
           <button type="button" className="sp-button sp-button--secondary" disabled={awaitingFiles} onClick={() => setModal('preview')}><Maximize2 size={15}/> Agrandir</button>
+          </div>
         </header>
         {awaitingFiles ? currentFiles?.error ? <div role="alert">{currentFiles.error}
           <button type="button" className="sp-button sp-button--secondary" onClick={() => setFiles(undefined)}>Réessayer</button></div>
@@ -335,8 +341,27 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
           return '';
         })}>Réessayer</button>
       </AppDialog>)}
+    {modal === 'layout' && <TowingLayoutDialog plan={plan} assets={assets} tugLength={tugLength}
+      onClose={() => setModal(undefined)} onSave={layout => { change({ layout }); setModal(undefined); }}/>}
     {modal === 'target' && <TowingTargetDialog client={client} companyId={vessel.company_id} target={plan.target}
-      onClose={() => setModal(undefined)} onSave={target => { change({ target }); setModal(undefined); }}/>}
+      placed={!!plan.layout?.targetCenter}
+      onClose={() => setModal(undefined)} onSave={target => {
+        const previous = plan.target;
+        const same = previous?.kind === target?.kind && (target?.kind !== 'towed'
+          || (previous?.kind === 'towed' && previous.id === target.id));
+        const layout = { ...plan.layout, tugLengthM: plan.layout?.tugLengthM ?? tugLength };
+        if (!same) {
+          layout.targetView = undefined;
+          layout.targetLengthM = undefined;
+          layout.lines = layout.lines?.map(({ angle, plateOffset, divisions, rise, tug, tugSide }) =>
+            ({ angle, plateOffset, divisions, rise, tug, tugSide }));
+        }
+        if (previous?.kind === 'towed' && target?.kind === 'towed'
+          && previous.lengthOverallM !== target.lengthOverallM) layout.targetLengthM = undefined;
+        if (!same || previous?.x !== target?.x || previous?.y !== target?.y) layout.targetCenter = undefined;
+        change({ target, layout });
+        setModal(undefined);
+      }}/>}
     {modal === 'gear' && <TowingGearDialog client={client} vesselId={vessel.id} plan={plan} original={initial.assets.drawing}
       onClose={() => setModal(undefined)} onSave={patch => { change(patch); setModal(undefined); }}/>}
     {modal === 'rename' && <AppDialog title="Renommer le plan" eyebrow={name} onClose={() => setModal(undefined)}

@@ -237,66 +237,128 @@ describe('ProjectCatalogDialogs', () => {
     expect(await screen.findByText('Remorqué enregistré dans Supabase.')).toBeInTheDocument();
   });
 
-  it('previews and replaces the separate drawing without touching the towed photo or old drawing', async () => {
+  it('replaces the plan view without touching the profile, photo or prior drawing', async () => {
     const user = userEvent.setup();
     const { client, rpc, remove, upload } = createClient();
     const original = '8/b6e99ea1-8c3f-4d9d-9891-b7b47584875a.png';
     const replacement = '8/b6e99ea1-8c3f-4d9d-9891-b7b47584875b.jpg';
+    const profilePath = '8/b6e99ea1-8c3f-4d9d-9891-b7b47584875c.jpg';
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC';
     const jpg = new Uint8Array([255, 216, 255, 1, 2, 3, 4, 5, 6, 7]);
     rpc.mockImplementation(async (name, args) => {
-      if (name === 'projects_towed_drawings') return { data: [{ id: 8, name: 'ARGO', path: original }], error: null };
+      if (name === 'projects_towed_drawings') return { data: [{ id: 8, name: 'ARGO', path: original, profilePath }], error: null };
       if (name === 'projects_read_towed_drawing') return {
         data: args?.p_path === original ? png : btoa(String.fromCharCode(...jpg)), error: null,
       };
-      return { data: name === 'projects_save_towed_drawing' ? replacement : 8, error: null };
+      return { data: name === 'projects_save_towed_drawings' ? { path: replacement, profilePath } : 8, error: null };
     });
     const onChanged = vi.fn();
     render(<TowedAssetCatalogDialog canManage client={client as never} onChanged={onChanged} onClose={vi.fn()}
       towedAssets={[{ ...towedAssets[0], photoStoragePath: 'towed-assets/8/photo.jpg' }]} />);
-    expect(await screen.findByAltText('Dessin du remorqué')).toBeVisible();
+    expect(await screen.findByAltText('Vue en plan du remorqué')).toBeVisible();
+    expect(await screen.findByAltText('Vue de profil du remorqué')).toBeVisible();
     expect(rpc).toHaveBeenCalledWith('projects_read_towed_drawing', { p_path: original });
+    expect(rpc).toHaveBeenCalledWith('projects_read_towed_drawing', { p_path: profilePath });
     await user.click(screen.getByRole('button', { name: 'Modifier' }));
-    const input = screen.getByLabelText('Remplacer le dessin');
+    const input = screen.getByLabelText('Remplacer la vue en plan');
     const file = new File([jpg], 'pont.jpg', { type: 'image/jpeg' });
     await user.upload(input, file);
-    await user.click(screen.getByRole('button', { name: 'Annuler le choix' }));
+    await user.click(screen.getByRole('button', { name: 'Annuler le choix · Vue en plan' }));
     expect(screen.queryByText('pont.jpg')).not.toBeInTheDocument();
     await user.upload(input, file);
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
     expect(rpc).toHaveBeenCalledWith('projects_save_towed_asset', expect.objectContaining({ target_photo_storage_path: 'towed-assets/8/photo.jpg' }));
-    expect(rpc).toHaveBeenCalledWith('projects_save_towed_drawing', { p_asset_id: 8, p_image: btoa(String.fromCharCode(...jpg)) });
+    expect(rpc).toHaveBeenCalledWith('projects_save_towed_drawings', {
+      p_asset_id: 8, p_plan: btoa(String.fromCharCode(...jpg)), p_profile: null,
+    });
     await waitFor(() => expect(rpc).toHaveBeenCalledWith('projects_read_towed_drawing', { p_path: replacement }));
+    expect(await screen.findByAltText('Vue de profil du remorqué')).toBeVisible();
     expect(upload).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
   });
 
-  it('retains the saved id and photo if drawing upload fails, then retries without a duplicate', async () => {
+  it('accepts a profile on its own and lets the user cancel the plan upload independently', async () => {
+    const user = userEvent.setup();
+    const { client, rpc } = createClient();
+    const profilePath = '8/b6e99ea1-8c3f-4d9d-9891-b7b47584875a.png';
+    const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1]);
+    const png = btoa(String.fromCharCode(...bytes));
+    rpc.mockImplementation(async name => {
+      if (name === 'projects_towed_drawings') return { data: [], error: null };
+      if (name === 'projects_save_towed_drawings') return { data: { path: '', profilePath }, error: null };
+      if (name === 'projects_read_towed_drawing') return { data: png, error: null };
+      return { data: 8, error: null };
+    });
+    render(<TowedAssetCatalogDialog canManage client={client as never} onChanged={vi.fn()} onClose={vi.fn()} towedAssets={towedAssets} />);
+    await user.click(screen.getByRole('button', { name: 'Modifier' }));
+    await user.upload(screen.getByLabelText('Ajouter la vue de profil'), new File([bytes], 'profil.png', { type: 'image/png' }));
+    await user.upload(screen.getByLabelText('Ajouter la vue en plan'), new File([bytes], 'pont.png', { type: 'image/png' }));
+    await user.click(screen.getByRole('button', { name: 'Annuler le choix · Vue en plan' }));
+    expect(screen.queryByText('pont.png')).not.toBeInTheDocument();
+    expect(screen.getByText('profil.png')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(await screen.findByText('Remorqué enregistré dans Supabase.')).toBeVisible();
+    expect(rpc).toHaveBeenCalledWith('projects_save_towed_drawings', { p_asset_id: 8, p_plan: null, p_profile: png });
+    expect(await screen.findByAltText('Vue de profil du remorqué')).toBeVisible();
+    expect(screen.queryByAltText('Vue en plan du remorqué')).not.toBeInTheDocument();
+    expect(rpc).toHaveBeenCalledWith('projects_read_towed_drawing', { p_path: profilePath });
+    expect(rpc).not.toHaveBeenCalledWith('projects_read_towed_drawing', { p_path: '' });
+    await user.click(screen.getByRole('button', { name: 'Modifier' }));
+    expect(screen.getByLabelText('Remplacer la vue de profil')).toBeInTheDocument();
+    expect(screen.getByLabelText('Ajouter la vue en plan')).toBeInTheDocument();
+  });
+
+  it('validates both images before writing the asset and clears a pending profile on cancellation', async () => {
+    const user = userEvent.setup();
+    const { client, rpc } = createClient();
+    render(<TowedAssetCatalogDialog canManage client={client as never} onChanged={vi.fn()} onClose={vi.fn()} towedAssets={towedAssets} />);
+    await user.click(screen.getByRole('button', { name: 'Modifier' }));
+    await user.upload(screen.getByLabelText('Ajouter la vue de profil'), new File(['invalid'], 'profil.jpg', { type: 'image/jpeg' }));
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('PNG ou JPEG');
+    expect(rpc).not.toHaveBeenCalledWith('projects_save_towed_asset', expect.anything());
+    expect(rpc).not.toHaveBeenCalledWith('projects_save_towed_drawings', expect.anything());
+    await user.click(screen.getByRole('button', { name: 'Annuler' }));
+    await user.click(screen.getByRole('button', { name: 'Modifier' }));
+    expect(screen.queryByText('profil.jpg')).not.toBeInTheDocument();
+  });
+
+  it('retains both drawing choices, saved id and photo if the upload fails, then retries without a duplicate', async () => {
     const user = userEvent.setup();
     const { client, rpc, remove, upload } = createClient();
     let fails = true;
     rpc.mockImplementation(async name => {
       if (name === 'projects_towed_drawings') return { data: [], error: null };
-      if (name === 'projects_save_towed_drawing') {
+      if (name === 'projects_save_towed_drawings') {
         if (fails) return { data: null, error: { message: 'Network' } };
-        return { data: '9/b6e99ea1-8c3f-4d9d-9891-b7b47584875b.png', error: null };
+        return { data: {
+          path: '9/b6e99ea1-8c3f-4d9d-9891-b7b47584875b.png',
+          profilePath: '9/b6e99ea1-8c3f-4d9d-9891-b7b47584875c.png',
+        }, error: null };
       }
+      if (name === 'projects_read_towed_drawing') return { data: btoa(String.fromCharCode(137, 80, 78, 71, 13, 10, 26, 10, 1)), error: null };
       return { data: 9, error: null };
     });
     render(<TowedAssetCatalogDialog canManage client={client as never} onChanged={vi.fn()} onClose={vi.fn()} towedAssets={towedAssets} />);
     await user.click(screen.getByRole('button', { name: 'Ajouter' }));
     await user.type(screen.getByLabelText('Nom *'), 'NEW');
     await user.upload(screen.getByLabelText('Ajouter une photo'), new File(['photo'], 'pont.webp', { type: 'image/webp' }));
-    await user.upload(screen.getByLabelText('Ajouter un dessin'), new File([new Uint8Array([137,80,78,71,13,10,26,10,1])], 'pont.png', { type: 'image/png' }));
+    const plan = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1]);
+    const profile = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 2]);
+    await user.upload(screen.getByLabelText('Ajouter la vue en plan'), new File([plan], 'pont.png', { type: 'image/png' }));
+    await user.upload(screen.getByLabelText('Ajouter la vue de profil'), new File([profile], 'profil.png', { type: 'image/png' }));
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Fiche enregistrée');
     expect(screen.getByText('pont.png')).toBeVisible();
+    expect(screen.getByText('profil.png')).toBeVisible();
     fails = false;
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
     expect(await screen.findByText('Remorqué enregistré dans Supabase.')).toBeVisible();
     const ids = rpc.mock.calls.filter(([name]) => name === 'projects_save_towed_asset').map(([, args]) => args?.target_towed_asset_id);
     expect(ids).toEqual([null, 9, 9]);
+    const payload = { p_asset_id: 9, p_plan: btoa(String.fromCharCode(...plan)), p_profile: btoa(String.fromCharCode(...profile)) };
+    expect(rpc.mock.calls.filter(([name]) => name === 'projects_save_towed_drawings').map(([, args]) => args)).toEqual([payload, payload]);
     expect(upload).toHaveBeenCalledTimes(1);
     expect(remove).not.toHaveBeenCalled();
   });
@@ -305,7 +367,8 @@ describe('ProjectCatalogDialogs', () => {
     const { client, rpc } = createClient();
     render(<TowedAssetCatalogDialog canManage={false} client={client as never} onChanged={vi.fn()} onClose={vi.fn()} towedAssets={towedAssets} />);
     expect(screen.queryByRole('button', { name: 'Modifier' })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Ajouter un dessin')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Ajouter la vue en plan')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Ajouter la vue de profil')).not.toBeInTheDocument();
     expect(rpc).not.toHaveBeenCalled();
   });
 

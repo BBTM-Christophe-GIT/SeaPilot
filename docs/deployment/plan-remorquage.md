@@ -1,6 +1,6 @@
 # Plan de remorquage
 
-## Accès dans SeaPilot 3.144.0
+## Accès dans SeaPilot 3.146.0
 
 Dans SeaPilot, ouvrir **Opérations → Plan de remorquage** avec un compte administrateur autorisé à accéder aux opérations en mer. Sur un déploiement de prévisualisation Vercel, ouvrir directement `/modules/towingPlan` et se connecter. Le reste de la démo publique utilise ses données fictives et ne présente pas le lien. Le paramètre de démonstration ne déverrouille pas cet écran.
 
@@ -14,7 +14,7 @@ Dans SeaPilot, ouvrir **Opérations → Plan de remorquage** avec un compte admi
 6. **Enregistrer** ajoute une version. **Versions** ouvre les plans du navire et leurs versions antérieures. Toute modification crée la version suivante du même plan, y compris si elle part d’une ancienne version. **Nouveau plan** ouvre une série indépendante. La date de création est fixée au premier enregistrement, heure de Paris.
 7. Vérifier les avertissements puis choisir **PDF unique** ou **PDF séparés**. Le second mode produit une archive ZIP.
 
-La planche A3 paysage est hors échelle. Les positions dessinées sont indicatives et doivent être confirmées sur les plans de bord. Le module produit une préversion documentaire. Il ne valide ni le montage ni les caractéristiques mécaniques.
+La planche A3 paysage indique l’échelle commune des navires lorsque les deux longueurs et les dessins sont disponibles. Le train de remorque reste schématique. Confirmer les positions sur les plans de bord. Le module produit une préversion documentaire. Il ne valide ni le montage ni les caractéristiques mécaniques.
 
 ## Dessins du navire et apparaux
 
@@ -24,9 +24,23 @@ Dans **Vues et apparaux**, choisir une vue ou les deux. L’option de profil dev
 
 Dans la fiche du navire, ouvrir **Apparaux de levage → Modifier** pour joindre le manuel de chaque treuil, du cabestan ou de la grue. Le manuel de la grue et son **Load Chart** sont deux PDF distincts. Dans **LSA → Modifier**, joindre le manuel du bossoir, même sans description. Chaque PDF est limité à 10 Mo. Enregistrer pour appliquer un ajout, un remplacement ou un retrait. Les documents se téléchargent depuis les cartes et restent associés à l’appareil quand les treuils sont renumérotés. Ils ne sont pas ajoutés aux annexes du plan.
 
-Pour placer un remorqué, joindre son dessin à sa fiche dans **Projets → Remorqués** puis le sélectionner dans **Remorqué ou bouée**. Régler la position du centre sur l’A3 et éventuellement faire pivoter le dessin par quart de tour. Les dessins du navire et du remorqué sont conservés par révision. Voir [la gestion des fichiers](vessel-gear-towed-drawings.md).
+Dans **Projets → Remorqués**, joindre une vue en plan, une vue de profil ou les deux. Sélectionner la fiche dans **Remorqué ou bouée**. La vue en plan peut pivoter par quart de tour. Les versions antérieures conservent leurs dessins. Voir [la gestion des fichiers](vessel-gear-towed-drawings.md).
 
 **Plans du navire** propose la dernière version de chaque plan. **Renommer** enregistre une nouvelle version du même plan, y compris les modifications en cours. Les précédentes conservent leur intitulé. Sur un nouveau plan, le nom prend effet au premier enregistrement.
+
+## Disposition du schéma
+
+Ouvrir **Disposition** près de l’aperçu. Sélectionner une ligne si le plan en possède plusieurs. Faire glisser une poignée ou sélectionner un élément et cliquer à l’endroit voulu. Les flèches déplacent la poignée de 0,25 mm sur la feuille, ou de 2 mm avec Maj. Le zoom facilite le placement précis.
+
+- **Navires** déplace le remorqueur et le remorqué ou la bouée. Les dessins conservent un espace pour le train de remorque.
+- **Attaches** règle le point du remorqueur et les deux attaches de la patte d’oie ou l’attache unique côté remorqué. Chaque ligne a ses propres réglages. Les attaches suivent le dessin lors des changements de taille ou d’orientation.
+- **Train de remorque** déplace la plaque triangulaire et les jonctions entre éléments. Pour modifier l’ouverture graphique, utiliser le curseur, les boutons ou saisir un angle de 1 à 179°. L’angle calculé et l’alerte de dépassement se fondent toujours sur les dimensions saisies. **Ouverture automatique** rétablit le tracé d’origine.
+
+La vue du remorqué suit par défaut celle du remorqueur lorsque les deux dessins existent. **Vue du remorqué** permet de choisir indépendamment le plan, le profil ou les deux. Si les deux vues sont affichées, le profil figure au-dessus et les attaches sont placées sur la vue en plan. Le profil seul a ses propres attaches.
+
+Vérifier les deux longueurs hors tout en mètres, reprises des fiches lorsqu’elles sont disponibles. Une saisie dans **Disposition** s’applique uniquement à ce plan. Recadrer les vues sur les extrémités de la coque avant import. Les marges faussent le rapport de longueur. La mention **Hors échelle** signale une longueur ou un dessin manquant. Pour conserver l’échelle sur papier, imprimer en A3 à 100 %.
+
+**Appliquer** reporte les réglages sur l’aperçu. **Enregistrer** les conserve dans une nouvelle version. **Annuler** abandonne les changements de la fenêtre.
 
 ## Lignes, symboles et charges
 
@@ -66,6 +80,8 @@ Le [rapport du Transport Safety Investigation Bureau de Singapour, note 61](http
 - Les fichiers de l’ancien kit local sont ignorés. Aucun accès à IndexedDB n’est nécessaire pour charger les pièces.
 
 ## Déploiement
+
+Pour la version 3.146.0, appliquer `20261217110939_project_towed_profile_drawings.sql` avant la publication du client. Vérifier `supabase/tests/project_towed_drawings_test.sql` sur une base de test. La migration classe les dessins existants comme vues en plan et conserve l’ancienne fonction de dépôt. Chaque version du plan mémorise ses vues, ses longueurs et sa disposition dans son contenu JSON.
 
 Avant de publier la version 3.144.0, appliquer `20261217094000_towing_rope_symbols.sql` et exécuter `supabase/tests/towing_plan_versions_test.sql`. La migration autorise le choix `dyneema_eye` et crée le catalogue versionné `towing_symbol_catalogs`. Ses lignes sont accessibles en lecture et en insertion aux seuls administrateurs de la société. Une révision concurrente entraîne un conflit sans écrasement. Les dessins personnalisés sont conservés dans le catalogue et les versions de plan référencent leur révision.
 

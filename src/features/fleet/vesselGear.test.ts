@@ -78,6 +78,6 @@ it('keeps demo vessel and catalog uploads in the fixture, independent of product
   expect((await downloadVesselLoadChart(client, 1, saved.loadChartPath!)).type).toBe('application/pdf');
   await expect(saveVesselGearForm(client, 1, initial)).rejects.toThrow('modifiée');
   const drawing = await saveTowedDrawing(client, 9351, 'DENVER', png);
-  expect(await fetchTowedDrawings(client)).toContainEqual(drawing);
+  expect(await fetchTowedDrawings(client)).toContainEqual(expect.objectContaining(drawing));
   expect(await downloadTowedDrawing(client, drawing)).toEqual(bytes);
 });
