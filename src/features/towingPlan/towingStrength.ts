@@ -122,10 +122,6 @@ export function trainStrength(rows: Marker[]): TrainStrength {
     // A lower documented value always governs, even in a legacy draft with
     // both a manual MBL and a registry MBL on the same marker.
     if (manual) values.push({ label: name, raw: manual });
-    else if (!row.items.length) {
-      const { breaking } = componentLoad(row);
-      if (breaking) values.push({ label: name, raw: breaking });
-    }
     if (!values.length) return { reason: 'MBL manquante · ' + name };
     for (const { label, raw } of values) {
       const tf = tonnesForce(raw);

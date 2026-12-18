@@ -49,7 +49,7 @@ export async function buildLiftingPaperPdf(vessel: LiftingVessel, kind: LiftingK
       body: group.rows.map((item) => {
         const { capacity, breaking, needsNotice } = pdfRatings(item);
         showNotice ||= needsNotice;
-        const original = item.swl_tonnes == null ? capacity : String(item.swl_tonnes).replace('.', ',');
+        const original = item.swl_tonnes == null ? '' : String(item.swl_tonnes).replace('.', ',');
         return [
           { content: item.reference, styles: { fontStyle: 'bold', halign: 'center', minCellHeight: 28 } },
           clean([item.description, original ? `CMU : ${original} t` : 'CMU : non renseignée', breaking,

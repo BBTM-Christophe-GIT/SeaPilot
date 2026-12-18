@@ -4,7 +4,7 @@ import { AppDialog } from '../../components/AppDialog';
 import { TowingEquipmentTree } from './TowingEquipmentTree';
 import { TowingLoadFields } from './TowingLoadFields';
 import type { TowingPlanItem } from './towingPlanQueries';
-import { equipmentSnapshot, markerDetails, matchEquipment, selectEquipment, sharedLength, symbols, type Marker, type SymbolKind } from './towingPlanModel';
+import { markerDetails, matchEquipment, selectEquipment, sharedLength, symbols, type Marker, type SymbolKind } from './towingPlanModel';
 import { useRopeLength } from './useRopeLength';
 import { TowingBridleFields } from './TowingBridleCard';
 import { junctionParts } from './towingJunction';
@@ -38,15 +38,15 @@ function withSymbol(row: Marker, symbol: SymbolKind): Marker {
 
 export function TowingMarkerDialog({ rows, index, offset, taken, settings, adding, inventory, vessel, onSave, onClose }: Props) {
   const designs = useSymbolDesigns();
-  // Old versions predate length and coefficient snapshots. Read them from
+  // Older versions may lack a length. Only restore this field from
   // the same service and assignment when opening the editor, without
   // mutating the saved plan or silently replacing an explicit plan length.
   const [row, setRow] = useState(() => {
     const saved = rows[index];
-    if (!saved.items.some(item => item.factor === undefined)) return saved;
+    if (!saved.items.some(item => item.lengthM === undefined)) return saved;
     const items = saved.items.map(item => {
-      const current = item.factor === undefined && matchEquipment(inventory, item);
-      return current ? { ...item, ...equipmentSnapshot(current) } : item;
+      const current = item.lengthM === undefined && matchEquipment(inventory, item);
+      return current ? { ...item, lengthM: current.length_m ?? undefined } : item;
     });
     return { ...saved, items, lengthM: saved.lengthM ?? (saved.symbol !== 'bridle' ? sharedLength(items) : undefined) };
   });

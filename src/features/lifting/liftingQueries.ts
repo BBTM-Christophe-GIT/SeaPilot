@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
 import { countVesselExpiries, type VesselExpiryCounts } from '../fleet/vesselExpiryAlerts';
-import { defaultLiftingRatings, type LiftingRatings, type BridleRating, type InspectionEntry, type ItemDraft, type LiftingInspection, type LiftingItem, type LiftingKind, type LiftingVessel } from './liftingModel';
+import { defaultLiftingRatings, type LiftingRatings, type InspectionEntry, type ItemDraft, type LiftingInspection, type LiftingItem, type LiftingKind, type LiftingVessel } from './liftingModel';
 import { applyLiftingCategory, inspectionCategories, type LiftingInspectionCategoryRow, type LiftingMatrixCategoryDraft } from './liftingControls';
 import { uploadLiftingCertificate, validateLiftingCertificate, type UploadedLiftingCertificate } from './liftingCertificateQueries';
 
@@ -35,7 +35,8 @@ export async function replaceLiftingItem(client: SupabaseClient, item: LiftingIt
   for (const file of files) certificates.push(await uploadLiftingCertificate(client, item, file, (item.service_version ?? 1) + 1));
   const { error } = await client.rpc('replace_lifting_item', {
     p_id: item.id, p_service_version: item.service_version ?? 1, p_commissioned_on: date, p_certificates: certificates,
-    p_mbl_tonnes: ratings.mbl_tonnes, p_length_m: ratings.length_m, p_mbl_factor: ratings.mbl_factor,
+    p_mbl_tonnes: ratings.mbl_tonnes, p_length_m: ratings.length_m,
+    p_mbl_factor: null, // Required only to match the existing RPC signature with a length.
     p_bridle_mbl_tonnes: null, p_bridle_mbl_angle_deg: null,
   });
   if (error) throw error;
@@ -109,9 +110,9 @@ export async function fetchInspectionEntries(client: SupabaseClient, id: number)
   return data || [];
 }
 export async function saveLiftingItem(client: SupabaseClient, vesselId: number, kind: LiftingKind, draft: ItemDraft, id?: number) {
-  // Older records may still hold a manufacturer rating for the junction.
-  // Leave those keys out of a regular edit so their history is preserved.
-  const payload: ItemDraft & Partial<BridleRating> = { ...draft };
+  // Omit legacy fields so the database preserves their history on a regular edit.
+  const payload: Partial<LiftingItem> = { ...draft };
+  delete payload.mbl_factor;
   delete payload.bridle_mbl_tonnes;
   delete payload.bridle_mbl_angle_deg;
   const { data, error } = await client.rpc('save_lifting_item', { p_vessel_id: vesselId, p_kind: kind, p_item: payload, p_id: id || null });

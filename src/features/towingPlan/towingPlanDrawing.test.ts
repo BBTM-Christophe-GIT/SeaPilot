@@ -696,37 +696,39 @@ it('relie les deux manilles aux trous de la plaque sur les brins orientés, sans
   expect(legs[3][7].match(/h\nB/g)?.length).toBeGreaterThan(1); // chain links
 });
 
-it('signale la CMU estimée même si la CRM du câble a été renseignée en kN', async () => {
+it('convertit la CRM du câble renseignée en kN sans lui attribuer de CMU', async () => {
   const plan = newTowingPlan('SUROIT');
   plan.markers = [{ ...marker('wire'), breaking: '426 kN' }, marker('winch')];
   const pdf = await PDFDocument.load(await makeTowingDrawing(plan));
   const table = drawingStream(pdf.getPage(0)).split('(LONGUEUR) Tj')[1];
-  expect(table).toContain('(est. 9 t) Tj');
+  expect(table).not.toMatch(/\d t\) Tj/);
   expect(table).toContain('(43,44 tf) Tj');
-  expect(table).toContain('Est. = calcul indicatif');
+  expect(table).not.toContain('Est. = calcul indicatif');
   expect(table).not.toContain('kN');
 });
 
-it('garde la précision des calculs et distingue les CMU inférieures à une demi-tonne', async () => {
+it('arrondit les CMU sans en déduire les CRM et distingue les CMU inférieures à une demi-tonne', async () => {
   const plan = newTowingPlan('SUROIT');
   plan.markers = [{ ...marker('wire'), capacity: '1,4 t' }, { ...marker('line'), breaking: '1,5 tf' },
     { ...marker('shackle'), capacity: '0,2 t' }, marker('winch')];
   plan.gear = [{ id: 'winch', name: 'Cabestan', details: '', swl: '2,5 kN', x: 20, y: 80, profileX: 75, profileY: 40 }];
   const pdf = await PDFDocument.load(await makeTowingDrawing(plan));
   const stream = drawingStream(pdf.getPage(0));
-  for (const value of ['2,5 kN', 'arr. 1 t', 'est. 7 tf', 'est. < 1 t', '< 1 t']) {
+  for (const value of ['2,5 kN', 'arr. 1 t', '1,5 tf', '< 1 t']) {
     expect(stream).toContain(`(${value}) Tj`);
   }
   expect(stream).not.toContain('(0 t) Tj');
+  expect(stream).not.toMatch(/est\. [\d=]/i);
+  expect(stream.match(/ tf\) Tj/g)).toHaveLength(1);
 });
 
 it('sépare les charges des deux pièces et affiche la résultante des brins sans activer le bilan du train', async () => {
   const plan = newTowingPlan('SUROIT');
   const common = { kind: 'lifting', assignment: 1, service: 1, description: 'Essai', swl: '2 t' } as const;
   const bridle = { ...marker('bridle'), bridle: { port: 15, starboard: 15, spacing: 15 },
-    items: [{ ...common, id: 1, reference: 'B1' }, { ...common, id: 2, reference: 'B2', mbl: '15 tf' }] };
+    items: [{ ...common, id: 1, reference: 'B1', mbl: '10 tf' }, { ...common, id: 2, reference: 'B2', mbl: '15 tf' }] };
   const pair = { ...marker('shackle'), lengthM: .25, items: [
-    { ...common, id: 3, reference: 'M1', adjustment: { capacity: '5 t', factor: 6 } },
+    { ...common, id: 3, reference: 'M1', mbl: '30 tf', adjustment: { capacity: '5 t' } },
     { ...common, id: 4, reference: 'M2', mbl: '50 tf', adjustment: { breaking: '28,45 tf' } },
   ] };
   plan.markers = [bridle, { ...marker('plate'), breaking: '22 tf' }, pair, marker('winch')];
@@ -738,7 +740,7 @@ it('sépare les charges des deux pièces et affiche la résultante des brins san
   expect(first).toContain('Est. = calcul indicatif');
   const labels = Array.from(first.matchAll(/\(([^()]*)\)\s*Tj/g), match => match[1]);
   expect(labels.slice(labels.indexOf('M1'), labels.indexOf('0,25 m') + 1)).toEqual([
-    'M1', 'M2', 'Manille', 'Essai', '5 t', '2 t', 'est. 30 tf', '28,45 tf', '0,25 m',
+    'M1', 'M2', 'Manille', 'Essai', '5 t', '2 t', '30 tf', '28,45 tf', '0,25 m',
   ]);
   plan.showStrength = true;
   bridle.bridle.spacing = 18;

@@ -57,15 +57,15 @@ async function input(): Promise<TowingPlanAnnexInput> {
 }
 
 describe('towing plan annexes', () => {
-  it('imprime la CMU estimée et la charge de rupture en tf dans l’inventaire joint', async () => {
+  it('imprime la charge de rupture en tf sans déduire la CMU dans l’inventaire joint', async () => {
     const data = await input();
-    Object.assign(data.markers[0].item, { swl_tonnes: null, mbl_tonnes: 426 / 9.80665, mbl_factor: 5 });
+    Object.assign(data.markers[0].item, { swl_tonnes: null, mbl_tonnes: 426 / 9.80665 });
     const parts = await assembleTowingPlanParts(data);
     const list = content((await PDFDocument.load(parts[2].bytes)).getPage(0));
-    expect(list).toContain('(est. 9) Tj');
+    expect(list).toContain('(-) Tj');
     expect(list).toContain('MBL 43,44 tf');
-    expect(list).toContain('MBL est. 5 tf');
-    expect(list).toContain('Est. = valeur calculée');
+    expect(list.match(/MBL /g)).toHaveLength(1);
+    expect(list).not.toMatch(/est\. [\d=]/i);
   });
 
   it('annote séparément les registres de deux navires qui emploient la même référence et garde APAVE en fin de PDF', async () => {

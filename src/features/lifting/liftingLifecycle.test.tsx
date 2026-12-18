@@ -32,7 +32,7 @@ describe('inventory lifecycle and equipment certificates', () => {
     await user.type(screen.getByLabelText('Description'), 'MATÉRIEL MBL');
     await user.type(screen.getByLabelText('CMU (tonnes)'), '6.5');
     const mblField = screen.getByRole('spinbutton', { name: /Charge de rupture minimale/ });
-    expect(mblField).toHaveValue(32.5);
+    expect(mblField).toHaveValue(null);
     await user.type(mblField, '0');
     expect(mblField).toBeInvalid();
     await user.clear(mblField);
@@ -76,7 +76,7 @@ describe('inventory lifecycle and equipment certificates', () => {
     const dialog = within(screen.getByRole('dialog'));
     await dialog.findByText(/Un nouveau certificat est requis/);
     const mbl = dialog.getByLabelText(/Charge de rupture minimale/);
-    expect(mbl).toHaveValue(original.swl_tonnes ? original.swl_tonnes * 5 : null);
+    expect(mbl).toHaveValue(null);
     await user.type(mbl, '17.5');
     expect(dialog.getByRole('button', { name: 'Remplacer le matériel' })).toBeDisabled();
     await user.upload(dialog.getByLabelText('Nouveaux certificats'), new File(['%PDF new fixture'], 'Nouveau certificat.pdf', { type: 'application/pdf' }));

@@ -55,7 +55,7 @@ export function LiftingReplaceForm({ client, item, busy, error, onClose, onSave 
     <p><strong>{item.description}</strong></p>
     <p>L’identifiant et la CMU documentée sont conservés. Vérifiez les données du nouveau matériel.</p>
     <div className="lifting-form-grid">
-      <label className="lifting-span">Nouvelle date de mise en service<input type="date" required min={item.commissioned_on} max={todayLocal()} value={date} onChange={(event) => setDate(event.target.value)} /></label>
+      <label>Nouvelle date de mise en service<input type="date" required min={item.commissioned_on} max={todayLocal()} value={date} onChange={(event) => setDate(event.target.value)} /></label>
       <LiftingBreakingLoadField swl={item.swl_tonnes} ratings={ratings}
         onChange={(patch) => setRatings((previous) => ({ ...previous, ...patch }))} />
     </div>

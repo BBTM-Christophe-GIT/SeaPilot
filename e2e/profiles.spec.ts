@@ -484,8 +484,9 @@ for (const profile of profiles) {
         await assigned.click();
         const item = page.getByRole('article').filter({ hasText: description });
         await expect(item).toBeVisible();
-        await expect(item).toContainText('MBL estimée');
-        await expect(item).toContainText('26 tf');
+        await expect(item.getByText('≈ 7 t', { exact: true })).toBeVisible();
+        await expect(item.getByText('29 tf', { exact: true })).toBeVisible();
+        await expect(item).not.toContainText('MBL estimée');
         for (const action of ['Transférer', 'Remplacer', 'Modifier', 'Supprimer']) {
           const button = item.getByRole('button', { name: `${action} ${reference}`, exact: true });
           if (profile.role === 'capitaine') await expect(button).toBeEnabled();
@@ -494,9 +495,24 @@ for (const profile of profiles) {
         if (profile.role === 'capitaine') {
           await item.getByRole('button', { name: `Modifier ${reference}` }).click();
           const dialog = page.getByRole('dialog', { name: 'Fiche matériel' });
-          await expect(dialog.getByLabel('Coefficient de sécurité')).toHaveValue('4');
+          await expect(dialog.getByLabel('Coefficient de sécurité')).toHaveCount(0);
           await expect(dialog.getByLabel('Longueur (m)')).toHaveValue('12.5');
-          await expect(dialog.getByLabel(/Charge de rupture minimale/)).toHaveValue('26');
+          const swl = dialog.getByLabel('CMU (tonnes)');
+          const mbl = dialog.getByLabel(/Charge de rupture minimale/);
+          const unit = dialog.getByRole('combobox', { name: 'Unité de la CRM' });
+          await expect(swl).toHaveValue('7');
+          await swl.focus();
+          await expect(swl).toHaveValue('6.5');
+          await swl.blur();
+          await expect(swl).toHaveValue('7');
+          await expect(unit).toHaveValue('tf');
+          await expect(mbl).toHaveValue('29');
+          await unit.selectOption('kN');
+          await expect(mbl).toHaveValue('284.39285');
+          await unit.selectOption('tf');
+          await expect(mbl).toHaveValue('29');
+          await swl.focus();
+          await expect(swl).toHaveValue('6.5');
           await dialog.getByRole('button', { name: 'Annuler' }).click();
           await item.getByRole('button', { name: `Transférer ${reference}` }).click();
           const transfer = page.getByRole('dialog', { name: `Transférer le matériel ${reference}` });

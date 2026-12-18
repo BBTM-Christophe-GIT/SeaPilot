@@ -1,7 +1,7 @@
 import type { jsPDF as PdfDocument } from 'jspdf';
 import type { CellInput, UserOptions } from 'jspdf-autotable';
 import { LIFTING_REGISTER_TITLE } from './liftingSections';
-import { CONDITION_LABELS, INSPECTOR, displayLoad, estimatedBreakingLoad, formatWorkingLoad, entryControlKeys, entryUnsatisfactory, formatLiftingDate, type InspectionEntry, type LiftingInspection, type LiftingItem, type LiftingKind } from './liftingModel';
+import { CONDITION_LABELS, INSPECTOR, displayLoad, formatWorkingLoad, entryControlKeys, entryUnsatisfactory, formatLiftingDate, type InspectionEntry, type LiftingInspection, type LiftingItem, type LiftingKind } from './liftingModel';
 import { ACCESSORIES, TOWING_TYPES, CONTROL_CODES, groupByAccessory, itemDefinition, type AccessoryDefinition, type ControlText, type LiftingControlPoint } from './liftingControls';
 
 const NAVY: [number, number, number] = [19, 51, 66];
@@ -10,18 +10,15 @@ const GREEN: [number, number, number] = [35, 110, 77];
 const clean = (s: string | null | undefined) => (s || '').replace(/[’‘]/g, "'").replace(/[–—]/g, '-').replace(/\u00a0/g, ' ');
 const decisionEn = { pending: 'Not inspected', good: 'Remain in service', repair: 'Remain in service after repair', withdrawn: 'Scrap', not_present: 'Not presented' };
 
-export const ratingNotice = 'CMU en tonnes entières · Arr. = valeur saisie arrondie · Est. = valeur calculée · Vérifier le certificat.';
+export const ratingNotice = 'CMU en tonnes entières · Arr. = valeur saisie arrondie · Vérifier le certificat.';
 
-// Keep the two original ratings independent. The printed figures never
-// participate in a subsequent conversion and Helvetica cannot encode ≈.
+// Both ratings come from the inspection snapshot. Helvetica cannot encode ≈.
 export function pdfRatings(item: LiftingItem) {
-  const { swl_tonnes: swl, mbl_tonnes: mbl, mbl_factor: factor } = item;
   const working = formatWorkingLoad(item);
-  const breaking = mbl ?? estimatedBreakingLoad(swl, factor);
   return {
-    capacity: working.replace(/^≈ /, swl == null ? 'est. ' : 'arr. ').replace(/ t$/, ''),
-    breaking: breaking == null ? '' : (mbl == null ? 'MBL est. ' : 'MBL ') + displayLoad(breaking, 3).replace('.', ',') + ' tf',
-    needsNotice: /^[≈<]/.test(working) || (breaking != null && mbl == null),
+    capacity: working.replace(/^≈ /, 'arr. ').replace(/ t$/, ''),
+    breaking: item.mbl_tonnes == null ? '' : 'MBL ' + displayLoad(item.mbl_tonnes, 3).replace('.', ',') + ' tf',
+    needsNotice: /^[≈<]/.test(working),
   };
 }
 

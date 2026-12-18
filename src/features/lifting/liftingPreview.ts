@@ -15,9 +15,8 @@ function validBridleRating(kind: string, load: unknown, angle: unknown) {
     && (angle == null || (typeof angle === 'number' && angle > 0 && angle < 180));
 }
 
-function validDimensions(length: unknown, factor: unknown) {
-  return (length == null || (typeof length === 'number' && length > 0 && length <= 100000))
-    && typeof factor === 'number' && Number.isFinite(factor) && factor >= 1;
+function validLength(length: unknown) {
+  return length == null || (typeof length === 'number' && length > 0 && length <= 100000);
 }
 
 // Independent demonstration data. No customer inventory or signature is bundled into public previews.
@@ -194,15 +193,14 @@ export function createLiftingPreviewClient(options: { roles?: RoleKey[]; inspect
         const mbl = args.p_mbl_tonnes ?? null;
         if (mbl !== null && (typeof mbl !== 'number' || !Number.isFinite(mbl) || mbl <= 0)) return denied();
         const length_m = args.p_length_m ?? null;
-        const mbl_factor = args.p_mbl_factor ?? 5;
-        if (!validDimensions(length_m, mbl_factor)) return denied();
+        if (!validLength(length_m)) return denied();
         const rating = { bridle_mbl_tonnes: args.p_bridle_mbl_tonnes ?? null, bridle_mbl_angle_deg: args.p_bridle_mbl_angle_deg ?? null };
         if (!validBridleRating(item.kind, rating.bridle_mbl_tonnes, rating.bridle_mbl_angle_deg)) return denied();
         const uploaded = (args.p_certificates || []) as UploadedLiftingCertificate[];
         if (!uploaded.length && certificates.some((file) => file.item_id === item.id && file.service_version === item.service_version)) return { data: null, error: { message: 'Joignez un nouveau certificat pour remplacer les pièces jointes existantes.' } };
         const version = (item.service_version || 1) + 1;
         if (uploaded.some((file) => !file.storage_path.startsWith(`${item.company_id}/${item.vessel_id}/${item.id}/${version}/`) || !files.has(file.storage_path))) return denied();
-        Object.assign(item, { length_m, mbl_factor, mbl_tonnes: mbl, ...rating, commissioned_on: date, replaced_on: date, last_control_on: null, service_version: (item.service_version || 1) + 1, inspection_due_on: annualExpiry(date) });
+        Object.assign(item, { length_m, mbl_tonnes: mbl, ...rating, commissioned_on: date, replaced_on: date, last_control_on: null, service_version: (item.service_version || 1) + 1, inspection_due_on: annualExpiry(date) });
         certificates.push(...uploaded.map((file) => ({ ...file, id: crypto.randomUUID(), item_id: item.id, service_version: version, created_at: new Date().toISOString() })));
         return { data: null, error: null };
       }
@@ -216,7 +214,7 @@ export function createLiftingPreviewClient(options: { roles?: RoleKey[]; inspect
         const kind = String(args.p_kind);
         const rating = { ...old, ...draft };
         if (old?.kind !== kind) Object.assign(rating, noBridleRating);
-        if (!validDimensions(rating.length_m, rating.mbl_factor ?? 5)) return denied();
+        if (!validLength(rating.length_m)) return denied();
         if (!validBridleRating(kind, rating.bridle_mbl_tonnes, rating.bridle_mbl_angle_deg)) return denied();
         const selected = categories.find((row) => row.accessory_code === draft.accessory_code);
         if (isCustomLiftingCategory(draft.accessory_code) && (!selected?.name_fr || kind !== 'lifting')) return denied();

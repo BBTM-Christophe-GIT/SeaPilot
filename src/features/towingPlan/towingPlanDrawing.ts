@@ -6,7 +6,7 @@ import {
 } from './towingLayout';
 import { harbourTug } from './towingHarbourTug';
 import { planBreaking } from './towingStrength';
-import { componentLoad, swlTonnes } from './towingLoads';
+import { swlTonnes } from './towingLoads';
 import { strengthLabels } from './towingStrengthLabels';
 import { drawQuay } from './towingQuay';
 import { drawEye, drawRope, ropeDiameter } from './towingRopes';
@@ -860,10 +860,7 @@ function lineEstimates(doc: jsPDF, plan: TowingDraft) {
 }
 
 function printedCapacity(row: Marker) {
-  const label = markerCapacity(row);
-  if (!label.startsWith('≈ ') || row.symbol === 'winch') return label;
-  const { estimatedCapacity } = componentLoad(row, row.capacity ? undefined : row.items[0]);
-  return label.replace(/^≈ /, estimatedCapacity ? 'est. ' : 'arr. ');
+  return markerCapacity(row).replace(/^≈ /, 'arr. ');
 }
 
 function schedule(doc: jsPDF, trains: Marker[][], designs: SymbolDesigns,
@@ -882,7 +879,7 @@ function schedule(doc: jsPDF, trains: Marker[][], designs: SymbolDesigns,
   fill(x, top, width, header, offset ? sea : ink);
   ['REP.', 'N° REGISTRE', 'DÉSIGNATION', 'CMU / SWL', 'CMR / MBL', 'LONGUEUR'].forEach((label, index) =>
     text(label, index === 2 ? labelX : centerX(index), top + 3.8, 6.1, true, paper, index === 2 ? 'left' : 'center'));
-  let estimates = false;
+  const notes = { rounded: false, projected: false };
   rows.forEach(({ row, bridle: lineBridle }, i) => {
     const y = top + header + i * rowH, center = y + rowH / 2;
     if (i % 2) fill(x, y, width, rowH, '#F1F6F9');
@@ -914,7 +911,8 @@ function schedule(doc: jsPDF, trains: Marker[][], designs: SymbolDesigns,
     // is not a breaking load, even if it is written in the same units.
     const breaking = row.symbol === 'winch' ? ['-'] : row.items.length === 2 && !row.breaking && row.symbol !== 'bridle'
       ? row.items.map(item => planBreaking({ ...row, items: [item] }, lineBridle)) : [planBreaking(row, lineBridle)];
-    if ([...capacities, ...breaking].some(value => /^(est\.|arr\.|≈|<)/i.test(value))) estimates = true;
+    notes.rounded ||= capacities.some(value => /^(arr\.|<)/.test(value));
+    notes.projected ||= breaking.some(value => value.startsWith('≈'));
     cell(4, breaking);
     const metres = (n?: number) => n ? n.toLocaleString('fr-FR', { maximumFractionDigits: 4 }) + ' m' : '';
     const bridle = row.symbol === 'bridle' ? row.bridle : undefined;
@@ -924,7 +922,7 @@ function schedule(doc: jsPDF, trains: Marker[][], designs: SymbolDesigns,
   });
   for (const xx of cols.slice(1, -1)) line(xx, top + header, xx, bottom, .15);
   box(x, top, width, height, .26, ink);
-  return estimates;
+  return notes;
 }
 
 function gearSchedule(doc: jsPDF, gear: GearMarker[], compact: boolean) {
@@ -950,7 +948,7 @@ function gearSchedule(doc: jsPDF, gear: GearMarker[], compact: boolean) {
     text(details || '-', divider + 2, y, size, false, detail, 'left', right - divider - 23);
     // Vessel equipment is free text. Only a value with an explicit tonne unit can be rounded.
     const tonnes = /t\s*$/.test(swl) ? swlTonnes(swl) : undefined;
-    const displayed = formatWorkingTonnes(tonnes, false);
+    const displayed = formatWorkingTonnes(tonnes);
     rounded ||= /^[≈<]/.test(displayed);
     text(displayed.replace(/^≈ /, 'arr. ') || swl || '-', right - 10, y, size, false, ink, 'center', 17);
   });
@@ -1027,15 +1025,17 @@ export async function makeTowingDrawing(plan: TowingDraft, drawing?: Uint8Array,
   legend(doc, plan, !!(plan.gear?.length || plan.secondTrain), designs, sheet.main.side);
   const roundedGear = plan.gear?.length && gearSchedule(doc, plan.gear, !!plan.secondTrain);
   if (plan.showStrength === true) lineEstimates(doc, plan);
-  let hasEstimates: boolean;
+  const tables: ReturnType<typeof schedule>[] = [];
   if (plan.secondTrain && plan.secondTug) {
     const first = [plan.markers, ...plan.extraLines ?? []];
     const x = plan.gear?.length ? 192 : 144;
     const width = (407 - x - 4) / 2;
-    const primary = schedule(doc, first, designs, x, width, 0, plan.vessel);
-    const second = schedule(doc, [plan.secondTrain], designs, x + width + 4, width, first.flat().length, plan.secondTug.name);
-    hasEstimates = primary || second;
-  } else hasEstimates = schedule(doc, planLines(plan), designs);
-  if (hasEstimates || roundedGear) text('CMU en tonnes entières · Arr. = valeur saisie arrondie · Est. = calcul indicatif · Vérifier les données du fabricant et le montage', 407, 287.8, 6.5, true, detail, 'right');
+    tables.push(schedule(doc, first, designs, x, width, 0, plan.vessel));
+    tables.push(schedule(doc, [plan.secondTrain], designs, x + width + 4, width, first.flat().length, plan.secondTug.name));
+  } else tables.push(schedule(doc, planLines(plan), designs));
+  const notes = [];
+  if (roundedGear || tables.some(table => table.rounded)) notes.push('CMU en tonnes entières · Arr. = valeur saisie arrondie');
+  if (tables.some(table => table.projected)) notes.push('Est. = calcul indicatif de la patte d’oie');
+  if (notes.length) text([...notes, 'Vérifier les données du fabricant et le montage'].join(' · '), 407, 287.8, 6.5, true, detail, 'right');
   return new Uint8Array(doc.output('arraybuffer'));
 }

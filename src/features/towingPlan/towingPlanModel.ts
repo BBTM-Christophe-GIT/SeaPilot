@@ -20,7 +20,6 @@ export interface Equipment {
   description: string;
   swl: string;
   mbl?: string;
-  factor?: number;
   lengthM?: number;
   adjustment?: LoadAdjustment;
   // Resultant load documented for the two-leg configuration, in tf.
@@ -68,7 +67,6 @@ export interface Marker {
   details: string;
   capacity: string;
   breaking: string;
-  factor?: number;
   lengthM?: number;
   bridle?: Bridle;
   manualSymbol?: boolean;
@@ -204,7 +202,7 @@ export function equipmentSnapshot(item: TowingPlanItem): Equipment {
     id: item.id, reference: item.reference, kind: item.kind, service: item.service_version ?? 1,
     assignment: item.assignment_version ?? 1, description: item.description || item.material_type,
     swl: forceLabel(item.swl_tonnes, 't'), mbl: forceLabel(item.mbl_tonnes, 'tf'),
-    factor: item.mbl_factor ?? 5, lengthM: item.length_m ?? undefined,
+    lengthM: item.length_m ?? undefined,
     ...(item.kind === 'lifting' && item.bridle_mbl_tonnes != null && {
       bridleMbl: item.bridle_mbl_tonnes, bridleMblAngle: item.bridle_mbl_angle_deg ?? undefined,
     }),
@@ -222,7 +220,7 @@ export function sharedLength(items: Equipment[]) {
 }
 
 export function selectEquipment(row: Marker, items: Equipment[]): Marker {
-  return { ...row, items, details: '', capacity: '', breaking: '', factor: undefined,
+  return { ...row, items, details: '', capacity: '', breaking: '',
     lengthM: row.symbol === 'bridle' ? undefined : sharedLength(items) };
 }
 
@@ -297,7 +295,6 @@ function validTarget(target: TowTarget) {
 function validRow(row: Marker, index: number) {
   return row && Object.hasOwn(symbols, row.symbol) && Array.isArray(row.items)
     && row.items.length <= 2 && [row.name, row.details, row.capacity, row.breaking].every(field => typeof field === 'string')
-    && (row.factor === undefined || (Number.isFinite(row.factor) && row.factor >= 1))
     && (row.lengthM === undefined || (row.symbol !== 'winch' && row.symbol !== 'bridle'
       && Number.isFinite(row.lengthM) && row.lengthM > 0 && row.lengthM <= 100000))
     && (row.symbol !== 'bridle' || index === 0)
@@ -309,7 +306,6 @@ function validRow(row: Marker, index: number) {
       && typeof row.bridle === 'object' && !Array.isArray(row.bridle) && !bridleError(row)))
     && row.items.every((item: Equipment) => item && Number.isSafeInteger(item.id)
       && (item.mbl === undefined || typeof item.mbl === 'string')
-      && (item.factor === undefined || (Number.isFinite(item.factor) && item.factor >= 1))
       && (item.lengthM === undefined || (Number.isFinite(item.lengthM) && item.lengthM > 0 && item.lengthM <= 100000))
       && validAdjustment(item.adjustment)
       && (item.bridleMbl === undefined || (item.kind === 'lifting' && Number.isFinite(item.bridleMbl) && item.bridleMbl > 0))

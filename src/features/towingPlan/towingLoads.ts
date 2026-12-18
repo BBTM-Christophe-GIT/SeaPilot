@@ -1,4 +1,4 @@
-import { convertBreakingLoad, displayLoad, estimatedBreakingLoad, estimatedWorkingLoad, formatWorkingTonnes } from '../lifting/liftingModel';
+import { convertBreakingLoad, displayLoad, formatWorkingTonnes } from '../lifting/liftingModel';
 import type { Equipment, Marker } from './towingPlanModel';
 
 // Registry snapshots use French decimal commas and narrow non-breaking spaces.
@@ -34,14 +34,11 @@ export function swlTonnes(value: string) {
 
 export interface LoadAdjustment {
   capacity?: string;
-  // Empty string requests automatic calculation instead of the registry value.
   breaking?: string;
-  factor?: number;
 }
 
 export function validAdjustment(value?: LoadAdjustment) {
   return value === undefined || (!!value && typeof value === 'object' && !Array.isArray(value)
-    && (value.factor === undefined || (Number.isFinite(value.factor) && value.factor >= 1))
     && (value.capacity === undefined || typeof value.capacity === 'string')
     && (value.breaking === undefined || typeof value.breaking === 'string'));
 }
@@ -49,20 +46,10 @@ export function validAdjustment(value?: LoadAdjustment) {
 // Source fields stay immutable for export checks. Adjustments belong to the
 // saved plan only and apply separately to the two items of a single marker.
 export function componentLoad(row: Marker, item?: Equipment) {
-  const explicitCapacity = item?.adjustment?.capacity ?? (row.capacity || item?.swl || '');
-  const factor = item?.adjustment?.factor ?? row.factor ?? item?.factor ?? 5;
+  const capacity = item?.adjustment?.capacity ?? (row.capacity || item?.swl || '');
   const specific = row.junction && item?.bridleMbl != null ? forceLabel(item.bridleMbl, 'tf') : '';
-  const input = item?.adjustment?.breaking ?? (specific || item?.mbl || (!item || row.items.length === 1 ? row.breaking : ''));
-  // Only derive a missing value from the explicit opposite field. Neither
-  // a winch brake nor a projected pair of legs is an individual rating.
-  const component = row.symbol !== 'winch' && (row.symbol !== 'bridle' || !!item);
-  const computed = component ? estimatedBreakingLoad(swlTonnes(explicitCapacity), factor) : null;
-  const working = component ? estimatedWorkingLoad(tonnesForce(input), factor) : null;
-  const automatic = !input && computed != null;
-  const estimatedCapacity = !explicitCapacity && working != null;
-  const capacity = explicitCapacity || forceLabel(working, 't');
-  const breaking = input || forceLabel(computed, 'tf');
-  return { capacity, factor, breaking, automatic, estimatedCapacity, computed, working };
+  const breaking = item?.adjustment?.breaking ?? (specific || item?.mbl || (!item || row.items.length === 1 ? row.breaking : ''));
+  return { capacity, breaking };
 }
 
 // Compact French labels for display only. Keep the unrounded source in the
@@ -73,11 +60,10 @@ export function planForce(value: string, unit: 't' | 'tf', digits = 3) {
 }
 
 export function loadLabel(row: Marker, item?: Equipment) {
-  const { breaking, automatic } = componentLoad(row, item);
-  return (automatic ? '≈ ' : '') + planForce(breaking, 'tf');
+  return planForce(componentLoad(row, item).breaking, 'tf');
 }
 
 export function capacityLabel(row: Marker, item?: Equipment) {
-  const { capacity, estimatedCapacity } = componentLoad(row, item);
-  return formatWorkingTonnes(swlTonnes(capacity), estimatedCapacity) || capacity;
+  const { capacity } = componentLoad(row, item);
+  return formatWorkingTonnes(swlTonnes(capacity)) || capacity;
 }

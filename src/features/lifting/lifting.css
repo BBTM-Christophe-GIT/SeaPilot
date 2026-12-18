@@ -47,14 +47,6 @@
 }
 .lifting-breaking label { grid-column: 1 / -1; }
 .lifting-breaking input { min-width: 0; }
-.lifting-rating-help {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--sp-space-2);
-  margin-top: var(--sp-space-1);
-}
-.lifting-rating-help small { overflow-wrap: anywhere; }
 .lifting-item .lifting-cmu {
   display: flex;
   flex-wrap: wrap;
