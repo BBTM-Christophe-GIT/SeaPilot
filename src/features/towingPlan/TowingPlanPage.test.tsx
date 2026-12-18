@@ -207,14 +207,14 @@ describe('Éditeur du plan de remorquage', () => {
     await screen.findByText('Symboles enregistrés pour la société.');
     expect(saveSymbols).toHaveBeenCalledWith(client, 1, { 'lifting:SH': 'plate' });
     fireEvent.click(button('Ajouter une ligne'));
-    fireEvent.click(screen.getByRole('checkbox', { name: /101/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^101/ }));
     expect(screen.getByLabelText('CMU / SWL')).toHaveValue('1,25 t');
     expect(screen.getByLabelText('CRM / MBL')).toHaveValue('7,5 tf');
     expect(screen.getByLabelText('Nom du repère')).toHaveValue('Plaque triangulaire');
     fireEvent.click(button('Appliquer'));
     expect(button(/07.*Plaque triangulaire/)).toHaveTextContent('101');
     fireEvent.click(button(/02.*Manille lyre/));
-    expect(screen.getByRole('checkbox', { name: /101/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^101/ })).toBeDisabled();
     fireEvent.click(button('Annuler'));
     change(screen.getByLabelText('Ligne à régler'), '1');
     expect(screen.queryByLabelText('Angle graphique en degrés')).not.toBeInTheDocument();
@@ -601,14 +601,17 @@ describe('Éditeur du plan de remorquage', () => {
     expect(displayedPlan()?.vessel).toBe(rozel.name);
   });
 
-  it('affiche la résistance par défaut et conserve le choix d’affichage dans le dessin et la version', async () => {
+  it('masque la résistance par défaut et conserve le choix d’affichage dans le dessin et la version', async () => {
     const markers = [{ ...marker('wire'), lengthM: 80, breaking: '12,5 tf' }, marker('winch')];
     const payload = { ...newTowingPlan(rozel.name), markers };
     vi.mocked(loadPlanHistory).mockResolvedValue({ versions: [{ ...version(1), payload }], local: false });
     mount({}, '/?navire=2&plan=plan-rozel');
     const checkbox = () => screen.getByRole('checkbox', { name: 'Afficher l’estimation sur le plan' });
-    await screen.findByText('Ligne 01 · 12,5 tf');
-    expect(checkbox()).toBeChecked();
+    await screen.findByLabelText('Afficher l’estimation sur le plan');
+    expect(screen.queryByText('Ligne 01 · 12,5 tf')).not.toBeInTheDocument();
+    expect(checkbox()).not.toBeChecked();
+    fireEvent.click(checkbox());
+    expect(screen.getByText('Ligne 01 · 12,5 tf')).toBeVisible();
     fireEvent.click(checkbox());
     await waitFor(() => expect(displayedPlan()?.showStrength).toBe(false));
     const [hidden] = await previewPdf();
@@ -830,18 +833,21 @@ describe('Éditeur du plan de remorquage', () => {
     fireEvent.click(button(/02.*Manille lyre/));
     const dialog = within(screen.getByRole('dialog', { name: 'Modifier le repère' }));
     change(dialog.getByLabelText('Inventaire'), 'lifting');
-    expect(dialog.queryByRole('checkbox', { name: /103/ })).not.toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: /^103/ })).not.toBeInTheDocument();
     change(dialog.getByRole('searchbox'), 'rep-a');
-    expect(dialog.getAllByRole('checkbox')).toHaveLength(1);
-    fireEvent.click(dialog.getByRole('checkbox', { name: /101/ }));
+    expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(dialog.getAllByRole('button', { name: /^10/ })).toHaveLength(1);
+    fireEvent.click(dialog.getByRole('button', { name: /^101/ }));
     change(dialog.getByRole('searchbox'), '');
-    fireEvent.click(dialog.getByRole('checkbox', { name: /102/ }));
+    fireEvent.click(dialog.getByRole('button', { name: /^102/ }));
     change(dialog.getByLabelText('Inventaire'), '');
-    expect(dialog.getByRole('checkbox', { name: /103/ })).toBeDisabled();
+    fireEvent.click(dialog.getByRole('button', { name: /Autres remorques/ }));
+    expect(dialog.getByRole('button', { name: /^103/ })).toBeDisabled();
     fireEvent.click(button('Appliquer'));
     expect(button(/02.*Manille lyre/)).toHaveTextContent('101 / 102');
     fireEvent.click(button(/04.*Manille lyre/));
-    expect(screen.getByRole('checkbox', { name: /101/ })).toBeDisabled();
+    fireEvent.click(button(/Manilles.*Levage/));
+    expect(screen.getByRole('button', { name: /^101/ })).toBeDisabled();
     fireEvent.click(button('Annuler'));
     fireEvent.click(button('Enregistrer V01'));
     await screen.findByText('Version 01 enregistrée.');

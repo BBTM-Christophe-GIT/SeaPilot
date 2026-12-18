@@ -4,6 +4,7 @@ import {
   type Frame, type Lane, type Projection, type SheetLayout,
 } from './towingLayout';
 import { harbourTug } from './towingHarbourTug';
+import { planBreaking } from './towingStrength';
 import { strengthLabels } from './towingStrengthLabels';
 import { drawQuay } from './towingQuay';
 import { drawEye, drawRope, ropeDiameter } from './towingRopes';
@@ -25,7 +26,7 @@ const warning = '#A82D1B';
 const degrees = (value: number) => value.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + '°';
 
 function clean(value: string) {
-  return value.replace(/[\u00a0\u202f]/g, ' ').replace(/[\u2010-\u2014]/g, '-')
+  return value.replace(/[\u00a0\u202f]/g, ' ').replace(/[\u2010-\u2014]/g, '-').replace(/≈/g, 'est. ')
     .replace(/[’‘]/g, "'").replace(/[^\x20-\xff]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
@@ -207,7 +208,10 @@ function legend(doc: jsPDF, plan: TowingDraft, strip: boolean, designs: SymbolDe
   if (!kinds.length) return;
   const twoColumns = kinds.length > 3;
   const leftCount = twoColumns ? Math.min(4, Math.ceil(kinds.length / 2)) : kinds.length;
-  const step = Math.min(66, 394 / kinds.length);
+  // When the line estimates are enabled, share the strip above the tables.
+  const stacked = strip && plan.showStrength === true;
+  const legendWidth = plan.secondTrain ? 209 : 258;
+  const step = stacked ? legendWidth / kinds.length : Math.min(66, 394 / kinds.length);
   if (!strip) {
     fill(144, 231.5, 127, 6, ink);
     text('LÉGENDE DES SYMBOLES', 147, 235.3, 6.1, true, paper);
@@ -218,8 +222,8 @@ function legend(doc: jsPDF, plan: TowingDraft, strip: boolean, designs: SymbolDe
     const right = i >= leftCount;
     const count = right ? kinds.length - leftCount : leftCount;
     const columnX = twoColumns ? 149 + (right ? 63.5 : 0) : 181;
-    const x = strip ? 187 + (i - (kinds.length - 1) / 2) * step : columnX;
-    const y = strip ? 222 : 237.5 + ((right ? i - leftCount : i) + .5) * 47.5 / count;
+    const x = stacked ? 13 + (i + .5) * step - 10.5 : strip ? 187 + (i - (kinds.length - 1) / 2) * step : columnX;
+    const y = stacked ? 219 : strip ? 222 : 237.5 + ((right ? i - leftCount : i) + .5) * 47.5 / count;
     const image = kind !== 'winch' && designs[kind]?.image;
     if (image) {
       symbolImage(doc, kind, image, x + 10.5, y, 21, 8);
@@ -235,7 +239,8 @@ function legend(doc: jsPDF, plan: TowingDraft, strip: boolean, designs: SymbolDe
     } else {
       fitting(doc, kind, x, y, 21, designs);
     }
-    text(symbolLabel(kind, designs), x + (strip ? 23.5 : 26), y + .9, strip ? 7 : 8, true, ink, 'left', strip ? Math.min(23, step - 24) : 33);
+    if (stacked) text(symbolLabel(kind, designs), x + 10.5, 226.3, 7, true, ink, 'center', step - 2);
+    else text(symbolLabel(kind, designs), x + (strip ? 23.5 : 26), y + .9, strip ? 7 : 8, true, ink, 'left', strip ? Math.min(23, step - 24) : 33);
   });
 }
 
@@ -829,22 +834,47 @@ function diagram(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, designs: Sym
   } else caption(plan.vessel, tug.x, right + 2, 403);
 }
 
-function schedule(doc: jsPDF, rows: Marker[], designs: SymbolDesigns,
+function lineEstimates(doc: jsPDF, plan: TowingDraft) {
+  const { text, fill, line } = tools(doc);
+  const results = strengthLabels(plan);
+  const dual = !!plan.secondTrain;
+  const x = dual ? 227 : 276;
+  const width = 407 - x;
+  const columns = dual ? 2 : 1;
+  const bottom = dual ? 226.8 : 230;
+  const rowH = (bottom - 219.8) / Math.ceil(results.length / columns);
+  const cellW = width / columns;
+  fill(x, 215.2, width, bottom - 215.2, '#F1F6F9');
+  line(x, 215.2, 407, 215.2, .35, blue);
+  text('RUPTURE ESTIMÉE · TRACTION STATIQUE ÉQUILIBRÉE', x + 1.5, 218.5, 7.3, true, blue, 'left', 67);
+  text('Hors poussée, treuil et points fixes · Valeur non certifiée', 405.5, 218.5, 6.5, false, detail, 'right', width - 73);
+  if (dual) line(x + cellW, 219.8, x + cellW, bottom - .5, .15);
+  results.forEach(({ line: label, value, note }, i) => {
+    const left = x + (i % columns) * cellW;
+    const y = 219.8 + (Math.floor(i / columns) + .5) * rowH + .8;
+    text(label + ' · ' + value, left + 1.5, y, 7.5, true, ink, 'left', 33);
+    text(note, left + 36, y, 7, false, detail, 'left', cellW - 37.5);
+  });
+}
+
+function schedule(doc: jsPDF, trains: Marker[][], designs: SymbolDesigns,
   x = 276, width = 131, offset = 0, vessel?: string) {
   const { text, line, fill, box } = tools(doc);
-  // Half the original 262 × 107 mm, anchored to the same lower right corner.
+  // Keep the bridle of each individual line, including additional lines.
+  const rows = trains.flatMap(train => train.map(row => ({ row, bridle: train[0].symbol === 'bridle' ? train[0] : undefined })));
   const height = 53.5, right = x + width, bottom = 285;
   const top = bottom - height, header = 6;
   if (vessel) text('TRAIN DE REMORQUE  /  ' + vessel, x, top - 1.4, 7.7, true, offset ? sea : blue, 'left', width);
   const rowH = (height - header) / rows.length;
-  const cols = [x, x + 9, x + 25, right - 36, right - 18, right];
+  const cols = [x, x + 9, x + 25, right - 54, right - 38, right - 18, right];
   const centerX = (n: number) => (cols[n] + cols[n + 1]) / 2;
   const labelX = cols[2] + 1.5;
   const labelWidth = cols[3] - labelX - 1.5;
   fill(x, top, width, header, offset ? sea : ink);
-  ['REP.', 'N° REGISTRE', 'DÉSIGNATION', 'CMU / SWL', 'LONGUEUR'].forEach((label, index) =>
+  ['REP.', 'N° REGISTRE', 'DÉSIGNATION', 'CMU / SWL', 'CMR / MBL', 'LONGUEUR'].forEach((label, index) =>
     text(label, index === 2 ? labelX : centerX(index), top + 3.8, 6.1, true, paper, index === 2 ? 'left' : 'center'));
-  rows.forEach((row, i) => {
+  let estimates = false;
+  rows.forEach(({ row, bridle: lineBridle }, i) => {
     const y = top + header + i * rowH, center = y + rowH / 2;
     if (i % 2) fill(x, y, width, rowH, '#F1F6F9');
     line(x, y, right, y, .15);
@@ -854,7 +884,7 @@ function schedule(doc: jsPDF, rows: Marker[], designs: SymbolDesigns,
       const ref = column === 1;
       values.forEach((value, j) => {
         const offset = values.length > 1 ? (j ? 1.85 : -.4) : .8;
-        text(value || '-', centerX(column), center + offset, size, ref, ref ? blue : ink, 'center', ref ? 14 : 16);
+        text(value || '-', centerX(column), center + offset, size, ref, ref ? blue : ink, 'center', cols[column + 1] - cols[column] - 1.5);
       });
     }
     const label = row.symbol === 'bridle' ? bridleDescription(row, designs) : markerDetails(row);
@@ -868,40 +898,49 @@ function schedule(doc: jsPDF, rows: Marker[], designs: SymbolDesigns,
       text(lines[0], labelX, center + .8, 6.1, false, detail);
       text(lines.slice(1).join(' '), labelX, center + 3.05, 6.1, false, detail, 'left', labelWidth);
     } else if (label) text(label, labelX, center + 1.85, 6.1, false, detail, 'left', labelWidth);
-    cell(3, row.items.length === 2 && !row.capacity ? row.items.map(item => item.swl) : [markerCapacity(row)]);
+    cell(3, row.items.length === 2 && !row.capacity
+      ? row.items.map(item => markerCapacity({ ...row, items: [item] })) : [markerCapacity(row)]);
+    // The projected bridle load belongs to the assembly. A winch brake setting
+    // is not a breaking load, even if it is written in the same units.
+    const breaking = row.symbol === 'winch' ? ['-'] : row.items.length === 2 && !row.breaking && row.symbol !== 'bridle'
+      ? row.items.map(item => planBreaking({ ...row, items: [item] }, lineBridle)) : [planBreaking(row, lineBridle)];
+    if (breaking.some(value => /est\.|≈/i.test(value))) estimates = true;
+    cell(4, breaking);
     const metres = (n?: number) => n ? n.toLocaleString('fr-FR', { maximumFractionDigits: 4 }) + ' m' : '';
     const bridle = row.symbol === 'bridle' ? row.bridle : undefined;
     if (bridle?.port && bridle.starboard) {
-      cell(4, bridle.port === bridle.starboard ? ['2 × ' + metres(bridle.port)] : [metres(bridle.port), metres(bridle.starboard)]);
-    } else cell(4, [metres(row.lengthM)]);
+      cell(5, bridle.port === bridle.starboard ? ['2 × ' + metres(bridle.port)] : [metres(bridle.port), metres(bridle.starboard)]);
+    } else cell(5, [metres(row.lengthM)]);
   });
   for (const xx of cols.slice(1, -1)) line(xx, top + header, xx, bottom, .15);
   box(x, top, width, height, .26, ink);
+  return estimates;
 }
 
 function gearSchedule(doc: jsPDF, gear: GearMarker[], compact: boolean) {
   const { text, box, fill, line } = tools(doc);
+  const x = compact ? 109 : 144;
   const width = compact ? 79 : 127;
-  const divider = compact ? 183 : 199;
-  const right = 144 + width;
+  const divider = x + (compact ? 39 : 55);
+  const right = x + width;
   const rowH = 47.5 / gear.length;
   const size = rowH < 6 ? 6.2 : 7.4;
-  fill(144, 231.5, width, 6, sea);
-  text('REP.', 149, 235.3, 6.1, true, paper, 'center');
-  text('ÉQUIPEMENTS FIXES DU NAVIRE', 156, 235.3, 6.1, true, paper, 'left', divider - 157);
-  text('CARACTÉRISTIQUES', divider + 2, 235.3, 6.1, true, paper);
+  fill(x, 231.5, width, 6, sea);
+  text('REP.', x + 5, 235.3, 6.1, true, paper, 'center');
+  text(compact ? 'ÉQUIPEMENTS FIXES' : 'ÉQUIPEMENTS FIXES DU NAVIRE', x + 12, 235.3, 6.1, true, paper, 'left', divider - x - 13);
+  text(compact ? 'DÉTAILS' : 'CARACTÉRISTIQUES', divider + 2, 235.3, 6.1, true, paper);
   text('CMU', right - 10, 235.3, 6.1, true, paper, 'center');
   gear.forEach(({ name, details, swl }, index) => {
     const top = 237.5 + index * rowH, y = top + rowH / 2 + .8;
-    if (index % 2) fill(144, top, width, rowH, '#F1F6F9');
-    line(144, top, right, top, .15);
-    text(letter(index), 149, y, size, true, sea, 'center');
-    text(name, 156, y, size, true, ink, 'left', divider - 158);
+    if (index % 2) fill(x, top, width, rowH, '#F1F6F9');
+    line(x, top, right, top, .15);
+    text(letter(index), x + 5, y, size, true, sea, 'center');
+    text(name, x + 12, y, size, true, ink, 'left', divider - x - 14);
     text(details || '-', divider + 2, y, size, false, detail, 'left', right - divider - 23);
     text(swl || '-', right - 10, y, size, false, ink, 'center', 17);
   });
-  for (const x of [154, divider, right - 20]) line(x, 237.5, x, 285, .15);
-  box(144, 231.5, width, 53.5, .26, sea);
+  for (const xx of [x + 10, divider, right - 20]) line(xx, 237.5, xx, 285, .15);
+  box(x, 231.5, width, 53.5, .26, sea);
 }
 
 export async function makeTowingDrawing(plan: TowingDraft, drawing?: Uint8Array, logo?: Uint8Array,
@@ -949,46 +988,38 @@ export async function makeTowingDrawing(plan: TowingDraft, drawing?: Uint8Array,
   const scale = sheet.scale ? 'NAVIRES 1:' + sheet.scale + '  /  TRAIN HORS ÉCHELLE' : 'HORS ÉCHELLE';
   text(view + '     /     ' + scale, 403, 41, 9.5, true, detail, 'right');
   diagram(doc, plan, sheet, designs, drawing, targetImage, profileImage, targetProfileImage, secondDrawing, secondProfileImage);
-  box(13, 231.5, 126, 53.5, .26, ink);
+  const compact = !!(plan.secondTrain && plan.gear?.length);
+  const titleRight = compact ? 104 : 139;
+  const dateDivider = (13 + titleRight) / 2;
+  box(13, 231.5, titleRight - 13, 53.5, .26, ink);
   if (logo) {
     const img = doc.getImageProperties(logo);
     const k = Math.min(28 / img.width, 26 / img.height);
     doc.addImage(logo, img.fileType, 30 - img.width * k / 2, 249 - img.height * k / 2, img.width * k, img.height * k);
   } else text('BBTM', 30, 251, 16, true, ink, 'center');
   line(47, 231.5, 47, 266);
-  if (plan.showStrength !== false) {
-    text('REMORQUEUR', 51, 236.2, 8, true, detail);
-    text(plan.vessel, 51, 242.5, 15, true);
-    text('BENJAMIN BON TRAVAUX MARITIMES', 135, 242, 7.1, true, detail, 'right', 46);
-    line(47, 245, 139, 245, .2);
-    text('RUPTURE ESTIMÉE · TRACTION STATIQUE ÉQUILIBRÉE', 51, 249, 8.3, true, blue);
-    const results = strengthLabels(plan);
-    results.forEach(({ line: label, value, note }, i) => {
-      const y = results.length === 4 ? 252 + i * 2.85 : 253 + (3 - results.length) * 1.55 + i * 3.1;
-      text(label + ' · ' + value, 51, y, 7.7, true, ink, 'left', 34);
-      text(note, 86, y, 7.1, false, detail, 'left', 50);
-    });
-    text('Hors poussée, treuil et points fixes · Ni CMU ni valeur certifiée', 51, 263.6, 7.1, true, detail, 'left', 85);
-  } else {
-    text('REMORQUEUR', 52, 239.5, 9.3, true, detail);
-    text(plan.vessel, 52, 252, 21, true);
-    text('BENJAMIN BON TRAVAUX MARITIMES', 52, 260, 9.3, true, detail);
-  }
-  line(13, 266, 139, 266);
-  line(76, 266, 76, 285);
+  text('REMORQUEUR', 52, 239.5, 9.3, true, detail);
+  text(plan.vessel, 52, 252, 21, true, ink, 'left', titleRight - 56);
+  text('BENJAMIN BON TRAVAUX MARITIMES', 52, 260, 9.3, true, detail, 'left', titleRight - 56);
+  line(13, 266, titleRight, 266);
+  line(dateDivider, 266, dateDivider, 285);
   const date = plan.date.split('-').reverse().join('/');
-  for (const [pos, head, val] of [[18, 'CRÉATION', date], [81, 'VERSION', String(plan.version).padStart(2, '0')]] as const) {
+  for (const [pos, head, val] of [[18, 'CRÉATION', date], [dateDivider + 5, 'VERSION', String(plan.version).padStart(2, '0')]] as const) {
     text(head, pos, 273, 9.1, true, detail);
     text(val, pos, 280.5, 12.5, true);
   }
   legend(doc, plan, !!(plan.gear?.length || plan.secondTrain), designs, sheet.main.side);
   if (plan.gear?.length) gearSchedule(doc, plan.gear, !!plan.secondTrain);
+  if (plan.showStrength === true) lineEstimates(doc, plan);
+  let hasEstimates: boolean;
   if (plan.secondTrain && plan.secondTug) {
-    const first = [plan.markers, ...plan.extraLines ?? []].flat();
-    const x = plan.gear?.length ? 227 : 144;
+    const first = [plan.markers, ...plan.extraLines ?? []];
+    const x = plan.gear?.length ? 192 : 144;
     const width = (407 - x - 4) / 2;
-    schedule(doc, first, designs, x, width, 0, plan.vessel);
-    schedule(doc, plan.secondTrain, designs, x + width + 4, width, first.length, plan.secondTug.name);
-  } else schedule(doc, allMarkers(plan), designs);
+    const primary = schedule(doc, first, designs, x, width, 0, plan.vessel);
+    const second = schedule(doc, [plan.secondTrain], designs, x + width + 4, width, first.flat().length, plan.secondTug.name);
+    hasEstimates = primary || second;
+  } else hasEstimates = schedule(doc, planLines(plan), designs);
+  if (hasEstimates) text('Est. = calcul indicatif · Vérifier les données du fabricant et le montage', 407, 287.8, 6.5, true, detail, 'right');
   return new Uint8Array(doc.output('arraybuffer'));
 }

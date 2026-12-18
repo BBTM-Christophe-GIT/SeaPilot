@@ -1,13 +1,6 @@
 import { planLines, type TowingDraft } from './towingPlanModel';
+import { tonnesLabel } from './towingLoads';
 import { trainStrength } from './towingStrength';
-
-function tonnesLabel(tf: number) {
-  if (tf < .01) return '< 0,01 tf';
-  // Truncate the decimal representation, avoiding e.g. floor(1.15 * 100) = 114.
-  const [whole, fraction = ''] = String(tf).split('.');
-  const truncated = tf >= 1e15 ? tf : Number(whole + '.' + fraction.slice(0, 2));
-  return truncated.toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' tf';
-}
 
 export function strengthLabels(plan: TowingDraft) {
   return planLines(plan).map((rows, i) => {

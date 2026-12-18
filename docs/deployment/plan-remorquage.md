@@ -136,15 +136,17 @@ Le repère 01, centré au-dessus d’une accolade, désigne les deux brins de la
 
 ## Longueurs et résistance du train en traction
 
-Dans **Outils de conception → Train de remorque**, renseigner **Longueur (m)** sur chaque repère de câble, cordage, Dyneema ou chaîne. Pour la patte d’oie, indiquer la longueur commune des brins et leur écartement. Le tableau du PDF affiche la longueur à la place de la colonne CRM par élément. Les manilles, crocs et plaques ne demandent aucune longueur.
+Dans **Outils de conception → Train de remorque**, ajouter ou ouvrir un repère. Déplier la catégorie puis sélectionner le matériel du navire. La recherche porte sur la catégorie, le numéro, la description et la série. Elle déplie les résultats. Un matériel déjà utilisé sur un autre repère est grisé.
 
-La case **Afficher l’estimation sur le plan** est cochée par défaut. La décocher masque le résultat dans l’aperçu et le PDF. Chaque ligne a sa propre estimation en tonnes-force (tf). Le volet indique l’élément limitant ou la raison d’une estimation indisponible. Les résistances des lignes ne s’additionnent pas.
+Le repère reprend la longueur, la CMU, la charge de rupture et le coefficient de chaque matériel. Les corrections s’enregistrent dans la version du plan. **Auto** utilise le coefficient du plan. **Valeurs du registre** rétablit les charges du matériel. Pour la patte d’oie, préciser la longueur utile commune des brins et leur écartement. Deux longueurs différentes nécessitent une vérification.
+
+Le tableau en bas à droite affiche **CMU / SWL**, **CMR / MBL** et **Longueur**. Les charges estimées portent la mention « est. ». La case **Afficher l’estimation sur le plan** est désactivée par défaut. Son activation affiche la résistance estimée et le maillon faible de chaque ligne au-dessus du tableau. Les résistances des lignes ne s’additionnent pas.
 
 ### Données nécessaires
 
-La MBL (*Minimum Breaking Load*) est la [charge de rupture minimale documentée](lifting-minimum-breaking-load.md) de chaque matériel. Vérifier les certificats et l’adéquation des valeurs au montage. La CMU ne permet pas de déduire la MBL.
+La MBL (*Minimum Breaking Load*) est la [charge de rupture minimale documentée](lifting-minimum-breaking-load.md) de chaque matériel. Vérifier les certificats et l’adéquation des valeurs au montage. En l’absence de valeur saisie, le calcul propose une estimation égale à la CMU multipliée par un coefficient modifiable, initialement 5. Cette valeur ne remplace pas un certificat.
 
-- Pour une pièce simple, reprendre la valeur du registre ou saisir une valeur documentée avec son unité, par exemple `12,5 tf` ou `122,58 kN`. Le calcul utilise [1 tf = 9,80665 kN](https://www.bipm.org/en/committees/cg/cgpm/3-1901/resolution-2). Si deux valeurs coexistent, la plus faible prévaut.
+- Pour une pièce simple, reprendre la valeur du registre ou saisir une valeur documentée avec son unité, par exemple `12,5 tf` ou `122,58 kN`. Le calcul utilise [1 tf = 9,80665 kN](https://www.bipm.org/en/committees/cg/cgpm/3-1901/resolution-2). Les valeurs corrigées sur la fiche du repère sont propres au plan. Vérifier la cohérence avec les données fabricant.
 - Pour la patte d’oie, choisir deux matériels distincts avec leur MBL dans les registres. Dans **Assembler la patte d’oie**, identifier la plaque ou choisir la manille de jonction du registre de levage. Vérifier les valeurs de rupture de chaque pièce pour le montage choisi.
 - Une MBL manquante ou ambiguë, des brins de longueurs différentes, une géométrie invalide ou un dépassement de la limite d’angle saisie empêchent d’afficher un résultat chiffré.
 
@@ -162,9 +164,9 @@ Dans l’aperçu et les PDF, le milieu de l’axe de chaque manille coïncide av
 
 Dans **Assembler la patte d’oie → Connexion entre les brins**, choisir **Plaque triangulaire** (valeur par défaut des anciens plans) ou **Manille**. La manille de jonction a son propre repère, distinct des éventuelles manilles de brin et de sortie. Changer le type réinitialise la référence et les charges de cette seule pièce. En cas de jonction par manille, l’angle est conservé.
 
-La sélection reprend la **charge de rupture à deux brins** et son éventuelle limite d’angle depuis [la fiche de levage](lifting-minimum-breaking-load.md#manille-de-jonction). Le calcul reste indisponible sur cette ligne si cette valeur manque ou si l’angle calculé dépasse l’une des limites renseignées. La MBL axiale, la CMU et les valeurs manuelles du repère ne remplacent jamais cette donnée.
+L’angle fait varier la CRM équivalente des deux brins sur le plan. Il n’existe pas de réduction universelle de la charge de rupture de la manille en fonction du seul angle. La [notice du modèle de manille](https://www.thecrosbygroup.com/wp-content/uploads/catalog/2022/en-US/364.pdf) précise les conditions d’emploi et concerne la charge admissible. Vérifier sa compatibilité avant utilisation. Une valeur fabricant à deux brins conservée dans un ancien registre reste une limite, avec son éventuel angle maximal. Sinon, le calcul prend la charge axiale comme plafond théorique à vérifier pour ce montage.
 
-Pour un plan enregistré, **Actualiser la manille de jonction** reprend la fiche du même matériel dans le registre du remorqueur concerné. Enregistrer une nouvelle version pour conserver la mise à jour. Si la manille a été remplacée ou réaffectée, sélectionner de nouveau le matériel. L’export PDF ou ZIP vérifie à nouveau les données du registre et s’interrompt si la charge ou la limite a changé.
+Sur une ancienne version, reprendre les nouvelles valeurs du registre depuis le repère du même matériel. Si la pièce a été remplacée ou réaffectée, effectuer une nouvelle sélection. L’export PDF ou ZIP contrôle les sources de chaque navire et s’interrompt si la fiche a changé depuis la prévisualisation.
 
 Avec une plaque, le dessin représente les trois perçages. **Assembler la patte d’oie** permet de choisir indépendamment chaque brin et la liaison de sortie, ainsi que les manilles aux trois raccords. Cocher **Identifier la plaque** pour lui attribuer sa propre ligne dans le tableau et l’associer à un accessoire. Une plaque dessinée sans référence ne constitue pas un matériel certifié. La sortie peut aussi rejoindre directement le reste du train. Le premier repère rassemble les deux brins, dans l’ordre bâbord puis tribord. Les raccords ajoutés reçoivent leurs propres repères.
 
@@ -217,7 +219,7 @@ En prévisualisation Vercel uniquement, si la table est absente, l’application
 
 - En pousseur, contrôler le contact puis imposer une distance de 8 m. Vérifier les vues en plan et en profil, avec et sans quai, dans l’éditeur et les PDF.
 - Ajouter un remorqueur BBTM puis un générique renommé. Contrôler les deux trains, les jonctions par plaque et manille, les ancrages propres à chaque vue et les annexes. Vérifier le retrait du second train avec et sans confirmation de changement de navire. Enregistrer et rouvrir chaque version pour contrôler les sources, les noms et la géométrie.
-- Renseigner les MBL, vérifier le maillon faible puis masquer l’estimation. Contrôler que la longueur figure dans la nomenclature sans colonne de charge de rupture individuelle.
+- Renseigner les MBL, vérifier le maillon faible puis masquer l’estimation. Contrôler les colonnes de charge de rupture et de longueur, la projection selon l’angle et la mention des valeurs estimées.
 
 - Exécuter `pnpm test src/features/towingPlan/ src/features/shell/AppShellSeaOperationsNavigation.test.tsx src/App.test.tsx`, `pnpm check:design` et `pnpm build`.
 - Rejouer les migrations locales et `supabase/tests/towing_plan_versions_test.sql` pour les cinq profils. Contrôler l’isolation des sociétés et des navires, les conflits et la date de création.

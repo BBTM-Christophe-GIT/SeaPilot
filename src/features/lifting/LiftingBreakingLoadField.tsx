@@ -1,58 +1,60 @@
-import { useId } from 'react';
-import { isCustomLiftingCategory } from './liftingControls';
-import type { BridleRating } from './liftingModel';
+import { useId, useRef, useState } from 'react';
+import { estimatedBreakingLoad, formatBreakingLoad, type LiftingItem, type LiftingRatings } from './liftingModel';
 
-export function LiftingBreakingLoadField({ value, onChange }: {
-  value?: number | null;
-  onChange: (value: number | null) => void;
+export function LiftingBreakingLoadField({ swl, ratings, onChange }: {
+  swl: number | null;
+  ratings: Partial<LiftingRatings>;
+  onChange: (patch: Partial<LiftingRatings>) => void;
 }) {
   const hint = useId();
-  return <div>
-    <label>Charge de rupture minimale (MBL, tf)
-      <input type="number" min="0.001" step="any" inputMode="decimal" aria-describedby={hint}
-        placeholder="Non renseignée" value={value ?? ''}
-        onChange={(event) => onChange(event.target.value ? event.target.valueAsNumber : null)} />
+  const fieldRef = useRef<HTMLInputElement>(null);
+  const [editing, setEditing] = useState(false);
+  const { length_m: length, mbl_factor: factor = 5, mbl_tonnes: manual } = ratings;
+  const estimate = estimatedBreakingLoad(swl, factor);
+  // Only an explicit manual value is submitted as a documented MBL.
+  // Show the estimate as a placeholder while typing so it can be overwritten.
+  const value = manual ?? (editing ? '' : estimate ?? '');
+  return <>
+    <label>Longueur (m)
+      <input type="number" step="any" min="0" max="100000" inputMode="decimal" value={length ?? ''}
+        placeholder="Non renseignée" onChange={({ currentTarget: field }) => {
+          field.setCustomValidity(field.valueAsNumber <= 0 ? 'La longueur doit être supérieure à zéro.' : '');
+          onChange({ length_m: field.value ? field.valueAsNumber : null });
+        }} />
     </label>
-    <small id={hint} className="lifting-muted">En tonnes-force, selon le certificat ou la fiche du fabricant. Laisser vide si inconnue.</small>
-  </div>;
-}
-
-export function LiftingBridleLoadFields({ category, rating, hasRating, onChange }: {
-  category?: string;
-  hasRating: boolean;
-  rating: Partial<BridleRating>;
-  onChange: (value: BridleRating) => void;
-}) {
-  const loadHint = useId();
-  const angleHint = useId();
-  const { bridle_mbl_tonnes: load = null, bridle_mbl_angle_deg: angle = null } = rating;
-  if (category !== 'SH' && !isCustomLiftingCategory(category)) return null;
-
-  return <details key={category} className="lifting-span lifting-bridle-rating" open={category === 'SH' || hasRating}>
-    <summary>Manille de jonction · Patte d’oie</summary>
-    <div className="lifting-form-grid">
-      <div>
-        <label>Charge de rupture à deux brins (tf)
-          <input type="number" step="any" min="0" inputMode="decimal" aria-describedby={loadHint}
-            placeholder="Non renseignée" value={load ?? ''}
-            onChange={({ currentTarget: field }) => {
-              field.setCustomValidity(field.valueAsNumber <= 0 ? 'La charge doit être supérieure à zéro.' : '');
-              onChange({ bridle_mbl_tonnes: field.value ? field.valueAsNumber : null, bridle_mbl_angle_deg: angle });
-            }} />
-        </label>
-        <small id={loadHint} className="lifting-muted">Saisissez la résultante des deux brins donnée par le fabricant. Laissez vide si elle est inconnue.</small>
-      </div>
-      <div>
-        <label>Angle maximal entre les brins (°)
-          <input type="number" step="any" min="0" max="180" inputMode="decimal" aria-describedby={angleHint}
-            placeholder="Selon le fabricant" value={load === null ? '' : angle ?? ''} disabled={load === null}
-            onChange={({ currentTarget: field }) => {
-              field.setCustomValidity(field.valueAsNumber <= 0 || field.valueAsNumber >= 180 ? 'L’angle doit être supérieur à 0° et inférieur à 180°.' : '');
-              onChange({ bridle_mbl_tonnes: load, bridle_mbl_angle_deg: field.value ? field.valueAsNumber : null });
-            }} />
-        </label>
-        <small id={angleHint} className="lifting-muted">Laissez vide uniquement si le fabricant autorise cette valeur sans restriction d’angle.</small>
+    <label>Coefficient de sécurité
+      <input type="number" min="1" step="any" required inputMode="decimal" value={Number.isFinite(factor) ? factor : ''}
+        onChange={({ currentTarget: field }) => onChange({ mbl_factor: field.valueAsNumber })} />
+    </label>
+    <div>
+      <label>Charge de rupture minimale (CRM / MBL, tf)
+        <input ref={fieldRef} type="number" min="0" step="any" inputMode="decimal" aria-describedby={hint}
+          placeholder={estimate == null ? 'Non renseignée' : String(estimate).replace('.', ',')} value={value}
+          onFocus={() => setEditing(true)} onBlur={() => setEditing(false)}
+          onChange={({ currentTarget: field }) => {
+            field.setCustomValidity(field.valueAsNumber <= 0 ? 'La charge doit être supérieure à zéro.' : '');
+            onChange({ mbl_tonnes: field.value ? field.valueAsNumber : null });
+          }} />
+      </label>
+      <div className="lifting-rating-help">
+        <small id={hint} className="lifting-muted" aria-live="polite">
+          {manual != null ? 'Valeur saisie prioritaire.' : estimate != null
+            ? `Estimation · CMU × ${String(factor).replace('.', ',')} = ${formatBreakingLoad(estimate)}. À vérifier sur le certificat.`
+            : 'Renseignez la CMU pour une estimation ou saisissez la valeur documentée en tonnes-force.'}
+        </small>
+        {manual != null && <button type="button" className="sp-button sp-button--secondary"
+          onClick={() => { fieldRef.current?.setCustomValidity(''); onChange({ mbl_tonnes: null }); }}>Calcul automatique</button>}
       </div>
     </div>
-  </details>;
+  </>;
+}
+
+export function LiftingItemRatings({ item }: { item: LiftingItem }) {
+  const mbl = item.mbl_tonnes ?? estimatedBreakingLoad(item.swl_tonnes, item.mbl_factor);
+  const estimated = mbl != null && item.mbl_tonnes == null;
+  return <div className="lifting-cmu">
+    <div><span>CMU</span><strong>{item.swl_tonnes == null ? '—' : `${String(item.swl_tonnes).replace('.', ',')} t`}</strong></div>
+    <div><span title="Charge de rupture minimale">{estimated ? 'MBL estimée' : 'MBL'}</span><strong>{formatBreakingLoad(mbl) || '—'}</strong></div>
+    {item.length_m != null && <div><span>Longueur</span><strong>{String(item.length_m).replace('.', ',')} m</strong></div>}
+  </div>;
 }

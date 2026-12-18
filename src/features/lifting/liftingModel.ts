@@ -29,9 +29,16 @@ export interface BridleRating {
   bridle_mbl_angle_deg: number | null;
 }
 export const noBridleRating: BridleRating = { bridle_mbl_tonnes: null, bridle_mbl_angle_deg: null };
-export interface LiftingItem extends Partial<BridleRating> {
+export interface LiftingRatings {
+  length_m: number | null;
+  mbl_factor: number;
+  mbl_tonnes: number | null;
+}
+export const defaultLiftingRatings: LiftingRatings = { length_m: null, mbl_factor: 5, mbl_tonnes: null };
+
+export interface LiftingItem extends Partial<BridleRating>, Partial<LiftingRatings> {
   id: number; company_id: number; vessel_id: number; kind: LiftingKind; reference: string;
-  material_type: string; description: string; swl_tonnes: number | null; mbl_tonnes?: number | null; serial_number: string;
+  material_type: string; description: string; swl_tonnes: number | null; serial_number: string;
   location: string; notes: string; active: boolean; source_label: string; updated_at: string;
   legacy_reference?: string;
   added_on?: string;
@@ -48,7 +55,7 @@ export interface LiftingItem extends Partial<BridleRating> {
   source_key?: string | null;
   source_data?: { source_id: string; commissioned_on?: string | null; last_inspected_on?: string | null; valid_until?: string | null; inspection_frequency?: string | null; action?: string | null; control_accredited?: boolean | null; emergency_towing?: boolean | null };
 }
-export type ItemDraft = Pick<LiftingItem, 'reference' | 'material_type' | 'accessory_code' | 'description' | 'swl_tonnes' | 'mbl_tonnes' | keyof BridleRating | 'serial_number' | 'location' | 'notes' | 'towing_type' | 'commissioned_on'>;
+export type ItemDraft = Pick<LiftingItem, 'reference' | 'material_type' | 'accessory_code' | 'description' | 'swl_tonnes' | keyof LiftingRatings | 'serial_number' | 'location' | 'notes' | 'towing_type' | 'commissioned_on'>;
 export interface InspectionEntry {
   id: number; inspection_id: number; item_id: number; item_snapshot: LiftingItem;
   condition: ItemCondition; checks: Partial<Record<CheckKey, CheckValue>>; observations: string;
@@ -63,9 +70,6 @@ export interface LiftingInspection {
 }
 export function canManageLifting(roles: RoleKey[]): boolean {
   return roles.some((role) => ['admin', 'direction', 'armement'].includes(role));
-}
-export function canRemoveLiftingItem(roles: RoleKey[]): boolean {
-  return canManageLifting(roles) || roles.includes('capitaine');
 }
 export function emptyChecks(): Partial<Record<CheckKey, CheckValue>> {
   return Object.fromEntries(CHECK_KEYS.map((key) => [key, 'pending']));
@@ -86,8 +90,24 @@ export function entryUnsatisfactory(entry: InspectionEntry): boolean {
   return entryControlKeys(entry).some((key) => entry.checks[key] === 'defect');
 }
 export function blankItem(kind: LiftingKind): ItemDraft {
-  return { reference: '', material_type: kind === 'towing' ? 'Remorque' : 'Élingues / Sangles textiles', towing_type: kind === 'towing' ? 'textile_line' : null, description: '', swl_tonnes: null, mbl_tonnes: null, ...noBridleRating, serial_number: '', location: '', notes: '' };
+  return { reference: '', material_type: kind === 'towing' ? 'Remorque' : 'Élingues / Sangles textiles', towing_type: kind === 'towing' ? 'textile_line' : null, description: '', swl_tonnes: null, ...defaultLiftingRatings, serial_number: '', location: '', notes: '' };
 }
+// CMU is entered as tonnes at standard gravity, so the numerical load in tf
+// is identical. Multiply decimal significands before converting back to a
+// number to avoid e.g. 0.29 × 5 being rendered or truncated as 1.44 tf.
+export function estimatedBreakingLoad(swl: number | null | undefined, factor = 5): number | null {
+  if (swl == null || !Number.isFinite(swl) || swl <= 0 || !Number.isFinite(factor) || factor < 1) return null;
+  const decimal = (n: number) => {
+    const [digits, power = '0'] = String(n).split('e');
+    const [whole, fraction = ''] = digits.split('.');
+    return { value: BigInt(whole + fraction), exponent: Number(power) - fraction.length };
+  };
+  const load = decimal(swl);
+  const multiplier = decimal(factor);
+  const result = Number(`${load.value * multiplier.value}e${load.exponent + multiplier.exponent}`);
+  return Number.isFinite(result) ? result : null;
+}
+
 export function formatBreakingLoad(value: number | null | undefined) {
   return value == null ? '' : `${String(value).replace('.', ',')} tf`;
 }

@@ -68,8 +68,10 @@ it('conserve le navire, la date et la version sur une page A3 paysage avec le ta
   const labels = Array.from(stream.matchAll(/\(([^()]*)\)\s*Tj/g), match => match[1]);
   expect(labels).toEqual(expect.arrayContaining([
     'LE ROZEL', '28/10/2026', 'VERSION', '47',
-    'DÉSIGNATION', 'CMU / SWL', 'LONGUEUR', 'Manille lyre', 'Treuil de remorquage',
+    'DÉSIGNATION', 'CMU / SWL', 'CMR / MBL', 'LONGUEUR', 'Manille lyre', 'Treuil de remorquage',
   ]));
+  expect(labels.slice(labels.indexOf('CMU / SWL'), labels.indexOf('LONGUEUR') + 1)).toEqual(['CMU / SWL', 'CMR / MBL', 'LONGUEUR']);
+  expect(stream).not.toContain('RUPTURE ESTIMÉE');
   const text = labels.join(' ').toUpperCase();
   expect(text).not.toMatch(/IDENTIFICATION DU PLAN|\bFORMAT\b|\bA3\b|OBSERVATIONS|PR[ÉE]VERSION|POUR V[ÉE]RIFICATION/);
   expect(labels[labels.indexOf('TRAIN DE REMORQUE') + 1]).toBe('LE ROZEL');
@@ -339,7 +341,9 @@ it('relie trois lignes au même point et conserve dix repères et les valeurs in
   ]));
   const refs = Array.from({ length: 10 }, (_, n) => String(n + 1).padStart(2, '0'));
   expect(labels.slice(0, labels.indexOf('BOUÉE B4')).filter(s => /^\d\d$/.test(s))).toEqual(refs);
-  expect(labels).not.toContain('CRM / MBL');
+  // An invalid bridle has no projected MBL. Individual leg values never
+  // stand in for the resultant of the two legs.
+  expect(labels).toContain('CMR / MBL');
   expect(labels).not.toContain('28,45 tf');
   expect(labels).not.toContain('40,33 tf');
   const table = labels.slice(labels.indexOf('LONGUEUR') + 1);
@@ -691,9 +695,55 @@ it('relie les deux manilles aux trous de la plaque sur les brins orientés, sans
   expect(legs[3][7].match(/h\nB/g)?.length).toBeGreaterThan(1); // chain links
 });
 
-it('place le pousseur, personnalise le second remorqueur et masque l’estimation à la demande', async () => {
+it('sépare les charges des deux pièces et affiche la résultante des brins sans activer le bilan du train', async () => {
+  const plan = newTowingPlan('SUROIT');
+  const common = { kind: 'lifting', assignment: 1, service: 1, description: 'Essai', swl: '2 t' } as const;
+  const bridle = { ...marker('bridle'), bridle: { port: 15, starboard: 15, spacing: 15 },
+    items: [{ ...common, id: 1, reference: 'B1' }, { ...common, id: 2, reference: 'B2', mbl: '15 tf' }] };
+  const pair = { ...marker('shackle'), lengthM: .25, items: [
+    { ...common, id: 3, reference: 'M1', adjustment: { capacity: '5 t', factor: 6 } },
+    { ...common, id: 4, reference: 'M2', mbl: '50 tf', adjustment: { breaking: '28,45 tf' } },
+  ] };
+  plan.markers = [bridle, { ...marker('plate'), breaking: '22 tf' }, pair, marker('winch')];
+  const page = async () => drawingStream((await PDFDocument.load(await makeTowingDrawing(plan))).getPage(0));
+  const first = await page();
+  expect(first).not.toContain('RUPTURE ESTIMÉE');
+  expect(first).toContain('(est. 17,32 tf) Tj');
+  expect(first).toContain('(2 × 15 m) Tj');
+  expect(first).toContain('Est. = calcul indicatif');
+  const labels = Array.from(first.matchAll(/\(([^()]*)\)\s*Tj/g), match => match[1]);
+  expect(labels.slice(labels.indexOf('M1'), labels.indexOf('0,25 m') + 1)).toEqual([
+    'M1', 'M2', 'Manille', 'Essai', '5 t', '2 t', 'est. 30 tf', '28,45 tf', '0,25 m',
+  ]);
+  plan.showStrength = true;
+  bridle.bridle.spacing = 18;
+  const second = await page();
+  expect(second).toContain('(est. 16 tf) Tj');
+  expect(second).toContain('(Ligne 01 · 16 tf) Tj');
+  expect(second).toContain('Limité par Brin bâbord · B1');
+});
+
+it('utilise l’angle de chaque ligne pour sa jonction et conserve deux matériels distincts dans le tableau', async () => {
+  const plan = newTowingPlan('SUROIT');
+  const component = { kind: 'lifting', assignment: 1, service: 1, description: 'Manille', swl: '8 t', bridleMblAngle: 60 } as const;
+  const line = (id: number, spacing: number, bridleMbl: number) => [
+    { ...marker('bridle'), bridle: { port: 15, starboard: 15, spacing } },
+    { ...marker('shackle'), junction: 'shackle' as const, items: [{ ...component, id, reference: 'R' + id, bridleMbl }] },
+  ];
+  plan.markers = [...line(1, 15, 30), marker('winch')];
+  plan.extraLines = [line(2, 20, 33)];
+  const pdf = await PDFDocument.load(await makeTowingDrawing(plan));
+  const table = drawingStream(pdf.getPage(0)).split('(LONGUEUR) Tj')[1];
+  expect(table).toContain('(R1) Tj');
+  expect(table).toContain('(R2) Tj');
+  expect(table).toContain('(30 tf) Tj');
+  expect(table).not.toContain('33 tf');
+});
+
+it('place le pousseur, personnalise le second remorqueur et affiche l’estimation sur demande', async () => {
   const plan = newTowingPlan('LE ROZEL');
-  plan.markers = [{ ...marker('wire'), lengthM: 123.5, breaking: '23,75 tf' }, marker('winch')];
+  plan.markers = [{ ...marker('wire'), lengthM: 123.5, breaking: '23,75 tf' }, { ...marker('winch'), breaking: '11 tf' }];
+  plan.showStrength = true;
   plan.layout = { push: { contact: true, gapM: 8 }, tugLengthM: 25 };
   plan.target = { kind: 'towed', id: 33, name: 'CHALAND', x: 45, y: 134, rotation: 0, path: '', lengthOverallM: 35,
     automatic: { v: 1, length: 35, breadth: 10, draft: 1, bow: false, spud: false } };
@@ -705,19 +755,26 @@ it('place le pousseur, personnalise le second remorqueur et masque l’estimatio
   expect(contact).toContain('2e REMORQUEUR / AIDE 02');
   expect(contact).toContain('123,5 m');
   expect(contact).toContain('RUPTURE ESTIMÉE · TRACTION STATIQUE ÉQUILIBRÉE');
-  expect(contact).toContain('23,75 tf');
-  expect(contact).not.toContain('CRM / MBL');
+  expect(contact).toContain('(Ligne 01 · 23,75 tf) Tj');
+  expect(contact).toContain('(23,75 tf) Tj');
+  expect(contact).toContain('CMR / MBL');
+  expect(contact).not.toContain('11 tf');
+  const estimate = contact.match(/([\d.]+) ([\d.]+) Td\s+\(Ligne 01 · 23,75 tf\) Tj/)!;
+  expect(millimetres(+estimate[1])).toBeGreaterThan(276);
+  expect(297 - millimetres(+estimate[2])).toBeGreaterThan(215);
+  expect(297 - millimetres(+estimate[2])).toBeLessThan(231.5);
   plan.layout.push!.contact = false;
   plan.showStrength = false;
   const clear = await page();
   expect(clear).toContain('ÉCART 8 m');
-  expect(clear).not.toContain('23,75 tf');
+  expect(clear).toContain('(23,75 tf) Tj');
   expect(clear).not.toContain('RUPTURE ESTIMÉE');
   expect(clear).toContain('123,5 m');
 });
 
 it('dessine les deux trains dans les deux vues avec une manille centrale et deux tableaux sur la même feuille', async () => {
   const plan = newTowingPlan('LE ROZEL');
+  plan.showStrength = true;
   plan.view = 'both';
   plan.profilePath = 'profil.png';
   plan.layout = { tugLengthM: 25, targetView: 'both', lines: [{}, {
@@ -740,6 +797,7 @@ it('dessine les deux trains dans les deux vues avec une manille centrale et deux
     'Manille de jonction', '23 tf', 'Ligne 02 · Indisponible', 'Grue']) expect(main).toContain(title);
   expect(main).not.toContain('Plaque triangulaire');
   expect(main.match(/\(LONGUEUR\)/g)).toHaveLength(2);
+  expect(main.match(/\(CMR \/ MBL\)/g)).toHaveLength(2);
   expect(main.match(/\(06\) Tj/g)).toHaveLength(2);
   expect(main + upper).not.toMatch(/NaN|Infinity/);
   plan.layout.lines![1].portSide!.x = 63;

@@ -25,8 +25,8 @@ describe('inventory removal by profile', () => {
       }
       expect(removeButtons).toHaveLength(original.length);
       if (role === 'capitaine') {
-        expect(screen.queryByRole('button', { name: /^Modifier / })).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: /^Remplacer / })).not.toBeInTheDocument();
+        expect(screen.getAllByRole('button', { name: /^Modifier / })).toHaveLength(original.length);
+        expect(screen.getAllByRole('button', { name: /^Remplacer / })).toHaveLength(original.length);
       }
       await user.click(screen.getByRole('button', { name: `Supprimer ${original[0].reference}` }));
       await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Annuler' }));

@@ -1,0 +1,139 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it, vi } from 'vitest';
+import { TowingMarkerDialog } from './TowingMarkerDialog';
+import { TowingJunctionDialog } from './TowingJunctionDialog';
+import { equipmentSnapshot, marker, markerBreaking, markerCapacity, newTowingPlan, readTowingPlan, type Marker } from './towingPlanModel';
+import type { TowingPlanItem } from './towingPlanQueries';
+import { componentLoad, swlTonnes } from './towingLoads';
+import { planBreaking, trainStrength } from './towingStrength';
+import { junctionConnector } from './towingJunction';
+
+function material(id: number, patch: Partial<TowingPlanItem> = {}): TowingPlanItem {
+  return { id, company_id: 1, vessel_id: 2, kind: 'towing', reference: 'R' + id, description: 'Remorque ' + id, active: true,
+    material_type: 'Remorque', towing_type: 'textile_line', swl_tonnes: 2.5, mbl_tonnes: null, length_m: 12.5,
+    serial_number: '', service_version: 1, assignment_version: 1, location: '', notes: '', source_label: '',
+    updated_at: '', latestEntry: null, certificates: [], ...patch };
+}
+const winch = marker('winch');
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const field = (name: string) => screen.getByLabelText(name);
+const change = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
+const rope = material(2, { kind: 'lifting', material_type: 'Élingue', accessory_code: 'SL', mbl_factor: 7 });
+
+function edit(inventory: TowingPlanItem[], row = marker('line')) {
+  const save = vi.fn<(rows: Marker[]) => void>();
+  const view = render(<TowingMarkerDialog rows={[row, winch]} offset={0} index={0} adding={false}
+    vessel="SUROIT" taken={[]} inventory={inventory} settings={{}} onSave={save} onClose={vi.fn()}/>);
+  return { ...view, apply: () => {
+    fireEvent.click(button('Appliquer'));
+    return save.mock.calls[0][0][0];
+  } };
+}
+
+it('déplie les catégories et conserve les corrections du plan sans altérer la fiche du registre', async () => {
+  const user = userEvent.setup();
+  const { apply, unmount } = edit([material(1), rope]);
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(button(/Élingues/)).toHaveAttribute('aria-expanded', 'false');
+  await user.click(button(/Élingues/));
+  await user.click(button(/^R2/));
+  expect(field('CRM / MBL')).toHaveValue('17,5 tf');
+  expect(field('Coefficient de sécurité')).toHaveValue(7);
+  expect(field('Longueur (m)')).toHaveValue('12,5');
+  change('CMU / SWL', '4,5');
+  change('Coefficient de sécurité', '6');
+  expect(field('CRM / MBL')).toHaveValue('27 tf');
+  change('CRM / MBL', '29,41995 kN');
+  change('Longueur (m)', '10,5');
+  const row = apply();
+  expect(markerCapacity(row)).toBe('4,5 t');
+  expect(row.lengthM).toBe(10.5);
+  expect(row.items[0]).toMatchObject({ swl: '2,5 t', lengthM: 12.5, mbl: '', factor: 7 });
+  const plan = { ...newTowingPlan('SUROIT'), markers: [row, winch] };
+  const saved = readTowingPlan(JSON.parse(JSON.stringify(plan)), plan.vessel);
+  expect(trainStrength(saved.markers).tonnes).toBeCloseTo(3);
+  unmount();
+  edit([material(1), rope], saved.markers[0]);
+  expect(field('CRM / MBL')).toHaveValue('29,41995 kN');
+  expect(field('Longueur (m)')).toHaveValue('10,5');
+  await user.click(button(/Recalculer la CRM/));
+  expect(field('CRM / MBL')).toHaveValue('27 tf');
+  await user.click(button(/Valeurs du registre/));
+  expect(field('CRM / MBL')).toHaveValue('17,5 tf');
+  expect(field('CMU / SWL')).toHaveValue('2,5 t');
+});
+
+it('reprend la charge renseignée sans la remplacer par le facteur et réinitialise la longueur après retrait', () => {
+  const { apply } = edit([material(1, { mbl_tonnes: 8.5 })]);
+  fireEvent.click(button(/^R1/));
+  expect(field('CRM / MBL')).toHaveValue('8,5 tf');
+  change('Coefficient de sécurité', '6');
+  expect(field('CRM / MBL')).toHaveValue('8,5 tf');
+  fireEvent.click(button('Retirer le n° R1'));
+  expect(field('Longueur (m)')).toHaveValue('');
+  fireEvent.click(button(/^R1/));
+  expect(field('Coefficient de sécurité')).toHaveValue(5);
+  expect(markerBreaking(apply())).toBe('8,5 tf');
+});
+
+it('distingue la correction de chaque pièce et retient la moins résistante', () => {
+  const { apply } = edit([material(1), material(2)]);
+  fireEvent.click(button(/^R1/));
+  fireEvent.click(button(/^R2/));
+  change('CRM / MBL · N° R2', '6,25');
+  const row = apply();
+  expect(markerBreaking(row)).toBe('≈ 12,5 tf / 6,25 tf');
+  expect(trainStrength([row])).toEqual({ tonnes: 6.25, weakest: 'Cordage · R2' });
+});
+
+it('convertit les unités et garde le frein hors du calcul', () => {
+  expect(swlTonnes('98,0665 kN')).toBeCloseTo(10);
+  expect(swlTonnes('25 kg')).toBeUndefined();
+  expect(componentLoad({ ...marker('wire'), capacity: '0,29 t' }).breaking).toBe('1,45 tf');
+  expect(planBreaking({ ...winch, capacity: '3 t', breaking: '12 tf' })).toBe('');
+});
+
+it('reprend les longueurs des deux brins et de la liaison et recalcule la projection selon l’angle', () => {
+  const save = vi.fn<(rows: Marker[]) => void>();
+  const inventory = [material(1), material(2), material(3, { length_m: 42 })];
+  render(<TowingJunctionDialog rows={[marker('bridle'), marker('line'), winch]} inventory={inventory}
+    maximum={10} taken={[]} settings={{}} onSave={save} onClose={vi.fn()}/>);
+  change('Matériel du brin bâbord', '1');
+  change('Matériel du brin tribord', '2');
+  change('Matériel de sortie', '3');
+  expect(field('Longueur de chaque brin (m)')).toHaveValue('12,5');
+  expect(field('Longueur de la liaison en sortie (m)')).toHaveValue('42');
+  change('Écartement des points de connexion (m)', '12,5');
+  expect(screen.getByText(/CRM dans l’axe des deux brins/)).toHaveTextContent('21,65 tf');
+  fireEvent.click(button('Appliquer l’assemblage'));
+  const [bridle, line] = save.mock.calls[0][0];
+  expect(line.lengthM).toBe(42);
+  const fitting = { ...junctionConnector('shackle'), items: [equipmentSnapshot(material(8, {
+    kind: 'lifting', material_type: 'Manilles', swl_tonnes: 4, length_m: null,
+  }))] };
+  expect(trainStrength([bridle, fitting]).tonnes).toBe(20);
+  expect(planBreaking(fitting, bridle)).toBe('≈ 20 tf');
+  bridle.bridle!.spacing = 20;
+  expect(trainStrength([bridle, fitting]).tonnes).toBeCloseTo(15, 8);
+  expect(planBreaking(bridle)).toMatch(/≈ (14,99|15) tf/);
+  bridle.bridle!.limit = 90;
+  expect(planBreaking(bridle)).toBe('');
+  expect(trainStrength([bridle, fitting]).reason).toMatch(/dépasse/);
+});
+
+it('récupère la longueur et le facteur absents d’une ancienne version uniquement sur le même service', () => {
+  const snapshot = { ...equipmentSnapshot(rope), factor: undefined, lengthM: undefined };
+  const old = { ...marker('line'), items: [snapshot] };
+  const first = edit([rope], old);
+  expect(field('Longueur (m)')).toHaveValue('12,5');
+  expect(field('Coefficient de sécurité')).toHaveValue(7);
+  first.unmount();
+  const second = edit([rope], { ...old, lengthM: 10 });
+  expect(field('Longueur (m)')).toHaveValue('10');
+  second.unmount();
+  edit([{ ...rope, service_version: 2 }], old);
+  expect(field('Longueur (m)')).toHaveValue('');
+  expect(field('Coefficient de sécurité')).toHaveValue(5);
+  expect(old.items[0].lengthM).toBeUndefined();
+});

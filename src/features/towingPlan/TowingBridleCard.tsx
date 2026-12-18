@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
+import { planBreaking } from './towingStrength';
 import { junctionParts } from './towingJunction';
 import { decimal } from './towingLayout';
 import { bridleAngle, bridleError, bridleLimitExceeded, type Bridle, type Equipment, type Marker } from './towingPlanModel';
@@ -109,9 +110,11 @@ function Composition({ rows }: { rows: Marker[] }) {
 }
 
 export function TowingBridleCard({ rows, angle, manual, onAngle, onBridle, onValidityChange }: CardProps) {
+  const projected = planBreaking(rows[0]);
   const [typed, setTyped] = useState<string>();
   return <section className="tp-bridle-card" aria-label="Patte d’oie">
     <h3>Patte d’oie</h3>
+    {projected && <small>CRM dans l’axe des deux brins · {projected}</small>}
     <Composition rows={rows}/>
     <TowingBridleFields compact row={rows[0]} onChange={onBridle} onValidityChange={onValidityChange}/>
     <div className="tp-bridle-opening">

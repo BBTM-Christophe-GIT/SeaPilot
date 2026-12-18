@@ -81,7 +81,8 @@ function review(plan: TowingDraft, inventory: TowingPlanInventory, secondInvento
       const label = 'Repère ' + number + ' (' + snapshot.reference + ')';
       if (!item || item.vessel_id !== vessel.id || item.company_id !== vessel.company_id
         || current?.reference !== snapshot.reference || current.description !== snapshot.description || current.swl !== snapshot.swl
-        || (current.mbl ?? '') !== (snapshot.mbl ?? '')) {
+        || (current.mbl ?? '') !== (snapshot.mbl ?? '') || current.lengthM !== snapshot.lengthM
+        || (current.factor ?? 5) !== (snapshot.factor ?? 5)) {
         blocking.push(label + ' — matériel modifié ou indisponible. Sélectionnez à nouveau le matériel avant d’exporter.');
         continue;
       }

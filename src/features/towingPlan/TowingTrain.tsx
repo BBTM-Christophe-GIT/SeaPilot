@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Anchor, ArrowDown, ArrowUp, ChevronRight, Plus, Settings2, Trash2 } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
+import { planBreaking } from './towingStrength';
 import { junctionParts } from './towingJunction';
 import { TowingJunctionDialog } from './TowingJunctionDialog';
 import { movableMarker, rep, TowingMarkerDialog } from './TowingMarkerDialog';
 import {
-  bridleAngle, bridleLimitExceeded, bridleRatingLabel, equipmentSnapshot, marker, matchEquipment, MAX_EXTRA_LINES, MAX_MARKERS, planLines, sameBridleRating,
+  bridleAngle, bridleLimitExceeded, bridleRatingLabel, equipmentSnapshot, marker, matchEquipment, MAX_EXTRA_LINES, MAX_MARKERS, planLines, sameBridleRating, sharedLength,
   type Marker, type TowingDraft,
 } from './towingPlanModel';
 import type { TowingPlanItem } from './towingPlanQueries';
@@ -160,9 +161,15 @@ export function TowingTrain({ plan, items, secondItems = [], disabled, settings,
       </button>}
       {rows.map((row, i) => {
         const unavailable = row.items.some(s => !matchEquipment(inventory(line), s));
-        const stored = row.junction && row.items[0];
-        const source = stored && matchEquipment(inventory(line), stored);
-        const current = source && equipmentSnapshot(source);
+        const refreshed = unavailable ? [] : row.items.map(item => ({
+          ...equipmentSnapshot(matchEquipment(inventory(line), item)!), bridleSide: item.bridleSide,
+        }));
+        const changed = refreshed.some((fresh, n) => {
+          const saved = row.items[n];
+          return fresh.lengthM !== saved.lengthM || (fresh.factor ?? 5) !== (saved.factor ?? 5)
+            || fresh.swl !== saved.swl || (fresh.mbl || '') !== (saved.mbl || '')
+            || (row.junction && !sameBridleRating(saved, fresh));
+        });
         const certificates = row.items.map(s => matchEquipment(inventory(line), s)?.certificates.length ?? 0);
         const status = unavailable ? 'À remplacer' : row.items.length ? 'N° ' + row.items.map(s => s.reference).join(' / ') : row.symbol === 'winch' ? 'Point fixe'
           : second(line) && plan.secondTug?.kind === 'generic' ? 'Saisie manuelle' : 'À choisir';
@@ -181,7 +188,7 @@ export function TowingTrain({ plan, items, secondItems = [], disabled, settings,
                   ? <span className="tp-caution"> · Certificat manquant</span>
                   : <span className="tp-ok"> · Certificat joint</span>)}
               </small>
-              {stored && <small>MBL à deux brins · {bridleRatingLabel(stored) || 'Non renseignée'}</small>}
+              {row.junction && <small>CRM / MBL · {planBreaking(row, rows[0]) || 'À vérifier'}</small>}
               {row.symbol === 'bridle' && plan.layout?.lines?.[line]?.angle != null &&
                 <small>Ouverture du dessin · {plan.layout.lines[line].angle?.toLocaleString('fr-FR')}°</small>}
               {angle !== null && <small className={bridleLimitExceeded(row) ? 'tp-caution' : ''}>
@@ -208,10 +215,12 @@ export function TowingTrain({ plan, items, secondItems = [], disabled, settings,
               <Trash2 size={16} aria-hidden="true"/>
             </button>
           </div>
-          {stored && current && !sameBridleRating(stored, current) &&
+          {changed &&
             <button type="button" className="sp-button sp-button--secondary tp-refresh-rating" disabled={disabled}
-              onClick={() => save(line, rows.map(part => part === row ? { ...row, items: [current] } : part))}>
-              Actualiser la manille de jonction · {bridleRatingLabel(current) || 'MBL à deux brins retirée'}
+              onClick={() => save(line, rows.map(part => part === row ? { ...row, items: refreshed, capacity: '', breaking: '',
+                lengthM: row.symbol === 'bridle' ? undefined : sharedLength(refreshed) } : part))}>
+              {row.junction && refreshed[0]?.bridleMbl ? 'Actualiser la manille de jonction · ' + bridleRatingLabel(refreshed[0])
+                : 'Reprendre les valeurs du registre · ' + rep(number)}
             </button>}
         </div>;
       })}

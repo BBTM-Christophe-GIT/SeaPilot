@@ -95,6 +95,22 @@ set phone = '+33 2 00 00 00 02', email = 'captain.port-call@seapilot-ci.example.
 from public.companies company
 where company.id = person.company_id and company.code = 'seapilot-browser-ci' and person.sailor_number = 'CI-BROWSER-2';
 
+-- Both onboard profiles may read CI-A. Only the assigned captain can manage these active items.
+insert into public.lifting_inventory (company_id, vessel_id, kind, reference, material_type, towing_type, description,
+  swl_tonnes, length_m, mbl_factor, commissioned_on, source_label)
+select vessel.company_id, vessel.id, fixture.kind, fixture.reference, fixture.material, fixture.towing_type,
+  fixture.description, 6.5, 12.5, 4, current_date, 'seapilot_browser_ci'
+from (values
+  ('lifting', '701', 'Élingues / Sangles textiles', null, 'CI LIFTING SLING'),
+  ('towing', '702', 'Remorque', 'textile_line', 'CI TOWING LINE')
+) fixture(kind, reference, material, towing_type, description)
+join public.companies company on company.code = 'seapilot-browser-ci'
+join public.vessels vessel on vessel.company_id = company.id and vessel.acronym = 'CI-A'
+where not exists (
+  select 1 from public.lifting_inventory item
+  where item.vessel_id = vessel.id and item.kind = fixture.kind and item.reference = fixture.reference
+);
+
 insert into public.fleet_certificates (
   company_id, vessel_id, vessel_name, category_key, category_label, title, document_title,
   status, issued_on, original_file_name, file_name, source_label, storage_bucket, storage_path, mime_type

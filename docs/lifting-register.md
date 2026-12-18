@@ -5,7 +5,7 @@ Le menu **Registres** donne accès au **Registre des Accessoires de Levage**, au
 ## Utilisation
 
 1. Ouvrir le registre voulu puis sélectionner un navire ou le site YARD. Les matériels sont regroupés par type d’accessoire, puis par numéro. Le filtre de type et la recherche par mots-clés peuvent être combinés.
-2. Ajouter ou modifier le matériel : type d’accessoire, sous-type pour les remorques, description, CMU facultative, numéro de série, emplacement, notes. L’identifiant du registre source est l’identifiant principal du matériel (exemple : 266). Pour les nouveaux matériels, le serveur attribue le prochain numéro disponible, par navire et registre ; une suite vide commence à 1. Les numéros ne sont pas réutilisés après suppression. La suppression retire le matériel de l’inventaire actif ; le filtre des matériels supprimés permet sa restauration.
+2. Ajouter ou modifier le matériel : type d’accessoire, sous-type pour les remorques, description, CMU facultative, [longueur, coefficient et charge de rupture](deployment/lifting-minimum-breaking-load.md), numéro de série, emplacement, notes. L’identifiant du registre source est l’identifiant principal du matériel (exemple : 266). Pour les nouveaux matériels, le serveur attribue le prochain numéro disponible, par navire et registre ; une suite vide commence à 1. Les numéros ne sont pas réutilisés après suppression. La suppression retire le matériel de l’inventaire actif ; le filtre des matériels supprimés permet sa restauration.
 3. Cliquer sur **Nouveau contrôle annuel**, puis choisir le navire dans la fenêtre, sa date d’émission et son échéance. La fenêtre propose les navires et sites accessibles au compte ; elle peut cibler un autre navire que celui affiché initialement. Un an est proposé, ajustable avant création. Plusieurs contrôles sont possibles pour le même navire et la même section, y compris la même année ou le même jour, sans attendre l’échéance du précédent. Chaque démarrage ouvre le nouveau contrôle avec les matériels actifs du navire choisi et leurs caractéristiques à cet instant ; tous les rapports précédents sont conservés.
 4. Le formulaire présente tous les matériels regroupés par type d’accessoire. Seuls les codes applicables sont affichés. Les cases des grilles intégrées sont précochées. Les points ajoutés à une catégorie demandent une réponse explicite. Une case décochée signifie un point insatisfaisant : son code et le matériel affichent une icône rouge. Le résultat du matériel est insatisfaisant dès qu’un seul point applicable échoue, indépendamment de la décision. Enregistrer un matériel ou tous les contrôles en une seule transaction. Les valeurs proposées ne comptent pas comme un contrôle réalisé tant qu’elles ne sont pas enregistrées.
 5. Télécharger le PDF brouillon pour vérifier le contenu. Les trois décisions sont **Maintien en service**, **Maintien en service après réparation**, **Mise au rebut**. Les deux dernières nécessitent une observation avant finalisation. Les observations sont reprises dans le rapport. Décocher une case propose automatiquement la réparation si le maintien simple était sélectionné. Un défaut ne peut pas être associé à un maintien en service sans réserve.
@@ -65,11 +65,10 @@ Appliquer la migration `20261130101441_lifting_inspection_matrix.sql` avant le f
 ## Transférer un matériel vers un autre navire — 3.77.13
 
 Administration, Direction et Armement disposent de **Transférer** sur chaque
-fiche active des deux registres. La fenêtre reprend les photos
+fiche active des deux registres. Depuis la version 3.153.0, les Capitaines peuvent également effectuer cette opération sur leur navire d’affectation en cours. La fenêtre reprend les photos
 et icônes de la flotte, classées du navire le plus long au plus court. Choisir un
 navire puis **Transférer** confirme l’affectation ; Annuler ne change rien.
-Seuls les navires actifs accessibles de la même société sont proposés, hors
-navire de départ. Le Yard peut être une origine ; il n’est pas une destination.
+Les destinations sont les autres navires actifs de la même société. La sélection d’une destination ne donne pas accès à son inventaire. Le Yard peut être une origine ; il n’est pas une destination.
 
 La RPC `transfer_lifting_item(id, source_vessel_id, target_vessel_id, updated_at)`
 déplace le même enregistrement : identifiant, référence, registre, numéro de
@@ -120,8 +119,8 @@ Les PDF historiques restent les originaux déjà stockés dans Certificats flott
 ## Accès et conservation
 
 - Tous les profils du module (Admin, Direction, Armement, Capitaine et Marin) : ajout de matériel et ajout / téléchargement de certificats sur leurs navires accessibles.
-- Les profils Admin, Direction, Armement et Capitaine disposent du bouton **Supprimer** pour chaque matériel actif des deux registres sur les navires accessibles. Une confirmation retire le matériel de l’inventaire actif sans effacer ses rapports ni ses certificats. Le profil Marin ne dispose pas de ce bouton et la RPC refuse aussi ses demandes de suppression.
-- Admin, Direction, Armement : modification, restauration, remplacement et transfert du matériel ; création et finalisation des contrôles.
+- Administration, Direction et Armement conservent la gestion des équipements, la restauration et la finalisation des contrôles.
+- Les Capitaines peuvent **transférer**, **remplacer**, **modifier** et **supprimer de l’inventaire actif** une pièce des deux registres sur un navire où ils ont une affectation confirmée en cours. Les quatre actions sont vérifiées par Supabase et restent indisponibles pour les Marins. La consultation d’un autre navire avant ou après une affectation ne suffit pas à autoriser ces opérations. Le retrait conserve les certificats et les rapports antérieurs.
 - Création d’un contrôle masquée et refusée côté serveur pour Capitaine / Marin, sauf le compte vérifié d’Antoine MONCEAUX lorsqu’il possède le rôle Capitaine. La dérogation est liée à son `auth.uid` dans une table privée ; modifier un nom d’affichage ne donne aucun droit.
 - Capitaine et Marin : consultation et saisie des contrôles sur les navires accessibles selon les règles réelles du planning et les affectations. Les fonctions SQL contrôlent les droits indépendamment de l’interface.
 - Aucun accès anonyme aux données. Le tampon est conservé dans `lifting-assets`, accessible uniquement aux profils de gestion de la société. Aucun tampon ni inventaire réel n’est inclus dans les données de démonstration publiques.
