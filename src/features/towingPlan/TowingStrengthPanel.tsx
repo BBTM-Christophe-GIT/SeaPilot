@@ -11,9 +11,10 @@ export function TowingStrengthPanel({ plan, disabled, change }: {
         onChange={event => change({ showStrength: event.target.checked })}/>
       Afficher l’estimation sur le plan
     </label>
-    {strengthLabels(plan).map(({ line, value, note }) =>
+    {strengthLabels(plan).map(({ line, value, note }, i) =>
       <div key={line}>
         <strong>{line} · {value}</strong>
+        {plan.secondTrain && <small>{i === (plan.extraLines?.length ?? 0) + 1 ? plan.secondTug?.name : plan.vessel}</small>}
         <small>{note}</small>
       </div>)}
     <details>

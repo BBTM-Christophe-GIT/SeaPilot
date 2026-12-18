@@ -1,4 +1,4 @@
-import type { TowingDraft } from './towingPlanModel';
+import { planLines, type TowingDraft } from './towingPlanModel';
 import { trainStrength } from './towingStrength';
 
 function tonnesLabel(tf: number) {
@@ -10,7 +10,7 @@ function tonnesLabel(tf: number) {
 }
 
 export function strengthLabels(plan: TowingDraft) {
-  return [plan.markers, ...plan.extraLines ?? []].map((rows, i) => {
+  return planLines(plan).map((rows, i) => {
     const result = trainStrength(rows);
     const line = 'Ligne ' + String(i + 1).padStart(2, '0');
     // Keep the displayed estimate below or equal to the computed threshold.

@@ -783,7 +783,7 @@ describe('Éditeur du plan de remorquage', () => {
       expect(preview[1]).toBe(drawing);
       fireEvent.click(button('PDF unique'));
       await screen.findByText('Fichier préparé · Plan.pdf');
-      expect(exportTowingPlan).toHaveBeenLastCalledWith(client, plan, expect.objectContaining({ vessel }), { drawing, apave, logo }, 'pdf');
+      expect(exportTowingPlan).toHaveBeenLastCalledWith(client, plan, expect.objectContaining({ vessel }), { drawing, apave, logo }, 'pdf', undefined);
     }
     expect(loadTowingAssets).toHaveBeenCalledTimes(2);
   });
@@ -1014,7 +1014,7 @@ describe('Éditeur du plan de remorquage', () => {
       fireEvent.click(button(label));
       await screen.findByText('Fichier préparé · SUROIT.pdf');
       expect(exportTowingPlan).toHaveBeenLastCalledWith(client, expect.objectContaining({ vessel: 'SUROIT', orientation: angle }),
-        expect.any(Object), expect.any(Object), mode);
+        expect.any(Object), expect.any(Object), mode, undefined);
     }
   });
 
@@ -1050,7 +1050,53 @@ describe('Éditeur du plan de remorquage', () => {
     fireEvent.click(button('Exporter la préversion'));
     await screen.findByText('Fichier préparé · ' + fileName);
     expect(exportTowingPlan).toHaveBeenCalledWith(client, expect.objectContaining({ vessel: rozel.name }),
-      expect.objectContaining({ vessel: rozel }), expect.any(Object), format);
+      expect.objectContaining({ vessel: rozel }), expect.any(Object), format, undefined);
     expect(downloadBlob).toHaveBeenCalledWith(blob, fileName);
   });
+});
+
+it('attribue les matériels et les exports au deuxième navire et confirme son remplacement', async () => {
+  const vessel = { ...landemer, length_overall: '24 m' };
+  const inventory = { vessel, items: [{ ...shackle, vessel_id: vessel.id, id: 58, reference: 'LDM-58' }], latestInspection: null, entries: [] };
+  vi.mocked(fetchTowingPlanVessels).mockResolvedValue([vessel, rozel, suroit]);
+  vi.mocked(fetchTowingPlanInventory).mockImplementation(async (_, v) => v.id === vessel.id ? inventory
+    : { vessel: v, items: equipment, latestInspection: null, entries: [] });
+  vi.mocked(exportTowingPlan).mockResolvedValue({ fileName: 'Double.pdf', blob: new Blob() });
+  mount();
+  await screen.findByRole('region', { name: 'Outils de conception' });
+  const second = openTool('Deuxième remorqueur');
+  const select = second.getByLabelText('Deuxième remorqueur');
+  await waitFor(() => expect(within(select).getByRole('option', { name: vessel.name })).toBeEnabled());
+  change(select, String(vessel.id));
+  fireEvent.click(button('Créer le train du deuxième remorqueur'));
+  await waitFor(() => expect(button(/Assembler la patte d’oie · Ligne 2/)).toBeEnabled());
+  expect(fetchTowingPlanInventory).toHaveBeenLastCalledWith(client, vessel);
+  fireEvent.click(button('Placer les connexions · Ligne 2'));
+  expect(screen.getByLabelText('Ligne à régler')).toHaveValue('1');
+  expect(button('Connexions')).toHaveFocus();
+  fireEvent.click(button(/Assembler la patte d’oie · Ligne 2/));
+  change(screen.getByLabelText('Connexion entre les brins'), 'shackle');
+  const link = screen.getByLabelText('Matériel · Manille de jonction');
+  expect(within(link).getByRole('option', { name: /LDM-58/ })).toBeInTheDocument();
+  expect(within(link).queryByRole('option', { name: /101/ })).not.toBeInTheDocument();
+  change(link, '58');
+  fireEvent.click(button('Appliquer l’assemblage'));
+  const match = expect.objectContaining({ markers: newTowingPlan(rozel.name).markers,
+    secondTrain: expect.arrayContaining([expect.objectContaining({ junction: 'shackle', items: [expect.objectContaining({ id: 58 })] })]) });
+  await waitFor(() => expect(displayedPlan()).toEqual(match));
+  fireEvent.click(button('PDF unique'));
+  await screen.findByText('Fichier préparé · Double.pdf');
+  expect(exportTowingPlan).toHaveBeenCalledWith(client, match, expect.objectContaining({ vessel: rozel }), expect.anything(), 'pdf', inventory);
+  fireEvent.click(button('Enregistrer V01'));
+  await screen.findByText('Version 01 enregistrée.');
+  expect(vi.mocked(storePlanVersion).mock.calls[0][7]).toEqual(match);
+  const reopened = openTool('Deuxième remorqueur').getByLabelText('Deuxième remorqueur');
+  change(reopened, 'generic');
+  fireEvent.click(button('Annuler'));
+  expect(displayedPlan()).toEqual(match);
+  change(reopened, 'generic');
+  fireEvent.click(button('Retirer le train'));
+  await waitFor(() => expect(displayedPlan()?.secondTug?.kind).toBe('generic'));
+  expect(displayedPlan()?.secondTrain).toBeUndefined();
+  expect(displayedPlan()?.markers).toEqual(newTowingPlan(rozel.name).markers);
 });

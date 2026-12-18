@@ -65,6 +65,9 @@ export interface Marker {
   bridle?: Bridle;
   manualSymbol?: boolean;
   leg?: Leg;
+  // Only the central shackle is tagged. A legacy shackle after the bridle
+  // is the outlet of an implicit triangular plate.
+  junction?: 'shackle';
   legSymbols?: [RopeSymbol, RopeSymbol];
 }
 
@@ -121,6 +124,7 @@ export interface TowingDraft {
   symbolRevision?: number;
   layout?: PlanLayout;
   secondTug?: SecondTug;
+  secondTrain?: Marker[];
   showStrength?: boolean;
   target?: TowTarget;
   view?: 'plan' | 'profile' | 'both';
@@ -133,8 +137,16 @@ export const MAX_MARKERS = 10;
 export const MAX_EXTRA_LINES = 2;
 export const targetBounds = { x: [40, 56], y: [93, 165] } as const;
 
+// All consumers use the same order, independent of how the hulls are displayed.
+// The optional second train is always last and has its own fixed point.
+export function planLines(plan: TowingDraft): Marker[][] {
+  const lines = [plan.markers, ...plan.extraLines ?? []];
+  if (plan.secondTrain) lines.push(plan.secondTrain);
+  return lines;
+}
+
 export function allMarkers(plan: TowingDraft) {
-  return [plan.markers, ...plan.extraLines ?? []].flat();
+  return planLines(plan).flat();
 }
 
 // True included angle of the triangle of taut, straight legs, not the
@@ -221,7 +233,7 @@ export function markerDetails(row: Marker) {
 const within = (value: number, min: number, max: number) => Number.isFinite(value) && value >= min && value <= max;
 const validLength = (n?: number) => n === undefined || (Number.isFinite(n) && n > 0 && n <= 10000);
 
-function validLayout(layout: PlanLayout) {
+function validLayout(layout: PlanLayout, withSecond: boolean) {
   const record = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
   return record(layout) && validLength(layout.tugLengthM) && validLength(layout.targetLengthM)
     && (layout.push === undefined || (record(layout.push) && typeof layout.push.contact === 'boolean'
@@ -235,7 +247,7 @@ function validLayout(layout: PlanLayout) {
     && (layout.centered === undefined || typeof layout.centered === 'boolean')
     && (layout.targetView === undefined || ['plan', 'profile', 'both'].includes(layout.targetView))
     && [layout.targetCenter, layout.tugCenter].every(p => p === undefined || (p && within(p.x, 0, 420) && within(p.y, 0, 297)))
-    && (layout.lines === undefined || (Array.isArray(layout.lines) && layout.lines.length <= 1 + MAX_EXTRA_LINES
+    && (layout.lines === undefined || (Array.isArray(layout.lines) && layout.lines.length <= 1 + MAX_EXTRA_LINES + Number(withSecond)
       && layout.lines.every(line => record(line) && (line.angle === undefined || within(line.angle, 1, 179))
         && (line.plateOffset === undefined || within(line.plateOffset, -420, 420))
         && (line.rise === undefined || within(line.rise, -160, 160))
@@ -262,6 +274,7 @@ function validRow(row: Marker, index: number) {
       && Number.isFinite(row.lengthM) && row.lengthM > 0 && row.lengthM <= 100000))
     && (row.symbol !== 'bridle' || index === 0)
     && (row.leg === undefined || (row.symbol === 'shackle' && ['port', 'starboard'].includes(row.leg)))
+    && (row.junction === undefined || (row.junction === 'shackle' && row.symbol === 'shackle' && !row.leg && row.items.length <= 1))
     && (row.legSymbols === undefined || (row.symbol === 'bridle' && Array.isArray(row.legSymbols)
       && row.legSymbols.length === 2 && row.legSymbols.every(s => ropeSymbols.includes(s))))
     && (row.bridle === undefined || (row.symbol === 'bridle' && !!row.bridle
@@ -273,8 +286,15 @@ function validRow(row: Marker, index: number) {
 
 function validLine(rows: Marker[]) {
   if (!Array.isArray(rows) || !rows.length || !rows.every(validRow)) return false;
+  if (rows.some((row, i) => row.junction && (rows[0].symbol !== 'bridle'
+    || i !== rows.findIndex((part, index) => index > 0 && !part.leg)))) return false;
   return rows.every((row, i) => !row.leg || (rows[0].symbol === 'bridle'
     && (i === 1 || (i === 2 && rows[1].leg === 'port' && row.leg === 'starboard'))));
+}
+
+function validTrain(rows: Marker[]) {
+  return validLine(rows) && rows.length >= 2 && rows.length <= MAX_MARKERS
+    && rows.at(-1)?.symbol === 'winch' && !rows.slice(0, -1).some(row => row.symbol === 'winch');
 }
 
 function validGear(item: GearMarker) {
@@ -285,7 +305,7 @@ function validGear(item: GearMarker) {
 export function readTowingPlan(payload: unknown, vessel: string) {
   const draft = payload as TowingDraft;
   if (!draft || draft.vessel !== vessel || typeof draft.title !== 'string'
-    || (draft.layout !== undefined && !validLayout(draft.layout))
+    || (draft.layout !== undefined && !validLayout(draft.layout, !!draft.secondTrain))
     || (draft.layout?.push && draft.target?.kind !== 'towed')
     || (draft.showStrength !== undefined && typeof draft.showStrength !== 'boolean')
     || (draft.secondTug !== undefined && !isSecondTug(draft.secondTug))
@@ -297,12 +317,13 @@ export function readTowingPlan(payload: unknown, vessel: string) {
     || (draft.profilePath !== undefined && typeof draft.profilePath !== 'string')
     || ((draft.view === 'profile' || draft.view === 'both') && !draft.profilePath)
     || (draft.gear !== undefined && (!Array.isArray(draft.gear) || draft.gear.length > 10 || !draft.gear.every(validGear)))
-    || !validLine(draft.markers) || draft.markers.length < 2
-    || draft.markers.at(-1)?.symbol !== 'winch' || draft.markers.slice(0, -1).some(row => row.symbol === 'winch')
+    || !validTrain(draft.markers)
+    || (draft.secondTrain !== undefined && (!draft.secondTug || !validTrain(draft.secondTrain)
+      || (draft.secondTug.kind === 'generic' && draft.secondTrain.some(row => row.items.length))))
     || (draft.extraLines !== undefined && (!Array.isArray(draft.extraLines) || draft.extraLines.length > MAX_EXTRA_LINES
       || draft.extraLines.some(line => !validLine(line)
         || line.some(row => row.symbol === 'winch'))))
-    || allMarkers(draft).length > MAX_MARKERS) {
+    || draft.markers.length + (draft.extraLines ?? []).flat().length > MAX_MARKERS) {
     throw new Error('Cette version ne correspond pas au navire ou au format du plan.');
   }
   // Snapshots created before the orientation selector used the source image as supplied.

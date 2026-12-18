@@ -32,6 +32,8 @@ export function trainStrength(rows: Marker[]): TrainStrength {
     if (first.bridle?.port !== first.bridle?.starboard) return { reason: 'Les brins ont des longueurs différentes.' };
     if (bridleError(first)) return { reason: 'Limite d’angle invalide.' };
     if (bridleLimitExceeded(first)) return { reason: 'La patte d’oie dépasse la limite d’angle saisie.' };
+    // The registry has no certified value for a shackle joining two loaded legs.
+    if (plate?.junction === 'shackle') return { reason: 'Manille de jonction · résistance à vérifier pour ce montage à deux brins.' };
     if (!port || !starboard) return { reason: 'Sélectionnez un matériel du registre pour chaque brin.' };
     if ((port.bridleSide && port.bridleSide !== 'port') || (starboard.bridleSide && starboard.bridleSide !== 'starboard')) {
       return { reason: 'Vérifiez l’affectation des brins bâbord et tribord.' };
@@ -48,7 +50,7 @@ export function trainStrength(rows: Marker[]): TrainStrength {
     // The last fixed point's "breaking" field is a brake setting, not a component MBL.
     if (row.symbol === 'winch' && index === rows.length - 1) continue;
     if (row.symbol === 'winch' || (row.symbol === 'bridle' && index > 0)
-      || (row.leg && row !== junction?.portPin && row !== junction?.starboardPin)) {
+      || row.junction || (row.leg && row !== junction?.portPin && row !== junction?.starboardPin)) {
       return { reason: 'Vérifiez l’ordre des éléments et des manilles de la patte d’oie.' };
     }
 

@@ -16,7 +16,7 @@ export function markerLabel(row: Marker, designs: SymbolDesigns) {
   const { symbol, name } = row;
   const label = symbolLabel(symbol, designs);
   if (name === symbols[symbol] || (symbol === 'wire' && name === 'Câble')) return label;
-  if (symbol === 'shackle' && ['Manille bâbord', 'Manille tribord', 'Manille de sortie', 'Manille lyre'].includes(name)
+  if (symbol === 'shackle' && ['Manille bâbord', 'Manille tribord', 'Manille de sortie', 'Manille de jonction', 'Manille lyre'].includes(name)
     && label !== symbols.shackle) return label + name.slice(symbols.shackle.length);
   return name;
 }

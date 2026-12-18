@@ -49,6 +49,8 @@ export function arrangeFormation(plan: TowingDraft, ratios: Ratios, main: Row, u
   const direction = assist?.side === 'starboard' ? 1 : -1;
   const sideSign = main.tow?.rotation === 180 ? -1 : 1;
   const sign = direction * sideSign;
+  const independent = !!(assist && plan.secondTrain && !push);
+  const parallel = independent && !alongside;
   const beamRatio = assist ? ratios.second ?? assist.beamM / assist.lengthM : 0;
   const sideRatio = ratios.secondSide ?? .39;
   const rawHeight = (frame?: Frame, margin?: HullMargin) => frame
@@ -62,11 +64,19 @@ export function arrangeFormation(plan: TowingDraft, ratios: Ratios, main: Row, u
     push ? 207 / (a + b + gap + (elevation ? c : 0)) : alongside ? 171 / Math.max(a, b, c)
       : 113 / Math.max(a, b, c),
     push || alongside ? 165 / Math.max(c, .01) : Infinity);
+  // Two independent trains run from the tow on the left to the tugs on
+  // the right. Reserve travel on both sides of the assistant's position.
+  if (parallel) fit = Math.min(fit, (main.bottom - main.top - 3) / verticalM,
+    211 / (b + Math.max(a, c) + .4 * c));
   function profileFit(row: Row) {
     const t = a * rawHeight(row.tug, ratios.tugSideMargin), r = b * rawHeight(row.tow, ratios.towSideMargin);
     const assistantHeight = c * sideRatio / lengthFraction(ratios.secondSideMargin);
     const above = Math.max(t * deckFractions[0], r * deckFractions[1], assistantHeight * .65);
     const below = Math.max(t * (1 - deckFractions[0]), r * (1 - deckFractions[1]), assistantHeight * .35);
+    if (independent && !quay) {
+      return Math.min((row.bottom - row.top - 3) / Math.max(r, t + assistantHeight),
+        211 / (b + Math.max(a, c) + .4 * c));
+    }
     return Math.min((row.bottom - row.top) / (above + below),
       push ? (row.upper ? 360 : 207) / totalM : 211 / totalM);
   }
@@ -75,7 +85,7 @@ export function arrangeFormation(plan: TowingDraft, ratios: Ratios, main: Row, u
   const denominator = Math.max(1, Math.ceil(1000 / fit));
   const k = 1000 / denominator;
   const scale = tugM && (!towable || towM) ? denominator : undefined;
-  const extra = assist ? Math.min(42, .38 * (b || a) * k) : 0;
+  const extra = assist ? Math.min(42, (parallel ? .2 * c : .38 * (b || a)) * k) : 0;
   function place(row: Row) {
     const { tug, tow } = row;
     const profile = row.upper || elevation;
@@ -108,7 +118,27 @@ export function arrangeFormation(plan: TowingDraft, ratios: Ratios, main: Row, u
       f.x = x + dx;
       f.y = y + dy;
     };
-    if (push) {
+    const inline = independent && (!alongside || profile);
+    const stacked = inline && !(profile && quay);
+    if (stacked && second && assist) {
+      const travel = parallel ? extra : 0;
+      const x = right - 3 - travel - Math.max(tw, sw) / 2;
+      const firstHeight = sign < 0 ? sh : th, lastHeight = sign < 0 ? th : sh;
+      const height = row.bottom - row.top;
+      const first = clamp(quay && quayAbove ? row.top : cy - height / 4,
+        row.top + firstHeight / 2, row.bottom - lastHeight - 3 - firstHeight / 2);
+      const last = clamp(quay && !quayAbove ? row.bottom : cy + height / 4,
+        first + firstHeight / 2 + 3 + lastHeight / 2, row.bottom - lastHeight / 2);
+      if (tug) frameCenter(tug, x, sign < 0 ? last : first);
+      frameCenter(second, x + travel * assist.offset / 100, sign < 0 ? first : last);
+      if (tow) frameCenter(tow, left + rw / 2 + 3,
+        !quay ? cy : quayAbove ? row.top + rh / 2 : row.bottom - rh / 2);
+    } else if (inline && second) {
+      // On a quay the three decks must remain at the same elevation.
+      if (tow) frameCenter(tow, left + rw / 2 + 3, cy);
+      if (tug) frameCenter(tug, right - tw / 2 - 3, cy);
+      frameCenter(second, right - tw - sw / 2 - 8, cy);
+    } else if (push) {
       const start = cx - (tw + gap * k + rw + (profile && second ? sw + 6 : 0)) / 2;
       if (tug) frameCenter(tug, start + tw / 2, cy);
       if (tow) frameCenter(tow, start + tw + gap * k + rw / 2, cy);
@@ -125,7 +155,9 @@ export function arrangeFormation(plan: TowingDraft, ratios: Ratios, main: Row, u
       if (second && profile) frameCenter(second, left + sw / 2 + 2, cy);
     }
     let face: number | undefined;
-    if (profile) {
+    if (stacked) {
+      if (quay) face = quayAbove ? row.top : row.bottom;
+    } else if (profile) {
       const frames = [[tug, deckFractions[0]], [towable ? tow : undefined, deckFractions[1]], [second, .65]] as const;
       const above = Math.max(...frames.map(([f, p]) => (f?.h ?? 0) * p));
       const below = Math.max(...frames.map(([f, p]) => (f?.h ?? 0) * (1 - p)));
@@ -170,10 +202,11 @@ export function arrangeFormation(plan: TowingDraft, ratios: Ratios, main: Row, u
       }
     }
     const railLeft = tow && r ? tow.x - r.dx + r.w / 2 + 9
-      : second && s && profile ? second.x - s.dx + s.w / 2 + 9 : 26;
-    const railEnd = tug && t ? tug.x - t.dx - t.w / 2 - 4 : 380;
+      : second && s && profile && !inline ? second.x - s.dx + s.w / 2 + 9 : 26;
+    const railEnd = Math.min(tug && t ? tug.x - t.dx - t.w / 2 - 4 : 380,
+      inline && second && s ? second.x - s.dx - s.w / 2 - 4 : Infinity);
     return { second, face, railLeft, railEnd, left, right };
   }
   const mainRow = place(main);
-  return { main: mainRow, upper: upper && place(upper), push, scale, travel: extra };
+  return { main: mainRow, upper: upper && place(upper), push, scale, travel: extra, assistAbove: sign < 0 };
 }

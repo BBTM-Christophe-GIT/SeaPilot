@@ -6,6 +6,7 @@ import type { TowingPlanItem } from './towingPlanQueries';
 import { equipmentSnapshot, markerBreaking, markerCapacity, markerDetails, matchEquipment, selectEquipment, symbols, type Marker, type SymbolKind } from './towingPlanModel';
 import { useRopeLength } from './useRopeLength';
 import { TowingBridleFields } from './TowingBridleCard';
+import { junctionParts } from './towingJunction';
 import { itemSymbol, materialSymbols, type SymbolMap } from './towingSymbols';
 import { markerLabel, symbolLabel, useSymbolDesigns } from './towingSymbolCatalog';
 import { SymbolSample } from './TowingSymbolSample';
@@ -25,8 +26,8 @@ interface Props {
 
 export const rep = (n: number) => String(n).padStart(2, '0');
 
-export function movableMarker(row?: Marker) {
-  return !!row && !row.leg && row.symbol !== 'winch' && row.symbol !== 'bridle';
+export function movableMarker(row?: Marker, central?: Marker) {
+  return !!row && !row.leg && !row.junction && row !== central && row.symbol !== 'winch' && row.symbol !== 'bridle';
 }
 
 function withSymbol(row: Marker, symbol: SymbolKind): Marker {
@@ -44,7 +45,10 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
   const [kind, setKind] = useState('');
   const [position, setPosition] = useState(index);
   const winch = row.symbol === 'winch';
-  const locked = !!row.leg || (index === 0 && rows.some(r => r.leg));
+  const central = rows[0].symbol === 'bridle' ? junctionParts(rows).plate : undefined;
+  const connector = rows[index] === central;
+  const locked = !!row.leg || connector || (index === 0 && (!!central || rows.some(r => r.leg)));
+  const manualOnly = !inventory.length && !row.items.length;
   const assembled = !!row.legSymbols && row.symbol === 'bridle';
   const movable = movableMarker(row) && !locked;
   const fixedIds = new Set([...taken, ...rows.filter((_, n) => n !== index).flatMap(r => r.items.map(e => e.id))]);
@@ -102,12 +106,13 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
           {materialSymbols.filter(s => !position || s !== 'bridle').map(s => <option value={s} key={s}>{symbolLabel(s, designs)}</option>)}
         </select></label><SymbolSample symbol={row.symbol}/></>}
         {movable && <div className="tp-arrows">
-          <button type="button" aria-label="Avancer le repère" title="Avancer" disabled={!movableMarker(remaining[position - 1])} className="sp-button sp-button--secondary" onClick={() => setPosition(position - 1)}><ArrowUp size={16}/></button>
-          <button type="button" aria-label="Reculer le repère" title="Reculer" disabled={!movableMarker(remaining[position])} className="sp-button sp-button--secondary" onClick={() => setPosition(position + 1)}><ArrowDown size={16}/></button>
+          <button type="button" aria-label="Avancer le repère" title="Avancer" disabled={!movableMarker(remaining[position - 1], central)} className="sp-button sp-button--secondary" onClick={() => setPosition(position - 1)}><ArrowUp size={16}/></button>
+          <button type="button" aria-label="Reculer le repère" title="Reculer" disabled={!movableMarker(remaining[position], central)} className="sp-button sp-button--secondary" onClick={() => setPosition(position + 1)}><ArrowDown size={16}/></button>
         </div>}
       </div>
       {assembled && <small>Modifiez les matériels de chaque brin et leurs raccords dans « Assembler la patte d’oie ».</small>}
-      {!winch && !assembled && <>
+      {connector && <small>Pour changer la connexion entre les brins, ouvrez « Assembler la patte d’oie ».</small>}
+      {!winch && !assembled && !manualOnly && <>
         <div className="tp-line">
           <label>Rechercher dans les registres<input type="search" value={query} placeholder="N°, description, série…" onChange={e => setQuery(e.target.value)}/></label>
           <label>Inventaire<select value={kind} onChange={e => setKind(e.target.value)}>
@@ -115,7 +120,7 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
           </select></label>
         </div>
         <div className="tp-selected" aria-live="polite">
-          {row.items.length === 0 && <span>Choisissez un ou deux matériels pour ce repère.</span>}
+          {row.items.length === 0 && <span>{connector ? 'Choisissez le matériel de jonction.' : 'Choisissez un ou deux matériels pour ce repère.'}</span>}
           {row.items.map(s => <button key={s.id} type="button" className="sp-button sp-button--secondary" onClick={() => remove(s.id)}>
             {matchEquipment(inventory, s) ? '' : 'À remplacer · '}Retirer le n° {s.reference}
           </button>)}
@@ -127,7 +132,7 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
             const used = fixedIds.has(item.id);
             const count = item.certificates.length;
             return <label key={item.id} className="tp-option">
-              <input checked={checked} type="checkbox" disabled={used || (!checked && row.items.length >= 2)}
+              <input checked={checked} type="checkbox" disabled={used || (!checked && row.items.length >= (connector ? 1 : 2))}
                 onChange={() => checked ? remove(item.id) : updateItems([...row.items, equipmentSnapshot(item)])}/>
               <strong>{item.reference}</strong>
               <span>{item.description || item.material_type}<small>{item.kind === 'lifting' ? 'Levage' : 'Remorque'}{item.serial_number && ' · ' + item.serial_number}{item.swl_tonnes != null && ' · CMU ' + equipmentSnapshot(item).swl}{item.mbl_tonnes != null && ' · CRM ' + equipmentSnapshot(item).mbl}</small></span>
@@ -146,7 +151,8 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
         <label>{winch ? 'Traction' : 'CMU / SWL'}<input readOnly={autoSwl} value={markerCapacity(row)} maxLength={18} placeholder="Non renseignée" onChange={e => setRow({ ...row, capacity: e.target.value })}/></label>
         <label>{winch ? 'Frein' : 'CRM / MBL'}<input readOnly={autoMbl} value={markerBreaking(row)} maxLength={18} placeholder={winch ? 'Non renseigné' : 'Ex. 12,5 tf ou 120 kN'} onChange={e => setRow({ ...row, breaking: e.target.value })}/></label>
       </div>
-      {!winch && <small>Les charges du registre sont reprises par pièce. Le symbole automatique suit le premier matériel. La patte d’oie se place en tête de ligne. Changer de matériel réinitialise les précisions manuelles.</small>}
+      {!winch && <small>{manualOnly ? 'Aucun matériel disponible dans les registres de ce remorqueur. Renseignez les caractéristiques du repère à partir de sa documentation.'
+        : 'Les charges du registre sont reprises par pièce. Le symbole automatique suit le premier matériel. La patte d’oie se place en tête de ligne. Changer de matériel réinitialise les précisions manuelles.'}</small>}
     </div>
   </AppDialog>;
 }

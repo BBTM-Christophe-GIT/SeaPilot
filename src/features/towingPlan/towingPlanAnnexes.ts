@@ -8,12 +8,15 @@ import { LIFTING_REGISTER_TITLE } from '../lifting/liftingSections';
 interface PdfPart { fileName: string; bytes: Uint8Array }
 interface Marker { number: number; item: LiftingItem & { latestEntry?: InspectionEntry | null }; certificates: PdfPart[] }
 interface Register { inspectionId: number; bytes: Uint8Array; entries: InspectionEntry[] }
-export interface TowingPlanAnnexInput {
-  drawing: Uint8Array;
+export interface VesselAnnexes {
   vesselName: string;
   markers: Marker[];
   inventory: LiftingItem[];
   register?: Register;
+}
+export interface TowingPlanAnnexInput extends VesselAnnexes {
+  drawing: Uint8Array;
+  second?: VesselAnnexes;
   apave?: Uint8Array;
   demo?: boolean;
 }
@@ -188,7 +191,7 @@ async function markRegister(pdf: PDFDocument, register: Register, markers: Marke
   return !count ? 'none' : count === items.size ? 'all' : 'some';
 }
 
-async function inventoryPdf({ markers, inventory, vesselName, register, demo }: TowingPlanAnnexInput) {
+async function inventoryPdf({ markers, inventory, vesselName, register }: VesselAnnexes, demo?: boolean) {
   const [{ jsPDF }, { autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
   const pdf = new jsPDF({ orientation: 'landscape', compress: true });
   const selected = new Map(markers.map(({ item }) => [item.id, item]));
@@ -245,27 +248,35 @@ async function inventoryPdf({ markers, inventory, vesselName, register, demo }: 
 interface DocumentPart { title: string; pdf: PDFDocument; original?: Uint8Array }
 
 async function* documents(input: TowingPlanAnnexInput): AsyncGenerator<DocumentPart> {
-  const { drawing, markers, register, apave, demo, vesselName } = input;
+  const { drawing, second, apave, demo, vesselName } = input;
+  const vessels = second ? [input, second] : [input];
   yield { title: 'Plan de remorquage', pdf: await readPdf(drawing, 'Plan de remorquage'), original: drawing };
-  for (const marker of [...markers].sort((a, b) => a.number - b.number)) {
-    // Keep every selection for the highlighted register, even without an attachment.
-    if (!marker.certificates.length) continue;
-    const title = markerLabel(marker);
-    for (const certificate of marker.certificates) {
-      const label = title + ' - ' + certificate.fileName;
-      yield {
-        title: label.replace(/\.(?:pdf|jpe?g|png)$/i, ''),
-        pdf: await certificatePdf(certificate, (demo ? 'DÉMONSTRATION  /  ' : '') + label),
-      };
+  // The train of the second tug is numbered after all lines of the first.
+  for (const vessel of vessels) {
+    for (const marker of [...vessel.markers].sort((a, b) => a.number - b.number)) {
+      // Keep every selection for the highlighted register, even without an attachment.
+      if (!marker.certificates.length) continue;
+      const title = markerLabel(marker) + (second ? ' - ' + vessel.vesselName : '');
+      for (const certificate of marker.certificates) {
+        const label = title + ' - ' + certificate.fileName;
+        yield {
+          title: label.replace(/\.(?:pdf|jpe?g|png)$/i, ''),
+          pdf: await certificatePdf(certificate, (demo ? 'DÉMONSTRATION  /  ' : '') + label),
+        };
+      }
     }
   }
-  const report = register ? await readPdf(register.bytes, LIFTING_REGISTER_TITLE) : undefined;
-  const marked = report && register ? await markRegister(report, register, markers, demo) : 'none';
-  if (marked !== 'all') {
-    yield { title: 'Inventaire - ' + LIFTING_REGISTER_TITLE, pdf: await inventoryPdf(input) };
-  }
-  if (report && register) {
-    yield { title: LIFTING_REGISTER_TITLE + ' - LEV-' + register.inspectionId, pdf: report, original: marked === 'none' ? register.bytes : undefined };
+  for (const vessel of vessels) {
+    const { register, markers } = vessel;
+    const title = LIFTING_REGISTER_TITLE + (second ? ' - ' + vessel.vesselName : '');
+    const report = register ? await readPdf(register.bytes, title) : undefined;
+    const marked = report && register ? await markRegister(report, register, markers, demo) : 'none';
+    if (marked !== 'all') {
+      yield { title: 'Inventaire - ' + title, pdf: await inventoryPdf(vessel, demo) };
+    }
+    if (report && register) {
+      yield { title: title + ' - LEV-' + register.inspectionId, pdf: report, original: marked === 'none' ? register.bytes : undefined };
+    }
   }
   if (apave) yield { title: 'APAVE', pdf: await readPdf(apave, 'APAVE'), original: apave };
   else yield { title: 'APAVE - Document absent', pdf: await missingPart('Document APAVE non fourni', vesselName, demo) };

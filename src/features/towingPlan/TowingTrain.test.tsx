@@ -265,3 +265,32 @@ it('reprend le catalogue dans l’assemblage sans figer ses libellés dans les d
     symbols.bridle, 'Manille bâbord', symbols.plate, 'Manille de sortie', symbols.dyneema, symbols.winch,
   ]);
 });
+
+it('insère et supprime les lignes du premier navire sans transférer les ancrages du deuxième', () => {
+  const secondTrain = [marker('dyneema'), marker('winch')];
+  const anchor = { single: { x: 90, y: 33 }, singleSide: { x: 60, y: 78 } };
+  const plan = interactiveTrain({ ...newTowingPlan('LE ROZEL'), secondTrain,
+    secondTug: { kind: 'generic', name: 'ASSISTANT', side: 'port', lengthM: 25, beamM: 9, offset: 0 },
+    layout: { lines: [{}, anchor] } });
+  fireEvent.click(button('Ajouter une ligne'));
+  fireEvent.click(button('Appliquer'));
+  expect(plan().secondTrain).toEqual(secondTrain);
+  expect(plan().extraLines).toHaveLength(1);
+  expect(plan().layout?.lines).toEqual([{}, {}, anchor]);
+  expect(button('Supprimer le repère 08')).toBeDisabled();
+  fireEvent.click(button('Supprimer la ligne 2'));
+  fireEvent.click(button('Supprimer la ligne'));
+  expect(plan().layout?.lines).toEqual([{}, anchor]);
+  expect(button('Supprimer le repère 07')).toBeDisabled();
+  fireEvent.click(button('Ajouter un repère à la ligne 2'));
+  fireEvent.change(screen.getByLabelText('Symbole'), { target: { value: 'wire' } });
+  fireEvent.click(button('Appliquer'));
+  expect(plan().secondTrain?.map(row => row.symbol)).toEqual(['dyneema', 'wire', 'winch']);
+  expect(plan().markers).toEqual(newTowingPlan('LE ROZEL').markers);
+  expect(plan().layout?.lines?.[1]).toMatchObject(anchor);
+  fireEvent.click(button('Supprimer le deuxième train'));
+  fireEvent.click(button('Supprimer la ligne'));
+  expect(plan().secondTrain).toBeUndefined();
+  expect(plan().secondTug?.name).toBe('ASSISTANT');
+  expect(plan().layout?.lines).toEqual([{}]);
+});

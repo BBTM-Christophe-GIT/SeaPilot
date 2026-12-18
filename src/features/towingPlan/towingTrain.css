@@ -2,6 +2,18 @@
   container: train-line / inline-size;
 }
 
+.tp-train-line h3 small {
+  display: block;
+  margin-top: var(--sp-space-1);
+  color: var(--sp-primary);
+  overflow-wrap: anywhere;
+}
+
+.tp-train-line[data-second] {
+  border-top: 2px solid var(--sp-primary);
+  scroll-margin-block: var(--sp-space-4);
+}
+
 .tp-train-chip {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

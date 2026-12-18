@@ -9,6 +9,8 @@ export interface Junction {
   right: RopeSymbol;
   portPin?: Marker;
   starboardPin?: Marker;
+  // The central fitting occupies the plate's historical slot. When omitted,
+  // old plans show an unnumbered plate before the optional outlet shackle.
   plate?: Marker;
   outlet?: Marker;
   tow?: Marker;
@@ -20,7 +22,7 @@ export function junctionParts(rows: Marker[]): Junction {
   let n = 1;
   const portPin = rows[n]?.leg === 'port' ? rows[n++] : undefined;
   const starboardPin = rows[n]?.leg === 'starboard' ? rows[n++] : undefined;
-  const plate = rows[n]?.symbol === 'plate' ? rows[n++] : undefined;
+  const plate = rows[n]?.symbol === 'plate' || rows[n]?.junction === 'shackle' ? rows[n++] : undefined;
   const outlet = rows[n]?.symbol === 'shackle' ? rows[n++] : undefined;
   // A separately named fuse or other intermediary has its own function.
   const next = rows[n];
@@ -51,6 +53,12 @@ export function assembleJunction(parts: Junction): Marker[] {
 export function junctionShackle(side?: 'port' | 'starboard'): Marker {
   const label = side === 'port' ? 'Manille bâbord' : side === 'starboard' ? 'Manille tribord' : 'Manille de sortie';
   return { ...marker('shackle', label), leg: side, manualSymbol: true };
+}
+
+// A change of connector requires a new equipment choice and load data.
+export function junctionConnector(type: 'plate' | 'shackle'): Marker {
+  return type === 'plate' ? { ...marker('plate'), manualSymbol: true }
+    : { ...marker('shackle', 'Manille de jonction'), manualSymbol: true, junction: 'shackle' };
 }
 
 export function bridleDescription(row: Marker, designs: SymbolDesigns = {}) {

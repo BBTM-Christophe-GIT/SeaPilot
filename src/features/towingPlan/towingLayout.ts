@@ -4,7 +4,7 @@ import type { DrawingSources } from './towingDrawingSources';
 import { arrangeFormation } from './towingFormation';
 import { hullMargin, type HullMargin } from './towingHull';
 import { junctionParts } from './towingJunction';
-import { bridleAngle, towedViews, type LineLayout, type Point, type TowingDraft } from './towingPlanModel';
+import { bridleAngle, planLines, towedViews, type LineLayout, type Point, type TowingDraft } from './towingPlanModel';
 
 export interface Frame extends Point { w: number; h: number; rotation: number; automatic?: TowedShape; facing?: number; margin?: HullMargin }
 export interface Ratios {
@@ -101,6 +101,10 @@ export function extent(frame: Frame) {
 export function lengths(plan: TowingDraft) {
   return { tug: plan.layout?.tugLengthM, target: plan.layout?.targetLengthM ??
     (plan.target?.kind === 'towed' ? plan.target.lengthOverallM : undefined) };
+}
+
+function defaultWinchX(vessel: string) {
+  return vessel === 'SUROIT' ? 37 : vessel === 'LANDEMER' ? 38.5 : 48.5;
 }
 
 // Ship dimensions use a single mm/metre ratio. Keep space between the hulls
@@ -255,8 +259,12 @@ export function sheetLayout(plan: TowingDraft, ratios: Ratios) {
   }
   const profileTug = upperTugOnly ? tug : tugSide;
   const profileTow = upperTowOnly ? tow : towSide;
+  // When the primary tug has only a profile but the tow has both views,
+  // keep the assistant's deck anchors on the sheet and its profile in the inset.
+  const mainProfile = profile && !(plan.secondTrain && upperTugOnly);
+  const mainSide = side && !(plan.secondTrain && upperTowOnly);
   const formation = arrangeFormation(plan, ratios, {
-    tug: upperTugOnly ? undefined : tug, tow: upperTowOnly ? undefined : tow, profile, side,
+    tug: upperTugOnly ? undefined : tug, tow: upperTowOnly ? undefined : tow, profile: mainProfile, side: mainSide,
     top: berthTop, bottom: berthBottom, upper: false, deck: mainDeck,
   }, paired ? { tug: profileTug, tow: profileTow, side: true, profile: true, deck: upperDeck,
     top: profileY - 26, bottom: profileY + 23, upper: true } : undefined,
@@ -270,42 +278,54 @@ export function sheetLayout(plan: TowingDraft, ratios: Ratios) {
   const left = formation?.push ? 248 : alongside ? 18 : inlineLeft;
   const right = formation?.push ? 401 : alongside ? 178 : inlineRight;
   const railEnd = right;
-  const defaultX = !tugRatio ? 48 : plan.vessel === 'SUROIT' ? 37 : plan.vessel === 'LANDEMER' ? 38.5 : 48.5;
-  const lanes = [plan.markers, ...plan.extraLines ?? []].map((rows, i, all) => {
+  const defaultX = !tugRatio ? 48 : defaultWinchX(plan.vessel);
+  const secondX = plan.secondTug?.kind === 'fleet' ? defaultWinchX(plan.secondTug.name) : 48.5;
+  const assistantSide = formation?.assistAbove ? -1 : 1;
+  const lines = planLines(plan), count = lines.length;
+  // Spacing and free vertical travel in mm for one to four trains.
+  const spacing = (paired ? [0, 50, 33, 25] : [0, 76, 52, 38])[count - 1];
+  const insetSpacing = [0, 23, 16, 12][count - 1];
+  const dy = (paired ? [6, 3, 1, 1] : [10, 5, 2, 2])[count - 1];
+  const maxRise = paired ? [31, 14, 10, 7][count - 1] : [49, 25, 15, 12][count - 1] - 2.82;
+  const lanes = lines.map((rows, i) => {
     const settings = layout?.lines?.[i] ?? {};
-    const count = all.length;
-    const spacing = paired ? (count === 2 ? 50 : 33) : (count === 2 ? 76 : 52);
-    const rowY = center + (i - (count - 1) / 2) * spacing;
-    const dy = paired ? (count === 1 ? 6 : count === 2 ? 3 : 1) : (count === 1 ? 10 : count === 2 ? 5 : 2);
+    const second = !!plan.secondTrain && i === count - 1;
+    // Keep indexes stable for the table, certificates and saved anchors.
+    // Change only the physical order to avoid crossing the towing lines.
+    const order = plan.secondTrain && formation?.assistAbove ? (second ? 0 : i + 1) : i;
+    const rowY = center + (order - (count - 1) / 2) * spacing;
     const y = layout?.centered ? rowY : rowY + clamp(settings.rise ?? 0, -dy, dy);
     const parts = rows[0].symbol === 'bridle' ? junctionParts(rows) : undefined;
     const base = left + (target ? 49 : 65);
-    const free = parts ? parts.rest.length + Number(!!parts.tow) - Number(i === 0) : rows.length;
+    const free = parts ? parts.rest.length + Number(!!parts.tow) - Number(i === 0 || second) : rows.length;
     const start = parts ? clamp(base + (settings.plateOffset ?? 0), left + 31,
       railEnd - (parts.outlet ? 12 : 3) - Math.max(9, free * 9)) : left;
-    const winch = upperTugOnly ? { x: right + 5, y }
-      : sheetPoint(tug, (profile ? settings.tugSide : settings.tug) ?? { x: defaultX, y: tow?.facing ? 50 - tow.facing * (tug.rotation === 180 ? -15 : 15) : 50 });
-    const maxRise = paired ? (count === 1 ? 31 : count === 2 ? 14 : 10)
-      : (count === 1 ? 49 : count === 2 ? 25 : 15) - 2.82;
+    const frame = second ? formation?.main.second : upperTugOnly ? undefined : tug;
+    const contact = second && !mainSide && !!(formation?.push || alongside) ? assistantSide : undefined;
+    const facing = contact ?? tow?.facing;
+    const winch = !frame ? { x: right + 5, y }
+      : sheetPoint(frame, (mainProfile ? settings.tugSide : settings.tug) ?? { x: second ? secondX : defaultX,
+        y: facing ? 50 - facing * (frame.rotation === 180 ? -15 : 15) : 50 });
     const autoAngle = bridleAngle(rows[0]) ?? Math.atan2(maxRise, start - 8.72 - left) * 360 / Math.PI;
-    return { settings, rows, parts, y, rowY, dy, start, base, winch, angle: settings.angle ?? autoAngle, autoAngle, maxRise };
+    return { settings, rows, parts, y, rowY, dy, start, base, winch, angle: settings.angle ?? autoAngle, autoAngle, maxRise,
+      second, order, contact };
   });
   // Both projections share the same equipment, chain order and longitudinal
   // positions. A single supplied view stays on its own row, without a diagonal
   // connection to the other projection.
   const main = { lanes, tug: upperTugOnly ? undefined : tug, tow: upperTowOnly ? undefined : tow,
-    profile, side, center, span: paired ? 46 : 72, deck: formation && mainDeck != null ? formation.main.face : mainDeck, left, end: right,
+    profile: mainProfile, side: mainSide, center, span: paired ? 46 : 72, deck: formation && mainDeck != null ? formation.main.face : mainDeck, left, end: right,
     second: formation?.main.second };
   const upperLeft = formation?.upper?.railLeft ?? inlineLeft;
   const upperRight = formation?.upper?.railEnd ?? inlineRight;
   const upper = paired ? {
     tug: profileTug, tow: profileTow, profile: true, side: true, center: profileY, span: 22, deck: formation?.upper?.face ?? upperDeck, left: upperLeft, end: upperRight, second: formation?.upper?.second,
-    lanes: lanes.map((lane, i) => {
-      const count = lanes.length;
-      const y = profileY + (i - (count - 1) / 2) * (count === 2 ? 23 : 16);
-      const winch = profileTug ? sheetPoint(profileTug, lane.settings.tugSide ?? { x: defaultX, y: 50 }) : { x: upperRight, y };
+    lanes: lanes.map(lane => {
+      const y = profileY + (lane.order - (count - 1) / 2) * insetSpacing;
+      const frame = lane.second ? formation?.upper?.second : profileTug;
+      const winch = frame ? sheetPoint(frame, lane.settings.tugSide ?? { x: lane.second ? secondX : defaultX, y: 50 }) : { x: upperRight, y };
       const start = alongside || formation ? upperLeft + (lane.start - left) * (upperRight - upperLeft) / (right - left) : lane.start;
-      return { ...lane, y, winch, start };
+      return { ...lane, y, winch, start, contact: undefined };
     }),
   } : undefined;
   return { tug, tugSide, tow, towSide, profile, side, scale, left, right, railEnd, lanes, main, upper, freeY, alongside, quayAbove, quayFace, formation };
@@ -338,6 +358,7 @@ export function towAnchor(frame: Frame, line: LineLayout, key: 'port' | 'starboa
 
 // The handles and the projected connections must use the same end of the eye.
 export function connectionAnchor(frame: Frame, view: Projection, lane: Lane, key: 'port' | 'starboard' | 'single', buoy: boolean) {
+  if (lane.contact) frame = { ...frame, facing: lane.contact };
   const leg = legGeometry(lane, view.left);
   const material = lane.parts?.bridle.legSymbols?.[key === 'port' ? 0 : 1];
   const inset = material === 'chain' ? .45 : .95;
@@ -381,7 +402,7 @@ export function legGeometry(lane: Lane, left: number) {
 export function rail(lane: Lane, end: number, main: boolean) {
   const { rows, parts, settings, start } = lane;
   const offset = parts ? 1 + Number(!!parts.portPin) + Number(!!parts.starboardPin) + Number(!!parts.plate) : 0;
-  const sequence = rows.slice(offset, main ? -1 : undefined);
+  const sequence = rows.slice(offset, main || lane.second ? -1 : undefined);
   const free = parts?.outlet ? sequence.slice(1) : sequence;
   const from = start + (parts?.outlet ? 11 : parts ? 2.2 : 0);
   const weights = free.map(row => row.symbol === 'shackle' ? (sequence.length > 4 ? .9 : .38) : row.symbol === 'wire' ? 1.65 : 1);

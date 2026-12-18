@@ -108,6 +108,7 @@
 }
 @media (max-width: 560px) {
   .tp-modes { width: 100%; }
+  .tp-arrange > .tp-layout-tools label { flex-basis: 100%; }
   .tp-modes .sp-button { flex: 1 1 auto; }
   .tp-modes .sp-button, .tp-zoom .sp-button { padding-inline: var(--sp-space-1); min-width: 0; }
   .tp-modes .sp-button svg { display: none; }

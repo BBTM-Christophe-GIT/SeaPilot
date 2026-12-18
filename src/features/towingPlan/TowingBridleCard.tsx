@@ -3,7 +3,7 @@ import { Minus, Plus } from 'lucide-react';
 import { junctionParts } from './towingJunction';
 import { decimal } from './towingLayout';
 import { bridleAngle, bridleError, bridleLimitExceeded, type Bridle, type Equipment, type Marker } from './towingPlanModel';
-import { symbolLabel, useSymbolDesigns } from './towingSymbolCatalog';
+import { markerLabel, symbolLabel, useSymbolDesigns } from './towingSymbolCatalog';
 import './towingBridleCard.css';
 
 interface CardProps {
@@ -98,7 +98,7 @@ function Composition({ rows }: { rows: Marker[] }) {
     const kind = bridle.legSymbols?.[index];
     return [kind ? symbolLabel(kind, designs) : item?.description || 'À définir', item?.reference].filter(Boolean).join(' · ');
   }
-  const fittings = [symbolLabel('plate', designs), ...plate?.items.map(item => item.reference) ?? [],
+  const fittings = [plate ? markerLabel(plate, designs) : symbolLabel('plate', designs), ...plate?.items.map(item => item.reference) ?? [],
     pins.length ? pins.length + ' × ' + symbolLabel('shackle', designs) : '',
     pins.flatMap(pin => pin.items.map(item => item.reference)).join(' / ')];
   return <div role="group" aria-label="Composition de la patte d’oie" className="tp-bridle-parts">

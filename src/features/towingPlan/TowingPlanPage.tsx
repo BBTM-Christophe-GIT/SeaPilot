@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { Archive, CircleCheck, Copy, FileDown, FilePlus2, History, Maximize2, Pencil, Save, SlidersHorizontal, TriangleAlert } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
@@ -11,11 +11,12 @@ import { rep } from './TowingMarkerDialog';
 import { fetchVesselGear } from '../fleet/vesselGear';
 import { TowingSymbolDialog } from './TowingSymbolDialog';
 import { fetchSymbolCatalog, SymbolDesignContext, type SymbolCatalog } from './towingSymbolCatalog';
+import { useSecondInventory } from './useSecondInventory';
 import { TowingSecondTug } from './TowingSecondTug';
 import { TowingStrengthPanel } from './TowingStrengthPanel';
 import { TowingPositionTools, TowingQuayTools } from './TowingDockTools';
 import { TowingTargetTools } from './TowingTargetDialog';
-import { TowingLayoutEditor } from './TowingLayoutEditor';
+import { TowingLayoutEditor, type Connections } from './TowingLayoutEditor';
 import { groupPlans, TowingPlanHistory } from './TowingPlanHistory';
 import { TowingGearTools } from './TowingGearDialog';
 import { TowingTrain } from './TowingTrain';
@@ -24,7 +25,7 @@ import { drawingKey, needsDrawingFiles, planFiles, type DrawingSources as Source
 import { loadTowingAssets } from './towingPlanAssets';
 import { makeTowingDrawing } from './towingPlanDrawing';
 import { exportTowingPlan, towingPlanWarnings } from './towingPlanExport';
-import { allMarkers, matchEquipment, newTowingPlan, readTowingPlan, todayInParis, towedViewLabel, type TowingDraft } from './towingPlanModel';
+import { planLines, matchEquipment, newTowingPlan, readTowingPlan, todayInParis, towedViewLabel, type TowingDraft } from './towingPlanModel';
 import { fetchTowingPlanInventory, fetchTowingPlanVessels, towingVesselLength, type LiftingVessel, type TowingPlanInventory } from './towingPlanQueries';
 import { loadPlanHistory, storePlanVersion, type TowingPlanVersion } from './towingPlanVersions';
 import './towingPlan.css';
@@ -176,6 +177,10 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
     });
     return () => { active = false; };
   }, [catalog, client, currentFiles, fileKey, initial.assets, plan, vessel]);
+  const second = useSecondInventory(client, vessels, vessel, plan);
+  const connections = useRef<Connections>(null);
+  const trainTools = useRef<HTMLDetailsElement>(null);
+  const [replacement, setReplacement] = useState<{ tug?: TowingDraft['secondTug'] }>();
   const [planId, setPlanId] = useState<string>(entry.id);
   const [activeGear, setActiveGear] = useState<string>();
   const [showTargets, setShowTargets] = useState(false);
@@ -192,9 +197,12 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
   const [openedVersion, setOpenedVersion] = useState<number | undefined>(current?.version);
   const historical = openedVersion !== undefined && openedVersion < latest;
   const nextVersion = latest + 1;
-  const warnings = towingPlanWarnings(plan, inventory, assets);
-  const count = allMarkers(plan).flatMap(row => row.items).reduce((sum, item) =>
-    sum + (matchEquipment(items, item)?.certificates.length ?? 0), 0);
+  const warnings = towingPlanWarnings(plan, inventory, assets, second.inventory);
+  const count = planLines(plan).reduce((total, rows) => {
+    const source = rows === plan.secondTrain ? second.inventory?.items ?? [] : items;
+    return rows.flatMap(row => row.items).reduce((sum, item) =>
+      sum + (matchEquipment(source, item)?.certificates.length ?? 0), total);
+  }, 0);
   const disabled = Boolean(busy);
   const untitled = !plan.title.trim();
   const versionLabel = 'V' + rep(plan.version);
@@ -212,6 +220,25 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
     setPlan({ ...plan, ...patch, version: nextVersion });
     setMessage('');
     setError('');
+  }
+
+  function changeSecond(tug?: TowingDraft['secondTug'], confirmed = false) {
+    const previous = plan.secondTug;
+    if (plan.secondTrain && (tug?.kind !== previous?.kind || tug?.id !== previous?.id)) {
+      if (!confirmed) { setReplacement({ tug }); return; }
+      setReplacement(undefined);
+      const layout = plan.layout;
+      change({ secondTug: tug, secondTrain: undefined, ...(layout?.lines && {
+        layout: { ...layout, lines: layout.lines.slice(0, 1 + (plan.extraLines?.length ?? 0)) },
+      }) });
+    } else change({ secondTug: tug });
+  }
+
+  function editSecondTrain() {
+    if (!plan.secondTug) return;
+    if (!plan.secondTrain) change({ secondTrain: newTowingPlan(plan.secondTug.name).markers });
+    if (trainTools.current) trainTools.current.open = true;
+    requestAnimationFrame(() => trainTools.current?.querySelector<HTMLElement>('[data-second] h3')?.focus());
   }
 
   function changeTarget(target?: TowingDraft['target']) {
@@ -281,7 +308,7 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
 
   function download(format: 'pdf' | 'zip') {
     void act('Assemblage des pièces…', async () => {
-      const result = await exportTowingPlan(client, plan, inventory, assets, format);
+      const result = await exportTowingPlan(client, plan, inventory, assets, format, second.inventory);
       downloadBlob(result.blob, result.fileName);
       return 'Fichier préparé · ' + result.fileName;
     });
@@ -302,8 +329,8 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
         <ModuleRibbonCommand icon={<History/>} label="Versions" count={versions.length} disabled={disabled} onClick={() => setModal('history')}/>
       </ModuleRibbonGroup>
       <ModuleRibbonGroup label="Exporter">
-        <ModuleRibbonCommand icon={<FileDown/>} label="PDF unique" disabled={disabled || !bridleValid || untitled || awaitingFiles} onClick={() => requestExport('pdf')}/>
-        <ModuleRibbonCommand icon={<Archive/>} label="PDF séparés" title="Télécharger les PDF dans une archive ZIP" disabled={disabled || !bridleValid || untitled || awaitingFiles} onClick={() => requestExport('zip')}/>
+        <ModuleRibbonCommand icon={<FileDown/>} label="PDF unique" disabled={disabled || !bridleValid || untitled || awaitingFiles || second.pending} onClick={() => requestExport('pdf')}/>
+        <ModuleRibbonCommand icon={<Archive/>} label="PDF séparés" title="Télécharger les PDF dans une archive ZIP" disabled={disabled || !bridleValid || untitled || awaitingFiles || second.pending} onClick={() => requestExport('zip')}/>
       </ModuleRibbonGroup>
     </ModuleRibbon>
     <div className="tp-overview sp-panel">
@@ -337,10 +364,15 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
     <div className="tp-layout">
       <section className="tp-sidebar sp-panel" aria-label="Outils de conception">
         <h2><SlidersHorizontal size={17} aria-hidden="true"/>Outils de conception</h2>
-        <details className="tp-tool-section" open>
+        <details ref={trainTools} className="tp-tool-section" open>
           <summary>Train de remorque</summary>
+          {second.error ? <div role="alert" className="tp-tool-body">{second.error}
+            <button type="button" className="sp-button sp-button--secondary" onClick={second.retry}>Réessayer</button>
+          </div> : second.pending && <p role="status">Chargement des registres du deuxième remorqueur…</p>}
           <SymbolDesignContext.Provider value={assets.catalog?.designs ?? {}}>
-            <TowingTrain plan={plan} items={items} settings={settings ?? {}} disabled={disabled || awaitingFiles}
+            <TowingTrain plan={plan} items={items} secondItems={second.inventory?.items} addSecond={editSecondTrain}
+              onConnections={line => connections.current?.place(line)}
+              settings={settings ?? {}} disabled={disabled || awaitingFiles || (second.pending && !second.error)}
               change={change} onSymbols={() => setModal('symbols')}/>
           </SymbolDesignContext.Provider>
           <TowingStrengthPanel plan={plan} disabled={disabled} change={change}/>
@@ -359,7 +391,7 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
         </details>
         <TowingSecondTug key={planId + ':' + openedVersion} client={client} vessels={vessels}
           vesselId={vessel.id} plan={plan} disabled={disabled} hasDrawing={!!assets.secondDrawing}
-          onChange={secondTug => change({ secondTug })}/>
+          onChange={changeSecond} onTrain={editSecondTrain}/>
         <TowingQuayTools plan={plan} disabled={disabled} onChange={layout => change({ layout })}/>
       </section>
       <section className="tp-plan sp-panel" aria-label="Prévisualisation">
@@ -370,7 +402,7 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
         </header>
         {awaitingFiles ? currentFiles?.error ? <div role="alert">{currentFiles.error}
           <button type="button" className="sp-button sp-button--secondary" onClick={() => setFiles(undefined)}>Réessayer</button></div>
-          : <p role="status">Chargement des dessins…</p> : <TowingLayoutEditor
+          : <p role="status">Chargement des dessins…</p> : <TowingLayoutEditor ref={connections}
             key={planId + ':' + openedVersion + ':' + fileKey} plan={plan} assets={assets} disabled={disabled} tugLength={tugLength}
             activeGear={activeGear} onSelectGear={setActiveGear} onChange={change} onValidityChange={setBridleValid}/>}
         <div className="tp-summary">
@@ -378,6 +410,8 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
             disabled={disabled} onClick={() => change({ symbolRevision: catalog.revision })}>Appliquer les symboles actuels</button>}
           <span>{count} certificat{count > 1 ? 's' : ''}</span>
           <span>{latestInspection?.storage_path ? 'Registre LEV-' + latestInspection.id : 'Inventaire'}</span>
+          {second.inventory && <span>{plan.secondTug?.name} · {second.inventory.latestInspection?.storage_path
+            ? 'Registre LEV-' + second.inventory.latestInspection.id : 'Inventaire'}</span>}
           {plan.view !== 'profile' && <span className={assets.drawing?.length ? 'tp-ok' : 'tp-caution'}>Vue en plan {assets.drawing?.length ? 'disponible' : 'indisponible'}</span>}
           {plan.profilePath && <span>Vue de profil</span>}
           {plan.target && <span>{plan.target.name}
@@ -447,6 +481,14 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
         <button type="button" className="is-primary" onClick={() => save({ ...plan, title: current.title, version: nextVersion })}>Confirmer la restauration</button>
       </div>}>
       <p>Le contenu de {versionLabel} deviendra une nouvelle version de « {current.title} ». Le nom actuel et toutes les versions précédentes seront conservés.</p>
+    </AppDialog>}
+    {replacement && <AppDialog title="Retirer le deuxième train ?" onClose={() => setReplacement(undefined)}
+      footer={<div className="app-dialog__actions">
+        <button type="button" className="is-secondary" onClick={() => setReplacement(undefined)}>Annuler</button>
+        <button type="button" className="is-danger" onClick={() => changeSecond(replacement.tug, true)}>Retirer le train</button>
+      </div>}>
+      <p>Cette modification retirera le train de {plan.secondTug?.name} et ses positions sur les deux vues.
+        Les registres et les versions enregistrées seront conservés.</p>
     </AppDialog>}
     {pending && <AppDialog title="Quitter le plan en cours ?" onClose={() => setPending(undefined)}
       footer={<div className="app-dialog__actions"><button type="button" className="is-secondary" onClick={() => setPending(undefined)}>Rester</button>
