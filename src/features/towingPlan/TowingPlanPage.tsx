@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
-import { Archive, CircleCheck, Copy, FileDown, FilePlus2, History, Maximize2, Pencil, Save, Settings2, Ship, ShipWheel, TriangleAlert } from 'lucide-react';
+import { Archive, CircleCheck, Copy, FileDown, FilePlus2, History, Maximize2, Pencil, Save, SlidersHorizontal, TriangleAlert } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
 import { downloadBlob } from '../../lib/elementPng';
@@ -11,10 +11,11 @@ import { rep } from './TowingMarkerDialog';
 import { fetchVesselGear } from '../fleet/vesselGear';
 import { TowingSymbolDialog } from './TowingSymbolDialog';
 import { fetchSymbolCatalog, SymbolDesignContext, type SymbolCatalog } from './towingSymbolCatalog';
-import { TowingTargetDialog } from './TowingTargetDialog';
+import { TowingPositionTools, TowingQuayTools } from './TowingDockTools';
+import { TowingTargetTools } from './TowingTargetDialog';
 import { TowingLayoutEditor } from './TowingLayoutEditor';
 import { groupPlans, TowingPlanHistory } from './TowingPlanHistory';
-import { TowingGearDialog } from './TowingGearDialog';
+import { TowingGearTools } from './TowingGearDialog';
 import { TowingTrain } from './TowingTrain';
 import { fetchSymbols, type SymbolMap } from './towingSymbols';
 import { drawingKey, needsDrawingFiles, planFiles, type DrawingSources as Sources, type VesselGear } from './towingDrawingSources';
@@ -28,7 +29,7 @@ import './towingPlan.css';
 
 type Session = Required<Pick<AppShellOutletContext, 'client' | 'userId'>>;
 type Loaded = { gear?: VesselGear; settings?: SymbolMap; catalog: SymbolCatalog; inventory: TowingPlanInventory; assets: Sources; versions: TowingPlanVersion[]; local: boolean };
-type Modal = 'history' | 'preview' | 'pdf' | 'zip' | 'symbols' | 'target' | 'rename' | 'gear' | 'duplicate' | 'restore';
+type Modal = 'history' | 'preview' | 'pdf' | 'zip' | 'symbols' | 'rename' | 'duplicate' | 'restore';
 type Selection = { vessel: LiftingVessel; version?: TowingPlanVersion; history?: TowingPlanVersion[] };
 
 function errorText(reason: unknown) {
@@ -174,6 +175,9 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
     return () => { active = false; };
   }, [catalog, client, currentFiles, fileKey, initial.assets, plan, vessel]);
   const [planId, setPlanId] = useState<string>(entry.id);
+  const [activeGear, setActiveGear] = useState<string>();
+  const [showTargets, setShowTargets] = useState(false);
+  const [bridleValid, setBridleValid] = useState(true);
   const [dirty, setDirty] = useState(false);
   const [modal, setModal] = useState<Modal>();
   const [pending, setPending] = useState<Selection>();
@@ -208,6 +212,29 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
     setError('');
   }
 
+  function changeTarget(target?: TowingDraft['target']) {
+    const previous = plan.target;
+    const same = previous?.kind === target?.kind && (target?.kind !== 'towed'
+      || (previous?.kind === 'towed' && previous.id === target.id));
+    const layout = { ...plan.layout, tugLengthM: plan.layout?.tugLengthM ?? tugLength };
+    if (!same) {
+      layout.targetView = undefined;
+      if (target?.kind !== 'towed') {
+        layout.alongside = undefined;
+        layout.alongsideOffset = undefined;
+      }
+      if (layout.quay) layout.quay = { ...layout.quay, towDeck: undefined };
+      layout.targetLengthM = undefined;
+      layout.lines = layout.lines?.map(({ angle, plateOffset, divisions, rise, tug, tugSide }) =>
+        ({ angle, plateOffset, divisions, rise, tug, tugSide }));
+    }
+    if (previous?.kind === 'towed' && target?.kind === 'towed'
+      && previous.lengthOverallM !== target.lengthOverallM) layout.targetLengthM = undefined;
+    if (!same || previous?.x !== target?.x || previous?.y !== target?.y) layout.targetCenter = undefined;
+    change({ target: layout.alongside && target?.kind === 'towed' && target.rotation % 180
+      ? { ...target, rotation: 0 } : target, layout });
+  }
+
   function open(selection: Selection, confirmed = false) {
     setModal(undefined);
     if (dirty && !confirmed) { setPending(selection); return; }
@@ -217,6 +244,7 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
       const row = selection.version;
       setPlan(row ? savedDraft(row, name) : freshPlan());
       if (selection.history) setVersions(selection.history);
+      setActiveGear(undefined);
       setOpenedVersion(row?.version);
       setPlanId(row?.plan_id ?? crypto.randomUUID());
       setDirty(false);
@@ -265,14 +293,14 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
     <ModuleRibbon singleRow ariaLabel="Commandes du plan de remorquage">
       <ModuleRibbonGroup label="Plan">
         <ModuleRibbonCommand icon={<FilePlus2/>} label="Nouveau plan" disabled={disabled} onClick={() => open({ vessel })}/>
-        <ModuleRibbonCommand icon={<Copy/>} label="Dupliquer" disabled={disabled || awaitingFiles}
+        <ModuleRibbonCommand icon={<Copy/>} label="Dupliquer" disabled={disabled || awaitingFiles || !bridleValid}
           onClick={() => { setRename(('Copie de ' + plan.title.trim()).slice(0, 92)); setModal('duplicate'); }}/>
-        <ModuleRibbonCommand icon={<Save/>} label={'Enregistrer V' + rep(nextVersion)} disabled={disabled || untitled || (!!latest && !dirty)} onClick={() => save(plan)}/>
+        <ModuleRibbonCommand icon={<Save/>} label={'Enregistrer V' + rep(nextVersion)} disabled={disabled || !bridleValid || untitled || (!!latest && !dirty)} onClick={() => save(plan)}/>
         <ModuleRibbonCommand icon={<History/>} label="Versions" count={versions.length} disabled={disabled} onClick={() => setModal('history')}/>
       </ModuleRibbonGroup>
       <ModuleRibbonGroup label="Exporter">
-        <ModuleRibbonCommand icon={<FileDown/>} label="PDF unique" disabled={disabled || untitled || awaitingFiles} onClick={() => requestExport('pdf')}/>
-        <ModuleRibbonCommand icon={<Archive/>} label="PDF séparés" title="Télécharger les PDF dans une archive ZIP" disabled={disabled || untitled || awaitingFiles} onClick={() => requestExport('zip')}/>
+        <ModuleRibbonCommand icon={<FileDown/>} label="PDF unique" disabled={disabled || !bridleValid || untitled || awaitingFiles} onClick={() => requestExport('pdf')}/>
+        <ModuleRibbonCommand icon={<Archive/>} label="PDF séparés" title="Télécharger les PDF dans une archive ZIP" disabled={disabled || !bridleValid || untitled || awaitingFiles} onClick={() => requestExport('zip')}/>
       </ModuleRibbonGroup>
     </ModuleRibbon>
     <div className="tp-overview sp-panel">
@@ -288,7 +316,7 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
         {plans.map(p => <option key={p.plan_id} value={p.plan_id}>{p.title} · V{rep(p.plan_id === planId ? openedVersion ?? p.version : p.version)}{plans.some(q => q !== p && q.title === p.title) ? ' · ' + p.plan_id.slice(0, 6) : ''}</option>)}
       </select></label>
       <label className="tp-title">Intitulé du plan<input maxLength={92} required disabled={disabled} value={plan.title} onChange={event => change({ title: event.target.value })}/></label>
-      <button className="sp-button sp-button--secondary" type="button" disabled={disabled}
+      <button className="sp-button sp-button--secondary" type="button" disabled={disabled || !bridleValid}
         onClick={() => { setRename(plan.title); setModal('rename'); }}><Pencil size={15}/> Renommer</button>
       <div className="tp-meta"><strong>{versionLabel} · {displayDate}{dirty ? ' · Non enregistré' : historical ? ' · Historique' : latest ? ' · Dernière version' : ' · Nouveau'}</strong>
         <small>{local ? 'Versions locales · ce navigateur uniquement' : 'Versions partagées entre administrateurs'}</small>
@@ -298,40 +326,46 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
       <span>{dirty ? 'Modifications à partir de la version ' : 'Version ouverte '}V{rep(openedVersion)} · Dernière version V{rep(latest)}</span>
       <button type="button" className="sp-button sp-button--secondary" disabled={disabled}
         onClick={() => open({ vessel, version: current })}>Ouvrir V{rep(latest)}</button>
-      {!dirty && <button type="button" className="sp-button sp-button--secondary" disabled={disabled || awaitingFiles}
+      {!dirty && bridleValid && <button type="button" className="sp-button sp-button--secondary" disabled={disabled || awaitingFiles}
         onClick={() => setModal('restore')}>Restaurer en V{rep(nextVersion)}</button>}
     </div>}
     {error && <p role="alert" className="form-error">{error}</p>}
     {(busy || message) && <div role="status">{busy || message}</div>}
     <div className="tp-layout">
-      <SymbolDesignContext.Provider value={assets.catalog?.designs ?? {}}>
-        <TowingTrain plan={plan} items={items} settings={settings ?? {}} disabled={disabled || awaitingFiles} change={change}/>
-      </SymbolDesignContext.Provider>
+      <section className="tp-sidebar sp-panel" aria-label="Outils de conception">
+        <h2><SlidersHorizontal size={17} aria-hidden="true"/>Outils de conception</h2>
+        <details className="tp-tool-section" open>
+          <summary>Train de remorque</summary>
+          <SymbolDesignContext.Provider value={assets.catalog?.designs ?? {}}>
+            <TowingTrain plan={plan} items={items} settings={settings ?? {}} disabled={disabled || awaitingFiles}
+              change={change} onSymbols={() => setModal('symbols')}/>
+          </SymbolDesignContext.Provider>
+        </details>
+        <TowingGearTools client={client} vesselId={vessel.id} original={initial.assets.drawing}
+          initialGear={initial.gear} plan={plan} onSave={change} disabled={disabled}
+          activeGear={activeGear} onSelectGear={setActiveGear}/>
+        <details className="tp-tool-section" onToggle={e => setShowTargets(e.currentTarget.open)}>
+          <summary>Remorqué</summary>
+          {showTargets && <TowingTargetTools key={planId + ':' + openedVersion} client={client} companyId={vessel.company_id}
+            target={plan.target} placed={!!plan.layout?.targetCenter} centered={plan.layout?.centered}
+            alongside={!!plan.layout?.alongside} disabled={disabled} onSave={changeTarget}/>}
+          <TowingPositionTools plan={plan} disabled={disabled} onChange={layout => change({ layout,
+            ...(layout.alongside && plan.target?.kind === 'towed' && plan.target.rotation % 180
+              ? { target: { ...plan.target, rotation: 0 } } : {}) })}/>
+        </details>
+        <TowingQuayTools plan={plan} disabled={disabled} onChange={layout => change({ layout })}/>
+      </section>
       <section className="tp-plan sp-panel" aria-label="Prévisualisation">
         <header>
           <h2>Prévisualisation</h2>
-          <div className="tp-creation-tools" role="group" aria-label="Outils de création du plan">
-            <button type="button" className="sp-button sp-button--secondary" disabled={disabled}
-              onClick={() => setModal('gear')}><ShipWheel size={16}/>Vues et apparaux</button>
-            <button type="button" className="sp-button sp-button--secondary" disabled={disabled}
-              onClick={() => setModal('target')}><Ship size={16}/>Remorqué ou bouée</button>
-            <button type="button" className="sp-button sp-button--secondary" disabled={disabled}
-              onClick={() => setModal('symbols')}><Settings2 size={16}/>Symboles</button>
-            <button type="button" className="sp-button sp-button--secondary" disabled={disabled || awaitingFiles}
-              title="Agrandir la feuille A3 complète" onClick={() => setModal('preview')}><Maximize2 size={16}/>Agrandir</button>
-          </div>
+          <button type="button" className="sp-button sp-button--secondary" disabled={disabled || awaitingFiles || !bridleValid}
+            title="Agrandir la feuille A3 complète" onClick={() => setModal('preview')}><Maximize2 size={16}/>Agrandir</button>
         </header>
-        {name === 'SUROIT' && plan.view !== 'profile' && <label className="tp-orientation">Orientation du SUROIT
-          <select value={plan.orientation} disabled={disabled} onChange={event => change({ orientation: event.target.value === '180' ? 180 : 0 })}>
-            <option value="0">Sens d’origine · 0°</option>
-            <option value="180">Sens retourné · 180°</option>
-          </select>
-        </label>}
         {awaitingFiles ? currentFiles?.error ? <div role="alert">{currentFiles.error}
           <button type="button" className="sp-button sp-button--secondary" onClick={() => setFiles(undefined)}>Réessayer</button></div>
           : <p role="status">Chargement des dessins…</p> : <TowingLayoutEditor
             key={planId + ':' + openedVersion + ':' + fileKey} plan={plan} assets={assets} disabled={disabled} tugLength={tugLength}
-            onChange={layout => change({ layout })}/>}
+            activeGear={activeGear} onSelectGear={setActiveGear} onChange={change} onValidityChange={setBridleValid}/>}
         <div className="tp-summary">
           {catalog.revision > (plan.symbolRevision ?? 0) && <button type="button" className="sp-button sp-button--secondary"
             disabled={disabled} onClick={() => change({ symbolRevision: catalog.revision })}>Appliquer les symboles actuels</button>}
@@ -364,27 +398,6 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
           return '';
         })}>Réessayer</button>
       </AppDialog>)}
-    {modal === 'target' && <TowingTargetDialog client={client} companyId={vessel.company_id} target={plan.target}
-      placed={!!plan.layout?.targetCenter} centered={plan.layout?.centered}
-      onClose={() => setModal(undefined)} onSave={target => {
-        const previous = plan.target;
-        const same = previous?.kind === target?.kind && (target?.kind !== 'towed'
-          || (previous?.kind === 'towed' && previous.id === target.id));
-        const layout = { ...plan.layout, tugLengthM: plan.layout?.tugLengthM ?? tugLength };
-        if (!same) {
-          layout.targetView = undefined;
-          layout.targetLengthM = undefined;
-          layout.lines = layout.lines?.map(({ angle, plateOffset, divisions, rise, tug, tugSide }) =>
-            ({ angle, plateOffset, divisions, rise, tug, tugSide }));
-        }
-        if (previous?.kind === 'towed' && target?.kind === 'towed'
-          && previous.lengthOverallM !== target.lengthOverallM) layout.targetLengthM = undefined;
-        if (!same || previous?.x !== target?.x || previous?.y !== target?.y) layout.targetCenter = undefined;
-        change({ target, layout });
-        setModal(undefined);
-      }}/>}
-    {modal === 'gear' && <TowingGearDialog client={client} vesselId={vessel.id} plan={plan} original={initial.assets.drawing}
-      onClose={() => setModal(undefined)} onSave={patch => { change(patch); setModal(undefined); }}/>}
     {modal === 'rename' && <AppDialog title="Renommer le plan" eyebrow={name} onClose={() => setModal(undefined)}
       description={latest ? 'Le nouveau nom et les modifications en cours seront enregistrés dans une nouvelle version. Les anciennes versions gardent leur nom.' : undefined}
       onSubmit={event => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight, Plus, Settings2, Trash2 } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
 import { TowingJunctionDialog } from './TowingJunctionDialog';
 import { movableMarker, rep, TowingMarkerDialog } from './TowingMarkerDialog';
@@ -16,6 +16,7 @@ interface Props {
   plan: TowingDraft;
   items: TowingPlanItem[];
   disabled: boolean;
+  onSymbols?: () => void;
   settings: SymbolMap;
   change: (patch: Partial<TowingDraft>) => void;
 }
@@ -28,7 +29,7 @@ function withoutMarker(rows: Marker[], index: number) {
   return rows.filter((row, i) => i !== index && !(bridle && row.leg));
 }
 
-export function TowingTrain({ plan, items, disabled, settings, change }: Props) {
+export function TowingTrain({ plan, items, disabled, settings, change, onSymbols }: Props) {
   const designs = useSymbolDesigns();
   const [edit, setEdit] = useState<Edit>();
   const [remove, setRemove] = useState<Removal>();
@@ -94,9 +95,10 @@ export function TowingTrain({ plan, items, disabled, settings, change }: Props) 
     setRemove(undefined);
   }
 
-  return <div ref={panel} className="tp-sidebar sp-panel">
+  return <div ref={panel} className="tp-train tp-tool-body">
     <header>
-      <h2>Train de remorque</h2>
+      {onSymbols && <button type="button" className="sp-button sp-button--secondary" disabled={disabled}
+        onClick={onSymbols}><Settings2 size={15}/>Symboles</button>}
       <button className="sp-button sp-button--secondary" type="button" disabled={disabled || full || lines.length > MAX_EXTRA_LINES}
         onClick={() => setEdit({ line: lines.length, index: 0, adding: true })}><Plus size={15}/> Ajouter une ligne</button>
     </header>

@@ -115,6 +115,23 @@ it('désactive les actions de la carte quand le plan ne peut pas être modifié'
   for (const action of ['Monter', 'Descendre', 'Supprimer']) expect(button(action + ' le repère 03')).toBeDisabled();
 });
 
+it('partage la longueur des deux brins entre le repère et la fenêtre d’assemblage', () => {
+  const plan = interactiveTrain(newTowingPlan('LE ROZEL'));
+  fireEvent.click(button('Assembler la patte d’oie · Ligne 1'));
+  const apply = button('Appliquer l’assemblage');
+  fireEvent.change(screen.getByLabelText('Longueur de chaque brin (m)'), { target: { value: '12,5' } });
+  expect(apply).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Écartement des points de connexion (m)'), { target: { value: '12,5' } });
+  expect(screen.getByRole('dialog')).toHaveTextContent('Angle inclus · 60°');
+  fireEvent.click(apply);
+  expect(plan().markers[0].bridle).toMatchObject({ port: 12.5, starboard: 12.5, spacing: 12.5 });
+  fireEvent.click(button(/01.*Patte d’oie/));
+  expect(screen.getByLabelText('Longueur de chaque brin (m)')).toHaveValue('12,5');
+  fireEvent.change(screen.getByLabelText('Longueur de chaque brin (m)'), { target: { value: '8' } });
+  fireEvent.click(button('Appliquer'));
+  expect(plan().markers[0].bridle).toMatchObject({ port: 8, starboard: 8, spacing: 12.5 });
+});
+
 function renderTrain(markers: Marker[]) {
   const plan = { ...newTowingPlan('LE ROZEL'), markers };
   const change = vi.fn<(patch: Partial<TowingDraft>) => void>();

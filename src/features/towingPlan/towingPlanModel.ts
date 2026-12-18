@@ -86,7 +86,18 @@ export interface LineLayout extends Partial<Record<AttachmentKey, Point>> {
   rise?: number;
   divisions?: number[];
 }
+export interface Quay {
+  hidden?: boolean;
+  side: Leg;
+  spacingM: number;
+  // Freeboard deck height measured from the top of each profile image.
+  tugDeck?: number;
+  towDeck?: number;
+}
 export interface PlanLayout {
+  alongside?: Leg;
+  alongsideOffset?: number;
+  quay?: Quay;
   centered?: boolean;
   tugLengthM?: number;
   targetLengthM?: number;
@@ -142,7 +153,7 @@ export function bridleError(row: Marker) {
   const { limit, port, starboard, spacing } = row.bridle;
   if (limit != null && (!Number.isFinite(limit) || limit <= 0 || limit >= 180)) return 'La limite doit être comprise entre 0° et 180° exclus.';
   if ([port, starboard, spacing].every(value => value == null)) return '';
-  if ([port, starboard, spacing].some(value => value == null)) return 'Indiquez les deux longueurs et l’écartement pour calculer l’angle.';
+  if ([port, starboard, spacing].some(value => value == null)) return 'Indiquez la longueur des brins et l’écartement pour calculer l’angle.';
   return bridleAngle(row) === null ? 'Les trois dimensions doivent former un triangle non aplati.' : '';
 }
 
@@ -208,6 +219,12 @@ const validLength = (n?: number) => n === undefined || (Number.isFinite(n) && n 
 function validLayout(layout: PlanLayout) {
   const record = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
   return record(layout) && validLength(layout.tugLengthM) && validLength(layout.targetLengthM)
+    && (layout.alongside === undefined || layout.alongside === 'port' || layout.alongside === 'starboard')
+    && (layout.alongsideOffset === undefined || within(layout.alongsideOffset, -100, 100))
+    && (layout.quay === undefined || (record(layout.quay)
+      && (layout.quay.hidden === undefined || typeof layout.quay.hidden === 'boolean')
+      && (layout.quay.side === 'port' || layout.quay.side === 'starboard') && within(layout.quay.spacingM, .1, 1000)
+      && [layout.quay.tugDeck, layout.quay.towDeck].every(n => n === undefined || within(n, 0, 100))))
     && (layout.centered === undefined || typeof layout.centered === 'boolean')
     && (layout.targetView === undefined || ['plan', 'profile', 'both'].includes(layout.targetView))
     && [layout.targetCenter, layout.tugCenter].every(p => p === undefined || (p && within(p.x, 0, 420) && within(p.y, 0, 297)))

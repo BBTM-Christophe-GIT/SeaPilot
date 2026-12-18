@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlignVerticalJustifyCenter, Anchor, Cable, Crosshair, Minus, Move, Plus, RotateCcw, ScanSearch, Ship } from 'lucide-react';
 import type { DrawingSources } from './towingDrawingSources';
-import { bridleAngle, bridleLimitExceeded, towedViewLabel, towedViews, type LineLayout, type PlanLayout, type Point, type TowingDraft } from './towingPlanModel';
+import type { Bridle, LineLayout, PlanLayout, Point, TowingDraft } from './towingPlanModel';
+import { TowingBridleCard } from './TowingBridleCard';
 import {
-  clamp, decimal, drawingRatios, imagePoint, insetPoint, legGeometry, lengths, profileBridleAnchor, profileInset,
-  projectionPoint, rail, sheetLayout, towAnchor, type Ratios,
+  clamp, decimal, layoutRatios, imagePoint, insetPoint, connectionAnchor, sheetPoint, profileBridleAnchor, profileInset,
+  projectionPoint, rail, sheetLayout, type Ratios,
 } from './towingLayout';
 import { TowingLayoutPaper } from './TowingLayoutPaper';
 import './towingLayout.css';
@@ -14,7 +15,10 @@ interface Props {
   assets: DrawingSources;
   tugLength?: number;
   disabled: boolean;
-  onChange: (layout: PlanLayout) => void;
+  onChange: (patch: Partial<TowingDraft>) => void;
+  activeGear?: string;
+  onSelectGear: (id?: string) => void;
+  onValidityChange: (valid: boolean) => void;
 }
 interface Handle {
   name: string;
@@ -26,24 +30,6 @@ interface Handle {
 const modes = [
   { title: 'Connexions', icon: Anchor }, { title: 'Train de remorque', icon: Cable }, { title: 'Navires', icon: Ship },
 ];
-const degrees = (value: number) => value.toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + '°';
-
-function Dimension({ value, angle, change }: {
-  value?: number; angle?: boolean; change: (n?: number) => void;
-}) {
-  // Keep the text being edited separate from the last valid diagram value.
-  const [typed, setTyped] = useState<string>();
-  const min = angle ? 1 : .001, max = angle ? 179 : 10000;
-  return <input type="number" step="any" min={min} max={max} inputMode="decimal" required={angle}
-    aria-label={angle ? 'Angle graphique en degrés' : undefined} value={typed ?? value ?? ''}
-    onChange={event => {
-      const { value: text, valueAsNumber: number } = event.currentTarget;
-      setTyped(text);
-      if (number >= min && number <= max) change(number);
-      else if (!text && !angle) change(undefined);
-    }} onBlur={() => setTyped(undefined)}/>;
-}
-
 function Board({ plan, assets, handles, selected, select }: {
   plan: TowingDraft; assets: DrawingSources; handles: Handle[]; selected: number; select: (i: number) => void;
 }) {
@@ -129,20 +115,24 @@ function Board({ plan, assets, handles, selected, select }: {
   </section>;
 }
 
-export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange }: Props) {
-  const [mode, setMode] = useState(0);
+export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange, activeGear, onSelectGear, onValidityChange }: Props) {
+  const [selectedMode, setMode] = useState(0);
+  const gearIndex = plan.gear?.findIndex(g => g.id === activeGear) ?? -1;
+  const gear = plan.gear?.[gearIndex];
+  const mode = gear ? 3 : selectedMode;
   const [requestedLine, setLine] = useState(0);
   const [selected, setSelected] = useState(0);
   const layout = plan.layout ?? {};
   const [ratios, setRatios] = useState<Ratios>();
   const [failed, setFailed] = useState(false);
+  const docked = !!(layout.alongside || (layout.quay && !layout.quay.hidden));
   useEffect(() => {
     let current = true;
-    void import('jspdf').then(({ jsPDF }) => {
-      if (current) setRatios(drawingRatios(new jsPDF(), assets));
+    void import('jspdf').then(({ jsPDF }) => layoutRatios(new jsPDF(), assets, docked)).then(next => {
+      if (current) setRatios(next);
     }).catch(() => { if (current) setFailed(true); });
     return () => { current = false; };
-  }, [assets]);
+  }, [assets, docked]);
 
   const sheet = sheetLayout(plan, ratios ?? {});
   const line = Math.min(requestedLine, sheet.lanes.length - 1);
@@ -150,16 +140,19 @@ export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange
   const { tow, tug } = sheet;
   const { target } = plan;
   const buoy = target?.kind === 'buoy';
-  const views = target?.kind === 'towed' && towedViews(target);
-  const dimensions = lengths(plan);
-  const calculated = bridleAngle(lane.rows[0]);
-  const exceeded = bridleLimitExceeded(lane.rows[0]);
   function update(patch: Partial<PlanLayout>) {
-    if (!disabled) onChange({ ...layout, ...patch });
+    if (!disabled) onChange({ layout: { ...layout, ...patch } });
   }
   function adjust(patch: Partial<LineLayout>) {
     const lines = sheet.lanes.map((l, i) => i === line ? { ...l.settings, ...patch } : l.settings);
     update({ lines });
+  }
+  function changeBridle(bridle: Bridle) {
+    const rows = [...lane.rows];
+    rows[0] = { ...rows[0], bridle };
+    const lines = sheet.lanes.map((l, i) => i === line ? { ...l.settings, angle: undefined } : l.settings);
+    const extraLines = plan.extraLines?.map((row, i) => i + 1 === line ? rows : row);
+    onChange({ markers: line ? plan.markers : rows, extraLines, layout: { ...layout, lines } });
   }
   const points: Handle[] = [];
   if (mode === 0) {
@@ -180,16 +173,12 @@ export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange
           },
         });
       } else if (tow) {
-        const leg = legGeometry(projected, sheet.left);
         const keys = projected.parts ? ['port', 'starboard'] as const : ['single'] as const;
         for (const key of keys) {
-          const material = projected.parts?.bridle.legSymbols?.[key === 'port' ? 0 : 1];
-          const inset = material === 'chain' ? .45 : .95;
-          const y = projected.y + (key === 'single' ? 0 : (leg.rise + 2.82 - inset * leg.sin) * (key === 'port' ? -1 : 1));
           points.push({
             name: name + (key === 'single' ? '' : key === 'port' ? ' · Bâbord' : ' · Tribord'),
             profile: view.side,
-            point: towAnchor(tow, projected.settings, key, view.side, y, buoy, view.center, view.span),
+            point: connectionAnchor(tow, view, projected, key, buoy),
             move: p => adjust({ [view.side ? key + 'Side' : key]: imagePoint(tow, p) }),
           });
         }
@@ -217,9 +206,31 @@ export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange
         adjust({ divisions: boundaries.slice(1, -1).map((current, j) => ((i === j ? next : current) - boundaries[0]) / length) });
       },
     }));
+  } else if (gear) {
+    for (const view of [sheet.main, sheet.upper]) {
+      if (!view?.tug) continue;
+      const frame = view.tug;
+      const side = view.profile;
+      const letter = String.fromCharCode(65 + gearIndex);
+      points.push({
+        name: (side ? 'Vue de profil' : 'Vue en plan') + ' · ' + letter + ' · ' + gear.name,
+        profile: side,
+        point: sheetPoint(frame, side ? { x: gear.profileX, y: gear.profileY } : gear),
+        move: p => {
+          const { x, y } = imagePoint(frame, p);
+          onChange({ gear: plan.gear?.map(item => item.id !== gear.id ? item :
+            { ...item, ...(side ? { profileX: x, profileY: y } : { x, y }) }) });
+        },
+      });
+    }
   } else {
     const moveShip = (p: Point, key: 'targetCenter' | 'tugCenter', current: Point, freeY: number) => {
-      const horizontal = layout.centered || current === sheet.upper?.tug || current === sheet.upper?.tow;
+      if (sheet.alongside) {
+        const shift = (p.x - current.x) * (key === 'tugCenter' ? 1 : -1);
+        update({ alongsideOffset: decimal(clamp((layout.alongsideOffset ?? 0) + shift * 100 / sheet.alongside.travel, -100, 100)) });
+        return;
+      }
+      const horizontal = sheet.quayFace !== undefined || layout.centered || current === sheet.upper?.tug || current === sheet.upper?.tow;
       if (horizontal && decimal(p.x) === decimal(current.x)) return;
       update({ [key]: { x: decimal(clamp(p.x, 10, 410)), y: horizontal ? freeY : decimal(clamp(p.y, 47, 207)) } });
     };
@@ -238,24 +249,30 @@ export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange
       <div className="tp-layout-tools">
         <div className="tp-modes" role="group" aria-label="Disposition">
           {modes.map(({ title, icon: Icon }, i) => <button type="button" className="sp-button sp-button--secondary"
-            key={title} aria-pressed={mode === i} onClick={() => { setSelected(0); setMode(i); }}><Icon size={16}/>{title}</button>)}
+            key={title} aria-pressed={mode === i} onClick={() => { setSelected(0); onSelectGear(undefined); setMode(i); }}><Icon size={16}/>{title}</button>)}
+          {!!plan.gear?.length && <button type="button" className="sp-button sp-button--secondary" aria-pressed={mode === 3}
+            onClick={() => { setSelected(0); onSelectGear(gear?.id ?? plan.gear?.[0].id); }}>Apparaux</button>}
         </div>
         {sheet.lanes.length > 1 && <label>Ligne à régler
           <select value={line} onChange={e => { setSelected(0); setLine(Number(e.target.value)); }}>
             {sheet.lanes.map((_, i) => <option key={i} value={i}>{i ? 'Ligne ' + (i + 1) : 'Ligne principale'}</option>)}
           </select>
         </label>}
-        <button type="button" className="sp-button sp-button--secondary" aria-pressed={!!layout.centered}
+        <button type="button" className="sp-button sp-button--secondary" disabled={!!layout.alongside || sheet.quayFace !== undefined} aria-pressed={!!layout.centered && sheet.quayFace === undefined}
           onClick={() => { setSelected(0); update({ centered: !layout.centered }); }}>
           <AlignVerticalJustifyCenter size={16}/>Centrer sur le même axe
         </button>
         <button type="button" className="sp-button sp-button--secondary" title="Réinitialiser la disposition"
           aria-label="Réinitialiser la disposition" onClick={() => {
-          onChange({ tugLengthM: tugLength ?? layout.tugLengthM });
+          onChange({ layout: { tugLengthM: tugLength ?? layout.tugLengthM, quay: layout.quay, alongside: layout.alongside } });
           setSelected(0);
         }}><RotateCcw size={15}/>Réinitialiser</button>
       </div>
-      {layout.centered && <div className="tp-layout-hint" role="status">
+      {gear && <div className="tp-layout-hint" role="status">Positionnez {String.fromCharCode(65 + gearIndex)} · {gear.name} sur le remorqueur. Les vues se règlent séparément.</div>}
+      {sheet.quayFace !== undefined && <div className="tp-layout-hint" role="status">
+        Le quai maintient les navires à son contact. Masquez-le dans Outils de conception pour retrouver les positions libres.
+      </div>}
+      {layout.centered && sheet.quayFace === undefined && <div className="tp-layout-hint" role="status">
         {sheet.lanes.length > 1 ? 'Les lignes sont réparties autour de l’axe des navires.' : 'Le train et les navires sont alignés dans chaque vue.'}
         {' '}Les connexions restent réglables. Désactivez le centrage pour retrouver les hauteurs manuelles.
       </div>}
@@ -263,70 +280,25 @@ export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange
         {failed ? <p role="alert">Impossible de charger les dessins.</p> : ratios
           ? <Board plan={plan} assets={assets} handles={handles} selected={handles[selected] ? selected : 0} select={setSelected}/>
           : <p role="status">Chargement du schéma…</p>}
-        <aside className="tp-layout-controls">
-          <section>
-            <h3>{active?.name ?? 'Ligne centrée'}</h3>
-            {active && <p className="tp-layout-coords">X {decimal(active.point.x).toLocaleString('fr-FR')} mm · Y {decimal(active.point.y).toLocaleString('fr-FR')} mm</p>}
-            {mode === 0 && !tow && <small>Ajoutez un remorqué ou une bouée pour placer les points de connexion à gauche.</small>}
-            {mode === 0 && sheet.upper && <small>Le bouton Profil agrandit l’encadré en haut à droite. Chaque vue conserve ses connexions.</small>}
-            {mode === 0 && lane.parts && (sheet.upper?.tow || (sheet.main.side && sheet.main.tow)) &&
-              <small>En profil, un seul brin représente la patte d’oie. Si les matériaux diffèrent, le brin bâbord est affiché.</small>}
-            {layout.centered && mode === 2 && <small>Déplacez les navires horizontalement le long de l’axe.</small>}
-            {mode === 1 && active && <small>Déplacez les jonctions pour répartir les éléments le long de la ligne.</small>}
-            {mode !== 2 && active && <button type="button" className="sp-button sp-button--secondary" onClick={() => {
+        <div className="tp-line-actions">
+          {mode < 2 && <button type="button" className="sp-button sp-button--secondary" onClick={() => {
               if (mode === 1) adjust({ divisions: undefined, rise: undefined, plateOffset: undefined });
               else {
-                const resetTug = (sheet.upper ? active.profile : sheet.profile) ? { tugSide: undefined } : { tug: undefined };
-                const resetTow = (sheet.upper ? active.profile : sheet.side)
+                const resetTug = (sheet.upper ? active?.profile : sheet.profile) ? { tugSide: undefined } : { tug: undefined };
+                const resetTow = (sheet.upper ? active?.profile : sheet.side)
                   ? { portSide: undefined, starboardSide: undefined, singleSide: undefined }
                   : { port: undefined, starboard: undefined, single: undefined };
                 adjust({ ...resetTug, ...resetTow });
               }
             }}>{mode === 0 && sheet.upper ? 'Rétablir les connexions de cette vue' : 'Rétablir les positions de la ligne'}</button>}
-          </section>
-          {lane.parts && <section>
-            <h3>Patte d’oie</h3>
-            <label>Ouverture du dessin · {degrees(angle)}
-              <input aria-label="Ouverture du dessin" type="range" min="1" max="179" step="any" value={angle}
-                onChange={e => adjust({ angle: decimal(e.target.valueAsNumber) })}/>
-            </label>
-            <div className="tp-angle-controls">
-              <button type="button" className="sp-button sp-button--secondary" aria-label="Diminuer de 1°"
-                onClick={() => adjust({ angle: Math.max(1, decimal(angle - 1)) })}><Minus size={15}/></button>
-              <Dimension key={line} angle value={angle} change={value => adjust({ angle: value })}/>
-              <button type="button" className="sp-button sp-button--secondary" aria-label="Augmenter de 1°"
-                onClick={() => adjust({ angle: Math.min(179, decimal(angle + 1)) })}><Plus size={15}/></button>
-            </div>
-            <strong className={exceeded ? 'tp-caution' : ''}>Angle calculé · {calculated == null ? 'Non renseigné' : degrees(calculated)}
-              {exceeded && ' · Limite dépassée'}</strong>
-            <small>{calculated === null ? 'Renseignez les deux longueurs et l’écartement sur le repère de la patte d’oie.' :
-              'Le réglage du dessin conserve les dimensions et le calcul des deux brins.'}</small>
-            <button type="button" className="sp-button sp-button--secondary" disabled={manual === undefined}
-              onClick={() => adjust({ angle: undefined })}>Ouverture automatique</button>
-          </section>}
-          {target?.kind === 'towed' && <section>
-            <h3>Échelle des navires {sheet.scale ? '· 1:' + sheet.scale : ''}</h3>
-            {views && views.plan && views.profile && <label>Vue du remorqué
-              <select value={layout.targetView ?? 'auto'} onChange={e => { setSelected(0);
-                update({ targetView: e.target.value === 'auto' ? undefined : e.target.value as PlanLayout['targetView'] });
-              }}>
-                <option value="auto">Suivre le remorqueur</option>
-                <option value="plan">Vue en plan</option>
-                <option value="profile">Vue de profil</option>
-                <option value="both">Profil et vue en plan</option>
-              </select>
-            </label>}
-            {target.automatic && <small>{towedViewLabel(target)}</small>}
-            <label>Longueur du remorqueur (m)
-              <Dimension value={dimensions.tug} change={value => update({ tugLengthM: value })}/>
-            </label>
-            <label>Longueur du remorqué (m)
-              <Dimension value={dimensions.target} change={value => update({ targetLengthM: value })}/>
-            </label>
-            {!sheet.scale && <strong className="tp-caution">Hors échelle · Vérifiez les longueurs et les dessins.</strong>}
-            <small>Longueurs hors tout, propres à ce plan. Utilisez des vues recadrées au ras de la coque. Le train reste schématique.</small>
-          </section>}
-        </aside>
+          {target?.kind === 'towed' && <strong className={sheet.scale ? '' : 'tp-caution'}>
+            {sheet.scale ? 'Échelle des navires · 1:' + sheet.scale : 'Hors échelle · Vérifiez les longueurs et les dessins.'}
+          </strong>}
+        </div>
+        {lane.parts && <aside className="tp-layout-controls">
+          <TowingBridleCard key={line} rows={lane.rows} angle={angle} manual={manual} onValidityChange={onValidityChange}
+            onAngle={value => adjust({ angle: value })} onBridle={changeBridle}/>
+        </aside>}
       </div>
   </fieldset>;
 }

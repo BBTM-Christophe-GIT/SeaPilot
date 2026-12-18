@@ -8,6 +8,7 @@ import { assembleJunction, junctionParts, junctionShackle, type Junction } from 
 import { itemSymbol, type SymbolMap } from './towingSymbols';
 import { markerLabel, symbolLabel, useSymbolDesigns } from './towingSymbolCatalog';
 import { SymbolSample } from './TowingSymbolSample';
+import { TowingBridleFields } from './TowingBridleCard';
 import type { TowingPlanItem } from './towingPlanQueries';
 
 interface Props {
@@ -25,6 +26,7 @@ type Part = 'portPin' | 'starboardPin' | 'plate' | 'outlet' | 'tow';
 export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings, onClose, onSave }: Props) {
   const designs = useSymbolDesigns();
   const [parts, setParts] = useState(() => junctionParts(rows));
+  const [validBridle, setValidBridle] = useState(true);
   const result = assembleJunction(parts);
   const used = new Set([...taken, ...result.flatMap(row => row.items.map(i => i.id))]);
   const excess = result.length - maximum;
@@ -93,14 +95,16 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
   }
   return <AppDialog size="lg" title="Assembler la patte d’oie" onClose={onClose}
     description="Les deux brins rejoignent les deux perçages de la plaque. La sortie part du troisième perçage vers le remorqueur."
-    onSubmit={event => { event.preventDefault(); if (excess <= 0) onSave(result); }}
+    onSubmit={event => { event.preventDefault(); if (excess <= 0 && validBridle) onSave(result); }}
     footer={<div className="app-dialog__actions">
       {excess > 0 && <span className="form-error" role="alert">Retirez {excess} repère(s) pour tenir sur la feuille A3.</span>}
       <button type="button" className="is-secondary" onClick={onClose}>Annuler</button>
-      <button type="submit" className="is-primary" disabled={excess > 0}>Appliquer l’assemblage</button>
+      <button type="submit" className="is-primary" disabled={excess > 0 || !validBridle}>Appliquer l’assemblage</button>
     </div>}>
     <div className="tp-fields">
       <div className="tp-dimensions">{leg('port')}{leg('starboard')}</div>
+      <TowingBridleFields row={parts.bridle} onValidityChange={setValidBridle}
+        onChange={bridle => change({ bridle: { ...parts.bridle, bridle } })}/>
       <fieldset className="tp-geometry">
         <legend>Plaque et sortie vers le remorqueur</legend>
         <div className="tp-dimensions">

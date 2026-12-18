@@ -3,7 +3,8 @@ import { ArrowDown, ArrowUp, Check, Trash2 } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
 import { normalizeFleetName } from '../fleet/fleetDisplay';
 import type { TowingPlanItem } from './towingPlanQueries';
-import { bridleAngle, bridleError, bridleLimitExceeded, equipmentSnapshot, markerBreaking, markerCapacity, markerDetails, matchEquipment, selectEquipment, symbols, type Bridle, type Marker, type SymbolKind } from './towingPlanModel';
+import { equipmentSnapshot, markerBreaking, markerCapacity, markerDetails, matchEquipment, selectEquipment, symbols, type Marker, type SymbolKind } from './towingPlanModel';
+import { TowingBridleFields } from './TowingBridleCard';
 import { itemSymbol, materialSymbols, type SymbolMap } from './towingSymbols';
 import { markerLabel, symbolLabel, useSymbolDesigns } from './towingSymbolCatalog';
 import { SymbolSample } from './TowingSymbolSample';
@@ -27,36 +28,6 @@ export function movableMarker(row?: Marker) {
   return !!row && !row.leg && row.symbol !== 'winch' && row.symbol !== 'bridle';
 }
 
-const dimensions = [
-  ['port', 'Brin bâbord (m)'], ['starboard', 'Brin tribord (m)'],
-  ['spacing', 'Écartement des points de connexion (m)'], ['limit', 'Limite du montage (°, facultative)'],
-] as const;
-
-function BridleFields({ row, onChange }: { row: Marker; onChange: (value: Bridle) => void }) {
-  const [values, setValues] = useState(() => Object.fromEntries(dimensions.map(([key]) =>
-    [key, String(row.bridle?.[key] ?? '').replace('.', ',')])));
-  const angle = bridleAngle(row);
-  const error = bridleError(row);
-  const exceeded = bridleLimitExceeded(row);
-  return <fieldset className="tp-geometry">
-    <legend>Angle au sommet de la patte d’oie</legend>
-    <div className="tp-dimensions">
-      {dimensions.map(([key, label]) => <label key={key}>{label}
-        <input type="text" inputMode="decimal" maxLength={14} placeholder="Non renseigné" value={values[key]} onChange={event => {
-          const value = event.target.value.trim();
-          setValues({ ...values, [key]: value });
-          const numeric = /^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(value) ? Number(value.replace(',', '.')) : NaN;
-          onChange({ ...row.bridle, [key]: value ? numeric : undefined });
-        }}/>
-      </label>)}
-    </div>
-    <small>Mesurez chaque brin tendu du sommet à son point de connexion, puis la distance entre les deux points. Utilisez la limite documentée pour ce montage.</small>
-    {error ? <span className="tp-caution" role="alert">{error}</span> : angle !== null &&
-      <strong className={exceeded ? 'form-error' : ''} role="status">Angle inclus · {angle.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}°
-        {exceeded ? ' · Limite dépassée' : !row.bridle?.limit ? ' · Limite à vérifier' : ''}</strong>}
-  </fieldset>;
-}
-
 function withSymbol(row: Marker, symbol: SymbolKind): Marker {
   return { ...row, symbol, name: markerLabel(row, {}) === symbols[row.symbol] ? symbols[symbol] : row.name,
     bridle: symbol === 'bridle' ? row.bridle : undefined, legSymbols: symbol === 'bridle' ? row.legSymbols : undefined };
@@ -78,7 +49,8 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
   const fixedIds = new Set([...taken, ...rows.filter((_, n) => n !== index).flatMap(r => r.items.map(e => e.id))]);
   const autoSwl = row.items.some(item => item.swl) && !row.capacity;
   const autoMbl = row.items.some(item => item.mbl) && !row.breaking;
-  const invalid = !(editedName ?? label).trim() || Boolean(bridleError(row));
+  const [validBridle, setValidBridle] = useState(true);
+  const invalid = !(editedName ?? label).trim() || !validBridle;
   const matches = inventory.filter(item => (!kind || item.kind === kind)
     && normalizeFleetName([item.reference, item.description, item.material_type, item.serial_number].join(' ')).includes(normalizeFleetName(query)));
   const remaining = rows.filter((_, n) => n !== index);
@@ -161,7 +133,8 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
           })}
         </div>
       </>}
-      {row.symbol === 'bridle' && <BridleFields row={row} onChange={bridle => setRow({ ...row, bridle, manualSymbol: true })}/>}
+      {row.symbol === 'bridle' && <TowingBridleFields row={row} onValidityChange={setValidBridle}
+        onChange={bridle => setRow({ ...row, bridle, manualSymbol: true })}/>}
       <label>Détails du dessin<input value={row.details} maxLength={120} placeholder={markerDetails(row) || 'Caractéristiques à préciser'} onChange={e => setRow({ ...row, details: e.target.value })}/></label>
       <div className="tp-line">
         <label>{winch ? 'Traction' : 'CMU / SWL'}<input readOnly={autoSwl} value={markerCapacity(row)} maxLength={18} placeholder="Non renseignée" onChange={e => setRow({ ...row, capacity: e.target.value })}/></label>

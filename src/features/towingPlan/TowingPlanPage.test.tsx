@@ -77,6 +77,15 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const change = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
 const displayedPlan = () => vi.mocked(TowingLayoutPaper).mock.lastCall?.[0].plan;
 
+function openTool(name: string) {
+  const tools = screen.getByRole('region', { name: 'Outils de conception' });
+  const summary = within(tools).getByText(name, { selector: 'summary' });
+  const section = summary.closest('details')!;
+  if (!section.open) fireEvent.click(summary);
+  expect(section.open).toBe(true);
+  return within(section);
+}
+
 async function previewPdf() {
   await waitFor(() => expect(button('Agrandir')).toBeEnabled());
   const drawing = vi.mocked(makeTowingDrawing);
@@ -157,6 +166,11 @@ describe('Éditeur du plan de remorquage', () => {
     change(screen.getByLabelText('Matériel de sortie'), '7');
     fireEvent.click(button('Appliquer l’assemblage'));
     expect(button(/04.*Plaque triangulaire/)).toHaveTextContent('R5');
+    const preview = within(screen.getByRole('region', { name: 'Prévisualisation' }));
+    expect(await preview.findByLabelText('Longueur des brins (m)')).toBeVisible();
+    const composition = preview.getByRole('group', { name: 'Composition de la patte d’oie' });
+    expect(composition).toHaveTextContent(/Bâbord.*R1.*Tribord.*R2/);
+    expect(composition).toHaveTextContent(/Plaque triangulaire.*R5.*3 × Manille.*R3 \/ R4 \/ R6/);
     fireEvent.click(button('Assembler la patte d’oie · Ligne 1'));
     expect(screen.getByLabelText('Matériel du brin tribord')).toHaveValue('2');
     expect(screen.getByLabelText('Matériel de sortie')).toHaveValue('7');
@@ -216,18 +230,18 @@ describe('Éditeur du plan de remorquage', () => {
     change(await screen.findByLabelText('Plans du navire'), 'plan-rozel');
     fireEvent.click(button('Nouveau plan'));
     fireEvent.click(button(/01.*Patte/));
-    change(screen.getByLabelText('Brin bâbord (m)'), '12,5');
+    change(screen.getByLabelText('Longueur de chaque brin (m)'), '12,5');
     expect(button('Appliquer')).toBeDisabled();
-    change(screen.getByLabelText('Brin tribord (m)'), '12,5');
     change(screen.getByLabelText('Écartement des points de connexion (m)'), '12,5');
     change(screen.getByLabelText(/Limite du montage/), '55');
     expect(screen.getByText(/60°.*Limite dépassée/)).toBeInTheDocument();
     fireEvent.click(button('Appliquer'));
-    fireEvent.click(button('Remorqué ou bouée'));
-    await screen.findByText(/Ajoutez une vue en plan ou de profil/);
-    change(screen.getByLabelText('Élément à gauche du plan'), 'buoy');
-    change(screen.getByLabelText(/Depuis le bord gauche/), '52');
-    fireEvent.click(button('Appliquer'));
+    const target = openTool('Remorqué');
+    await target.findByText(/Ajoutez une vue en plan ou de profil/);
+    change(target.getByLabelText('Élément à gauche du plan'), 'buoy');
+    change(target.getByLabelText(/Depuis le bord gauche/), '52');
+    expect(screen.queryByLabelText('Position du remorqueur')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.click(button('Enregistrer V01'));
     await screen.findByText('Version 01 enregistrée.');
     fireEvent.click(button('Renommer'));
@@ -238,22 +252,69 @@ describe('Éditeur du plan de remorquage', () => {
     expect(calls[0][4]).not.toBe('plan-rozel');
     expect(calls[1][4]).toEqual(calls[0][4]);
     expect(calls[1][7]).toMatchObject({ title: 'Bouée de travail', target: { x: 52, kind: 'buoy' } });
+    const saved = calls[1][7] as ReturnType<typeof newTowingPlan>;
+    expect(saved.markers[0].bridle).toEqual({ port: 12.5, starboard: 12.5, spacing: 12.5, limit: 55 });
     expect(within(screen.getByLabelText('Plans du navire')).getAllByRole('option')).toHaveLength(2);
   });
 
-  it('affiche le schéma et ses outils hors du ruban sans ouvrir de fenêtre', async () => {
+  it('regroupe les outils dans le volet déployable et conserve les déplacements directs sur le schéma', async () => {
     mount();
-    const tools = await screen.findByRole('group', { name: 'Outils de création du plan' });
+    const tools = await screen.findByRole('region', { name: 'Outils de conception' });
+    const preview = within(screen.getByRole('region', { name: 'Prévisualisation' }));
     const ribbon = screen.getByRole('navigation', { name: 'Commandes du plan de remorquage' });
     expect(ribbon).not.toContainElement(tools);
+    const sections = within(tools).getAllByText(/.+/, { selector: 'summary' });
+    expect(sections.map(s => s.textContent)).toEqual([
+      'Train de remorque', 'Vues', 'Apparaux de levage', 'Remorqué', 'Quai',
+    ]);
+    expect(sections[0].closest('details')).toHaveAttribute('open');
+    const train = openTool('Train de remorque');
+    expect(train.getByRole('button', { name: 'Symboles' })).toBeVisible();
+    expect(train.getByRole('button', { name: 'Ajouter une ligne' })).toBeEnabled();
+    fireEvent.click(sections[0]);
+    expect(sections[0].closest('details')).not.toHaveAttribute('open');
+    expect(openTool('Vues').getByLabelText('Vues du remorqueur')).toBeVisible();
+    expect(openTool('Apparaux de levage').getByText('Équipements à afficher')).toBeVisible();
+    expect(fetchTowedDrawings).not.toHaveBeenCalled();
+    const target = openTool('Remorqué');
+    expect(await target.findByLabelText('Rechercher un remorqué')).toBeVisible();
+    expect(target.getByLabelText('Élément à gauche du plan')).toBeVisible();
+    expect(openTool('Quai').getByRole('checkbox', { name: 'Afficher le quai' })).not.toBeChecked();
     for (const name of ['Vues et apparaux', 'Remorqué ou bouée']) {
-      expect(within(tools).getByRole('button', { name })).toBeEnabled();
-      expect(within(ribbon).queryByRole('button', { name })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     }
-    expect(await screen.findByRole('button', { name: 'Déplacer · Remorqueur · LE ROZEL' })).toBeVisible();
+    expect(preview.queryByRole('button', { name: 'Symboles' })).not.toBeInTheDocument();
+    expect(preview.queryByRole('heading', { name: 'Remorqueur · LE ROZEL' })).not.toBeInTheDocument();
+    const handle = await preview.findByRole('button', { name: 'Déplacer · Remorqueur · LE ROZEL' });
+    expect(handle).toBeVisible();
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+    expect(displayedPlan()?.layout?.lines?.[0].tug).toBeDefined();
+    fireEvent.click(preview.getByRole('button', { name: 'Rétablir les positions de la ligne' }));
+    expect(displayedPlan()?.layout?.lines?.[0].tug).toBeUndefined();
     expect(displayedPlan()?.vessel).toBe(rozel.name);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^(Disposition|Appliquer|Annuler)$/ })).not.toBeInTheDocument();
+  });
+
+  it('applique une seule longueur aux deux brins et recalcule leur ouverture sur le schéma', async () => {
+    mount();
+    const preview = within(await screen.findByRole('region', { name: 'Prévisualisation' }));
+    const length = await preview.findByLabelText('Longueur des brins (m)');
+    const spacing = preview.getByLabelText('Écartement (m)');
+    change(length, '10');
+    fireEvent.blur(length);
+    change(spacing, '10');
+    fireEvent.blur(spacing);
+    expect(displayedPlan()?.markers[0].bridle).toMatchObject({ port: 10, starboard: 10, spacing: 10 });
+    expect(preview.getByLabelText('Angle graphique en degrés')).toHaveValue(60);
+    change(length, '20');
+    fireEvent.blur(length);
+    expect(preview.getByLabelText('Angle graphique en degrés')).toHaveValue(28.96);
+    fireEvent.click(button('Enregistrer V01'));
+    await screen.findByText('Version 01 enregistrée.');
+    const saved = vi.mocked(storePlanVersion).mock.calls[0][7] as ReturnType<typeof newTowingPlan>;
+    expect(saved.markers[0].bridle).toMatchObject({ port: 20, starboard: 20, spacing: 10 });
+    expect(saved.layout?.lines?.[0].angle).toBeUndefined();
   });
 
   it('actualise le brouillon et le dessin dès le déplacement ou le réglage de l’ouverture', async () => {
@@ -357,7 +418,7 @@ describe('Éditeur du plan de remorquage', () => {
       ['portSide', 'Vue de profil · Remorqué · Patte d’oie', 'ArrowRight'],
     ] as const;
     expect(await screen.findAllByRole('button', { name: /^Déplacer · / })).toHaveLength(5);
-    expect(screen.getByText(/En profil, un seul brin/)).toHaveTextContent('le brin bâbord est affiché');
+    expect(screen.getAllByRole('button', { name: /^Déplacer · Vue de profil · Remorqué/ })).toHaveLength(1);
     expect(button('Rétablir les connexions de cette vue')).toBeEnabled();
     const pins = moves.map(([, name]) => button('Déplacer · ' + name));
     const positions = () => pins.map(pin => [pin.style.left, pin.style.top]);
@@ -448,7 +509,7 @@ describe('Éditeur du plan de remorquage', () => {
     expect(downloadTowedDrawing).toHaveBeenNthCalledWith(3, client, earlier.target);
     expect(downloadTowedDrawing).toHaveBeenNthCalledWith(4, client, earlier.target, 'profile');
     expect(fetchTowedDrawings).not.toHaveBeenCalled();
-    const views = await screen.findByLabelText('Vue du remorqué');
+    const views = await openTool('Vues').findByLabelText('Vue du remorqué');
     expect(within(views).getAllByRole('option').map(o => o.textContent)).toEqual([
       'Suivre le remorqueur', 'Vue en plan', 'Vue de profil', 'Profil et vue en plan',
     ]);
@@ -467,6 +528,80 @@ describe('Éditeur du plan de remorquage', () => {
     expect(downloadTowedDrawing).toHaveBeenCalledTimes(4);
   });
 
+  it('conserve les réglages du quai masqué et enregistre sa visibilité et la mise à couple par version', async () => {
+    const payload = {
+      ...newTowingPlan(rozel.name), view: 'both', profilePath: '2/c3ad0a1c-6e62-4b9e-97e3-4365748c46af.png',
+      target: {
+        kind: 'towed', id: 8, name: 'Chaland', x: 45, y: 134, rotation: 0, path: '', lengthOverallM: 32,
+        automatic: { v: 1, length: 32, breadth: 10, draft: null, bow: true, spud: false },
+      },
+      layout: { tugLengthM: 22 },
+    } satisfies ReturnType<typeof newTowingPlan>;
+    vi.mocked(loadPlanHistory).mockResolvedValue({ versions: [{ ...version(1), payload }], local: false });
+    vi.mocked(loadTowingAssets).mockResolvedValue({ drawing: pixel });
+    vi.mocked(downloadVesselProfile).mockResolvedValue(pixel);
+    vi.mocked(downloadTowedDrawing).mockResolvedValue(pixel);
+    mount({}, '/?navire=2&plan=plan-rozel');
+    await screen.findByRole('button', { name: 'Déplacer · Vue en plan · Remorqueur · LE ROZEL' });
+    openTool('Remorqué');
+    const quay = openTool('Quai');
+    const position = await screen.findByLabelText('Position du remorqueur');
+    const showQuay = () => screen.getByRole('checkbox', { name: 'Afficher le quai' });
+    expect(position).toHaveValue('inline');
+    expect(showQuay()).not.toBeChecked();
+    expect(quay.queryByLabelText('Côté du quai')).not.toBeInTheDocument();
+    expect(button('Enregistrer V02')).toBeDisabled();
+    change(position, 'port');
+    expect(button('Centrer sur le même axe')).toBeDisabled();
+    change(screen.getByLabelText('Décalage longitudinal'), '15');
+    fireEvent.click(showQuay());
+    const side = quay.getByLabelText('Côté du quai');
+    expect(side).toHaveValue('port');
+    change(side, 'starboard');
+    const spacing = quay.getByLabelText('Espacement des bollards (m)');
+    change(spacing, '7.5');
+    change(spacing, '0');
+    expect(spacing).toBeInvalid();
+    fireEvent.blur(spacing);
+    expect(spacing).toHaveValue(7.5);
+    change(quay.getByLabelText('Pont du remorqueur (%)'), '55');
+    expect(quay.getByText(/Pont du remorqué.*sur la vue automatique/)).toBeVisible();
+    const first = { alongside: 'port', alongsideOffset: 15, quay: { side: 'starboard', spacingM: 7.5, tugDeck: 55 } };
+    expect(displayedPlan()?.layout).toMatchObject(first);
+    fireEvent.click(showQuay());
+    expect(quay.queryByLabelText('Espacement des bollards (m)')).not.toBeInTheDocument();
+    expect(displayedPlan()?.layout).toMatchObject({ ...first, quay: { ...first.quay, hidden: true } });
+    fireEvent.click(showQuay());
+    expect(quay.getByLabelText('Côté du quai')).toHaveValue('starboard');
+    expect(quay.getByLabelText('Espacement des bollards (m)')).toHaveValue(7.5);
+    expect(quay.getByLabelText('Pont du remorqueur (%)')).toHaveValue(55);
+    expect(displayedPlan()?.layout?.quay?.hidden).toBeFalsy();
+    const [pdf] = await previewPdf();
+    expect(pdf.layout).toMatchObject(first);
+    fireEvent.click(button('Enregistrer V02'));
+    await screen.findByText('Version 02 enregistrée.');
+    expect(vi.mocked(storePlanVersion).mock.calls[0][7]).toMatchObject({ layout: first });
+    change(screen.getByLabelText('Position du remorqueur'), 'starboard');
+    change(screen.getByLabelText('Côté du quai'), 'port');
+    await waitFor(() => expect(displayedPlan()?.layout).toMatchObject({
+      alongside: 'starboard', quay: { side: 'port', spacingM: 7.5 },
+    }));
+    change(screen.getByLabelText('Position du remorqueur'), 'inline');
+    fireEvent.click(showQuay());
+    expect(button('Centrer sur le même axe')).toBeEnabled();
+    expect(displayedPlan()?.layout?.alongside).toBeUndefined();
+    fireEvent.click(button('Enregistrer V03'));
+    await screen.findByText('Version 03 enregistrée.');
+    expect(vi.mocked(storePlanVersion).mock.calls[1][7]).toMatchObject({
+      layout: { quay: { side: 'port', spacingM: 7.5, tugDeck: 55, hidden: true } },
+    });
+    expect(showQuay()).not.toBeChecked();
+    fireEvent.click(button('Versions (3)'));
+    fireEvent.click(button(/V02.*Plan historique 1/));
+    await waitFor(() => expect(displayedPlan()?.layout).toMatchObject(first));
+    expect(showQuay()).toBeChecked();
+  });
+
   it('utilise les révisions du remorqué et du profil, et place les apparaux indépendamment sur chaque vue', async () => {
     const path = '8/c3ad0a1c-6e62-4b9e-97e3-4365748c46af.png';
     const profilePath = '2/c3ad0a1c-6e62-4b9e-97e3-4365748c46af.jpg';
@@ -479,19 +614,33 @@ describe('Éditeur du plan de remorquage', () => {
     vi.mocked(downloadTowedDrawing).mockResolvedValue(towed);
     mount();
     await screen.findByLabelText('Remorqueur');
-    fireEvent.click(button('Remorqué ou bouée'));
-    await screen.findByRole('option', { name: 'Ponton A' });
-    change(screen.getByLabelText('Élément à gauche du plan'), path);
-    change(screen.getByLabelText('Rotation vers la gauche'), '90');
-    fireEvent.click(button('Appliquer'));
-    fireEvent.click(button('Vues et apparaux'));
-    change(await screen.findByLabelText('Vues du remorqueur'), 'both');
-    fireEvent.click(screen.getByRole('checkbox', { name: /Treuil 1/ }));
-    fireEvent.keyDown(button('Positionner Treuil 1 · Vue de profil'), { key: 'ArrowRight' });
-    fireEvent.click(button('Appliquer'));
+    const target = openTool('Remorqué');
+    change(await target.findByLabelText('Rechercher un remorqué'), 'pon');
+    await target.findByRole('option', { name: 'Ponton A' });
+    change(target.getByLabelText('Élément à gauche du plan'), path);
+    change(target.getByLabelText('Rotation vers la gauche'), '90');
+    const views = await openTool('Vues').findByLabelText('Vues du remorqueur');
+    await waitFor(() => expect(views).toBeEnabled());
+    change(views, 'both');
+    const winch = await openTool('Apparaux de levage').findByRole('checkbox', { name: /Treuil 1/ });
+    await waitFor(() => expect(winch).toBeEnabled());
+    fireEvent.click(winch);
+    const preview = within(screen.getByRole('region', { name: 'Prévisualisation' }));
+    const profilePin = await preview.findByRole('button', { name: 'Déplacer · Vue de profil · A · Treuil 1' });
+    const planPin = preview.getByRole('button', { name: 'Déplacer · Vue en plan · A · Treuil 1' });
+    const initial = displayedPlan()!.gear![0];
+    fireEvent.keyDown(profilePin, { key: 'ArrowRight' });
+    const moved = displayedPlan()!.gear![0];
+    expect(moved.profileX).toBeGreaterThan(initial.profileX);
+    expect(moved.x).toBe(initial.x);
+    fireEvent.keyDown(planPin, { key: 'ArrowDown' });
+    const placed = displayedPlan()!.gear![0];
+    expect(placed.y).toBeGreaterThan(initial.y);
+    expect(placed.profileY).toEqual(initial.profileY);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     const [plan, drawing, , targetImage, profileImage] = await previewPdf();
     expect(plan).toMatchObject({
-      view: 'both', gear: [{ profileX: 21, x: 20 }],
+      view: 'both', gear: [placed],
       target: { path, name: 'Ponton A', rotation: 90 },
     });
     expect(drawing).toBe(top);
@@ -750,7 +899,8 @@ describe('Éditeur du plan de remorquage', () => {
     const vessels = await screen.findByLabelText('Remorqueur');
     expect(screen.queryByLabelText('Orientation du SUROIT')).not.toBeInTheDocument();
     change(vessels, String(suroit.id));
-    const orientation = await screen.findByLabelText('Orientation du SUROIT');
+    await screen.findByRole('region', { name: 'Outils de conception' });
+    const orientation = await openTool('Vues').findByLabelText('Orientation du SUROIT');
     expect(orientation).toHaveValue('180');
     change(orientation, '0');
     fireEvent.click(button('Enregistrer V01'));

@@ -1,0 +1,40 @@
+.tp-layout-controls .tp-bridle-card {
+  container: bridle-card / inline-size;
+  align-self: start;
+  gap: var(--sp-space-2);
+}
+.tp-fields .tp-bridle-card h3 { margin: 0; }
+.tp-bridle-parts, .tp-bridle-measures, .tp-bridle-opening {
+  display: grid;
+  gap: var(--sp-space-1) var(--sp-space-2);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+}
+.tp-bridle-parts {
+  align-items: start;
+  color: var(--sp-muted);
+  font-size: .8125rem;
+  overflow-wrap: anywhere;
+}
+.tp-bridle-parts b { color: var(--sp-text); }
+.tp-bridle-parts span:last-child { grid-column: 1 / -1; }
+.tp-bridle-result {
+  display: flex;
+  gap: var(--sp-space-1) var(--sp-space-2);
+  flex-wrap: wrap;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+.tp-bridle-result span { font-size: .8125rem; color: var(--sp-muted); }
+.tp-bridle-opening { grid-template-columns: minmax(0, 1fr) minmax(226px, 1fr); }
+.tp-bridle-opening .tp-angle-controls {
+  grid-template-columns: var(--sp-control-height) minmax(0, 1fr) var(--sp-control-height) auto;
+}
+.tp-bridle-opening .tp-angle-controls .sp-button { padding-inline: var(--sp-space-2); }
+@container bridle-card (max-width: 24rem) {
+  .tp-bridle-parts, .tp-bridle-opening { grid-template-columns: minmax(0, 1fr); }
+}
+@container bridle-card (max-width: 14rem) {
+  .tp-bridle-opening .tp-angle-controls { grid-template-columns: var(--sp-control-height) minmax(0, 1fr) var(--sp-control-height); }
+  .tp-bridle-opening .tp-angle-controls button:last-child { grid-column: 1 / -1; }
+}
