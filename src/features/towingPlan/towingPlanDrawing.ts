@@ -3,13 +3,15 @@ import {
   bridleRotation, connectionAnchor, layoutRatios, legGeometry, profileBridleAnchor, profileInset, rail, sheetLayout, towAnchor, targetView,
   type Frame, type Lane, type Projection, type SheetLayout,
 } from './towingLayout';
+import { harbourTug } from './towingHarbourTug';
+import { strengthLabels } from './towingStrengthLabels';
 import { drawQuay } from './towingQuay';
 import { drawEye, drawRope, ropeDiameter } from './towingRopes';
 import { markerLabel, symbolLabel, type SymbolDesigns } from './towingSymbolCatalog';
 import { bowCurves, bowReach, bowStart } from './towingShackle';
 import { bridleDescription, type Junction } from './towingJunction';
 import {
-  allMarkers, bridleAngle, bridleLimitExceeded, markerBreaking, markerCapacity, markerDetails,
+  allMarkers, bridleAngle, bridleLimitExceeded, markerCapacity, markerDetails,
   ropeSymbols, type GearMarker, type Marker, type Point, type RopeSymbol, type SymbolKind, type TowingDraft, type TowTarget,
 } from './towingPlanModel';
 
@@ -261,7 +263,8 @@ function buoyProfile(doc: jsPDF, { x, y, w }: Frame) {
 
 function clipHull(doc: jsPDF, { x, y, w, h, margin }: Frame) {
   if (!margin) return;
-  doc.saveGraphicsState().rect(x - w / 2, y - h / 2 + margin.top * h, w, h * (1 - margin.top - margin.bottom), null)
+  const { top, bottom, left = 0, right = 0 } = margin;
+  doc.saveGraphicsState().rect(x - w / 2 + left * w, y - h / 2 + top * h, w * (1 - left - right), h * (1 - top - bottom), null)
     .clip().discardPath();
 }
 
@@ -485,7 +488,7 @@ function drawTrains(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, designs: 
   const { text, line, badge } = tools(doc);
   const { left, end, lanes } = view;
   const annotated = view === sheet.main;
-  const detailOnly = annotated && !!sheet.alongside;
+  const detailOnly = annotated && !!(sheet.alongside || sheet.formation?.push);
   const tow = detailOnly ? undefined : view.tow;
   const paired = !!sheet.upper;
   const single = lanes.length === 1;
@@ -535,7 +538,7 @@ function drawTrains(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, designs: 
       // Span both legs from the eyes to the junction, before the hardware callouts.
       const radius = classic ? 5.7 : 4.3;
       // Keep the brace readable even for near-vertical legs.
-      const braceStart = Math.max(14, Math.min(p.bridleStart, p.bridleEnd - (classic ? 44 : 33)));
+      const braceStart = Math.max(sheet.formation?.push ? left : 14, Math.min(p.bridleStart, p.bridleEnd - (classic ? 44 : 33)));
       const centre = (braceStart + p.bridleEnd) / 2;
       const depth = single ? 5.2 : 2.8;
       const top = Math.max(tagY + radius + 1.4, p.bridleTop - depth - 4.5);
@@ -642,7 +645,7 @@ function vesselView(doc: jsPDF, plan: TowingDraft, frame: Frame, winchX: number,
     const row = positions.filter(p => (p.py < center) === above);
     const y = above ? top - 6 : top + h + 6;
     const reserveWinch = above && !(profile && both);
-    const slots = Array.from({ length: 20 }, (_, i) => 225 + i * 9)
+    const slots = Array.from({ length: 20 }, (_, i) => (plan.layout?.push ? 22 : 225) + i * 9)
       .filter(x => !reserveWinch || Math.abs(x - winchX) >= 8);
     row.forEach(({ px, py, label }, index) => {
       const remaining = row.length - index - 1;
@@ -722,14 +725,35 @@ function alongsideLinks(doc: jsPDF, view: Projection, designs: SymbolDesigns) {
 }
 
 function diagram(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, designs: SymbolDesigns, drawing?: Uint8Array,
-  targetImage?: Uint8Array, profileImage?: Uint8Array, targetProfileImage?: Uint8Array) {
+  targetImage?: Uint8Array, profileImage?: Uint8Array, targetProfileImage?: Uint8Array,
+  secondDrawing?: Uint8Array, secondProfileImage?: Uint8Array) {
   const { text, line } = tools(doc);
   const { tug, tow, towSide, side, left, right, main, upper } = sheet;
   function projection(view: Projection) {
     drawQuay(doc, plan, sheet, view);
     if (view.tug) vesselView(doc, plan, view.tug, view.lanes[0].winch.x, view.profile, view.profile ? profileImage : drawing);
     if (plan.target && view.tow) drawTarget(doc, plan.target, view.tow, view.side, view.side ? targetProfileImage : targetImage);
-    drawTrains(doc, plan, sheet, designs, view);
+    if (view.second && plan.secondTug) {
+      const secondImage = view.profile ? secondProfileImage : secondDrawing;
+      const frame = view.second;
+      if (secondImage) {
+        const { x, y, w, h, rotation } = frame;
+        const reverse = rotation === 180;
+        clipHull(doc, frame);
+        doc.addImage(secondImage, doc.getImageProperties(secondImage).fileType,
+          x + (reverse ? w : -w) / 2, y - (reverse ? 1.5 : .5) * h, w, h, undefined, 'FAST', rotation);
+        if (frame.margin) doc.restoreGraphicsState();
+      } else harbourTug(doc, frame, view.profile);
+      const label = plan.secondTug.name;
+      doc.setFont('helvetica', 'bold').setFontSize(8);
+      const width = Math.min(doc.getTextWidth(label) + 4, frame.w * .94);
+      const pos = frame.y + Math.min(3, frame.h * .24);
+      if (width > 5 && frame.h > 4) {
+        doc.setFillColor(paper).rect(frame.x - width / 2, pos - 2.8, width, 3.5, 'F');
+        text(label, frame.x, pos, 8, true, blue, 'center', width - 2);
+      }
+    }
+    if (!sheet.formation?.push || view === main) drawTrains(doc, plan, sheet, designs, view);
     if (sheet.alongside && view === main) alongsideLinks(doc, view, designs);
   }
   if (upper) inset(doc, sheet.scale, () => projection(upper));
@@ -739,6 +763,14 @@ function diagram(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, designs: Sym
     const gap = doc.getTextWidth(label) / 2 + 5;
     if (center - gap > start) line(start, 211, center - gap, 211);
     if (center + gap < end) line(center + gap, 211, end, 211);
+  }
+  if (sheet.formation?.push && plan.target && tow) {
+    line(241, 51, 241, 203, .25);
+    caption('DÉTAIL DU TRAIN DE REMORQUE', 324, 247, 405);
+    const { contact, gapM } = sheet.formation.push;
+    const clearance = contact ? 'AU CONTACT' : 'ÉCART ' + gapM.toLocaleString('fr-FR') + ' m';
+    text(plan.vessel + ' EN POUSSEUR  /  ' + clearance + '  /  ' + plan.target.name, 125, 212, 9.5, true, ink, 'center', 218);
+    return;
   }
   if (sheet.alongside && plan.target && tow) {
     line(186, 51, 186, 203, .25);
@@ -767,14 +799,14 @@ function schedule(doc: jsPDF, rows: Marker[], designs: SymbolDesigns) {
   const centerX = (n: number) => (cols[n] + cols[n + 1]) / 2;
   const labelX = cols[2] + 1.5;
   fill(x, top, width, header, ink);
-  ['REP.', 'N° REGISTRE', 'DÉSIGNATION', 'CMU / SWL', 'CRM / MBL'].forEach((label, index) =>
+  ['REP.', 'N° REGISTRE', 'DÉSIGNATION', 'CMU / SWL', 'LONGUEUR'].forEach((label, index) =>
     text(label, index === 2 ? labelX : centerX(index), top + 3.8, 6.1, true, paper, index === 2 ? 'left' : 'center'));
   rows.forEach((row, i) => {
     const y = top + header + i * rowH, center = y + rowH / 2;
     if (i % 2) fill(x, y, width, rowH, '#F1F6F9');
     line(x, y, right, y, .15);
     const size = rowH < 6 ? 6.2 : 7.4;
-    // Keep references and both force ratings in the same order, one item per line.
+    // Keep references and working loads in the same order, one item per line.
     function cell(column: number, values: string[]) {
       const ref = column === 1;
       values.forEach((value, j) => {
@@ -794,7 +826,11 @@ function schedule(doc: jsPDF, rows: Marker[], designs: SymbolDesigns) {
       text(lines.slice(1).join(' '), labelX, center + 3.05, 6.1, false, detail, 'left', 67);
     } else if (label) text(label, labelX, center + 1.85, 6.1, false, detail, 'left', 67);
     cell(3, row.items.length === 2 && !row.capacity ? row.items.map(item => item.swl) : [markerCapacity(row)]);
-    cell(4, row.items.length === 2 && !row.breaking ? row.items.map(item => item.mbl || '') : [markerBreaking(row)]);
+    const metres = (n?: number) => n ? n.toLocaleString('fr-FR', { maximumFractionDigits: 4 }) + ' m' : '';
+    const bridle = row.symbol === 'bridle' ? row.bridle : undefined;
+    if (bridle?.port && bridle.starboard) {
+      cell(4, bridle.port === bridle.starboard ? ['2 × ' + metres(bridle.port)] : [metres(bridle.port), metres(bridle.starboard)]);
+    } else cell(4, [metres(row.lengthM)]);
   });
   for (const xx of cols.slice(1, -1)) line(xx, top + header, xx, bottom, .15);
   box(x, top, width, height, .26, ink);
@@ -823,7 +859,8 @@ function gearSchedule(doc: jsPDF, gear: GearMarker[]) {
 }
 
 export async function makeTowingDrawing(plan: TowingDraft, drawing?: Uint8Array, logo?: Uint8Array,
-  targetImage?: Uint8Array, profileImage?: Uint8Array, designs: SymbolDesigns = {}, targetProfileImage?: Uint8Array) {
+  targetImage?: Uint8Array, profileImage?: Uint8Array, designs: SymbolDesigns = {}, targetProfileImage?: Uint8Array,
+  secondDrawing?: Uint8Array, secondProfileImage?: Uint8Array) {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ format: 'a3', orientation: 'landscape', unit: 'mm', compress: true, putOnlyUsedFonts: true });
   doc.setProperties({ title: plan.vessel + ' - ' + plan.title, creator: 'SeaPilot', subject: 'Plan de remorquage' });
@@ -831,7 +868,12 @@ export async function makeTowingDrawing(plan: TowingDraft, drawing?: Uint8Array,
   box(8, 8, 404, 281, .4, ink);
   fill(8, 8, 2.1, 24, blue);
   text(plan.title, 16, 23.2, 25, true, ink, 'left', 248);
-  text(plan.vessel, 400, 23.2, 24, true, blue, 'right', 120);
+  text(plan.vessel, 400, plan.secondTug ? 20 : 23.2, plan.secondTug ? 20 : 24, true, blue, 'right', 120);
+  if (plan.secondTug) {
+    const schematic = plan.secondTug.kind === 'generic' || (plan.view !== 'profile' && !secondDrawing)
+      || (plan.view && plan.view !== 'plan' && !secondProfileImage);
+    text('2e REMORQUEUR  /  ' + plan.secondTug.name + (schematic ? ' · SCHÉMA' : ''), 400, 27, 10, true, detail, 'right', 120);
+  }
   line(8, 32, 412, 32, .42, ink);
   text('01    /    DISPOSITION GÉNÉRALE', 16, 41, 10.2, true, blue);
   const target = plan.target;
@@ -852,15 +894,15 @@ export async function makeTowingDrawing(plan: TowingDraft, drawing?: Uint8Array,
       text(notes.filter(Boolean).join(' · '), 194, 43, 8, false, detail, 'center', 159);
     }
   }
-  const docked = !!(plan.layout?.alongside || (plan.layout?.quay && !plan.layout.quay.hidden));
-  const ratios = await layoutRatios(doc, { drawing, profileImage, targetImage, targetProfileImage }, docked);
+  const docked = !!(plan.secondTug || plan.layout?.push || plan.layout?.alongside || (plan.layout?.quay && !plan.layout.quay.hidden));
+  const ratios = await layoutRatios(doc, { drawing, profileImage, targetImage, targetProfileImage, secondDrawing, secondProfileImage }, docked);
   const sheet = sheetLayout(plan, ratios);
   const view = !sheet.upper && plan.view === 'profile'
     ? plan.layout?.alongside ? 'PROFILS JUXTAPOSÉS' : 'VUE DE PROFIL'
     : 'VUE EN PLAN';
   const scale = sheet.scale ? 'NAVIRES 1:' + sheet.scale + '  /  TRAIN HORS ÉCHELLE' : 'HORS ÉCHELLE';
   text(view + '     /     ' + scale, 403, 41, 9.5, true, detail, 'right');
-  diagram(doc, plan, sheet, designs, drawing, targetImage, profileImage, targetProfileImage);
+  diagram(doc, plan, sheet, designs, drawing, targetImage, profileImage, targetProfileImage, secondDrawing, secondProfileImage);
   box(13, 231.5, 126, 53.5, .26, ink);
   if (logo) {
     const img = doc.getImageProperties(logo);
@@ -868,9 +910,24 @@ export async function makeTowingDrawing(plan: TowingDraft, drawing?: Uint8Array,
     doc.addImage(logo, img.fileType, 30 - img.width * k / 2, 249 - img.height * k / 2, img.width * k, img.height * k);
   } else text('BBTM', 30, 251, 16, true, ink, 'center');
   line(47, 231.5, 47, 266);
-  text('REMORQUEUR', 52, 239.5, 9.3, true, detail);
-  text(plan.vessel, 52, 252, 21, true);
-  text('BENJAMIN BON TRAVAUX MARITIMES', 52, 260, 9.3, true, detail);
+  if (plan.showStrength !== false) {
+    text('REMORQUEUR', 51, 236.2, 8, true, detail);
+    text(plan.vessel, 51, 242.5, 15, true);
+    text('BENJAMIN BON TRAVAUX MARITIMES', 135, 242, 7.1, true, detail, 'right', 46);
+    line(47, 245, 139, 245, .2);
+    text('RUPTURE ESTIMÉE · TRACTION STATIQUE ÉQUILIBRÉE', 51, 249, 8.3, true, blue);
+    const results = strengthLabels(plan);
+    results.forEach(({ line: label, value, note }, i) => {
+      const y = 253 + (3 - results.length) * 1.55 + i * 3.1;
+      text(label + ' · ' + value, 51, y, 7.7, true, ink, 'left', 34);
+      text(note, 86, y, 7.1, false, detail, 'left', 50);
+    });
+    text('Hors poussée, treuil et points fixes · Ni CMU ni valeur certifiée', 51, 263.6, 7.1, true, detail, 'left', 85);
+  } else {
+    text('REMORQUEUR', 52, 239.5, 9.3, true, detail);
+    text(plan.vessel, 52, 252, 21, true);
+    text('BENJAMIN BON TRAVAUX MARITIMES', 52, 260, 9.3, true, detail);
+  }
   line(13, 266, 139, 266);
   line(76, 266, 76, 285);
   const date = plan.date.split('-').reverse().join('/');

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Measure } from './TowingMeasure';
 import { schematicAnchor } from '../projects/towedSchematic';
 import { lengths, targetView, tugDeckDefault, towDeckDefault } from './towingLayout';
 import type { PlanLayout, Quay, TowingDraft } from './towingPlanModel';
@@ -9,38 +9,40 @@ interface Props {
   onChange: (layout: PlanLayout) => void;
 }
 
-function Measure({ label, value, min = .001, max = 10000, change }: {
-  label: string; value?: number; min?: number; max?: number; change: (n: number) => void;
-}) {
-  const [typed, setTyped] = useState<string>();
-  const valid = typed === undefined || (typed !== '' && Number(typed) >= min && Number(typed) <= max);
-  return <label>{label}
-    <input type="number" step="any" min={min} max={max} inputMode="decimal" value={typed ?? value ?? ''}
-      aria-invalid={!valid} onChange={event => {
-        const { value: text, valueAsNumber: n } = event.currentTarget;
-        setTyped(text);
-        if (n >= min && n <= max) change(n);
-      }} onBlur={() => setTyped(undefined)}/>
-    {!valid && <small className="tp-caution">Valeur attendue entre {min} et {max}. Le dernier réglage valide reste actif.</small>}
-  </label>;
-}
-
 export function TowingPositionTools({ plan, disabled, onChange }: Props) {
   const { target, layout = {} } = plan;
   const dimensions = lengths(plan);
-  if (target?.kind !== 'towed') return null;
+  if (target?.kind !== 'towed') {
+    if (!plan.secondTug || (layout.quay && !layout.quay.hidden)) return null;
+    return <fieldset className="tp-fields tp-dock-fields" disabled={disabled}>
+      <Measure label="Longueur du remorqueur (m)" value={dimensions.tug} change={tugLengthM => onChange({ ...layout, tugLengthM })}/>
+    </fieldset>;
+  }
   return <fieldset className="tp-fields tp-dock-fields" disabled={disabled}>
     <label>Position du remorqueur
-      <select value={layout.alongside ?? 'inline'} onChange={event => {
+      <select value={layout.push ? 'push' : layout.alongside ?? 'inline'} onChange={event => {
         const value = event.target.value;
         const alongside = value === 'port' || value === 'starboard' ? value : undefined;
-        onChange({ ...layout, alongside, centered: alongside ? undefined : layout.centered });
+        const push = value === 'push' ? { contact: true, gapM: 5 } : undefined;
+        onChange({ ...layout, alongside, push, centered: alongside || push ? undefined : layout.centered });
       }}>
         <option value="inline">En ligne</option>
+        <option value="push">En pousseur</option>
         <option value="port">À couple à bâbord</option>
         <option value="starboard">À couple à tribord</option>
       </select>
     </label>
+    {layout.push && <>
+      <label className="tp-check">
+        <input type="checkbox" checked={layout.push.contact} onChange={event => onChange({
+          ...layout, push: { ...layout.push!, contact: event.target.checked },
+        })}/>
+        Coller le remorqueur au remorqué
+      </label>
+      {!layout.push.contact && <Measure label="Distance entre les navires (m)" value={layout.push.gapM}
+        min={.1} max={1000} change={gapM => onChange({ ...layout, push: { contact: false, gapM } })}/>}
+      <small>Remorqueur à gauche, remorqué à droite. Le train est détaillé à part.</small>
+    </>}
     {layout.alongside && <>
       <label>Décalage longitudinal · {layout.alongsideOffset ?? 0} %
         <input aria-label="Décalage longitudinal" type="range" min={-100} max={100} value={layout.alongsideOffset ?? 0}

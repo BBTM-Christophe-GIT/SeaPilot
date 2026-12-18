@@ -24,6 +24,15 @@ interface Props {
 type Edit = { line: number; index: number; adding?: boolean };
 type Removal = { line: number; index?: number };
 
+function lengthLabel({ symbol, bridle, lengthM }: Marker) {
+  const format = (n: number) => n.toLocaleString('fr-FR', { maximumSignificantDigits: 17 }) + ' m';
+  if (symbol === 'bridle' && bridle?.port && bridle.starboard) {
+    return bridle.port === bridle.starboard ? '2 × ' + format(bridle.port)
+      : 'Bâbord ' + format(bridle.port) + ' · Tribord ' + format(bridle.starboard);
+  }
+  return lengthM ? format(lengthM) : '';
+}
+
 function withoutMarker(rows: Marker[], index: number) {
   const bridle = rows[index].symbol === 'bridle';
   return rows.filter((row, i) => i !== index && !(bridle && row.leg));
@@ -65,9 +74,12 @@ export function TowingTrain({ plan, items, disabled, settings, change, onSymbols
     const updated = [...lines];
     updated[line] = rows;
     const same = previous?.length === rows.length && previous.every((row, i) => row.symbol === rows[i].symbol && row.leg === rows[i].leg);
+    const before = previous?.[0]?.bridle;
+    const after = rows[0].bridle;
+    const measured = before?.port !== after?.port || before?.starboard !== after?.starboard || before?.spacing !== after?.spacing;
     const layout = plan.layout;
-    const adjusted = layout?.lines?.map((value, i) => i !== line || same ? value : {
-      ...value, divisions: undefined, angle: rows[0].symbol === 'bridle' ? value.angle : undefined,
+    const adjusted = layout?.lines?.map((value, i) => i !== line || (same && !measured) ? value : {
+      ...value, divisions: same ? value.divisions : undefined, angle: !measured && rows[0].symbol === 'bridle' ? value.angle : undefined,
     });
     change({ markers: updated[0], extraLines: updated.slice(1), ...(adjusted && { layout: { ...layout, lines: adjusted } }) });
     setEdit(undefined);
@@ -124,6 +136,7 @@ export function TowingTrain({ plan, items, disabled, settings, change, onSymbols
         const unavailable = row.items.some(s => !matchEquipment(items, s));
         const certificates = row.items.map(s => matchEquipment(items, s)?.certificates.length ?? 0);
         const status = unavailable ? 'À remplacer' : row.items.length ? 'N° ' + row.items.map(s => s.reference).join(' / ') : row.symbol === 'winch' ? 'Point fixe' : 'À choisir';
+        const length = lengthLabel(row);
         const angle = bridleAngle(row);
         const number = offset(line) + i + 1;
         const label = 'le repère ' + rep(number);
@@ -132,7 +145,7 @@ export function TowingTrain({ plan, items, disabled, settings, change, onSymbols
         return <div className="tp-train-chip" key={i} data-marker={number}>
           <button type="button" className="tp-marker" disabled={disabled} onClick={() => setEdit({ line, index: i })}>
             <span className="tp-number">{rep(number)}</span><span><strong>{markerLabel(row, designs)}</strong>
-              <small className={unavailable ? 'tp-caution' : ''}>{status}
+              <small className={unavailable ? 'tp-caution' : ''}>{status}{length && ' · ' + length}
                 {!unavailable && certificates.length > 0 && (certificates.includes(0)
                   ? <span className="tp-caution"> · Certificat manquant</span>
                   : <span className="tp-ok"> · Certificat joint</span>)}

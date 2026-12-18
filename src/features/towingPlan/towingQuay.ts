@@ -8,7 +8,8 @@ export function quayGeometry(plan: TowingDraft, sheet: SheetLayout, view: Projec
   const profile = view.deck !== undefined;
   const alongside = !!sheet.alongside && !profile;
   const left = alongside ? 194 : 15;
-  const right = 405;
+  const pushing = sheet.formation?.push && view === sheet.main;
+  const right = pushing ? 235 : 405;
   const up = sheet.quayAbove;
   const face = view.deck ?? sheet.quayFace;
   const height = profile ? 12 : 9;
@@ -59,7 +60,7 @@ export function drawQuay(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, view
   doc.setFont('helvetica', 'bold').setFontSize(8.5).setTextColor('#405F76');
   // Keep the label between the profile images, even for opaque drawings.
   const width = doc.getTextWidth(label) + 3;
-  const x = profile ? (view.left + view.end - width) / 2 : left + 1;
+  const x = profile && !sheet.formation?.push ? (view.left + view.end - width) / 2 : left + 1;
   doc.setFillColor('#F0F3F6').rect(x, y - 2.9, width, 3.6, 'F');
   doc.text(label, x + 1.5, y);
   doc.restoreGraphicsState();

@@ -1,6 +1,6 @@
-// Measure only the two contact edges of the plan image. Keep the original
+// Measure the contact edges of the image. Keep the original
 // pixels and their coordinate system for the equipment and saved attachments.
-export interface HullMargin { top: number; bottom: number }
+export interface HullMargin { top: number; bottom: number; left?: number; right?: number }
 
 export function blankEdges(pixels: Uint8ClampedArray, width: number, height: number): HullMargin | undefined {
   const minimum = Math.max(1, Math.ceil(width * .002));
@@ -16,8 +16,19 @@ export function blankEdges(pixels: Uint8ClampedArray, width: number, height: num
   let first = 0, last = height - 1;
   while (first < height && !hasInk(first)) first++;
   while (last > first && !hasInk(last)) last--;
-  if (last <= first || (first === 0 && last === height - 1)) return;
-  return { top: first / height, bottom: (height - 1 - last) / height };
+  if (last <= first) return;
+  const colInk = (x: number) => {
+    for (let y = first; y <= last; y++) {
+      const i = (y * width + x) * 4;
+      if ((255 - Math.min(pixels[i], pixels[i + 1], pixels[i + 2])) * pixels[i + 3] > 28 * 255) return true;
+    }
+    return false;
+  };
+  let left = 0, right = 0;
+  while (left < width && !colInk(left)) left++;
+  while (right < width && !colInk(width - 1 - right)) right++;
+  if (!left && !right && first === 0 && last === height - 1) return;
+  return { top: first / height, bottom: (height - 1 - last) / height, left: left / width, right: right / width };
 }
 
 async function measure(bytes: Uint8Array) {

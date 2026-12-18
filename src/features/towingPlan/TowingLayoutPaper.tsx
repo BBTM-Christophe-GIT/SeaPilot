@@ -12,7 +12,7 @@ const height = 160 * pixelsPerMm;
 export function TowingLayoutPaper({ plan, assets }: { plan: TowingDraft; assets: DrawingSources }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [status, setStatus] = useState<'pending' | 'ready' | 'error'>('pending');
-  const { drawing, logo, targetImage, profileImage, targetProfileImage, catalog } = assets;
+  const { drawing, logo, targetImage, profileImage, targetProfileImage, secondDrawing, secondProfileImage, catalog } = assets;
 
   useEffect(() => {
     let active = true;
@@ -29,7 +29,7 @@ export function TowingLayoutPaper({ plan, assets }: { plan: TowingDraft; assets:
     async function paint() {
       const [pdfjs, data] = await Promise.all([
         import('pdfjs-dist'),
-        makeTowingDrawing(plan, drawing, logo, targetImage, profileImage, catalog?.designs, targetProfileImage),
+        makeTowingDrawing(plan, drawing, logo, targetImage, profileImage, catalog?.designs, targetProfileImage, secondDrawing, secondProfileImage),
       ]);
       if (!active) return;
       pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
@@ -67,7 +67,7 @@ export function TowingLayoutPaper({ plan, assets }: { plan: TowingDraft; assets:
       task?.cancel();
       release();
     };
-  }, [plan, drawing, logo, targetImage, profileImage, catalog, targetProfileImage]);
+  }, [plan, drawing, logo, targetImage, profileImage, catalog, targetProfileImage, secondDrawing, secondProfileImage]);
 
   return <>
     <canvas className="tp-layout-paper" ref={canvas} width={width} height={height}

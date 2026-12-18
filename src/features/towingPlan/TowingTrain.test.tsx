@@ -115,6 +115,71 @@ it('désactive les actions de la carte quand le plan ne peut pas être modifié'
   for (const action of ['Monter', 'Descendre', 'Supprimer']) expect(button(action + ' le repère 03')).toBeDisabled();
 });
 
+it.each(['line', 'dyneema', 'dyneema_eye', 'wire', 'chain'] as const)('conserve la longueur du %s sur son repère et dans une version enregistrée', symbol => {
+  const markers = [marker(symbol), marker('winch')];
+  const plan = interactiveTrain({ ...newTowingPlan('LE ROZEL'), markers });
+  fireEvent.click(button(/^01/));
+  const field = screen.getByLabelText('Longueur (m)');
+  expect(field).toHaveValue('');
+  fireEvent.change(field, { target: { value: '12,75' } });
+  fireEvent.click(button('Appliquer'));
+  expect(plan().markers[0].lengthM).toBe(12.75);
+  expect(button(/^01/)).toHaveTextContent('12,75 m');
+  fireEvent.click(button(/^01/));
+  expect(screen.getByLabelText('Longueur (m)')).toHaveValue('12,75');
+  fireEvent.change(screen.getByLabelText('Longueur (m)'), { target: { value: '' } });
+  fireEvent.click(button('Appliquer'));
+  expect(plan().markers[0].lengthM).toBeUndefined();
+});
+
+it('bloque les mesures invalides et retire la longueur si le repère devient une pièce rigide', () => {
+  const markers = [{ ...marker('wire'), lengthM: 32 }, marker('winch')];
+  const plan = interactiveTrain({ ...newTowingPlan('LE ROZEL'), markers });
+  fireEvent.click(button(/^01/));
+  const field = screen.getByLabelText('Longueur (m)');
+  for (const value of ['0', '-1', '12 m', '1e3', '100000.1', '0,0']) {
+    fireEvent.change(field, { target: { value } });
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(button('Appliquer')).toBeDisabled();
+  }
+  fireEvent.change(field, { target: { value: '100000' } });
+  expect(button('Appliquer')).toBeEnabled();
+  for (const value of ['hook', 'plate', 'shackle']) {
+    fireEvent.change(screen.getByLabelText('Symbole'), { target: { value } });
+    expect(screen.queryByLabelText('Longueur (m)')).not.toBeInTheDocument();
+  }
+  fireEvent.click(button('Appliquer'));
+  expect(plan().markers[0].lengthM).toBeUndefined();
+  fireEvent.click(button(/^02/));
+  expect(screen.queryByLabelText('Longueur (m)')).not.toBeInTheDocument();
+});
+
+it('partage la longueur de sortie avec le repère et réactive le calcul lors de la modification des dimensions de la patte d’oie', () => {
+  const markers = [marker('bridle'), marker('wire'), marker('winch')];
+  const plan = interactiveTrain({ ...newTowingPlan('LE ROZEL'), markers, layout: { lines: [{ angle: 90 }] } });
+  fireEvent.click(button('Assembler la patte d’oie · Ligne 1'));
+  const field = screen.getByLabelText('Longueur de la liaison en sortie (m)');
+  fireEvent.change(field, { target: { value: '0' } });
+  expect(button('Appliquer l’assemblage')).toBeDisabled();
+  fireEvent.change(field, { target: { value: '60.5' } });
+  fireEvent.change(screen.getByLabelText('Longueur de chaque brin (m)'), { target: { value: '15' } });
+  fireEvent.change(screen.getByLabelText('Écartement des points de connexion (m)'), { target: { value: '12' } });
+  fireEvent.click(button('Appliquer l’assemblage'));
+  expect(plan().markers[1].lengthM).toBe(60.5);
+  expect(plan().layout?.lines?.[0].angle).toBeUndefined();
+  expect(button(/^01/)).toHaveTextContent('2 × 15 m');
+  expect(button(/^01/)).toHaveTextContent('47,16°');
+  fireEvent.click(button(/^02/));
+  expect(screen.getByLabelText('Longueur (m)')).toHaveValue('60,5');
+  fireEvent.change(screen.getByLabelText('Longueur (m)'), { target: { value: '80' } });
+  fireEvent.click(button('Appliquer'));
+  fireEvent.click(button('Assembler la patte d’oie · Ligne 1'));
+  expect(screen.getByLabelText('Longueur de la liaison en sortie (m)')).toHaveValue('80');
+  fireEvent.change(screen.getByLabelText('Liaison en sortie'), { target: { value: '' } });
+  expect(screen.queryByLabelText('Longueur de la liaison en sortie (m)')).not.toBeInTheDocument();
+  expect(button('Appliquer l’assemblage')).toBeEnabled();
+});
+
 it('partage la longueur des deux brins entre le repère et la fenêtre d’assemblage', () => {
   const plan = interactiveTrain(newTowingPlan('LE ROZEL'));
   fireEvent.click(button('Assembler la patte d’oie · Ligne 1'));

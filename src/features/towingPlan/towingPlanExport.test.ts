@@ -122,11 +122,11 @@ describe('exportTowingPlan', () => {
     const names = Object.keys(zip.files);
     expect(names).toEqual([
       '01 - Plan de remorquage.pdf', '02 - Repère 1 - A17 - Manilles - premier.pdf',
-      '03 - Repère 1 - A17 - Manilles - second.pdf', '04 - Repère 1 - A18 - Manilles - Certificat absent.pdf',
-      '05 - Inventaire - Registre des Accessoires de Levage.pdf', '06 - Registre des Accessoires de Levage - LEV-26.pdf',
-      '07 - APAVE.pdf',
+      '03 - Repère 1 - A17 - Manilles - second.pdf',
+      '04 - Inventaire - Registre des Accessoires de Levage.pdf', '05 - Registre des Accessoires de Levage - LEV-26.pdf',
+      '06 - APAVE.pdf',
     ]);
-    expect(await zip.file(names[6])?.async('uint8array')).toEqual(apave);
+    expect(await zip.file(names[5])?.async('uint8array')).toEqual(apave);
   });
 
   it('allows a preview missing attachments, flags empty markers except the fixed winch, and adds no fictitious certificate', async () => {
@@ -142,7 +142,7 @@ describe('exportTowingPlan', () => {
     const result = await exportTowingPlan(client, plan, displayed, { demo: true }, 'pdf');
     expect(loadTowingAssets).toHaveBeenCalledWith(client, displayed.vessel.id);
     expect(result.blob.type).toBe('application/pdf');
-    expect((await PDFDocument.load(await result.blob.arrayBuffer())).getPageCount()).toBe(5);
+    expect((await PDFDocument.load(await result.blob.arrayBuffer())).getPageCount()).toBe(3);
     expect(downloadLiftingCertificate).not.toHaveBeenCalled();
     expect(downloadLiftingReport).not.toHaveBeenCalled();
   });

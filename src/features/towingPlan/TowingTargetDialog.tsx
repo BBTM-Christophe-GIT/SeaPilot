@@ -13,6 +13,7 @@ interface Props {
   placed?: boolean;
   centered?: boolean;
   alongside?: boolean;
+  pushing?: boolean;
   disabled: boolean;
   onSave: (target?: TowTarget) => void;
 }
@@ -30,7 +31,7 @@ function sameDrawing(a: TowedDrawing, b: TowedDrawing) {
     && a.lengthOverallM === b.lengthOverallM;
 }
 
-export function TowingTargetTools({ client, companyId, target, placed, centered, alongside, disabled, onSave }: Props) {
+export function TowingTargetTools({ client, companyId, target, placed, centered, alongside, pushing, disabled, onSave }: Props) {
   const [drawings, setDrawings] = useState<TowedDrawing[]>();
   const [query, setQuery] = useState('');
   const listId = useId();
@@ -93,7 +94,7 @@ export function TowingTargetTools({ client, companyId, target, placed, centered,
     {prefix && matches && <small role="status">{matches.length
       ? matches.length + (matches.length === 1 ? ' remorqué trouvé' : ' remorqués trouvés')
       : 'Aucun remorqué ne correspond à cette recherche.'}</small>}
-    <label>Élément à gauche du plan
+    <label>{pushing ? 'Élément à droite du plan' : 'Élément à gauche du plan'}
       <select id={listId} ref={listRef} size={listSize} value={selected} disabled={disabled}
         onKeyDown={handleSearchKey} onChange={event => select(event.target.value)}>
         <option value="">Aucun</option>
@@ -124,7 +125,7 @@ export function TowingTargetTools({ client, companyId, target, placed, centered,
       </>}
       {towedViews(target).plan && <label>Rotation vers la gauche<select value={target.rotation} disabled={disabled}
         onChange={e => onSave({ ...target, rotation: Number(e.target.value) as TowTarget['rotation'] })}>
-        {[0, 90, 180, 270].map(n => <option key={n} value={n} disabled={alongside && n % 180 !== 0}>{n}°</option>)}
+        {[0, 90, 180, 270].map(n => <option key={n} value={n} disabled={pushing ? n !== 0 : alongside && n % 180 !== 0}>{n}°</option>)}
       </select></label>}
     </>}
     {target?.kind === 'buoy' && <>

@@ -13,7 +13,7 @@ import { TowingPlanPage } from './TowingPlanPage';
 import { loadTowingAssets } from './towingPlanAssets';
 import { makeTowingDrawing } from './towingPlanDrawing';
 import { exportTowingPlan, towingPlanWarnings } from './towingPlanExport';
-import { newTowingPlan, todayInParis } from './towingPlanModel';
+import { marker, newTowingPlan, todayInParis } from './towingPlanModel';
 import { fetchTowingPlanInventory, fetchTowingPlanVessels, type LiftingVessel, type TowingPlanItem } from './towingPlanQueries';
 import { loadPlanHistory, storePlanVersion, type TowingPlanVersion } from './towingPlanVersions';
 
@@ -263,9 +263,9 @@ describe('Éditeur du plan de remorquage', () => {
     const preview = within(screen.getByRole('region', { name: 'Prévisualisation' }));
     const ribbon = screen.getByRole('navigation', { name: 'Commandes du plan de remorquage' });
     expect(ribbon).not.toContainElement(tools);
-    const sections = within(tools).getAllByText(/.+/, { selector: 'summary' });
+    const sections = within(tools).getAllByText(/.+/, { selector: '.tp-tool-section > summary' });
     expect(sections.map(s => s.textContent)).toEqual([
-      'Train de remorque', 'Vues', 'Apparaux de levage', 'Remorqué', 'Quai',
+      'Train de remorque', 'Vues', 'Apparaux de levage', 'Remorqué', 'Deuxième remorqueur', 'Quai',
     ]);
     expect(sections[0].closest('details')).toHaveAttribute('open');
     const train = openTool('Train de remorque');
@@ -528,6 +528,104 @@ describe('Éditeur du plan de remorquage', () => {
     expect(downloadTowedDrawing).toHaveBeenCalledTimes(4);
   });
 
+  it('passe en pousseur, conserve la distance entre deux mises au contact et retire ce mode pour une bouée', async () => {
+    const payload = {
+      ...newTowingPlan(rozel.name),
+      target: {
+        kind: 'towed', id: 8, name: 'Chaland', x: 45, y: 134, rotation: 180, path: '', lengthOverallM: 32,
+        automatic: { v: 1, length: 32, breadth: 10, draft: null, bow: true, spud: false },
+      },
+      layout: { tugLengthM: 22, alongside: 'port' },
+    } satisfies ReturnType<typeof newTowingPlan>;
+    vi.mocked(loadPlanHistory).mockResolvedValue({ versions: [{ ...version(1), payload }], local: false });
+    vi.mocked(loadTowingAssets).mockResolvedValue({ drawing: pixel });
+    vi.mocked(downloadTowedDrawing).mockResolvedValue(pixel);
+    mount({}, '/?navire=2&plan=plan-rozel');
+    await screen.findByRole('region', { name: 'Outils de conception' });
+    const target = openTool('Remorqué');
+    const position = target.getByLabelText('Position du remorqueur');
+    await waitFor(() => expect(displayedPlan()?.layout?.alongside).toBe('port'));
+    change(position, 'push');
+    const contact = target.getByRole('checkbox', { name: 'Coller le remorqueur au remorqué' });
+    const distance = 'Distance entre les navires (m)';
+    expect(contact).toBeChecked();
+    expect(target.queryByLabelText(distance)).not.toBeInTheDocument();
+    expect(await target.findByLabelText('Élément à droite du plan')).toBeVisible();
+    expect(displayedPlan()?.target?.rotation).toBe(0);
+    expect(displayedPlan()?.layout?.alongside).toBeUndefined();
+    fireEvent.click(contact);
+    change(target.getByLabelText(distance), '7.5');
+    expect(displayedPlan()?.layout?.push).toEqual({ contact: false, gapM: 7.5 });
+    fireEvent.click(contact);
+    expect(displayedPlan()?.layout?.push).toEqual({ contact: true, gapM: 7.5 });
+    fireEvent.click(contact);
+    expect(target.getByLabelText(distance)).toHaveValue(7.5);
+    const [pdf] = await previewPdf();
+    expect(pdf.layout?.push).toEqual({ contact: false, gapM: 7.5 });
+    fireEvent.click(button('Enregistrer V02'));
+    await screen.findByText('Version 02 enregistrée.');
+    expect(vi.mocked(storePlanVersion).mock.calls[0][7]).toMatchObject({ layout: { push: pdf.layout?.push } });
+    change(await screen.findByLabelText('Élément à droite du plan'), 'buoy');
+    await waitFor(() => expect(displayedPlan()?.target?.kind).toBe('buoy'));
+    expect(displayedPlan()?.layout?.push).toBeUndefined();
+    expect(screen.queryByLabelText('Position du remorqueur')).not.toBeInTheDocument();
+  });
+
+  it('ajoute un deuxième remorqueur générique renommable et sauvegarde ses dimensions et sa position', async () => {
+    mount();
+    await screen.findByRole('region', { name: 'Outils de conception' });
+    const second = openTool('Deuxième remorqueur');
+    const selector = second.getByLabelText('Deuxième remorqueur');
+    expect(selector).toHaveValue('');
+    expect(within(selector).queryByRole('option', { name: rozel.name })).not.toBeInTheDocument();
+    expect(within(selector).getByRole('option', { name: landemer.name })).toBeVisible();
+    change(selector, 'generic');
+    const name = second.getByLabelText('Nom du deuxième remorqueur');
+    change(name, 'Assistant portuaire');
+    fireEvent.blur(name);
+    change(second.getByLabelText('Longueur du deuxième remorqueur (m)'), '29');
+    change(second.getByLabelText('Largeur du deuxième remorqueur (m)'), '10.5');
+    change(second.getByLabelText('Côté du deuxième remorqueur'), 'starboard');
+    change(second.getByLabelText('Décalage du deuxième remorqueur'), '-18');
+    const expected = { kind: 'generic', name: 'Assistant portuaire', lengthM: 29, beamM: 10.5, side: 'starboard', offset: -18 };
+    await waitFor(() => expect(displayedPlan()?.secondTug).toMatchObject(expected));
+    const [pdf] = await previewPdf();
+    expect(pdf.secondTug).toMatchObject(expected);
+    fireEvent.click(button('Enregistrer V01'));
+    await screen.findByText('Version 01 enregistrée.');
+    expect(vi.mocked(storePlanVersion).mock.calls[0][7]).toMatchObject({ vessel: rozel.name, secondTug: expected });
+    const saved = openTool('Deuxième remorqueur');
+    expect(saved.getByLabelText('Nom du deuxième remorqueur')).toHaveValue('Assistant portuaire');
+    change(saved.getByLabelText('Deuxième remorqueur'), '');
+    await waitFor(() => expect(displayedPlan()?.secondTug).toBeUndefined());
+    expect(displayedPlan()?.vessel).toBe(rozel.name);
+  });
+
+  it('affiche la résistance par défaut et conserve le choix d’affichage dans le dessin et la version', async () => {
+    const markers = [{ ...marker('wire'), lengthM: 80, breaking: '12,5 tf' }, marker('winch')];
+    const payload = { ...newTowingPlan(rozel.name), markers };
+    vi.mocked(loadPlanHistory).mockResolvedValue({ versions: [{ ...version(1), payload }], local: false });
+    mount({}, '/?navire=2&plan=plan-rozel');
+    const checkbox = () => screen.getByRole('checkbox', { name: 'Afficher l’estimation sur le plan' });
+    await screen.findByText('Ligne 01 · 12,5 tf');
+    expect(checkbox()).toBeChecked();
+    fireEvent.click(checkbox());
+    await waitFor(() => expect(displayedPlan()?.showStrength).toBe(false));
+    const [hidden] = await previewPdf();
+    expect(hidden.showStrength).toBe(false);
+    fireEvent.click(button('Enregistrer V02'));
+    await screen.findByText('Version 02 enregistrée.');
+    expect(vi.mocked(storePlanVersion).mock.calls[0][7]).toMatchObject({ showStrength: false, markers });
+    expect(checkbox()).not.toBeChecked();
+    fireEvent.click(checkbox());
+    await waitFor(() => expect(displayedPlan()?.showStrength).toBe(true));
+    const [shown] = await previewPdf();
+    expect(shown.showStrength).toBe(true);
+    fireEvent.click(button('Enregistrer V03'));
+    await screen.findByText('Version 03 enregistrée.');
+    expect(vi.mocked(storePlanVersion).mock.calls[1][7]).toMatchObject({ showStrength: true, markers });
+  });
+
   it('conserve les réglages du quai masqué et enregistre sa visibilité et la mise à couple par version', async () => {
     const payload = {
       ...newTowingPlan(rozel.name), view: 'both', profilePath: '2/c3ad0a1c-6e62-4b9e-97e3-4365748c46af.png',
@@ -681,7 +779,7 @@ describe('Éditeur du plan de remorquage', () => {
       const drawing = drawings.get(vessel.id);
       const plan = expect.objectContaining({ vessel: vessel.name });
       const preview = await previewPdf();
-      expect(preview).toEqual([plan, drawing, logo, undefined, undefined, undefined, undefined]);
+      expect(preview).toEqual([plan, drawing, logo, undefined, undefined, undefined, undefined, undefined, undefined]);
       expect(preview[1]).toBe(drawing);
       fireEvent.click(button('PDF unique'));
       await screen.findByText('Fichier préparé · Plan.pdf');
