@@ -41,7 +41,7 @@ export async function verifyGear(client: SupabaseClient, vesselId: number, plan:
   for (const snapshot of plan.gear) {
     const current = gear.find(g => g.id === snapshot.id);
     if (!current || current.swl !== snapshot.swl || current.name !== snapshot.name || current.details !== snapshot.details) {
-      throw new Error(snapshot.name + ' a changé dans la fiche navire. Vérifiez les équipements dans « Vues et apparaux » avant l’export.');
+      throw new Error(snapshot.name + ' a changé dans la fiche navire. Vérifiez les équipements dans « Apparaux de levage » avant l’export.');
     }
   }
 }
