@@ -1,7 +1,7 @@
 import type { jsPDF as PdfDocument } from 'jspdf';
 import type { CellInput, UserOptions } from 'jspdf-autotable';
 import { LIFTING_REGISTER_TITLE } from './liftingSections';
-import { CONDITION_LABELS, INSPECTOR, formatBreakingLoad, entryControlKeys, entryUnsatisfactory, formatLiftingDate, type InspectionEntry, type LiftingInspection, type LiftingItem, type LiftingKind } from './liftingModel';
+import { CONDITION_LABELS, INSPECTOR, displayLoad, estimatedBreakingLoad, formatWorkingLoad, entryControlKeys, entryUnsatisfactory, formatLiftingDate, type InspectionEntry, type LiftingInspection, type LiftingItem, type LiftingKind } from './liftingModel';
 import { ACCESSORIES, TOWING_TYPES, CONTROL_CODES, groupByAccessory, itemDefinition, type AccessoryDefinition, type ControlText, type LiftingControlPoint } from './liftingControls';
 
 const NAVY: [number, number, number] = [19, 51, 66];
@@ -9,6 +9,22 @@ const RED: [number, number, number] = [185, 48, 42];
 const GREEN: [number, number, number] = [35, 110, 77];
 const clean = (s: string | null | undefined) => (s || '').replace(/[’‘]/g, "'").replace(/[–—]/g, '-').replace(/\u00a0/g, ' ');
 const decisionEn = { pending: 'Not inspected', good: 'Remain in service', repair: 'Remain in service after repair', withdrawn: 'Scrap', not_present: 'Not presented' };
+
+export const ratingNotice = 'CMU en tonnes entières · Arr. = valeur saisie arrondie · Est. = valeur calculée · Vérifier le certificat.';
+
+// Keep the two original ratings independent. The printed figures never
+// participate in a subsequent conversion and Helvetica cannot encode ≈.
+export function pdfRatings(item: LiftingItem) {
+  const { swl_tonnes: swl, mbl_tonnes: mbl, mbl_factor: factor } = item;
+  const working = formatWorkingLoad(item);
+  const breaking = mbl ?? estimatedBreakingLoad(swl, factor);
+  return {
+    capacity: working.replace(/^≈ /, swl == null ? 'est. ' : 'arr. ').replace(/ t$/, ''),
+    breaking: breaking == null ? '' : (mbl == null ? 'MBL est. ' : 'MBL ') + displayLoad(breaking, 3).replace('.', ',') + ' tf',
+    needsNotice: /^[≈<]/.test(working) || (breaking != null && mbl == null),
+  };
+}
+
 export function liftingReportFilename(report: LiftingInspection, draft = false): string {
   return `${report.vessel_snapshot.acronym || report.vessel_snapshot.name} - ${report.kind === 'towing' ? 'Registre des remorques' : LIFTING_REGISTER_TITLE} - ${report.issued_on} - LEV-${report.id}${draft ? ' - BROUILLON' : ''}.pdf`;
 }
@@ -190,17 +206,20 @@ export async function buildLiftingPdf(report: LiftingInspection, entries: Inspec
   });
   const groups = groupByAccessory(entries, (entry) => entry.item_snapshot);
   const body: CellInput[][] = []; const rowEntries = new Map<number, InspectionEntry>();
+  let showNotice = false;
   for (const group of groups) {
     const categoryLabel = group.definition?.en ? `${group.label} / ${group.definition.en}` : group.label;
     body.push([{ content: clean(categoryLabel), colSpan: 11, styles: { fillColor: [225, 236, 241], fontStyle: 'bold', fontSize: 8.5 } }]);
     for (const entry of group.rows) {
       const item = entry.item_snapshot; const applicable = entryControlKeys(entry);
+      const { capacity, breaking, needsNotice } = pdfRatings(item);
+      showNotice ||= needsNotice;
       rowEntries.set(body.length, entry);
       body.push([
         { content: clean(item.reference), styles: { fontStyle: 'bold', textColor: entry.condition === 'withdrawn' ? RED : NAVY, valign: 'middle', halign: 'center' } },
         clean(item.description) + (item.serial_number ? `\nN° ${clean(item.serial_number)}` : '')
-          + (item.mbl_tonnes != null ? `\nMBL ${formatBreakingLoad(item.mbl_tonnes)}` : ''),
-        item.swl_tonnes === null ? '-' : String(item.swl_tonnes).replace('.', ','),
+          + (breaking ? '\n' + breaking : ''),
+        capacity || '-',
         ...codes.map((code) => ({ content: entry.condition === 'pending' ? '?' : applicable.includes(code) ? entry.checks[code] === 'ok' ? 'OK' : entry.checks[code] === 'defect' ? 'NC' : '?' : '-', styles: { halign: 'center' as const, cellPadding: { top: 7, bottom: 2, left: 1, right: 1 }, textColor: entry.checks[code] === 'defect' ? RED : NAVY } })),
         `${CONDITION_LABELS[entry.condition]}\n${decisionEn[entry.condition]}${entry.observations ? `\n\nObservation : ${clean(entry.observations)}` : ''}`,
       ]);
@@ -212,7 +231,7 @@ export async function buildLiftingPdf(report: LiftingInspection, entries: Inspec
     headStyles: { fillColor: NAVY, textColor: [255, 255, 255], fontSize: 8 },
     alternateRowStyles: { fillColor: [246, 249, 250] },
     head: [['N°', 'Description / Identification', 'CMU (t)\nSWL', ...codes, 'Décision et observations / Decision and remarks']], body,
-    columnStyles: { 0: { cellWidth: 12 }, 1: { cellWidth: 61 }, 2: { cellWidth: 16 }, 3: { cellWidth: 9 }, 4: { cellWidth: 9 }, 5: { cellWidth: 9 }, 6: { cellWidth: 9 }, 7: { cellWidth: 9 }, 8: { cellWidth: 9 }, 9: { cellWidth: 9 } },
+    columnStyles: { 0: { cellWidth: 12 }, 1: { cellWidth: 61 }, 2: { cellWidth: 20 }, 3: { cellWidth: 9 }, 4: { cellWidth: 9 }, 5: { cellWidth: 9 }, 6: { cellWidth: 9 }, 7: { cellWidth: 9 }, 8: { cellWidth: 9 }, 9: { cellWidth: 9 } },
     didDrawCell: (data) => {
       if (data.section !== 'body') return;
       const entry = rowEntries.get(data.row.index); if (!entry) return;
@@ -222,6 +241,7 @@ export async function buildLiftingPdf(report: LiftingInspection, entries: Inspec
       }
     }, rowPageBreak: 'avoid',
   });
+  const lastTablePage = pdf.getNumberOfPages();
   let y = lastY() + 7;
   if (y > 135) { pdf.addPage('a4', 'landscape'); y = 37; }
   drawBilingual(pdf, { fr: 'OK : point satisfaisant. NC et icône rouge : point insatisfaisant. Un seul point NC rend le résultat du matériel insatisfaisant. - : non applicable. ? : non contrôlé.', en: 'OK: satisfactory. NC and red icon: unsatisfactory. A single NC point makes the item result unsatisfactory. -: not applicable. ?: not inspected.' }, 14, y, 269, 8);
@@ -241,6 +261,7 @@ export async function buildLiftingPdf(report: LiftingInspection, entries: Inspec
     pdf.setTextColor(...NAVY); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(16); pdf.text(title, 14, 15);
     pdf.setFontSize(9); pdf.setFont('helvetica', 'italic'); pdf.text(subtitle, 14, 21);
     pdf.setFont('helvetica', 'normal'); pdf.text(`${clean(vessel.name)} / ${report.inspection_year}${draft ? ' / BROUILLON' : ''}`, right, 26, { align: 'right' });
+    if (showNotice && page <= lastTablePage) pdf.setFontSize(8).text(ratingNotice, 14, 26);
     pdf.setDrawColor(195, 208, 214); pdf.line(14, 29, right, 29); pdf.line(14, bottom, right, bottom);
     pdf.setFontSize(8); pdf.text(`BBTM | Rapport LEV-${report.id} | Révision ${report.revision} | ${formatLiftingDate(report.issued_on)}`, 14, bottom + 6);
     pdf.text(`${page} / ${pageCount}`, right, bottom + 6, { align: 'right' });

@@ -2,11 +2,15 @@
 
 ## Saisie dans les deux registres
 
-Dans **Accessoires de levage** ou **Remorques**, ouvrir la fiche du matériel. La longueur en mètres est facultative. Saisir une longueur strictement positive, jusqu’à 100 000 m. La CMU est exprimée en tonnes et la charge de rupture minimale (CRM / MBL) en tonnes-force.
+Dans **Accessoires de levage** ou **Remorques**, ouvrir la fiche du matériel. La longueur en mètres est facultative. Saisir une longueur strictement positive, jusqu’à 100 000 m. La CMU est exprimée en tonnes. Sélectionner **tf** ou **kN** pour la charge de rupture minimale (CRM / MBL). Changer l’unité convertit la valeur sans modifier sa grandeur. La fiche est enregistrée en tonnes-force et se rouvre en tf. Le plan de remorquage utilise cette même valeur. [Une tonne-force équivaut à 9,80665 kN](https://www.unido.org/publications/ot/9654250/pdf#page=22).
 
 Si une CMU est renseignée et que la charge de rupture est vide, le logiciel propose une estimation en tf égale à la CMU en t multipliée par le coefficient de sécurité. Le coefficient est modifiable par matériel et doit être au moins égal à 1. La valeur initiale de 5 est une convention de saisie. Elle ne s’applique pas nécessairement au matériel. Les [coefficients d’utilisation varient selon le type d’accessoire](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006679605/2026-03-23). Vérifier la notice et le certificat.
 
-La valeur saisie manuellement est prioritaire, même si la CMU ou le coefficient change. L’effacer pour retrouver l’estimation. Sans CMU ni charge saisie, aucune charge n’est calculée. Un remplacement archive les caractéristiques de la pièce précédente. Renseigner la longueur et les caractéristiques du nouveau matériel.
+Si seule la CRM est renseignée, la CMU estimée est la CRM convertie en tf divisée par ce même coefficient. Avec une CRM de 426 kN et un coefficient de 5, le plan affiche 43,44 tf et une CMU estimée arrondie à 9 t. La valeur de calcul est d’environ 8,687982 t. Cette estimation n’autorise pas une charge en service. Vérifier la CMU sur le certificat.
+
+La CMU est affichée à la tonne la plus proche. Les valeurs positives inférieures à une demi-tonne portent la mention « < 1 t ». Sélectionner la CMU pour accéder à sa valeur précise. L’arrondi ne change jamais la CRM, le calcul du maillon faible ou la valeur enregistrée.
+
+Si les deux valeurs sont renseignées, elles sont conservées. Pour revenir au calcul automatique, effacer la valeur à estimer ou utiliser **Recalculer la CMU** ou **Recalculer la CRM**. Seules les valeurs explicites sont enregistrées, les autres sont recalculées à la lecture. Sans CMU ni charge saisie, aucune charge n’est calculée. Un remplacement archive les caractéristiques de la pièce précédente. Renseigner la longueur et les caractéristiques du nouveau matériel.
 
 ## Manille de jonction
 

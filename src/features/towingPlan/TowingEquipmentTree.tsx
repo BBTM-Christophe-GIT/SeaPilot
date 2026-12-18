@@ -3,7 +3,7 @@ import { Check, ChevronRight, Folder, Plus } from 'lucide-react';
 import { normalizeFleetName } from '../fleet/fleetDisplay';
 import { accessoryDefinition, TOWING_TYPES } from '../lifting/liftingControls';
 import { equipmentSnapshot, marker, matchEquipment, type Marker } from './towingPlanModel';
-import { loadLabel } from './towingLoads';
+import { capacityLabel, loadLabel } from './towingLoads';
 import type { TowingPlanItem } from './towingPlanQueries';
 import './towingEquipmentTree.css';
 
@@ -71,7 +71,9 @@ export function TowingEquipmentTree({ inventory, row, taken, connector, onChange
               const active = selected.includes(item.id);
               const used = taken.has(item.id);
               const snapshot = equipmentSnapshot(item);
-              const load = loadLabel(row.junction ? { ...marker('shackle'), junction: 'shackle' } : marker('line'), snapshot);
+              const source: Marker = row.junction ? { ...marker('shackle'), junction: 'shackle' } : marker('line');
+              const load = loadLabel(source, snapshot);
+              const capacity = capacityLabel(source, snapshot);
               const count = item.certificates.length;
               return <button type="button" key={item.id} className="tp-option tp-equipment" aria-pressed={active}
                 disabled={used || (!active && selected.length >= (connector ? 1 : 2))}
@@ -80,7 +82,7 @@ export function TowingEquipmentTree({ inventory, row, taken, connector, onChange
                 <strong>{item.reference}</strong>
                 <span>{item.description || item.material_type}
                   <small>{[item.serial_number, snapshot.lengthM && snapshot.lengthM.toLocaleString('fr-FR') + ' m',
-                    snapshot.swl && 'CMU ' + snapshot.swl, load && 'CRM ' + load].filter(Boolean).join(' · ')}</small>
+                    capacity && 'CMU ' + capacity, load && 'CRM ' + load].filter(Boolean).join(' · ')}</small>
                 </span>
                 <small className={count ? 'tp-ok' : 'tp-caution'}>{used ? 'Déjà utilisé' : count ? count + ' certificat' + (count > 1 ? 's' : '') : 'Sans certificat'}</small>
               </button>;

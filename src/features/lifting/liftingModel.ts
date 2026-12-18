@@ -108,8 +108,48 @@ export function estimatedBreakingLoad(swl: number | null | undefined, factor = 5
   return Number.isFinite(result) ? result : null;
 }
 
+export type BreakingLoadUnit = 'tf' | 'kN';
+const KN_PER_TF = 9.80665; // Standard gravity: 1 tonne-force = 9.80665 kN.
+
+function positiveLoad(n: number | null | undefined): n is number {
+  return n != null && Number.isFinite(n) && n > 0;
+}
+
+// Keep unrounded tf for storage, component comparisons and the plan's weakest link.
+export function convertBreakingLoad(value: number | null | undefined, from: BreakingLoadUnit, to: BreakingLoadUnit) {
+  if (!positiveLoad(value)) return null;
+  if (from === to) return value;
+  const result = from === 'kN' ? value / KN_PER_TF : value * KN_PER_TF;
+  return positiveLoad(result) ? result : null;
+}
+
+export function estimatedWorkingLoad(mblTf: number | null | undefined, factor = 5) {
+  if (!positiveLoad(mblTf) || !Number.isFinite(factor) || factor < 1) return null;
+  const result = mblTf / factor;
+  return positiveLoad(result) ? result : null;
+}
+
+// Presentation only. Never feed an estimated CMU back into the MBL calculation.
+export function displayLoad(value: number, decimals = 6) {
+  const rounded = Number(value.toFixed(decimals));
+  return String(rounded || value);
+}
+
 export function formatBreakingLoad(value: number | null | undefined) {
-  return value == null ? '' : `${String(value).replace('.', ',')} tf`;
+  return value == null ? '' : displayLoad(value).replace('.', ',') + ' tf';
+}
+
+export function formatWorkingLoad(item: Pick<LiftingItem, 'swl_tonnes' | 'mbl_tonnes' | 'mbl_factor'>) {
+  const value = item.swl_tonnes ?? estimatedWorkingLoad(item.mbl_tonnes, item.mbl_factor);
+  return formatWorkingTonnes(value, item.swl_tonnes == null);
+}
+
+// Round only for reading. A positive fractional load must not appear as zero.
+export function formatWorkingTonnes(value: number | null | undefined, estimated: boolean) {
+  if (!positiveLoad(value)) return '';
+  const rounded = Math.round(value);
+  if (!rounded) return estimated ? '≈ < 1 t' : '< 1 t';
+  return (estimated || value !== rounded ? '≈ ' : '') + rounded + ' t';
 }
 export function annualExpiry(date: string): string {
   const [year, month, day] = date.split('-').map(Number);

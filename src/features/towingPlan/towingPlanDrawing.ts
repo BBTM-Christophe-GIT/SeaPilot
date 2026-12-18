@@ -1,10 +1,12 @@
 import type { jsPDF } from 'jspdf';
+import { formatWorkingTonnes } from '../lifting/liftingModel';
 import {
   bridleRotation, connectionAnchor, layoutRatios, legGeometry, profileBridleAnchor, profileInset, rail, sheetLayout, towAnchor, targetView,
   type Frame, type Lane, type Projection, type SheetLayout,
 } from './towingLayout';
 import { harbourTug } from './towingHarbourTug';
 import { planBreaking } from './towingStrength';
+import { componentLoad, swlTonnes } from './towingLoads';
 import { strengthLabels } from './towingStrengthLabels';
 import { drawQuay } from './towingQuay';
 import { drawEye, drawRope, ropeDiameter } from './towingRopes';
@@ -857,6 +859,13 @@ function lineEstimates(doc: jsPDF, plan: TowingDraft) {
   });
 }
 
+function printedCapacity(row: Marker) {
+  const label = markerCapacity(row);
+  if (!label.startsWith('≈ ') || row.symbol === 'winch') return label;
+  const { estimatedCapacity } = componentLoad(row, row.capacity ? undefined : row.items[0]);
+  return label.replace(/^≈ /, estimatedCapacity ? 'est. ' : 'arr. ');
+}
+
 function schedule(doc: jsPDF, trains: Marker[][], designs: SymbolDesigns,
   x = 276, width = 131, offset = 0, vessel?: string) {
   const { text, line, fill, box } = tools(doc);
@@ -898,13 +907,14 @@ function schedule(doc: jsPDF, trains: Marker[][], designs: SymbolDesigns,
       text(lines[0], labelX, center + .8, 6.1, false, detail);
       text(lines.slice(1).join(' '), labelX, center + 3.05, 6.1, false, detail, 'left', labelWidth);
     } else if (label) text(label, labelX, center + 1.85, 6.1, false, detail, 'left', labelWidth);
-    cell(3, row.items.length === 2 && !row.capacity
-      ? row.items.map(item => markerCapacity({ ...row, items: [item] })) : [markerCapacity(row)]);
+    const capacities = row.items.length === 2 && !row.capacity
+      ? row.items.map(item => printedCapacity({ ...row, items: [item] })) : [printedCapacity(row)];
+    cell(3, capacities);
     // The projected bridle load belongs to the assembly. A winch brake setting
     // is not a breaking load, even if it is written in the same units.
     const breaking = row.symbol === 'winch' ? ['-'] : row.items.length === 2 && !row.breaking && row.symbol !== 'bridle'
       ? row.items.map(item => planBreaking({ ...row, items: [item] }, lineBridle)) : [planBreaking(row, lineBridle)];
-    if (breaking.some(value => /est\.|≈/i.test(value))) estimates = true;
+    if ([...capacities, ...breaking].some(value => /^(est\.|arr\.|≈|<)/i.test(value))) estimates = true;
     cell(4, breaking);
     const metres = (n?: number) => n ? n.toLocaleString('fr-FR', { maximumFractionDigits: 4 }) + ' m' : '';
     const bridle = row.symbol === 'bridle' ? row.bridle : undefined;
@@ -930,6 +940,7 @@ function gearSchedule(doc: jsPDF, gear: GearMarker[], compact: boolean) {
   text(compact ? 'ÉQUIPEMENTS FIXES' : 'ÉQUIPEMENTS FIXES DU NAVIRE', x + 12, 235.3, 6.1, true, paper, 'left', divider - x - 13);
   text(compact ? 'DÉTAILS' : 'CARACTÉRISTIQUES', divider + 2, 235.3, 6.1, true, paper);
   text('CMU', right - 10, 235.3, 6.1, true, paper, 'center');
+  let rounded = false;
   gear.forEach(({ name, details, swl }, index) => {
     const top = 237.5 + index * rowH, y = top + rowH / 2 + .8;
     if (index % 2) fill(x, top, width, rowH, '#F1F6F9');
@@ -937,10 +948,15 @@ function gearSchedule(doc: jsPDF, gear: GearMarker[], compact: boolean) {
     text(letter(index), x + 5, y, size, true, sea, 'center');
     text(name, x + 12, y, size, true, ink, 'left', divider - x - 14);
     text(details || '-', divider + 2, y, size, false, detail, 'left', right - divider - 23);
-    text(swl || '-', right - 10, y, size, false, ink, 'center', 17);
+    // Vessel equipment is free text. Only a value with an explicit tonne unit can be rounded.
+    const tonnes = /t\s*$/.test(swl) ? swlTonnes(swl) : undefined;
+    const displayed = formatWorkingTonnes(tonnes, false);
+    rounded ||= /^[≈<]/.test(displayed);
+    text(displayed.replace(/^≈ /, 'arr. ') || swl || '-', right - 10, y, size, false, ink, 'center', 17);
   });
   for (const xx of [x + 10, divider, right - 20]) line(xx, 237.5, xx, 285, .15);
   box(x, 231.5, width, 53.5, .26, sea);
+  return rounded;
 }
 
 export async function makeTowingDrawing(plan: TowingDraft, drawing?: Uint8Array, logo?: Uint8Array,
@@ -1009,7 +1025,7 @@ export async function makeTowingDrawing(plan: TowingDraft, drawing?: Uint8Array,
     text(val, pos, 280.5, 12.5, true);
   }
   legend(doc, plan, !!(plan.gear?.length || plan.secondTrain), designs, sheet.main.side);
-  if (plan.gear?.length) gearSchedule(doc, plan.gear, !!plan.secondTrain);
+  const roundedGear = plan.gear?.length && gearSchedule(doc, plan.gear, !!plan.secondTrain);
   if (plan.showStrength === true) lineEstimates(doc, plan);
   let hasEstimates: boolean;
   if (plan.secondTrain && plan.secondTug) {
@@ -1020,6 +1036,6 @@ export async function makeTowingDrawing(plan: TowingDraft, drawing?: Uint8Array,
     const second = schedule(doc, [plan.secondTrain], designs, x + width + 4, width, first.flat().length, plan.secondTug.name);
     hasEstimates = primary || second;
   } else hasEstimates = schedule(doc, planLines(plan), designs);
-  if (hasEstimates) text('Est. = calcul indicatif · Vérifier les données du fabricant et le montage', 407, 287.8, 6.5, true, detail, 'right');
+  if (hasEstimates || roundedGear) text('CMU en tonnes entières · Arr. = valeur saisie arrondie · Est. = calcul indicatif · Vérifier les données du fabricant et le montage', 407, 287.8, 6.5, true, detail, 'right');
   return new Uint8Array(doc.output('arraybuffer'));
 }

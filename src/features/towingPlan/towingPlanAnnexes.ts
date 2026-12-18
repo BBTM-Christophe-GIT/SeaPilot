@@ -3,6 +3,7 @@ import {
   decodePDFRawStream, rgb, type PDFPage,
 } from 'pdf-lib';
 import { formatLiftingDate, type InspectionEntry, type LiftingItem } from '../lifting/liftingModel';
+import { pdfRatings, ratingNotice } from '../lifting/liftingPdf';
 import { LIFTING_REGISTER_TITLE } from '../lifting/liftingSections';
 
 interface PdfPart { fileName: string; bytes: Uint8Array }
@@ -199,18 +200,23 @@ async function inventoryPdf({ markers, inventory, vesselName, register }: Vessel
   for (const [id, item] of selected) items.set(id, item);
   const rows = [...items.values()].sort((a, b) => a.reference.localeCompare(b.reference, 'fr', { numeric: true }));
   const color: [number, number, number] = [19, 51, 66];
+  let showNotice = false;
   autoTable(pdf, {
     margin: { left: 14, right: 14, top: 39, bottom: 17 },
     styles: { fontSize: 9, cellPadding: 2.5, textColor: color, valign: 'middle' },
     headStyles: { fillColor: color, textColor: [255, 255, 255] },
     alternateRowStyles: { fillColor: [242, 247, 249] },
-    columnStyles: { 0: { cellWidth: 20 }, 1: { cellWidth: 25 }, 2: { cellWidth: 46 }, 4: { cellWidth: 36 }, 5: { cellWidth: 20 }, 6: { cellWidth: 26 }, 7: { cellWidth: 26 } },
+    columnStyles: { 0: { cellWidth: 20 }, 1: { cellWidth: 25 }, 2: { cellWidth: 46 }, 4: { cellWidth: 36 }, 5: { cellWidth: 23 }, 6: { cellWidth: 26 }, 7: { cellWidth: 26 } },
     rowPageBreak: 'avoid',
     head: [['Repère', 'ID', 'Matériel', 'Désignation', 'N° de série', 'CMU (t)', 'Contrôle', 'Échéance']],
-    body: rows.map((item) => [
-      markerNumbers(markers, item.id), item.reference, item.material_type, item.description, item.serial_number || '-',
-      item.swl_tonnes?.toLocaleString('fr-FR') ?? '-', formatLiftingDate(item.last_control_on ?? ''), formatLiftingDate(item.inspection_due_on ?? ''),
-    ].map(printable)),
+    body: rows.map((item) => {
+      const { capacity, breaking, needsNotice } = pdfRatings(item);
+      showNotice ||= needsNotice;
+      return [
+        markerNumbers(markers, item.id), item.reference, item.material_type, [item.description, breaking].filter(Boolean).join(' · '),
+        item.serial_number || '-', capacity || '-', formatLiftingDate(item.last_control_on ?? ''), formatLiftingDate(item.inspection_due_on ?? ''),
+      ].map(printable);
+    }),
     didParseCell: ({ section, row, cell, column }) => {
       if (section === 'body' && selected.has(rows[row.index].id)) {
         cell.styles.fillColor = [255, 235, 137];
@@ -238,6 +244,7 @@ async function inventoryPdf({ markers, inventory, vesselName, register }: Vessel
       pdf.setFontSize(10).text(printable(vesselName) + '  /  Plan de remorquage', 14, 23);
       pdf.setFont('helvetica', 'normal').setFontSize(9);
       pdf.text('Les lignes jaunes identifient les matériels du plan, remorques comprises. Cet inventaire ne vaut pas rapport de contrôle.', 14, 31);
+      if (showNotice) pdf.text(ratingNotice, 14, 36);
       pdf.text(demo ? demoLabel : register ? 'Rapport de visite joint : LEV-' + register.inspectionId : 'Aucun rapport de visite joint.', 14, 201);
       pdf.text(String(pageNumber), 283, 201, { align: 'right' });
     },

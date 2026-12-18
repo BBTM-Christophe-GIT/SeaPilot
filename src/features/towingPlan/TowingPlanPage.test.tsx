@@ -15,7 +15,7 @@ import { makeTowingDrawing } from './towingPlanDrawing';
 import { exportTowingPlan, towingPlanWarnings } from './towingPlanExport';
 import { marker, newTowingPlan, todayInParis } from './towingPlanModel';
 import { fetchTowingPlanInventory, fetchTowingPlanVessels, type LiftingVessel, type TowingPlanItem } from './towingPlanQueries';
-import { loadPlanHistory, storePlanVersion, type TowingPlanVersion } from './towingPlanVersions';
+import { loadPlanHistory, managePlanVersion, storePlanVersion, type TowingPlanVersion } from './towingPlanVersions';
 
 vi.mock('../fleet/vesselGear', () => ({ fetchVesselGear: vi.fn(), downloadVesselProfile: vi.fn() }));
 vi.mock('../projects/projectTowedDrawings', async importOriginal => ({
@@ -30,7 +30,7 @@ vi.mock('./towingSymbolCatalog', async importOriginal => ({
 vi.mock('./towingPlanQueries', async importOriginal => ({
   ...await importOriginal<typeof import('./towingPlanQueries')>(), fetchTowingPlanVessels: vi.fn(), fetchTowingPlanInventory: vi.fn(),
 }));
-vi.mock('./towingPlanVersions', () => ({ loadPlanHistory: vi.fn(), storePlanVersion: vi.fn() }));
+vi.mock('./towingPlanVersions', () => ({ loadPlanHistory: vi.fn(), managePlanVersion: vi.fn(), storePlanVersion: vi.fn() }));
 vi.mock('./TowingLayoutPaper', () => ({ TowingLayoutPaper: vi.fn(() => null) }));
 vi.mock('./towingPlanAssets', () => ({ loadTowingAssets: vi.fn() }));
 vi.mock('./towingPlanExport', () => ({ exportTowingPlan: vi.fn(), towingPlanWarnings: vi.fn() }));
@@ -112,9 +112,7 @@ beforeEach(() => {
   vi.mocked(fetchTowingPlanInventory).mockImplementation(async (_, vessel) => ({
     vessel, items: vessel.id === rozel.id ? equipment : [], latestInspection: null, entries: [],
   }));
-  vi.mocked(loadPlanHistory).mockImplementation(async (_, __, vesselId) => ({
-    versions: vesselId === rozel.id ? [version(2), version(1)] : [], local: false,
-  }));
+  vi.mocked(loadPlanHistory).mockResolvedValue({ versions: [], local: false });
   vi.mocked(storePlanVersion).mockImplementation(async (_, __, ___, vesselId, planId, expected, title, payload) => ({
     ...version(expected + 1), vessel_id: vesselId, plan_id: planId, title, payload,
   }));
@@ -185,6 +183,7 @@ describe('Éditeur du plan de remorquage', () => {
   });
 
   it('ouvre le dernier instantané du plan depuis la fiche du navire', async () => {
+    vi.mocked(loadPlanHistory).mockResolvedValue({ versions: [version(2), version(1)], local: false });
     mount({}, '/?navire=2&plan=plan-rozel');
     expect(await screen.findByLabelText('Intitulé du plan')).toHaveValue('Plan historique 2');
     expect(button('Enregistrer V03')).toBeDisabled();
@@ -208,7 +207,8 @@ describe('Éditeur du plan de remorquage', () => {
     expect(saveSymbols).toHaveBeenCalledWith(client, 1, { 'lifting:SH': 'plate' });
     fireEvent.click(button('Ajouter une ligne'));
     fireEvent.click(screen.getByRole('button', { name: /^101/ }));
-    expect(screen.getByLabelText('CMU / SWL')).toHaveValue('1,25 t');
+    expect(screen.getByLabelText('CMU / SWL')).toHaveValue('≈ 1 t');
+    expect(screen.getByLabelText('CMU / SWL')).toHaveAttribute('title', 'Avant arrondi · 1,25 t');
     expect(screen.getByLabelText('CRM / MBL')).toHaveValue('7,5 tf');
     expect(screen.getByLabelText('Nom du repère')).toHaveValue('Plaque triangulaire');
     fireEvent.click(button('Appliquer'));
@@ -226,6 +226,7 @@ describe('Éditeur du plan de remorquage', () => {
   });
 
   it('calcule l’angle et permet de placer une bouée sur un deuxième plan renommé sans toucher au premier', async () => {
+    vi.mocked(loadPlanHistory).mockResolvedValue({ versions: [version(2), version(1)], local: false });
     mount();
     change(await screen.findByLabelText('Plans du navire'), 'plan-rozel');
     fireEvent.click(button('Nouveau plan'));
@@ -244,15 +245,18 @@ describe('Éditeur du plan de remorquage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.click(button('Enregistrer V01'));
     await screen.findByText('Version 01 enregistrée.');
+    const created = await vi.mocked(storePlanVersion).mock.results[0].value;
+    vi.mocked(managePlanVersion).mockResolvedValue([{ ...created, plan_name: 'Bouée de travail' }, version(2), version(1)]);
     fireEvent.click(button('Renommer'));
     change(screen.getByLabelText('Nouveau nom'), 'Bouée de travail');
-    fireEvent.click(button('Renommer et enregistrer V02'));
-    await screen.findByText('Version 02 enregistrée.');
-    const calls = vi.mocked(storePlanVersion).mock.calls;
-    expect(calls[0][4]).not.toBe('plan-rozel');
-    expect(calls[1][4]).toEqual(calls[0][4]);
-    expect(calls[1][7]).toMatchObject({ title: 'Bouée de travail', target: { x: 52, kind: 'buoy' } });
-    const saved = calls[1][7] as ReturnType<typeof newTowingPlan>;
+    fireEvent.click(button('Enregistrer le nom'));
+    await screen.findByText('Plan renommé.');
+    expect(storePlanVersion).toHaveBeenCalledOnce();
+    expect(created.plan_id).not.toBe('plan-rozel');
+    expect(managePlanVersion).toHaveBeenCalledWith(client, userId, false, rozel.id, created, 'rename_plan', 'Bouée de travail', undefined);
+    expect(screen.getByLabelText('Plans du navire')).toHaveTextContent('Bouée de travail');
+    const saved = created.payload as ReturnType<typeof newTowingPlan>;
+    expect(saved.target).toMatchObject({ x: 52, kind: 'buoy' });
     expect(saved.markers[0].bridle).toEqual({ port: 12.5, starboard: 12.5, spacing: 12.5, limit: 55 });
     expect(within(screen.getByLabelText('Plans du navire')).getAllByRole('option')).toHaveLength(2);
   });
@@ -385,7 +389,7 @@ describe('Éditeur du plan de remorquage', () => {
     });
     fireEvent.click(button('Réinitialiser la disposition'));
     expect(center()).toHaveAttribute('aria-pressed', 'false');
-    expect(displayedPlan()?.layout?.tugCenter).toBeUndefined();
+    await waitFor(() => expect(displayedPlan()?.layout?.tugCenter).toBeUndefined());
     expect(displayedPlan()?.layout?.lines).toBeUndefined();
     expect(button('Enregistrer V02')).toBeEnabled();
     expect(storePlanVersion).toHaveBeenCalledOnce();
@@ -867,8 +871,8 @@ describe('Éditeur du plan de remorquage', () => {
     expect(await screen.findByLabelText('Intitulé du plan')).toHaveValue(latest.title);
     fireEvent.click(button('Versions (3)'));
     const history = within(screen.getByRole('dialog', { name: 'Plans et versions' }));
-    const plans = () => within(history.getByRole('region', { name: 'Plans enregistrés' })).getAllByRole('button');
-    const rows = () => within(history.getByRole('region', { name: 'Versions du plan' })).getAllByRole('button');
+    const plans = () => within(history.getByRole('region', { name: 'Plans enregistrés' })).getAllByRole('button').filter(b => b.hasAttribute('aria-pressed'));
+    const rows = () => within(history.getByRole('region', { name: 'Versions du plan' })).getAllByRole('button', { name: /^V\d/ });
     const [recent, current] = plans();
     expect(recent).toHaveTextContent(/Bassin Est.*1 version.*second/);
     expect(current).toHaveTextContent(/Bassin Est.*2 versions.*En cours.*plan-r/);
@@ -893,6 +897,7 @@ describe('Éditeur du plan de remorquage', () => {
   });
 
   it('duplique le brouillon en V01 avec sa propre date et conserve intact le plan d’origine', async () => {
+    vi.mocked(loadPlanHistory).mockResolvedValue({ versions: [version(2), version(1)], local: false });
     mount({}, '/?navire=2&plan=plan-rozel');
     const title = await screen.findByLabelText('Intitulé du plan');
     change(title, 'Proposition');
@@ -955,6 +960,7 @@ describe('Éditeur du plan de remorquage', () => {
   });
 
   it('actualise les versions partagées et protège le brouillon avant d’ouvrir une nouvelle version', async () => {
+    vi.mocked(loadPlanHistory).mockResolvedValue({ versions: [version(2), version(1)], local: false });
     mount({}, '/?navire=2&plan=plan-rozel');
     const title = await screen.findByLabelText('Intitulé du plan');
     change(title, 'Brouillon');
@@ -979,6 +985,7 @@ describe('Éditeur du plan de remorquage', () => {
   });
 
   it('ouvre une version antérieure et ajoute une version après la plus récente', async () => {
+    vi.mocked(loadPlanHistory).mockResolvedValue({ versions: [version(2), version(1)], local: false });
     mount();
     await screen.findByLabelText('Remorqueur');
     fireEvent.click(button('Versions (2)'));
@@ -1105,4 +1112,87 @@ it('attribue les matériels et les exports au deuxième navire et confirme son r
   await waitFor(() => expect(displayedPlan()?.secondTug?.kind).toBe('generic'));
   expect(displayedPlan()?.secondTrain).toBeUndefined();
   expect(displayedPlan()?.markers).toEqual(newTowingPlan(rozel.name).markers);
+});
+
+describe('Version par défaut et modifications partagées', () => {
+  const first = { ...version(1), is_default: true, plan_name: 'Port' };
+  const last = { ...version(2), plan_name: 'Port' };
+  const removed = { ...version(3), deleted_at: '2026-04-04T08:18:00Z' };
+
+  it('ouvre la version épinglée et modifie uniquement son contenu après confirmation', async () => {
+    vi.mocked(loadPlanHistory).mockResolvedValue({ versions: [removed, last, first], local: false });
+    mount();
+    const title = await screen.findByLabelText('Intitulé du plan');
+    expect(title).toHaveValue(first.title);
+    expect(screen.getByLabelText('Plans du navire')).toHaveTextContent('Port · V01');
+    expect(button('Enregistrer V04')).toBeDisabled();
+    change(title, 'Édition');
+    fireEvent.click(button('Mettre à jour V01'));
+    fireEvent.click(button('Annuler'));
+    expect(managePlanVersion).not.toHaveBeenCalled();
+    vi.mocked(managePlanVersion).mockRejectedValueOnce(new Error('Conflit de révision'))
+      .mockResolvedValueOnce([removed, last, { ...first, title: 'Édition' }]);
+    fireEvent.click(button('Mettre à jour V01'));
+    fireEvent.click(button('Confirmer la mise à jour'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Conflit de révision');
+    expect(title).toHaveValue('Édition');
+    fireEvent.click(button('Mettre à jour V01'));
+    fireEvent.click(button('Confirmer la mise à jour'));
+    await screen.findByText('Version 01 mise à jour.');
+    expect(managePlanVersion).toHaveBeenLastCalledWith(client, userId, false, rozel.id, first,
+      'update', 'Édition', expect.objectContaining({ version: 1, title: 'Édition' }));
+    expect(button('Enregistrer V04')).toBeDisabled();
+    expect(storePlanVersion).not.toHaveBeenCalled();
+  });
+
+  it('ouvre par défaut la plus récente, épingle une autre version et revient à celle-ci', async () => {
+    const old = { ...first, is_default: false };
+    vi.mocked(loadPlanHistory).mockResolvedValue({ versions: [removed, old, last], local: false });
+    vi.mocked(managePlanVersion).mockResolvedValue([removed, first, last]);
+    mount();
+    const title = await screen.findByLabelText('Intitulé du plan');
+    expect(title).toHaveValue(last.title);
+    fireEvent.click(button('Versions (2)'));
+    expect(screen.queryByText(removed.title)).not.toBeInTheDocument();
+    fireEvent.click(button('Définir V01 par défaut'));
+    await screen.findByText(/V01 est la version par défaut/);
+    expect(managePlanVersion).toHaveBeenCalledWith(client, userId, false, rozel.id, old, 'default', undefined, undefined);
+    fireEvent.click(button('Fermer'));
+    fireEvent.click(button('Afficher le plan par défaut'));
+    expect(title).toHaveValue(first.title);
+    change(title, 'Version suivante');
+    fireEvent.click(button('Enregistrer V04'));
+    await screen.findByText('Version 04 enregistrée.');
+    expect(storePlanVersion).toHaveBeenCalledWith(client, userId, false, rozel.id, first.plan_id, 3,
+      'Version suivante', expect.objectContaining({ version: 4 }));
+  });
+
+  it('renomme une version, confirme sa suppression puis retire le dernier plan', async () => {
+    vi.mocked(loadPlanHistory).mockResolvedValue({ versions: [last, first], local: false });
+    const renamed = { ...first, title: 'Rade' };
+    const deleted = { ...renamed, is_default: false, deleted_at: removed.deleted_at };
+    vi.mocked(managePlanVersion).mockResolvedValueOnce([last, renamed])
+      .mockResolvedValueOnce([last, deleted]).mockResolvedValueOnce([{ ...last, deleted_at: removed.deleted_at }, deleted]);
+    mount();
+    const title = await screen.findByLabelText('Intitulé du plan');
+    fireEvent.click(button('Versions (2)'));
+    fireEvent.click(button('Renommer V01'));
+    change(screen.getByLabelText('Nouveau nom'), 'Rade');
+    fireEvent.click(button('Enregistrer le nom'));
+    await screen.findByText('Nouveau nom enregistré.');
+    expect(title).toHaveValue('Rade');
+    fireEvent.click(button('Supprimer V01'));
+    fireEvent.click(button('Annuler'));
+    expect(managePlanVersion).toHaveBeenCalledOnce();
+    fireEvent.click(button('Supprimer V01'));
+    fireEvent.click(button('Confirmer la suppression'));
+    await screen.findByText('Suppression enregistrée.');
+    expect(title).toHaveValue(last.title);
+    expect(screen.queryByRole('button', { name: 'Supprimer V01' })).not.toBeInTheDocument();
+    fireEvent.click(button('Supprimer le plan'));
+    fireEvent.click(button('Confirmer la suppression'));
+    await screen.findByText('Aucun plan enregistré pour ce navire.');
+    expect(title).toHaveValue(newTowingPlan(rozel.name).title);
+    expect(managePlanVersion).toHaveBeenLastCalledWith(client, userId, false, rozel.id, last, 'delete_plan', undefined, undefined);
+  });
 });

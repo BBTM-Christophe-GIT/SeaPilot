@@ -4,6 +4,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import { normalizeFleetName } from './fleetDisplay';
 import { TOWING_PLAN_ROUTE } from '../permissions/moduleAccess';
 import { loadTowingAssets } from '../towingPlan/towingPlanAssets';
+import { groupPlans, type VersionSummary } from '../towingPlan/towingPlanGroups';
 import type { FleetVessel } from './fleetQueries';
 import { downloadVesselGearPdf, downloadVesselProfile, fetchVesselGearForm, type VesselGearForm } from './vesselGear';
 import { VesselGearEditor, type GearPanel } from './VesselGearEditor';
@@ -24,13 +25,23 @@ function Card({ title, icon: Icon, onEdit, children }: {
 }
 
 function VesselPlans({ client, id }: { client: SupabaseClient; id: number }) {
-  const [plans, setPlans] = useState<{ plan_id: string; version: number; title: string }[]>([]);
+  const [plans, setPlans] = useState<{ preferred: VersionSummary; name: string }[]>([]);
   useEffect(() => {
     let active = true;
     async function read() {
-      const { data, error } = await client.from('towing_plan_versions').select('plan_id,title,version')
-        .eq('vessel_id', id).order('saved_at', { ascending: false }).order('id', { ascending: false });
-      if (active && !error && data) setPlans(data.filter((p, index) => data.findIndex(row => row.plan_id === p.plan_id) === index));
+      const versions: VersionSummary[] = [];
+      const pageSize = 100;
+      for (let start = 0; ; start += pageSize) {
+        const { data, error } = await client.from('towing_plan_versions')
+          .select('id,plan_id,plan_name,title,version,saved_at,is_default,deleted_at')
+          .eq('vessel_id', id).is('deleted_at', null)
+          .order('saved_at', { ascending: false }).order('id', { ascending: false })
+          .range(start, start + pageSize - 1);
+        if (!active || error || !data) return;
+        versions.push(...data);
+        if (data.length < pageSize) break;
+      }
+      setPlans(groupPlans(versions));
     }
     void read().catch(() => { /* Keep the link to the complete history available on a network failure. */ });
     return () => { active = false; };
@@ -38,8 +49,9 @@ function VesselPlans({ client, id }: { client: SupabaseClient; id: number }) {
   const url = TOWING_PLAN_ROUTE.path + '?navire=' + id;
   return <div className="vessel-gear-plans">
     <a href={url}>Plans de remorquage</a>
-    {plans.map(row => <a key={row.plan_id} href={url + '&plan=' + encodeURIComponent(row.plan_id)}>
-      {row.title} · V{String(row.version).padStart(2, '0')}
+    {plans.map(({ preferred: row, name }) => <a key={row.plan_id} href={url + '&plan=' + encodeURIComponent(row.plan_id)}>
+      {name} · V{String(row.version).padStart(2, '0')}
+      {row.is_default && <strong> · Par défaut</strong>}
     </a>)}
   </div>;
 }

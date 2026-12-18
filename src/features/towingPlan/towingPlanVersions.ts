@@ -10,15 +10,21 @@ export interface TowingPlanVersion {
   plan_id: string;
   version: number;
   title: string;
+  plan_name?: string | null;
+  is_default?: boolean;
+  deleted_at?: string | null;
   created_on: string;
   saved_at: string;
   payload: unknown;
   created_by: string;
 }
 
+const planActions = ['default', 'rename', 'update', 'delete', 'rename_plan', 'delete_plan'] as const;
+export type PlanAction = typeof planActions[number];
+
 function versionError(error: { code: string; message: string }) {
   const messages: Record<string, string> = {
-    TOWING_PLAN_VERSION_CONFLICT: 'Une nouvelle version du plan a été enregistrée. Rechargez le plan avant de réessayer.',
+    TOWING_PLAN_VERSION_CONFLICT: 'Le plan a été modifié. Rechargez les versions avant de réessayer.',
     TOWING_PLAN_PERMISSION_DENIED: 'Vous ne pouvez pas enregistrer un plan pour ce navire.',
     TOWING_PLAN_INVALID: 'Vérifiez le titre et les informations du plan.',
   };
@@ -26,11 +32,12 @@ function versionError(error: { code: string; message: string }) {
 }
 
 export async function fetchTowingPlanVersions(client: SupabaseClient, vesselId: number): Promise<TowingPlanVersion[]> {
+  // Deleted versions still reserve their numbers, including at the end of a plan.
   const versions: TowingPlanVersion[] = [];
   const pageSize = 100;
   for (let start = 0; ; start += pageSize) {
     const { data, error } = await client.from('towing_plan_versions')
-      .select('id,company_id,vessel_id,plan_id,version,title,created_on,saved_at,payload,created_by')
+      .select('id,company_id,vessel_id,plan_id,version,title,plan_name,is_default,deleted_at,created_on,saved_at,payload,created_by')
       .eq('vessel_id', vesselId)
       .order('saved_at', { ascending: false }).order('id', { ascending: false })
       .range(start, start + pageSize - 1);
@@ -72,8 +79,13 @@ function readPreviewVersions(scope: PreviewScope): TowingPlanVersion[] {
     const records = JSON.parse(window.localStorage.getItem(scope.key) ?? '[]');
     if (Array.isArray(records) && records.every(record =>
       record?.created_by === scope.userId && record.company_id === scope.companyId && record.vessel_id === scope.vesselId
+      && Number.isSafeInteger(record.id) && record.id > 0
       && typeof record.plan_id === 'string' && Number.isSafeInteger(record.version) && record.version > 0
-      && typeof record.title === 'string' && typeof record.saved_at === 'string' && typeof record.created_on === 'string')) {
+      && (record.is_default === undefined || typeof record.is_default === 'boolean')
+      && (record.plan_name == null || typeof record.plan_name === 'string')
+      && (record.deleted_at == null || (typeof record.deleted_at === 'string' && Number.isFinite(Date.parse(record.deleted_at))))
+      && typeof record.title === 'string' && typeof record.saved_at === 'string' && Number.isFinite(Date.parse(record.saved_at))
+      && typeof record.created_on === 'string') && new Set(records.map(row => row.id)).size === records.length) {
       return records;
     }
   } catch {
@@ -115,34 +127,107 @@ export async function loadPlanHistory(
   return { versions, local: scope !== null };
 }
 
+async function mutatePreview<T>(
+  client: SupabaseClient, userId: string, vesselId: number,
+  mutate: (versions: TowingPlanVersion[], scope: PreviewScope, now: string) => T,
+) {
+  const { scope } = await historySource(client, userId, vesselId);
+  if (!scope) throw new Error('Le stockage partagé est disponible. Rechargez les versions du plan.');
+  const write = () => {
+    const versions = readPreviewVersions(scope);
+    // Keep saved_at usable as a concurrency token even for rapid successive edits.
+    const time = versions.reduce((next, row) => Math.max(next, Date.parse(row.saved_at) + 1), Date.now());
+    const result = mutate(versions, scope, new Date(time).toISOString());
+    versions.sort((a, b) => Date.parse(b.saved_at) - Date.parse(a.saved_at) || b.id - a.id);
+    try {
+      window.localStorage.setItem(scope.key, JSON.stringify(versions));
+    } catch {
+      throw new Error('Impossible d’enregistrer le plan dans ce navigateur. Vérifiez le stockage local.');
+    }
+    return result;
+  };
+  return navigator.locks ? navigator.locks.request(scope.key, write) : write();
+}
+
+function validPayload(value: unknown) {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function conflict() {
+  return versionError({ code: 'PT409', message: 'TOWING_PLAN_VERSION_CONFLICT' });
+}
+
 export async function storePlanVersion(
   client: SupabaseClient, userId: string, local: boolean, vesselId: number, planId: string,
   expectedVersion: number, title: string, payload: unknown,
 ): Promise<TowingPlanVersion> {
   if (!userId?.trim()) throw new Error('Connexion requise pour enregistrer le plan.');
   if (!local) return saveTowingPlanVersion(client, vesselId, planId, expectedVersion, title, payload);
-  const { scope } = await historySource(client, userId, vesselId);
-  if (!scope) throw new Error('Le stockage partagé est disponible. Rechargez les versions du plan.');
-  if (!planId || !title.trim() || title.trim().length > 250 || !payload || typeof payload !== 'object' || Array.isArray(payload)) {
+  if (!planId || !title.trim() || title.trim().length > 250 || !validPayload(payload)) {
     throw versionError({ code: '22023', message: 'TOWING_PLAN_INVALID' });
   }
-  const append = () => {
-    const versions = readPreviewVersions(scope);
-    const latest = versions.find(record => record.plan_id === planId);
-    if ((latest?.version ?? 0) !== expectedVersion) {
-      throw versionError({ code: 'PT409', message: 'TOWING_PLAN_VERSION_CONFLICT' });
-    }
+  return mutatePreview(client, userId, vesselId, (versions, scope, now) => {
+    const group = versions.filter(record => record.plan_id === planId).sort((a, b) => b.version - a.version);
+    const latest = group.find(record => !record.deleted_at);
+    if ((group[0]?.version ?? 0) !== expectedVersion || (group.length && !latest)) throw conflict();
     const saved: TowingPlanVersion = {
-      id: versions.length + 1, company_id: scope.companyId, vessel_id: vesselId, plan_id: planId,
-      version: expectedVersion + 1, title: title.trim(), created_on: latest?.created_on ?? todayInParis(),
-      saved_at: new Date().toISOString(), payload, created_by: userId,
+      id: versions.reduce((max, row) => Math.max(max, row.id), 0) + 1,
+      company_id: scope.companyId, vessel_id: vesselId, plan_id: planId,
+      version: expectedVersion + 1, title: title.trim(), created_on: group[0]?.created_on ?? todayInParis(),
+      plan_name: latest?.plan_name ?? latest?.title ?? title.trim(), is_default: false, deleted_at: null,
+      saved_at: now, payload, created_by: userId,
     };
-    try {
-      window.localStorage.setItem(scope.key, JSON.stringify([saved, ...versions]));
-    } catch {
-      throw new Error('Impossible d’enregistrer le plan dans ce navigateur. Vérifiez le stockage local.');
-    }
+    versions.push(saved);
     return saved;
-  };
-  return navigator.locks ? navigator.locks.request(scope.key, append) : append();
+  });
+}
+
+export async function managePlanVersion(
+  client: SupabaseClient, userId: string, local: boolean, vesselId: number, row: TowingPlanVersion,
+  action: PlanAction, title?: string, payload?: unknown,
+): Promise<TowingPlanVersion[]> {
+  if (!userId?.trim()) throw new Error('Connexion requise pour modifier le plan.');
+  if (row.vessel_id !== vesselId) throw versionError({ code: '42501', message: 'TOWING_PLAN_PERMISSION_DENIED' });
+  if (row.deleted_at) throw conflict();
+  const name = title?.trim() ?? '';
+  const needsTitle = action === 'rename' || action === 'rename_plan' || action === 'update';
+  if (!planActions.includes(action) || (needsTitle && (!name || name.length > 250)) || (action === 'update' && !validPayload(payload))) {
+    throw versionError({ code: '22023', message: 'TOWING_PLAN_INVALID' });
+  }
+  if (!local) {
+    const { error } = await client.rpc('manage_towing_plan_version', {
+      p_vessel_id: vesselId, p_id: row.id, p_expected_saved_at: row.saved_at, p_action: action,
+      p_title: needsTitle ? name : null, p_payload: action === 'update' ? payload : null,
+    });
+    if (error) throw versionError(error);
+    return fetchTowingPlanVersions(client, vesselId);
+  }
+  return mutatePreview(client, userId, vesselId, (versions, scope, now) => {
+    const target = versions.find(record => record.id === row.id);
+    if (!target || row.company_id !== scope.companyId || row.created_by !== userId || row.plan_id !== target.plan_id) {
+      throw versionError({ code: '42501', message: 'TOWING_PLAN_PERMISSION_DENIED' });
+    }
+    if (target.deleted_at || row.saved_at !== target.saved_at || row.version !== target.version) throw conflict();
+    if (action === 'default') {
+      for (const record of versions) if (!record.deleted_at) record.is_default = record === target;
+      return versions;
+    }
+    const groupAction = action === 'rename_plan' || action === 'delete_plan';
+    const affected = groupAction ? versions.filter(v => !v.deleted_at && v.plan_id === target.plan_id) : [target];
+    if (affected.some(v => v.version > target.version)) throw conflict();
+    for (const record of affected) {
+      record.saved_at = now;
+      if (action === 'delete' || action === 'delete_plan') {
+        record.deleted_at = now;
+        record.is_default = false;
+      } else if (action === 'rename_plan') {
+        record.plan_name = name;
+      } else {
+        record.plan_name ??= record.title;
+        record.title = name;
+        if (action === 'update') record.payload = payload;
+      }
+    }
+    return versions;
+  });
 }

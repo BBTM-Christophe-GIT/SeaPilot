@@ -1,4 +1,4 @@
-import { componentLoad, forceLabel, loadLabel, validAdjustment, type LoadAdjustment } from './towingLoads';
+import { capacityLabel, forceLabel, loadLabel, planForce, validAdjustment, type LoadAdjustment } from './towingLoads';
 import { isSecondTug, type SecondTug } from './towingSecondTugModel';
 import type { TowingPlanItem } from './towingPlanQueries';
 import { isTowedDrawing, type TowedDrawing } from '../projects/projectTowedDrawings';
@@ -227,7 +227,8 @@ export function selectEquipment(row: Marker, items: Equipment[]): Marker {
 }
 
 export function markerCapacity(row: Marker) {
-  return row.capacity || pieceValues(row, 'swl');
+  if (row.symbol === 'winch') return row.capacity;
+  return row.capacity || !row.items.length ? capacityLabel(row) : pieceValues(row, 'swl');
 }
 
 export function sameBridleRating(a: Equipment, b: Equipment) {
@@ -242,11 +243,12 @@ export function bridleRatingLabel(item?: Equipment) {
 
 export function markerBreaking(row: Marker) {
   if (row.symbol === 'winch') return row.breaking;
-  return row.breaking || (row.items.length ? pieceValues(row, 'mbl') : loadLabel(row));
+  if (row.breaking) return planForce(row.breaking, 'tf');
+  return row.items.length ? pieceValues(row, 'mbl') : loadLabel(row);
 }
 
 function pieceValues(row: Marker, field: 'swl' | 'mbl') {
-  const values = row.items.map(item => (field === 'swl' ? componentLoad(row, item).capacity : loadLabel(row, item)) || '-');
+  const values = row.items.map(item => (field === 'swl' ? capacityLabel(row, item) : loadLabel(row, item)) || '-');
   if (values.every(value => value === '-')) return '';
   return values.length === 2 && values[0] === values[1] ? values[0] + ' / pièce' : values.join(' / ');
 }

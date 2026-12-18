@@ -47,7 +47,7 @@ it('déplie les catégories et conserve les corrections du plan sans altérer la
   change('CRM / MBL', '29,41995 kN');
   change('Longueur (m)', '10,5');
   const row = apply();
-  expect(markerCapacity(row)).toBe('4,5 t');
+  expect(markerCapacity(row)).toBe('≈ 5 t');
   expect(row.lengthM).toBe(10.5);
   expect(row.items[0]).toMatchObject({ swl: '2,5 t', lengthM: 12.5, mbl: '', factor: 7 });
   const plan = { ...newTowingPlan('SUROIT'), markers: [row, winch] };
@@ -55,12 +55,14 @@ it('déplie les catégories et conserve les corrections du plan sans altérer la
   expect(trainStrength(saved.markers).tonnes).toBeCloseTo(3);
   unmount();
   edit([material(1), rope], saved.markers[0]);
-  expect(field('CRM / MBL')).toHaveValue('29,41995 kN');
+  expect(field('CRM / MBL')).toHaveValue('3 tf');
   expect(field('Longueur (m)')).toHaveValue('10,5');
   await user.click(button(/Recalculer la CRM/));
   expect(field('CRM / MBL')).toHaveValue('27 tf');
   await user.click(button(/Valeurs du registre/));
   expect(field('CRM / MBL')).toHaveValue('17,5 tf');
+  expect(field('CMU / SWL')).toHaveValue('≈ 3 t');
+  fireEvent.focus(field('CMU / SWL'));
   expect(field('CMU / SWL')).toHaveValue('2,5 t');
 });
 
@@ -136,4 +138,46 @@ it('récupère la longueur et le facteur absents d’une ancienne version unique
   expect(field('Longueur (m)')).toHaveValue('');
   expect(field('Coefficient de sécurité')).toHaveValue(5);
   expect(old.items[0].lengthM).toBeUndefined();
+});
+
+it('convertit la CRM en tf et estime la CMU sur une pièce du registre sans figer l’arrondi', () => {
+  const cable = material(6, { swl_tonnes: null, mbl_tonnes: 426 / 9.80665, mbl_factor: 5 });
+  const { apply } = edit([cable]);
+  expect(button(/^R6/)).toHaveTextContent('CMU ≈ 9 t · CRM 43,44 tf');
+  fireEvent.click(button(/^R6/));
+  expect(field('CRM / MBL')).toHaveValue('43,439911 tf');
+  expect(field('CMU / SWL')).toHaveValue('≈ 9 t');
+  change('Coefficient de sécurité', '4');
+  expect(field('CMU / SWL')).toHaveValue('≈ 11 t');
+  const row = apply();
+  expect(row.items[0].swl).toBe('');
+  expect(markerCapacity(row)).toBe('≈ 11 t');
+  expect(markerBreaking(row)).toBe('43,44 tf');
+  expect(trainStrength([row]).tonnes).toBeCloseTo(426 / 9.80665, 12);
+});
+
+it('convertit les kN d’un repère libre, puis change le sens du calcul uniquement sur demande', () => {
+  const { apply } = edit([]);
+  change('CRM / MBL', '426 kN');
+  fireEvent.blur(field('CRM / MBL'));
+  expect(field('CRM / MBL')).toHaveValue('43,439911 tf');
+  expect(field('CMU / SWL')).toHaveValue('≈ 9 t');
+  change('CMU / SWL', '9');
+  expect(field('CRM / MBL')).toHaveValue('43,439911 tf');
+  fireEvent.click(button(/Recalculer la CMU/));
+  expect(field('CMU / SWL')).toHaveValue('≈ 9 t');
+  change('CMU / SWL', '7,5');
+  fireEvent.click(button(/Recalculer la CRM/));
+  expect(field('CRM / MBL')).toHaveValue('37,5 tf');
+  const row = apply();
+  expect(row.breaking).toBe('');
+  expect(markerBreaking(row)).toBe('≈ 37,5 tf');
+});
+
+it('ne transforme pas un frein ou une CRM invalide en CMU', () => {
+  expect(markerCapacity({ ...marker('wire'), capacity: '0,32 t' })).toBe('< 1 t');
+  expect(markerCapacity({ ...marker('wire'), breaking: '1,5 tf' })).toBe('≈ < 1 t');
+  expect(markerCapacity({ ...winch, breaking: '426 kN' })).toBe('');
+  expect(markerCapacity({ ...marker('line'), breaking: '400 kg' })).toBe('');
+  expect(markerCapacity({ ...marker('line'), breaking: '10 tf', factor: 0 })).toBe('');
 });

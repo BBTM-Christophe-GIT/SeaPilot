@@ -37,6 +37,16 @@
 .lifting-custom-checks { display: grid; gap: 10px; }
 .lifting-custom-checks label { display: grid; gap: 4px; }
 .lifting-custom-checks label span { overflow-wrap: anywhere; }
+.lifting-working { align-self: end; }
+.lifting-breaking {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5rem;
+  gap: var(--sp-space-2);
+  align-content: end;
+  min-width: 0;
+}
+.lifting-breaking label { grid-column: 1 / -1; }
+.lifting-breaking input { min-width: 0; }
 .lifting-rating-help {
   display: flex;
   align-items: center;

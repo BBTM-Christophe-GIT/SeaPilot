@@ -19,6 +19,12 @@ declare
   old_plan uuid := gen_random_uuid();
   first_save public.towing_plan_versions%rowtype;
   next_save public.towing_plan_versions%rowtype;
+  another public.towing_plan_versions%rowtype;
+  second_ship public.towing_plan_versions%rowtype;
+  changed public.towing_plan_versions%rowtype;
+  edited public.towing_plan_versions%rowtype;
+  archived public.towing_plan_versions%rowtype;
+  action text;
   -- Synthetic bytes only. Long enough to exercise PostgreSQL's base64 wrapping.
   png bytea := decode('89504e470d0a1a0a', 'hex') || convert_to(repeat('fixture', 18), 'UTF8');
   pdf bytea := convert_to('%PDF-1.7 ' || repeat('fixture', 18), 'UTF8');
@@ -44,6 +50,9 @@ begin
   assert not has_function_privilege('anon', 'public.save_towing_plan_version(bigint,uuid,integer,text,jsonb)', 'EXECUTE');
   assert not has_function_privilege('anon', 'private.save_towing_plan_version(bigint,uuid,integer,text,jsonb)', 'EXECUTE');
   assert not has_table_privilege('authenticated', 'public.towing_plan_versions', 'INSERT,UPDATE,DELETE,TRUNCATE');
+  assert not has_function_privilege('anon', 'public.manage_towing_plan_version(bigint,bigint,timestamptz,text,text,jsonb)', 'EXECUTE');
+  assert not has_function_privilege('anon', 'private.manage_towing_plan_version(bigint,bigint,timestamptz,text,text,jsonb)', 'EXECUTE');
+  assert not (select prosecdef from pg_proc where oid = 'public.manage_towing_plan_version(bigint,bigint,timestamptz,text,text,jsonb)'::regprocedure);
   assert not has_table_privilege('anon', 'public.towing_category_symbols', 'SELECT,INSERT,UPDATE,DELETE');
   assert not has_table_privilege('authenticated', 'public.towing_category_symbols', 'DELETE,TRUNCATE');
   assert (select relrowsecurity from pg_class where oid = 'public.towing_symbol_catalogs'::regclass);
@@ -256,8 +265,118 @@ begin
       exception when invalid_parameter_value then null;
       end;
       assert (select count(*) = 5 from public.towing_plan_versions where company_id = company);
+
+      -- The label of a plan and the title of a version are independent.
+      assert first_save.plan_name = 'Plan' and not first_save.is_default and first_save.deleted_at is null;
+      assert next_save.plan_name = 'Old', 'Legacy plan lost its name';
+      select * into strict next_save from public.towing_plan_versions where plan_id = plan and version = 2;
+      assert next_save.plan_name = 'Plan';
+      another := public.save_towing_plan_version(landemer, gen_random_uuid(), 0, 'Another', '{}');
+      select * into strict second_ship from public.towing_plan_versions where vessel_id = suroit;
+      foreach forbidden in array array[suroit, foreign_ship, inactive, unsupported, quay] loop
+        begin
+          perform public.manage_towing_plan_version(forbidden, first_save.id, first_save.saved_at, 'delete');
+          raise exception 'Wrong vessel accepted';
+        exception when insufficient_privilege then
+          assert sqlerrm = 'TOWING_PLAN_PERMISSION_DENIED';
+        end;
+      end loop;
+      foreach action in array array['unknown', 'rename', 'rename_plan', 'update'] loop
+        begin
+          perform public.manage_towing_plan_version(landemer, next_save.id, next_save.saved_at, action,
+            case action when 'update' then 'Title' when 'rename_plan' then repeat('x', 251) else '  ' end, '[]');
+          raise exception 'Invalid request accepted';
+        exception when invalid_parameter_value then
+          assert sqlerrm = 'TOWING_PLAN_INVALID';
+        end;
+      end loop;
+      foreach action in array array['rename_plan', 'delete_plan'] loop
+        begin
+          perform public.manage_towing_plan_version(landemer, first_save.id, first_save.saved_at, action, 'Stale');
+          raise exception 'Older active version accepted for group mutation';
+        exception when sqlstate 'PT409' then
+          assert sqlerrm = 'TOWING_PLAN_VERSION_CONFLICT';
+        end;
+      end loop;
+
+      -- Pinning across plans on one vessel leaves the other vessel untouched.
+      perform public.manage_towing_plan_version(suroit, second_ship.id, second_ship.saved_at, 'default');
+      perform public.manage_towing_plan_version(landemer, another.id, another.saved_at, 'default');
+      perform public.manage_towing_plan_version(landemer, first_save.id, first_save.saved_at, 'default');
+      assert (select is_default and saved_at = first_save.saved_at from public.towing_plan_versions where id = first_save.id);
+      assert (select not is_default from public.towing_plan_versions where id = another.id);
+      assert (select is_default from public.towing_plan_versions where id = second_ship.id);
+      perform public.manage_towing_plan_version(landemer, first_save.id, first_save.saved_at, 'rename', ' One ');
+      select * into strict changed from public.towing_plan_versions where id = first_save.id;
+      assert changed.title = 'One' and changed.plan_name = 'Plan' and changed.payload = first_save.payload;
+      assert changed.is_default and changed.saved_at > first_save.saved_at;
+      assert (select v = next_save from public.towing_plan_versions v where v.id = next_save.id);
+      foreach action in array array['default', 'rename', 'delete', 'update'] loop
+        begin
+          perform public.manage_towing_plan_version(landemer, first_save.id, first_save.saved_at, action, 'Stale', '{}');
+          raise exception 'Stale saved_at accepted';
+        exception when sqlstate 'PT409' then
+          assert sqlerrm = 'TOWING_PLAN_VERSION_CONFLICT';
+        end;
+      end loop;
+      perform public.manage_towing_plan_version(landemer, changed.id, changed.saved_at, 'update', ' A ', '{"v":1}');
+      select * into strict edited from public.towing_plan_versions where id = first_save.id;
+      assert edited.version = 1 and edited.title = 'A' and edited.payload = '{"v":1}'::jsonb;
+      assert edited.is_default and edited.saved_at > changed.saved_at and edited.created_on = first_save.created_on;
+
+      perform public.manage_towing_plan_version(landemer, next_save.id, next_save.saved_at, 'rename_plan', ' Alpha ');
+      assert (select count(*) = 2 and bool_and(plan_name = 'Alpha' and saved_at > edited.saved_at)
+        from public.towing_plan_versions where plan_id = plan);
+      select * into strict changed from public.towing_plan_versions where id = first_save.id;
+      assert changed.title = 'A' and changed.payload = edited.payload and changed.is_default;
+      begin
+        perform public.manage_towing_plan_version(landemer, next_save.id, next_save.saved_at, 'delete_plan');
+        raise exception 'Old group token accepted';
+      exception when sqlstate 'PT409' then null;
+      end;
+      select * into strict next_save from public.towing_plan_versions where plan_id = plan and version = 2;
+      assert next_save.title = 'Updated';
+      perform public.manage_towing_plan_version(landemer, next_save.id, next_save.saved_at, 'default');
+      perform public.manage_towing_plan_version(landemer, next_save.id, next_save.saved_at, 'delete');
+      select * into strict archived from public.towing_plan_versions where id = next_save.id;
+      assert archived.deleted_at = archived.saved_at and archived.deleted_at > next_save.saved_at;
+      assert not archived.is_default and archived.payload = next_save.payload;
+      assert not exists(select 1 from public.towing_plan_versions where vessel_id = landemer and is_default);
+      foreach action in array array['default', 'rename', 'update', 'delete', 'rename_plan', 'delete_plan'] loop
+        begin
+          perform public.manage_towing_plan_version(landemer, archived.id, archived.saved_at, action, 'Removed', '{}');
+          raise exception 'Removed version accepted';
+        exception when sqlstate 'PT409' then null;
+        end;
+      end loop;
+      begin
+        perform public.save_towing_plan_version(landemer, plan, 1, 'Reused number', '{}');
+        raise exception 'Reused a deleted number';
+      exception when sqlstate 'PT409' then null;
+      end;
+      perform public.manage_towing_plan_version(landemer, changed.id, changed.saved_at, 'rename_plan', 'Beta');
+      next_save := public.save_towing_plan_version(landemer, plan, 2, 'Third', '{}');
+      assert next_save.version = 3 and next_save.plan_name = 'Beta' and next_save.created_on = first_save.created_on;
+      perform public.manage_towing_plan_version(landemer, next_save.id, next_save.saved_at, 'default');
+      perform public.manage_towing_plan_version(landemer, next_save.id, next_save.saved_at, 'delete_plan');
+      assert (select count(*) = 3 and bool_and(deleted_at is not null and not is_default)
+        from public.towing_plan_versions where plan_id = plan);
+      assert (select v = archived from public.towing_plan_versions v where v.id = archived.id);
+      assert (select v = another from public.towing_plan_versions v where v.id = another.id);
+      assert (select is_default from public.towing_plan_versions where id = second_ship.id);
+      begin
+        perform public.save_towing_plan_version(landemer, plan, 3, 'Resurrected', '{}');
+        raise exception 'A deleted plan was reopened';
+      exception when sqlstate 'PT409' then null;
+      end;
     else
       assert not exists(select 1 from public.towing_plan_versions), 'Non-admin read plan history';
+      begin
+        perform public.manage_towing_plan_version(landemer, another.id, another.saved_at, 'delete_plan');
+        raise exception 'Non-admin managed a plan';
+      exception when insufficient_privilege then
+        assert sqlerrm = 'TOWING_PLAN_PERMISSION_DENIED';
+      end;
       begin
         perform public.get_towing_plan_assets(landemer);
         raise exception 'Non-admin read towing plan assets';
