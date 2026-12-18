@@ -1,6 +1,6 @@
 # Plan de remorquage
 
-## Accès dans SeaPilot 3.151.0
+## Accès dans SeaPilot 3.154.0
 
 Dans SeaPilot, ouvrir **Opérations → Plan de remorquage** avec un compte administrateur autorisé à accéder aux opérations en mer. Sur un déploiement de prévisualisation Vercel, ouvrir directement `/modules/towingPlan` et se connecter. Le reste de la démo publique utilise ses données fictives et ne présente pas le lien. Le paramètre de démonstration ne déverrouille pas cet écran.
 
@@ -18,10 +18,14 @@ La planche A3 paysage indique l’échelle commune des navires lorsque les deux 
 
 ## Plans et versions par navire
 
-**Plans du navire** ouvre la dernière version de chaque plan du remorqueur sélectionné. **Versions** regroupe les enregistrements par plan et distingue la version ouverte de la dernière enregistrée. Rechercher un nom actuel ou ancien, sélectionner le plan puis une version. **Actualiser** recharge la liste partagée sans modifier le brouillon. Une confirmation protège les changements en cours avant de changer de plan ou de navire.
+Un administrateur peut choisir dans **Versions** la version à afficher par défaut pour chaque navire en cliquant sur l’étoile. Ce choix est partagé avec les autres administrateurs et s’applique aussi depuis la fiche navire. À défaut de choix, le module ouvre la dernière version active du plan le plus récent. Si le navire ne dispose d’aucun plan, il propose un dessin vierge.
+
+**Plans du navire** ouvre la version épinglée du plan choisi ou sa dernière version. **Versions** permet de rechercher un plan ou un titre de version. **Actualiser** recharge la liste partagée sans modifier le brouillon. Une confirmation protège les changements en cours avant de changer de plan ou de navire.
 
 - **Dupliquer** enregistre une copie du dessin et des modifications en cours sous un nouveau nom, en V01 avec sa propre date de création. Le plan de départ conserve ses versions enregistrées.
-- **Renommer** crée une version pour un plan déjà enregistré. Les versions antérieures conservent leur nom.
+- **Renommer le plan** modifie le nom dans les listes. **Renommer la version** modifie son titre sur le dessin et le PDF. Ces deux opérations conservent les numéros.
+- **Ouvrir pour modifier** charge la version dans l’éditeur. Après une modification, **Mettre à jour V…** remplace son contenu après confirmation. **Enregistrer V…** ajoute une version et conserve la précédente. Une étoile reste associée à sa version.
+- **Supprimer** retire une version ou l’ensemble du plan après confirmation. Les données restent en base pour conserver les numéros attribués. La suppression de la version par défaut rétablit l’ouverture automatique du dernier plan disponible.
 - Pour reprendre une version antérieure, l’ouvrir puis choisir **Restaurer en V…**. Après confirmation, une nouvelle version reprend ce contenu sous le nom actuel du plan. Il est également possible de modifier le dessin avant d’enregistrer la version suivante ou de revenir à la dernière version.
 
 Les plans créés avant la version 3.149.0 s’ouvrent en ligne, sans quai. Les deux longueurs d’une ancienne patte d’oie asymétrique restent visibles et inchangées jusqu’à la saisie d’une longueur commune.
@@ -138,13 +142,15 @@ Le repère 01, centré au-dessus d’une accolade, désigne les deux brins de la
 
 Dans **Outils de conception → Train de remorque**, ajouter ou ouvrir un repère. Déplier la catégorie puis sélectionner le matériel du navire. La recherche porte sur la catégorie, le numéro, la description et la série. Elle déplie les résultats. Un matériel déjà utilisé sur un autre repère est grisé.
 
-Le repère reprend la longueur, la CMU, la charge de rupture et le coefficient de chaque matériel. Les corrections s’enregistrent dans la version du plan. **Auto** utilise le coefficient du plan. **Valeurs du registre** rétablit les charges du matériel. Pour la patte d’oie, préciser la longueur utile commune des brins et leur écartement. Deux longueurs différentes nécessitent une vérification.
+Le repère reprend la longueur, la CMU et la charge de rupture de chaque matériel. Les deux charges se corrigent séparément dans la version du plan. Effacer une valeur la laisse vide. **Valeurs du registre** rétablit les charges du matériel. Pour la patte d’oie, préciser la longueur utile commune des brins et leur écartement. Deux longueurs différentes nécessitent une vérification.
 
-Le tableau en bas à droite affiche **CMU / SWL**, **CMR / MBL** et **Longueur**. Les charges estimées portent la mention « est. ». La case **Afficher l’estimation sur le plan** est désactivée par défaut. Son activation affiche la résistance estimée et le maillon faible de chaque ligne au-dessus du tableau. Les résistances des lignes ne s’additionnent pas.
+Le tableau en bas à droite affiche **CMU / SWL**, **CMR / MBL** et **Longueur**. La mention « est. » distingue les projections de la patte d’oie et les estimations de jonction. La case **Afficher l’estimation sur le plan** est désactivée par défaut. Son activation affiche la résistance estimée et le maillon faible de chaque ligne au-dessus du tableau. Les résistances des lignes ne s’additionnent pas.
 
 ### Données nécessaires
 
-La MBL (*Minimum Breaking Load*) est la [charge de rupture minimale documentée](lifting-minimum-breaking-load.md) de chaque matériel. Vérifier les certificats et l’adéquation des valeurs au montage. En l’absence de valeur saisie, le calcul propose une estimation égale à la CMU multipliée par un coefficient modifiable, initialement 5. Cette valeur ne remplace pas un certificat.
+Le plan affiche les CRM en tonnes-force, y compris les saisies en kN. La CMU et la CRM sont indépendantes. La CMU s’affiche en tonnes entières, arrondie au plus proche. Sélectionner le champ pour éditer sa valeur précise. Les calculs utilisent les valeurs avant arrondi.
+
+La MBL (*Minimum Breaking Load*) est la [charge de rupture minimale documentée](lifting-minimum-breaking-load.md) de chaque matériel. Vérifier les certificats et l’adéquation des valeurs au montage. Un matériel sans MBL ne reçoit aucune valeur déduite de sa CMU.
 
 - Pour une pièce simple, reprendre la valeur du registre ou saisir une valeur documentée avec son unité, par exemple `12,5 tf` ou `122,58 kN`. Le calcul utilise [1 tf = 9,80665 kN](https://www.bipm.org/en/committees/cg/cgpm/3-1901/resolution-2). Les valeurs corrigées sur la fiche du repère sont propres au plan. Vérifier la cohérence avec les données fabricant.
 - Pour la patte d’oie, choisir deux matériels distincts avec leur MBL dans les registres. Dans **Assembler la patte d’oie**, identifier la plaque ou choisir la manille de jonction du registre de levage. Vérifier les valeurs de rupture de chaque pièce pour le montage choisi.
@@ -206,6 +212,8 @@ Avant de publier la version 3.144.0, appliquer `20261217094000_towing_rope_symbo
 Appliquer également `20261217100000_vessel_gear_manuals.sql` et exécuter `supabase/tests/vessel_gear_test.sql`. Les documents du navire sont enregistrés avec sa fiche et contrôlés par les mêmes droits que le Load Chart. Chaque manuel est référencé par l’identifiant stable de l’appareil ou par la clé `davit` pour le bossoir. Une référence ne peut être transférée à un autre appareil. Le retrait détache le document de la fiche et conserve le fichier dans le stockage privé.
 
 Pour la version 3.143.0, appliquer dans l’ordre les migrations 20261217080001 à 20261217080004 après les deux migrations de décembre du module initial. Elles ajoutent la CRM, les dessins des remorqués, les correspondances de symboles et les équipements et dessins par navire. La table `towing_category_symbols` est protégée par société et réservée aux administrateurs. Les anciens plans restent lisibles. Exécuter les tests SQL `lifting_minimum_breaking_load_test`, `project_towed_drawings_test`, `towing_plan_versions_test` et `vessel_gear_test`.
+
+La version 3.154.0 nécessite `20261218144500_towing_plan_management.sql`. Les administrateurs utilisent la fonction `manage_towing_plan_version` avec la date de modification attendue. Une version modifiée entre-temps doit être rechargée. Les suppressions sont logiques (`deleted_at`). Le prochain numéro tient compte des lignes retirées. Les contrôles figurent dans `supabase/tests/towing_plan_versions_test.sql`.
 
 Appliquer la migration `20261216145959_towing_plan_versions.sql` avant la mise en service. Les versions partagées sont limitées aux administrateurs de la société et aux trois remorqueurs actifs. La lecture est contrôlée par RLS, les nouvelles versions passent par `save_towing_plan_version`. Les mises à jour et suppressions directes sont interdites. Deux écritures concurrentes sur la même version produisent un seul ajout et un conflit PT409.
 

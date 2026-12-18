@@ -1,19 +1,38 @@
-import { useId, useRef, useState } from 'react';
-import { estimatedBreakingLoad, formatBreakingLoad, type LiftingItem, type LiftingRatings } from './liftingModel';
+import { useId, useState } from 'react';
+import {
+  convertBreakingLoad, displayLoad, formatBreakingLoad, formatWorkingLoad, formatWorkingTonnes,
+  type BreakingLoadUnit, type LiftingItem, type LiftingRatings,
+} from './liftingModel';
 
-export function LiftingBreakingLoadField({ swl, ratings, onChange }: {
+function roundingNote(value: number | null) {
+  if (value == null || value <= 0 || Number.isInteger(value)) return;
+  return `CMU saisie · ${String(value).replace('.', ',')} t. Affichage arrondi.`;
+}
+
+export function LiftingWorkingLoad({ item, empty = '—' }: { item: LiftingItem; empty?: string }) {
+  return <strong title={roundingNote(item.swl_tonnes)}>{formatWorkingLoad(item) || empty}</strong>;
+}
+
+export function LiftingBreakingLoadField({ swl, onSwlChange, ratings, onChange }: {
   swl: number | null;
+  onSwlChange?: (swl: number | null) => void;
   ratings: Partial<LiftingRatings>;
   onChange: (patch: Partial<LiftingRatings>) => void;
 }) {
   const hint = useId();
-  const fieldRef = useRef<HTMLInputElement>(null);
-  const [editing, setEditing] = useState(false);
-  const { length_m: length, mbl_factor: factor = 5, mbl_tonnes: manual } = ratings;
-  const estimate = estimatedBreakingLoad(swl, factor);
-  // Only an explicit manual value is submitted as a documented MBL.
-  // Show the estimate as a placeholder while typing so it can be overwritten.
-  const value = manual ?? (editing ? '' : estimate ?? '');
+  const loadId = useId();
+  const [unit, setUnit] = useState<BreakingLoadUnit>('tf');
+  const [editingSwl, setEditingSwl] = useState(false);
+  const [typed, setTyped] = useState<string>();
+  const { length_m: length, mbl_tonnes: mbl } = ratings;
+  // Unit changes never reparse a rounded display value.
+  const load = convertBreakingLoad(mbl, 'tf', unit);
+  const note = roundingNote(swl);
+  const label = formatWorkingTonnes(swl);
+  // Preserve the exact CMU for editing and validation. Show "< 1 t" instead of a misleading zero.
+  const showExact = editingSwl || (swl != null && swl < 0.001);
+  const restingValue = swl != null && swl >= 0.5 ? Math.round(swl) : '';
+  const conversion = unit === 'kN' && mbl != null ? `CRM en tonnes-force · ${formatBreakingLoad(mbl)}.` : '';
   return <>
     <label>Longueur (m)
       <input type="number" step="any" min="0" max="100000" inputMode="decimal" value={length ?? ''}
@@ -22,39 +41,42 @@ export function LiftingBreakingLoadField({ swl, ratings, onChange }: {
           onChange({ length_m: field.value ? field.valueAsNumber : null });
         }} />
     </label>
-    <label>Coefficient de sécurité
-      <input type="number" min="1" step="any" required inputMode="decimal" value={Number.isFinite(factor) ? factor : ''}
-        onChange={({ currentTarget: field }) => onChange({ mbl_factor: field.valueAsNumber })} />
+    <label className="lifting-working">CMU (tonnes)
+      <input type="number" readOnly={!onSwlChange} min="0.001" step="any" inputMode="decimal"
+        value={showExact ? swl ?? '' : restingValue} placeholder={label || 'Non renseignée'}
+        title={note} aria-valuetext={showExact ? undefined : label || undefined} aria-describedby={note ? hint : undefined}
+        onFocus={() => setEditingSwl(true)} onBlur={() => setEditingSwl(false)}
+        onChange={({ currentTarget: field }) => onSwlChange?.(field.value ? field.valueAsNumber : null)} />
     </label>
-    <div>
-      <label>Charge de rupture minimale (CRM / MBL, tf)
-        <input ref={fieldRef} type="number" min="0" step="any" inputMode="decimal" aria-describedby={hint}
-          placeholder={estimate == null ? 'Non renseignée' : String(estimate).replace('.', ',')} value={value}
-          onFocus={() => setEditing(true)} onBlur={() => setEditing(false)}
-          onChange={({ currentTarget: field }) => {
-            field.setCustomValidity(field.valueAsNumber <= 0 ? 'La charge doit être supérieure à zéro.' : '');
-            onChange({ mbl_tonnes: field.value ? field.valueAsNumber : null });
-          }} />
-      </label>
-      <div className="lifting-rating-help">
-        <small id={hint} className="lifting-muted" aria-live="polite">
-          {manual != null ? 'Valeur saisie prioritaire.' : estimate != null
-            ? `Estimation · CMU × ${String(factor).replace('.', ',')} = ${formatBreakingLoad(estimate)}. À vérifier sur le certificat.`
-            : 'Renseignez la CMU pour une estimation ou saisissez la valeur documentée en tonnes-force.'}
-        </small>
-        {manual != null && <button type="button" className="sp-button sp-button--secondary"
-          onClick={() => { fieldRef.current?.setCustomValidity(''); onChange({ mbl_tonnes: null }); }}>Calcul automatique</button>}
-      </div>
+    <div className="lifting-breaking">
+      <label htmlFor={loadId}>Charge de rupture minimale (CRM / MBL, {unit})</label>
+      <input id={loadId} type="number" min="0" step="any" inputMode="decimal"
+        aria-describedby={conversion ? hint : undefined} placeholder="Non renseignée"
+        value={typed ?? (load == null ? '' : displayLoad(load))}
+        onChange={({ currentTarget: field }) => {
+          const tf = convertBreakingLoad(field.valueAsNumber, unit, 'tf');
+          field.setCustomValidity(field.value && tf == null ? 'La charge doit être supérieure à zéro.' : '');
+          setTyped(field.value || undefined);
+          onChange({ mbl_tonnes: tf });
+        }} />
+      <select aria-label="Unité de la CRM" value={unit} onChange={({ currentTarget: field }) => {
+        setUnit(field.value === 'kN' ? 'kN' : 'tf');
+        if (mbl != null) setTyped(undefined);
+      }}>
+        <option value="tf">tf</option>
+        <option value="kN">kN</option>
+      </select>
     </div>
+    {(note || conversion) && <small id={hint} className="lifting-muted lifting-span" aria-live="polite">
+      {note} {conversion}
+    </small>}
   </>;
 }
 
 export function LiftingItemRatings({ item }: { item: LiftingItem }) {
-  const mbl = item.mbl_tonnes ?? estimatedBreakingLoad(item.swl_tonnes, item.mbl_factor);
-  const estimated = mbl != null && item.mbl_tonnes == null;
   return <div className="lifting-cmu">
-    <div><span>CMU</span><strong>{item.swl_tonnes == null ? '—' : `${String(item.swl_tonnes).replace('.', ',')} t`}</strong></div>
-    <div><span title="Charge de rupture minimale">{estimated ? 'MBL estimée' : 'MBL'}</span><strong>{formatBreakingLoad(mbl) || '—'}</strong></div>
+    <div><span>CMU</span><LiftingWorkingLoad item={item} /></div>
+    <div><span title="Charge de rupture minimale">MBL</span><strong>{formatBreakingLoad(item.mbl_tonnes) || '—'}</strong></div>
     {item.length_m != null && <div><span>Longueur</span><strong>{String(item.length_m).replace('.', ',')} m</strong></div>}
   </div>;
 }

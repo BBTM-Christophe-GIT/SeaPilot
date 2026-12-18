@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { CircleX } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
-import { LiftingBreakingLoadField } from './LiftingBreakingLoadField';
+import { LiftingBreakingLoadField, LiftingWorkingLoad } from './LiftingBreakingLoadField';
 import { formatBreakingLoad, CHECK_LABELS, CONDITION_LABELS, DECISIONS, annualExpiry, editableEntry, entryComplete, entryUnsatisfactory, todayLocal, type CheckValue, type InspectionEntry, type ItemCondition, type ItemDraft, type LiftingKind, type LiftingVessel } from './liftingModel';
 import { TOWING_TYPES, accessoryDefinition, applicableCodes, groupByAccessory, inspectionCategories, isCustomLiftingCategory, itemDefinition, liftingCategoryCode, type ControlCode, type LiftingInspectionCategory } from './liftingControls';
 import { LiftingFilters } from './LiftingFilters';
@@ -49,12 +49,11 @@ export function LiftingItemForm({ initial, kind, busy, error, categories = defau
       {draft.material_type === 'Remorque' && <label className="lifting-span">Type de remorque<select required value={draft.towing_type || ''} onChange={(e) => change('towing_type', e.target.value)}><option disabled value="">Choisir le type de remorque</option>{TOWING_TYPES.map((type) => <option key={type.key} value={type.key}>{type.fr}</option>)}</select></label>}
       {draft.material_type === 'Remorque' && kind !== 'towing' && <p className="lifting-muted lifting-span">Ce matériel sera enregistré dans la section Remorques.</p>}
       <label className="lifting-span">Description<textarea required maxLength={2000} value={draft.description} onChange={(e) => change('description', e.target.value)} /></label>
-      <label>CMU (tonnes)<input type="number" min="0.001" step="any" inputMode="decimal" value={draft.swl_tonnes ?? ''} onChange={(e) => change('swl_tonnes', e.target.value ? Number(e.target.value) : null)} placeholder="Non renseignée" /></label>
-      <LiftingBreakingLoadField swl={draft.swl_tonnes} ratings={draft}
-        onChange={(patch) => setDraft((previous) => ({ ...previous, ...patch }))} />
       <label>Date de mise en service<input type="date" required readOnly={Boolean(initial.reference)} max={todayLocal()} value={draft.commissioned_on || todayLocal()} onChange={(e) => change('commissioned_on', e.target.value)} /></label>
+      <LiftingBreakingLoadField swl={draft.swl_tonnes} onSwlChange={value => change('swl_tonnes', value)} ratings={draft}
+        onChange={(patch) => setDraft((previous) => ({ ...previous, ...patch }))} />
       <label>Numéro de série<input value={draft.serial_number} onChange={(e) => change('serial_number', e.target.value)} /></label>
-      <label className="lifting-span">Emplacement à bord<input value={draft.location} onChange={(e) => change('location', e.target.value)} /></label>
+      <label>Emplacement à bord<input value={draft.location} onChange={(e) => change('location', e.target.value)} /></label>
       <label className="lifting-span">Notes<textarea value={draft.notes} onChange={(e) => change('notes', e.target.value)} /></label>
     </div>
     {error && <p className="lifting-error" role="alert">{error}</p>}
@@ -127,7 +126,7 @@ export function LiftingControlForm({ entries, busy, error, onSave, onDirtyChange
         }
         const unsatisfactory = entryUnsatisfactory(draft);
         return <article className={`lifting-control-item${unsatisfactory ? ' is-unsatisfactory' : ''}`} key={entry.id} aria-label={`Matériel ${item.reference}`}>
-          <div className="lifting-control-item-heading"><span className="lifting-id">{item.reference}</span><div><h4>{item.description}</h4><p>{item.swl_tonnes === null ? 'CMU non renseignée' : `CMU ${item.swl_tonnes} t`}{item.mbl_tonnes != null && ` · MBL ${formatBreakingLoad(item.mbl_tonnes)}`}{item.serial_number && ` · N° ${item.serial_number}`}</p></div>{unsatisfactory && <span className="lifting-unsatisfactory"><CircleX size={19} aria-hidden="true" /> Résultat insatisfaisant</span>}<span className={`lifting-status ${changes[entry.id] || entry.condition === 'pending' ? 'draft' : entry.condition}`}>{changes[entry.id] || entry.condition === 'pending' ? 'À enregistrer' : entryComplete(entry) ? 'Enregistré' : 'À compléter'}</span></div>
+          <div className="lifting-control-item-heading"><span className="lifting-id">{item.reference}</span><div><h4>{item.description}</h4><p>CMU <LiftingWorkingLoad item={item} empty="non renseignée" />{item.mbl_tonnes != null && ` · MBL ${formatBreakingLoad(item.mbl_tonnes)}`}{item.serial_number && ` · N° ${item.serial_number}`}</p></div>{unsatisfactory && <span className="lifting-unsatisfactory"><CircleX size={19} aria-hidden="true" /> Résultat insatisfaisant</span>}<span className={`lifting-status ${changes[entry.id] || entry.condition === 'pending' ? 'draft' : entry.condition}`}>{changes[entry.id] || entry.condition === 'pending' ? 'À enregistrer' : entryComplete(entry) ? 'Enregistré' : 'À compléter'}</span></div>
           <div className="lifting-control-item-fields">
             <fieldset disabled={busy}><legend>Points de contrôle</legend>
               {customPoints ? <div className="lifting-custom-checks">{codes.map((code) => <label key={code}

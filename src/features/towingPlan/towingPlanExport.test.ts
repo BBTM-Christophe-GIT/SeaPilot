@@ -107,7 +107,7 @@ describe('exportTowingPlan', () => {
     ]);
   });
 
-  it.each([{ length_m: 60 }, { mbl_factor: 4 }])('refuse une valeur du registre modifiée après aperçu (%o)', async patch => {
+  it.each([{ length_m: 60 }, { mbl_tonnes: 123.45 }])('refuse une valeur du registre modifiée après aperçu (%o)', async patch => {
     const { displayed, fresh, plan } = fixture();
     Object.assign(fresh.items[0], patch);
     await expect(exportTowingPlan(client, plan, displayed, {}, 'pdf')).rejects.toThrow(/matériel modifié/);

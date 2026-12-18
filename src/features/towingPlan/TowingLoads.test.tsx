@@ -38,65 +38,67 @@ it('déplie les catégories et conserve les corrections du plan sans altérer la
   expect(button(/Élingues/)).toHaveAttribute('aria-expanded', 'false');
   await user.click(button(/Élingues/));
   await user.click(button(/^R2/));
-  expect(field('CRM / MBL')).toHaveValue('17,5 tf');
-  expect(field('Coefficient de sécurité')).toHaveValue(7);
+  expect(field('CRM / MBL')).toHaveValue('');
+  expect(screen.queryByLabelText('Coefficient de sécurité')).not.toBeInTheDocument();
   expect(field('Longueur (m)')).toHaveValue('12,5');
   change('CMU / SWL', '4,5');
-  change('Coefficient de sécurité', '6');
-  expect(field('CRM / MBL')).toHaveValue('27 tf');
+  expect(field('CRM / MBL')).toHaveValue('');
   change('CRM / MBL', '29,41995 kN');
   change('Longueur (m)', '10,5');
   const row = apply();
-  expect(markerCapacity(row)).toBe('4,5 t');
+  expect(markerCapacity(row)).toBe('≈ 5 t');
   expect(row.lengthM).toBe(10.5);
-  expect(row.items[0]).toMatchObject({ swl: '2,5 t', lengthM: 12.5, mbl: '', factor: 7 });
+  expect(row.items[0]).toMatchObject({ swl: '2,5 t', lengthM: 12.5, mbl: '' });
+  expect(row.items[0]).not.toHaveProperty('factor');
   const plan = { ...newTowingPlan('SUROIT'), markers: [row, winch] };
   const saved = readTowingPlan(JSON.parse(JSON.stringify(plan)), plan.vessel);
   expect(trainStrength(saved.markers).tonnes).toBeCloseTo(3);
   unmount();
   edit([material(1), rope], saved.markers[0]);
-  expect(field('CRM / MBL')).toHaveValue('29,41995 kN');
+  expect(field('CRM / MBL')).toHaveValue('3 tf');
   expect(field('Longueur (m)')).toHaveValue('10,5');
-  await user.click(button(/Recalculer la CRM/));
-  expect(field('CRM / MBL')).toHaveValue('27 tf');
+  expect(screen.queryByRole('button', { name: /Recalculer/ })).not.toBeInTheDocument();
   await user.click(button(/Valeurs du registre/));
-  expect(field('CRM / MBL')).toHaveValue('17,5 tf');
+  expect(field('CRM / MBL')).toHaveValue('');
+  expect(field('CMU / SWL')).toHaveValue('≈ 3 t');
+  fireEvent.focus(field('CMU / SWL'));
   expect(field('CMU / SWL')).toHaveValue('2,5 t');
 });
 
-it('reprend la charge renseignée sans la remplacer par le facteur et réinitialise la longueur après retrait', () => {
+it('conserve la CRM lors d’une correction de CMU et réinitialise la longueur après retrait', () => {
   const { apply } = edit([material(1, { mbl_tonnes: 8.5 })]);
   fireEvent.click(button(/^R1/));
   expect(field('CRM / MBL')).toHaveValue('8,5 tf');
-  change('Coefficient de sécurité', '6');
+  change('CMU / SWL', '1,5');
   expect(field('CRM / MBL')).toHaveValue('8,5 tf');
   fireEvent.click(button('Retirer le n° R1'));
   expect(field('Longueur (m)')).toHaveValue('');
   fireEvent.click(button(/^R1/));
-  expect(field('Coefficient de sécurité')).toHaveValue(5);
+  expect(field('CMU / SWL')).toHaveValue('≈ 3 t');
   expect(markerBreaking(apply())).toBe('8,5 tf');
 });
 
 it('distingue la correction de chaque pièce et retient la moins résistante', () => {
-  const { apply } = edit([material(1), material(2)]);
+  const { apply } = edit([material(1, { mbl_tonnes: 12.5 }), material(2)]);
   fireEvent.click(button(/^R1/));
   fireEvent.click(button(/^R2/));
   change('CRM / MBL · N° R2', '6,25');
   const row = apply();
-  expect(markerBreaking(row)).toBe('≈ 12,5 tf / 6,25 tf');
+  expect(markerBreaking(row)).toBe('12,5 tf / 6,25 tf');
   expect(trainStrength([row])).toEqual({ tonnes: 6.25, weakest: 'Cordage · R2' });
 });
 
 it('convertit les unités et garde le frein hors du calcul', () => {
   expect(swlTonnes('98,0665 kN')).toBeCloseTo(10);
   expect(swlTonnes('25 kg')).toBeUndefined();
-  expect(componentLoad({ ...marker('wire'), capacity: '0,29 t' }).breaking).toBe('1,45 tf');
+  expect(componentLoad({ ...marker('wire'), capacity: '0,29 t' }).breaking).toBe('');
+  expect(trainStrength([{ ...marker('wire'), capacity: '5 t' }]).reason).toMatch(/MBL manquante/);
   expect(planBreaking({ ...winch, capacity: '3 t', breaking: '12 tf' })).toBe('');
 });
 
 it('reprend les longueurs des deux brins et de la liaison et recalcule la projection selon l’angle', () => {
   const save = vi.fn<(rows: Marker[]) => void>();
-  const inventory = [material(1), material(2), material(3, { length_m: 42 })];
+  const inventory = [material(1, { mbl_tonnes: 12.5 }), material(2, { mbl_tonnes: 12.5 }), material(3, { length_m: 42 })];
   render(<TowingJunctionDialog rows={[marker('bridle'), marker('line'), winch]} inventory={inventory}
     maximum={10} taken={[]} settings={{}} onSave={save} onClose={vi.fn()}/>);
   change('Matériel du brin bâbord', '1');
@@ -110,7 +112,7 @@ it('reprend les longueurs des deux brins et de la liaison et recalcule la projec
   const [bridle, line] = save.mock.calls[0][0];
   expect(line.lengthM).toBe(42);
   const fitting = { ...junctionConnector('shackle'), items: [equipmentSnapshot(material(8, {
-    kind: 'lifting', material_type: 'Manilles', swl_tonnes: 4, length_m: null,
+    kind: 'lifting', material_type: 'Manilles', swl_tonnes: 4, mbl_tonnes: 20, length_m: null,
   }))] };
   expect(trainStrength([bridle, fitting]).tonnes).toBe(20);
   expect(planBreaking(fitting, bridle)).toBe('≈ 20 tf');
@@ -122,18 +124,59 @@ it('reprend les longueurs des deux brins et de la liaison et recalcule la projec
   expect(trainStrength([bridle, fitting]).reason).toMatch(/dépasse/);
 });
 
-it('récupère la longueur et le facteur absents d’une ancienne version uniquement sur le même service', () => {
-  const snapshot = { ...equipmentSnapshot(rope), factor: undefined, lengthM: undefined };
-  const old = { ...marker('line'), items: [snapshot] };
+it('ignore les anciens coefficients et reprend la longueur uniquement sur le même service', () => {
+  const snapshot = { ...equipmentSnapshot(rope), factor: 7, lengthM: undefined, adjustment: { factor: 4, capacity: '6 t' } };
+  const old = { ...marker('line'), factor: 2, items: [snapshot] };
+  expect(markerBreaking(old)).toBe('');
   const first = edit([rope], old);
   expect(field('Longueur (m)')).toHaveValue('12,5');
-  expect(field('Coefficient de sécurité')).toHaveValue(7);
+  expect(screen.queryByLabelText('Coefficient de sécurité')).not.toBeInTheDocument();
   first.unmount();
   const second = edit([rope], { ...old, lengthM: 10 });
   expect(field('Longueur (m)')).toHaveValue('10');
   second.unmount();
   edit([{ ...rope, service_version: 2 }], old);
   expect(field('Longueur (m)')).toHaveValue('');
-  expect(field('Coefficient de sécurité')).toHaveValue(5);
+  expect(field('CRM / MBL')).toHaveValue('');
   expect(old.items[0].lengthM).toBeUndefined();
+});
+
+it('convertit la CRM en tf sans déduire une CMU sur une pièce du registre', () => {
+  const cable = material(6, { swl_tonnes: null, mbl_tonnes: 426 / 9.80665, mbl_factor: 5 });
+  const { apply } = edit([cable]);
+  expect(button(/^R6/)).toHaveTextContent('CRM 43,44 tf');
+  expect(button(/^R6/)).not.toHaveTextContent('CMU');
+  fireEvent.click(button(/^R6/));
+  expect(field('CRM / MBL')).toHaveValue('43,439911 tf');
+  expect(field('CMU / SWL')).toHaveValue('');
+  const row = apply();
+  expect(row.items[0].swl).toBe('');
+  expect(markerCapacity(row)).toBe('');
+  expect(markerBreaking(row)).toBe('43,44 tf');
+  expect(trainStrength([row]).tonnes).toBeCloseTo(426 / 9.80665, 12);
+});
+
+it('convertit les kN d’un repère libre et permet d’effacer chaque saisie séparément', () => {
+  const { apply } = edit([]);
+  change('CRM / MBL', '426 kN');
+  fireEvent.blur(field('CRM / MBL'));
+  expect(field('CRM / MBL')).toHaveValue('43,439911 tf');
+  expect(field('CMU / SWL')).toHaveValue('');
+  change('CMU / SWL', '6,5');
+  fireEvent.blur(field('CMU / SWL'));
+  expect(field('CMU / SWL')).toHaveValue('≈ 7 t');
+  expect(field('CRM / MBL')).toHaveValue('43,439911 tf');
+  change('CRM / MBL', '');
+  expect(field('CMU / SWL')).toHaveValue('≈ 7 t');
+  const row = apply();
+  expect(row.capacity).toBe('6,5 t');
+  expect(markerBreaking(row)).toBe('');
+});
+
+it('ne transforme pas un frein ou une CRM invalide en CMU', () => {
+  expect(markerCapacity({ ...marker('wire'), capacity: '0,32 t' })).toBe('< 1 t');
+  expect(markerCapacity({ ...marker('wire'), breaking: '1,5 tf' })).toBe('');
+  expect(markerCapacity({ ...winch, breaking: '426 kN' })).toBe('');
+  expect(markerCapacity({ ...marker('line'), breaking: '400 kg' })).toBe('');
+  expect(markerCapacity({ ...marker('line'), breaking: '10 tf' })).toBe('');
 });

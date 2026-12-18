@@ -32,10 +32,10 @@
   display: grid;
   gap: var(--sp-space-2);
   align-items: end;
-  grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1fr) auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .tp-loads small { color: var(--sp-muted); }
 @media (max-width: 620px) {
-  .tp-loads .tp-load-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .tp-loads .tp-load-fields { grid-template-columns: minmax(0, 1fr); }
   .tp-categories .tp-equipment { padding-inline-start: var(--sp-space-3); }
 }

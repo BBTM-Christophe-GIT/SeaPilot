@@ -20,7 +20,7 @@ export function TowingStrengthPanel({ plan, disabled, change }: {
     {plan.showStrength && <details>
       <summary>Hypothèses de calcul</summary>
       <small>Estimation statique par ligne, hors treuil et points fixes. Elle ne donne ni la poussée, ni la charge admissible, ni une garantie de rupture.</small>
-      <small>Les valeurs précédées de ≈ sont estimées. Vérifiez le coefficient de chaque matériel et privilégiez la charge de rupture du fabricant. Retenez la MBL de chaque brin avec ses terminaisons. N’attribuez pas celle de la patte d’oie complète à chacun des brins. Le calcul retient le maillon le plus faible en série.</small>
+      <small>Vérifiez les charges de rupture sur les certificats. Les CMU arrondies sont signalées par ≈. Retenez la MBL de chaque brin avec ses terminaisons. N’attribuez pas celle de la patte d’oie complète à chacun des brins. Le calcul retient le maillon le plus faible en série.</small>
       <small>Avec deux brins identiques en longueur, tendus et équilibrés, la résistance du côté le plus faible est multipliée par 2 × cos(angle calculé / 2). L’ouverture graphique et les longueurs en série ne changent pas le résultat.</small>
       <small>La charge axiale de la manille de jonction fournit uniquement un plafond théorique en l’absence de valeur spécifique au montage. Vérifiez l’angle et les conditions du fabricant.</small>
       <small>Les chocs, les mouvements, les angles de travail des accessoires et l’usure peuvent réduire la résistance. Vérifiez le montage et les certificats.</small>

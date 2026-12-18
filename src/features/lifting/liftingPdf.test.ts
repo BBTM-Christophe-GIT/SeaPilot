@@ -50,6 +50,20 @@ async function readPdf(blob: Blob) {
 }
 
 describe('recorded lifting control points in PDFs', () => {
+  it('imprime uniquement les charges saisies et signale les CMU arrondies', async () => {
+    const cable = configuredEntry(100, recordedPoints, { mbl_tonnes: 426 / 9.80665 });
+    const sling = configuredEntry(101, recordedPoints, { swl_tonnes: 3.5 });
+    const shackle = configuredEntry(102, recordedPoints, { swl_tonnes: 6.5, mbl_tonnes: 39 });
+    const { blob } = await buildLiftingPdf(report, [cable, sling, shackle], stamp);
+    const { pageText } = await readPdf(blob);
+    for (const label of ['MBL 43,44 tf', 'arr. 4', 'MBL 39 tf', 'arr. 7']) {
+      expect(pageText[0]).toContain(`(${label}) Tj`);
+    }
+    expect(pageText[0].match(/\(MBL /g)).toHaveLength(2);
+    expect(pageText[0]).not.toMatch(/est\. [\d=]/i);
+    expect(pageText[0]).toContain('Arr. = valeur saisie arrondie');
+  });
+
   it('prints results and groups the frozen criteria by the equipment they apply to in a signed report', async () => {
     const first = configuredEntry(244, recordedPoints, { mbl_tonnes: 32.65 });
     const second = configuredEntry(245, recordedPoints);

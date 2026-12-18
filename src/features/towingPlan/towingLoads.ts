@@ -1,4 +1,4 @@
-import { estimatedBreakingLoad } from '../lifting/liftingModel';
+import { convertBreakingLoad, displayLoad, formatWorkingTonnes } from '../lifting/liftingModel';
 import type { Equipment, Marker } from './towingPlanModel';
 
 // Registry snapshots use French decimal commas and narrow non-breaking spaces.
@@ -7,8 +7,7 @@ export function tonnesForce(raw: string) {
   const match = /^(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)([.,]\d+)?[ \u00a0\u202f]*(tf|kN)$/.exec(raw.trim());
   if (!match) return;
   const n = Number(match[1].replace(/\s/g, '') + (match[2] ?? '').replace(',', '.'));
-  const tf = match[3] === 'kN' ? n / 9.80665 : n;
-  return Number.isFinite(tf) && tf > 0 ? tf : undefined;
+  return convertBreakingLoad(n, match[3] === 'kN' ? 'kN' : 'tf', 'tf') ?? undefined;
 }
 
 export function tonnesLabel(tf: number) {
@@ -35,14 +34,11 @@ export function swlTonnes(value: string) {
 
 export interface LoadAdjustment {
   capacity?: string;
-  // Empty string requests automatic calculation instead of the registry value.
   breaking?: string;
-  factor?: number;
 }
 
 export function validAdjustment(value?: LoadAdjustment) {
   return value === undefined || (!!value && typeof value === 'object' && !Array.isArray(value)
-    && (value.factor === undefined || (Number.isFinite(value.factor) && value.factor >= 1))
     && (value.capacity === undefined || typeof value.capacity === 'string')
     && (value.breaking === undefined || typeof value.breaking === 'string'));
 }
@@ -51,16 +47,23 @@ export function validAdjustment(value?: LoadAdjustment) {
 // saved plan only and apply separately to the two items of a single marker.
 export function componentLoad(row: Marker, item?: Equipment) {
   const capacity = item?.adjustment?.capacity ?? (row.capacity || item?.swl || '');
-  const factor = item?.adjustment?.factor ?? row.factor ?? item?.factor ?? 5;
   const specific = row.junction && item?.bridleMbl != null ? forceLabel(item.bridleMbl, 'tf') : '';
-  const input = item?.adjustment?.breaking ?? (specific || item?.mbl || (!item || row.items.length === 1 ? row.breaking : ''));
-  const computed = estimatedBreakingLoad(swlTonnes(capacity), factor);
-  const automatic = !input && computed != null;
-  const breaking = input || forceLabel(computed, 'tf');
-  return { capacity, factor, breaking, automatic, computed };
+  const breaking = item?.adjustment?.breaking ?? (specific || item?.mbl || (!item || row.items.length === 1 ? row.breaking : ''));
+  return { capacity, breaking };
+}
+
+// Compact French labels for display only. Keep the unrounded source in the
+// saved plan, including older kN entries, for the strength calculation.
+export function planForce(value: string, unit: 't' | 'tf', digits = 3) {
+  const number = unit === 't' ? swlTonnes(value) : tonnesForce(value);
+  return number == null ? value : displayLoad(number, digits).replace('.', ',') + ' ' + unit;
 }
 
 export function loadLabel(row: Marker, item?: Equipment) {
-  const { breaking, automatic } = componentLoad(row, item);
-  return (automatic ? '≈ ' : '') + breaking;
+  return planForce(componentLoad(row, item).breaking, 'tf');
+}
+
+export function capacityLabel(row: Marker, item?: Equipment) {
+  const { capacity } = componentLoad(row, item);
+  return formatWorkingTonnes(swlTonnes(capacity)) || capacity;
 }

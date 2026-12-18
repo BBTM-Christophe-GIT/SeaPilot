@@ -33,6 +33,9 @@ describe('blank paper PDFs', () => {
     expect(text).toContain('MATERIEL ACTUEL');
     expect(text).toContain('MBL 28,5 tf');
     expect(text).toContain(kind === 'lifting' ? '(CMU : 6,5 t)' : '(CMU : non renseignée)');
+    expect(text).toContain(kind === 'lifting' ? '(arr. 7) Tj' : '(-) Tj');
+    expect(text.includes('Arr. = valeur saisie arrondie')).toBe(kind === 'lifting');
+    expect(text).not.toMatch(/est\. [\d=]/i);
     expect(text).not.toContain('MATERIEL SUPPRIME');
     expect(text).not.toContain('ANCIEN RESULTAT');
     expect(text).toContain('(C)'); expect(text).toContain('(NC)');

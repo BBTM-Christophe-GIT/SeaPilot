@@ -166,7 +166,7 @@ export function TowingTrain({ plan, items, secondItems = [], disabled, settings,
         }));
         const changed = refreshed.some((fresh, n) => {
           const saved = row.items[n];
-          return fresh.lengthM !== saved.lengthM || (fresh.factor ?? 5) !== (saved.factor ?? 5)
+          return fresh.lengthM !== saved.lengthM
             || fresh.swl !== saved.swl || (fresh.mbl || '') !== (saved.mbl || '')
             || (row.junction && !sameBridleRating(saved, fresh));
         });

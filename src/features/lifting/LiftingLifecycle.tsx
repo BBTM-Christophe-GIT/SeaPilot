@@ -53,7 +53,7 @@ export function LiftingReplaceForm({ client, item, busy, error, onClose, onSave 
     }}
     footer={<><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Annuler</button><button className="primary-button" disabled={busy || !date || currentCount === null || needsCertificate || Boolean(fileError)}>Remplacer le matériel</button></>}>
     <p><strong>{item.description}</strong></p>
-    <p>L’identifiant et la CMU sont conservés. Vérifiez les données du nouveau matériel.</p>
+    <p>L’identifiant et la CMU documentée sont conservés. Vérifiez les données du nouveau matériel.</p>
     <div className="lifting-form-grid">
       <label>Nouvelle date de mise en service<input type="date" required min={item.commissioned_on} max={todayLocal()} value={date} onChange={(event) => setDate(event.target.value)} /></label>
       <LiftingBreakingLoadField swl={item.swl_tonnes} ratings={ratings}

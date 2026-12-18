@@ -17,7 +17,8 @@ import { TowingStrengthPanel } from './TowingStrengthPanel';
 import { TowingPositionTools, TowingQuayTools } from './TowingDockTools';
 import { TowingTargetTools } from './TowingTargetDialog';
 import { TowingLayoutEditor, type Connections } from './TowingLayoutEditor';
-import { groupPlans, TowingPlanHistory } from './TowingPlanHistory';
+import { groupPlans } from './towingPlanGroups';
+import { TowingPlanHistory } from './TowingPlanHistory';
 import { TowingGearTools } from './TowingGearDialog';
 import { TowingTrain } from './TowingTrain';
 import { fetchSymbols, type SymbolMap } from './towingSymbols';
@@ -27,12 +28,12 @@ import { makeTowingDrawing } from './towingPlanDrawing';
 import { exportTowingPlan, towingPlanWarnings } from './towingPlanExport';
 import { planLines, matchEquipment, newTowingPlan, readTowingPlan, todayInParis, towedViewLabel, type TowingDraft } from './towingPlanModel';
 import { fetchTowingPlanInventory, fetchTowingPlanVessels, towingVesselLength, type LiftingVessel, type TowingPlanInventory } from './towingPlanQueries';
-import { loadPlanHistory, storePlanVersion, type TowingPlanVersion } from './towingPlanVersions';
+import { loadPlanHistory, managePlanVersion, storePlanVersion, type PlanAction, type TowingPlanVersion } from './towingPlanVersions';
 import './towingPlan.css';
 
 type Session = Required<Pick<AppShellOutletContext, 'client' | 'userId'>>;
 type Loaded = { gear?: VesselGear; settings?: SymbolMap; catalog: SymbolCatalog; inventory: TowingPlanInventory; assets: Sources; versions: TowingPlanVersion[]; local: boolean };
-type Modal = 'history' | 'preview' | 'pdf' | 'zip' | 'symbols' | 'rename' | 'duplicate' | 'restore';
+type Modal = 'history' | 'preview' | 'pdf' | 'zip' | 'symbols' | 'rename' | 'duplicate' | 'restore' | 'update';
 type Selection = { vessel: LiftingVessel; version?: TowingPlanVersion; history?: TowingPlanVersion[] };
 
 function errorText(reason: unknown) {
@@ -154,9 +155,10 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
   const tugLength = towingVesselLength(vessel);
   const freshPlan = () => ({ ...newTowingPlan(name), ...(tugLength && { layout: { tugLengthM: tugLength } }), planPath: initial.gear?.planPath, symbolRevision: catalog.revision || undefined });
   const [entry] = useState(() => {
-    const saved = groupPlans(initial.versions).find(({ latest }) => latest.plan_id === requestedPlan)?.latest;
+    const groups = groupPlans(initial.versions);
+    const saved = (requestedPlan ? groups.find(({ latest }) => latest.plan_id === requestedPlan) : groups[0])?.preferred;
     if (saved) {
-      try { return { draft: savedDraft(saved, name), id: saved.plan_id, error: '' }; }
+      try { return { draft: savedDraft(saved, name), id: saved.plan_id, saved, error: '' }; }
       catch (reason) { return { draft: freshPlan(), id: crypto.randomUUID(), error: errorText(reason) }; }
     }
     return { draft: freshPlan(), id: crypto.randomUUID(), error: requestedPlan ? 'Plan introuvable pour ce navire.' : '' };
@@ -191,12 +193,18 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
   const [busy, setBusy] = useState('');
   const [error, setError] = useState(entry.error);
   const [message, setMessage] = useState('');
-  const plans = useMemo(() => groupPlans(versions).map(group => group.latest), [versions]);
-  const current = plans.find(record => record.plan_id === planId);
+  const plans = useMemo(() => groupPlans(versions), [versions]);
+  const group = plans.find(({ latest }) => latest.plan_id === planId);
+  const current = group?.latest;
   const latest = current?.version ?? 0;
-  const [openedVersion, setOpenedVersion] = useState<number | undefined>(current?.version);
+  const [opened, setOpened] = useState<TowingPlanVersion | undefined>(entry.saved);
+  const openedVersion = opened?.version;
   const historical = openedVersion !== undefined && openedVersion < latest;
-  const nextVersion = latest + 1;
+  // Removed versions still reserve their number. Keep the original saved_at
+  // on the open draft so an update cannot silently overwrite a concurrent edit.
+  const lastNumber = versions.reduce((max, row) => row.plan_id === planId ? Math.max(max, row.version) : max, 0);
+  const nextVersion = lastNumber + 1;
+  const defaultVersion = plans[0]?.preferred;
   const warnings = towingPlanWarnings(plan, inventory, assets, second.inventory);
   const count = planLines(plan).reduce((total, rows) => {
     const source = rows === plan.secondTrain ? second.inventory?.items ?? [] : items;
@@ -275,7 +283,7 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
       setPlan(row ? savedDraft(row, name) : freshPlan());
       if (selection.history) setVersions(selection.history);
       setActiveGear(undefined);
-      setOpenedVersion(row?.version);
+      setOpened(row);
       setPlanId(row?.plan_id ?? crypto.randomUUID());
       setDirty(false);
       setError('');
@@ -296,14 +304,33 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
   function save(draft: TowingDraft, duplicate = false) {
     void act('Enregistrement…', async () => {
       const saved = await storePlanVersion(client, userId, local, vessel.id, duplicate ? crypto.randomUUID() : planId,
-        duplicate ? 0 : latest, draft.title, draft);
+        duplicate ? 0 : lastNumber, draft.title, draft);
       setPlan(savedDraft(saved, name));
       setPlanId(saved.plan_id);
-      setOpenedVersion(saved.version);
+      setOpened(saved);
       setVersions([saved, ...versions]);
       setDirty(false);
       return 'Version ' + rep(saved.version) + ' enregistrée' + (local ? ' sur ce navigateur.' : '.');
     });
+  }
+
+  async function manage(row: TowingPlanVersion, action: PlanAction, title?: string, payload?: TowingDraft) {
+    const history = await managePlanVersion(client, userId, local, vessel.id, row, action, title, payload);
+    const active = history.find(v => !v.deleted_at && v.id === opened?.id);
+    const affected = opened && (opened.id === row.id || (opened.plan_id === row.plan_id && action.endsWith('_plan')));
+    if (action === 'update' && !active) throw new Error('Mise à jour non confirmée. Actualisez les versions.');
+    setVersions(history);
+    if (affected && action !== 'default' && (!dirty || action === 'update')) {
+      const replacement = active ?? groupPlans(history)[0]?.preferred;
+      setOpened(replacement);
+      setPlanId(replacement?.plan_id ?? crypto.randomUUID());
+      setPlan(replacement ? savedDraft(replacement, name) : freshPlan());
+      setActiveGear(undefined);
+      setDirty(false);
+      setError('');
+      setMessage('');
+    }
+    return history;
   }
 
   function download(format: 'pdf' | 'zip') {
@@ -326,7 +353,9 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
         <ModuleRibbonCommand icon={<Copy/>} label="Dupliquer" disabled={disabled || awaitingFiles || !bridleValid}
           onClick={() => { setRename(('Copie de ' + plan.title.trim()).slice(0, 92)); setModal('duplicate'); }}/>
         <ModuleRibbonCommand icon={<Save/>} label={'Enregistrer V' + rep(nextVersion)} disabled={disabled || !bridleValid || untitled || (!!latest && !dirty)} onClick={() => save(plan)}/>
-        <ModuleRibbonCommand icon={<History/>} label="Versions" count={versions.length} disabled={disabled} onClick={() => setModal('history')}/>
+        {opened && dirty && <ModuleRibbonCommand icon={<Pencil/>} label={'Mettre à jour V' + rep(opened.version)}
+          disabled={disabled || !bridleValid || untitled} onClick={() => setModal('update')}/>}
+        <ModuleRibbonCommand icon={<History/>} label="Versions" count={versions.filter(v => !v.deleted_at).length} disabled={disabled} onClick={() => setModal('history')}/>
       </ModuleRibbonGroup>
       <ModuleRibbonGroup label="Exporter">
         <ModuleRibbonCommand icon={<FileDown/>} label="PDF unique" disabled={disabled || !bridleValid || untitled || awaitingFiles || second.pending} onClick={() => requestExport('pdf')}/>
@@ -339,19 +368,26 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
         if (next) open({ vessel: next });
       }}>{vessels.map(v => <option key={v.id} value={v.id}>{normalizeFleetName(v.name)}</option>)}</select></label>
       <label>Plans du navire<select value={latest ? planId : ''} disabled={disabled} onChange={event => {
-        const version = plans.find(p => p.plan_id === event.target.value);
+        const version = plans.find(p => p.latest.plan_id === event.target.value)?.preferred;
         if (version) open({ vessel, version });
       }}>
         {!latest && <option value="">Nouveau plan</option>}
-        {plans.map(p => <option key={p.plan_id} value={p.plan_id}>{p.title} · V{rep(p.plan_id === planId ? openedVersion ?? p.version : p.version)}{plans.some(q => q !== p && q.title === p.title) ? ' · ' + p.plan_id.slice(0, 6) : ''}</option>)}
+        {plans.map(({ latest: p, name: label, preferred }) => <option key={p.plan_id} value={p.plan_id}>
+          {label} · V{rep(p.plan_id === planId ? openedVersion ?? preferred.version : preferred.version)}{plans.some(q => q.latest !== p && q.name === label) ? ' · ' + p.plan_id.slice(0, 6) : ''}
+        </option>)}
       </select></label>
       <label className="tp-title">Intitulé du plan<input maxLength={92} required disabled={disabled} value={plan.title} onChange={event => change({ title: event.target.value })}/></label>
-      <button className="sp-button sp-button--secondary" type="button" disabled={disabled || !bridleValid}
-        onClick={() => { setRename(plan.title); setModal('rename'); }}><Pencil size={15}/> Renommer</button>
-      <div className="tp-meta"><strong>{versionLabel} · {displayDate}{dirty ? ' · Non enregistré' : historical ? ' · Historique' : latest ? ' · Dernière version' : ' · Nouveau'}</strong>
+      <button className="sp-button sp-button--secondary" type="button" disabled={disabled || (!!current && dirty)}
+        onClick={() => { setRename(group?.name ?? plan.title); setModal('rename'); }}><Pencil size={15}/> Renommer</button>
+      <div className="tp-meta"><strong>{versionLabel} · {displayDate}{dirty ? ' · Non enregistré' : opened && opened.id === defaultVersion?.id ? ' · Par défaut' : historical ? ' · Historique' : latest ? ' · Dernière version' : ' · Nouveau'}</strong>
         <small>{local ? 'Versions locales · ce navigateur uniquement' : 'Versions partagées entre administrateurs'}</small>
       </div>
     </div>
+    {defaultVersion && opened?.id !== defaultVersion.id && <div className="tp-revision-note">
+      <span>Par défaut · {plans[0].name} · V{rep(defaultVersion.version)}</span>
+      <button type="button" className="sp-button sp-button--secondary" disabled={disabled}
+        onClick={() => open({ vessel, version: defaultVersion })}>Afficher le plan par défaut</button>
+    </div>}
     {historical && current && <div className="tp-revision-note">
       <span>{dirty ? 'Modifications à partir de la version ' : 'Version ouverte '}V{rep(openedVersion)} · Dernière version V{rep(latest)}</span>
       <button type="button" className="sp-button sp-button--secondary" disabled={disabled}
@@ -440,23 +476,37 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
         })}>Réessayer</button>
       </AppDialog>)}
     {modal === 'rename' && <AppDialog title="Renommer le plan" eyebrow={name} onClose={() => setModal(undefined)}
-      description={latest ? 'Le nouveau nom et les modifications en cours seront enregistrés dans une nouvelle version. Les anciennes versions gardent leur nom.' : undefined}
+      description={latest ? 'Le nouveau nom s’affiche dans les listes. Chaque version conserve son titre dans le dessin et le PDF.' : undefined}
       onSubmit={event => {
         event.preventDefault();
         if (!rename.trim()) return;
         const title = rename.trim();
-        if (latest) save({ ...plan, version: nextVersion, title });
+        if (current) void act('Renommage…', async () => {
+          await manage(current, 'rename_plan', title);
+          return 'Plan renommé.';
+        });
         else { change({ title }); setModal(undefined); }
       }} footer={<div className="app-dialog__actions">
         <button type="button" className="is-secondary" onClick={() => setModal(undefined)}>Annuler</button>
-        <button type="submit" className="is-primary" disabled={!rename.trim()}>{latest ? 'Renommer et enregistrer V' + rep(nextVersion) : 'Appliquer'}</button>
+        <button type="submit" className="is-primary" disabled={!rename.trim()}>{latest ? 'Enregistrer le nom' : 'Appliquer'}</button>
       </div>}>
       <div className="tp-fields"><label>Nouveau nom<input maxLength={92} required value={rename} onChange={e => setRename(e.target.value)}/></label></div>
     </AppDialog>}
     {modal === 'preview' && <AppDialog size="fullscreen" variant="preview" title={plan.title || name} onClose={() => setModal(undefined)}>
       <Drawing plan={plan} assets={assets}/>
     </AppDialog>}
-    {modal === 'history' && <TowingPlanHistory vessel={name} currentId={planId} openedVersion={openedVersion}
+    {modal === 'update' && opened && <AppDialog title={'Mettre à jour V' + rep(opened.version) + ' ?'}
+      eyebrow={name} onClose={() => setModal(undefined)}
+      footer={<div className="app-dialog__actions">
+        <button type="button" className="is-secondary" onClick={() => setModal(undefined)}>Annuler</button>
+        <button type="button" className="is-primary" onClick={() => void act('Mise à jour…', async () => {
+          await manage(opened, 'update', plan.title, { ...plan, version: opened.version });
+          return 'Version ' + rep(opened.version) + ' mise à jour.';
+        })}>Confirmer la mise à jour</button>
+      </div>}>
+      <p>Le contenu de « {opened.title} » sera remplacé pour tous les administrateurs. Pour garder les deux versions, annulez et choisissez « Enregistrer V{rep(nextVersion)} ».</p>
+    </AppDialog>}
+    {modal === 'history' && <TowingPlanHistory vessel={name} dirty={dirty} manage={manage} currentId={planId} openedVersion={openedVersion}
       versions={versions} onClose={() => setModal(undefined)} onOpen={(version, history) => open({ vessel, version, history })}
       refresh={async () => {
         const result = await loadPlanHistory(client, userId, vessel.id);

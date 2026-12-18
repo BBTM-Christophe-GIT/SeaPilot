@@ -38,20 +38,52 @@ const save = async (user: ReturnType<typeof userEvent.setup>) => {
   await waitFor(() => expect(submit).not.toBeInTheDocument());
 };
 
+function planFixture(versions: unknown[]) {
+  const { client } = fixture();
+  const query = {
+    select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(), range: vi.fn((start: number, end: number) => ({ data: versions.slice(start, end + 1) })),
+  };
+  return { admin: { ...client, from: vi.fn(() => query) } as unknown as SupabaseClient, query };
+}
+
 describe('Fiche navire', () => {
   it('donne accès aux dessins et à chaque dernier plan depuis la fiche du remorqueur pour un administrateur autorisé', async () => {
-    const { client } = fixture();
-    const versions = [{ plan_id: 'p1', version: 2, title: 'Port' }, { plan_id: 'p1', version: 1, title: 'Ancien nom' }];
-    const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), data: versions };
-    const from = vi.fn(() => query);
-    const admin = { ...client, from } as unknown as SupabaseClient;
+    const { admin, query } = planFixture([
+      { id: 8, plan_id: 'p1', version: 3, title: 'Supprimée', deleted_at: '2026-03-03', saved_at: '2026-03-02' },
+      { id: 7, plan_id: 'p2', version: 1, title: 'Autre port', saved_at: '2026-03-01' },
+      { id: 6, plan_id: 'p1', version: 1, title: 'Ancien nom', saved_at: '2026-02-01' },
+      { id: 5, plan_id: 'p1', version: 2, title: 'Port', saved_at: '2026-01-01' },
+    ]);
     const { rerender } = render(<VesselGearCards client={admin} vessel={vessel} canManage towingPlans/>);
     expect(await screen.findByRole('link', { name: 'Port · V02' })).toHaveAttribute('href', '/modules/towingPlan?navire=21&plan=p1');
     expect(query.eq).toHaveBeenCalledWith('vessel_id', vessel.id);
+    expect(query.is).toHaveBeenCalledWith('deleted_at', null);
+    expect(screen.getAllByRole('link').map(link => link.textContent)).toEqual([
+      'Plans de remorquage', 'Autre port · V01', 'Port · V02',
+    ]);
     expect(screen.queryByText(/Ancien nom/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Télécharger · Vue en plan' })).toBeVisible();
     rerender(<VesselGearCards client={admin} vessel={vessel} canManage={false} towingPlans/>);
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('place en tête la version par défaut du navire, y compris si elle est plus ancienne', async () => {
+    const { admin, query } = planFixture([
+      ...Array.from({ length: 100 }, (_, i) => ({
+        id: 110 - i, plan_id: 'p2', version: 100 - i, title: 'Quai', saved_at: '2026-05-01',
+      })),
+      { id: 6, plan_id: 'p1', version: 3, title: 'Essai', plan_name: 'Assistance', saved_at: '2026-04-01' },
+      { id: 5, plan_id: 'p3', version: 1, title: 'Retiré', saved_at: '2026-03-02', deleted_at: '2026-03-03' },
+      { id: 4, plan_id: 'p1', version: 2, title: 'Essai initial', is_default: true, saved_at: '2026-03-01' },
+    ]);
+    render(<VesselGearCards client={admin} vessel={vessel} canManage towingPlans/>);
+    const preferred = await screen.findByRole('link', { name: /Assistance · V02.*Par défaut/ });
+    expect(query.range).toHaveBeenCalledTimes(2);
+    expect(preferred).toHaveAttribute('href', '/modules/towingPlan?navire=21&plan=p1');
+    expect(screen.getAllByRole('link')).toEqual([
+      screen.getByRole('link', { name: 'Plans de remorquage' }), preferred, screen.getByRole('link', { name: 'Quai · V100' }),
+    ]);
   });
 
   it('conserve les ID de plusieurs treuils, du cabestan et de la grue, et associe le Load Chart à la grue', async () => {

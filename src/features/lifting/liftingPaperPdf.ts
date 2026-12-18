@@ -1,7 +1,7 @@
 import type { jsPDF as PdfDocument } from 'jspdf';
 import { applicableCodes, groupByAccessory } from './liftingControls';
-import { formatBreakingLoad, INSPECTOR, type LiftingItem, type LiftingKind, type LiftingVessel } from './liftingModel';
-import { appendLiftingControlNotice } from './liftingPdf';
+import { INSPECTOR, type LiftingItem, type LiftingKind, type LiftingVessel } from './liftingModel';
+import { appendLiftingControlNotice, pdfRatings, ratingNotice } from './liftingPdf';
 
 const INK: [number, number, number] = [28, 49, 60];
 const clean = (value: string) => value.replace(/[’‘]/g, "'").replace(/[–—]/g, '-').replace(/\u00a0/g, ' ');
@@ -35,6 +35,7 @@ export async function buildLiftingPaperPdf(vessel: LiftingVessel, kind: LiftingK
   pdf.text('Pour chaque code, cocher C : conforme ou NC : non conforme. Cases vides : non contrôlé. - : non applicable. ? : points à définir.', 12, y);
   pdf.text('Cocher une décision et noter les observations. Reporter ensuite ces résultats dans le contrôle numérique SeaPilot.', 12, y + 4.5);
   y += 9;
+  let showNotice = false;
   for (const group of groupByAccessory(items, (item) => item)) {
     if (y > 153) { pdf.addPage('a4', 'landscape'); y = 33; }
     autoTable(pdf, {
@@ -45,15 +46,22 @@ export async function buildLiftingPaperPdf(vessel: LiftingVessel, kind: LiftingK
         [{ content: clean(`${group.label}${group.definition?.en ? ` / ${group.definition.en}` : ''}`), colSpan: 12, styles: { fontSize: 10 } }],
         ['N°', 'Description / Identification', 'CMU (t)', ...codes, 'Décision', 'Observations manuscrites'],
       ],
-      body: group.rows.map((item) => [
-        { content: item.reference, styles: { fontStyle: 'bold', halign: 'center', minCellHeight: 28 } },
-        clean([item.description, `CMU : ${item.swl_tonnes === null ? 'non renseignée' : `${String(item.swl_tonnes).replace('.', ',')} t`}`, item.mbl_tonnes != null && `MBL ${formatBreakingLoad(item.mbl_tonnes)}`, item.serial_number && `N° série : ${item.serial_number}`, item.location, !applicableCodes(item).length && 'Notice de contrôle à compléter.'].filter(Boolean).join('\n')),
-        item.swl_tonnes === null ? '-' : String(item.swl_tonnes).replace('.', ','),
-        ...codes.map(() => ''), '', '',
-      ]),
-      columnStyles: { 0: { cellWidth: 12 }, 1: { cellWidth: 58 }, 2: { cellWidth: 14 },
+      body: group.rows.map((item) => {
+        const { capacity, breaking, needsNotice } = pdfRatings(item);
+        showNotice ||= needsNotice;
+        const original = item.swl_tonnes == null ? '' : String(item.swl_tonnes).replace('.', ',');
+        return [
+          { content: item.reference, styles: { fontStyle: 'bold', halign: 'center', minCellHeight: 28 } },
+          clean([item.description, original ? `CMU : ${original} t` : 'CMU : non renseignée', breaking,
+            item.serial_number && `N° série : ${item.serial_number}`, item.location,
+            !applicableCodes(item).length && 'Notice de contrôle à compléter.'].filter(Boolean).join('\n')),
+          capacity || '-',
+          ...codes.map(() => ''), '', '',
+        ];
+      }),
+      columnStyles: { 0: { cellWidth: 12 }, 1: { cellWidth: 58 }, 2: { cellWidth: 20 },
         ...Object.fromEntries(codes.map((_, index) => [index + 3, { cellWidth: 10 }])),
-        10: { cellWidth: 43 }, 11: { cellWidth: 76 } },
+        10: { cellWidth: 43 }, 11: { cellWidth: 70 } },
       rowPageBreak: 'avoid',
       didDrawCell: (data) => {
         if (data.section !== 'body') return;
@@ -82,6 +90,7 @@ export async function buildLiftingPaperPdf(vessel: LiftingVessel, kind: LiftingK
     });
     y = lastY() + 5;
   }
+  const lastTablePage = pdf.getNumberOfPages();
   if (options.includeNotice !== false) appendLiftingControlNotice(pdf, autoTable, kind, items);
   const pages = pdf.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {
@@ -89,6 +98,7 @@ export async function buildLiftingPaperPdf(vessel: LiftingVessel, kind: LiftingK
     pdf.setTextColor(...INK); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(15); pdf.text('FICHE DE CONTRÔLE PAPIER', 12, 14);
     pdf.setFontSize(10); pdf.setFont('helvetica', 'normal'); pdf.text(clean(`${vessel.name} - ${register}`), 12, 21);
     pdf.setFontSize(8); pdf.text(`${items.length} ${items.length === 1 ? 'matériel actif' : 'matériels actifs'} | Extrait le ${generatedLabel}`, right, 27, { align: 'right' });
+    if (showNotice && page <= lastTablePage) pdf.text(ratingNotice, 12, 27);
     pdf.setDrawColor(175, 185, 190); pdf.line(12, 29, right, 29); pdf.line(12, bottom, right, bottom);
     pdf.setFontSize(8); pdf.text('Fiche de saisie avant contrôle | Résultats à reporter dans le contrôle numérique', 12, bottom + 5);
     pdf.text(`${page} / ${pages}`, right, bottom + 5, { align: 'right' });

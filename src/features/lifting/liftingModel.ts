@@ -31,13 +31,13 @@ export interface BridleRating {
 export const noBridleRating: BridleRating = { bridle_mbl_tonnes: null, bridle_mbl_angle_deg: null };
 export interface LiftingRatings {
   length_m: number | null;
-  mbl_factor: number;
   mbl_tonnes: number | null;
 }
-export const defaultLiftingRatings: LiftingRatings = { length_m: null, mbl_factor: 5, mbl_tonnes: null };
+export const defaultLiftingRatings: LiftingRatings = { length_m: null, mbl_tonnes: null };
 
 export interface LiftingItem extends Partial<BridleRating>, Partial<LiftingRatings> {
   id: number; company_id: number; vessel_id: number; kind: LiftingKind; reference: string;
+  mbl_factor?: number; // Legacy database field, ignored for load entry.
   material_type: string; description: string; swl_tonnes: number | null; serial_number: string;
   location: string; notes: string; active: boolean; source_label: string; updated_at: string;
   legacy_reference?: string;
@@ -92,24 +92,41 @@ export function entryUnsatisfactory(entry: InspectionEntry): boolean {
 export function blankItem(kind: LiftingKind): ItemDraft {
   return { reference: '', material_type: kind === 'towing' ? 'Remorque' : 'Élingues / Sangles textiles', towing_type: kind === 'towing' ? 'textile_line' : null, description: '', swl_tonnes: null, ...defaultLiftingRatings, serial_number: '', location: '', notes: '' };
 }
-// CMU is entered as tonnes at standard gravity, so the numerical load in tf
-// is identical. Multiply decimal significands before converting back to a
-// number to avoid e.g. 0.29 × 5 being rendered or truncated as 1.44 tf.
-export function estimatedBreakingLoad(swl: number | null | undefined, factor = 5): number | null {
-  if (swl == null || !Number.isFinite(swl) || swl <= 0 || !Number.isFinite(factor) || factor < 1) return null;
-  const decimal = (n: number) => {
-    const [digits, power = '0'] = String(n).split('e');
-    const [whole, fraction = ''] = digits.split('.');
-    return { value: BigInt(whole + fraction), exponent: Number(power) - fraction.length };
-  };
-  const load = decimal(swl);
-  const multiplier = decimal(factor);
-  const result = Number(`${load.value * multiplier.value}e${load.exponent + multiplier.exponent}`);
-  return Number.isFinite(result) ? result : null;
+export type BreakingLoadUnit = 'tf' | 'kN';
+const KN_PER_TF = 9.80665; // Standard gravity: 1 tonne-force = 9.80665 kN.
+
+function positiveLoad(n: number | null | undefined): n is number {
+  return n != null && Number.isFinite(n) && n > 0;
+}
+
+// Keep unrounded tf for storage, component comparisons and the plan's weakest link.
+export function convertBreakingLoad(value: number | null | undefined, from: BreakingLoadUnit, to: BreakingLoadUnit) {
+  if (!positiveLoad(value)) return null;
+  if (from === to) return value;
+  const result = from === 'kN' ? value / KN_PER_TF : value * KN_PER_TF;
+  return positiveLoad(result) ? result : null;
+}
+
+// Presentation only. Keep the unrounded load for storage and calculations.
+export function displayLoad(value: number, decimals = 6) {
+  const rounded = Number(value.toFixed(decimals));
+  return String(rounded || value);
 }
 
 export function formatBreakingLoad(value: number | null | undefined) {
-  return value == null ? '' : `${String(value).replace('.', ',')} tf`;
+  return value == null ? '' : displayLoad(value).replace('.', ',') + ' tf';
+}
+
+export function formatWorkingLoad(item: Pick<LiftingItem, 'swl_tonnes'>) {
+  return formatWorkingTonnes(item.swl_tonnes);
+}
+
+// Round only for reading. A positive fractional load must not appear as zero.
+export function formatWorkingTonnes(value: number | null | undefined) {
+  if (!positiveLoad(value)) return '';
+  const rounded = Math.round(value);
+  if (!rounded) return '< 1 t';
+  return (value !== rounded ? '≈ ' : '') + rounded + ' t';
 }
 export function annualExpiry(date: string): string {
   const [year, month, day] = date.split('-').map(Number);

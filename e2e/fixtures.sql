@@ -97,9 +97,9 @@ where company.id = person.company_id and company.code = 'seapilot-browser-ci' an
 
 -- Both onboard profiles may read CI-A. Only the assigned captain can manage these active items.
 insert into public.lifting_inventory (company_id, vessel_id, kind, reference, material_type, towing_type, description,
-  swl_tonnes, length_m, mbl_factor, commissioned_on, source_label)
+  swl_tonnes, length_m, mbl_tonnes, commissioned_on, source_label)
 select vessel.company_id, vessel.id, fixture.kind, fixture.reference, fixture.material, fixture.towing_type,
-  fixture.description, 6.5, 12.5, 4, current_date, 'seapilot_browser_ci'
+  fixture.description, 6.5, 12.5, 29, current_date, 'seapilot_browser_ci'
 from (values
   ('lifting', '701', 'Élingues / Sangles textiles', null, 'CI LIFTING SLING'),
   ('towing', '702', 'Remorque', 'textile_line', 'CI TOWING LINE')
