@@ -22,6 +22,10 @@ begin
     and not has_function_privilege('authenticated', 'public.record_marad_daily_snapshot(bigint,bigint,jsonb,jsonb,timestamptz)', 'EXECUTE')
     and not has_function_privilege('authenticated', 'public.get_marad_collection_vessels(bigint)', 'EXECUTE'),
     'Snapshot RPC grants expose history or collection to the wrong role';
+  assert not has_function_privilege('anon', 'public.get_marad_latest_snapshots(bigint)', 'EXECUTE')
+    and not has_function_privilege('service_role', 'public.get_marad_latest_snapshots(bigint)', 'EXECUTE')
+    and has_function_privilege('authenticated', 'public.get_marad_latest_snapshots(bigint)', 'EXECUTE'),
+    'Latest snapshot RPC grants differ from the authenticated reading scope';
 end $$;
 
 create temporary table marad_actors(label text primary key, actor uuid, person_id bigint);
@@ -235,7 +239,8 @@ select company.id, ship.id, sample.checked_at::timestamptz,
   '{"total":0,"stockKnown":0,"stockCompliant":0,"outOfStock":0,"belowMinimum":0,"criticalShortages":0}'
 from (values ('enabled-a', '2026-01-12 08:00+00'), ('enabled-b', '2026-01-12 08:00+00'),
   ('enabled-a', '2026-01-16 08:00+00'), ('enabled-b', '2026-01-16 08:00+00'),
-  ('enabled-a', '2026-01-17 08:00+00'), ('enabled-a', '2026-01-31 23:30+00')) sample(ship_label, checked_at)
+  ('enabled-a', '2026-01-17 08:00+00'), ('enabled-a', '2026-01-31 23:30+00'),
+  ('disabled', '2026-02-01 08:00+00')) sample(ship_label, checked_at)
 join marad_ships ship on ship.label = sample.ship_label
 join marad_companies company on company.label = 'main';
 
@@ -247,8 +252,14 @@ declare
   enabled_a bigint := (select id from marad_ships where label = 'enabled-a');
   enabled_b bigint := (select id from marad_ships where label = 'enabled-b');
   series jsonb;
+  latest jsonb;
 begin
   perform set_config('request.jwt.claim.sub', (select actor::text from marad_actors where label = 'admin'), true);
+  latest := public.get_marad_latest_snapshots(main_company);
+  assert jsonb_array_length(latest) = 2 and latest @> jsonb_build_array(
+    jsonb_build_object('vesselId', enabled_a, 'jobs', jsonb_build_object('overdue', 1)),
+    jsonb_build_object('vesselId', enabled_b, 'checkedAt', '2026-01-16 08:00+00'::timestamptz)),
+    'Latest readings should keep each followed vessel’s newest snapshot across different dates';
   series := public.get_marad_monthly_history(main_company, 2026);
   assert series @> jsonb_build_array(jsonb_build_object('month', 1, 'observedOn', '2026-01-16', 'expectedVesselCount', 2,
     'snapshots', jsonb_build_array(jsonb_build_object('vesselId', enabled_a), jsonb_build_object('vesselId', enabled_b)))),
@@ -261,6 +272,9 @@ begin
     'Vessel history should select the latest available day for that vessel';
 
   perform set_config('request.jwt.claim.sub', (select actor::text from marad_actors where label = 'marin'), true);
+  latest := public.get_marad_latest_snapshots(main_company);
+  assert jsonb_array_length(latest) = 1 and latest @> jsonb_build_array(jsonb_build_object('vesselId', enabled_a)),
+    'Mariner received a saved reading for an unassigned vessel';
   series := public.get_marad_monthly_history(main_company, 2026);
   assert series @> jsonb_build_array(jsonb_build_object('month', 1, 'expectedVesselCount', 1,
     'snapshots', jsonb_build_array(jsonb_build_object('vesselId', enabled_a))))
@@ -273,13 +287,22 @@ begin
   end;
 
   perform set_config('request.jwt.claim.sub', (select actor::text from marad_actors where label = 'capitaine'), true);
+  latest := public.get_marad_latest_snapshots(main_company);
+  assert jsonb_array_length(latest) = 1 and latest @> jsonb_build_array(jsonb_build_object('vesselId', enabled_b)),
+    'Captain received a saved reading for an unassigned vessel';
   series := public.get_marad_monthly_history(main_company, 2026);
   assert series @> jsonb_build_array(jsonb_build_object('month', 1, 'expectedVesselCount', 1,
     'snapshots', jsonb_build_array(jsonb_build_object('vesselId', enabled_b))))
     and not (series @> '[{"month":2}]'), 'Captain received a report outside the assigned scope';
 
   perform set_config('request.jwt.claim.sub', (select actor::text from marad_actors where label = 'other'), true);
+  assert public.get_marad_latest_snapshots(other_company) = '[]', 'An empty scope inherited a saved reading';
   assert public.get_marad_monthly_history(other_company, 2026) = '[]', 'An empty scope inherited history';
+  begin
+    perform public.get_marad_latest_snapshots(main_company);
+    raise exception 'Inactive company context granted a saved reading';
+  exception when insufficient_privilege then null;
+  end;
   begin
     perform public.get_marad_monthly_history(main_company, 2026);
     raise exception 'Inactive company context granted history';
@@ -296,6 +319,7 @@ do $$
 declare
   main_company bigint := (select id from marad_companies where label = 'main');
   enabled_b bigint := (select id from marad_ships where label = 'enabled-b');
+  latest jsonb;
 begin
   perform set_config('request.jwt.claim.sub', (select actor::text from marad_actors where label = 'marin'), true);
   begin
@@ -306,11 +330,15 @@ begin
 
   perform set_config('request.jwt.claim.sub', (select actor::text from marad_actors where label = 'admin'), true);
   assert public.get_marad_vessel_settings(main_company) = array[enabled_b], 'An inactive vessel remained visible';
+  latest := public.get_marad_latest_snapshots(main_company);
+  assert jsonb_array_length(latest) = 1 and latest @> jsonb_build_array(jsonb_build_object('vesselId', enabled_b)),
+    'An inactive vessel remained visible in saved readings';
   assert not (public.get_marad_monthly_history(main_company, 2026) @> '[{"month":2}]'),
     'An inactive vessel remained visible in historical reports';
   assert public.set_marad_vessel_settings(main_company, '{}'::bigint[]) = '{}'::bigint[], 'Admin cannot save an empty selection';
   perform set_config('request.jwt.claim.sub', (select actor::text from marad_actors where label = 'direction'), true);
   assert public.get_marad_vessel_settings(main_company) = '{}'::bigint[], 'Clearing the selection did not persist for other users';
+  assert public.get_marad_latest_snapshots(main_company) = '[]', 'Clearing the selection did not hide saved readings';
   assert public.get_marad_monthly_history(main_company, 2026) = '[]', 'Clearing the selection did not hide history';
 end $$;
 

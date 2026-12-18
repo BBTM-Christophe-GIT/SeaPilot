@@ -22,12 +22,13 @@ const series = {
 
 type Source = keyof typeof series;
 
-export function MaradCharts({ jobs, parts, stock, jobsAvailable, partsAvailable, checkedAt, scopeLabel, coverage }: {
+export function MaradCharts({ jobs, parts, stock, jobsAvailable, partsAvailable, stockAvailable = partsAvailable, checkedAt, scopeLabel, coverage }: {
   jobs: MaradRow[];
   parts: MaradRow[];
   stock: MaradPartsSummary;
   jobsAvailable: boolean;
   partsAvailable: boolean;
+  stockAvailable?: boolean;
   checkedAt: number;
   scopeLabel: string;
   coverage?: { jobs: number; parts: number; expected: number };
@@ -138,7 +139,7 @@ export function MaradCharts({ jobs, parts, stock, jobsAvailable, partsAvailable,
           <h3 id={stockHeading}>Répartition du stock</h3>
           <p>Nombre de références au dernier relevé.</p>
         </header>
-        {!partsAvailable ? <p>Relevé de stock indisponible.</p> : !stock.total ? <p>Aucune référence dans le relevé.</p> : (
+        {!stockAvailable ? <p>Relevé de stock indisponible.</p> : !stock.total ? <p>Aucune référence dans le relevé.</p> : (
           <ul className="marad-chart__stock-bars">
             {distribution.map(({ label, count, tone }) => (
               <li key={tone}>
