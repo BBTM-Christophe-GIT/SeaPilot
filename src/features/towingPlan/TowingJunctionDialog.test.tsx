@@ -99,7 +99,7 @@ it.each(['plate', 'shackle'] as const)('empêche de déplacer un repère devant 
   render(<TowingMarkerDialog {...props} index={1} adding={false}/>);
   expect(screen.getByLabelText('Symbole')).toBeDisabled();
   expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
-  if (type === 'shackle') expect(screen.getByLabelText('MBL à deux brins')).toHaveAttribute('readonly');
+  if (type === 'shackle') expect(screen.getByText(/Vérifiez la résistance de cette manille/)).toBeVisible();
   else expect(screen.getByLabelText('CRM / MBL')).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Retirer du plan' })).not.toBeInTheDocument();
 });
@@ -112,7 +112,7 @@ it('reprend la charge à deux brins lors de la sélection, la conserve et expliq
   const field = 'Matériel · Manille de jonction';
   expect(within(screen.getByLabelText(field)).queryByText(/R3 ·/)).not.toBeInTheDocument();
   select(field, '2');
-  expect(screen.getByText(/8,25 tf jusqu’à 60°/)).toBeVisible();
+  expect(screen.getByText(/Manille de jonction · 8,25 tf/)).toBeVisible();
   const plan = { ...newTowingPlan('SUROIT'), markers: apply() };
   unmount();
   const saved = readTowingPlan(JSON.parse(JSON.stringify(plan)), plan.vessel);

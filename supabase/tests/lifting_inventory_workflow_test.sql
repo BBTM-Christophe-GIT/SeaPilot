@@ -446,10 +446,13 @@ begin
         raise exception 'Wrong size accepted';
       exception when raise_exception then assert sqlerrm like 'Joignez un PDF%',sqlerrm; end;
       if role_name in ('capitaine','marin') then
-        assert not public.lifting_certificate_path_upload(c||'/'||vessel||'/'||item||'/2/'||gen_random_uuid()||'.pdf'),'Onboard profiles cannot stage replacement files';
+        assert public.lifting_certificate_path_upload(c||'/'||vessel||'/'||item||'/2/'||gen_random_uuid()||'.pdf')=(role_name='capitaine'),
+          'Only the assigned captain can stage a replacement from the two onboard profiles';
         begin perform public.start_lifting_inspection(vessel,kind,today,today+365); raise exception 'Onboard creation allowed'; exception when insufficient_privilege then null; end;
-        begin perform public.save_lifting_item(vessel,kind,'{"material_type":"Manilles","description":"Forbidden edit"}',item); raise exception 'Onboard edit allowed'; exception when insufficient_privilege then null; end;
-        begin perform public.replace_lifting_item(item,1,today); raise exception 'Onboard replacement allowed'; exception when insufficient_privilege then null; end;
+      end if;
+      if role_name='marin' then
+        begin perform public.save_lifting_item(vessel,kind,'{"material_type":"Manilles","description":"Forbidden edit"}',item); raise exception 'Marin edit allowed'; exception when insufficient_privilege then null; end;
+        begin perform public.replace_lifting_item(item,1,today); raise exception 'Marin replacement allowed'; exception when insufficient_privilege then null; end;
       end if;
     end loop;
     begin perform public.save_lifting_item(other_vessel,'lifting','{"material_type":"Manilles","description":"Other tenant"}'); raise exception 'Foreign creation allowed'; exception when insufficient_privilege then null; end;

@@ -93,7 +93,13 @@ begin
     assert public.lifting_can_access(c,source_vessel), 'True profile can access its source inventory';
     if role_name in ('capitaine','marin') then
       select updated_at into token from public.lifting_inventory where id=source_item;
-      begin perform public.transfer_lifting_item(source_item,source_vessel,target,token); raise exception 'Onboard role transferred an item'; exception when insufficient_privilege then null; end;
+      if role_name='capitaine' then
+        assert exists(select 1 from public.lifting_transfer_destinations(source_vessel) where id=target);
+        begin perform public.transfer_lifting_item(source_item,source_vessel,other_vessel,token); raise exception 'Captain transferred to another company'; exception when insufficient_privilege then null; end;
+      else
+        assert not exists(select 1 from public.lifting_transfer_destinations(source_vessel));
+        begin perform public.transfer_lifting_item(source_item,source_vessel,target,token); raise exception 'Marin transferred an item'; exception when insufficient_privilege then null; end;
+      end if;
       assert exists(select 1 from public.lifting_inventory where id=source_item and vessel_id=source_vessel and assignment_version=1), 'Denied onboard transfer changes nothing';
     else
       select updated_at,assignment_version into token,generation from public.lifting_inventory where id=item;

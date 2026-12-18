@@ -472,6 +472,41 @@ for (const profile of profiles) {
       await expect(page.locator('vite-error-overlay')).toHaveCount(0);
     });
 
+    test('gestion des accessoires de levage et des remorques du navire affecté', async ({ page }) => {
+      await signIn(page, profile, '/modules/lifting/apparaux');
+      for (const [section, reference, description] of [
+        ['apparaux', '701', 'CI LIFTING SLING'],
+        ['remorques', '702', 'CI TOWING LINE'],
+      ]) {
+        if (section === 'remorques') await page.goto('/modules/lifting/remorques');
+        const assigned = page.getByRole('button', { name: 'CI VESSEL ASSIGNED', exact: true });
+        await expect(assigned).toBeEnabled();
+        await assigned.click();
+        const item = page.getByRole('article').filter({ hasText: description });
+        await expect(item).toBeVisible();
+        await expect(item).toContainText('MBL estimée');
+        await expect(item).toContainText('26 tf');
+        for (const action of ['Transférer', 'Remplacer', 'Modifier', 'Supprimer']) {
+          const button = item.getByRole('button', { name: `${action} ${reference}`, exact: true });
+          if (profile.role === 'capitaine') await expect(button).toBeEnabled();
+          else await expect(button).toHaveCount(0);
+        }
+        if (profile.role === 'capitaine') {
+          await item.getByRole('button', { name: `Modifier ${reference}` }).click();
+          const dialog = page.getByRole('dialog', { name: 'Fiche matériel' });
+          await expect(dialog.getByLabel('Coefficient de sécurité')).toHaveValue('4');
+          await expect(dialog.getByLabel('Longueur (m)')).toHaveValue('12.5');
+          await expect(dialog.getByLabel(/Charge de rupture minimale/)).toHaveValue('26');
+          await dialog.getByRole('button', { name: 'Annuler' }).click();
+          await item.getByRole('button', { name: `Transférer ${reference}` }).click();
+          const transfer = page.getByRole('dialog', { name: `Transférer le matériel ${reference}` });
+          await expect(transfer.getByRole('button', { name: 'CI VESSEL UNASSIGNED' })).toBeVisible();
+          await expect(transfer.getByRole('button', { name: 'CI VESSEL FOREIGN' })).toHaveCount(0);
+          await transfer.getByRole('button', { name: 'Annuler' }).click();
+        }
+      }
+    });
+
     test('soutes : ouvrir les relevés du navire autorisé selon les droits du profil', async ({ page }) => {
       await signIn(page, profile, '/modules/seaOperations');
       const command = page.getByRole('button', { name: 'Soutes', exact: true });

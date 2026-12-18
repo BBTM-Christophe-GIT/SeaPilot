@@ -25,12 +25,13 @@ describe('Géométrie de la patte d’oie', () => {
     });
 });
 
-it('garde la cotation de chaque matériel, y compris les inconnues, sans addition ni coefficient implicite', () => {
+it('distingue la CRM estimée et celle du registre sans additionner les matériels', () => {
   const item: Equipment = { id: 1, service: 1, assignment: 1, kind: 'towing', reference: 'R1', description: 'Essai', swl: '4 t' };
   const row = { ...marker('line'), items: [item, { ...item, id: 2, mbl: '15 tf' }] };
   expect(markerCapacity(row)).toBe('4 t / pièce');
-  expect(markerBreaking(row)).toBe('- / 15 tf');
-  expect(markerBreaking({ ...row, items: [item] })).toBe('');
+  expect(markerBreaking(row)).toBe('≈ 20 tf / 15 tf');
+  expect(markerBreaking({ ...row, items: [item] })).toBe('≈ 20 tf');
+  expect(markerBreaking({ ...row, items: [{ ...item, swl: '' }] })).toBe('');
 });
 
 it('distingue les catégories de remorques et les codes personnalisés sans deviner la fibre', () => {

@@ -5,7 +5,7 @@ import { marker, newTowingPlan, type Equipment, type Marker } from './towingPlan
 import { trainStrength } from './towingStrength';
 
 function item(id: number, mbl?: string): Equipment {
-  return { id, kind: 'towing', reference: 'R' + id, description: 'Essai', service: 1, assignment: 1, mbl, swl: '1 t' };
+  return { id, kind: 'towing', reference: 'R' + id, description: 'Essai', service: 1, assignment: 1, mbl, swl: '' };
 }
 
 const winch = { ...marker('winch'), breaking: '2 tf' };
@@ -41,7 +41,7 @@ describe('Résistance théorique d’une ligne en traction statique', () => {
   it.each(['', '0 tf', '0,0 kN', '-3 tf', '1e6 tf', '2', '15 t', '10 kn', '8 m', '10 tf / 15 tf',
     '10 tf / pièce', '1 2 tf', '1,2.3 tf', 'CMU 12 tf', '5 tf env.', 'Infinity tf', '9'.repeat(310) + ' tf'])(
     'ne fournit aucune valeur pour « %s »', breaking => {
-      const result = trainStrength([{ ...marker('hook'), breaking, capacity: '12 tf' }, tow]);
+      const result = trainStrength([{ ...marker('hook'), breaking, capacity: '' }, tow]);
       expect(result.tonnes).toBeUndefined();
       expect(result.reason).toMatch(/MBL.*Croc/);
     },
@@ -114,7 +114,7 @@ describe('Projection de la patte d’oie symétrique', () => {
     expect(trainStrength([bridle(), junctionShackle('port'), plate, tow]).reason).toMatch(/MBL manquante.*bâbord/);
   });
 
-  it('ne transpose pas la MBL axiale d’une manille à la jonction des deux brins', () => {
+  it('refuse une jonction hors du registre de levage malgré une charge manuelle', () => {
     const connector = { ...junctionConnector('shackle'), items: [item(20, '16 tf')], breaking: '15 tf' };
     const outlet = { ...junctionShackle(), breaking: '9 tf' };
     const result = trainStrength([bridle(), connector, outlet, tow]);
@@ -148,7 +148,8 @@ describe('Projection de la patte d’oie symétrique', () => {
     expect(reason([])).toMatch(/deux brins/);
     expect(reason([shackle, shackle])).toMatch(/deux brins/);
     expect(reason([{ ...shackle, kind: 'towing' }])).toMatch(/deux brins/);
-    for (const bridleMbl of [undefined, 0, -1, NaN, Infinity]) expect(reason([{ ...shackle, bridleMbl }])).toMatch(/deux brins/);
+    expect(reason([{ ...shackle, bridleMbl: undefined, mbl: undefined, swl: '' }])).toMatch(/manquante/);
+    for (const bridleMbl of [0, -1, NaN, Infinity]) expect(reason([{ ...shackle, bridleMbl }])).toMatch(/deux brins/);
     for (const bridleMblAngle of [0, -1, NaN, 180]) expect(reason([{ ...shackle, bridleMblAngle }])).toMatch(/limite fabricant invalide/);
     const labels = strengthLabels({ ...newTowingPlan('LE ROZEL'), markers: rows([]), secondTrain: rows([shackle]),
       layout: { lines: [{}, { angle: 150 }] } });

@@ -37,7 +37,28 @@
 .lifting-custom-checks { display: grid; gap: 10px; }
 .lifting-custom-checks label { display: grid; gap: 4px; }
 .lifting-custom-checks label span { overflow-wrap: anywhere; }
-.lifting-bridle-rating { border-block: 1px solid var(--sp-border); }
-.lifting-bridle-rating summary { cursor: pointer; padding: 12px 0; font-size: 13px; font-weight: 600; color: var(--sp-heading); }
-.lifting-bridle-rating .lifting-form-grid { padding-bottom: 12px; }
-.lifting-bridle-rating summary:focus-visible { outline: 2px solid var(--sp-focus); }
+.lifting-rating-help {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-space-2);
+  margin-top: var(--sp-space-1);
+}
+.lifting-rating-help small { overflow-wrap: anywhere; }
+.lifting-item .lifting-cmu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-2) var(--sp-space-3);
+  width: auto;
+  max-width: 40%;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .lifting-item .lifting-cmu { flex-direction: column; gap: var(--sp-space-1); }
+  .lifting-item .lifting-cmu span { display: inline; margin-right: var(--sp-space-1); }
+}
+@media (max-width: 680px) {
+  .lifting-item .lifting-cmu { flex: 1 1 100%; max-width: 100%; margin-left: 0; flex-direction: row; gap: var(--sp-space-2); }
+  .lifting-item .lifting-row-actions { flex-wrap: wrap; }
+}

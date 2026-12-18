@@ -107,6 +107,13 @@ describe('exportTowingPlan', () => {
     ]);
   });
 
+  it.each([{ length_m: 60 }, { mbl_factor: 4 }])('refuse une valeur du registre modifiée après aperçu (%o)', async patch => {
+    const { displayed, fresh, plan } = fixture();
+    Object.assign(fresh.items[0], patch);
+    await expect(exportTowingPlan(client, plan, displayed, {}, 'pdf')).rejects.toThrow(/matériel modifié/);
+    expect(downloadLiftingCertificate).not.toHaveBeenCalled();
+  });
+
   it.each([{ bridle_mbl_tonnes: 8 }, { bridle_mbl_angle_deg: 45 }, { bridle_mbl_tonnes: null }])(
     'bloque l’export lorsque la valeur fabricant de jonction a changé sur le deuxième remorqueur (%o)', async patch => {
       const { displayed, second, freshSecond, plan } = twoTugs();

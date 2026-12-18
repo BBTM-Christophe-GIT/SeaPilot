@@ -1,3 +1,4 @@
+import { componentLoad, forceLabel, loadLabel, validAdjustment, type LoadAdjustment } from './towingLoads';
 import { isSecondTug, type SecondTug } from './towingSecondTugModel';
 import type { TowingPlanItem } from './towingPlanQueries';
 import { isTowedDrawing, type TowedDrawing } from '../projects/projectTowedDrawings';
@@ -19,6 +20,9 @@ export interface Equipment {
   description: string;
   swl: string;
   mbl?: string;
+  factor?: number;
+  lengthM?: number;
+  adjustment?: LoadAdjustment;
   // Resultant load documented for the two-leg configuration, in tf.
   bridleMbl?: number;
   bridleMblAngle?: number;
@@ -64,6 +68,7 @@ export interface Marker {
   details: string;
   capacity: string;
   breaking: string;
+  factor?: number;
   lengthM?: number;
   bridle?: Bridle;
   manualSymbol?: boolean;
@@ -199,6 +204,7 @@ export function equipmentSnapshot(item: TowingPlanItem): Equipment {
     id: item.id, reference: item.reference, kind: item.kind, service: item.service_version ?? 1,
     assignment: item.assignment_version ?? 1, description: item.description || item.material_type,
     swl: forceLabel(item.swl_tonnes, 't'), mbl: forceLabel(item.mbl_tonnes, 'tf'),
+    factor: item.mbl_factor ?? 5, lengthM: item.length_m ?? undefined,
     ...(item.kind === 'lifting' && item.bridle_mbl_tonnes != null && {
       bridleMbl: item.bridle_mbl_tonnes, bridleMblAngle: item.bridle_mbl_angle_deg ?? undefined,
     }),
@@ -210,12 +216,14 @@ export function matchEquipment(items: TowingPlanItem[], snapshot: Equipment) {
     && (item.service_version ?? 1) === snapshot.service && (item.assignment_version ?? 1) === snapshot.assignment);
 }
 
-export function selectEquipment(row: Marker, items: Equipment[]): Marker {
-  return { ...row, items, details: '', capacity: '', breaking: '' };
+export function sharedLength(items: Equipment[]) {
+  const values = new Set(items.map(item => item.lengthM).filter(n => n !== undefined));
+  return values.size === 1 ? [...values][0] : undefined;
 }
 
-function forceLabel(value: number | null | undefined, unit: string) {
-  return value == null ? '' : value.toLocaleString('fr-FR', { maximumSignificantDigits: 17 }) + ' ' + unit;
+export function selectEquipment(row: Marker, items: Equipment[]): Marker {
+  return { ...row, items, details: '', capacity: '', breaking: '', factor: undefined,
+    lengthM: row.symbol === 'bridle' ? undefined : sharedLength(items) };
 }
 
 export function markerCapacity(row: Marker) {
@@ -233,12 +241,12 @@ export function bridleRatingLabel(item?: Equipment) {
 }
 
 export function markerBreaking(row: Marker) {
-  if (row.junction) return bridleRatingLabel(row.items[0]);
-  return row.breaking || pieceValues(row, 'mbl');
+  if (row.symbol === 'winch') return row.breaking;
+  return row.breaking || (row.items.length ? pieceValues(row, 'mbl') : loadLabel(row));
 }
 
 function pieceValues(row: Marker, field: 'swl' | 'mbl') {
-  const values = row.items.map(item => item[field] || '-');
+  const values = row.items.map(item => (field === 'swl' ? componentLoad(row, item).capacity : loadLabel(row, item)) || '-');
   if (values.every(value => value === '-')) return '';
   return values.length === 2 && values[0] === values[1] ? values[0] + ' / pièce' : values.join(' / ');
 }
@@ -287,7 +295,8 @@ function validTarget(target: TowTarget) {
 function validRow(row: Marker, index: number) {
   return row && Object.hasOwn(symbols, row.symbol) && Array.isArray(row.items)
     && row.items.length <= 2 && [row.name, row.details, row.capacity, row.breaking].every(field => typeof field === 'string')
-    && (row.lengthM === undefined || (ropeSymbols.some(s => s === row.symbol)
+    && (row.factor === undefined || (Number.isFinite(row.factor) && row.factor >= 1))
+    && (row.lengthM === undefined || (row.symbol !== 'winch' && row.symbol !== 'bridle'
       && Number.isFinite(row.lengthM) && row.lengthM > 0 && row.lengthM <= 100000))
     && (row.symbol !== 'bridle' || index === 0)
     && (row.leg === undefined || (row.symbol === 'shackle' && ['port', 'starboard'].includes(row.leg)))
@@ -298,6 +307,9 @@ function validRow(row: Marker, index: number) {
       && typeof row.bridle === 'object' && !Array.isArray(row.bridle) && !bridleError(row)))
     && row.items.every((item: Equipment) => item && Number.isSafeInteger(item.id)
       && (item.mbl === undefined || typeof item.mbl === 'string')
+      && (item.factor === undefined || (Number.isFinite(item.factor) && item.factor >= 1))
+      && (item.lengthM === undefined || (Number.isFinite(item.lengthM) && item.lengthM > 0 && item.lengthM <= 100000))
+      && validAdjustment(item.adjustment)
       && (item.bridleMbl === undefined || (item.kind === 'lifting' && Number.isFinite(item.bridleMbl) && item.bridleMbl > 0))
       && (item.bridleMblAngle === undefined || (item.bridleMbl !== undefined && Number.isFinite(item.bridleMblAngle)
         && item.bridleMblAngle > 0 && item.bridleMblAngle < 180))

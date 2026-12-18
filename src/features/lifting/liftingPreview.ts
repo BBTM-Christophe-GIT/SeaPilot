@@ -7,12 +7,17 @@ import {
 } from './liftingControls';
 import { BBTM_FLEET_PHOTOS, fleetCatalogThumbnailPath } from '../fleet/fleetPhotoCatalog';
 import { fleetAssetKind } from '../fleet/fleetDisplay';
-import { annualExpiry, canManageLifting, canRemoveLiftingItem, noBridleRating, todayLocal, defaultChecks, INSPECTOR, type LiftingInspection, type LiftingItem, type LiftingVessel, type InspectionEntry } from './liftingModel';
+import { annualExpiry, canManageLifting, defaultLiftingRatings, noBridleRating, todayLocal, defaultChecks, INSPECTOR, type LiftingInspection, type LiftingItem, type LiftingVessel, type InspectionEntry } from './liftingModel';
 
 function validBridleRating(kind: string, load: unknown, angle: unknown) {
   if (load == null) return angle == null;
   return kind === 'lifting' && typeof load === 'number' && Number.isFinite(load) && load > 0
     && (angle == null || (typeof angle === 'number' && angle > 0 && angle < 180));
+}
+
+function validDimensions(length: unknown, factor: unknown) {
+  return (length == null || (typeof length === 'number' && length > 0 && length <= 100000))
+    && typeof factor === 'number' && Number.isFinite(factor) && factor >= 1;
 }
 
 // Independent demonstration data. No customer inventory or signature is bundled into public previews.
@@ -27,6 +32,7 @@ export function createLiftingPreviewClient(options: { roles?: RoleKey[]; inspect
   const vessels = options.fleet ? demoFleetVessels : [demoVessel, secondDemoVessel];
   const roles = options.roles || ['admin'];
   const manager = canManageLifting(roles);
+  const canManageItems = (id: unknown) => manager || (roles.includes('capitaine') && id === vessels[0]?.id);
   const canStart = manager || (roles.includes('capitaine') && Boolean(options.inspectorGrant));
   const denied = () => ({ data: null, error: { message: 'Accès refusé.' } });
   let updatedAt = Date.now();
@@ -54,7 +60,7 @@ export function createLiftingPreviewClient(options: { roles?: RoleKey[]; inspect
       date.setUTCDate(date.getUTCDate() + offset);
       commissioned = date.toISOString().slice(0, 10);
     }
-    Object.assign(item, { mbl_tonnes: null, ...noBridleRating, added_on: commissioned, commissioned_on: commissioned, service_version: 1, assignment_version: 1, inspection_due_on: annualExpiry(commissioned) });
+    Object.assign(item, { ...defaultLiftingRatings, ...noBridleRating, added_on: commissioned, commissioned_on: commissioned, service_version: 1, assignment_version: 1, inspection_due_on: annualExpiry(commissioned) });
   });
   const counters: Record<string, number> = {};
   items.forEach((item) => { const key = `${item.vessel_id}:${item.kind}`; counters[key] = Math.max(counters[key] || 0, Number(item.reference)); });
@@ -106,7 +112,12 @@ export function createLiftingPreviewClient(options: { roles?: RoleKey[]; inspect
     from: (name: keyof typeof tables) => query(tables[name] || []),
     rpc: async (name: string, args: Record<string, unknown> = {}) => {
       if (name === 'lifting_can_start_inspection') return { data: canStart, error: null };
-      if (['delete_lifting_inspection_draft', 'replace_lifting_item'].includes(name) && !manager) return denied();
+      if (name === 'delete_lifting_inspection_draft' && !manager) return denied();
+      if (name === 'lifting_can_manage_items') return { data: canManageItems(args.p_vessel_id), error: null };
+      if (name === 'lifting_transfer_destinations') {
+        if (!canManageItems(args.p_source_vessel_id)) return denied();
+        return { data: vessels.filter((vessel) => vessel.id !== args.p_source_vessel_id && fleetAssetKind(vessel) === 'vessel'), error: null };
+      }
       if (name === 'save_lifting_matrix_category') {
         if (!manager) return denied();
         const suppliedCode = typeof args.p_accessory_code === 'string' ? args.p_accessory_code : null;
@@ -154,7 +165,7 @@ export function createLiftingPreviewClient(options: { roles?: RoleKey[]; inspect
         return { data: structuredClone(saved), error: null };
       }
       if (name === 'transfer_lifting_item') {
-        if (!manager) return denied();
+        if (!canManageItems(args.p_source_vessel_id)) return denied();
         const item = items.find((row) => row.id === args.p_id);
         const destination = vessels.find((row) => row.id === args.p_target_vessel_id);
         if (!item?.active || !destination || ('active' in destination && destination.active === false) || destination.company_id !== item.company_id || fleetAssetKind(destination) !== 'vessel') return denied();
@@ -179,36 +190,41 @@ export function createLiftingPreviewClient(options: { roles?: RoleKey[]; inspect
       if (name === 'replace_lifting_item') {
         const item = items.find((row) => row.id === args.p_id);
         const date = String(args.p_commissioned_on);
-        if (!item?.active || item.service_version !== args.p_service_version || !date || date > todayLocal() || date < (item.commissioned_on || '')) return denied();
+        if (!item?.active || !canManageItems(item.vessel_id) || item.service_version !== args.p_service_version || !date || date > todayLocal() || date < (item.commissioned_on || '')) return denied();
         const mbl = args.p_mbl_tonnes ?? null;
         if (mbl !== null && (typeof mbl !== 'number' || !Number.isFinite(mbl) || mbl <= 0)) return denied();
+        const length_m = args.p_length_m ?? null;
+        const mbl_factor = args.p_mbl_factor ?? 5;
+        if (!validDimensions(length_m, mbl_factor)) return denied();
         const rating = { bridle_mbl_tonnes: args.p_bridle_mbl_tonnes ?? null, bridle_mbl_angle_deg: args.p_bridle_mbl_angle_deg ?? null };
         if (!validBridleRating(item.kind, rating.bridle_mbl_tonnes, rating.bridle_mbl_angle_deg)) return denied();
         const uploaded = (args.p_certificates || []) as UploadedLiftingCertificate[];
         if (!uploaded.length && certificates.some((file) => file.item_id === item.id && file.service_version === item.service_version)) return { data: null, error: { message: 'Joignez un nouveau certificat pour remplacer les pièces jointes existantes.' } };
         const version = (item.service_version || 1) + 1;
         if (uploaded.some((file) => !file.storage_path.startsWith(`${item.company_id}/${item.vessel_id}/${item.id}/${version}/`) || !files.has(file.storage_path))) return denied();
-        Object.assign(item, { mbl_tonnes: mbl, ...rating, commissioned_on: date, replaced_on: date, last_control_on: null, service_version: (item.service_version || 1) + 1, inspection_due_on: annualExpiry(date) });
+        Object.assign(item, { length_m, mbl_factor, mbl_tonnes: mbl, ...rating, commissioned_on: date, replaced_on: date, last_control_on: null, service_version: (item.service_version || 1) + 1, inspection_due_on: annualExpiry(date) });
         certificates.push(...uploaded.map((file) => ({ ...file, id: crypto.randomUUID(), item_id: item.id, service_version: version, created_at: new Date().toISOString() })));
         return { data: null, error: null };
       }
       if (name === 'lifting_available_vessels') return { data: vessels, error: null };
       if (name === 'save_lifting_item') {
-        if (args.p_id && !manager) return denied();
         const draft = args.p_item as Partial<LiftingItem>;
         if (draft.mbl_tonnes != null && (!Number.isFinite(draft.mbl_tonnes) || draft.mbl_tonnes <= 0)) return denied();
         const old = items.find((i) => i.id === args.p_id);
+        if (args.p_id && (!old || old.vessel_id !== args.p_vessel_id || !canManageItems(old.vessel_id) || (!manager && !old.active))) return denied();
         if (old && draft.service_version != null && old.service_version !== draft.service_version) return denied();
         const kind = String(args.p_kind);
         const rating = { ...old, ...draft };
+        if (old?.kind !== kind) Object.assign(rating, noBridleRating);
+        if (!validDimensions(rating.length_m, rating.mbl_factor ?? 5)) return denied();
         if (!validBridleRating(kind, rating.bridle_mbl_tonnes, rating.bridle_mbl_angle_deg)) return denied();
         const selected = categories.find((row) => row.accessory_code === draft.accessory_code);
         if (isCustomLiftingCategory(draft.accessory_code) && (!selected?.name_fr || kind !== 'lifting')) return denied();
         if (selected?.name_fr) draft.material_type = selected.name_fr;
         const counterKey = `${args.p_vessel_id}:${kind}`;
         const reference = old && old.kind === kind ? old.reference : String(counters[counterKey] = (counters[counterKey] || 0) + 1);
-        if (old) Object.assign(old, draft, { reference, kind, updated_at: nextUpdatedAt() });
-        else items.push({ ...items[0], mbl_tonnes: null, ...noBridleRating, ...draft, reference, id: Math.max(0, ...items.map((item) => item.id))+1, vessel_id: Number(args.p_vessel_id), kind,
+        if (old) Object.assign(old, old.kind !== kind ? noBridleRating : {}, draft, { reference, kind, updated_at: nextUpdatedAt() });
+        else items.push({ ...items[0], ...defaultLiftingRatings, ...noBridleRating, ...draft, reference, id: Math.max(0, ...items.map((item) => item.id))+1, vessel_id: Number(args.p_vessel_id), kind,
           added_on: todayLocal(), commissioned_on: draft.commissioned_on || todayLocal(), last_control_on: null,
           replaced_on: null, service_version: 1, assignment_version: 1, updated_at: nextUpdatedAt(), inspection_due_on: annualExpiry(todayLocal()),
         } as LiftingItem);
@@ -216,9 +232,8 @@ export function createLiftingPreviewClient(options: { roles?: RoleKey[]; inspect
       }
       if (name === 'set_lifting_item_active') {
         if (args.p_active !== true && args.p_active !== false) return denied();
-        if (args.p_active ? !manager : !canRemoveLiftingItem(roles)) return denied();
         const item = items.find((i) => i.id === args.p_id);
-        if (!item) return denied();
+        if (!item || (args.p_active ? !manager : !canManageItems(item.vessel_id))) return denied();
         item.active = args.p_active;
         return { data: null, error: null };
       }

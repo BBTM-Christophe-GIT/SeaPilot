@@ -175,13 +175,13 @@ describe('equipment transfers in isolated preview and client UI fixtures', () =>
 
   // These are client-side affordance fixtures, not evidence of production RLS;
   // the SQL transfer tests exercise the corresponding authenticated accounts.
-  it.each(ROLE_KEYS.flatMap((role) => kinds.map((kind) => ({ role, kind }))))('shows $kind transfer commands only for office UI profile $role', async ({ role, kind }) => {
+  it.each(ROLE_KEYS.flatMap((role) => kinds.map((kind) => ({ role, kind }))))('limits $kind transfer commands to authorized profiles · $role', async ({ role, kind }) => {
     const client = createLiftingPreviewClient({ roles: [role] });
     const original = await transferable(client, kind);
     renderInventory(client, kind, [role]);
     await screen.findByRole('heading', { name: original.description });
     const commands = screen.queryAllByRole('button', { name: /^Transférer \d+$/ });
-    if (role === 'capitaine' || role === 'marin') {
+    if (role === 'marin') {
       expect(commands).toHaveLength(0);
       await expect(transferLiftingItem(client, original, secondDemoVessel.id)).rejects.toMatchObject({ message: 'Accès refusé.' });
     } else expect(commands).toHaveLength((await fetchLiftingRegister(client, demoVessel.id, kind)).items.filter((item) => item.active).length);

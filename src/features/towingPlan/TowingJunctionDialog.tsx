@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { AppDialog } from '../../components/AppDialog';
 import {
-  bridleAngle, bridleRatingLabel, equipmentSnapshot, marker, ropeSymbols, selectEquipment, symbols,
+  bridleAngle, equipmentSnapshot, marker, ropeSymbols, selectEquipment, sharedLength, symbols,
   type Equipment, type Marker, type RopeSymbol,
 } from './towingPlanModel';
 import { assembleJunction, junctionConnector, junctionParts, junctionShackle, type Junction } from './towingJunction';
-import { junctionRating } from './towingStrength';
+import { junctionRating, planBreaking } from './towingStrength';
+import { loadLabel } from './towingLoads';
 import { itemSymbol, type SymbolMap } from './towingSymbols';
 import { markerLabel, symbolLabel, useSymbolDesigns } from './towingSymbolCatalog';
 import { SymbolSample } from './TowingSymbolSample';
@@ -50,7 +51,7 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
     const suggested = candidates.filter(item => itemSymbol(item, settings) === symbol);
     const others = candidates.filter(item => itemSymbol(item, settings) !== symbol);
     const option = (item: TowingPlanItem) => <option value={item.id} key={item.id}>
-      {item.reference} · {item.description || item.material_type}
+      {item.reference} · {item.description || item.material_type}{item.length_m != null && ' · ' + item.length_m.toLocaleString('fr-FR') + ' m'}
     </option>;
     return <label>{label}
       <select value={value?.id ?? ''} onChange={event => {
@@ -69,7 +70,7 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
     if (!part) return null;
     if (part.items.length > 1) return <small>{title} · {part.items.map(i => i.reference).join(' / ')} · Modifiable depuis le repère.</small>;
     return equipment(title, part.items[0], part.symbol, item => {
-      if (key === 'tow' && part.items.length) length.reset();
+      if (key === 'tow') length.reset(item?.lengthM);
       const symbol = key === 'tow' ? ropeType(item, part.symbol as RopeSymbol) : part.symbol;
       const name = markerLabel(part, {}) === symbols[part.symbol] ? symbols[symbol] : part.name;
       toggle(key, { ...selectEquipment(part, item ? [item] : []), symbol, name, manualSymbol: true });
@@ -85,6 +86,8 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
   const options = ropeSymbols.map(s => <option key={s} value={s}>{symbolLabel(s, designs)}</option>);
   const connector = parts.plate?.junction ?? 'plate';
   const rating = parts.plate?.junction && junctionRating(parts.plate, bridleAngle(parts.bridle));
+  const projected = planBreaking(result[0]);
+  const unequal = parts.port?.lengthM != null && parts.starboard?.lengthM != null && parts.port.lengthM !== parts.starboard.lengthM;
   const plate = symbolLabel('plate', designs);
   const identifyPlate = plate === symbols.plate ? 'Identifier la plaque' : 'Identifier la plaque · ' + plate;
   function leg(side: 'port' | 'starboard') {
@@ -97,7 +100,18 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
         <select value={type} onChange={e => change({ [port ? 'left' : 'right']: e.target.value })}>{options}</select>
       </label><SymbolSample symbol={type}/></div>
       {equipment('Matériel du brin ' + name, parts[side], type,
-        item => change({ [side]: item, [port ? 'left' : 'right']: ropeType(item, type) }))}
+        item => {
+          const other = port ? parts.starboard : parts.port;
+          const previous = parts[side];
+          const pair = [item, other].filter((i): i is Equipment => !!i);
+          const common = sharedLength(pair);
+          const current = parts.bridle.bridle;
+          const update = common != null || (previous?.lengthM != null && previous.lengthM === current?.port)
+            || (item?.lengthM != null && other?.lengthM != null);
+          change({ [side]: item, [port ? 'left' : 'right']: ropeType(item, type),
+            ...(update && { bridle: { ...parts.bridle, bridle: { ...current, port: common, starboard: common } } }) });
+        })}
+      {parts[side] && <small>CRM / MBL · {loadLabel(marker(type), parts[side]) || 'Non renseignée'}</small>}
       {connection(port ? 'portPin' : 'starboardPin', markerLabel(junctionShackle(side), designs), () => junctionShackle(side))}
     </fieldset>;
   }
@@ -125,12 +139,14 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
           : connection('plate', identifyPlate, () => junctionConnector('plate'))}
       </div>
       {rating && <small role="status" className={rating.reason ? 'tp-caution' : 'tp-ok'}>
-        {!parts.plate?.items.length ? 'Sélectionnez une manille du registre de levage avec une charge de rupture à deux brins.'
-          : rating.reason ?? 'Charge de rupture à deux brins du fabricant · ' + bridleRatingLabel(parts.plate.items[0])}
+        {!parts.plate?.items.length ? 'Sélectionnez une manille du registre de levage.'
+          : rating.reason ?? 'Manille de jonction · ' + planBreaking(parts.plate, parts.bridle) + ' · Vérifier le montage avec le fabricant.'}
       </small>}
       <div className="tp-dimensions">{leg('port')}{leg('starboard')}</div>
+      {unequal && <small className="tp-caution">Les longueurs du registre diffèrent. Indiquez la longueur utile commune aux deux brins tendus pour calculer l’angle.</small>}
       <TowingBridleFields row={parts.bridle} onValidityChange={setValidBridle}
         onChange={bridle => change({ bridle: { ...parts.bridle, bridle } })}/>
+      {projected && <strong>CRM dans l’axe des deux brins · {projected}</strong>}
       <fieldset className="tp-geometry">
         <legend>Sortie vers le remorqueur</legend>
         <div className="tp-dimensions">

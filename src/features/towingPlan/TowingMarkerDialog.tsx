@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, Check, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
-import { normalizeFleetName } from '../fleet/fleetDisplay';
+import { TowingEquipmentTree } from './TowingEquipmentTree';
+import { TowingLoadFields } from './TowingLoadFields';
 import type { TowingPlanItem } from './towingPlanQueries';
-import { bridleRatingLabel, equipmentSnapshot, markerBreaking, markerCapacity, markerDetails, matchEquipment, selectEquipment, symbols, type Marker, type SymbolKind } from './towingPlanModel';
+import { equipmentSnapshot, markerDetails, matchEquipment, selectEquipment, sharedLength, symbols, type Marker, type SymbolKind } from './towingPlanModel';
 import { useRopeLength } from './useRopeLength';
 import { TowingBridleFields } from './TowingBridleCard';
 import { junctionParts } from './towingJunction';
@@ -37,12 +38,21 @@ function withSymbol(row: Marker, symbol: SymbolKind): Marker {
 
 export function TowingMarkerDialog({ rows, index, offset, taken, settings, adding, inventory, vessel, onSave, onClose }: Props) {
   const designs = useSymbolDesigns();
-  const [row, setRow] = useState(rows[index]);
+  // Old versions predate length and coefficient snapshots. Read them from
+  // the same service and assignment when opening the editor, without
+  // mutating the saved plan or silently replacing an explicit plan length.
+  const [row, setRow] = useState(() => {
+    const saved = rows[index];
+    if (!saved.items.some(item => item.factor === undefined)) return saved;
+    const items = saved.items.map(item => {
+      const current = item.factor === undefined && matchEquipment(inventory, item);
+      return current ? { ...item, ...equipmentSnapshot(current) } : item;
+    });
+    return { ...saved, items, lengthM: saved.lengthM ?? (saved.symbol !== 'bridle' ? sharedLength(items) : undefined) };
+  });
   // Keep the catalogue label out of the stored marker name until explicitly edited.
   const [editedName, setEditedName] = useState<string>();
   const label = markerLabel(row, designs);
-  const [query, setQuery] = useState('');
-  const [kind, setKind] = useState('');
   const [position, setPosition] = useState(index);
   const winch = row.symbol === 'winch';
   const central = rows[0].symbol === 'bridle' ? junctionParts(rows).plate : undefined;
@@ -52,13 +62,9 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
   const assembled = !!row.legSymbols && row.symbol === 'bridle';
   const movable = movableMarker(row) && !locked;
   const fixedIds = new Set([...taken, ...rows.filter((_, n) => n !== index).flatMap(r => r.items.map(e => e.id))]);
-  const autoSwl = row.items.some(item => item.swl) && !row.capacity;
-  const autoMbl = !!row.junction || (row.items.some(item => item.mbl) && !row.breaking);
   const [validBridle, setValidBridle] = useState(true);
   const length = useRopeLength(row);
   const invalid = !(editedName ?? label).trim() || !validBridle || length.invalid;
-  const matches = inventory.filter(item => (row.junction ? item.kind === 'lifting' : !kind || item.kind === kind)
-    && normalizeFleetName([item.reference, item.description, item.material_type, item.serial_number].join(' ')).includes(normalizeFleetName(query)));
   const remaining = rows.filter((_, n) => n !== index);
 
   function autoSymbol(next: Marker) {
@@ -69,13 +75,13 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
   }
 
   function updateItems(items: Marker['items']) {
-    if (row.items.length) length.reset();
-    const next = selectEquipment(row, items);
-    setRow(row.manualSymbol || locked ? next : autoSymbol(next));
-  }
-
-  function remove(id: number) {
-    updateItems(row.items.filter(e => e.id !== id));
+    const selected = selectEquipment(row, items);
+    const next = row.manualSymbol || locked ? selected : autoSymbol(selected);
+    const common = sharedLength(items);
+    length.reset(common);
+    const updateBridle = next.symbol === 'bridle' && (common != null || items.some(i => i.lengthM != null)
+      || (row.bridle?.port != null && sharedLength(row.items) === row.bridle.port));
+    setRow(updateBridle ? { ...next, bridle: { ...next.bridle, port: common, starboard: common } } : next);
   }
 
   return <AppDialog size={winch ? 'md' : 'lg'} eyebrow={vessel + ' · Repère ' + rep(offset + position + 1)}
@@ -112,49 +118,15 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
       </div>
       {assembled && <small>Modifiez les matériels de chaque brin et leurs raccords dans « Assembler la patte d’oie ».</small>}
       {connector && <small>Pour changer la connexion entre les brins, ouvrez « Assembler la patte d’oie ».</small>}
-      {!winch && !assembled && !manualOnly && <>
-        <div className="tp-line">
-          <label>Rechercher dans les registres<input type="search" value={query} placeholder="N°, description, série…" onChange={e => setQuery(e.target.value)}/></label>
-          {!row.junction && <label>Inventaire<select value={kind} onChange={e => setKind(e.target.value)}>
-            <option value="">Tous les matériels</option><option value="lifting">Accessoires de levage</option><option value="towing">Remorques</option>
-          </select></label>}
-        </div>
-        <div className="tp-selected" aria-live="polite">
-          {row.items.length === 0 && <span>{connector ? 'Choisissez le matériel de jonction.' : 'Choisissez un ou deux matériels pour ce repère.'}</span>}
-          {row.items.map(s => <button key={s.id} type="button" className="sp-button sp-button--secondary" onClick={() => remove(s.id)}>
-            {matchEquipment(inventory, s) ? '' : 'À remplacer · '}Retirer le n° {s.reference}
-          </button>)}
-        </div>
-        <div className="tp-list" role="group" aria-label="Matériels du navire">
-          {!matches.length && <p>Aucun matériel ne correspond à la recherche.</p>}
-          {matches.map(item => {
-            const checked = row.items.some(s => s.id === item.id);
-            const used = fixedIds.has(item.id);
-            const count = item.certificates.length;
-            const snapshot = equipmentSnapshot(item);
-            return <label key={item.id} className="tp-option">
-              <input checked={checked} type="checkbox" disabled={used || (!checked && row.items.length >= (connector ? 1 : 2))}
-                onChange={() => checked ? remove(item.id) : updateItems([...row.items, equipmentSnapshot(item)])}/>
-              <strong>{item.reference}</strong>
-              <span>{item.description || item.material_type}<small>{item.kind === 'lifting' ? 'Levage' : 'Remorque'}{item.serial_number && ' · ' + item.serial_number}{item.swl_tonnes != null && ' · CMU ' + snapshot.swl}
-                {row.junction ? ' · MBL à deux brins ' + (bridleRatingLabel(snapshot) || 'non renseignée') : snapshot.mbl && ' · CRM ' + snapshot.mbl}</small></span>
-              <small className={count ? 'tp-ok' : 'tp-caution'}>{used ? 'Déjà utilisé' : count ? <><Check size={14}/> {count} certificat{count > 1 ? 's' : ''}</> : 'Sans certificat'}</small>
-            </label>;
-          })}
-        </div>
-      </>}
+      {!winch && !assembled && !manualOnly && <TowingEquipmentTree inventory={inventory} row={row}
+        taken={fixedIds} connector={connector} onChange={updateItems}/>}
       {row.symbol === 'bridle' && <TowingBridleFields row={row} onValidityChange={setValidBridle}
         onChange={bridle => setRow({ ...row, bridle, manualSymbol: true })}/>}
       <div className="tp-line">
         <label>Détails du dessin<input value={row.details} maxLength={120} placeholder={markerDetails(row) || 'Caractéristiques à préciser'} onChange={e => setRow({ ...row, details: e.target.value })}/></label>
         {length.field}
       </div>
-      <div className="tp-line">
-        <label>{winch ? 'Traction' : 'CMU / SWL'}<input readOnly={autoSwl} value={markerCapacity(row)} maxLength={18} placeholder="Non renseignée" onChange={e => setRow({ ...row, capacity: e.target.value })}/></label>
-        <label>{winch ? 'Frein' : row.junction ? 'MBL à deux brins' : 'CRM / MBL'}<input readOnly={autoMbl} value={markerBreaking(row)} maxLength={18} placeholder={row.junction ? 'Non renseignée' : winch ? 'Non renseigné' : 'Ex. 12,5 tf ou 120 kN'} onChange={e => setRow({ ...row, breaking: e.target.value })}/></label>
-      </div>
-      {!winch && <small>{row.junction ? 'La charge de rupture à deux brins provient uniquement du registre des accessoires de levage.' : manualOnly ? 'Aucun matériel disponible dans les registres de ce remorqueur. Renseignez les caractéristiques du repère à partir de sa documentation.'
-        : 'Les charges du registre sont reprises par pièce. Le symbole automatique suit le premier matériel. La patte d’oie se place en tête de ligne. Changer de matériel réinitialise les précisions manuelles.'}</small>}
+      <TowingLoadFields row={row} onChange={setRow}/>
     </div>
   </AppDialog>;
 }

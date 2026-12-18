@@ -39,16 +39,22 @@ begin
       spec := '{"material_type":"Manille","description":"MBL onboard","mbl_tonnes":19}';
       equipment := public.save_lifting_item(vessel,'lifting',spec);
       assert (select mbl_tonnes=19 and swl_tonnes is null from public.lifting_inventory where id=equipment);
-      begin
+      if role_name = 'capitaine' then
         perform public.save_lifting_item(vessel,'lifting',spec,equipment);
-        raise exception 'Onboard edit accepted';
-      exception when insufficient_privilege then null;
-      end;
-      begin
         perform public.replace_lifting_item(equipment,1,today,'[]',8);
-        raise exception 'Onboard replacement accepted';
-      exception when insufficient_privilege then null;
-      end;
+        assert (select service_version=2 and mbl_tonnes=8 from public.lifting_inventory where id=equipment);
+      else
+        begin
+          perform public.save_lifting_item(vessel,'lifting',spec,equipment);
+          raise exception 'Marin edit accepted';
+        exception when insufficient_privilege then null;
+        end;
+        begin
+          perform public.replace_lifting_item(equipment,1,today,'[]',8);
+          raise exception 'Marin replacement accepted';
+        exception when insufficient_privilege then null;
+        end;
+      end if;
       execute 'reset role';
       perform set_config('request.jwt.claim.sub','',true);
     end if;

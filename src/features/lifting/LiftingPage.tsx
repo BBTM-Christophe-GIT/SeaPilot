@@ -11,9 +11,10 @@ import { useVesselExpiryCounts } from '../fleet/useVesselExpiryCounts';
 import { LiftingPaperForm } from './LiftingPaperForm';
 import { buildLiftingPaperPdf } from './liftingPaperPdf';
 import { LiftingIcon } from './LiftingIcons';
+import { LiftingItemRatings } from './LiftingBreakingLoadField';
 import { LiftingControlForm, LiftingItemForm, LiftingStartForm } from './LiftingForms';
-import { INSPECTOR, KIND_LABELS, blankItem, liftingDeadline, canManageLifting, canRemoveLiftingItem, entryComplete, entryUnsatisfactory, formatBreakingLoad, formatLiftingDate, type InspectionEntry, type ItemDraft, type LiftingInspection, type LiftingItem, type LiftingKind, type LiftingVessel } from './liftingModel';
-import { deleteLiftingInspectionDraft, downloadLiftingReport, fetchLiftingCanStart, fetchLiftingInspectionCategories, replaceLiftingItem, fetchInspectionEntries, fetchLiftingRegister, fetchLiftingPaperInventory, fetchLiftingVessels, fetchLiftingVesselExpiryCounts, loadLiftingStamp, publishLiftingInspection, saveInspectionEntries, saveLiftingInspectionCategory, saveLiftingItem, setLiftingItemActive, startLiftingInspection, transferLiftingItem } from './liftingQueries';
+import { INSPECTOR, KIND_LABELS, blankItem, liftingDeadline, canManageLifting, entryComplete, entryUnsatisfactory, formatLiftingDate, type InspectionEntry, type ItemDraft, type LiftingInspection, type LiftingItem, type LiftingKind, type LiftingVessel } from './liftingModel';
+import { deleteLiftingInspectionDraft, downloadLiftingReport, fetchLiftingCanStart, fetchLiftingInspectionCategories, fetchLiftingItemAccess, fetchLiftingTransferDestinations, replaceLiftingItem, fetchInspectionEntries, fetchLiftingRegister, fetchLiftingPaperInventory, fetchLiftingVessels, fetchLiftingVesselExpiryCounts, loadLiftingStamp, publishLiftingInspection, saveInspectionEntries, saveLiftingInspectionCategory, saveLiftingItem, setLiftingItemActive, startLiftingInspection, transferLiftingItem } from './liftingQueries';
 import { buildLiftingPdf, liftingReportFilename, saveLiftingBlob } from './liftingPdf';
 import { accessoryDefinition, applicableCodes, applyLiftingCategory, groupByAccessory, inspectionCategories, liftingCategoryCode, type LiftingInspectionCategoryRow, type LiftingMatrixCategoryDraft } from './liftingControls';
 import { LiftingFilters } from './LiftingFilters';
@@ -71,7 +72,7 @@ export function LiftingPage({ client, roles, section = 'lifting' }: { client?: S
   const db = client || (context?.previewMode ? previewClient : context?.client) || supabase;
   const currentRoles = roles || context?.roles || [];
   const manager = canManageLifting(currentRoles);
-  const canRemoveItem = canRemoveLiftingItem(currentRoles);
+  const captain = !manager && currentRoles.includes('capitaine');
   const currentSection = LIFTING_SECTIONS.find((item) => item.key === section)!;
   const [vessels, setVessels] = useState<LiftingVessel[]>([]);
   const [vesselId, setVesselId] = useState(context?.liftingVesselId || 0);
@@ -103,9 +104,13 @@ export function LiftingPage({ client, roles, section = 'lifting' }: { client?: S
   const mounted = useRef(true);
   const companyId = vessels.find((candidate) => candidate.id === vesselId)?.company_id || 0;
   const actorId = context?.userId || String(context?.currentPerson?.id || '');
-  const transferContext = useRef({ db, vesselId, section, manager, companyId, actorId });
-  transferContext.current = { db, vesselId, section, manager, companyId, actorId };
   const today = useLiftingToday();
+  const [captainGrant, setCaptainGrant] = useState<{ db: SupabaseClient; actorId: string; vesselId: number; today: string }>();
+  const canManageItems = manager || (captain && captainGrant?.db === db && captainGrant.actorId === actorId
+    && captainGrant.vesselId === vesselId && captainGrant.today === today);
+  const [transferVessels, setTransferVessels] = useState<LiftingVessel[]>([]);
+  const transferContext = useRef({ db, vesselId, section, canManageItems, companyId, actorId });
+  transferContext.current = { db, vesselId, section, canManageItems, companyId, actorId };
   const [paperOpen, setPaperOpen] = useState(false);
   const [removeItem, setRemoveItem] = useState<LiftingItem | null>(null);
   const [removeDraft, setRemoveDraft] = useState<LiftingInspection | null>(null);
@@ -135,10 +140,21 @@ export function LiftingPage({ client, roles, section = 'lifting' }: { client?: S
   const setNavigationBlocked = context?.setLiftingNavigationBlocked;
 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; transferPending.current = null; }; }, []);
+  // Reading another register does not grant management of its equipment.
+  useEffect(() => {
+    let cancelled = false;
+    setCaptainGrant(undefined);
+    if (!captain || !vesselId || section === 'crane') return;
+    fetchLiftingItemAccess(db, vesselId).then((allowed) => {
+      if (!cancelled && allowed) setCaptainGrant({ db, actorId, vesselId, today });
+    }).catch((e) => { if (!cancelled) setError(messageOf(e)); });
+    return () => { cancelled = true; };
+  }, [db, vesselId, section, actorId, captain, today]);
   useEffect(() => {
     setTransferItem(null);
+    setTransferVessels([]);
     if (transferPending.current) { transferPending.current = null; setBusy(false); }
-  }, [db, vesselId, section, manager, companyId, actorId]);
+  }, [db, vesselId, section, canManageItems, companyId, actorId]);
 
   useEffect(() => {
     setNavigationBlocked?.(busy || dirty);
@@ -193,6 +209,7 @@ export function LiftingPage({ client, roles, section = 'lifting' }: { client?: S
     finally { if (id === requestId.current) setLoading(false); }
   }
   useEffect(() => {
+    setReplacement(null); setRemoveItem(null); setEditor(null);
     setMatrixOpen(false); setMatrixError(''); setReport(null); setDirty(false); setEntries([]); setItems([]); setInspections([]); setError(''); setNotice(''); setQuery(''); setAccessoryType(''); setYear('');
     void reload();
     return () => { requestId.current += 1; };
@@ -259,14 +276,32 @@ export function LiftingPage({ client, roles, section = 'lifting' }: { client?: S
       else { const rows = await fetchInspectionEntries(db, selected.id); const pdf = await buildLiftingPdf(selected, rows); saveLiftingBlob(pdf.blob, pdf.filename); }
     });
   }
+  function openTransfer(item: LiftingItem) {
+    if (!vessel || !canManageItems) return;
+    setError('');
+    if (manager) {
+      setTransferVessels(vessels);
+      setTransferItem(item);
+      return;
+    }
+    void act(async () => {
+      const destinations = await fetchLiftingTransferDestinations(db, vessel);
+      const current = transferContext.current;
+      if (!mounted.current || !current.canManageItems || current.db !== db || current.actorId !== actorId ||
+        current.section !== item.kind || current.vesselId !== item.vessel_id || current.companyId !== item.company_id) return;
+      setTransferVessels(destinations);
+      setTransferItem(item);
+    });
+  }
+
   async function transferEquipment(targetVesselId: number) {
     const item = transferItem;
     const context = transferContext.current;
-    const destination = vessels.find((candidate) => candidate.id === targetVesselId && candidate.id !== item?.vessel_id && candidate.company_id === item?.company_id && candidate.active !== false && fleetAssetKind(candidate) === 'vessel');
-    if (busy || transferPending.current || !manager || !item?.active || !destination || context.db !== db || context.vesselId !== item.vessel_id || context.section !== item.kind || context.companyId !== item.company_id || context.actorId !== actorId || !context.manager) return;
+    const destination = transferVessels.find((candidate) => candidate.id === targetVesselId && candidate.id !== item?.vessel_id && candidate.company_id === item?.company_id && candidate.active !== false && fleetAssetKind(candidate) === 'vessel');
+    if (busy || transferPending.current || !canManageItems || !item?.active || !destination || context.db !== db || context.vesselId !== item.vessel_id || context.section !== item.kind || context.companyId !== item.company_id || context.actorId !== actorId || !context.canManageItems) return;
     if (!items.some((candidate) => candidate.id === item.id && candidate.updated_at === item.updated_at && candidate.active)) { setError('Le matériel a changé. Fermez cette fenêtre et rechargez le registre avant de le transférer.'); return; }
     const request = {};
-    const isCurrent = () => mounted.current && transferPending.current === request && transferContext.current.db === db && transferContext.current.vesselId === item.vessel_id && transferContext.current.section === item.kind && transferContext.current.companyId === item.company_id && transferContext.current.actorId === actorId && transferContext.current.manager;
+    const isCurrent = () => mounted.current && transferPending.current === request && transferContext.current.db === db && transferContext.current.vesselId === item.vessel_id && transferContext.current.section === item.kind && transferContext.current.companyId === item.company_id && transferContext.current.actorId === actorId && transferContext.current.canManageItems;
     transferPending.current = request; setBusy(true); setError(''); setNotice('');
     try {
       await transferLiftingItem(db, item, destination.id);
@@ -317,15 +352,22 @@ export function LiftingPage({ client, roles, section = 'lifting' }: { client?: S
           {loading ? <p className="lifting-empty" role="status">Chargement du registre…</p> : view === 'inventory' ? <>
             <LiftingFilters items={inventoryItems} query={query} type={accessoryType} onQuery={setQuery} onType={setAccessoryType} count={filtered.length} context="inventaire" />
             <div className="lifting-filter"><label className="lifting-toggle"><input type="checkbox" checked={showInactive} onChange={(e) => { setShowInactive(e.target.checked); setAccessoryType(''); }} /> Inclure les matériels supprimés</label></div>
-            {!filtered.length ? <p className="lifting-empty">{query || accessoryType ? 'Aucun matériel ne correspond aux filtres.' : 'Aucun matériel dans cet inventaire.'}</p> : <>{groupByAccessory(filtered, (item) => item).map((group) => <section key={group.label} className="lifting-accessory-group" aria-label={group.label}><header><div><h3>{group.label}</h3><i lang="en">{group.definition?.en}</i></div><strong>{group.rows.length} matériel{group.rows.length > 1 ? 's' : ''}</strong></header><div className="lifting-item-list">{group.rows.map((item) => <article key={item.id} className={`lifting-item ${item.active ? liftingDeadline(item.inspection_due_on, today) : 'is-inactive'}`}><div className="lifting-id">{item.reference}</div><div className="lifting-item-main"><div className="lifting-item-title"><small>{accessoryLabel(item)}{!item.active ? ' · Supprimé de l’inventaire actif' : ''}</small><h3>{item.description}</h3></div><div className="lifting-item-metadata"><p>{item.location || 'Emplacement non renseigné'}{item.serial_number && ` · N° ${item.serial_number}`}</p><p className="lifting-lifecycle">Visite annuelle{item.commissioned_on && ` · Mise en service : ${formatLiftingDate(item.commissioned_on)}`}{item.last_control_on && ` · Dernier contrôle : ${formatLiftingDate(item.last_control_on)}`}</p>{item.active && <LiftingDueBadge date={item.inspection_due_on} today={today} />}</div><div className="lifting-item-details"><LiftingCertificates client={db} item={item} /><LiftingSourceDetails item={item} /></div></div><div className="lifting-cmu">
-              <div><span>CMU</span><strong>{item.swl_tonnes === null ? '—' : `${item.swl_tonnes} t`}</strong></div>
-              <div><span title="Charge de rupture minimale">MBL</span><strong>{formatBreakingLoad(item.mbl_tonnes) || '—'}</strong></div>
-              {item.bridle_mbl_tonnes != null && <div>
-                <span title="Charge de rupture de la manille de jonction">MBL 2 brins</span>
-                <strong>{formatBreakingLoad(item.bridle_mbl_tonnes)}</strong>
-                {item.bridle_mbl_angle_deg != null && <span>≤ {String(item.bridle_mbl_angle_deg).replace('.', ',')}°</span>}
-              </div>}
-            </div>{(manager || (canRemoveItem && item.active)) && <div className="lifting-row-actions">{manager && item.active && <button type="button" className="sp-button sp-button--secondary lifting-transfer-button" aria-label={`Transférer ${item.reference}`} disabled={busy} onClick={() => { setError(''); setTransferItem(item); }}><ArrowRightLeft size={16} aria-hidden="true" />Transférer</button>}{manager && item.active && <button className="lifting-icon-button" title="Remplacer" aria-label={`Remplacer ${item.reference}`} disabled={busy} onClick={() => { setError(''); setReplacement(item); }}><RefreshCw size={17} /></button>}{manager && <button className="lifting-icon-button" title="Modifier" aria-label={`Modifier ${item.reference}`} disabled={busy || !catalogForCompany || Boolean(catalogForCompany.error)} onClick={() => { setError(''); setEditor({ id: item.id, draft: { ...item } }); }}><Pencil size={17} /></button>}{item.active && canRemoveItem ? <button className="lifting-icon-button" aria-label={`Supprimer ${item.reference}`} disabled={busy} onClick={() => { setError(''); setRemoveItem(item); }}><Trash2 size={17} /></button> : manager && !item.active ? <button className="lifting-icon-button" aria-label={`Restaurer ${item.reference}`} disabled={busy} onClick={() => void act(async () => { await setLiftingItemActive(db, item.id, true); setExpiryRevision((revision) => revision + 1); await reload(); })}><RotateCcw size={17} /></button> : null}</div>}</article>)}</div></section>)}</>}
+            {!filtered.length ? <p className="lifting-empty">{query || accessoryType ? 'Aucun matériel ne correspond aux filtres.' : 'Aucun matériel dans cet inventaire.'}</p> : <>{groupByAccessory(filtered, (item) => item).map((group) => <section key={group.label} className="lifting-accessory-group" aria-label={group.label}><header><div><h3>{group.label}</h3><i lang="en">{group.definition?.en}</i></div><strong>{group.rows.length} matériel{group.rows.length > 1 ? 's' : ''}</strong></header><div className="lifting-item-list">{group.rows.map((item) => <article key={item.id} className={`lifting-item ${item.active ? liftingDeadline(item.inspection_due_on, today) : 'is-inactive'}`}><div className="lifting-id">{item.reference}</div><div className="lifting-item-main"><div className="lifting-item-title"><small>{accessoryLabel(item)}{!item.active ? ' · Supprimé de l’inventaire actif' : ''}</small><h3>{item.description}</h3></div><div className="lifting-item-metadata"><p>{item.location || 'Emplacement non renseigné'}{item.serial_number && ` · N° ${item.serial_number}`}</p><p className="lifting-lifecycle">Visite annuelle{item.commissioned_on && ` · Mise en service : ${formatLiftingDate(item.commissioned_on)}`}{item.last_control_on && ` · Dernier contrôle : ${formatLiftingDate(item.last_control_on)}`}</p>{item.active && <LiftingDueBadge date={item.inspection_due_on} today={today} />}</div><div className="lifting-item-details"><LiftingCertificates client={db} item={item} /><LiftingSourceDetails item={item} /></div></div><LiftingItemRatings item={item} />
+            {(manager || (canManageItems && item.active)) && <div className="lifting-row-actions">
+              {item.active && <>
+                <button type="button" className="sp-button sp-button--secondary lifting-transfer-button" aria-label={`Transférer ${item.reference}`}
+                  disabled={busy} onClick={() => openTransfer(item)}><ArrowRightLeft size={16} aria-hidden="true" />Transférer</button>
+                <button type="button" className="lifting-icon-button" title="Remplacer" aria-label={`Remplacer ${item.reference}`}
+                  disabled={busy} onClick={() => { setError(''); setReplacement(item); }}><RefreshCw size={17} /></button>
+              </>}
+              <button type="button" className="lifting-icon-button" title="Modifier" aria-label={`Modifier ${item.reference}`}
+                disabled={busy || !catalogForCompany || Boolean(catalogForCompany.error)}
+                onClick={() => { setError(''); setEditor({ id: item.id, draft: { ...item } }); }}><Pencil size={17} /></button>
+              {item.active ? <button type="button" className="lifting-icon-button" aria-label={`Supprimer ${item.reference}`}
+                disabled={busy} onClick={() => { setError(''); setRemoveItem(item); }}><Trash2 size={17} /></button>
+                : <button type="button" className="lifting-icon-button" aria-label={`Restaurer ${item.reference}`} disabled={busy}
+                  onClick={() => void act(async () => { await setLiftingItemActive(db, item.id, true); setExpiryRevision((revision) => revision + 1); await reload(); })}><RotateCcw size={17} /></button>}
+            </div>}</article>)}</div></section>)}</>}
           </> : <>
             <div className="lifting-filter">
               <label>Année<select value={year} onChange={(e) => setYear(e.target.value)}>
@@ -362,7 +404,7 @@ export function LiftingPage({ client, roles, section = 'lifting' }: { client?: S
       categories={categories} loading={!catalogForCompany} busy={busy}
       initialCategoryCode={missingChecklistItem ? liftingCategoryCode(missingChecklistItem) : undefined}
       error={catalogForCompany?.error || matrixError} onClose={() => setMatrixOpen(false)} onSave={saveMatrixCategory} />}
-    {editor && section !== 'crane' && <LiftingItemForm initial={editor.draft} kind={section} busy={busy} error={error}
+    {editor && (!editor.id || canManageItems) && section !== 'crane' && <LiftingItemForm initial={editor.draft} kind={section} busy={busy} error={error}
       categories={categories} onClose={() => { setEditor(null); setError(''); }} onSave={(draft) => void act(async () => { const targetKind = accessoryDefinition(draft.material_type)?.code === 'TL' ? 'towing' : 'lifting'; await saveLiftingItem(db, vesselId, targetKind, draft, editor.id); setExpiryRevision((revision) => revision + 1); setEditor(null); if (targetKind !== section) { context?.setLiftingVesselId?.(vesselId); navigate(`/modules/lifting/${LIFTING_SECTIONS.find((item) => item.key === targetKind)!.path}`); return; } await reload(); setNotice('Matériel enregistré.'); })} />}
     {paperOpen && section !== 'crane' && <LiftingPaperForm vessels={vessels} initialVesselId={vesselId} initialKind={section} busy={busy} error={error} onClose={() => { setPaperOpen(false); setError(''); }} onDownload={(selectedVesselId, kind, includeNotice) => void act(async () => {
       const current = await fetchLiftingPaperInventory(db, selectedVesselId, kind);
@@ -377,8 +419,8 @@ export function LiftingPage({ client, roles, section = 'lifting' }: { client?: S
       if (selectedVesselId !== vesselId) setVesselId(selectedVesselId);
       else await reload();
     })} />}
-    {replacement && manager && <LiftingReplaceForm client={db} item={replacement} busy={busy} error={error} onClose={() => { setReplacement(null); setError(''); }} onSave={(date, files, mbl, rating) => void act(async () => { await replaceLiftingItem(db, replacement, date, files, mbl, rating); setExpiryRevision((revision) => revision + 1); setReplacement(null); await reload(); setNotice('Matériel remplacé. La visite annuelle repart de la nouvelle mise en service.'); })} />}
-    {transferItem && manager && section !== 'crane' && <LiftingTransferDialog key={`${transferItem.id}:${transferItem.vessel_id}:${transferItem.updated_at}`} item={transferItem} vessels={vessels} busy={busy} error={error} onClose={() => { if (!busy && !transferPending.current) { setTransferItem(null); setError(''); } }} onTransfer={transferEquipment} />}
+    {replacement && canManageItems && <LiftingReplaceForm client={db} item={replacement} busy={busy} error={error} onClose={() => { setReplacement(null); setError(''); }} onSave={(date, files, ratings) => void act(async () => { await replaceLiftingItem(db, replacement, date, files, ratings); setExpiryRevision((revision) => revision + 1); setReplacement(null); await reload(); setNotice('Matériel remplacé. La visite annuelle repart de la nouvelle mise en service.'); })} />}
+    {transferItem && canManageItems && section !== 'crane' && <LiftingTransferDialog key={`${transferItem.id}:${transferItem.vessel_id}:${transferItem.updated_at}`} item={transferItem} vessels={transferVessels} busy={busy} error={error} onClose={() => { if (!busy && !transferPending.current) { setTransferItem(null); setError(''); } }} onTransfer={transferEquipment} />}
     {removeDraft && manager && <AppDialog title="Supprimer le brouillon ?" icon={<Trash2 size={22} />} isBusy={busy} onClose={() => { setRemoveDraft(null); setError(''); void reload(); }} footer={<><button type="button" className="secondary-button" disabled={busy} onClick={() => { setRemoveDraft(null); setError(''); void reload(); }}>Annuler</button><button type="button" className="primary-button lifting-delete-button" disabled={busy} onClick={() => void act(async () => {
       await deleteLiftingInspectionDraft(db, removeDraft);
       const remaining = inspections.filter((inspection) => inspection.id !== removeDraft.id);
@@ -390,7 +432,7 @@ export function LiftingPage({ client, roles, section = 'lifting' }: { client?: S
       <p>Ce brouillon et les saisies de contrôle qu’il contient seront définitivement supprimés. L’inventaire des matériels sera conservé.</p>
       {error && <p role="alert" className="lifting-error">{error}</p>}
     </AppDialog>}
-    {removeItem && canRemoveItem && <AppDialog title={`Supprimer le matériel ${removeItem.reference} ?`} onClose={() => { setRemoveItem(null); setError(''); }} isBusy={busy} footer={<><button className="secondary-button" disabled={busy} onClick={() => setRemoveItem(null)}>Annuler</button><button className="primary-button" disabled={busy} onClick={() => void act(async () => { await setLiftingItemActive(db, removeItem.id, false); setExpiryRevision((revision) => revision + 1); setRemoveItem(null); await reload(); setNotice('Matériel retiré de l’inventaire actif.'); })}>Supprimer de l’inventaire</button></>}><p>Le matériel sera retiré des prochains contrôles. Les rapports existants seront conservés et le matériel pourra être restauré.</p>{error && <p role="alert" className="lifting-error">{error}</p>}</AppDialog>}
+    {removeItem && canManageItems && <AppDialog title={`Supprimer le matériel ${removeItem.reference} ?`} onClose={() => { setRemoveItem(null); setError(''); }} isBusy={busy} footer={<><button className="secondary-button" disabled={busy} onClick={() => setRemoveItem(null)}>Annuler</button><button className="primary-button" disabled={busy} onClick={() => void act(async () => { await setLiftingItemActive(db, removeItem.id, false); setExpiryRevision((revision) => revision + 1); setRemoveItem(null); await reload(); setNotice('Matériel retiré de l’inventaire actif.'); })}>Supprimer de l’inventaire</button></>}><p>Le matériel sera retiré des prochains contrôles. Les rapports existants seront conservés et le matériel pourra être restauré.</p>{error && <p role="alert" className="lifting-error">{error}</p>}</AppDialog>}
     {publishOpen && report && <AppDialog title="Finaliser et classer le rapport" onClose={() => { setPublishOpen(false); setError(''); }} isBusy={busy} footer={<>
       <button className="secondary-button" disabled={busy} onClick={() => setPublishOpen(false)}>Annuler</button>
       <button className="primary-button" disabled={busy} onClick={() => void act(async () => {
