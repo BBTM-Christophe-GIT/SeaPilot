@@ -54,8 +54,112 @@ function fixture() {
   return { displayed, fresh, plan };
 }
 
+function twoTugs() {
+  const { displayed, fresh, plan } = fixture();
+  const second = structuredClone(displayed);
+  second.vessel = { ...displayed.vessel, id: 9, name: 'LE ROZEL', acronym: 'RZL' };
+  second.latestInspection = { ...displayed.latestInspection!, id: 31, vessel_id: 9,
+    vessel_snapshot: second.vessel, storage_path: 'test/report-rzl.pdf' };
+  second.items = second.items.map(item => ({
+    ...item, vessel_id: 9, id: item.id + 10, reference: 'R' + item.id,
+    certificates: item.certificates.slice(0, 1).map(file => ({
+      ...file, id: 'rzl', item_id: item.id + 10, storage_path: 'test/rzl.png', file_name: 'rzl.png',
+    })),
+  }));
+  const freshSecond = structuredClone(second);
+  vi.mocked(fetchTowingPlanVessels).mockResolvedValue([displayed.vessel, second.vessel]);
+  vi.mocked(fetchTowingPlanInventory).mockImplementation(async (_, vessel) => vessel.id === 9 ? freshSecond : fresh);
+  plan.secondTug = { kind: 'fleet', id: 9, name: 'LE ROZEL', lengthM: 21, beamM: 7, side: 'port', offset: 0 };
+  plan.extraLines = [[marker('wire')]];
+  plan.secondTrain = [
+    { ...marker('bridle'), items: [equipmentSnapshot(second.items[1])] },
+    { ...marker('shackle'), junction: 'shackle', items: [equipmentSnapshot(second.items[0])] },
+    marker('winch'),
+  ];
+  return { displayed, second, freshSecond, plan };
+}
+
 describe('exportTowingPlan', () => {
   beforeEach(() => vi.resetAllMocks());
+
+  it('joint les deux registres et leurs propres certificats par repère puis un seul document APAVE', async () => {
+    const { displayed, second, plan } = twoTugs();
+    const pdf = await PDFDocument.create();
+    pdf.addPage();
+    const apave = await pdf.save();
+    vi.mocked(loadTowingAssets).mockImplementation(async (_, id) => id === 8 ? { apave } : {});
+    vi.mocked(downloadLiftingReport).mockResolvedValue(new Blob([new Uint8Array(apave)]));
+    const warnings = towingPlanWarnings(plan, displayed, { apave }, second).join(' ');
+    expect(warnings).toContain('Repère 8 (R18) — certificat non fourni');
+    expect(warnings).toContain('Ligne 1 — plaque triangulaire');
+    expect(warnings).not.toContain('Ligne 3 — plaque triangulaire');
+    const result = await exportTowingPlan(client, plan, displayed, { apave }, 'zip', second);
+    expect(fetchTowingPlanInventory).toHaveBeenCalledWith(client, second.vessel);
+    expect(downloadLiftingReport).toHaveBeenCalledWith(client, 'test/report-rzl.pdf');
+    expect(vi.mocked(downloadLiftingCertificate).mock.calls.map(([, certificate]) => certificate.id)).toEqual(['a', 'b', 'rzl']);
+    const zip = await JSZip.loadAsync(await result.blob.arrayBuffer());
+    expect(Object.keys(zip.files)).toEqual([
+      '01 - Plan de remorquage.pdf', '02 - Repère 1 - A17 - Manilles - SUROIT - premier.pdf',
+      '03 - Repère 1 - A17 - Manilles - SUROIT - second.pdf', '04 - Repère 9 - R17 - Manilles - LE ROZEL - rzl.pdf',
+      '05 - Inventaire - Registre des Accessoires de Levage - SUROIT.pdf', '06 - Registre des Accessoires de Levage - SUROIT - LEV-26.pdf',
+      '07 - Inventaire - Registre des Accessoires de Levage - LE ROZEL.pdf', '08 - Registre des Accessoires de Levage - LE ROZEL - LEV-31.pdf',
+      '09 - APAVE.pdf',
+    ]);
+  });
+
+  it('refuse un registre secondaire manquant, celui du premier navire ou un équipement pris sur le mauvais navire', async () => {
+    const { displayed, second, plan } = twoTugs();
+    await expect(exportTowingPlan(client, plan, displayed, {}, 'pdf')).rejects.toThrow('registre du deuxième');
+    await expect(exportTowingPlan(client, plan, displayed, {}, 'pdf', displayed)).rejects.toThrow('registre du deuxième');
+    plan.secondTrain![1].items = [equipmentSnapshot(displayed.items[0])];
+    await expect(exportTowingPlan(client, plan, displayed, {}, 'zip', second)).rejects.toThrow('Repère 9 (A17)');
+    expect(fetchTowingPlanInventory).not.toHaveBeenCalled();
+    expect(downloadLiftingCertificate).not.toHaveBeenCalled();
+  });
+
+  it.each(['affectation', 'certificat', 'rapport', 'navire', 'société', 'accès'])(
+    'contrôle les deux inventaires avant tout téléchargement en cas de changement du second (%s)', async change => {
+      const { displayed, second, freshSecond, plan } = twoTugs();
+      if (change === 'affectation') freshSecond.items[0].assignment_version = 4;
+      if (change === 'certificat') freshSecond.items[0].certificates[0].storage_path = 'test/other.png';
+      if (change === 'rapport') freshSecond.latestInspection!.revision = 2;
+      if (change === 'navire') freshSecond.latestInspection!.vessel_id = 8;
+      if (change === 'société') freshSecond.vessel.company_id = 20;
+      if (change === 'accès') vi.mocked(fetchTowingPlanVessels).mockResolvedValue([displayed.vessel]);
+      await expect(exportTowingPlan(client, plan, displayed, {}, 'pdf', second)).rejects.toThrow(/Rechargez|disponible/);
+      expect(downloadLiftingCertificate).not.toHaveBeenCalled();
+      expect(downloadLiftingReport).not.toHaveBeenCalled();
+      expect(loadTowingAssets).not.toHaveBeenCalled();
+    },
+  );
+
+  it('ne reprend aucun inventaire pour un remorqueur générique et rejette tout emprunt au premier', async () => {
+    const { displayed, second, plan } = twoTugs();
+    plan.secondTug = { kind: 'generic', name: 'Portuaire', lengthM: 22, beamM: 7, side: 'port', offset: 0 };
+    plan.secondTrain = [{ ...marker('wire'), items: [equipmentSnapshot(displayed.items[0])] }, marker('winch')];
+    await expect(exportTowingPlan(client, plan, displayed, {}, 'zip', second)).rejects.toThrow(/générique/);
+    plan.secondTrain[0].items = [];
+    vi.mocked(fetchTowingPlanInventory).mockResolvedValue({ ...displayed, latestInspection: null });
+    displayed.latestInspection = null;
+    const { blob } = await exportTowingPlan(client, plan, displayed, {}, 'zip', second);
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    expect(fetchTowingPlanInventory).toHaveBeenCalledExactlyOnceWith(client, displayed.vessel);
+    expect(Object.keys(zip.files).join(' ')).not.toMatch(/LE ROZEL|Repère 8/);
+    expect(downloadLiftingReport).not.toHaveBeenCalled();
+  });
+
+  it('n’annexe pas le registre du remorqueur de flotte lorsque son train est désactivé', async () => {
+    const { displayed, second, plan } = twoTugs();
+    delete plan.secondTrain;
+    const pdf = await PDFDocument.create();
+    pdf.addPage();
+    vi.mocked(downloadLiftingReport).mockResolvedValue(new Blob([new Uint8Array(await pdf.save())]));
+    const { blob } = await exportTowingPlan(client, plan, displayed, {}, 'zip', second);
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    expect(fetchTowingPlanInventory).toHaveBeenCalledExactlyOnceWith(client, displayed.vessel);
+    expect(downloadLiftingReport).toHaveBeenCalledExactlyOnceWith(client, 'test/report.pdf');
+    expect(Object.keys(zip.files).join(' ')).not.toMatch(/LE ROZEL|LEV-31/);
+  });
 
   it('numérote aussi les certificats des autres lignes et contrôle le dessin du remorqué', async () => {
     const { plan, displayed, fresh } = fixture();

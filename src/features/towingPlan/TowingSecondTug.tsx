@@ -15,13 +15,14 @@ interface Props {
   hasDrawing?: boolean;
   disabled: boolean;
   onChange: (secondTug?: SecondTug) => void;
+  onTrain?: () => void;
 }
 
 type Views = Pick<Awaited<ReturnType<typeof fetchVesselGear>>, 'planPath' | 'profilePath'>;
 
 const fallbackBeam = (lengthM: number) => Math.min(lengthM, Math.max(.001, Math.round(lengthM * 360) / 1000));
 
-export function TowingSecondTug({ client, vessels, vesselId, plan, hasDrawing, disabled, onChange }: Props) {
+export function TowingSecondTug({ client, vessels, vesselId, plan, hasDrawing, disabled, onChange, onTrain }: Props) {
   const company = vessels.find(v => v.id === vesselId)?.company_id;
   const fleet = useMemo(() => vessels.filter(v => v.company_id === company && v.id !== vesselId && v.active !== false)
     .sort(compareFleetAssets), [company, vessels, vesselId]);
@@ -113,6 +114,9 @@ export function TowingSecondTug({ client, vessels, vesselId, plan, hasDrawing, d
         <button type="button" className="sp-button sp-button--secondary" onClick={() => chooseVessel(missingLength, Number(length))}
           disabled={!catalog?.get(missingLength.id) || !(Number(length) >= .001 && Number(length) <= 10000)}>Ajouter {missingLength.name}</button>
       </> : tug && <>
+        {onTrain && <button className="sp-button sp-button--secondary" type="button" onClick={onTrain}>
+          {plan.secondTrain ? 'Modifier le train du deuxième remorqueur' : 'Créer le train du deuxième remorqueur'}
+        </button>}
         {tug.kind === 'generic' ? <>
           <label>Nom du deuxième remorqueur
             <input maxLength={54} value={name ?? tug.name} onBlur={() => setName(undefined)}

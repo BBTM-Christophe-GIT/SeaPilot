@@ -74,3 +74,22 @@ it('lit les anciennes versions et vérifie les lignes, les positions des vues et
     { view: 'both' }, { gear: [{ x: 2 }] }, { view: 'other' },
   ]) expect(() => readTowingPlan({ ...plan, ...patch }, original.vessel)).toThrow('format du plan');
 });
+
+it('conserve dix repères par navire et refuse les jonctions orphelines et le matériel d’un générique', () => {
+  const first = newTowingPlan('LE ROZEL');
+  const secondTug = { kind: 'generic', side: 'port', offset: 0, name: 'PORT', lengthM: 25, beamM: 9 } as const;
+  const join = { ...marker('shackle'), junction: 'shackle' } as const;
+  const secondTrain = [marker('bridle'), join, ...Array.from({ length: 7 }, () => marker('wire')), marker('winch')];
+  const draft = { ...first, extraLines: [[marker('wire'), marker('line')], [marker('wire'), marker('line')]],
+    secondTug, secondTrain, layout: { lines: [{}, {}, {}, { singleSide: { x: 25, y: 30 } }] } };
+  const load = (patch: object) => readTowingPlan(JSON.parse(JSON.stringify({ ...draft, ...patch })), first.vessel);
+  expect(allMarkers(load({}))).toHaveLength(20);
+  expect(load({}).secondTrain).toEqual(secondTrain);
+  for (const patch of [
+    { secondTug: undefined }, { secondTrain: [] }, { secondTrain: [marker('wire')] },
+    { secondTrain: [join, marker('winch')] }, { secondTrain: [marker('bridle'), join, join, marker('winch')] },
+    { secondTrain: [marker('bridle'), marker('wire'), join, marker('winch')] },
+    { secondTrain: [marker('bridle'), { ...join, items: [{ id: 8, reference: 'R', description: 'M', swl: '' }] }, marker('winch')] },
+    { secondTrain: [marker('bridle'), marker('hook'), ...secondTrain.slice(1)] },
+  ]) expect(() => load(patch)).toThrow('format du plan');
+});

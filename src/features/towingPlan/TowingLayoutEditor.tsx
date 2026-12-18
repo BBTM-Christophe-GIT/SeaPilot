@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { AlignVerticalJustifyCenter, Anchor, Cable, Crosshair, Minus, Move, Plus, RotateCcw, ScanSearch, Ship } from 'lucide-react';
 import type { DrawingSources } from './towingDrawingSources';
 import type { Bridle, LineLayout, PlanLayout, Point, TowingDraft } from './towingPlanModel';
@@ -10,7 +10,10 @@ import {
 import { TowingLayoutPaper } from './TowingLayoutPaper';
 import './towingLayout.css';
 
+export type Connections = { place: (line: number) => void };
+
 interface Props {
+  ref?: Ref<Connections>;
   plan: TowingDraft;
   assets: DrawingSources;
   tugLength?: number;
@@ -115,13 +118,12 @@ function Board({ plan, assets, handles, selected, select }: {
   </section>;
 }
 
-export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange, activeGear, onSelectGear, onValidityChange }: Props) {
+export function TowingLayoutEditor({ ref, plan, assets, tugLength, disabled, onChange, activeGear, onSelectGear, onValidityChange }: Props) {
   const [selectedMode, setMode] = useState(0);
   const gearIndex = plan.gear?.findIndex(g => g.id === activeGear) ?? -1;
   const gear = plan.gear?.[gearIndex];
   const pushing = !!plan.layout?.push;
-  const mode = gear ? 3 : pushing && selectedMode === 0 ? 2 : selectedMode;
-  const [requestedLine, setLine] = useState(0);
+  const [requestedLine, setLine] = useState<number | 'second'>(0);
   const [selected, setSelected] = useState(0);
   const layout = plan.layout ?? {};
   const [ratios, setRatios] = useState<Ratios>();
@@ -136,8 +138,22 @@ export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange
   }, [assets, docked]);
 
   const sheet = sheetLayout(plan, ratios ?? {});
-  const line = Math.min(requestedLine, sheet.lanes.length - 1);
+  const last = sheet.lanes.length - 1;
+  const line = requestedLine === 'second' ? (plan.secondTrain ? last : 0)
+    : Math.min(requestedLine, last - Number(!!plan.secondTrain));
   const lane = sheet.lanes[line];
+  const connectionButton = useRef<HTMLButtonElement>(null);
+  useImperativeHandle(ref, () => ({
+    place(index) {
+      setLine(sheet.lanes[index].second ? 'second' : index);
+      setSelected(0);
+      onSelectGear(undefined);
+      setMode(0);
+      connectionButton.current?.focus();
+      connectionButton.current?.scrollIntoView?.({ block: 'center' });
+    },
+  }));
+  const mode = gear ? 3 : pushing && !lane.second && selectedMode === 0 ? 2 : selectedMode;
   const { tow, tug } = sheet;
   const { target } = plan;
   const buoy = target?.kind === 'buoy';
@@ -152,14 +168,16 @@ export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange
     const rows = [...lane.rows];
     rows[0] = { ...rows[0], bridle };
     const lines = sheet.lanes.map((l, i) => i === line ? { ...l.settings, angle: undefined } : l.settings);
-    const extraLines = plan.extraLines?.map((row, i) => i + 1 === line ? rows : row);
-    onChange({ markers: line ? plan.markers : rows, extraLines, layout: { ...layout, lines } });
+    const train = lane.second ? { secondTrain: rows } : line === 0 ? { markers: rows }
+      : { extraLines: plan.extraLines?.map((row, i) => i + 1 === line ? rows : row) };
+    onChange({ ...train, layout: { ...layout, lines } });
   }
   const points: Handle[] = [];
   if (mode === 0) {
     for (const view of [sheet.main, sheet.upper]) {
       if (!view) continue;
-      const { tug, tow } = view;
+      const { tow } = view;
+      const tug = lane.second ? view.second : view.tug;
       const projected = view.lanes[line];
       const prefix = !sheet.upper ? '' : view === sheet.upper ? 'Vue de profil · ' : 'Vue en plan · ';
       const name = prefix + (buoy ? 'Bouée' : 'Remorqué');
@@ -184,13 +202,15 @@ export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange
           });
         }
       }
-      if (tug) points.push({ name: prefix + 'Remorqueur · ' + plan.vessel, point: projected.winch, profile: view.profile,
+      if (tug) points.push({ name: prefix + 'Remorqueur · ' + (lane.second ? plan.secondTug?.name : plan.vessel),
+        point: projected.winch, profile: view.profile,
         move: p => adjust({ [view.profile ? 'tugSide' : 'tug']: imagePoint(tug, p) }) });
     }
   } else if (mode === 1) {
     const vertical = (p: Point) => layout.centered ? lane.settings.rise : decimal(clamp(p.y - lane.rowY, -lane.dy, lane.dy));
     if (lane.parts) points.push({
-      name: 'Plaque triangulaire', point: { x: lane.start - 5, y: lane.y },
+      name: lane.parts.plate?.junction === 'shackle' ? 'Manille de jonction' : 'Plaque triangulaire',
+      point: { x: lane.start - 5, y: lane.y },
       move: p => adjust({ plateOffset: decimal(clamp(p.x + 5 - lane.base, -420, 420)), rise: vertical(p) }),
     });
     else if (!layout.centered) points.push({
@@ -264,13 +284,25 @@ export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange
       <div className="tp-layout-tools">
         <div className="tp-modes" role="group" aria-label="Disposition">
           {modes.map(({ title, icon: Icon }, i) => <button type="button" className="sp-button sp-button--secondary"
-            key={title} disabled={pushing && i === 0} aria-pressed={mode === i} onClick={() => { setSelected(0); onSelectGear(undefined); setMode(i); }}><Icon size={16}/>{title}</button>)}
+            key={title} ref={i === 0 ? connectionButton : undefined} disabled={pushing && !plan.secondTrain && i === 0} aria-pressed={mode === i} onClick={() => {
+              if (pushing && i === 0) setLine('second');
+              setSelected(0);
+              onSelectGear(undefined);
+              setMode(i);
+            }}><Icon size={16}/>{title}</button>)}
           {!!plan.gear?.length && <button type="button" className="sp-button sp-button--secondary" aria-pressed={mode === 3}
             onClick={() => { setSelected(0); onSelectGear(gear?.id ?? plan.gear?.[0].id); }}>Apparaux</button>}
         </div>
         {sheet.lanes.length > 1 && <label>Ligne à régler
-          <select value={line} onChange={e => { setSelected(0); setLine(Number(e.target.value)); }}>
-            {sheet.lanes.map((_, i) => <option key={i} value={i}>{i ? 'Ligne ' + (i + 1) : 'Ligne principale'}</option>)}
+          <select value={line} onChange={e => {
+            const index = Number(e.target.value);
+            setSelected(0);
+            setLine(sheet.lanes[index].second ? 'second' : index);
+          }}>
+            {sheet.lanes.map(({ second }, i) => <option key={i} value={i}>
+              {i ? 'Ligne ' + (i + 1) : 'Ligne principale'}
+              {plan.secondTrain && ' · ' + (second ? plan.secondTug?.name : plan.vessel)}
+            </option>)}
           </select>
         </label>}
         <button type="button" className="sp-button sp-button--secondary" disabled={pushing || !!layout.alongside || sheet.quayFace !== undefined} aria-pressed={!!layout.centered && sheet.quayFace === undefined}
@@ -284,7 +316,8 @@ export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange
         }}><RotateCcw size={15}/>Réinitialiser</button>
       </div>
       {pushing && <div className="tp-layout-hint">
-        En pousseur, le train est présenté séparément. Réglez le contact ou la distance dans Remorqué.
+        {plan.secondTrain ? 'En pousseur, les connexions concernent le deuxième remorqueur. '
+          : 'En pousseur, le train est présenté séparément. '}Réglez le contact ou la distance dans Remorqué.
       </div>}
       {gear && <div className="tp-layout-hint" role="status">Positionnez {String.fromCharCode(65 + gearIndex)} · {gear.name} sur le remorqueur. Les vues se règlent séparément.</div>}
       {sheet.quayFace !== undefined && <div className="tp-layout-hint" role="status">
@@ -314,7 +347,7 @@ export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange
           </strong>}
         </div>
         {lane.parts && <aside className="tp-layout-controls">
-          <TowingBridleCard key={line} rows={lane.rows} angle={angle} manual={manual} onValidityChange={onValidityChange}
+          <TowingBridleCard key={lane.second ? 'second' : line} rows={lane.rows} angle={angle} manual={manual} onValidityChange={onValidityChange}
             onAngle={value => adjust({ angle: value })} onBridle={changeBridle}/>
         </aside>}
       </div>

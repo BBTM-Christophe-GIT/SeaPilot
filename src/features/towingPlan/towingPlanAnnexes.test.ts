@@ -19,12 +19,12 @@ function item(id: number, reference = String(id)): LiftingItem {
   };
 }
 
-async function register(items: LiftingItem[]) {
+async function register(items: LiftingItem[], inspection = report) {
   const entries = items.map((item): InspectionEntry => ({
-    id: item.id, inspection_id: report.id, item_id: item.id, item_snapshot: item, condition: 'pending', observations: '', checks: {},
+    id: item.id, inspection_id: inspection.id, item_id: item.id, item_snapshot: item, condition: 'pending', observations: '', checks: {},
   }));
-  const { blob } = await buildLiftingPdf(report, entries, pixel);
-  return { inspectionId: report.id, entries, bytes: new Uint8Array(await blob.arrayBuffer()) };
+  const { blob } = await buildLiftingPdf(inspection, entries, pixel);
+  return { inspectionId: inspection.id, entries, bytes: new Uint8Array(await blob.arrayBuffer()) };
 }
 
 async function sample(title: string, rotations = [0]) {
@@ -57,6 +57,39 @@ async function input(): Promise<TowingPlanAnnexInput> {
 }
 
 describe('towing plan annexes', () => {
+  it('annote séparément les registres de deux navires qui emploient la même référence et garde APAVE en fin de PDF', async () => {
+    const data = await input();
+    data.register = await register(data.inventory);
+    const secondItem = { ...item(20, data.inventory[1].reference), vessel_id: 9 };
+    const attachedItem = { ...item(21, 'A13'), vessel_id: 9 };
+    const inventory = [secondItem, attachedItem];
+    data.second = {
+      vesselName: 'LANDEMER', inventory,
+      register: await register(inventory, { ...report, id: 33, vessel_id: 9,
+        vessel_snapshot: { ...report.vessel_snapshot, id: 9, name: 'LANDEMER' } }),
+      markers: [
+        { number: 12, item: attachedItem, certificates: [{ fileName: 'A.pdf', bytes: await sample('Deuxième pièce') }] },
+        { number: 11, item: secondItem, certificates: [] },
+      ],
+    };
+    const pages = (await PDFDocument.load(await assembleTowingPlanPdf(data))).getPages().map(content);
+    const firstPages = (await PDFDocument.load(data.register.bytes)).getPageCount();
+    const secondPages = (await PDFDocument.load(data.second.register!.bytes)).getPageCount();
+    expect(pages).toHaveLength(4 + firstPages + secondPages);
+    expect(pages[1]).toContain('Repère 3 - AC-244-01 - Manilles - TEST');
+    expect(pages[2]).toContain('Repère 12 - A13 - Manilles - LANDEMER');
+    expect(pages[3]).toContain('Rapport LEV-8');
+    expect(pages[3]).toContain('03 Tj');
+    expect(pages[3]).not.toContain('11 Tj');
+    const secondRegister = pages[3 + firstPages];
+    expect(secondRegister).toContain('Rapport LEV-33');
+    expect(secondRegister).toContain('11 Tj');
+    expect(secondRegister).toContain('12 Tj');
+    expect(secondRegister).not.toContain('03 Tj');
+    expect(pages.at(-1)).toContain('Annexe finale');
+    expect(pages.join('')).not.toContain('Certificat non fourni');
+  });
+
   it('marks only the identified row on the original SeaPilot layout, including a wrapped historical reference', async () => {
     const data = await input();
     data.register = await register(data.inventory);

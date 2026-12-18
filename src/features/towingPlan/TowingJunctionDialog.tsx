@@ -4,7 +4,7 @@ import {
   equipmentSnapshot, marker, ropeSymbols, selectEquipment, symbols,
   type Equipment, type Marker, type RopeSymbol,
 } from './towingPlanModel';
-import { assembleJunction, junctionParts, junctionShackle, type Junction } from './towingJunction';
+import { assembleJunction, junctionConnector, junctionParts, junctionShackle, type Junction } from './towingJunction';
 import { itemSymbol, type SymbolMap } from './towingSymbols';
 import { markerLabel, symbolLabel, useSymbolDesigns } from './towingSymbolCatalog';
 import { SymbolSample } from './TowingSymbolSample';
@@ -44,6 +44,7 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
   }
 
   function equipment(label: string, value: Equipment | undefined, symbol: Marker['symbol'], update: (item?: Equipment) => void) {
+    if (!inventory.length && !value) return null;
     const candidates = inventory.filter(item => item.id === value?.id || !used.has(item.id));
     const suggested = candidates.filter(item => itemSymbol(item, settings) === symbol);
     const others = candidates.filter(item => itemSymbol(item, settings) !== symbol);
@@ -81,6 +82,7 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
     </div>;
   }
   const options = ropeSymbols.map(s => <option key={s} value={s}>{symbolLabel(s, designs)}</option>);
+  const connector = parts.plate?.junction ?? 'plate';
   const plate = symbolLabel('plate', designs);
   const identifyPlate = plate === symbols.plate ? 'Identifier la plaque' : 'Identifier la plaque · ' + plate;
   function leg(side: 'port' | 'starboard') {
@@ -98,7 +100,7 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
     </fieldset>;
   }
   return <AppDialog size="lg" title="Assembler la patte d’oie" onClose={onClose}
-    description="Les deux brins rejoignent les deux perçages de la plaque. La sortie part du troisième perçage vers le remorqueur."
+    description="Choisissez la pièce qui réunit les deux brins, puis les éléments de liaison vers le remorqueur."
     onSubmit={event => { event.preventDefault(); if (!invalid) onSave(result); }}
     footer={<div className="app-dialog__actions">
       {excess > 0 && <span className="form-error" role="alert">Retirez {excess} repère(s) pour tenir sur la feuille A3.</span>}
@@ -106,13 +108,27 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
       <button type="submit" className="is-primary" disabled={invalid}>Appliquer l’assemblage</button>
     </div>}>
     <div className="tp-fields">
+      <div className="tp-dimensions">
+        <div className="tp-line">
+          <label>Connexion entre les brins
+            <select value={connector} onChange={event => toggle('plate',
+              junctionConnector(event.target.value === 'shackle' ? 'shackle' : 'plate'))}>
+              <option value="plate">{plate}</option>
+              <option value="shackle">{symbolLabel('shackle', designs)}</option>
+            </select>
+          </label>
+          <SymbolSample symbol={connector}/>
+        </div>
+        {connector === 'shackle' ? itemField('plate', 'Matériel · ' + markerLabel(junctionConnector('shackle'), designs))
+          : connection('plate', identifyPlate, () => junctionConnector('plate'))}
+      </div>
+      {connector === 'shackle' && <small className="tp-caution">Vérifiez la résistance de la manille pour ce montage à deux brins. L’estimation de rupture de cette ligne est indisponible.</small>}
       <div className="tp-dimensions">{leg('port')}{leg('starboard')}</div>
       <TowingBridleFields row={parts.bridle} onValidityChange={setValidBridle}
         onChange={bridle => change({ bridle: { ...parts.bridle, bridle } })}/>
       <fieldset className="tp-geometry">
-        <legend>Plaque et sortie vers le remorqueur</legend>
+        <legend>Sortie vers le remorqueur</legend>
         <div className="tp-dimensions">
-          {connection('plate', identifyPlate, () => ({ ...marker('plate'), manualSymbol: true }))}
           {connection('outlet', markerLabel(junctionShackle(), designs), () => junctionShackle())}
           <label>Liaison en sortie
             <select value={parts.tow?.symbol ?? ''} onChange={e => {
@@ -127,7 +143,8 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
           {length.field}
         </div>
       </fieldset>
-      <small>La plaque est toujours dessinée. Cochez « {identifyPlate} » pour lui attribuer un repère et joindre ses certificats. Les deux brins partagent le repère de la patte d’oie.</small>
+      <small>{connector === 'plate' && <>Cochez « {identifyPlate} » pour lui attribuer un repère. </>}
+        Les deux brins partagent le repère de la patte d’oie. La manille de sortie est facultative et possède son propre repère.</small>
     </div>
   </AppDialog>;
 }

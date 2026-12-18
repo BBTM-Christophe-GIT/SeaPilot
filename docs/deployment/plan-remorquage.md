@@ -1,6 +1,6 @@
 # Plan de remorquage
 
-## Accès dans SeaPilot 3.150.0
+## Accès dans SeaPilot 3.151.0
 
 Dans SeaPilot, ouvrir **Opérations → Plan de remorquage** avec un compte administrateur autorisé à accéder aux opérations en mer. Sur un déploiement de prévisualisation Vercel, ouvrir directement `/modules/towingPlan` et se connecter. Le reste de la démo publique utilise ses données fictives et ne présente pas le lien. Le paramètre de démonstration ne déverrouille pas cet écran.
 
@@ -9,7 +9,7 @@ Dans SeaPilot, ouvrir **Opérations → Plan de remorquage** avec un compte admi
 1. Choisir le remorqueur. Son dessin et le document APAVE de la société se chargent automatiquement pour chaque administrateur, y compris sur un navigateur vierge.
 2. Nommer le plan. Les deux inventaires viennent des registres du navire. Le schéma initial est un modèle sans sélection de matériel. Dans **Outils de conception → Vues**, choisir l’orientation du SUROIT à 0° ou à 180° (valeur par défaut des nouveaux plans). Le choix et la position correspondante du repère fixe sont repris dans l’aperçu, chaque version et les deux exports. Les anciennes versions sans orientation gardent le sens d’origine.
 3. Dans **Outils de conception → Train de remorque**, ouvrir les repères numérotés. La recherche porte sur la référence, la désignation, le type et le numéro de série. Un repère peut réunir deux matériels. Un matériel déjà affecté ne peut pas être ajouté ailleurs. Le dernier repère décrit le point fixe du navire. Sur le LANDEMER, ce repère (06 par défaut) reste à l’extrémité du câble sur le dessin de pont, même si sa numérotation change.
-4. Utiliser **+** pour ajouter un repère intermédiaire. Sur chaque repère, les flèches déplacent l’élément vers le haut ou le bas dans sa ligne. La corbeille demande confirmation avant de retirer le repère du plan. Les registres restent intacts. Le point fixe reste en fin de train et la patte d’oie en tête, avec ses raccords. Le schéma, le tableau et les annexes reprennent le nouvel ordre. Un plan comporte au maximum dix repères.
+4. Utiliser **+** pour ajouter un repère intermédiaire. Sur chaque repère, les flèches déplacent l’élément vers le haut ou le bas dans sa ligne. La corbeille demande confirmation avant de retirer le repère du plan. Les registres restent intacts. Le point fixe reste en fin de train et la patte d’oie en tête, avec ses raccords. Le schéma, le tableau et les annexes reprennent le nouvel ordre. Chaque remorqueur dispose de dix repères au maximum, point fixe compris.
 5. Contrôler les détails, les valeurs et unités du tableau. Les précisions manuelles restent propres au plan et sont réinitialisées lors d’un changement de matériel. Le cartouche reprend le remorqueur, l’armateur, la date de création et la version. Le tableau de 131 × 53,5 mm reste en bas à droite.
 6. **Enregistrer** ajoute une version au plan. **Nouveau plan** ouvre une série indépendante. La date de création est fixée au premier enregistrement, heure de Paris.
 7. Vérifier les avertissements puis choisir **PDF unique** ou **PDF séparés**. Le second mode produit une archive ZIP.
@@ -36,7 +36,7 @@ Déployer les sections utiles pour composer le plan. Les modifications apparaiss
 | **Vues** | Choisir les **Vues du remorqueur**, l’orientation du SUROIT et la **Vue du remorqué**. |
 | **Apparaux de levage** | Cocher les **Équipements à afficher** et sélectionner le **Repère à placer**. |
 | **Remorqué** | Rechercher un remorqué ou choisir une bouée, contrôler les longueurs et régler la **Position du remorqueur**. |
-| **Deuxième remorqueur** | Sélectionner un autre navire de la flotte ou ajouter un générique, puis régler sa position. |
+| **Deuxième remorqueur** | Sélectionner un autre navire de la flotte ou un générique, régler sa position et créer son train si nécessaire. |
 | **Quai** | Choisir le côté, l’espacement des bollards et le niveau des ponts sur les profils importés. |
 
 ## Dessins du navire et apparaux
@@ -68,7 +68,7 @@ Dans **Prévisualisation**, les poignées et les outils sont directement disponi
 - **Centrer sur le même axe** aligne le train, le remorqueur et le remorqué ou la bouée dans chaque vue. Plusieurs lignes se répartissent de part et d’autre de l’axe. Les navires et la plaque restent déplaçables horizontalement. Les connexions gardent leur position sur chaque dessin et restent réglables, même hors de l’axe. Désactiver le centrage rétablit les hauteurs manuelles. Enregistrer la version pour conserver ce réglage. L’aperçu et le PDF reprennent le même alignement.
 - **Navires** déplace le remorqueur et le remorqué ou la bouée. En ligne, les dessins conservent un espace pour le train de remorque. À couple, le déplacement règle le décalage longitudinal.
 - **Connexions** permet de positionner le point de connexion du remorqueur. Côté remorqué, placer les deux points de la patte d’oie ou le point unique de la ligne. Chaque ligne a ses propres réglages. Les points suivent le dessin lors des changements de taille ou d’orientation.
-- **Train de remorque** déplace la plaque triangulaire et les jonctions entre éléments. **Rétablir les positions de la ligne** remet la plaque, la hauteur et les jonctions de la ligne sélectionnée à leurs positions initiales dans ce mode.
+- **Train de remorque** déplace la pièce de jonction de la patte d’oie et les jonctions entre éléments. **Rétablir les positions de la ligne** remet la pièce de jonction, la hauteur et les jonctions de la ligne sélectionnée à leurs positions initiales dans ce mode.
 
 La vue du remorqué suit par défaut celle du remorqueur lorsque les deux dessins existent. **Vue du remorqué** permet de choisir indépendamment le plan, le profil ou les deux. En affichage double, le profil est encadré en haut à droite et occupe 30 % de la largeur utile du dessin. Le bouton **Profil** permet de régler ses connexions précisément. Le train reprend les mêmes accessoires que sur la vue en plan, avec un seul brin visible pour la patte d’oie. La bouée possède une silhouette de profil avec ligne de flottaison et œil de connexion. Les repères, l’angle, le tableau et les certificats ne sont comptés qu’une fois.
 
@@ -86,11 +86,20 @@ En pousseur, la feuille présente le train numéroté à droite dans une vue de 
 
 ### Ajouter un deuxième remorqueur
 
-Dans **Deuxième remorqueur**, sélectionner un autre navire BBTM ou **Générique · Remorqueur portuaire**. Le second navire est un élément du plan du premier. Les équipements et certificats restent rattachés au train choisi. Aucune seconde ligne ni répartition d’effort n’est présumée.
+Dans **Deuxième remorqueur**, sélectionner un autre navire BBTM ou **Générique · Remorqueur portuaire**. Le second navire est un élément du plan du premier. Il peut rester sans train, par exemple pour représenter une assistance à couple.
 
 - Un navire de flotte reprend les dessins disponibles pour ce navire. Le plan conserve les références des fichiers privés sélectionnés. Une vue absente utilise une silhouette indicative.
 - Le générique est un schéma original de remorqueur portuaire. Modifier son nom et vérifier ses dimensions indicatives de 28 × 11 m. Il ne représente aucun modèle commercial précis.
-- Choisir le bord, le sens et le décalage. Le deuxième navire se déplace longitudinalement en vue en plan. Les profils sont juxtaposés pour laisser voir les trois coques. Les positions et dimensions sont conservées dans chaque version.
+- Choisir le bord, le sens et le décalage. Le deuxième navire se déplace longitudinalement en vue en plan. En traction avec deux trains, les deux remorqueurs sont disposés sur deux rangées. En profil à quai, les trois ponts restent alignés. Les positions et dimensions sont conservées dans chaque version.
+
+#### Attribuer et régler le deuxième train
+
+1. Dans **Deuxième remorqueur**, sélectionner **Créer le train du deuxième remorqueur**. Dans **Train de remorque**, le nom du navire apparaît sous le titre de chaque ligne. Les repères du second train commencent après ceux du premier, y compris ses lignes supplémentaires.
+2. Modifier les repères sous le nom du deuxième remorqueur. Chaque navire BBTM propose uniquement ses propres accessoires et remorques. Pour le générique, saisir les caractéristiques manuellement. Aucun certificat de la flotte ne lui est attribué.
+3. Utiliser **Placer les connexions** sous la ligne du navire ou la sélectionner dans **Prévisualisation → Connexions → Ligne à régler**. Déplacer les poignées sur le remorqué et le remorqueur dans chaque vue. Pour la patte d’oie, déplacer bâbord et tribord séparément en plan. En profil, une seule poignée déplace les deux brins superposés. Le bouton **Profil** agrandit l’encadré. Les flèches du clavier permettent un réglage fin.
+4. Enregistrer la version. Supprimer le deuxième train conserve le navire. Changer de deuxième remorqueur ou le retirer demande confirmation avant de retirer son train et ses positions. Les versions antérieures restent disponibles.
+
+Les deux tableaux du plan A3 partagent la numérotation des repères. Dans les deux formats d’export, les certificats présents suivent cet ordre, puis viennent les registres des navires BBTM concernés et un seul document APAVE. Chaque inventaire est vérifié de nouveau avant le téléchargement. Les estimations de résistance restent indépendantes.
 
 ### Mettre le remorqueur à couple
 
@@ -121,7 +130,7 @@ Chaque version de plan mémorise le numéro du catalogue utilisé. Les plans ant
 
 Le repère 01, centré au-dessus d’une accolade, désigne les deux brins de la patte d’oie. La légende présente une seule fois chaque symbole dessiné sur les différentes lignes, y compris les matériaux des brins. Avec une patte d’oie, la plaque triangulaire reste dessinée et conserve son éventuel repère dans le tableau, sans entrée distincte dans la légende. La manille est représentée par un corps en lyre et un axe à tête percée dans le sélecteur, la légende et le plan.
 
-**Ajouter une ligne** crée une ligne indépendante et son premier repère. Le bouton **+** complète la ligne sélectionnée. L’A3 accueille trois lignes et dix repères numérotés en tout. Les annexes suivent la numérotation continue. Supprimer une ligne retire ses éléments de cette composition et libère le matériel pour une autre ligne.
+**Ajouter une ligne** crée une ligne indépendante et son premier repère. Le bouton **+** complète la ligne sélectionnée. Le premier remorqueur peut utiliser trois lignes pour un total de dix repères. Le deuxième peut recevoir son propre train de dix repères. Les annexes suivent la numérotation continue. Supprimer une ligne retire ses éléments de cette composition et libère le matériel pour une autre ligne.
 
 **Train de remorque → Symboles** associe un dessin à chaque catégorie de levage ou de remorque, y compris les catégories personnalisées du levage. La correspondance est commune aux administrateurs de la société. Elle s’applique au premier matériel sélectionné pour le repère. Un autre symbole peut être choisi pour ce repère uniquement. La patte d’oie se place en tête de ligne. La plaque triangulaire est une pièce distincte. La légende imprimée explicite la convention graphique locale. [ISO 1964](https://www.iso.org/standard/6692.html) décrit les symboles des plans d’ensemble des navires. Aucune conformité normative des pictogrammes du train de remorque n’est revendiquée.
 
@@ -151,9 +160,11 @@ Comparer ce résultat aux MBL de la plaque, de la manille de sortie et des autre
 
 Dans l’aperçu et les PDF, le milieu de l’axe de chaque manille coïncide avec le centre de son perçage. L’axe reste perpendiculaire au brin ou à la liaison de sortie lorsque l’angle de la patte d’oie change.
 
-Chaque patte d’oie montre une plaque triangulaire à trois perçages à la jonction de ses deux brins. **Assembler la patte d’oie** permet de choisir indépendamment chaque brin et la liaison de sortie, ainsi que les manilles aux trois raccords. Cocher **Identifier la plaque** pour lui attribuer sa propre ligne dans le tableau et l’associer à un accessoire. Une plaque dessinée sans référence ne constitue pas un matériel certifié. La sortie peut aussi rejoindre directement le reste du train. Le premier repère rassemble les deux brins, dans l’ordre bâbord puis tribord. Les raccords ajoutés reçoivent leurs propres repères.
+Dans **Assembler la patte d’oie → Connexion entre les brins**, choisir **Plaque triangulaire** (valeur par défaut des anciens plans) ou **Manille**. La manille de jonction a son propre repère, distinct des éventuelles manilles de brin et de sortie. Changer le type réinitialise la référence et les charges de cette seule pièce. En cas de jonction par manille, l’angle est conservé. Le logiciel suspend l’estimation de cette ligne, car le registre ne documente pas la résistance de la manille pour cette sollicitation à deux brins. Vérifier les conditions du montage auprès du fabricant.
 
-Dans **Prévisualisation**, sélectionner la **Ligne à régler** s’il y en a plusieurs. La carte **Patte d’oie** indique la composition bâbord et tribord, la plaque et les manilles, avec les références renseignées.
+Avec une plaque, le dessin représente les trois perçages. **Assembler la patte d’oie** permet de choisir indépendamment chaque brin et la liaison de sortie, ainsi que les manilles aux trois raccords. Cocher **Identifier la plaque** pour lui attribuer sa propre ligne dans le tableau et l’associer à un accessoire. Une plaque dessinée sans référence ne constitue pas un matériel certifié. La sortie peut aussi rejoindre directement le reste du train. Le premier repère rassemble les deux brins, dans l’ordre bâbord puis tribord. Les raccords ajoutés reçoivent leurs propres repères.
+
+Dans **Prévisualisation**, sélectionner la **Ligne à régler** s’il y en a plusieurs. La carte **Patte d’oie** indique la composition bâbord et tribord, la pièce de jonction et les manilles, avec les références renseignées.
 
 - Dans **Longueur des brins (m)**, saisir la longueur utile d’un seul brin tendu entre le sommet et sa connexion. La même valeur s’applique aux deux brins.
 - Dans **Écartement (m)**, saisir la distance entre les deux points de connexion. La carte calcule l’angle inclus au sommet et le demi-angle de chaque côté de l’axe de la plaque. Ces mesures sont aussi modifiables dans le repère et dans **Assembler la patte d’oie**, où l’on peut préciser la **Limite du montage**.
@@ -178,7 +189,7 @@ Le [rapport du Transport Safety Investigation Bureau de Singapour, note 61](http
 
 ## Déploiement
 
-La version 3.150.0 stocke les options facultatives `layout.push`, `secondTug`, `showStrength` et les longueurs `lengthM` dans le JSON du plan. Aucune nouvelle migration. À l’ouverture d’un ancien plan, conserver le mode de navigation précédent, sans second navire, et afficher par défaut l’estimation du train ou la donnée manquante.
+La version 3.151.0 ajoute au JSON le tableau facultatif `secondTrain` et le champ `junction` de la manille centrale. La dernière entrée de `layout.lines` correspond au second train quand celui-ci est présent. Les positions des deux vues sont stockées séparément. La version 3.150.0 stocke les options facultatives `layout.push`, `secondTug`, `showStrength` et les longueurs `lengthM` dans le JSON du plan. Aucune nouvelle migration. À l’ouverture d’un ancien plan, conserver le mode de navigation précédent, ainsi que le second navire s’il existe, et afficher par défaut l’estimation du train ou la donnée manquante.
 
 La version 3.149.0 ne nécessite aucune nouvelle migration. La mise à couple (`layout.alongside`, `layout.alongsideOffset`) et le quai (`layout.quay`) sont des réglages facultatifs du JSON de chaque version. La longueur commune est enregistrée dans les deux champs existants, `bridle.port` et `bridle.starboard`. Aucune réécriture de l’historique n’est nécessaire.
 
@@ -201,7 +212,7 @@ En prévisualisation Vercel uniquement, si la table est absente, l’application
 ## Recette
 
 - En pousseur, contrôler le contact puis imposer une distance de 8 m. Vérifier les vues en plan et en profil, avec et sans quai, dans l’éditeur et les PDF.
-- Ajouter un remorqueur BBTM puis un générique renommé. Enregistrer et rouvrir chaque version pour contrôler les sources, les noms et la géométrie.
+- Ajouter un remorqueur BBTM puis un générique renommé. Contrôler les deux trains, les jonctions par plaque et manille, les ancrages propres à chaque vue et les annexes. Vérifier le retrait du second train avec et sans confirmation de changement de navire. Enregistrer et rouvrir chaque version pour contrôler les sources, les noms et la géométrie.
 - Renseigner les MBL, vérifier le maillon faible puis masquer l’estimation. Contrôler que la longueur figure dans la nomenclature sans colonne de charge de rupture individuelle.
 
 - Exécuter `pnpm test src/features/towingPlan/ src/features/shell/AppShellSeaOperationsNavigation.test.tsx src/App.test.tsx`, `pnpm check:design` et `pnpm build`.

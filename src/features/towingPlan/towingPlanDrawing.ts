@@ -9,9 +9,9 @@ import { drawQuay } from './towingQuay';
 import { drawEye, drawRope, ropeDiameter } from './towingRopes';
 import { markerLabel, symbolLabel, type SymbolDesigns } from './towingSymbolCatalog';
 import { bowCurves, bowReach, bowStart } from './towingShackle';
-import { bridleDescription, type Junction } from './towingJunction';
+import { bridleDescription, junctionParts, type Junction } from './towingJunction';
 import {
-  allMarkers, bridleAngle, bridleLimitExceeded, markerCapacity, markerDetails,
+  allMarkers, bridleAngle, bridleLimitExceeded, markerCapacity, markerDetails, planLines,
   ropeSymbols, type GearMarker, type Marker, type Point, type RopeSymbol, type SymbolKind, type TowingDraft, type TowTarget,
 } from './towingPlanModel';
 
@@ -190,10 +190,13 @@ function fitting(doc: jsPDF, symbol: SymbolKind, x: number, y: number, w: number
   }
 }
 
-function legend(doc: jsPDF, rows: Marker[], strip: boolean, designs: SymbolDesigns, profileOnly: boolean) {
+function legend(doc: jsPDF, plan: TowingDraft, strip: boolean, designs: SymbolDesigns, profileOnly: boolean) {
+  const rows = allMarkers(plan);
+  const bridles = planLines(plan).filter(line => line[0].symbol === 'bridle');
+  const shackleOnly = bridles.every(line => junctionParts(line).plate?.junction === 'shackle');
   const { text, box, fill, line } = tools(doc);
   const used = new Set(rows.map(row => row.symbol));
-  // The bridle icon already shows its plate. Its inventory row is independent.
+  // The bridle pictogram includes the connector.
   if (used.has('bridle')) used.delete('plate');
   for (const row of rows) {
     if (row.symbol !== 'bridle') continue;
@@ -227,7 +230,8 @@ function legend(doc: jsPDF, rows: Marker[], strip: boolean, designs: SymbolDesig
         line(x + 4, y + s * 3.7, plate.inputX, y + s * plate.offset, .56, sea);
       }
       line(plate.outputX, y, x + 21, y, .78, ink);
-      drawPlate(doc, plate, undefined, profileOnly);
+      if (shackleOnly) shackle(doc, plate.outputX, y, -1, 0, profileOnly ? 4.125 : 6.3, 'outlet', designs.shackle?.image);
+      else drawPlate(doc, plate, undefined, profileOnly);
     } else {
       fitting(doc, kind, x, y, 21, designs);
     }
@@ -370,6 +374,7 @@ function drawBridle(doc: jsPDF, parts: Junction, left: number, plate: ReturnType
   const { length, cos, sin, x: fromX, rise } = profile
     ? { length: inputX - left, cos: 1, sin: 0, x: left, rise: 0 } : legGeometry(lane, left);
   const ry = profile ? 4.2 : Math.min(4.2, (rise + offset) * .75);
+  const pinReach = Math.min(legReach, length * .56);
   const pins: Array<{ hole: Point; axis: Point; sign: number }> = [];
   const legs = (profile ? [0] : [-1, 1]).map(sign => {
     const symbol = bridle.legSymbols?.[sign > 0 ? 1 : 0];
@@ -391,7 +396,7 @@ function drawBridle(doc: jsPDF, parts: Junction, left: number, plate: ReturnType
     const axis = direct && anchor ? { x: (anchor.x - hx) / distance, y: (anchor.y - hy) / distance }
       : { x: -cos * rotated.cos - sign * sin * rotated.sin, y: -cos * rotated.sin + sign * sin * rotated.cos };
     if (pin) pins.push({ hole: { x: hx, y: hy }, axis, sign });
-    const reach = pin ? legReach : 0;
+    const reach = pin ? pinReach : 0;
     const start = { x: hx + reach * axis.x, y: hy + reach * axis.y };
     if (anchor) {
       bridleStart = Math.min(bridleStart, anchor.x);
@@ -430,9 +435,13 @@ function drawBridle(doc: jsPDF, parts: Junction, left: number, plate: ReturnType
         .ellipse(tail + rx, 0, rx, Math.min(ry - thickness / 2, rx * .7), 'S');
     });
   }
-  drawPlate(doc, rotated, designs.plate?.image, profile);
+  if (parts.plate?.junction === 'shackle') {
+    // The leg ends touch opposite sides of the bow. Pivot the shackle about
+    // the pin on the outgoing line, keeping the same anchor as the plate.
+    shackle(doc, outputX, y, -rotated.cos, -rotated.sin, profile ? outputX - inputX : 10.1, 'outlet', designs.shackle?.image);
+  } else drawPlate(doc, rotated, designs.plate?.image, profile);
   for (const pin of pins) {
-    shackle(doc, pin.hole.x, pin.hole.y, pin.axis.x, pin.axis.y, legReach,
+    shackle(doc, pin.hole.x, pin.hole.y, pin.axis.x, pin.axis.y, pinReach,
       pin.sign < 0 ? 'port' : 'starboard', designs.shackle?.image);
   }
   if (parts.outlet) shackle(doc, plate.outputX, y, 1, 0, outletReach, 'outlet', designs.shackle?.image);
@@ -459,28 +468,29 @@ function drawBridle(doc: jsPDF, parts: Junction, left: number, plate: ReturnType
   }
   function pinLeader(side: number) {
     const pin = pins.find(p => p.sign === side || profile);
-    return pin ? { x: pin.hole.x + pin.axis.x * legReach / 2 + side * pin.axis.y * 4.4,
-      y: pin.hole.y + pin.axis.y * legReach / 2 - side * pin.axis.x * 4.4 } : { x: inputX, y };
+    return pin ? { x: pin.hole.x + pin.axis.x * pinReach / 2 + side * pin.axis.y * 4.4,
+      y: pin.hole.y + pin.axis.y * pinReach / 2 - side * pin.axis.x * 4.4 } : { x: inputX, y };
   }
   const [plateX, plateY] = point(plate.cx - .4, y - (parts.outlet ? 6.4 : 4.2));
   return {
-    bridleStart, bridleEnd: point(inputX - (portPin || starboardPin ? legReach * cos : 0), y)[0],
+    bridleStart, upperEnd: a, bridleEnd: point(inputX - (portPin || starboardPin ? pinReach * cos : 0), y)[0],
     bridleTop, port: pinLeader(-1), starboard: pinLeader(1), plateX, plateY,
   };
 }
 
-function bridleBrace(doc: jsPDF, left: number, right: number, top: number, depth: number) {
+function bridleBrace(doc: jsPDF, left: number, right: number, top: number, depth: number, slope = 0) {
   const centre = (left + right) / 2;
   const h = depth / 2;
   const base = top + h;
+  const start = base - slope / 2, end = base + slope / 2;
   doc.setDrawColor(blue).setLineWidth(.48).setLineJoin('round')
-    .moveTo(left, base + h)
-    .curveTo(left, base, left + h, base, left + 2 * h, base)
+    .moveTo(left, start + h)
+    .curveTo(left, start, left + h, start, left + 2 * h, start)
     .lineTo(centre - 2 * h, base)
     .curveTo(centre - h, base, centre - .4 * h, base, centre, top)
     .curveTo(centre + .4 * h, base, centre + h, base, centre + 2 * h, base)
-    .lineTo(right - 2 * h, base)
-    .curveTo(right - h, base, right, base, right, base + h)
+    .lineTo(right - 2 * h, end)
+    .curveTo(right - h, end, right, end, right, end + h)
     .stroke().setLineJoin('miter');
 }
 
@@ -496,15 +506,16 @@ function drawTrains(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, designs: 
   lanes.forEach((lane, index) => {
     const { parts, start, y } = lane;
     const { x: winchX, y: winchY } = detailOnly ? { x: end, y } : lane.winch;
-    const main = index === 0;
+    const main = index === 0 || lane.second;
     const buoy = plan.target?.kind === 'buoy';
     const connect: Connector | undefined = tow && ((endY, key) => view.side && parts
       ? profileBridleAnchor(tow, lane.settings, y, buoy, view.center, view.span)
       : towAnchor(tow, lane.settings, key, view.side, endY, buoy, view.center, view.span));
     const hasQuay = sheet.quayFace !== undefined && !detailOnly && view.deck == null;
     const minY = hasQuay && sheet.quayAbove ? (paired ? 101 : 67) : 0;
-    const tagY = Math.max(minY, paired ? (single ? 105 : lane.rowY - (lanes.length === 2 ? 25 : 17))
-      : y - (single ? 71 : lanes.length === 2 ? 39 : 27));
+    const compact = lanes.length === 4;
+    const tagY = Math.max(minY, paired ? (single ? 105 : lane.rowY - (lanes.length === 2 ? 25 : compact ? 13 : 17))
+      : y - (single ? 71 : lanes.length === 2 ? 39 : compact ? 19 : 27));
     const elbow = tagY + (paired ? 7 : single ? 14 : 9);
     const classic = !detailOnly && !paired && single && !!parts && !connect;
     if (classic) {
@@ -514,7 +525,7 @@ function drawTrains(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, designs: 
     }
     function leader(tagX: number, px: number, py: number, position: 'top' | 'bottom' | 'gap' | 'port' = 'top') {
       const betweenViews = position === 'gap';
-      const radius = !paired && single && !detailOnly && !connect && !betweenViews ? 5.7 : 4.3;
+      const radius = !paired && single && !detailOnly && !connect && !betweenViews ? 5.7 : compact ? 3.3 : 4.3;
       const bottom = position === 'bottom';
       const below = paired ? lane.rowY + (single ? 43 : lanes.length === 2 ? 19 : 11)
         : y + (single ? 56 : lanes.length === 2 ? 26 : 15.5);
@@ -530,23 +541,34 @@ function drawTrains(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, designs: 
       badge(number++, tagX, top, radius, true);
     }
     const plate = plateGeometry(start - 5, y, 1.2);
-    const lineStart = parts?.outlet ? plate.outputX + outletReach : parts ? plate.cx + 7.2 : start;
-    if (annotated && !single) text('LIGNE ' + String(index + 1).padStart(2, '0'), end - 2, y + 11, 8, true, detail, 'right');
-    // Only selected hardware receives a number. The plate is always drawn.
+    const lineStart = parts?.outlet ? plate.outputX + outletReach : parts?.plate?.junction ? plate.outputX : parts ? plate.cx + 7.2 : start;
+    if (annotated && !single) {
+      const vessel = lane.second ? plan.secondTug?.name : plan.vessel;
+      const label = 'LIGNE ' + String(index + 1).padStart(2, '0') + (plan.secondTrain ? ' · ' + vessel : '');
+      text(label, end - 2, y + (compact ? 6 : 9), 8, true, lane.second ? sea : detail, 'right', (end - start) * .5);
+    }
+    // Only selected hardware receives a number.
     const p = parts && drawBridle(doc, parts, left, plate, lane, designs, connect, annotated, view.side);
     if (annotated && parts && p) {
       // Span both legs from the eyes to the junction, before the hardware callouts.
-      const radius = classic ? 5.7 : 4.3;
+      const radius = classic ? 5.7 : compact ? 3.3 : plan.secondTrain ? 3.8 : 4.3;
       // Keep the brace readable even for near-vertical legs.
       const braceStart = Math.max(sheet.formation?.push ? left : 14, Math.min(p.bridleStart, p.bridleEnd - (classic ? 44 : 33)));
-      const centre = (braceStart + p.bridleEnd) / 2;
+      // When two bridles leave the same hull, follow the lower one's
+      // incoming leg. A horizontal badge would otherwise cover the eye.
+      const slanted = !!plan.secondTrain && lane.order > 0 && p.upperEnd && p.upperEnd.y < y - 15;
+      const startX = slanted ? Math.min(p.bridleEnd - 24, p.upperEnd!.x + 3) : braceStart;
+      const centre = (startX + p.bridleEnd) / 2;
       const depth = single ? 5.2 : 2.8;
-      const top = Math.max(tagY + radius + 1.4, p.bridleTop - depth - 4.5);
-      if (top > tagY + radius + 2) line(centre, tagY + radius + .3, centre, top, .35, blue);
-      bridleBrace(doc, braceStart, p.bridleEnd, top, depth);
-      badge(number++, centre, tagY, radius, true);
+      const slope = slanted ? Math.min(y - 15 - p.upperEnd!.y, (p.bridleEnd - startX) * .55) : 0;
+      const limitY = slanted ? p.upperEnd!.y + slope / 2 - 7 : p.bridleTop - depth - 2;
+      const badgeY = plan.secondTrain ? Math.max(54, Math.min(tagY, limitY - radius - 1)) : tagY;
+      const top = Math.max(badgeY + radius + 1, slanted ? limitY : p.bridleTop - depth - 4.5);
+      if (top > badgeY + radius + 2) line(centre, badgeY + radius + .3, centre, top, .35, blue);
+      bridleBrace(doc, startX, p.bridleEnd, top, depth, slope);
+      badge(number++, centre, badgeY, radius, true);
       // The reference image sits by the number. Preserve the measured angle and selectable hardware.
-      if (designs.bridle?.image) symbolImage(doc, 'bridle', designs.bridle.image, centre - radius - 6, tagY, 10, 7);
+      if (designs.bridle?.image) symbolImage(doc, 'bridle', designs.bridle.image, centre - radius - 6, badgeY, 10, 7);
       // Rotate the leader tips with the hardware, leaving the numbered
       // badges in their own slots so the plate cannot overlap the outlet.
       if (parts.portPin) leader(plate.cx - (classic ? 16 : 12), p.port.x, p.port.y, 'port');
@@ -602,7 +624,8 @@ function drawTrains(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, designs: 
     });
     if (main && annotated) {
       const underHull = hasQuay && sheet.quayAbove && !!view.tug;
-      leader(winchX, winchX, winchY, underHull ? 'bottom' : paired ? 'gap' : 'top');
+      if (plan.secondTrain) leader(detailOnly ? end - 1 : end + 6, winchX, winchY, underHull && lane.order === lanes.length - 1 ? 'bottom' : 'top');
+      else leader(winchX, winchX, winchY, underHull ? 'bottom' : paired ? 'gap' : 'top');
     }
     else if (view.tug) doc.setFillColor(blue).circle(winchX, winchY, .84, 'F');
   });
@@ -685,16 +708,23 @@ function inset(doc: jsPDF, scale: number | undefined, draw: () => void) {
 
 // At berth the space between hulls is too narrow for numbered fittings.
 // Project the connections on the hulls and dimension the assembly separately.
-function alongsideLinks(doc: jsPDF, view: Projection, designs: SymbolDesigns) {
+function alongsideLinks(doc: jsPDF, view: Projection, designs: SymbolDesigns, secondOnly: boolean) {
   const tow = view.tow;
   if (!tow) return;
   for (const lane of view.lanes) {
+    if (secondOnly && !lane.second) continue;
     const { winch, parts } = lane;
     const anchor = (key: 'port' | 'starboard' | 'single') => connectionAnchor(tow, view, lane, key, false);
     const rope = lane.rows.map(row => material(row.symbol)).find(Boolean);
     let outlet = anchor('single');
     let axis = 0;
-    if (parts) {
+    if (parts && view.side) {
+      const point = profileBridleAnchor(tow, lane.settings, lane.y, false, view.center, view.span);
+      outlet = { x: (winch.x + point.x) / 2, y: (winch.y + point.y) / 2 };
+      axis = Math.atan2(winch.y - point.y, winch.x - point.x);
+      connection(doc, outlet, point, parts.bridle.legSymbols?.[0], designs);
+      connectionPoint(doc, point);
+    } else if (parts) {
       const a = anchor('port'), b = anchor('starboard');
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       // Keep the plate on the perpendicular bisector as the user drags
@@ -717,7 +747,11 @@ function alongsideLinks(doc: jsPDF, view: Projection, designs: SymbolDesigns) {
     if (parts) {
       const dx = Math.cos(axis), dy = Math.sin(axis);
       const x = outlet.x - dx, y = outlet.y - dy;
-      doc.setFillColor(paper).setDrawColor(ink).setLineWidth(.38)
+      if (parts.plate?.junction === 'shackle') {
+        shackle(doc, outlet.x + 2 * dx, outlet.y + 2 * dy, -dx, -dy, 4.5, 'inline', designs.shackle?.image);
+      } else if (view.side) doc.setFillColor(paper).setDrawColor(ink).setLineWidth(.38)
+        .roundedRect(outlet.x - 2, outlet.y - .9, 4, 1.8, .35, .35, 'FD');
+      else doc.setFillColor(paper).setDrawColor(ink).setLineWidth(.38)
         .triangle(x - 1.8 * dy, y + 1.8 * dx, x + 1.8 * dy, y - 1.8 * dx, x + 3.3 * dx, y + 3.3 * dy, 'FD');
     } else connectionPoint(doc, outlet);
     connectionPoint(doc, winch);
@@ -747,14 +781,16 @@ function diagram(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, designs: Sym
       const label = plan.secondTug.name;
       doc.setFont('helvetica', 'bold').setFontSize(8);
       const width = Math.min(doc.getTextWidth(label) + 4, frame.w * .94);
-      const pos = frame.y + Math.min(3, frame.h * .24);
-      if (width > 5 && frame.h > 4) {
+      const anchor = plan.secondTrain && view.lanes.at(-1)?.winch;
+      const pos = anchor ? frame.y + (anchor.y > frame.y ? -.27 : .27) * frame.h + 1 : frame.y + Math.min(3, frame.h * .24);
+      if (width > 5 && frame.h > 4 && (!plan.secondTrain || !view.profile)) {
         doc.setFillColor(paper).rect(frame.x - width / 2, pos - 2.8, width, 3.5, 'F');
         text(label, frame.x, pos, 8, true, blue, 'center', width - 2);
       }
     }
     if (!sheet.formation?.push || view === main) drawTrains(doc, plan, sheet, designs, view);
-    if (sheet.alongside && view === main) alongsideLinks(doc, view, designs);
+    if (sheet.alongside && view === main) alongsideLinks(doc, view, designs, false);
+    if (sheet.formation?.push && plan.secondTrain) alongsideLinks(doc, view, designs, true);
   }
   if (upper) inset(doc, sheet.scale, () => projection(upper));
   projection(main);
@@ -786,19 +822,26 @@ function diagram(doc: jsPDF, plan: TowingDraft, sheet: SheetLayout, designs: Sym
     text(label, tow.x, 212, 9.5, true, ink, 'center', Math.max(12, 2 * Math.min(tow.x - 12, left - tow.x + 7)));
   }
   caption('TRAIN DE REMORQUE', (left + right) / 2, plan.target ? left : 16, right - 10);
-  caption(plan.vessel, tug.x, right + 2, 403);
+  if (plan.secondTrain && plan.secondTug && main.second) {
+    const names = [plan.vessel, plan.secondTug.name];
+    if (main.second.y < tug.y) names.reverse();
+    text(names.join('  /  '), (right + 405) / 2, 212, 9.5, true, detail, 'center', 403 - right);
+  } else caption(plan.vessel, tug.x, right + 2, 403);
 }
 
-function schedule(doc: jsPDF, rows: Marker[], designs: SymbolDesigns) {
+function schedule(doc: jsPDF, rows: Marker[], designs: SymbolDesigns,
+  x = 276, width = 131, offset = 0, vessel?: string) {
   const { text, line, fill, box } = tools(doc);
   // Half the original 262 × 107 mm, anchored to the same lower right corner.
-  const width = 131, height = 53.5, right = 407, bottom = 285;
-  const x = right - width, top = bottom - height, header = 6;
+  const height = 53.5, right = x + width, bottom = 285;
+  const top = bottom - height, header = 6;
+  if (vessel) text('TRAIN DE REMORQUE  /  ' + vessel, x, top - 1.4, 7.7, true, offset ? sea : blue, 'left', width);
   const rowH = (height - header) / rows.length;
-  const cols = [x, x + 9, x + 25, x + 95, x + 113, right];
+  const cols = [x, x + 9, x + 25, right - 36, right - 18, right];
   const centerX = (n: number) => (cols[n] + cols[n + 1]) / 2;
   const labelX = cols[2] + 1.5;
-  fill(x, top, width, header, ink);
+  const labelWidth = cols[3] - labelX - 1.5;
+  fill(x, top, width, header, offset ? sea : ink);
   ['REP.', 'N° REGISTRE', 'DÉSIGNATION', 'CMU / SWL', 'LONGUEUR'].forEach((label, index) =>
     text(label, index === 2 ? labelX : centerX(index), top + 3.8, 6.1, true, paper, index === 2 ? 'left' : 'center'));
   rows.forEach((row, i) => {
@@ -815,16 +858,16 @@ function schedule(doc: jsPDF, rows: Marker[], designs: SymbolDesigns) {
       });
     }
     const label = row.symbol === 'bridle' ? bridleDescription(row, designs) : markerDetails(row);
-    text(String(i + 1).padStart(2, '0'), centerX(0), center + .8, size, true, blue, 'center');
+    text(String(offset + i + 1).padStart(2, '0'), centerX(0), center + .8, size, true, blue, 'center');
     cell(1, row.items.length ? row.items.map(item => item.reference) : [row.symbol === 'winch' ? 'Fixe' : '-']);
     doc.setFont('helvetica', 'normal').setFontSize(6.1);
-    const lines: string[] = label ? doc.splitTextToSize(clean(label), 67) : [];
+    const lines: string[] = label ? doc.splitTextToSize(clean(label), labelWidth) : [];
     const wrap = lines.length > 1 && rowH > 7.5;
-    text(markerLabel(row, designs) || '-', labelX, center + (wrap ? -1.6 : label ? -.4 : .8), size, true, ink, 'left', 67);
+    text(markerLabel(row, designs) || '-', labelX, center + (wrap ? -1.6 : label ? -.4 : .8), size, true, ink, 'left', labelWidth);
     if (wrap) {
       text(lines[0], labelX, center + .8, 6.1, false, detail);
-      text(lines.slice(1).join(' '), labelX, center + 3.05, 6.1, false, detail, 'left', 67);
-    } else if (label) text(label, labelX, center + 1.85, 6.1, false, detail, 'left', 67);
+      text(lines.slice(1).join(' '), labelX, center + 3.05, 6.1, false, detail, 'left', labelWidth);
+    } else if (label) text(label, labelX, center + 1.85, 6.1, false, detail, 'left', labelWidth);
     cell(3, row.items.length === 2 && !row.capacity ? row.items.map(item => item.swl) : [markerCapacity(row)]);
     const metres = (n?: number) => n ? n.toLocaleString('fr-FR', { maximumFractionDigits: 4 }) + ' m' : '';
     const bridle = row.symbol === 'bridle' ? row.bridle : undefined;
@@ -836,26 +879,29 @@ function schedule(doc: jsPDF, rows: Marker[], designs: SymbolDesigns) {
   box(x, top, width, height, .26, ink);
 }
 
-function gearSchedule(doc: jsPDF, gear: GearMarker[]) {
+function gearSchedule(doc: jsPDF, gear: GearMarker[], compact: boolean) {
   const { text, box, fill, line } = tools(doc);
+  const width = compact ? 79 : 127;
+  const divider = compact ? 183 : 199;
+  const right = 144 + width;
   const rowH = 47.5 / gear.length;
   const size = rowH < 6 ? 6.2 : 7.4;
-  fill(144, 231.5, 127, 6, sea);
+  fill(144, 231.5, width, 6, sea);
   text('REP.', 149, 235.3, 6.1, true, paper, 'center');
-  text('ÉQUIPEMENTS FIXES DU NAVIRE', 156, 235.3, 6.1, true, paper);
-  text('CARACTÉRISTIQUES', 201, 235.3, 6.1, true, paper);
-  text('CMU', 261, 235.3, 6.1, true, paper, 'center');
+  text('ÉQUIPEMENTS FIXES DU NAVIRE', 156, 235.3, 6.1, true, paper, 'left', divider - 157);
+  text('CARACTÉRISTIQUES', divider + 2, 235.3, 6.1, true, paper);
+  text('CMU', right - 10, 235.3, 6.1, true, paper, 'center');
   gear.forEach(({ name, details, swl }, index) => {
     const top = 237.5 + index * rowH, y = top + rowH / 2 + .8;
-    if (index % 2) fill(144, top, 127, rowH, '#F1F6F9');
-    line(144, top, 271, top, .15);
+    if (index % 2) fill(144, top, width, rowH, '#F1F6F9');
+    line(144, top, right, top, .15);
     text(letter(index), 149, y, size, true, sea, 'center');
-    text(name, 156, y, size, true, ink, 'left', 41);
-    text(details || '-', 201, y, size, false, detail, 'left', 48);
-    text(swl || '-', 261, y, size, false, ink, 'center', 17);
+    text(name, 156, y, size, true, ink, 'left', divider - 158);
+    text(details || '-', divider + 2, y, size, false, detail, 'left', right - divider - 23);
+    text(swl || '-', right - 10, y, size, false, ink, 'center', 17);
   });
-  for (const x of [154, 199, 251]) line(x, 237.5, x, 285, .15);
-  box(144, 231.5, 127, 53.5, .26, sea);
+  for (const x of [154, divider, right - 20]) line(x, 237.5, x, 285, .15);
+  box(144, 231.5, width, 53.5, .26, sea);
 }
 
 export async function makeTowingDrawing(plan: TowingDraft, drawing?: Uint8Array, logo?: Uint8Array,
@@ -918,7 +964,7 @@ export async function makeTowingDrawing(plan: TowingDraft, drawing?: Uint8Array,
     text('RUPTURE ESTIMÉE · TRACTION STATIQUE ÉQUILIBRÉE', 51, 249, 8.3, true, blue);
     const results = strengthLabels(plan);
     results.forEach(({ line: label, value, note }, i) => {
-      const y = 253 + (3 - results.length) * 1.55 + i * 3.1;
+      const y = results.length === 4 ? 252 + i * 2.85 : 253 + (3 - results.length) * 1.55 + i * 3.1;
       text(label + ' · ' + value, 51, y, 7.7, true, ink, 'left', 34);
       text(note, 86, y, 7.1, false, detail, 'left', 50);
     });
@@ -935,9 +981,14 @@ export async function makeTowingDrawing(plan: TowingDraft, drawing?: Uint8Array,
     text(head, pos, 273, 9.1, true, detail);
     text(val, pos, 280.5, 12.5, true);
   }
-  const rows = allMarkers(plan);
-  legend(doc, rows, !!plan.gear?.length, designs, sheet.main.side);
-  if (plan.gear?.length) gearSchedule(doc, plan.gear);
-  schedule(doc, rows, designs);
+  legend(doc, plan, !!(plan.gear?.length || plan.secondTrain), designs, sheet.main.side);
+  if (plan.gear?.length) gearSchedule(doc, plan.gear, !!plan.secondTrain);
+  if (plan.secondTrain && plan.secondTug) {
+    const first = [plan.markers, ...plan.extraLines ?? []].flat();
+    const x = plan.gear?.length ? 227 : 144;
+    const width = (407 - x - 4) / 2;
+    schedule(doc, first, designs, x, width, 0, plan.vessel);
+    schedule(doc, plan.secondTrain, designs, x + width + 4, width, first.length, plan.secondTug.name);
+  } else schedule(doc, allMarkers(plan), designs);
   return new Uint8Array(doc.output('arraybuffer'));
 }

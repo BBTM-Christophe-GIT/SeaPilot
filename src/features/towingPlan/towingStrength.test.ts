@@ -1,6 +1,6 @@
 import { strengthLabels } from './towingStrengthLabels';
 import { describe, expect, it } from 'vitest';
-import { junctionShackle } from './towingJunction';
+import { junctionConnector, junctionShackle } from './towingJunction';
 import { marker, newTowingPlan, type Equipment, type Marker } from './towingPlanModel';
 import { trainStrength } from './towingStrength';
 
@@ -112,6 +112,16 @@ describe('Projection de la patte d’oie symétrique', () => {
     expect(trainStrength([bridle(), tow]).reason).toMatch(/plaque/);
     expect(trainStrength([bridle(), marker('plate'), tow]).reason).toMatch(/MBL manquante.*Plaque/);
     expect(trainStrength([bridle(), junctionShackle('port'), plate, tow]).reason).toMatch(/MBL manquante.*bâbord/);
+  });
+
+  it('ne transpose pas la MBL axiale d’une manille à la jonction des deux brins', () => {
+    const connector = { ...junctionConnector('shackle'), items: [item(20, '16 tf')], breaking: '15 tf' };
+    const outlet = { ...junctionShackle(), breaking: '9 tf' };
+    const result = trainStrength([bridle(), connector, outlet, tow]);
+    expect(result.tonnes).toBeUndefined();
+    expect(result.reason).toMatch(/Manille de jonction.*deux brins/);
+    expect(trainStrength([tow, connector]).reason).toMatch(/ordre/);
+    expect(trainStrength([bridle(), plate, outlet, tow]).tonnes).toBe(9);
   });
 
   it('refuse la géométrie incomplète, aplatie, asymétrique ou hors limite renseignée', () => {

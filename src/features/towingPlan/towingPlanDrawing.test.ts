@@ -715,3 +715,39 @@ it('place le pousseur, personnalise le second remorqueur et masque l’estimatio
   expect(clear).not.toContain('RUPTURE ESTIMÉE');
   expect(clear).toContain('123,5 m');
 });
+
+it('dessine les deux trains dans les deux vues avec une manille centrale et deux tableaux sur la même feuille', async () => {
+  const plan = newTowingPlan('LE ROZEL');
+  plan.view = 'both';
+  plan.profilePath = 'profil.png';
+  plan.layout = { tugLengthM: 25, targetView: 'both', lines: [{}, {
+    port: { x: 85, y: 15 }, starboard: { x: 85, y: 35 }, portSide: { x: 77, y: 40 },
+  }] };
+  plan.target = { kind: 'towed', id: 33, name: 'CHALAND', x: 45, y: 134, rotation: 0, path: '', lengthOverallM: 35,
+    automatic: { v: 1, length: 35, breadth: 10, draft: 1, bow: false, spud: false } };
+  plan.markers = [{ ...marker('wire'), breaking: '23 tf' }, marker('winch')];
+  plan.secondTug = { kind: 'generic', name: 'ASSISTANT', lengthM: 26, beamM: 11, side: 'port', offset: 0 };
+  plan.secondTrain = [{ ...marker('bridle'), legSymbols: ['chain', 'wire'] },
+    { ...marker('shackle', 'Manille de jonction'), junction: 'shackle' }, marker('dyneema'), marker('winch')];
+  plan.gear = [{ id: 'id', name: 'Grue', details: 'Détail', swl: '1 t', x: 18, y: 20, profileX: 24, profileY: 40 }];
+  const draw = async () => {
+    const pdf = await PDFDocument.load(await makeTowingDrawing(plan, image, undefined, image, image, {}, image));
+    expect(pdf.getPageCount()).toBe(1);
+    return splitProfile(drawingStream(pdf.getPage(0)));
+  };
+  const { main, upper } = await draw();
+  for (const title of ['TRAIN DE REMORQUE / LE ROZEL', 'TRAIN DE REMORQUE / ASSISTANT', 'LIGNE 02 · ASSISTANT',
+    'Manille de jonction', '23 tf', 'Ligne 02 · Indisponible', 'Grue']) expect(main).toContain(title);
+  expect(main).not.toContain('Plaque triangulaire');
+  expect(main.match(/\(LONGUEUR\)/g)).toHaveLength(2);
+  expect(main.match(/\(06\) Tj/g)).toHaveLength(2);
+  expect(main + upper).not.toMatch(/NaN|Infinity/);
+  plan.layout.lines![1].portSide!.x = 63;
+  const moved = await draw();
+  expect(moved.upper).not.toEqual(upper);
+  expect(moved.main).toEqual(main);
+  plan.layout.lines![1].port!.y = 23;
+  const movedAgain = await draw();
+  expect(movedAgain.upper).toEqual(moved.upper);
+  expect(movedAgain.main).not.toEqual(moved.main);
+});
