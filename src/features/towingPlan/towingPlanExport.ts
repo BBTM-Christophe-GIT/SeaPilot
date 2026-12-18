@@ -5,7 +5,7 @@ import { planFiles, verifyGear, type DrawingSources } from './towingDrawingSourc
 import type { TowingPlanAnnexInput, VesselAnnexes } from './towingPlanAnnexes';
 import { loadTowingAssets } from './towingPlanAssets';
 import { makeTowingDrawing } from './towingPlanDrawing';
-import { bridleAngle, bridleLimitExceeded, equipmentSnapshot, matchEquipment, planLines, todayInParis, type TowingDraft } from './towingPlanModel';
+import { bridleAngle, bridleLimitExceeded, equipmentSnapshot, matchEquipment, planLines, sameBridleRating, todayInParis, type TowingDraft } from './towingPlanModel';
 import {
   downloadLiftingCertificate, downloadLiftingReport, fetchTowingPlanInventory, fetchTowingPlanVessels,
   type LiftingCertificate, type LiftingVessel, type TowingPlanInventory, type TowingPlanItem,
@@ -83,6 +83,10 @@ function review(plan: TowingDraft, inventory: TowingPlanInventory, secondInvento
         || current?.reference !== snapshot.reference || current.description !== snapshot.description || current.swl !== snapshot.swl
         || (current.mbl ?? '') !== (snapshot.mbl ?? '')) {
         blocking.push(label + ' — matériel modifié ou indisponible. Sélectionnez à nouveau le matériel avant d’exporter.');
+        continue;
+      }
+      if (row.junction && !sameBridleRating(snapshot, current)) {
+        blocking.push(label + ' — données fabricant à deux brins modifiées. Actualisez la manille de jonction avant d’exporter.');
         continue;
       }
       const certificates = item.certificates.filter(file => file.item_id === item.id && file.service_version === snapshot.service);

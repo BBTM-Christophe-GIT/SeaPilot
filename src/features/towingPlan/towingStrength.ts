@@ -15,6 +15,25 @@ function tonnesForce(raw: string) {
   return Number.isFinite(tf) && tf > 0 ? tf : undefined;
 }
 
+// The manufacturer specifies the resultant for the complete two-leg loading
+// of this shackle. Never project it again or substitute an axial rating.
+export function junctionRating(row: Marker, angle: number | null): TrainStrength {
+  const [item] = row.items;
+  const name = 'Manille de jonction' + (item?.reference ? ' · ' + item.reference : '');
+  if (row.symbol !== 'shackle' || row.junction !== 'shackle' || row.leg || row.items.length !== 1 || item.kind !== 'lifting'
+    || item.bridleMbl == null || !Number.isFinite(item.bridleMbl) || item.bridleMbl <= 0) {
+    return { reason: name + ' · MBL à deux brins manquante dans le registre de levage.' };
+  }
+  const limit = item.bridleMblAngle;
+  if (limit != null) {
+    if (!Number.isFinite(limit) || limit <= 0 || limit >= 180) return { reason: name + ' · limite fabricant invalide.' };
+    if (angle != null && angle > limit + 1e-8) {
+      return { reason: name + ' · l’angle dépasse la limite fabricant de ' + limit.toLocaleString('fr-FR', { maximumSignificantDigits: 17 }) + '°.' };
+    }
+  }
+  return { tonnes: item.bridleMbl, weakest: name };
+}
+
 // One taut, planar line under steady axial tension. DNV-RP-H103 §7.2.9
 // with no yaw gives T_leg = T_line / (2 cos(included angle / 2)).
 // This estimates a static threshold from declared component MBLs only.
@@ -22,6 +41,9 @@ function tonnesForce(raw: string) {
 export function trainStrength(rows: Marker[]): TrainStrength {
   const first = rows[0];
   const junction = first?.symbol === 'bridle' ? junctionParts(rows) : undefined;
+  const seen = new Set<number>();
+  let weakest = '';
+  let tonnes = Infinity;
   let factor = 1;
   if (junction) {
     const { port, starboard, plate } = junction;
@@ -32,8 +54,13 @@ export function trainStrength(rows: Marker[]): TrainStrength {
     if (first.bridle?.port !== first.bridle?.starboard) return { reason: 'Les brins ont des longueurs différentes.' };
     if (bridleError(first)) return { reason: 'Limite d’angle invalide.' };
     if (bridleLimitExceeded(first)) return { reason: 'La patte d’oie dépasse la limite d’angle saisie.' };
-    // The registry has no certified value for a shackle joining two loaded legs.
-    if (plate?.junction === 'shackle') return { reason: 'Manille de jonction · résistance à vérifier pour ce montage à deux brins.' };
+    if (plate?.junction === 'shackle') {
+      const rating = junctionRating(plate, angle);
+      if (rating.tonnes == null) return rating;
+      tonnes = rating.tonnes;
+      weakest = rating.weakest;
+      seen.add(plate.items[0].id);
+    }
     if (!port || !starboard) return { reason: 'Sélectionnez un matériel du registre pour chaque brin.' };
     if ((port.bridleSide && port.bridleSide !== 'port') || (starboard.bridleSide && starboard.bridleSide !== 'starboard')) {
       return { reason: 'Vérifiez l’affectation des brins bâbord et tribord.' };
@@ -43,10 +70,8 @@ export function trainStrength(rows: Marker[]): TrainStrength {
     factor = 2 * Math.cos(angle * Math.PI / 360);
   }
 
-  const seen = new Set<number>();
-  let weakest = '';
-  let tonnes = Infinity;
   for (const [index, row] of rows.entries()) {
+    if (row.junction && row === junction?.plate) continue;
     // The last fixed point's "breaking" field is a brake setting, not a component MBL.
     if (row.symbol === 'winch' && index === rows.length - 1) continue;
     if (row.symbol === 'winch' || (row.symbol === 'bridle' && index > 0)

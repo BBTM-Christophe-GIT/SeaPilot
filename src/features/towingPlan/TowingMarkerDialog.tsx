@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Check, Trash2 } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
 import { normalizeFleetName } from '../fleet/fleetDisplay';
 import type { TowingPlanItem } from './towingPlanQueries';
-import { equipmentSnapshot, markerBreaking, markerCapacity, markerDetails, matchEquipment, selectEquipment, symbols, type Marker, type SymbolKind } from './towingPlanModel';
+import { bridleRatingLabel, equipmentSnapshot, markerBreaking, markerCapacity, markerDetails, matchEquipment, selectEquipment, symbols, type Marker, type SymbolKind } from './towingPlanModel';
 import { useRopeLength } from './useRopeLength';
 import { TowingBridleFields } from './TowingBridleCard';
 import { junctionParts } from './towingJunction';
@@ -53,11 +53,11 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
   const movable = movableMarker(row) && !locked;
   const fixedIds = new Set([...taken, ...rows.filter((_, n) => n !== index).flatMap(r => r.items.map(e => e.id))]);
   const autoSwl = row.items.some(item => item.swl) && !row.capacity;
-  const autoMbl = row.items.some(item => item.mbl) && !row.breaking;
+  const autoMbl = !!row.junction || (row.items.some(item => item.mbl) && !row.breaking);
   const [validBridle, setValidBridle] = useState(true);
   const length = useRopeLength(row);
   const invalid = !(editedName ?? label).trim() || !validBridle || length.invalid;
-  const matches = inventory.filter(item => (!kind || item.kind === kind)
+  const matches = inventory.filter(item => (row.junction ? item.kind === 'lifting' : !kind || item.kind === kind)
     && normalizeFleetName([item.reference, item.description, item.material_type, item.serial_number].join(' ')).includes(normalizeFleetName(query)));
   const remaining = rows.filter((_, n) => n !== index);
 
@@ -115,9 +115,9 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
       {!winch && !assembled && !manualOnly && <>
         <div className="tp-line">
           <label>Rechercher dans les registres<input type="search" value={query} placeholder="N°, description, série…" onChange={e => setQuery(e.target.value)}/></label>
-          <label>Inventaire<select value={kind} onChange={e => setKind(e.target.value)}>
+          {!row.junction && <label>Inventaire<select value={kind} onChange={e => setKind(e.target.value)}>
             <option value="">Tous les matériels</option><option value="lifting">Accessoires de levage</option><option value="towing">Remorques</option>
-          </select></label>
+          </select></label>}
         </div>
         <div className="tp-selected" aria-live="polite">
           {row.items.length === 0 && <span>{connector ? 'Choisissez le matériel de jonction.' : 'Choisissez un ou deux matériels pour ce repère.'}</span>}
@@ -131,11 +131,13 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
             const checked = row.items.some(s => s.id === item.id);
             const used = fixedIds.has(item.id);
             const count = item.certificates.length;
+            const snapshot = equipmentSnapshot(item);
             return <label key={item.id} className="tp-option">
               <input checked={checked} type="checkbox" disabled={used || (!checked && row.items.length >= (connector ? 1 : 2))}
                 onChange={() => checked ? remove(item.id) : updateItems([...row.items, equipmentSnapshot(item)])}/>
               <strong>{item.reference}</strong>
-              <span>{item.description || item.material_type}<small>{item.kind === 'lifting' ? 'Levage' : 'Remorque'}{item.serial_number && ' · ' + item.serial_number}{item.swl_tonnes != null && ' · CMU ' + equipmentSnapshot(item).swl}{item.mbl_tonnes != null && ' · CRM ' + equipmentSnapshot(item).mbl}</small></span>
+              <span>{item.description || item.material_type}<small>{item.kind === 'lifting' ? 'Levage' : 'Remorque'}{item.serial_number && ' · ' + item.serial_number}{item.swl_tonnes != null && ' · CMU ' + snapshot.swl}
+                {row.junction ? ' · MBL à deux brins ' + (bridleRatingLabel(snapshot) || 'non renseignée') : snapshot.mbl && ' · CRM ' + snapshot.mbl}</small></span>
               <small className={count ? 'tp-ok' : 'tp-caution'}>{used ? 'Déjà utilisé' : count ? <><Check size={14}/> {count} certificat{count > 1 ? 's' : ''}</> : 'Sans certificat'}</small>
             </label>;
           })}
@@ -149,9 +151,9 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
       </div>
       <div className="tp-line">
         <label>{winch ? 'Traction' : 'CMU / SWL'}<input readOnly={autoSwl} value={markerCapacity(row)} maxLength={18} placeholder="Non renseignée" onChange={e => setRow({ ...row, capacity: e.target.value })}/></label>
-        <label>{winch ? 'Frein' : 'CRM / MBL'}<input readOnly={autoMbl} value={markerBreaking(row)} maxLength={18} placeholder={winch ? 'Non renseigné' : 'Ex. 12,5 tf ou 120 kN'} onChange={e => setRow({ ...row, breaking: e.target.value })}/></label>
+        <label>{winch ? 'Frein' : row.junction ? 'MBL à deux brins' : 'CRM / MBL'}<input readOnly={autoMbl} value={markerBreaking(row)} maxLength={18} placeholder={row.junction ? 'Non renseignée' : winch ? 'Non renseigné' : 'Ex. 12,5 tf ou 120 kN'} onChange={e => setRow({ ...row, breaking: e.target.value })}/></label>
       </div>
-      {!winch && <small>{manualOnly ? 'Aucun matériel disponible dans les registres de ce remorqueur. Renseignez les caractéristiques du repère à partir de sa documentation.'
+      {!winch && <small>{row.junction ? 'La charge de rupture à deux brins provient uniquement du registre des accessoires de levage.' : manualOnly ? 'Aucun matériel disponible dans les registres de ce remorqueur. Renseignez les caractéristiques du repère à partir de sa documentation.'
         : 'Les charges du registre sont reprises par pièce. Le symbole automatique suit le premier matériel. La patte d’oie se place en tête de ligne. Changer de matériel réinitialise les précisions manuelles.'}</small>}
     </div>
   </AppDialog>;

@@ -24,7 +24,12 @@ export interface LiftingVessel {
   asset_kind?: FleetAssetKind;
   active?: boolean;
 }
-export interface LiftingItem {
+export interface BridleRating {
+  bridle_mbl_tonnes: number | null;
+  bridle_mbl_angle_deg: number | null;
+}
+export const noBridleRating: BridleRating = { bridle_mbl_tonnes: null, bridle_mbl_angle_deg: null };
+export interface LiftingItem extends Partial<BridleRating> {
   id: number; company_id: number; vessel_id: number; kind: LiftingKind; reference: string;
   material_type: string; description: string; swl_tonnes: number | null; mbl_tonnes?: number | null; serial_number: string;
   location: string; notes: string; active: boolean; source_label: string; updated_at: string;
@@ -43,7 +48,7 @@ export interface LiftingItem {
   source_key?: string | null;
   source_data?: { source_id: string; commissioned_on?: string | null; last_inspected_on?: string | null; valid_until?: string | null; inspection_frequency?: string | null; action?: string | null; control_accredited?: boolean | null; emergency_towing?: boolean | null };
 }
-export type ItemDraft = Pick<LiftingItem, 'reference' | 'material_type' | 'accessory_code' | 'description' | 'swl_tonnes' | 'mbl_tonnes' | 'serial_number' | 'location' | 'notes' | 'towing_type' | 'commissioned_on'>;
+export type ItemDraft = Pick<LiftingItem, 'reference' | 'material_type' | 'accessory_code' | 'description' | 'swl_tonnes' | 'mbl_tonnes' | keyof BridleRating | 'serial_number' | 'location' | 'notes' | 'towing_type' | 'commissioned_on'>;
 export interface InspectionEntry {
   id: number; inspection_id: number; item_id: number; item_snapshot: LiftingItem;
   condition: ItemCondition; checks: Partial<Record<CheckKey, CheckValue>>; observations: string;
@@ -81,7 +86,7 @@ export function entryUnsatisfactory(entry: InspectionEntry): boolean {
   return entryControlKeys(entry).some((key) => entry.checks[key] === 'defect');
 }
 export function blankItem(kind: LiftingKind): ItemDraft {
-  return { reference: '', material_type: kind === 'towing' ? 'Remorque' : 'Élingues / Sangles textiles', towing_type: kind === 'towing' ? 'textile_line' : null, description: '', swl_tonnes: null, mbl_tonnes: null, serial_number: '', location: '', notes: '' };
+  return { reference: '', material_type: kind === 'towing' ? 'Remorque' : 'Élingues / Sangles textiles', towing_type: kind === 'towing' ? 'textile_line' : null, description: '', swl_tonnes: null, mbl_tonnes: null, ...noBridleRating, serial_number: '', location: '', notes: '' };
 }
 export function formatBreakingLoad(value: number | null | undefined) {
   return value == null ? '' : `${String(value).replace('.', ',')} tf`;

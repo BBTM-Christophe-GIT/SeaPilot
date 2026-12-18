@@ -5,7 +5,7 @@ import { junctionParts } from './towingJunction';
 import { TowingJunctionDialog } from './TowingJunctionDialog';
 import { movableMarker, rep, TowingMarkerDialog } from './TowingMarkerDialog';
 import {
-  bridleAngle, bridleLimitExceeded, marker, matchEquipment, MAX_EXTRA_LINES, MAX_MARKERS, planLines,
+  bridleAngle, bridleLimitExceeded, bridleRatingLabel, equipmentSnapshot, marker, matchEquipment, MAX_EXTRA_LINES, MAX_MARKERS, planLines, sameBridleRating,
   type Marker, type TowingDraft,
 } from './towingPlanModel';
 import type { TowingPlanItem } from './towingPlanQueries';
@@ -160,6 +160,9 @@ export function TowingTrain({ plan, items, secondItems = [], disabled, settings,
       </button>}
       {rows.map((row, i) => {
         const unavailable = row.items.some(s => !matchEquipment(inventory(line), s));
+        const stored = row.junction && row.items[0];
+        const source = stored && matchEquipment(inventory(line), stored);
+        const current = source && equipmentSnapshot(source);
         const certificates = row.items.map(s => matchEquipment(inventory(line), s)?.certificates.length ?? 0);
         const status = unavailable ? 'À remplacer' : row.items.length ? 'N° ' + row.items.map(s => s.reference).join(' / ') : row.symbol === 'winch' ? 'Point fixe'
           : second(line) && plan.secondTug?.kind === 'generic' ? 'Saisie manuelle' : 'À choisir';
@@ -178,6 +181,7 @@ export function TowingTrain({ plan, items, secondItems = [], disabled, settings,
                   ? <span className="tp-caution"> · Certificat manquant</span>
                   : <span className="tp-ok"> · Certificat joint</span>)}
               </small>
+              {stored && <small>MBL à deux brins · {bridleRatingLabel(stored) || 'Non renseignée'}</small>}
               {row.symbol === 'bridle' && plan.layout?.lines?.[line]?.angle != null &&
                 <small>Ouverture du dessin · {plan.layout.lines[line].angle?.toLocaleString('fr-FR')}°</small>}
               {angle !== null && <small className={bridleLimitExceeded(row) ? 'tp-caution' : ''}>
@@ -204,6 +208,11 @@ export function TowingTrain({ plan, items, secondItems = [], disabled, settings,
               <Trash2 size={16} aria-hidden="true"/>
             </button>
           </div>
+          {stored && current && !sameBridleRating(stored, current) &&
+            <button type="button" className="sp-button sp-button--secondary tp-refresh-rating" disabled={disabled}
+              onClick={() => save(line, rows.map(part => part === row ? { ...row, items: [current] } : part))}>
+              Actualiser la manille de jonction · {bridleRatingLabel(current) || 'MBL à deux brins retirée'}
+            </button>}
         </div>;
       })}
     </section>)}

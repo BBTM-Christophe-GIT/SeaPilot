@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { CircleAlert, TriangleAlert } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
-import { LiftingBreakingLoadField } from './LiftingBreakingLoadField';
-import { annualExpiry, formatLiftingDate, liftingDeadline, todayLocal, type LiftingItem } from './liftingModel';
+import { LiftingBreakingLoadField, LiftingBridleLoadFields } from './LiftingBreakingLoadField';
+import { liftingCategoryCode } from './liftingControls';
+import { annualExpiry, formatLiftingDate, liftingDeadline, noBridleRating, todayLocal, type BridleRating, type LiftingItem } from './liftingModel';
 import { fetchLiftingCertificates, validateLiftingCertificate } from './liftingCertificateQueries';
 
 export function useLiftingToday() {
@@ -28,10 +29,11 @@ export function LiftingDueBadge({ date, today, alertDays = 60 }: { date?: string
 }
 
 export function LiftingReplaceForm({ client, item, busy, error, onClose, onSave }: {
-  client: SupabaseClient; item: LiftingItem; busy: boolean; error: string; onClose: () => void; onSave: (date: string, files: File[], mbl: number | null) => void;
+  client: SupabaseClient; item: LiftingItem; busy: boolean; error: string; onClose: () => void; onSave: (date: string, files: File[], mbl: number | null, rating: BridleRating) => void;
 }) {
   const [date, setDate] = useState(todayLocal);
   const [mbl, setMbl] = useState<number | null>(null);
+  const [rating, setRating] = useState(noBridleRating);
   const [files, setFiles] = useState<File[]>([]);
   const [currentCount, setCurrentCount] = useState<number | null>(null);
   const [fileError, setFileError] = useState('');
@@ -47,13 +49,17 @@ export function LiftingReplaceForm({ client, item, busy, error, onClose, onSave 
   }, [client, item.id, item.service_version, retry]);
   const needsCertificate = Boolean(currentCount && !files.length);
   return <AppDialog title={`Remplacer le matériel ${item.reference}`} isBusy={busy} onClose={onClose}
-    onSubmit={(event) => { event.preventDefault(); if (currentCount !== null && !needsCertificate && !fileError) onSave(date, files, mbl); }}
+    onSubmit={(event) => {
+      event.preventDefault();
+      if (currentCount !== null && !needsCertificate && !fileError) onSave(date, files, mbl, rating.bridle_mbl_tonnes === null ? noBridleRating : rating);
+    }}
     footer={<><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Annuler</button><button className="primary-button" disabled={busy || !date || currentCount === null || needsCertificate || Boolean(fileError)}>Remplacer le matériel</button></>}>
     <p><strong>{item.description}</strong></p>
     <p>L’identifiant et la CMU sont conservés. Renseignez la charge de rupture du nouveau matériel.</p>
     <div className="lifting-form-grid">
       <label>Nouvelle date de mise en service<input type="date" required min={item.commissioned_on} max={todayLocal()} value={date} onChange={(event) => setDate(event.target.value)} /></label>
       <LiftingBreakingLoadField value={mbl} onChange={setMbl} />
+      {item.kind === 'lifting' && <LiftingBridleLoadFields category={liftingCategoryCode(item)} rating={rating} hasRating={item.bridle_mbl_tonnes != null} onChange={setRating} />}
     </div>
     <p>Prochaine visite : <strong>{formatLiftingDate(annualExpiry(date))}</strong></p>
     <section className="lifting-replacement-certificates" aria-label="Certificats du nouveau matériel"><h3>Certificat</h3>

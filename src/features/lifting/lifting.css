@@ -37,3 +37,7 @@
 .lifting-custom-checks { display: grid; gap: 10px; }
 .lifting-custom-checks label { display: grid; gap: 4px; }
 .lifting-custom-checks label span { overflow-wrap: anywhere; }
+.lifting-bridle-rating { border-block: 1px solid var(--sp-border); }
+.lifting-bridle-rating summary { cursor: pointer; padding: 12px 0; font-size: 13px; font-weight: 600; color: var(--sp-heading); }
+.lifting-bridle-rating .lifting-form-grid { padding-bottom: 12px; }
+.lifting-bridle-rating summary:focus-visible { outline: 2px solid var(--sp-focus); }
