@@ -68,7 +68,7 @@ it('conserve le navire, la date et la version sur une page A3 paysage avec le ta
   const labels = Array.from(stream.matchAll(/\(([^()]*)\)\s*Tj/g), match => match[1]);
   expect(labels).toEqual(expect.arrayContaining([
     'LE ROZEL', '28/10/2026', 'VERSION', '47',
-    'DÉSIGNATION', 'CMU / SWL', 'CRM / MBL', 'Manille lyre', 'Treuil de remorquage',
+    'DÉSIGNATION', 'CMU / SWL', 'LONGUEUR', 'Manille lyre', 'Treuil de remorquage',
   ]));
   const text = labels.join(' ').toUpperCase();
   expect(text).not.toMatch(/IDENTIFICATION DU PLAN|\bFORMAT\b|\bA3\b|OBSERVATIONS|PR[ÉE]VERSION|POUR V[ÉE]RIFICATION/);
@@ -335,11 +335,14 @@ it('relie trois lignes au même point et conserve dix repères et les valeurs in
   const labels = Array.from(stream.matchAll(/\(([^()]*)\)\s*Tj/g), match => match[1]);
   expect(labels).toEqual(expect.arrayContaining([
     'BOUÉE B4', '90°', 'Limite dépassée · 80°', 'LIGNE 01', 'LIGNE 02', 'LIGNE 03',
-    'R-100', 'R-120', '8,75 t', '10,5 t', '28,45 tf', '40,33 tf',
+    'R-100', 'R-120', '8,75 t', '10,5 t',
   ]));
   const refs = Array.from({ length: 10 }, (_, n) => String(n + 1).padStart(2, '0'));
   expect(labels.slice(0, labels.indexOf('BOUÉE B4')).filter(s => /^\d\d$/.test(s))).toEqual(refs);
-  const table = labels.slice(labels.indexOf('CRM / MBL') + 1);
+  expect(labels).not.toContain('CRM / MBL');
+  expect(labels).not.toContain('28,45 tf');
+  expect(labels).not.toContain('40,33 tf');
+  const table = labels.slice(labels.indexOf('LONGUEUR') + 1);
   expect(table.filter(s => /^\d\d$/.test(s))).toEqual(refs);
   expect(table).toEqual(expect.arrayContaining(['Plaque triangulaire', 'Dyneema', 'Croc', 'Chaîne']));
   const winch = 258 + 105 * .385;
@@ -686,4 +689,29 @@ it('relie les deux manilles aux trous de la plaque sur les brins orientés, sans
   expect(Number(hawser?.[1]) * 40 / 46).toBeCloseTo(1.9, 4);
   expect(new Set(tiles(legendIcon(stream.split('(LÉGENDE DES SYMBOLES) Tj')[1], 'Cordage')))).toEqual(new Set([textures[2]]));
   expect(legs[3][7].match(/h\nB/g)?.length).toBeGreaterThan(1); // chain links
+});
+
+it('place le pousseur, personnalise le second remorqueur et masque l’estimation à la demande', async () => {
+  const plan = newTowingPlan('LE ROZEL');
+  plan.markers = [{ ...marker('wire'), lengthM: 123.5, breaking: '23,75 tf' }, marker('winch')];
+  plan.layout = { push: { contact: true, gapM: 8 }, tugLengthM: 25 };
+  plan.target = { kind: 'towed', id: 33, name: 'CHALAND', x: 45, y: 134, rotation: 0, path: '', lengthOverallM: 35,
+    automatic: { v: 1, length: 35, breadth: 10, draft: 1, bow: false, spud: false } };
+  plan.secondTug = { kind: 'generic', name: 'AIDE 02', lengthM: 25, beamM: 11, side: 'starboard', offset: 15 };
+  const page = async () => drawingStream((await PDFDocument.load(await makeTowingDrawing(plan))).getPage(0));
+  const contact = await page();
+  expect(contact).toContain('LE ROZEL EN POUSSEUR');
+  expect(contact).toContain('AU CONTACT');
+  expect(contact).toContain('2e REMORQUEUR / AIDE 02');
+  expect(contact).toContain('123,5 m');
+  expect(contact).toContain('RUPTURE ESTIMÉE · TRACTION STATIQUE ÉQUILIBRÉE');
+  expect(contact).toContain('23,75 tf');
+  expect(contact).not.toContain('CRM / MBL');
+  plan.layout.push!.contact = false;
+  plan.showStrength = false;
+  const clear = await page();
+  expect(clear).toContain('ÉCART 8 m');
+  expect(clear).not.toContain('23,75 tf');
+  expect(clear).not.toContain('RUPTURE ESTIMÉE');
+  expect(clear).toContain('123,5 m');
 });

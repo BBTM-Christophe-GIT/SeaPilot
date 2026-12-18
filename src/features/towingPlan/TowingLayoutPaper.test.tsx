@@ -11,6 +11,7 @@ const plan = newTowingPlan('LE ROZEL');
 const assets = {
   drawing: new Uint8Array([1]), logo: new Uint8Array([2]), targetImage: new Uint8Array([3]),
   profileImage: new Uint8Array([4]), targetProfileImage: new Uint8Array([5]),
+  secondDrawing: new Uint8Array([7]), secondProfileImage: new Uint8Array([8]),
   catalog: { revision: 1, designs: { line: { label: 'Aussière' } } },
 };
 
@@ -48,7 +49,7 @@ it('recadre le PDF exporté dans les coordonnées des poignées et regroupe les 
   await waitFor(() => expect(canvas).toHaveAttribute('aria-busy', 'false'));
   expect(makeTowingDrawing).toHaveBeenCalledTimes(1);
   expect(makeTowingDrawing).toHaveBeenCalledWith(moved, assets.drawing, assets.logo, assets.targetImage,
-    assets.profileImage, assets.catalog.designs, assets.targetProfileImage);
+    assets.profileImage, assets.catalog.designs, assets.targetProfileImage, assets.secondDrawing, assets.secondProfileImage);
   expect(getDocument).toHaveBeenCalledWith({ data: pdf.data });
   expect(pdf.getPage).toHaveBeenCalledWith(1);
   expect(pdf.getViewport).toHaveBeenCalledWith({ scale: 8 * 25.4 / 72, offsetX: -80, offsetY: -376 });
@@ -81,7 +82,7 @@ it('conserve le dernier rendu complet et ignore les résultats annulés', async 
   await act(async () => finish());
   expect(draw).toHaveBeenCalledTimes(2);
   expect(draw).toHaveBeenLastCalledWith(latest.paint.mock.calls[0][0].canvas, 0, 0);
-  expect(makeTowingDrawing).toHaveBeenLastCalledWith(plan, undefined, undefined, undefined, undefined, undefined, assets.targetProfileImage);
+  expect(makeTowingDrawing).toHaveBeenLastCalledWith(plan, undefined, undefined, undefined, undefined, undefined, assets.targetProfileImage, undefined, undefined);
   unmount();
   expect(stale.destroy).toHaveBeenCalledOnce();
   expect(latest.destroy).toHaveBeenCalledOnce();

@@ -248,13 +248,9 @@ async function* documents(input: TowingPlanAnnexInput): AsyncGenerator<DocumentP
   const { drawing, markers, register, apave, demo, vesselName } = input;
   yield { title: 'Plan de remorquage', pdf: await readPdf(drawing, 'Plan de remorquage'), original: drawing };
   for (const marker of [...markers].sort((a, b) => a.number - b.number)) {
+    // Keep every selection for the highlighted register, even without an attachment.
+    if (!marker.certificates.length) continue;
     const title = markerLabel(marker);
-    if (!marker.certificates.length) {
-      yield {
-        title: title + ' - Certificat absent',
-        pdf: await missingPart('Certificat non fourni', vesselName + ' / ' + title + ' / ' + marker.item.description, demo),
-      };
-    }
     for (const certificate of marker.certificates) {
       const label = title + ' - ' + certificate.fileName;
       yield {

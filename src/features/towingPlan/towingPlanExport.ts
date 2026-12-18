@@ -24,7 +24,10 @@ function review(plan: TowingDraft, inventory: TowingPlanInventory) {
   if (normalizeFleetName(vessel.name) !== plan.vessel) blocking.push('Le plan et le registre concernent des navires différents.');
   const dimensions = lengths(plan);
   if (plan.target?.kind === 'towed' && (!dimensions.tug || !dimensions.target)) {
-    missing.push('Échelle des navires indisponible. Complétez les longueurs hors tout dans « Disposition ».');
+    missing.push('Échelle des navires indisponible. Complétez les longueurs hors tout dans « Remorqué ».');
+  }
+  if (plan.secondTug && plan.target?.kind !== 'towed' && !dimensions.tug) {
+    missing.push('Échelle des navires indisponible. Renseignez la longueur du remorqueur principal.');
   }
   if (report && (report.status !== 'published' || report.kind !== 'lifting'
     || report.vessel_id !== vessel.id || report.company_id !== vessel.company_id)) {
@@ -114,6 +117,11 @@ async function currentSources(client: SupabaseClient, plan: TowingDraft, invento
   if (!vessel || normalizeFleetName(vessel.name) !== plan.vessel) {
     throw new Error('Ce navire n’est plus disponible. Rechargez le plan.');
   }
+  const second = plan.secondTug;
+  if (second?.kind === 'fleet' && !vessels.some(v => v.id === second.id && v.id !== vessel.id
+    && v.company_id === vessel.company_id && normalizeFleetName(v.name) === normalizeFleetName(second.name))) {
+    throw new Error('Le deuxième remorqueur a changé ou n’est plus disponible. Vérifiez le plan.');
+  }
   const fresh = await fetchTowingPlanInventory(client, vessel);
   const { blocking, selected } = review(plan, fresh);
   if (blocking.length) throw new Error(blocking[0] + ' Rechargez le registre.');
@@ -125,6 +133,9 @@ async function currentSources(client: SupabaseClient, plan: TowingDraft, invento
   if (!sameBytes(assets.targetImage, shared.targetImage) || !sameBytes(assets.targetProfileImage, shared.targetProfileImage)
     || !sameBytes(assets.profileImage, shared.profileImage)) {
     throw new Error('Le dessin du remorqué ou du profil a changé. Vérifiez la prévisualisation avant d’exporter.');
+  }
+  if (!sameBytes(assets.secondDrawing, shared.secondDrawing) || !sameBytes(assets.secondProfileImage, shared.secondProfileImage)) {
+    throw new Error('Le dessin du deuxième remorqueur a changé. Vérifiez la prévisualisation avant d’exporter.');
   }
   if (!sameBytes(assets.drawing, shared.drawing)) {
     throw new Error('La vue de pont a changé depuis l’aperçu. Rechargez le plan et vérifiez les pièces partagées.');
@@ -149,7 +160,8 @@ export async function exportTowingPlan(
   client: SupabaseClient, plan: TowingDraft, inventory: TowingPlanInventory, assets: ExportAssets, format: 'zip' | 'pdf',
 ): Promise<{ blob: Blob; fileName: string }> {
   const { fresh, selected, shared } = await currentSources(client, plan, inventory, assets);
-  const drawing = await makeTowingDrawing(plan, shared.drawing, assets.logo, shared.targetImage, shared.profileImage, shared.catalog?.designs, shared.targetProfileImage);
+  const drawing = await makeTowingDrawing(plan, shared.drawing, assets.logo, shared.targetImage, shared.profileImage, shared.catalog?.designs,
+    shared.targetProfileImage, shared.secondDrawing, shared.secondProfileImage);
   const input: TowingPlanAnnexInput = {
     drawing, vesselName: plan.vessel, markers: [], inventory: fresh.items, apave: shared.apave, demo: assets.demo,
   };

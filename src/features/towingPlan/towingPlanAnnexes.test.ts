@@ -143,22 +143,41 @@ describe('towing plan annexes', () => {
       { number: 5, item: { ...item(23), kind: 'towing', material_type: 'Remorque' }, certificates: [] },
     ];
     const parts = await assembleTowingPlanParts(data);
-    const inventory = await PDFDocument.load(parts[4].bytes);
+    expect(parts).toHaveLength(4);
+    expect(parts.some(p => p.fileName.includes('Certificat absent'))).toBe(false);
+    const inventory = await PDFDocument.load(parts[1].bytes);
     expect(inventory.getPages().map(content).join('')).toContain('(Remorque) Tj');
-    const pages = (await PDFDocument.load(parts[5].bytes)).getPages().map(content);
+    const pages = (await PDFDocument.load(parts[2].bytes)).getPages().map(content);
     expect(pages[0]).not.toContain('Copie annotée');
     expect(pages.filter(page => page.includes('Copie annotée'))).toHaveLength(1);
     expect(pages.join('')).toContain('02, 04');
   });
 
-  it('labels absent demo documents and the inventory without inventing a certificate', async () => {
+  it('conserve les numéros des certificats fournis et les repères sans certificat dans le registre uniquement', async () => {
+    const data = await input();
+    data.markers.unshift({ number: 1, item: data.inventory[0], certificates: [] });
+    const pages = (await PDFDocument.load(await assembleTowingPlanPdf(data))).getPages().map(content);
+    expect(pages).toHaveLength(4);
+    expect(pages[1]).toContain('Repère 3 - AC-244-01');
+    expect(pages[2]).toContain('(01) Tj');
+    expect(pages[2]).toContain('(03) Tj');
+    expect(pages[3]).toContain('Annexe finale');
+    expect(pages.join('')).not.toContain('Certificat non fourni');
+    const parts = await assembleTowingPlanParts(data);
+    expect(parts).toHaveLength(4);
+    expect(parts[1].fileName).toContain('02 - Repère 3');
+    expect(parts[2].fileName).toContain('03 - Inventaire');
+  });
+
+  it('omet la page du certificat manquant sans modifier les autres annexes de démonstration', async () => {
     const data = await input();
     data.markers[0].certificates = [];
     const pdf = await PDFDocument.load(await assembleTowingPlanPdf({ ...data, demo: true, apave: undefined }));
     const pages = pdf.getPages().map(content);
-    expect(pages[1]).toContain('Certificat non fourni');
-    expect(pages[2]).toContain('Inventaire');
-    expect(pages[3]).toContain('Document APAVE non fourni');
+    expect(pages).toHaveLength(3);
+    expect(pages.join('')).not.toContain('Certificat non fourni');
+    expect(pages[1]).toContain('Inventaire');
+    expect(pages[2]).toContain('Document APAVE non fourni');
     for (const page of pages.slice(1)) expect(page).toContain('DÉMONSTRATION');
   });
 

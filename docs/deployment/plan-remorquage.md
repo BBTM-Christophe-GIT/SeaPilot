@@ -1,6 +1,6 @@
 # Plan de remorquage
 
-## Accès dans SeaPilot 3.149.0
+## Accès dans SeaPilot 3.150.0
 
 Dans SeaPilot, ouvrir **Opérations → Plan de remorquage** avec un compte administrateur autorisé à accéder aux opérations en mer. Sur un déploiement de prévisualisation Vercel, ouvrir directement `/modules/towingPlan` et se connecter. Le reste de la démo publique utilise ses données fictives et ne présente pas le lien. Le paramètre de démonstration ne déverrouille pas cet écran.
 
@@ -36,6 +36,7 @@ Déployer les sections utiles pour composer le plan. Les modifications apparaiss
 | **Vues** | Choisir les **Vues du remorqueur**, l’orientation du SUROIT et la **Vue du remorqué**. |
 | **Apparaux de levage** | Cocher les **Équipements à afficher** et sélectionner le **Repère à placer**. |
 | **Remorqué** | Rechercher un remorqué ou choisir une bouée, contrôler les longueurs et régler la **Position du remorqueur**. |
+| **Deuxième remorqueur** | Sélectionner un autre navire de la flotte ou ajouter un générique, puis régler sa position. |
 | **Quai** | Choisir le côté, l’espacement des bollards et le niveau des ponts sur les profils importés. |
 
 ## Dessins du navire et apparaux
@@ -77,6 +78,20 @@ Vérifier les deux longueurs hors tout en mètres, reprises des fiches lorsqu’
 
 **Réinitialiser** rétablit les positions par défaut et annule le décalage longitudinal. Le côté de la mise à couple et les réglages du quai sont conservés. Choisir **Enregistrer** pour créer une nouvelle version.
 
+### Mettre le remorqueur en pousseur
+
+Dans **Remorqué**, choisir un remorqué, puis régler **Position du remorqueur** sur **En pousseur**. La vue en plan présente le remorqueur à gauche et le remorqué à droite. Les deux coques sont en contact par défaut. Décocher **Coller le remorqueur au remorqué** pour saisir une distance en mètres. Contrôler les longueurs et les marges des dessins avant de lire l’échelle. Les schémas avec des dimensions manquantes restent indicatifs.
+
+En pousseur, la feuille présente le train numéroté à droite dans une vue de détail distincte. Cette disposition ne crée aucune liaison fictive entre les coques. Choisir **En ligne** pour revenir à la traction et aux connexions éditables.
+
+### Ajouter un deuxième remorqueur
+
+Dans **Deuxième remorqueur**, sélectionner un autre navire BBTM ou **Générique · Remorqueur portuaire**. Le second navire est un élément du plan du premier. Les équipements et certificats restent rattachés au train choisi. Aucune seconde ligne ni répartition d’effort n’est présumée.
+
+- Un navire de flotte reprend les dessins disponibles pour ce navire. Le plan conserve les références des fichiers privés sélectionnés. Une vue absente utilise une silhouette indicative.
+- Le générique est un schéma original de remorqueur portuaire. Modifier son nom et vérifier ses dimensions indicatives de 28 × 11 m. Il ne représente aucun modèle commercial précis.
+- Choisir le bord, le sens et le décalage. Le deuxième navire se déplace longitudinalement en vue en plan. Les profils sont juxtaposés pour laisser voir les trois coques. Les positions et dimensions sont conservées dans chaque version.
+
 ### Mettre le remorqueur à couple
 
 1. Dans **Outils de conception → Remorqué**, sélectionner un remorqué. Dans **Vues**, afficher les deux navires en plan, avec ou sans profil.
@@ -110,7 +125,27 @@ Le repère 01, centré au-dessus d’une accolade, désigne les deux brins de la
 
 **Train de remorque → Symboles** associe un dessin à chaque catégorie de levage ou de remorque, y compris les catégories personnalisées du levage. La correspondance est commune aux administrateurs de la société. Elle s’applique au premier matériel sélectionné pour le repère. Un autre symbole peut être choisi pour ce repère uniquement. La patte d’oie se place en tête de ligne. La plaque triangulaire est une pièce distincte. La légende imprimée explicite la convention graphique locale. [ISO 1964](https://www.iso.org/standard/6692.html) décrit les symboles des plans d’ensemble des navires. Aucune conformité normative des pictogrammes du train de remorque n’est revendiquée.
 
-Chaque repère reprend la CMU et la [charge de rupture minimale documentée](lifting-minimum-breaking-load.md) de ses pièces. Un tiret indique une valeur inconnue. La CMU de deux pièces n’est pas additionnée. Un coefficient ne s’applique qu’au modèle et à la configuration documentés par le fabricant. Voir par exemple [la fiche technique d’une manille Green Pin](https://www.greenpin.com/fr/product/green-pinr-manille-droite-fn).
+## Longueurs et résistance du train en traction
+
+Dans **Outils de conception → Train de remorque**, renseigner **Longueur (m)** sur chaque repère de câble, cordage, Dyneema ou chaîne. Pour la patte d’oie, indiquer la longueur commune des brins et leur écartement. Le tableau du PDF affiche la longueur à la place de la colonne CRM par élément. Les manilles, crocs et plaques ne demandent aucune longueur.
+
+La case **Afficher l’estimation sur le plan** est cochée par défaut. La décocher masque le résultat dans l’aperçu et le PDF. Chaque ligne a sa propre estimation en tonnes-force (tf). Le volet indique l’élément limitant ou la raison d’une estimation indisponible. Les résistances des lignes ne s’additionnent pas.
+
+### Données nécessaires
+
+La MBL (*Minimum Breaking Load*) est la [charge de rupture minimale documentée](lifting-minimum-breaking-load.md) de chaque matériel. Vérifier les certificats et l’adéquation des valeurs au montage. La CMU ne permet pas de déduire la MBL.
+
+- Pour une pièce simple, reprendre la valeur du registre ou saisir une valeur documentée avec son unité, par exemple `12,5 tf` ou `122,58 kN`. Le calcul utilise [1 tf = 9,80665 kN](https://www.bipm.org/en/committees/cg/cgpm/3-1901/resolution-2). Si deux valeurs coexistent, la plus faible prévaut.
+- Pour la patte d’oie, choisir deux matériels distincts avec leur MBL dans les registres. Dans **Assembler la patte d’oie**, cocher **Identifier la plaque** et sélectionner la plaque documentée. Vérifier la MBL de la plaque et de chaque manille utilisée sur leur repère.
+- Une MBL manquante ou ambiguë, des brins de longueurs différentes, une géométrie invalide ou un dépassement de la limite d’angle saisie empêchent d’afficher un résultat chiffré.
+
+### Calcul et limites
+
+Le calcul suppose une traction statique dans l’axe, avec deux brins tendus, coplanaires et également chargés. Pour chaque côté, retenir la MBL la plus faible du brin et de sa manille éventuelle. Multiplier la plus faible des deux résistances par `2 × cos(θ / 2)`, où `θ` est l’angle inclus calculé à partir des mesures. Le réglage graphique de l’ouverture ne modifie pas ce calcul. Un désalignement peut décharger complètement un brin, comme le décrit la [DNV-RP-H103, § 7.2.9](https://home.hvl.no/ansatte/gste/ftp/MarinLab_files/Litteratur/DNV/rp-h103_2011-04.pdf#page=110).
+
+Comparer ce résultat aux MBL de la plaque, de la manille de sortie et des autres éléments en série. La plus petite valeur détermine l’estimation. Sans patte d’oie, seule la plus faible MBL en série intervient. À 60° d’ouverture, un côté limitant à 10 tf donne environ 17,32 tf dans l’axe. Si le fusible en série est donné pour 12 tf, la ligne est limitée à 12 tf dans ce modèle.
+
+**Cette estimation ne certifie ni la rupture réelle ni une charge admissible.** Elle exclut le treuil, les points fixes et la poussée. Les longueurs en série et le diamètre ne sont pas nécessaires pour cette projection des MBL connues. Il reste indispensable de contrôler les [courbures, diamètres d’appui et terminaisons](https://www.samsonrope.com/warning-statement). L’usure, les chocs et les charges cycliques peuvent réduire la résistance réelle, comme l’illustre [l’enquête du MAIB sur le Svitzer Mercurius](https://assets.publishing.service.gov.uk/media/63a2f195d3bf7f37573a1c71/2022-15-SvitzerMercurius-Report.pdf).
 
 ## Angle de la patte d’oie
 
@@ -134,7 +169,7 @@ Le [rapport du Transport Safety Investigation Bureau de Singapour, note 61](http
 
 ## Contenu et traçabilité
 
-- Le tableau de la première page correspond aux repères du schéma. Les certificats PDF, PNG ou JPEG de la génération courante sont annexés dans l’ordre des repères. Les pages de certificat portent leur numéro dans un bandeau ajouté hors du contenu.
+- Le tableau de la première page correspond aux repères du schéma. Les certificats PDF, PNG ou JPEG de la génération courante sont annexés dans l’ordre des repères. Les pages de certificat portent leur numéro dans un bandeau ajouté hors du contenu. Les certificats absents sont signalés dans l’éditeur avant export. Ils ne créent aucune page de remplacement dans le PDF et aucun fichier dans l’archive ZIP. Le matériel reste identifié dans le registre et les autres certificats conservent leur repère.
 - Le dernier registre des accessoires publié est joint. Les lignes identifiées sans ambiguïté dans une copie du rapport SeaPilot sont surlignées et portent le numéro du plan dans une pastille bleue à gauche de l’ID. Si le rapport est absent, non reconnu ou ne permet pas de retrouver tous les éléments, un inventaire surligné complète le dossier. Le document APAVE vient en dernier.
 - Une pièce manquante est signalée. Un changement de navire, de matériel, de génération, d’affectation ou de pièces pendant l’export, ou l’échec du téléchargement d’une pièce annoncée, interrompt la génération. Recharger et contrôler les pièces avant de réessayer.
 - L’historique conserve la composition du plan. Les pièces sont recherchées à nouveau à l’export. Pour conserver un dossier exact, archiver le PDF ou le ZIP produit. Les copies assemblées et annotées ne se substituent pas aux originaux signés.
@@ -142,6 +177,8 @@ Le [rapport du Transport Safety Investigation Bureau de Singapour, note 61](http
 - Les fichiers de l’ancien kit local sont ignorés. Aucun accès à IndexedDB n’est nécessaire pour charger les pièces.
 
 ## Déploiement
+
+La version 3.150.0 stocke les options facultatives `layout.push`, `secondTug`, `showStrength` et les longueurs `lengthM` dans le JSON du plan. Aucune nouvelle migration. À l’ouverture d’un ancien plan, conserver le mode de navigation précédent, sans second navire, et afficher par défaut l’estimation du train ou la donnée manquante.
 
 La version 3.149.0 ne nécessite aucune nouvelle migration. La mise à couple (`layout.alongside`, `layout.alongsideOffset`) et le quai (`layout.quay`) sont des réglages facultatifs du JSON de chaque version. La longueur commune est enregistrée dans les deux champs existants, `bridle.port` et `bridle.starboard`. Aucune réécriture de l’historique n’est nécessaire.
 
@@ -162,6 +199,10 @@ Pour l’installation dans une nouvelle société, provisionner les quatre ligne
 En prévisualisation Vercel uniquement, si la table est absente, l’application vérifie à nouveau la session, le profil administrateur et le périmètre des navires avant de proposer un historique local. Le bandeau l’indique. Cet historique local n’est pas synchronisé avec la base lors du déploiement. Un refus de permission ou une erreur réseau ne déclenche jamais ce mode.
 
 ## Recette
+
+- En pousseur, contrôler le contact puis imposer une distance de 8 m. Vérifier les vues en plan et en profil, avec et sans quai, dans l’éditeur et les PDF.
+- Ajouter un remorqueur BBTM puis un générique renommé. Enregistrer et rouvrir chaque version pour contrôler les sources, les noms et la géométrie.
+- Renseigner les MBL, vérifier le maillon faible puis masquer l’estimation. Contrôler que la longueur figure dans la nomenclature sans colonne de charge de rupture individuelle.
 
 - Exécuter `pnpm test src/features/towingPlan/ src/features/shell/AppShellSeaOperationsNavigation.test.tsx src/App.test.tsx`, `pnpm check:design` et `pnpm build`.
 - Rejouer les migrations locales et `supabase/tests/towing_plan_versions_test.sql` pour les cinq profils. Contrôler l’isolation des sociétés et des navires, les conflits et la date de création.

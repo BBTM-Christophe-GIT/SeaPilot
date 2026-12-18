@@ -8,6 +8,7 @@ import { assembleJunction, junctionParts, junctionShackle, type Junction } from 
 import { itemSymbol, type SymbolMap } from './towingSymbols';
 import { markerLabel, symbolLabel, useSymbolDesigns } from './towingSymbolCatalog';
 import { SymbolSample } from './TowingSymbolSample';
+import { useRopeLength } from './useRopeLength';
 import { TowingBridleFields } from './TowingBridleCard';
 import type { TowingPlanItem } from './towingPlanQueries';
 
@@ -27,9 +28,11 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
   const designs = useSymbolDesigns();
   const [parts, setParts] = useState(() => junctionParts(rows));
   const [validBridle, setValidBridle] = useState(true);
-  const result = assembleJunction(parts);
+  const length = useRopeLength(parts.tow, 'Longueur de la liaison en sortie (m)');
+  const result = assembleJunction({ ...parts, tow: parts.tow && { ...parts.tow, lengthM: length.lengthM } });
   const used = new Set([...taken, ...result.flatMap(row => row.items.map(i => i.id))]);
   const excess = result.length - maximum;
+  const invalid = excess > 0 || !validBridle || length.invalid;
   function change(patch: Partial<Junction>) { setParts({ ...parts, ...patch }); }
   function toggle(key: Part, value: Marker | undefined) {
     setParts({ ...parts, [key]: value });
@@ -64,6 +67,7 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
     if (!part) return null;
     if (part.items.length > 1) return <small>{title} · {part.items.map(i => i.reference).join(' / ')} · Modifiable depuis le repère.</small>;
     return equipment(title, part.items[0], part.symbol, item => {
+      if (key === 'tow' && part.items.length) length.reset();
       const symbol = key === 'tow' ? ropeType(item, part.symbol as RopeSymbol) : part.symbol;
       const name = markerLabel(part, {}) === symbols[part.symbol] ? symbols[symbol] : part.name;
       toggle(key, { ...selectEquipment(part, item ? [item] : []), symbol, name, manualSymbol: true });
@@ -95,11 +99,11 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
   }
   return <AppDialog size="lg" title="Assembler la patte d’oie" onClose={onClose}
     description="Les deux brins rejoignent les deux perçages de la plaque. La sortie part du troisième perçage vers le remorqueur."
-    onSubmit={event => { event.preventDefault(); if (excess <= 0 && validBridle) onSave(result); }}
+    onSubmit={event => { event.preventDefault(); if (!invalid) onSave(result); }}
     footer={<div className="app-dialog__actions">
       {excess > 0 && <span className="form-error" role="alert">Retirez {excess} repère(s) pour tenir sur la feuille A3.</span>}
       <button type="button" className="is-secondary" onClick={onClose}>Annuler</button>
-      <button type="submit" className="is-primary" disabled={excess > 0 || !validBridle}>Appliquer l’assemblage</button>
+      <button type="submit" className="is-primary" disabled={invalid}>Appliquer l’assemblage</button>
     </div>}>
     <div className="tp-fields">
       <div className="tp-dimensions">{leg('port')}{leg('starboard')}</div>
@@ -113,13 +117,14 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
           <label>Liaison en sortie
             <select value={parts.tow?.symbol ?? ''} onChange={e => {
               const type = e.target.value as RopeSymbol;
-              if (!type) { toggle('tow', undefined); return; }
+              if (!type) { length.reset(); toggle('tow', undefined); return; }
               const next = parts.tow ?? marker(type);
               const name = markerLabel(next, {}) === symbols[next.symbol] ? symbols[type] : next.name;
               toggle('tow', { ...next, symbol: type, name, manualSymbol: true });
             }}><option value="">Suite du train existant</option>{options}</select>
           </label>
           {itemField('tow', 'Matériel de sortie')}
+          {length.field}
         </div>
       </fieldset>
       <small>La plaque est toujours dessinée. Cochez « {identifyPlate} » pour lui attribuer un repère et joindre ses certificats. Les deux brins partagent le repère de la patte d’oie.</small>

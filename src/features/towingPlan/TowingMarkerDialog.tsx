@@ -4,6 +4,7 @@ import { AppDialog } from '../../components/AppDialog';
 import { normalizeFleetName } from '../fleet/fleetDisplay';
 import type { TowingPlanItem } from './towingPlanQueries';
 import { equipmentSnapshot, markerBreaking, markerCapacity, markerDetails, matchEquipment, selectEquipment, symbols, type Marker, type SymbolKind } from './towingPlanModel';
+import { useRopeLength } from './useRopeLength';
 import { TowingBridleFields } from './TowingBridleCard';
 import { itemSymbol, materialSymbols, type SymbolMap } from './towingSymbols';
 import { markerLabel, symbolLabel, useSymbolDesigns } from './towingSymbolCatalog';
@@ -50,7 +51,8 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
   const autoSwl = row.items.some(item => item.swl) && !row.capacity;
   const autoMbl = row.items.some(item => item.mbl) && !row.breaking;
   const [validBridle, setValidBridle] = useState(true);
-  const invalid = !(editedName ?? label).trim() || !validBridle;
+  const length = useRopeLength(row);
+  const invalid = !(editedName ?? label).trim() || !validBridle || length.invalid;
   const matches = inventory.filter(item => (!kind || item.kind === kind)
     && normalizeFleetName([item.reference, item.description, item.material_type, item.serial_number].join(' ')).includes(normalizeFleetName(query)));
   const remaining = rows.filter((_, n) => n !== index);
@@ -63,6 +65,7 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
   }
 
   function updateItems(items: Marker['items']) {
+    if (row.items.length) length.reset();
     const next = selectEquipment(row, items);
     setRow(row.manualSymbol || locked ? next : autoSymbol(next));
   }
@@ -77,7 +80,7 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
       event.preventDefault();
       if (invalid) return;
       const next = [...remaining];
-      next.splice(position, 0, { ...row, name: (editedName ?? row.name).trim() });
+      next.splice(position, 0, { ...row, lengthM: length.lengthM, name: (editedName ?? row.name).trim() });
       onSave(next);
     }}
     footer={<div className="app-dialog__actions">
@@ -135,10 +138,13 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
       </>}
       {row.symbol === 'bridle' && <TowingBridleFields row={row} onValidityChange={setValidBridle}
         onChange={bridle => setRow({ ...row, bridle, manualSymbol: true })}/>}
-      <label>Détails du dessin<input value={row.details} maxLength={120} placeholder={markerDetails(row) || 'Caractéristiques à préciser'} onChange={e => setRow({ ...row, details: e.target.value })}/></label>
+      <div className="tp-line">
+        <label>Détails du dessin<input value={row.details} maxLength={120} placeholder={markerDetails(row) || 'Caractéristiques à préciser'} onChange={e => setRow({ ...row, details: e.target.value })}/></label>
+        {length.field}
+      </div>
       <div className="tp-line">
         <label>{winch ? 'Traction' : 'CMU / SWL'}<input readOnly={autoSwl} value={markerCapacity(row)} maxLength={18} placeholder="Non renseignée" onChange={e => setRow({ ...row, capacity: e.target.value })}/></label>
-        <label>{winch ? 'Frein' : 'CRM / MBL'}<input readOnly={autoMbl} value={markerBreaking(row)} maxLength={18} placeholder="Non renseignée" onChange={e => setRow({ ...row, breaking: e.target.value })}/></label>
+        <label>{winch ? 'Frein' : 'CRM / MBL'}<input readOnly={autoMbl} value={markerBreaking(row)} maxLength={18} placeholder={winch ? 'Non renseigné' : 'Ex. 12,5 tf ou 120 kN'} onChange={e => setRow({ ...row, breaking: e.target.value })}/></label>
       </div>
       {!winch && <small>Les charges du registre sont reprises par pièce. Le symbole automatique suit le premier matériel. La patte d’oie se place en tête de ligne. Changer de matériel réinitialise les précisions manuelles.</small>}
     </div>

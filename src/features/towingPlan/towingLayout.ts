@@ -1,12 +1,17 @@
 import type { jsPDF } from 'jspdf';
 import { schematicAnchor, type TowedShape } from '../projects/towedSchematic';
 import type { DrawingSources } from './towingDrawingSources';
+import { arrangeFormation } from './towingFormation';
 import { hullMargin, type HullMargin } from './towingHull';
 import { junctionParts } from './towingJunction';
 import { bridleAngle, towedViews, type LineLayout, type Point, type TowingDraft } from './towingPlanModel';
 
 export interface Frame extends Point { w: number; h: number; rotation: number; automatic?: TowedShape; facing?: number; margin?: HullMargin }
-export interface Ratios { tug?: number; side?: number; target?: number; targetSide?: number; tugMargin?: HullMargin; towMargin?: HullMargin }
+export interface Ratios {
+  tug?: number; side?: number; target?: number; targetSide?: number; second?: number; secondSide?: number;
+  tugMargin?: HullMargin; towMargin?: HullMargin; secondMargin?: HullMargin;
+  tugSideMargin?: HullMargin; towSideMargin?: HullMargin; secondSideMargin?: HullMargin;
+}
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 export const decimal = (n: number) => Math.round(n * 100) / 100;
 export const mid = 134;
@@ -41,13 +46,16 @@ export function drawingRatios(doc: jsPDF, assets: DrawingSources): Ratios {
     return height / width;
   };
   return { tug: ratio(assets.drawing), side: ratio(assets.profileImage),
-    target: ratio(assets.targetImage), targetSide: ratio(assets.targetProfileImage) };
+    target: ratio(assets.targetImage), targetSide: ratio(assets.targetProfileImage),
+    second: ratio(assets.secondDrawing), secondSide: ratio(assets.secondProfileImage) };
 }
 
 export async function layoutRatios(doc: jsPDF, assets: DrawingSources, docked: boolean) {
   const ratios = drawingRatios(doc, assets);
   if (docked) {
-    [ratios.tugMargin, ratios.towMargin] = await Promise.all([hullMargin(assets.drawing), hullMargin(assets.targetImage)]);
+    [ratios.tugMargin, ratios.towMargin, ratios.secondMargin, ratios.tugSideMargin, ratios.towSideMargin, ratios.secondSideMargin] =
+      await Promise.all([assets.drawing, assets.targetImage, assets.secondDrawing, assets.profileImage,
+        assets.targetProfileImage, assets.secondProfileImage].map(hullMargin));
   }
   return ratios;
 }
@@ -245,10 +253,22 @@ export function sheetLayout(plan: TowingDraft, ratios: Ratios) {
     if (!upperTugOnly) berth(tug, ratios.tugMargin);
     if (!upperTowOnly && target?.kind === 'towed' && tow) berth(tow, ratios.towMargin);
   }
-  const inlineLeft = !target ? 26 : scale || layout?.targetCenter ? tx + towW / 2 + 9 : 86;
-  const inlineRight = scale || layout?.tugCenter ? tugX - tugW / 2 - 4 : 220;
-  const left = alongside ? 18 : inlineLeft;
-  const right = alongside ? 178 : inlineRight;
+  const profileTug = upperTugOnly ? tug : tugSide;
+  const profileTow = upperTowOnly ? tow : towSide;
+  const formation = arrangeFormation(plan, ratios, {
+    tug: upperTugOnly ? undefined : tug, tow: upperTowOnly ? undefined : tow, profile, side,
+    top: berthTop, bottom: berthBottom, upper: false, deck: mainDeck,
+  }, paired ? { tug: profileTug, tow: profileTow, side: true, profile: true, deck: upperDeck,
+    top: profileY - 26, bottom: profileY + 23, upper: true } : undefined,
+  quayAbove, !!alongside, [tRatio, rRatio]);
+  if (formation) {
+    scale = formation.scale;
+    quayFace = formation.main.face;
+  }
+  const inlineLeft = formation?.main.railLeft ?? (!target ? 26 : scale || layout?.targetCenter ? tx + towW / 2 + 9 : 86);
+  const inlineRight = formation?.main.railEnd ?? (scale || layout?.tugCenter ? tugX - tugW / 2 - 4 : 220);
+  const left = formation?.push ? 248 : alongside ? 18 : inlineLeft;
+  const right = formation?.push ? 401 : alongside ? 178 : inlineRight;
   const railEnd = right;
   const defaultX = !tugRatio ? 48 : plan.vessel === 'SUROIT' ? 37 : plan.vessel === 'LANDEMER' ? 38.5 : 48.5;
   const lanes = [plan.markers, ...plan.extraLines ?? []].map((rows, i, all) => {
@@ -274,20 +294,21 @@ export function sheetLayout(plan: TowingDraft, ratios: Ratios) {
   // positions. A single supplied view stays on its own row, without a diagonal
   // connection to the other projection.
   const main = { lanes, tug: upperTugOnly ? undefined : tug, tow: upperTowOnly ? undefined : tow,
-    profile, side, center, span: paired ? 46 : 72, deck: mainDeck, left, end: right };
-  const profileTug = upperTugOnly ? tug : tugSide;
-  const profileTow = upperTowOnly ? tow : towSide;
+    profile, side, center, span: paired ? 46 : 72, deck: formation && mainDeck != null ? formation.main.face : mainDeck, left, end: right,
+    second: formation?.main.second };
+  const upperLeft = formation?.upper?.railLeft ?? inlineLeft;
+  const upperRight = formation?.upper?.railEnd ?? inlineRight;
   const upper = paired ? {
-    tug: profileTug, tow: profileTow, profile: true, side: true, center: profileY, span: 22, deck: upperDeck, left: inlineLeft, end: inlineRight,
+    tug: profileTug, tow: profileTow, profile: true, side: true, center: profileY, span: 22, deck: formation?.upper?.face ?? upperDeck, left: upperLeft, end: upperRight, second: formation?.upper?.second,
     lanes: lanes.map((lane, i) => {
       const count = lanes.length;
       const y = profileY + (i - (count - 1) / 2) * (count === 2 ? 23 : 16);
-      const winch = profileTug ? sheetPoint(profileTug, lane.settings.tugSide ?? { x: defaultX, y: 50 }) : { x: inlineRight, y };
-      const start = alongside ? inlineLeft + (lane.start - left) * (inlineRight - inlineLeft) / (right - left) : lane.start;
+      const winch = profileTug ? sheetPoint(profileTug, lane.settings.tugSide ?? { x: defaultX, y: 50 }) : { x: upperRight, y };
+      const start = alongside || formation ? upperLeft + (lane.start - left) * (upperRight - upperLeft) / (right - left) : lane.start;
       return { ...lane, y, winch, start };
     }),
   } : undefined;
-  return { tug, tugSide, tow, towSide, profile, side, scale, left, right, railEnd, lanes, main, upper, freeY, alongside, quayAbove, quayFace };
+  return { tug, tugSide, tow, towSide, profile, side, scale, left, right, railEnd, lanes, main, upper, freeY, alongside, quayAbove, quayFace, formation };
 }
 
 export type SheetLayout = ReturnType<typeof sheetLayout>;

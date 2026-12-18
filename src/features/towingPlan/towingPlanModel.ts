@@ -1,3 +1,4 @@
+import { isSecondTug, type SecondTug } from './towingSecondTugModel';
 import type { TowingPlanItem } from './towingPlanQueries';
 import { isTowedDrawing, type TowedDrawing } from '../projects/projectTowedDrawings';
 
@@ -60,6 +61,7 @@ export interface Marker {
   details: string;
   capacity: string;
   breaking: string;
+  lengthM?: number;
   bridle?: Bridle;
   manualSymbol?: boolean;
   leg?: Leg;
@@ -95,6 +97,7 @@ export interface Quay {
   towDeck?: number;
 }
 export interface PlanLayout {
+  push?: { contact: boolean; gapM: number };
   alongside?: Leg;
   alongsideOffset?: number;
   quay?: Quay;
@@ -117,6 +120,8 @@ export interface TowingDraft {
   extraLines?: Marker[][];
   symbolRevision?: number;
   layout?: PlanLayout;
+  secondTug?: SecondTug;
+  showStrength?: boolean;
   target?: TowTarget;
   view?: 'plan' | 'profile' | 'both';
   gear?: GearMarker[];
@@ -219,6 +224,8 @@ const validLength = (n?: number) => n === undefined || (Number.isFinite(n) && n 
 function validLayout(layout: PlanLayout) {
   const record = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
   return record(layout) && validLength(layout.tugLengthM) && validLength(layout.targetLengthM)
+    && (layout.push === undefined || (record(layout.push) && typeof layout.push.contact === 'boolean'
+      && within(layout.push.gapM, .1, 1000) && !layout.alongside))
     && (layout.alongside === undefined || layout.alongside === 'port' || layout.alongside === 'starboard')
     && (layout.alongsideOffset === undefined || within(layout.alongsideOffset, -100, 100))
     && (layout.quay === undefined || (record(layout.quay)
@@ -251,6 +258,8 @@ function validTarget(target: TowTarget) {
 function validRow(row: Marker, index: number) {
   return row && Object.hasOwn(symbols, row.symbol) && Array.isArray(row.items)
     && row.items.length <= 2 && [row.name, row.details, row.capacity, row.breaking].every(field => typeof field === 'string')
+    && (row.lengthM === undefined || (ropeSymbols.some(s => s === row.symbol)
+      && Number.isFinite(row.lengthM) && row.lengthM > 0 && row.lengthM <= 100000))
     && (row.symbol !== 'bridle' || index === 0)
     && (row.leg === undefined || (row.symbol === 'shackle' && ['port', 'starboard'].includes(row.leg)))
     && (row.legSymbols === undefined || (row.symbol === 'bridle' && Array.isArray(row.legSymbols)
@@ -277,6 +286,9 @@ export function readTowingPlan(payload: unknown, vessel: string) {
   const draft = payload as TowingDraft;
   if (!draft || draft.vessel !== vessel || typeof draft.title !== 'string'
     || (draft.layout !== undefined && !validLayout(draft.layout))
+    || (draft.layout?.push && draft.target?.kind !== 'towed')
+    || (draft.showStrength !== undefined && typeof draft.showStrength !== 'boolean')
+    || (draft.secondTug !== undefined && !isSecondTug(draft.secondTug))
     || (draft.symbolRevision !== undefined && (!Number.isSafeInteger(draft.symbolRevision) || draft.symbolRevision < 1))
     || (draft.orientation !== undefined && draft.orientation !== 0 && draft.orientation !== 180)
     || (draft.target !== undefined && !validTarget(draft.target))

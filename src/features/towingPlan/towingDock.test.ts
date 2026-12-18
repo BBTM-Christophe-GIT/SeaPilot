@@ -28,7 +28,7 @@ describe('Position à couple', () => {
     data.set([30, 60, 90, 255], 40);
     data.set([0, 0, 0, 255], 280);
     const original = data.slice();
-    expect(blankEdges(data, 10, 10)).toEqual({ top: .1, bottom: .2 });
+    expect(blankEdges(data, 10, 10)).toEqual({ top: .1, bottom: .2, left: 0, right: .9 });
     expect(data).toEqual(original);
     expect(blankEdges(data.fill(255), 10, 10)).toBeUndefined();
   });

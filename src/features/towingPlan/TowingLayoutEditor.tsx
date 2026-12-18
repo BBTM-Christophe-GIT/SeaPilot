@@ -119,13 +119,14 @@ export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange
   const [selectedMode, setMode] = useState(0);
   const gearIndex = plan.gear?.findIndex(g => g.id === activeGear) ?? -1;
   const gear = plan.gear?.[gearIndex];
-  const mode = gear ? 3 : selectedMode;
+  const pushing = !!plan.layout?.push;
+  const mode = gear ? 3 : pushing && selectedMode === 0 ? 2 : selectedMode;
   const [requestedLine, setLine] = useState(0);
   const [selected, setSelected] = useState(0);
   const layout = plan.layout ?? {};
   const [ratios, setRatios] = useState<Ratios>();
   const [failed, setFailed] = useState(false);
-  const docked = !!(layout.alongside || (layout.quay && !layout.quay.hidden));
+  const docked = !!(plan.secondTug || layout.push || layout.alongside || (layout.quay && !layout.quay.hidden));
   useEffect(() => {
     let current = true;
     void import('jspdf').then(({ jsPDF }) => layoutRatios(new jsPDF(), assets, docked)).then(next => {
@@ -225,6 +226,11 @@ export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange
     }
   } else {
     const moveShip = (p: Point, key: 'targetCenter' | 'tugCenter', current: Point, freeY: number) => {
+      if (layout.push && sheet.scale) {
+        const shift = (p.x - current.x) * (key === 'tugCenter' ? -1 : 1);
+        update({ push: { contact: false, gapM: decimal(clamp(layout.push.gapM + 2 * shift * sheet.scale / 1000, .1, 1000)) } });
+        return;
+      }
       if (sheet.alongside) {
         const shift = (p.x - current.x) * (key === 'tugCenter' ? 1 : -1);
         update({ alongsideOffset: decimal(clamp((layout.alongsideOffset ?? 0) + shift * 100 / sheet.alongside.travel, -100, 100)) });
@@ -234,8 +240,17 @@ export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange
       if (horizontal && decimal(p.x) === decimal(current.x)) return;
       update({ [key]: { x: decimal(clamp(p.x, 10, 410)), y: horizontal ? freeY : decimal(clamp(p.y, 47, 207)) } });
     };
-    if (tow) points.push({ name: target!.name, point: tow, profile: sheet.side, move: p => moveShip(p, 'targetCenter', tow, sheet.freeY.tow) });
-    points.push({ name: plan.vessel, point: tug, profile: sheet.profile, move: p => moveShip(p, 'tugCenter', tug, sheet.freeY.tug) });
+    const assist = sheet.main.second, travel = sheet.formation?.travel, secondTug = plan.secondTug;
+    if (secondTug && assist && travel && !sheet.main.profile) {
+      points.push({ name: 'Deuxième remorqueur · ' + secondTug.name, point: assist, move: p => {
+        onChange({ secondTug: { ...secondTug, offset: Math.round(clamp(secondTug.offset + (p.x - assist.x) * 100 / travel, -100, 100)) } });
+      } });
+    }
+    const movable = !sheet.formation || sheet.alongside || (layout.push && !layout.push.contact && sheet.scale);
+    if (movable) {
+      if (tow) points.push({ name: target!.name, point: tow, profile: sheet.side, move: p => moveShip(p, 'targetCenter', tow, sheet.freeY.tow) });
+      points.push({ name: plan.vessel, point: tug, profile: sheet.profile, move: p => moveShip(p, 'tugCenter', tug, sheet.freeY.tug) });
+    }
   }
   // Pointer positions are sheet coordinates. Only the profile is transformed,
   // so switching views never changes the anchors stored on the original image.
@@ -249,7 +264,7 @@ export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange
       <div className="tp-layout-tools">
         <div className="tp-modes" role="group" aria-label="Disposition">
           {modes.map(({ title, icon: Icon }, i) => <button type="button" className="sp-button sp-button--secondary"
-            key={title} aria-pressed={mode === i} onClick={() => { setSelected(0); onSelectGear(undefined); setMode(i); }}><Icon size={16}/>{title}</button>)}
+            key={title} disabled={pushing && i === 0} aria-pressed={mode === i} onClick={() => { setSelected(0); onSelectGear(undefined); setMode(i); }}><Icon size={16}/>{title}</button>)}
           {!!plan.gear?.length && <button type="button" className="sp-button sp-button--secondary" aria-pressed={mode === 3}
             onClick={() => { setSelected(0); onSelectGear(gear?.id ?? plan.gear?.[0].id); }}>Apparaux</button>}
         </div>
@@ -258,16 +273,19 @@ export function TowingLayoutEditor({ plan, assets, tugLength, disabled, onChange
             {sheet.lanes.map((_, i) => <option key={i} value={i}>{i ? 'Ligne ' + (i + 1) : 'Ligne principale'}</option>)}
           </select>
         </label>}
-        <button type="button" className="sp-button sp-button--secondary" disabled={!!layout.alongside || sheet.quayFace !== undefined} aria-pressed={!!layout.centered && sheet.quayFace === undefined}
+        <button type="button" className="sp-button sp-button--secondary" disabled={pushing || !!layout.alongside || sheet.quayFace !== undefined} aria-pressed={!!layout.centered && sheet.quayFace === undefined}
           onClick={() => { setSelected(0); update({ centered: !layout.centered }); }}>
           <AlignVerticalJustifyCenter size={16}/>Centrer sur le même axe
         </button>
         <button type="button" className="sp-button sp-button--secondary" title="Réinitialiser la disposition"
           aria-label="Réinitialiser la disposition" onClick={() => {
-          onChange({ layout: { tugLengthM: tugLength ?? layout.tugLengthM, quay: layout.quay, alongside: layout.alongside } });
+          onChange({ layout: { tugLengthM: tugLength ?? layout.tugLengthM, quay: layout.quay, alongside: layout.alongside, push: layout.push } });
           setSelected(0);
         }}><RotateCcw size={15}/>Réinitialiser</button>
       </div>
+      {pushing && <div className="tp-layout-hint">
+        En pousseur, le train est présenté séparément. Réglez le contact ou la distance dans Remorqué.
+      </div>}
       {gear && <div className="tp-layout-hint" role="status">Positionnez {String.fromCharCode(65 + gearIndex)} · {gear.name} sur le remorqueur. Les vues se règlent séparément.</div>}
       {sheet.quayFace !== undefined && <div className="tp-layout-hint" role="status">
         Le quai maintient les navires à son contact. Masquez-le dans Outils de conception pour retrouver les positions libres.

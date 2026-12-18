@@ -156,3 +156,7 @@
   .tp-summary span + span { padding: 0; border: 0; }
   .tp-plan header { flex-wrap: wrap; }
 }
+.tp-strength { margin: 0 0 var(--sp-space-3); padding: var(--sp-space-2); border: 1px solid var(--sp-border); border-radius: var(--sp-control-radius); font-size: .8125rem; }
+.tp-strength legend, .tp-strength summary { font-weight: 600; }
+.tp-strength summary { cursor: pointer; color: var(--sp-primary); }
+.tp-strength small { display: block; color: var(--sp-muted); line-height: 1.4; font-size: .775rem; margin-top: var(--sp-space-1); overflow-wrap: anywhere; }

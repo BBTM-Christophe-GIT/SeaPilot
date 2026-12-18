@@ -11,6 +11,8 @@ import { rep } from './TowingMarkerDialog';
 import { fetchVesselGear } from '../fleet/vesselGear';
 import { TowingSymbolDialog } from './TowingSymbolDialog';
 import { fetchSymbolCatalog, SymbolDesignContext, type SymbolCatalog } from './towingSymbolCatalog';
+import { TowingSecondTug } from './TowingSecondTug';
+import { TowingStrengthPanel } from './TowingStrengthPanel';
 import { TowingPositionTools, TowingQuayTools } from './TowingDockTools';
 import { TowingTargetTools } from './TowingTargetDialog';
 import { TowingLayoutEditor } from './TowingLayoutEditor';
@@ -47,7 +49,7 @@ function Drawing({ plan, assets }: { plan: TowingDraft; assets: Sources }) {
   useEffect(() => {
     let active = true;
     const timeout = window.setTimeout(() => {
-      void makeTowingDrawing(plan, assets.drawing, assets.logo, assets.targetImage, assets.profileImage, assets.catalog?.designs, assets.targetProfileImage).then(bytes => {
+      void makeTowingDrawing(plan, assets.drawing, assets.logo, assets.targetImage, assets.profileImage, assets.catalog?.designs, assets.targetProfileImage, assets.secondDrawing, assets.secondProfileImage).then(bytes => {
         if (!active) return;
         setUrl(URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' })));
         setError('');
@@ -220,6 +222,7 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
     if (!same) {
       layout.targetView = undefined;
       if (target?.kind !== 'towed') {
+        layout.push = undefined;
         layout.alongside = undefined;
         layout.alongsideOffset = undefined;
       }
@@ -231,7 +234,7 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
     if (previous?.kind === 'towed' && target?.kind === 'towed'
       && previous.lengthOverallM !== target.lengthOverallM) layout.targetLengthM = undefined;
     if (!same || previous?.x !== target?.x || previous?.y !== target?.y) layout.targetCenter = undefined;
-    change({ target: layout.alongside && target?.kind === 'towed' && target.rotation % 180
+    change({ target: target?.kind === 'towed' && (layout.push || (layout.alongside && target.rotation % 180))
       ? { ...target, rotation: 0 } : target, layout });
   }
 
@@ -340,6 +343,7 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
             <TowingTrain plan={plan} items={items} settings={settings ?? {}} disabled={disabled || awaitingFiles}
               change={change} onSymbols={() => setModal('symbols')}/>
           </SymbolDesignContext.Provider>
+          <TowingStrengthPanel plan={plan} disabled={disabled} change={change}/>
         </details>
         <TowingGearTools client={client} vesselId={vessel.id} original={initial.assets.drawing}
           initialGear={initial.gear} plan={plan} onSave={change} disabled={disabled}
@@ -348,11 +352,14 @@ function Editor({ initial, client, userId, vessels, switchVessel, requestedPlan 
           <summary>Remorqué</summary>
           {showTargets && <TowingTargetTools key={planId + ':' + openedVersion} client={client} companyId={vessel.company_id}
             target={plan.target} placed={!!plan.layout?.targetCenter} centered={plan.layout?.centered}
-            alongside={!!plan.layout?.alongside} disabled={disabled} onSave={changeTarget}/>}
+            alongside={!!plan.layout?.alongside} pushing={!!plan.layout?.push} disabled={disabled} onSave={changeTarget}/>}
           <TowingPositionTools plan={plan} disabled={disabled} onChange={layout => change({ layout,
-            ...(layout.alongside && plan.target?.kind === 'towed' && plan.target.rotation % 180
+            ...(plan.target?.kind === 'towed' && (layout.push || (layout.alongside && plan.target.rotation % 180))
               ? { target: { ...plan.target, rotation: 0 } } : {}) })}/>
         </details>
+        <TowingSecondTug key={planId + ':' + openedVersion} client={client} vessels={vessels}
+          vesselId={vessel.id} plan={plan} disabled={disabled} hasDrawing={!!assets.secondDrawing}
+          onChange={secondTug => change({ secondTug })}/>
         <TowingQuayTools plan={plan} disabled={disabled} onChange={layout => change({ layout })}/>
       </section>
       <section className="tp-plan sp-panel" aria-label="Prévisualisation">
