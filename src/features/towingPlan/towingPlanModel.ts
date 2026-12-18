@@ -19,6 +19,9 @@ export interface Equipment {
   description: string;
   swl: string;
   mbl?: string;
+  // Resultant load documented for the two-leg configuration, in tf.
+  bridleMbl?: number;
+  bridleMblAngle?: number;
   bridleSide?: Leg;
 }
 
@@ -196,6 +199,9 @@ export function equipmentSnapshot(item: TowingPlanItem): Equipment {
     id: item.id, reference: item.reference, kind: item.kind, service: item.service_version ?? 1,
     assignment: item.assignment_version ?? 1, description: item.description || item.material_type,
     swl: forceLabel(item.swl_tonnes, 't'), mbl: forceLabel(item.mbl_tonnes, 'tf'),
+    ...(item.kind === 'lifting' && item.bridle_mbl_tonnes != null && {
+      bridleMbl: item.bridle_mbl_tonnes, bridleMblAngle: item.bridle_mbl_angle_deg ?? undefined,
+    }),
   };
 }
 
@@ -216,7 +222,18 @@ export function markerCapacity(row: Marker) {
   return row.capacity || pieceValues(row, 'swl');
 }
 
+export function sameBridleRating(a: Equipment, b: Equipment) {
+  return a.bridleMbl === b.bridleMbl && a.bridleMblAngle === b.bridleMblAngle;
+}
+
+export function bridleRatingLabel(item?: Equipment) {
+  if (item?.kind !== 'lifting' || item.bridleMbl == null) return '';
+  const limit = item.bridleMblAngle;
+  return forceLabel(item.bridleMbl, 'tf') + (limit == null ? '' : ' jusqu’à ' + limit.toLocaleString('fr-FR', { maximumSignificantDigits: 17 }) + '°');
+}
+
 export function markerBreaking(row: Marker) {
+  if (row.junction) return bridleRatingLabel(row.items[0]);
   return row.breaking || pieceValues(row, 'mbl');
 }
 
@@ -281,6 +298,9 @@ function validRow(row: Marker, index: number) {
       && typeof row.bridle === 'object' && !Array.isArray(row.bridle) && !bridleError(row)))
     && row.items.every((item: Equipment) => item && Number.isSafeInteger(item.id)
       && (item.mbl === undefined || typeof item.mbl === 'string')
+      && (item.bridleMbl === undefined || (item.kind === 'lifting' && Number.isFinite(item.bridleMbl) && item.bridleMbl > 0))
+      && (item.bridleMblAngle === undefined || (item.bridleMbl !== undefined && Number.isFinite(item.bridleMblAngle)
+        && item.bridleMblAngle > 0 && item.bridleMblAngle < 180))
       && [item.swl, item.description, item.reference].every(field => typeof field === 'string'));
 }
 

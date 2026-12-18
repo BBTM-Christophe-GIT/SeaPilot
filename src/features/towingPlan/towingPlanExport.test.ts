@@ -107,6 +107,17 @@ describe('exportTowingPlan', () => {
     ]);
   });
 
+  it.each([{ bridle_mbl_tonnes: 8 }, { bridle_mbl_angle_deg: 45 }, { bridle_mbl_tonnes: null }])(
+    'bloque l’export lorsque la valeur fabricant de jonction a changé sur le deuxième remorqueur (%o)', async patch => {
+      const { displayed, second, freshSecond, plan } = twoTugs();
+      const rating = { bridle_mbl_tonnes: 12, bridle_mbl_angle_deg: 60 };
+      Object.assign(second.items[0], rating);
+      plan.secondTrain![1].items = [equipmentSnapshot(second.items[0])];
+      Object.assign(freshSecond.items[0], rating, patch);
+      await expect(exportTowingPlan(client, plan, displayed, {}, 'pdf', second)).rejects.toThrow(/Repère 9 .*deux brins modifiées/);
+      expect(downloadLiftingCertificate).not.toHaveBeenCalled();
+    });
+
   it('refuse un registre secondaire manquant, celui du premier navire ou un équipement pris sur le mauvais navire', async () => {
     const { displayed, second, plan } = twoTugs();
     await expect(exportTowingPlan(client, plan, displayed, {}, 'pdf')).rejects.toThrow('registre du deuxième');

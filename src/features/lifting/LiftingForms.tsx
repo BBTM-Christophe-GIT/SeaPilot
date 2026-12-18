@@ -1,8 +1,8 @@
 import { useId, useMemo, useState } from 'react';
 import { CircleX } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
-import { LiftingBreakingLoadField } from './LiftingBreakingLoadField';
-import { formatBreakingLoad, CHECK_LABELS, CONDITION_LABELS, DECISIONS, annualExpiry, editableEntry, entryComplete, entryUnsatisfactory, todayLocal, type CheckValue, type InspectionEntry, type ItemCondition, type ItemDraft, type LiftingKind, type LiftingVessel } from './liftingModel';
+import { LiftingBreakingLoadField, LiftingBridleLoadFields } from './LiftingBreakingLoadField';
+import { formatBreakingLoad, noBridleRating, CHECK_LABELS, CONDITION_LABELS, DECISIONS, annualExpiry, editableEntry, entryComplete, entryUnsatisfactory, todayLocal, type CheckValue, type InspectionEntry, type ItemCondition, type ItemDraft, type LiftingKind, type LiftingVessel } from './liftingModel';
 import { TOWING_TYPES, accessoryDefinition, applicableCodes, groupByAccessory, inspectionCategories, isCustomLiftingCategory, itemDefinition, liftingCategoryCode, type ControlCode, type LiftingInspectionCategory } from './liftingControls';
 import { LiftingFilters } from './LiftingFilters';
 import { matchesLiftingItem } from './liftingSearch';
@@ -25,12 +25,13 @@ export function LiftingItemForm({ initial, kind, busy, error, categories = defau
       ...previous,
       material_type: selected?.name_fr || value,
       accessory_code: selected?.custom ? selected.accessory_code : null,
+      ...noBridleRating,
       towing_type: value === 'Remorque' ? previous.towing_type || 'textile_line' : null,
     }));
   }
   const change = (key: keyof ItemDraft, value: string | number | null) => setDraft((previous) => ({ ...previous, [key]: value }));
   return <AppDialog title="Fiche matériel" eyebrow={kind === 'towing' ? 'Remorque maritime' : 'Accessoires de levage'} onClose={onClose} isBusy={busy}
-    onSubmit={(event) => { event.preventDefault(); onSave(draft); }}
+    onSubmit={(event) => { event.preventDefault(); onSave(draft.bridle_mbl_tonnes == null ? { ...draft, ...noBridleRating } : draft); }}
     footer={<><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Annuler</button><button className="primary-button" disabled={busy}>Enregistrer le matériel</button></>}>
     <div className="lifting-form-grid">
       <label>Identifiant du matériel<input readOnly value={draft.reference} placeholder="Attribué automatiquement à l’enregistrement" /><small className="lifting-muted">Identifiant conservé du registre source ou attribué automatiquement par navire et registre.</small></label>
@@ -51,6 +52,8 @@ export function LiftingItemForm({ initial, kind, busy, error, categories = defau
       <label className="lifting-span">Description<textarea required maxLength={2000} value={draft.description} onChange={(e) => change('description', e.target.value)} /></label>
       <label>CMU (tonnes)<input type="number" min="0.001" step="any" inputMode="decimal" value={draft.swl_tonnes ?? ''} onChange={(e) => change('swl_tonnes', e.target.value ? Number(e.target.value) : null)} placeholder="Non renseignée" /></label>
       <LiftingBreakingLoadField value={draft.mbl_tonnes} onChange={(value) => change('mbl_tonnes', value)} />
+      <LiftingBridleLoadFields category={liftingCategoryCode(draft)} rating={draft} hasRating={initial.bridle_mbl_tonnes != null}
+        onChange={(rating) => setDraft((previous) => ({ ...previous, ...rating }))} />
       <label>Date de mise en service<input type="date" required readOnly={Boolean(initial.reference)} max={todayLocal()} value={draft.commissioned_on || todayLocal()} onChange={(e) => change('commissioned_on', e.target.value)} /></label>
       <label>Numéro de série<input value={draft.serial_number} onChange={(e) => change('serial_number', e.target.value)} /></label>
       <label className="lifting-span">Emplacement à bord<input value={draft.location} onChange={(e) => change('location', e.target.value)} /></label>

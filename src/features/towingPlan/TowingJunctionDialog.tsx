@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { AppDialog } from '../../components/AppDialog';
 import {
-  equipmentSnapshot, marker, ropeSymbols, selectEquipment, symbols,
+  bridleAngle, bridleRatingLabel, equipmentSnapshot, marker, ropeSymbols, selectEquipment, symbols,
   type Equipment, type Marker, type RopeSymbol,
 } from './towingPlanModel';
 import { assembleJunction, junctionConnector, junctionParts, junctionShackle, type Junction } from './towingJunction';
+import { junctionRating } from './towingStrength';
 import { itemSymbol, type SymbolMap } from './towingSymbols';
 import { markerLabel, symbolLabel, useSymbolDesigns } from './towingSymbolCatalog';
 import { SymbolSample } from './TowingSymbolSample';
@@ -43,9 +44,9 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
     return ropeSymbols.find(symbol => symbol === matched) ?? fallback;
   }
 
-  function equipment(label: string, value: Equipment | undefined, symbol: Marker['symbol'], update: (item?: Equipment) => void) {
+  function equipment(label: string, value: Equipment | undefined, symbol: Marker['symbol'], update: (item?: Equipment) => void, central = false) {
     if (!inventory.length && !value) return null;
-    const candidates = inventory.filter(item => item.id === value?.id || !used.has(item.id));
+    const candidates = inventory.filter(item => (!central || item.kind === 'lifting') && (item.id === value?.id || !used.has(item.id)));
     const suggested = candidates.filter(item => itemSymbol(item, settings) === symbol);
     const others = candidates.filter(item => itemSymbol(item, settings) !== symbol);
     const option = (item: TowingPlanItem) => <option value={item.id} key={item.id}>
@@ -72,7 +73,7 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
       const symbol = key === 'tow' ? ropeType(item, part.symbol as RopeSymbol) : part.symbol;
       const name = markerLabel(part, {}) === symbols[part.symbol] ? symbols[symbol] : part.name;
       toggle(key, { ...selectEquipment(part, item ? [item] : []), symbol, name, manualSymbol: true });
-    });
+    }, !!part.junction);
   }
   function connection(key: Exclude<Part, 'tow'>, label: string, make: () => Marker) {
     return <div className="tp-fields">
@@ -83,6 +84,7 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
   }
   const options = ropeSymbols.map(s => <option key={s} value={s}>{symbolLabel(s, designs)}</option>);
   const connector = parts.plate?.junction ?? 'plate';
+  const rating = parts.plate?.junction && junctionRating(parts.plate, bridleAngle(parts.bridle));
   const plate = symbolLabel('plate', designs);
   const identifyPlate = plate === symbols.plate ? 'Identifier la plaque' : 'Identifier la plaque · ' + plate;
   function leg(side: 'port' | 'starboard') {
@@ -122,7 +124,10 @@ export function TowingJunctionDialog({ rows, maximum, taken, inventory, settings
         {connector === 'shackle' ? itemField('plate', 'Matériel · ' + markerLabel(junctionConnector('shackle'), designs))
           : connection('plate', identifyPlate, () => junctionConnector('plate'))}
       </div>
-      {connector === 'shackle' && <small className="tp-caution">Vérifiez la résistance de la manille pour ce montage à deux brins. L’estimation de rupture de cette ligne est indisponible.</small>}
+      {rating && <small role="status" className={rating.reason ? 'tp-caution' : 'tp-ok'}>
+        {!parts.plate?.items.length ? 'Sélectionnez une manille du registre de levage avec une charge de rupture à deux brins.'
+          : rating.reason ?? 'Charge de rupture à deux brins du fabricant · ' + bridleRatingLabel(parts.plate.items[0])}
+      </small>}
       <div className="tp-dimensions">{leg('port')}{leg('starboard')}</div>
       <TowingBridleFields row={parts.bridle} onValidityChange={setValidBridle}
         onChange={bridle => change({ bridle: { ...parts.bridle, bridle } })}/>

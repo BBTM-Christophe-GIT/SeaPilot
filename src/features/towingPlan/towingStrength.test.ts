@@ -124,6 +124,37 @@ describe('Projection de la patte d’oie symétrique', () => {
     expect(trainStrength([bridle(), plate, outlet, tow]).tonnes).toBe(9);
   });
 
+  it('compare la résultante fabricant une seule fois, sans la projeter ni reprendre la charge axiale', () => {
+    const shackle: Equipment = { ...item(20, '5 tf'), kind: 'lifting', bridleMbl: 12.35, bridleMblAngle: 60 };
+    const connector = { ...junctionConnector('shackle'), items: [shackle], breaking: '4 tf' };
+    const run = (spacing = 12) => trainStrength([bridle(spacing), connector, tow]);
+    expect(run()).toEqual({ tonnes: 12.35, weakest: 'Manille de jonction · R20' });
+    expect(run(8)).toEqual(run());
+    expect(run(12.001).reason).toMatch(/limite fabricant de 60°/);
+    expect(trainStrength([bridle(), plate, { ...junctionShackle(), items: [shackle] }]).tonnes).toBe(5);
+    shackle.mbl = undefined;
+    shackle.bridleMblAngle = undefined;
+    expect(run(13).tonnes).toBe(12.35);
+    shackle.bridleMbl = 25;
+    expect(run().tonnes).toBeCloseTo(10 * Math.sqrt(3), 9);
+    expect(trainStrength([bridle(), connector, { ...junctionShackle(), breaking: '7 tf' }]).tonnes).toBe(7);
+    expect(trainStrength([bridle(), connector, { ...junctionShackle(), items: [shackle] }]).reason).toMatch(/plusieurs fois/);
+  });
+
+  it('refuse une jonction sans valeur fabricant exploitable sans affecter l’autre remorqueur', () => {
+    const shackle: Equipment = { ...item(20, '16 tf'), kind: 'lifting', bridleMbl: 12.5 };
+    const rows = (items: Equipment[]) => [bridle(), { ...junctionConnector('shackle'), items }, tow];
+    const reason = (items: Equipment[]) => trainStrength(rows(items)).reason;
+    expect(reason([])).toMatch(/deux brins/);
+    expect(reason([shackle, shackle])).toMatch(/deux brins/);
+    expect(reason([{ ...shackle, kind: 'towing' }])).toMatch(/deux brins/);
+    for (const bridleMbl of [undefined, 0, -1, NaN, Infinity]) expect(reason([{ ...shackle, bridleMbl }])).toMatch(/deux brins/);
+    for (const bridleMblAngle of [0, -1, NaN, 180]) expect(reason([{ ...shackle, bridleMblAngle }])).toMatch(/limite fabricant invalide/);
+    const labels = strengthLabels({ ...newTowingPlan('LE ROZEL'), markers: rows([]), secondTrain: rows([shackle]),
+      layout: { lines: [{}, { angle: 150 }] } });
+    expect(labels.map(r => r.value)).toEqual(['Indisponible', '12,5 tf']);
+  });
+
   it('refuse la géométrie incomplète, aplatie, asymétrique ou hors limite renseignée', () => {
     const row = bridle();
     const run = (patch: Marker['bridle']) => trainStrength([{ ...row, bridle: { ...row.bridle, ...patch } }, plate, tow]);

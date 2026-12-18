@@ -46,6 +46,6 @@ describe('certificates when replacing equipment', () => {
     await user.upload(screen.getByLabelText('Nouveaux certificats'), pdf('Erreur de fichier.pdf'));
     await user.click(screen.getByRole('button', { name: 'Retirer Erreur de fichier.pdf' }));
     await user.click(screen.getByRole('button', { name: 'Remplacer le matériel' }));
-    expect(save).toHaveBeenCalledWith(todayLocal(), [], null);
+    expect(save).toHaveBeenCalledWith(todayLocal(), [], null, { bridle_mbl_tonnes: null, bridle_mbl_angle_deg: null });
   });
 });
