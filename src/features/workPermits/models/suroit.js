@@ -29,6 +29,7 @@ function interp(tab, x) {
 const HULLHB = [[0, 2.9], [0.1, 3.3], [0.35, 3.62], [0.9, 3.83], [16.9, 3.83], [17.4, 3.55], [17.9, 3.05], [18.2, 2.55]];   // demi-largeur du pont (bordé)
 const KEEL = [[0, 1.08], [1.2, 0.8], [3, 0.45], [5, 0.22], [7.5, 0.05], [12.7, 0], [14.5, 0.15], [16, 0.62], [17.3, 1.35], [18.2, 2.3]];
 const Y_MAIN = 2.75, Y_BR = 5.2, Y_TOP = 7.7, Y_RAIL = 3.65;
+const craneBase = { x: 15.1, z: -2.38, radius: 0.8 };
 const HX0 = 5.6, HX1 = 9.5, HZ0 = -3.25, HZ1 = -0.45;                       // timonerie (Bridgedeck)
 const AX0 = 6.05, AX1 = 9.2;                                               // bloc emménagements (salle de repos, cuisine) au pont principal
 const bAt = x => interp(HULLHB, x), keelY = x => interp(KEEL, x), sheerY = x => Y_MAIN;
@@ -304,12 +305,19 @@ function buildDecks(M) {
   PART('Plaque d’arrimage tribord avant (œillets)', 'Structure', 'main'); { box(M, 2.1, 0.03, 1.3, 7.95, Y, 2.35, g, M.steel); [[-0.8, -0.5], [-0.8, 0.5], [0.8, -0.5], [0.8, 0.5]].forEach(([a, b]) => { const t = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.015, 6, 14), M.black); t.rotation.x = Math.PI / 2; t.position.set(7.95 + a, Y + 0.06, 2.35 + b); g.add(t); }); }
   PART('Trappe d’évacuation de l’équipage (bâbord)', 'Structure', 'main'); { box(M, 0.8, 0.12, 0.8, 12.4, Y, -1.9, g, M.engineB); cyl(M, 0.11, 0.04, 12.4, Y + 0.12, -1.9, g, M.steel, 14); }
   PART('Trappe d’évacuation (arrière bâbord)', 'Structure', 'main'); { box(M, 0.8, 0.12, 1.0, 0.75, Y, -3.0, g, M.engineB); }
-  // Entre la face avant de la passerelle et le pied de grue, en retrait de la trappe bâbord.
+  // Milieu entre la face avant de la passerelle et le bord arrière de l’embase.
+  // Le repère de la trappe est conservé à son emplacement sur le plan fourni.
   PART('Conteneur rouge (pont de travail)', 'Manutention', 'main');
   {
     const container = new PartGroup();
     container.name = 'Conteneur rouge';
-    container.position.set(12, Y + 0.04, -0.5);
+    const wheelhouseCenterZ = (HZ0 + HZ1) / 2;
+    container.position.set(
+      (HX1 + craneBase.x - craneBase.radius) / 2,
+      Y + 0.04,
+      (wheelhouseCenterZ + craneBase.z) / 2,
+    );
+    container.userData.coveredPart = 'Trappe d’évacuation bâbord';
     container.scale.setScalar(0.5);
     g.add(container);
     const L = 6, W = 2.45, H = 2.6;
@@ -330,9 +338,9 @@ function buildDecks(M) {
 }
 function buildCrane(M) {
   const g = new PartGroup(), GY = clipMat(M, M.item, 0x9a9f8c, { roughness: .6, metalness: .3 }), GD = clipMat(M, M.item, 0x5a6168, { roughness: .6, metalness: .4 }), BK = clipMat(M, M.black, 0x111315, { roughness: .5 });
-  const px = 15.1, pz = -2.38, Y = Y_MAIN, ang = 19 * Math.PI / 180, dx = Math.cos(ang), dz = Math.sin(ang);
+  const { x: px, z: pz } = craneBase, Y = Y_MAIN, ang = 19 * Math.PI / 180, dx = Math.cos(ang), dz = Math.sin(ang);
   PART('Grue hydraulique Heila — embase & couronne d’orientation', 'Manutention', 'main');
-  { const cn = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.8, 1.0, 32), BK); cn.position.set(px, Y + 0.5, pz); cn.castShadow = true; g.add(cn);
+  { const cn = new THREE.Mesh(new THREE.CylinderGeometry(0.55, craneBase.radius, 1.0, 32), BK); cn.position.set(px, Y + 0.5, pz); cn.castShadow = true; g.add(cn);
     for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + Math.PI / 4, gs = box(M, 0.1, 0.8, 0.55, px + Math.cos(a) * 0.78, Y, pz + Math.sin(a) * 0.78, g, BK); gs.rotation.y = -a; }
     cyl(M, 0.62, 0.2, px, Y + 1.0, pz, g, GD, 32); cyl(M, 0.66, 0.06, px, Y + 1.2, pz, g, BK, 32); }
   PART('Grue Heila — colonne & bloc moteur', 'Manutention', 'main');

@@ -48,7 +48,9 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
   renderer.clippingPlanes = [section];
   const parts = new Map<string, { box: THREE.Box3; name: string; deck: string }>();
   const meshes: THREE.Mesh[] = [];
+  let cover: THREE.Object3D | undefined;
   ship.traverse((object) => {
+    if (object.userData.coveredPart) cover = object;
     if (!(object instanceof THREE.Mesh)) return;
     meshes.push(object);
     const part = object.userData.part;
@@ -128,6 +130,11 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
     .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   return {
     items, view,
+    coveredPart: cover?.userData.coveredPart as string | undefined,
+    setCoverVisible(visible: boolean) {
+      if (cover) cover.visible = visible;
+      render();
+    },
     setLevel(key: string) {
       active = levels.find((item) => item.key === key);
       section.constant = active?.cut ?? 40;

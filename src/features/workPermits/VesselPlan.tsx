@@ -21,6 +21,7 @@ export function VesselPlan({ name, pins, zones, onSelect, onPoint, onZones, lock
   const elements = useRef(new Map<string, HTMLElement>());
   const [scene, setScene] = useState<ReturnType<typeof createShipScene>>();
   const [levels, setLevels] = useState<Deck[]>([]);
+  const [coverVisible, setCoverVisible] = useState(true);
   const [failed, setFailed] = useState(false);
   const [level, setLevel] = useState(() => (lockedKey ?? pins.find((pin) => pin.selected)?.key ?? '').slice(3));
   const [hit, setHit] = useState<ShipHit>();
@@ -62,6 +63,7 @@ export function VesselPlan({ name, pins, zones, onSelect, onPoint, onZones, lock
   }, [name]);
 
   useEffect(() => { scene?.setLevel(level); }, [scene, level]);
+  useEffect(() => { scene?.setCoverVisible(coverVisible); }, [scene, coverVisible]);
   useEffect(() => { scene?.update(visible, elements.current, zones, draft ?? []); }, [scene, visible, zones, draft]);
 
   function finish() {
@@ -136,6 +138,12 @@ export function VesselPlan({ name, pins, zones, onSelect, onPoint, onZones, lock
         {' '}Faites glisser pour pivoter. Utilisez la molette ou pincez pour zoomer.
       </>}
     </div>
+    {scene?.coveredPart && level !== 'below' && <div className="work-permits-actions">
+      <button type="button" onClick={() => { setCoverVisible(!coverVisible); setHit(undefined); }}>
+        {coverVisible ? 'Masquer le conteneur' : 'Afficher le conteneur'}
+      </button>
+      <span className="work-permits-map-legend">{scene.coveredPart} · {coverVisible ? 'sous le conteneur sur la maquette' : 'conteneur masqué sur la maquette'}</span>
+    </div>}
     {error && <p role="alert">{error}</p>}
     {zones.map((zone, index) => zone.planKey.startsWith('3d-') && <div className="work-permits-actions" key={index}>
       <button type="button" disabled={!!draft} onClick={() => setLevel(zone.planKey.slice(3))}>Zone d’exclusion {index + 1} · {deckLabel(zone.planKey)}</button>
