@@ -46,19 +46,11 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
   const size = bounds.getSize(new THREE.Vector3());
   const section = new THREE.Plane(new THREE.Vector3(0, -1, 0), 40);
   renderer.clippingPlanes = [section];
-  const parts = new Map<string, { box: THREE.Box3; name: string; deck: string }>();
   const meshes: THREE.Mesh[] = [];
   let cover: THREE.Object3D | undefined;
   ship.traverse((object) => {
     if (object.userData.coveredPart) cover = object;
-    if (!(object instanceof THREE.Mesh)) return;
-    meshes.push(object);
-    const part = object.userData.part;
-    if (!part?.name) return;
-    const id = part.deck + '|' + part.name;
-    const item = parts.get(id) ?? { name: part.name, deck: part.deck, box: new THREE.Box3() };
-    item.box.union(new THREE.Box3().setFromObject(object));
-    parts.set(id, item);
+    if (object instanceof THREE.Mesh) meshes.push(object);
   });
   let active: Deck | undefined;
   let markers: { element: HTMLElement; position: THREE.Vector3 }[] = [];
@@ -76,12 +68,17 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
   function render() {
     if (!frame) frame = requestAnimationFrame(paint);
   }
-  function view(top = !!active) {
+  function view(top = false) {
     const target = center.clone();
-    if (active) target.y = active.y;
-    const direction = top ? new THREE.Vector3(0, 1, .001) : new THREE.Vector3(.58, .62, 1);
-    const halfHeight = Math.max(size.x / camera.aspect, top ? size.z : size.y * .92 + size.x * .16) / 2;
-    const distance = halfHeight / Math.tan(camera.fov * Math.PI / 360) * 1.1 + (top ? 2 : size.x * .17);
+    const quay = levels.length === 1;
+    const direction = top ? new THREE.Vector3(0, 1, .001)
+      : quay ? new THREE.Vector3(-.65, .68, 1)
+      : active ? new THREE.Vector3(.26, 1.65, 1) : new THREE.Vector3(.58, .62, 1);
+    // Cadre la coupe autour du pont visible, sans réserver d’espace pour la mâture masquée.
+    if (active && !quay) target.y = active.y;
+    const height = quay ? size.z + size.y + 1.5 : active ? size.z + size.x * .22 + 2 : size.y * .92 + size.x * .16;
+    const halfHeight = Math.max(size.x / camera.aspect, top ? size.z : height) / 2;
+    const distance = halfHeight / Math.tan(camera.fov * Math.PI / 360) * 1.1 + (top || (active && !quay) ? 2 : size.x * .17);
     controls.target.copy(target);
     camera.position.copy(target).addScaledVector(direction.normalize(), distance);
     controls.update();
@@ -104,17 +101,19 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
     const level = active ?? deckOf(levels, deck, position.y);
     return { point: planPoint(position.x, position.z), height: position.y, name, key: '3d-' + level.key };
   }
-  let start: MouseEvent | undefined;
+  let start: PointerEvent | undefined;
   const ray = new THREE.Raycaster();
   function pointerDown(event: PointerEvent) {
     start = event.isPrimary && event.button === 0 ? event : undefined;
   }
   function pointerUp(event: PointerEvent) {
-    if (!start || Math.hypot(start.clientX - event.clientX, start.clientY - event.clientY) > 5) return;
+    if (!start || start.pointerId !== event.pointerId || Math.hypot(start.clientX - event.clientX, start.clientY - event.clientY) > 5) return;
     start = undefined;
     const box = canvas.getBoundingClientRect();
-    ray.setFromCamera(new THREE.Vector2((event.clientX - box.left) * 2 / box.width - 1,
-      1 - (event.clientY - box.top) * 2 / box.height), camera);
+    pickAt((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
+  }
+  function pickAt(x: number, y: number) {
+    ray.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), camera);
     const hit = ray.intersectObjects(meshes, false).find(({ object, point }) => {
       for (let node: THREE.Object3D | null = object; node; node = node.parent) if (!node.visible) return false;
       return point.y <= section.constant;
@@ -125,11 +124,8 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
   }
   canvas.addEventListener('pointerdown', pointerDown);
   canvas.addEventListener('pointerup', pointerUp);
-  const items = [...parts.values()].filter((item) => !item.box.isEmpty())
-    .map(({ box, name, deck }) => hitAt(box.getCenter(new THREE.Vector3()), name, deck))
-    .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   return {
-    items, view,
+    pickAt, view,
     coveredPart: cover?.userData.coveredPart as string | undefined,
     setCoverVisible(visible: boolean) {
       if (cover) cover.visible = visible;

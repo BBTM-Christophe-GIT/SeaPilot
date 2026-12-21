@@ -43,7 +43,7 @@ function hbAt(x, h) {                                                      // de
 const floorY = x => x < 5.0 ? 3.0 : (x < 12.5 ? FL_ER : (x < 22.9 ? 1.6 : 3.0));
 const LEVELS = {
   full:    { label: 'Navire complet',                       cut: 30,      draw: null },
-  wh:      { label: 'Pont passerelle (Wheelhouse deck)',    cut: 12.4,    draw: x => Y_WD,           plan: 'wh',      pick: Y_WD + 0.02 },
+  wh:      { label: 'Pont passerelle (Wheelhouse deck)',    cut: Y_WD + 1.6,    draw: x => Y_WD,           plan: 'wh',      pick: Y_WD + 0.02 },
   shelter: { label: 'Pont supérieur (Shelter deck)',        cut: 8.3,     draw: x => shdY(x),        plan: 'shelter', pick: Y_SH + 0.02 },
   main:    { label: 'Pont principal (Main deck)',           cut: 6.3,     draw: x => Y_MAIN,         plan: 'main',    pick: Y_MAIN + 0.02 },
   below:   { label: 'Sous pont principal (Below main deck)', cut: 3.5,   draw: x => floorY(x),      plan: 'below',   pick: 1.0 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { planPoint, shipLoader, shipPosition } from './vesselPlans';
+import { planPins } from './workPermitPlans';
 import goury from './models/gourySafety.json';
 import suroit from './models/suroitSafety.json';
 import landemer from './models/landemerSafety.json';
@@ -10,9 +11,19 @@ describe('Plans des évènements QHSE', () => {
     'reconnaît le navire %s', (name) => expect(shipLoader(name)).toBeDefined(),
   );
 
+  it('projette les repères historiques du Goury sur leur pont sans réécrire les fiches', () => {
+    const record = { id: 'old', title: 'Travaux', zone: 'Pont', plan_key: 'pont-superieur', point_x: 32 / 1230, point_y: 181.5 / 399 };
+    expect(planPins([record], 'old')).toMatchObject([{
+      key: '3d-shelter', approximate: true, point: planPoint(0, 0), selected: true,
+    }]);
+    expect(record.plan_key).toBe('pont-superieur');
+    expect(planPins([{ ...record, plan_key: 'profil' }])).toEqual([]);
+  });
+
   it('ne substitue pas une maquette à un navire sans plan', () => {
     expect(shipLoader('HIRONDELLE DE LA MANCHE')).toBeUndefined();
-    expect(shipLoader('Yard - Le Havre')).toBeUndefined();
+    expect(shipLoader('Yard - Le Havre')).toBeDefined();
+    expect(shipLoader('YARD DU HAVRE')).toBeDefined();
   });
 
   it('conserve le pont et les coordonnées des inventaires dans le référentiel normalisé', async () => {

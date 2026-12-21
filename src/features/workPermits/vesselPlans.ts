@@ -16,6 +16,8 @@ export interface ShipModel {
 }
 
 const loaders: Record<string, () => Promise<ShipModel>> = {
+  'YARD LE HAVRE': () => import('./models/yard'),
+  'YARD DU HAVRE': () => import('./models/yard'),
   GOURY: () => import('./models/goury.js'),
   SUROIT: () => import('./models/suroit.js'),
   LANDEMER: () => import('./models/landemer.js'),
@@ -47,6 +49,7 @@ export interface ShipPin {
   height?: number | null;
   selected?: boolean;
   incident?: boolean;
+  approximate?: boolean;
 }
 
 export interface ShipHit {
@@ -54,4 +57,9 @@ export interface ShipHit {
   key: string;
   point: PlanPoint;
   height: number;
+}
+
+export interface PlanSelection {
+  level: string;
+  hit?: ShipHit;
 }

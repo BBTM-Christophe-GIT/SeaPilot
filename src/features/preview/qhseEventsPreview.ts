@@ -21,7 +21,7 @@ const validText = (value: unknown, limit: number) => typeof value === 'string' &
 function planKeys(name: string) {
   switch (fleetCatalogName(name)) {
     case 'GOURY': return ['pont-principal', 'pont-superieur', 'sous-pont-principal', 'profil', '3d-wh', '3d-shelter', '3d-main', '3d-below'];
-    case 'YARD LE HAVRE': case 'YARD DU HAVRE': return ['yard-3d'];
+    case 'YARD LE HAVRE': case 'YARD DU HAVRE': return ['yard-3d', '3d-main'];
     case 'SUROIT': case 'LE ROZEL': return ['3d-top', '3d-bridge', '3d-main', '3d-below'];
     case 'LANDEMER': case 'ILE DE FRANCE': return ['3d-top', '3d-main', '3d-below'];
     default: return [];

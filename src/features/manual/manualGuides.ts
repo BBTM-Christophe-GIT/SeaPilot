@@ -47,9 +47,9 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
     purpose: 'Déclarer un évènement QHSE et suivre les permis de travaux à bord et à quai.',
     access: 'Les profils affectés accèdent aux permis de leur navire ou site. Administration et Direction voient tous les permis de leur entreprise. Seul le Capitaine affecté peut valider avec sa signature RH active.',
     steps: [
-      { title: 'Déclarer un évènement', detail: 'Choisissez le navire ou le quai puis Accident, Presque accident ou Situation dangereuse. Indiquez la date, le lieu et les faits observés. Consultez la fiche enregistrée dans le registre du site.' },
-      { title: 'Préparer le permis', detail: 'Dans QHSE → Evènements QHSE, choisissez Nouveau permis. Saisissez l’heure de début, indiquez le lieu et remplissez la checklist du type de travaux.' },
-      { title: 'Délimiter les travaux', detail: 'Placez un repère et dessinez les zones d’exclusion sur les plans disponibles. Un même permis peut avoir des zones sur plusieurs ponts.' },
+      { title: 'Localiser sur le plan 3D', detail: 'Dans QHSE → Evènements QHSE, choisissez le navire ou le quai. Sur la maquette du navire, sélectionnez un pont pour le voir en coupe. Cliquez sur le lieu de l’évènement ou des travaux. Vous pouvez aussi placer ou déplacer le repère en cliquant sur le plan dans la fiche.' },
+      { title: 'Déclarer un évènement', detail: 'Choisissez Accident, Presque accident ou Situation dangereuse. Saisissez un intitulé, la date, l’heure et les faits observés. Précisez le lieu si nécessaire. Une fois enregistrée, la déclaration figure dans le registre du site.' },
+      { title: 'Préparer le permis', detail: 'Choisissez Nouveau permis. Saisissez l’heure de début et remplissez la checklist du type de travaux. Vous pouvez tracer des zones d’exclusion sur plusieurs ponts pour le même permis.' },
       { title: 'Signer et suivre', detail: 'Le Capitaine valide le permis. La frise affiche les permis ouverts, y compris pendant une pause, et déduit les pauses de la durée de travail.' },
       { title: 'Clôturer', detail: 'Complétez la checklist de fermeture puis clôturez le permis. SeaPilot enregistre l’heure de fin et conserve la fiche dans les archives.' },
     ],

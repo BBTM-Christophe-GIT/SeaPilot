@@ -13,7 +13,7 @@ as $$
   )
   select coalesce((select case
     when name = 'goury' then array['pont-principal','pont-superieur','sous-pont-principal','profil','3d-wh','3d-shelter','3d-main','3d-below']
-    when name in ('yard le havre','yard du havre') then array['yard-3d']
+    when name in ('yard le havre','yard du havre') then array['yard-3d','3d-main']
     when name in ('suroit','le rozel') then array['3d-top','3d-bridge','3d-main','3d-below']
     when name = 'landemer' or name ~ '^(l[''’] *)?ile de france$' then array['3d-top','3d-main','3d-below']
     end from site), array[]::text[]);

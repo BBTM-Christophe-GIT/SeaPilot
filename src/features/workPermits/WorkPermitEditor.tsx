@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { planningLocalDateTimeToUtc, utcToPlanningLocalDateTime } from '../planning/planningDates';
 import { workPermitChecklistById, workPermitChecklists } from './workPermitChecklists';
+import { pointFields, usePlanPlacement } from './workPermitPlans';
+import type { PlanSelection } from './vesselPlans';
 import { QhsePlan } from './QhsePlan';
 import type { PermitAnswers, PermitLocation, PermitValues, WorkPermit } from './workPermitQueries';
 
 interface Props {
-  locations: PermitLocation[];
-  initialLocation: number;
+  location: PermitLocation;
+  selection?: PlanSelection;
   permit?: WorkPermit;
   busy: boolean;
   onSave: (location: number, fields: PermitValues) => Promise<void>;
@@ -64,30 +66,32 @@ function Checklist({ type, phase, values, onChange }: {
   </>;
 }
 
-export function WorkPermitEditor({ locations, initialLocation, permit, busy, onSave, onCancel }: Props) {
-  const [locationId, setLocationId] = useState(permit?.vessel_id ?? initialLocation);
-  const location = locations.find((item) => item.id === locationId);
+export function WorkPermitEditor({ location, selection, permit, busy, onSave, onCancel }: Props) {
+  const { requiresPoint, onUnavailable } = usePlanPlacement(location.name);
   const [start, setStart] = useState(() => utcToPlanningLocalDateTime(permit?.starts_at ?? new Date().toISOString()));
   const [values, setValues] = useState<PermitValues>(() => permit ?? ({
-    title: '', permit_type: workPermitChecklists[0].id, zone: '', plan_key: null,
-    point_x: null, point_y: null, starts_at: '', checklist_answers: {}, closing_answers: {}, exclusion_zones: [],
+    title: '', permit_type: workPermitChecklists[0].id, ...pointFields(selection?.hit), starts_at: '', checklist_answers: {}, closing_answers: {}, exclusion_zones: [],
   }));
   const [error, setError] = useState('');
+  const needsPoint = !permit && requiresPoint && values.point_x === null;
   const readOnly = permit?.status === 'closed';
   const lockedScope = readOnly || permit?.status === 'paused' || (permit?.paused_seconds ?? 0) > 0 || !!permit?.pause_history?.length;
   const date = start.slice(0, 10);
 
   function update(patch: Partial<PermitValues>) {
+    if (patch.point_x != null) setError('');
     setValues((current) => ({ ...current, ...patch }));
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (busy) return;
+    if (needsPoint) return setError('Cliquez sur la maquette 3D à l’emplacement des travaux.');
     setError('');
     try {
       const startsAt = permit && start === utcToPlanningLocalDateTime(permit.starts_at)
         ? permit.starts_at : planningLocalDateTimeToUtc(start);
-      await onSave(locationId, {
+      await onSave(location.id, {
         title: values.title.trim(), permit_type: values.permit_type, zone: values.zone.trim(),
         plan_key: values.plan_key, point_x: values.point_x, point_y: values.point_y, point_height: values.point_height ?? null,
         starts_at: startsAt, checklist_answers: values.checklist_answers, closing_answers: values.closing_answers,
@@ -101,37 +105,27 @@ export function WorkPermitEditor({ locations, initialLocation, permit, busy, onS
   return (
     <form className="sp-panel work-permits-panel work-permits-editor" onSubmit={(event) => void submit(event)}>
       <div className="work-permits-heading">
-        <h2>{readOnly ? 'Permis clôturé' : permit ? 'Fiche du permis' : 'Nouveau permis'}</h2>
+        <h2>{readOnly ? 'Permis clôturé' : permit ? 'Fiche du permis' : 'Nouveau permis'} · {location.name}</h2>
         <button type="button" onClick={onCancel}>{readOnly ? 'Fermer la fiche' : 'Annuler'}</button>
       </div>
       <fieldset disabled={busy}>
         <div className="work-permits-fields">
-          <label>Navire ou site
-            <select disabled={!!permit} value={locationId} onChange={(event) => {
-              const next = locations.find((item) => item.id === Number(event.target.value));
-              if (!next) return;
-              setLocationId(next.id);
-              update({ zone: '', point_x: null, point_y: null, point_height: null, plan_key: null, exclusion_zones: [] });
-            }}>
-              {locations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
-          </label>
           <label>Intitulé<input required maxLength={200} disabled={lockedScope} value={values.title} onChange={(event) => update({ title: event.target.value })} /></label>
           <label>Type de travaux
             <select disabled={lockedScope} value={values.permit_type} onChange={(event) => update({ permit_type: event.target.value, checklist_answers: {}, closing_answers: {} })}>
               {workPermitChecklists.map((model) => <option key={model.id} value={model.id}>{model.title}</option>)}
             </select>
           </label>
-          <label>Lieu précis des travaux<input required maxLength={250} disabled={lockedScope} value={values.zone} onChange={(event) => update({ zone: event.target.value })} /></label>
+          <label>Lieu précis des travaux<input required maxLength={250} disabled={lockedScope} readOnly={needsPoint} placeholder={needsPoint ? 'Cliquez sur la maquette 3D' : undefined} value={values.zone} onChange={(event) => update({ zone: event.target.value })} /></label>
           <label>Date des travaux<input type="date" value={date} readOnly /></label>
           <label>Heure de début (Paris)
             <input required type="time" disabled={lockedScope} value={start.slice(11)} onChange={(event) => setStart(date + 'T' + event.target.value)} />
           </label>
           {permit?.ends_at && <p>Fin enregistrée le {new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Paris' }).format(new Date(permit.ends_at))}</p>}
         </div>
-        {location && <QhsePlan key={location.id} name={location.name} records={[{ ...values, id: 'permit' }]} selectedId="permit"
+        <QhsePlan selection={selection} onUnavailable={onUnavailable} name={location.name} records={[{ ...values, id: 'permit' }]} selectedId="permit"
           zones={values.exclusion_zones} onChange={readOnly ? undefined : update} locked={lockedScope}
-          onZones={lockedScope ? undefined : (zones) => update({ exclusion_zones: zones })} />}
+          onZones={lockedScope ? undefined : (zones) => update({ exclusion_zones: zones })} />
         {!readOnly && lockedScope && <p>Le périmètre signé est verrouillé depuis la première pause.</p>}
         {permit?.status === 'open' && !lockedScope && <p>Une modification du périmètre des travaux exige une nouvelle signature du Capitaine.</p>}
         <h3>Checklist d’ouverture</h3>

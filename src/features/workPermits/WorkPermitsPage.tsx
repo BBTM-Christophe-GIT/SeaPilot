@@ -8,6 +8,7 @@ import { LiftingVesselFilter } from '../lifting/LiftingVesselFilter';
 import type { AppShellOutletContext } from '../shell/AppShell';
 import '../lifting/liftingNavigation.css';
 import { WorkPermitEditor } from './WorkPermitEditor';
+import type { PlanSelection } from './vesselPlans';
 import { QhsePlan } from './QhsePlan';
 import { QhseEventEditor, eventLabels } from './QhseEventEditor';
 import { WorkPermitsTimeline } from './WorkPermitsTimeline';
@@ -36,6 +37,7 @@ export function WorkPermitsPage() {
   const [siteId, setSiteId] = useState<number>();
   const [report, setReport] = useState<EventKind>();
   const [filter, setFilter] = useState<EventKind | ''>('');
+  const [selection, setSelection] = useState<PlanSelection>();
   const [selectedId, setSelectedId] = useState<string>();
   const [editing, setEditing] = useState<string | 'new'>();
   const [confirmAction, setConfirmAction] = useState<'sign' | 'close'>();
@@ -78,6 +80,7 @@ export function WorkPermitsPage() {
 
   function chooseSite(id: number) {
     if (id === site?.id) return;
+    setSelection(undefined);
     setSiteId(id);
     setFilter('');
     setSelectedId(undefined);
@@ -93,11 +96,18 @@ export function WorkPermitsPage() {
   }
 
   function select(permit: WorkPermit) {
+    setSelection(undefined);
     setSelectedId(permit.id);
     setSiteId(permit.vessel_id);
     setReport(undefined);
     setEditing(undefined);
     setConfirmAction(undefined);
+  }
+
+  function cancelEditor() {
+    setSelection(undefined);
+    setReport(undefined);
+    setEditing(undefined);
   }
 
   function declare(kind: EventKind) {
@@ -116,6 +126,7 @@ export function WorkPermitsPage() {
       });
       setReport(undefined);
       setFilter('');
+      setSelection(undefined);
       setSelectedId(row.id);
     } finally {
       setBusy(false);
@@ -161,6 +172,7 @@ export function WorkPermitsPage() {
         ...current,
         permits: current.permits.filter(({ id }) => id !== deleteTarget.id),
       });
+      setSelection(undefined);
       setSelectedId(undefined);
       setConfirmAction(undefined);
       setDeleteTarget(undefined);
@@ -219,11 +231,11 @@ export function WorkPermitsPage() {
         {data && !locations.length && <p>Aucun navire ni site accessible pour votre affectation.</p>}
         {data && site && <>
           {editing && (editing === 'new' || edited) && <div ref={editorRef}>
-            <WorkPermitEditor key={editing} locations={locations} initialLocation={site.id} permit={edited} busy={busy} onSave={save}
-              onCancel={() => setEditing(undefined)} />
+            <WorkPermitEditor key={editing} location={site} selection={edited ? undefined : selection} permit={edited} busy={busy} onSave={save}
+              onCancel={cancelEditor} />
           </div>}
           {report && <div ref={editorRef}>
-            <QhseEventEditor kind={report} site={site} busy={busy} onSave={recordEvent} onCancel={() => setReport(undefined)} />
+            <QhseEventEditor kind={report} site={site} selection={selection} busy={busy} onSave={recordEvent} onCancel={cancelEditor} />
           </div>}
           {!inForm && <>
           <WorkPermitsTimeline
@@ -243,12 +255,12 @@ export function WorkPermitsPage() {
               <h2>{fleetDisplayName(site)}</h2>
               <span className="work-permits-map-legend">{filtered.length} déclaration{filtered.length > 1 ? 's' : ''} · {activePermits.filter((item) => item.vessel_id === site.id).length} permis en cours</span>
             </div>
-            <QhsePlan key={site.id + ':' + (selectedId ?? '')} name={site.name} selectedId={selectedId}
+            <QhsePlan key={site.id + ':' + (selectedId ?? '')} name={site.name} selectedId={selectedId} selection={selection} onPrepare={setSelection}
               records={[...mappedPermits, ...filtered]} zones={mappedPermits.flatMap((item) => item.exclusion_zones)}
               onSelect={(id) => {
                 const permit = mappedPermits.find((item) => item.id === id);
                 if (permit) select(permit);
-                else { setSelectedId(id); setConfirmAction(undefined); }
+                else { setSelection(undefined); setSelectedId(id); setConfirmAction(undefined); }
               }} />
           </section>
           {currentReport && <section className="sp-panel work-permits-panel" aria-label="Déclaration sélectionnée">
@@ -278,7 +290,7 @@ export function WorkPermitsPage() {
               <h2>Déclarations · {site.name}</h2>
               <select aria-label="Filtrer les déclarations" value={filter} onChange={(event) => {
                 setFilter(event.target.value as EventKind | '');
-                if (currentReport) setSelectedId(undefined);
+                if (currentReport) { setSelection(undefined); setSelectedId(undefined); }
               }}>
                 <option value="">Tous les types</option>
                 {Object.entries(eventLabels).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
@@ -286,6 +298,7 @@ export function WorkPermitsPage() {
             </div>
             {filtered.length ? <ul className="work-permits-records">{filtered.map((item) => <li key={item.id}>
               <button type="button" aria-pressed={selectedId === item.id} onClick={() => {
+                setSelection(undefined);
                 setSelectedId(item.id);
                 setConfirmAction(undefined);
               }}>{item.title}</button>
