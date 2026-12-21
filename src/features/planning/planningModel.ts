@@ -263,16 +263,21 @@ export function planningReferenceMonthLabel(anchorDate: string): string {
   return `${MONTH_LABELS[month - 1]} ${year}`;
 }
 
-export function isPlanningPersonEmployedDuring(
-  person: Pick<PlanningPerson, 'hiredOn' | 'departedOn'>,
+type PlanningEmployment = Pick<PlanningPerson, 'hiredOn' | 'departedOn' | 'employmentPeriods'> & { contractType?: string };
+
+// Planning includes the departure day. The summary fields describe only the latest contract.
+export function planningEmploymentPeriodsDuring(
+  person: PlanningEmployment,
   range: PlanningDateRange,
-): boolean {
-  return rangesOverlap(
-    person.hiredOn || range.start,
-    person.departedOn || range.end,
-    range.start,
-    range.end,
+) {
+  const periods = person.employmentPeriods?.length ? person.employmentPeriods : [person];
+  return periods.filter(({ hiredOn, departedOn }) =>
+    rangesOverlap(hiredOn || range.start, departedOn || range.end, range.start, range.end),
   );
+}
+
+export function isPlanningPersonEmployedDuring(person: PlanningEmployment, range: PlanningDateRange): boolean {
+  return planningEmploymentPeriodsDuring(person, range).length > 0;
 }
 
 export function isPlanningPersonEmployedOn(
@@ -813,8 +818,7 @@ export function getUnassignedPlanningPeople(
     const name = formatPlanningPerson(person);
     return (
       person.active &&
-      (!person.hiredOn || person.hiredOn <= range.end) &&
-      (!person.departedOn || person.departedOn >= range.start) &&
+      isPlanningPersonEmployedDuring(person, range) &&
       (!filters.personName || name === filters.personName) &&
       !assigned.has(normalizePlanningText(name))
     );
@@ -943,7 +947,7 @@ export function evaluatePlanningAssignment(
   const person = candidate.personId !== null
     ? overview.people.find((item) => item.id === candidate.personId)
     : overview.people.find((item) => normalizePlanningText(formatPlanningPerson(item)) === normalizePlanningText(candidate.person));
-  if (person && ((person.hiredOn && person.hiredOn > candidate.endsOn) || (person.departedOn && person.departedOn < candidate.startsOn))) {
+  if (person && !isPlanningPersonEmployedDuring(person, { start: candidate.startsOn, end: candidate.endsOn })) {
     add(controlResult(overview, candidate, 'inactive_person', {
       id: `inactive-person-${candidate.id}-${person.id}`,
       title: 'Marin indisponible administrativement',

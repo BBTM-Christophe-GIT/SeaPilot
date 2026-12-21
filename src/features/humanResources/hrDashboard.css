@@ -1,3 +1,4 @@
+.hr-person-compact-name small { display: block; color: var(--sp-muted); }
 .app-shell .content-area .hr-page .hr-kpi-band { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, .9fr) minmax(0, 1.2fr); gap: 12px; align-items: stretch; }
 .hr-page .hr-kpi-cluster, .hr-page .hr-strategic-stack { min-width: 0; min-height: 148px; border: 1px solid var(--sp-border); border-radius: var(--sp-panel-radius); box-shadow: var(--sp-shadow); background: var(--sp-surface); }
 .hr-page .hr-strategic-stack .hr-strategic-metric { min-height: 44px; }

@@ -134,10 +134,7 @@
     color: var(--sp-text);
   }
 
-  html:root .app-shell :is(
-    .hr-search-field, .disciplinary-search, .working-time-register-search,
-    .service-provider-search, .project-portfolio-toolbar
-  ):focus-within {
+  html:root .app-shell .project-portfolio-toolbar:focus-within {
     outline: 2px solid var(--sp-focus);
     outline-offset: -2px;
   }

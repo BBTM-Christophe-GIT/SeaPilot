@@ -967,6 +967,37 @@ describe('HumanResourcesPage', () => {
     expect(within(profile).getByText('Capitaine 200')).toBeInTheDocument();
   });
 
+  it.each(['admin', 'armement'] as const)('shows a scheduled return once in the current roster without inflating KPIs for %s', async role => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-21T12:00:00Z'));
+      const returning = {
+        ...formerPerson, hired_on: '2027-01-12', departed_on: '2027-01-26',
+        employment_periods: [
+          { hiredOn: '2026-08-01', departedOn: '2026-12-01', contractType: 'CDD', departureReason: '' },
+          { hiredOn: '2027-01-12', departedOn: '2027-01-26', contractType: 'CDD', departureReason: '' },
+        ],
+      };
+      const firstHire = { ...activePerson, id: 8, last_name: 'NOUVEAU', hired_on: '2027-01-12' };
+      const returningDocument = { ...documents[0], person_id: returning.id, person_name: 'Paul DURAND' };
+      render(<HumanResourcesPage client={createClient([activePerson, returning, firstHire], [returningDocument]) as never} roles={[role]} />);
+      const row = await screen.findByRole('button', { name: 'Afficher la fiche de Paul DURAND' });
+      expect(row).toHaveAccessibleDescription(role === 'admin' ? 'Retour prévu le 12/01/2027' : 'Retour prévu');
+      expect(screen.queryByText('Jean NOUVEAU')).not.toBeInTheDocument();
+      expect(within(screen.getByRole('region', { name: 'Effectifs par fonction' })).queryByText(/Matelot/)).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Visites medicales a revalider')).toHaveTextContent('0');
+      expect(row).toHaveTextContent('1Docs');
+      fireEvent.click(screen.getByRole('button', { name: 'Afficher les filtres' }));
+      expect(within(screen.getByLabelText('Collaborateur')).getByRole('option', { name: /Paul DURAND/ })).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText('Recherche RH'), { target: { value: 'durand' } });
+      expect(screen.getByRole('complementary', { name: 'Fiche RH de Paul DURAND' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Voir les anciens' }));
+      expect(screen.queryByRole('button', { name: 'Afficher la fiche de Paul DURAND' })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('uses departure dates for the roster and can switch to former collaborators', async () => {
     const user = userEvent.setup();
 

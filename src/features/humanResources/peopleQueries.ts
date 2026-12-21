@@ -325,6 +325,7 @@ export interface PersonCategorySummary {
 export interface PersonDashboardRecord extends PersonRecord {
   documents: HrDocumentRecord[];
   categorySummaries: PersonCategorySummary[];
+  returnLabel?: string;
 }
 
 export interface HumanResourcesDashboardGroup {
@@ -965,6 +966,15 @@ export function isPersonFormerOn(person: PersonRecord, dateKey: string): boolean
   );
 }
 
+/** Only the RH roster anticipates a return. Employment and headcount still follow the actual dates. */
+export function getHrRosterReturnOn(person: PersonRecord, dateKey: string): string | null {
+  if (!person.active || !person.employmentPeriods || person.employmentPeriods.length < 2) return null;
+  if (!isPersonFormerOn(person, dateKey)) return null;
+  return getPersonEmploymentPeriods(person).find(({ hiredOn, departedOn }) =>
+    hiredOn > dateKey && (!departedOn || departedOn > hiredOn),
+  )?.hiredOn ?? null;
+}
+
 /** Each interval includes the hire day and excludes the departure day. */
 export function getPersonEmploymentPeriods(person: PersonRecord): EmploymentPeriod[] {
   const periods = person.employmentPeriods?.length ? person.employmentPeriods : [{
@@ -1092,11 +1102,11 @@ function buildCategorySummaries(documents: HrDocumentRecord[]): PersonCategorySu
   return [...summaries.values()].sort((left, right) => left.label.localeCompare(right.label, 'fr'));
 }
 
-export function buildHumanResourcesDashboard(
+export function buildHrRoster(
   people: PersonRecord[],
   documents: HrDocumentRecord[],
-  asOf = getLocalIsoDate(),
-): HumanResourcesDashboard {
+  scheduledReturns?: ReadonlyMap<number, string>,
+) {
   const documentsByPersonId = documents.reduce<Map<number, HrDocumentRecord[]>>((result, document) => {
     if (document.personId === null) {
       return result;
@@ -1111,12 +1121,12 @@ export function buildHumanResourcesDashboard(
 
     return {
       ...person,
+      returnLabel: scheduledReturns?.get(person.id),
       documents: personDocuments,
       categorySummaries: buildCategorySummaries(personDocuments),
     };
   });
 
-  const activePeople = dashboardPeople.filter((person) => isPersonEmployedOn(person, asOf));
   const groupMap = dashboardPeople.reduce<Map<string, PersonDashboardRecord[]>>((result, person) => {
     const groupLabel = normalizeHrFunctionLabel(person.functionLabel);
 
@@ -1127,6 +1137,22 @@ export function buildHumanResourcesDashboard(
     result.set(groupLabel, (result.get(groupLabel) || []).concat(person));
     return result;
   }, new Map<string, PersonDashboardRecord[]>());
+  const groups = [...groupMap.entries()]
+    .map(([label, peopleInGroup]) => ({
+      label,
+      people: peopleInGroup.sort((left, right) => formatPersonName(left).localeCompare(formatPersonName(right), 'fr')),
+    }))
+    .sort((left, right) => compareHrFunctionLabels(left.label, right.label));
+  return { groups, dashboardPeople, documentsByPersonId };
+}
+
+export function buildHumanResourcesDashboard(
+  people: PersonRecord[],
+  documents: HrDocumentRecord[],
+  asOf = getLocalIsoDate(),
+): HumanResourcesDashboard {
+  const { groups, dashboardPeople, documentsByPersonId } = buildHrRoster(people, documents);
+  const activePeople = dashboardPeople.filter((person) => isPersonEmployedOn(person, asOf));
   const strategicMetrics = buildStrategicMetrics(people, activePeople, documentsByPersonId, asOf);
 
   return {
@@ -1155,12 +1181,7 @@ export function buildHumanResourcesDashboard(
       habilitationsReady: activePeople.filter(hasHabilitationReady).length,
       ...strategicMetrics,
     },
-    groups: [...groupMap.entries()]
-      .map(([label, peopleInGroup]) => ({
-        label,
-        people: peopleInGroup.sort((left, right) => formatPersonName(left).localeCompare(formatPersonName(right), 'fr')),
-      }))
-      .sort((left, right) => compareHrFunctionLabels(left.label, right.label)),
+    groups,
   };
 }
 

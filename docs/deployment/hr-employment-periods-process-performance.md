@@ -12,6 +12,8 @@ Les règles RLS existantes de `people` restent applicables : les profils Admin, 
 
 L’enregistrement explicite d’une dernière période ouverte réactive aussi la fiche (`active = true`) pour les modules qui utilisent encore ce drapeau. Le statut RH et les indicateurs restent calculés à partir des dates ; une réembauche future n’est pas ajoutée prématurément à l’effectif actuel.
 
+Dans **RH / Brevets → En poste**, une fiche active avec un contrat terminé et une réembauche enregistrée apparaît une seule fois, avec la mention **Retour prévu**. La date de reprise est visible pour les profils habilités à consulter les données contractuelles. La fiche quitte la liste **Anciens** pendant cette attente. Les premières embauches futures restent accessibles via la liste complète. Les indicateurs d’effectifs continuent de suivre les dates réelles.
+
 ## Convention de calcul
 
 - L’embauche est incluse et le départ est exclu, conformément à la convention déjà utilisée dans les indicateurs SeaPilot. Un départ le même jour que l’embauche reste accepté pour préserver les données existantes ; cette période contribue zéro jour aux effectifs et à l’ancienneté.

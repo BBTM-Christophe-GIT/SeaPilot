@@ -1,6 +1,6 @@
 begin;
 
-select plan(8);
+select plan(18);
 
 insert into auth.users (id, email)
 values ('74000000-0000-0000-0000-000000000111', 'historical-planning-armement@example.invalid');
@@ -36,6 +36,13 @@ from (
 ) fixture(first_name, last_name, function_label, hired_on, departed_on)
 cross join public.companies company
 where company.code = 'bbtm';
+
+insert into public.people (company_id, first_name, last_name, function_label, active, employment_periods)
+select id, 'Retour', 'HISTORIQUE', 'Chef Mécanicien', true, '[
+  {"hiredOn":"2026-11-15","departedOn":"2026-12-01","contractType":"CDI","departureReason":"Fin"},
+  {"hiredOn":"2027-01-12","departedOn":"2027-01-26","contractType":"CDD","departureReason":"Fin"}
+]'::jsonb
+from public.companies where code = 'bbtm';
 
 set local role authenticated;
 select set_config('request.jwt.claim.role', 'authenticated', true);
@@ -179,6 +186,57 @@ select throws_ok(
   '23503',
   'PLANNING_BOARD_PERSON_NOT_FOUND',
   'board creation after departure remains rejected'
+);
+
+-- Exercise the same RPCs as the board dialog and the daily grid, with the
+-- authenticated Armement user's visibility over a single returning sailor.
+create temporary view returning_sailor as
+select p.id as person_id, p.hired_on, p.function_label, v.id as vessel_id
+from public.people p join public.vessels v on v.company_id = p.company_id
+where p.first_name = 'Retour' and p.last_name = 'HISTORIQUE'
+  and v.name = 'HISTORICAL ASSIGNMENT TEST VESSEL';
+
+select is((select hired_on from returning_sailor), date '2027-01-12',
+  'the HR summary contains only the latest hire date');
+select lives_ok(
+  $$select public.add_planning_board_row_for_month(vessel_id, 'Bordée 3', person_id, '2026-12-01') from returning_sailor$$,
+  'the first contract ends on December 1 and makes December selectable'
+);
+select throws_ok(
+  $$select public.add_planning_board_row_for_month(vessel_id, 'Bordée 3', person_id, '2027-02-01') from returning_sailor$$,
+  '22023', null, 'a month after both contracts remains unavailable'
+);
+
+create function pg_temp.assign_returning_sailor(work_date date) returns jsonb language sql as $$
+  select public.apply_planning_grid_cells(jsonb_build_array(jsonb_build_object(
+    'personId', person_id, 'vesselId', vessel_id, 'workDate', work_date,
+    'status', 'En Mer', 'note', '', 'watchGroup', 'Bordée 3', 'functionLabel', function_label
+  ))) from returning_sailor
+$$;
+
+select lives_ok($$select pg_temp.assign_returning_sailor('2026-12-01')$$,
+  'the grid accepts the last day of the earlier contract');
+select throws_ok($$select pg_temp.assign_returning_sailor('2026-12-02')$$,
+  '23503', 'PLANNING_GRID_PERSON_NOT_FOUND', 'the day after departure falls in the gap');
+select throws_ok($$select pg_temp.assign_returning_sailor('2027-01-11')$$,
+  '23503', 'PLANNING_GRID_PERSON_NOT_FOUND', 'the day before rehire still falls in the gap');
+select lives_ok($$select pg_temp.assign_returning_sailor('2027-01-12')$$,
+  'the first day of the new contract remains assignable');
+select lives_ok($$select pg_temp.assign_returning_sailor('2027-01-26')$$,
+  'the last day of the new contract remains assignable');
+select lives_ok(
+  $$select public.create_planning_board_assignments(vessel_id, 'Bordée 3', '2026-11-18', '2026-11-19',
+      jsonb_build_array(jsonb_build_object('personId', person_id, 'functionLabel', function_label)))
+    from returning_sailor$$,
+  'a board assignment can use the earlier contract'
+);
+select throws_ok(
+  $$select public.planning_resolve_generic_crew_row(
+      (public.planning_save_generic_crew_row(vessel_id, 'Bordée 3', function_label, null, null,
+        '[{"id":"gap","startsOn":"2026-11-30","endsOn":"2027-01-13","status":"En Mer"}]'::jsonb)).id,
+      1, person_id, '2026-12-01')
+    from returning_sailor$$,
+  '22023', null, 'a prepared assignment cannot span the gap between contracts'
 );
 
 select * from finish();

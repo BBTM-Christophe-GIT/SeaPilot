@@ -69,6 +69,7 @@ import {
   buildMonthlyStaffEvolution,
   buildWorkforceTurnover,
   buildHumanResourcesDashboard,
+  buildHrRoster,
   buildHumanResourcesRosterGroups,
   buildGeneratedHrDocumentFileName,
   buildGeneratedHrDocumentFileNameFromType,
@@ -88,6 +89,7 @@ import {
   getHrDocumentCategoryLabel,
   getHrEnimClassification,
   getHrFunctionVisibilityKey,
+  getHrRosterReturnOn,
   getPersonEmploymentPeriods,
   HR_PRIMARY_FUNCTIONS,
   HR_DOCUMENT_CATEGORY_LABELS,
@@ -594,12 +596,14 @@ function getLocalDateKey(date = new Date()): string {
 function matchesRosterPopulation(
   person: PersonRecord,
   population: HrRosterPopulation,
-  todayKey = getLocalDateKey(),
+  todayKey: string,
+  scheduledReturns: ReadonlyMap<number, string>,
 ): boolean {
   if (population === 'all') {
     return true;
   }
 
+  if (scheduledReturns.has(person.id)) return population === 'current';
   return population === 'former'
     ? isPersonFormerOn(person, todayKey)
     : isPersonEmployedOn(person, todayKey);
@@ -876,9 +880,20 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
       }, new Map<number, HrDocumentRecord[]>()),
     [roleVisibleDocuments],
   );
+  const analyticsToday = useMemo(() => getLocalDateKey(), []);
+  const canSeeReturnDates = canManageEmploymentContracts(effectiveRoles)
+    && isVisibilityItemAllowed(visibilityRules, 'section', 'contract', effectiveRoles);
+  const scheduledReturns = useMemo(() => {
+    const returns = new Map<number, string>();
+    for (const person of roleVisiblePeople) {
+      const returnOn = getHrRosterReturnOn(person, analyticsToday);
+      if (returnOn) returns.set(person.id, canSeeReturnDates ? `Retour prévu le ${formatDateForDisplay(returnOn)}` : 'Retour prévu');
+    }
+    return returns;
+  }, [analyticsToday, canSeeReturnDates, roleVisiblePeople]);
   const populationVisiblePeople = useMemo(
-    () => roleVisiblePeople.filter((person) => matchesRosterPopulation(person, rosterPopulation)),
-    [roleVisiblePeople, rosterPopulation],
+    () => roleVisiblePeople.filter((person) => matchesRosterPopulation(person, rosterPopulation, analyticsToday, scheduledReturns)),
+    [analyticsToday, roleVisiblePeople, rosterPopulation, scheduledReturns],
   );
   const visiblePeople = useMemo(
     () =>
@@ -959,18 +974,28 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
       }),
     [filters, isManager, normalizedSearchQuery, roleVisibleDocuments, visiblePeopleSearchMatches, visiblePersonIds],
   );
-  const analyticsToday = useMemo(() => getLocalDateKey(), []);
-  const dashboard = useMemo(
-    () => buildHumanResourcesDashboard(visiblePeople, visibleDocuments, analyticsToday),
-    [analyticsToday, visibleDocuments, visiblePeople],
-  );
+  const dashboard = useMemo(() => {
+    // Keep scheduled returns and their documents out of today's indicators.
+    if (rosterPopulation !== 'current' || !scheduledReturns.size) {
+      return buildHumanResourcesDashboard(visiblePeople, visibleDocuments, analyticsToday);
+    }
+    return buildHumanResourcesDashboard(
+      visiblePeople.filter(person => !scheduledReturns.has(person.id)),
+      visibleDocuments.filter(doc => doc.personId === null || !scheduledReturns.has(doc.personId)),
+      analyticsToday,
+    );
+  }, [analyticsToday, rosterPopulation, scheduledReturns, visibleDocuments, visiblePeople]);
   const countBreakdowns = getHrCountBreakdowns(dashboard.metrics);
   const functionDistribution = getHrFunctionDistribution(dashboard.groups);
   const agePyramidPeople = useMemo(
     () => isRestrictedHrView ? [] : visiblePeople.filter((person) => isPersonEmployedOn(person, analyticsToday)),
     [analyticsToday, isRestrictedHrView, visiblePeople],
   );
-  const rosterGroups = useMemo(() => buildHumanResourcesRosterGroups(dashboard.groups), [dashboard.groups]);
+  const rosterGroups = useMemo(() => {
+    if (!scheduledReturns.size || rosterPopulation === 'former') return buildHumanResourcesRosterGroups(dashboard.groups);
+    const { groups } = buildHrRoster(visiblePeople, visibleDocuments, scheduledReturns);
+    return buildHumanResourcesRosterGroups(groups);
+  }, [dashboard.groups, rosterPopulation, scheduledReturns, visibleDocuments, visiblePeople]);
   const rosterFilterCount = 1 + Object.values(filters).filter(Boolean).length;
   const rosterFilterSummary = getRosterFilterSummary(rosterPopulation, filters);
   const analyticsCurrentYear = Number(analyticsToday.slice(0, 4));
@@ -1034,9 +1059,9 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
   const selectedPerson = useMemo(
     () => selectedPersonId === undefined
       ? visiblePeople.find((person) => person.id === ownPersonId)
-        || visiblePeople.find((person) => person.id === dashboard.groups[0]?.people[0]?.id) || null
+        || visiblePeople.find((person) => person.id === rosterGroups[0]?.people[0]?.id) || null
       : visiblePeople.find((person) => person.id === selectedPersonId) || null,
-    [dashboard.groups, ownPersonId, selectedPersonId, visiblePeople],
+    [rosterGroups, ownPersonId, selectedPersonId, visiblePeople],
   );
   const selectedPersonDocuments = useMemo(
     () => (selectedPerson ? roleVisibleDocuments.filter((document) => document.personId === selectedPerson.id) : []),
@@ -1203,7 +1228,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
   }
 
   function updateRosterPopulation(value: HrRosterPopulation) {
-    const nextPopulationPeople = roleVisiblePeople.filter((person) => matchesRosterPopulation(person, value));
+    const nextPopulationPeople = roleVisiblePeople.filter((person) => matchesRosterPopulation(person, value, analyticsToday, scheduledReturns));
     setRosterPopulation(value);
     setFilters((currentFilters) => ({ ...currentFilters, collaboratorId: '' }));
     setSelectedPersonId((currentPersonId) =>
@@ -2249,6 +2274,7 @@ function PersonRow({ isSelected, onSelect, person }: { isSelected: boolean; onSe
   return (
     <button
       aria-label={`Afficher la fiche de ${formatPersonName(person)}`}
+      aria-description={person.returnLabel}
       aria-pressed={isSelected}
       className={`hr-person-compact-row ${isSelected ? 'is-selected' : ''}`}
       onClick={onSelect}
@@ -2257,6 +2283,7 @@ function PersonRow({ isSelected, onSelect, person }: { isSelected: boolean; onSe
       <PersonAvatar className="hr-person-mini-avatar" person={person} />
       <span className="hr-person-compact-name">
         <strong>{formatPersonName(person)}</strong>
+        {person.returnLabel && <small>{person.returnLabel}</small>}
       </span>
       <span className="hr-person-compact-metric" title="Documents">
         <strong>{person.documents.length}</strong>

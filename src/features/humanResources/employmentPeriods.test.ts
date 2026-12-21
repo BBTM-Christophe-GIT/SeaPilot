@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildHumanResourcesDashboard, buildPermanentWorkforceTurnover, buildStaffEvolution, buildWorkforceExitBreakdown, buildWorkforceTurnover, fetchAllPeople, getPersonEmploymentPeriods, isPersonEmployedOn, isPersonFormerOn, mapPersonRows, validateEmploymentPeriods, type EmploymentPeriod, type HrDocumentRecord } from './peopleQueries';
+import { buildHumanResourcesDashboard, buildPermanentWorkforceTurnover, buildStaffEvolution, buildWorkforceExitBreakdown, buildWorkforceTurnover, fetchAllPeople, getHrRosterReturnOn, getPersonEmploymentPeriods, isPersonEmployedOn, isPersonFormerOn, mapPersonRows, validateEmploymentPeriods, type EmploymentPeriod, type HrDocumentRecord } from './peopleQueries';
 
 const period = (hiredOn: string, departedOn = '', contractType = 'CDI', departureReason = ''): EmploymentPeriod => ({ hiredOn, departedOn, contractType, departureReason });
 function makePerson(periods: EmploymentPeriod[]) {
@@ -9,6 +9,21 @@ function makePerson(periods: EmploymentPeriod[]) {
 }
 
 describe('employment history and workforce indicators', () => {
+  it('anticipates the next return in the roster without counting gaps, first hires or inactive files', () => {
+    const previous = period('2026-08-01', '2026-12-01', 'CDD');
+    const next = period('2027-01-12', '2027-01-26', 'CDD');
+    const person = makePerson([previous, next, period('2027-04-01')]);
+    expect(getHrRosterReturnOn(person, '2026-11-30')).toBeNull();
+    expect(getHrRosterReturnOn(person, '2026-12-01')).toBe('2027-01-12');
+    expect(getHrRosterReturnOn(person, '2027-01-12')).toBeNull();
+    expect(getHrRosterReturnOn(person, '2027-01-26')).toBe('2027-04-01');
+    expect(getHrRosterReturnOn({ ...person, active: false }, '2026-12-21')).toBeNull();
+    expect(getHrRosterReturnOn(makePerson([next]), '2026-12-21')).toBeNull();
+    expect(getHrRosterReturnOn(makePerson([previous]), '2026-12-21')).toBeNull();
+    expect(isPersonEmployedOn(person, '2026-12-21')).toBe(false);
+    expect(isPersonEmployedOn(person, '2027-01-12')).toBe(true);
+  });
+
   it('keeps historical employment and excludes the gap before rehire', () => {
     const person = makePerson([period('2024-01-01', '2025-03-01'), period('2026-02-01')]);
     expect(isPersonEmployedOn(person, '2024-12-31')).toBe(true);

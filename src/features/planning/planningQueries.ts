@@ -20,7 +20,7 @@ import { PLANNING_OUT_OF_PROJECT_SOURCE, planningOutOfProjectTitle } from './pla
 const VESSEL_SELECT = 'id, name, acronym, registration_number, active, length_overall';
 const PLANNING_READ_PAGE_SIZE = 1_000;
 const PLANNING_PERSON_SELECT =
-  'id, first_name, last_name, function_label, grade_label, role_label, sailor_number, contract_type, hired_on, departed_on, birth_date, birth_place, identity_document_number, identity_document_type, deck_certificate_label, engine_certificate_label, active';
+  'id, first_name, last_name, function_label, grade_label, role_label, sailor_number, contract_type, hired_on, departed_on, employment_periods, birth_date, birth_place, identity_document_number, identity_document_type, deck_certificate_label, engine_certificate_label, active';
 const PLANNING_ASSIGNMENT_SELECT =
   'id, vessel_id, captain_person_id, crew_person_id, starts_on, ends_on, starts_at, ends_at, assignment_role, status_label, confirmation_status, watch_group, comments, source_label';
 const PLANNING_DAY_SELECT =
@@ -73,6 +73,7 @@ interface PlanningPersonRow {
   contract_type?: string | null;
   hired_on?: string | null;
   departed_on?: string | null;
+  employment_periods?: PlanningEmploymentPeriod[] | null;
   birth_date?: string | null;
   birth_place?: string | null;
   identity_document_number?: string | null;
@@ -357,7 +358,13 @@ export interface PlanningVessel {
   lengthOverall?: string | null;
 }
 
-export interface PlanningPerson {
+export interface PlanningEmploymentPeriod {
+  hiredOn: string;
+  departedOn: string;
+  contractType: string;
+}
+
+export interface PlanningPerson extends PlanningEmploymentPeriod {
   id: number;
   firstName: string;
   lastName: string;
@@ -365,9 +372,7 @@ export interface PlanningPerson {
   gradeLabel: string;
   roleLabel: string;
   sailorNumber?: string;
-  contractType: string;
-  hiredOn: string;
-  departedOn: string;
+  employmentPeriods?: PlanningEmploymentPeriod[];
   birthDate?: string;
   birthPlace?: string;
   identityDocumentNumber?: string;
@@ -882,6 +887,9 @@ export function mapPlanningPeopleRows(rows: PlanningPersonRow[]): PlanningPerson
     contractType: row.contract_type || '',
     hiredOn: row.hired_on || '',
     departedOn: row.departed_on || '',
+    ...(row.employment_periods?.length ? {
+      employmentPeriods: row.employment_periods.map(({ hiredOn, departedOn, contractType }) => ({ hiredOn, departedOn, contractType })),
+    } : {}),
     birthDate: row.birth_date || '',
     birthPlace: row.birth_place || '',
     identityDocumentNumber: row.identity_document_number || '',

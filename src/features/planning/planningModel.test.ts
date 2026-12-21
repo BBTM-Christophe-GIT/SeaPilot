@@ -170,6 +170,29 @@ describe('planning timeline rules', () => {
     expect(isPlanningPersonEmployedDuring({ hiredOn: '2020-01-01', departedOn: '2024-12-31' }, january2025)).toBe(false);
   });
 
+  it('checks each employment period independently for months and assignment controls', () => {
+    const person = {
+      ...overview.people[1], hiredOn: '2027-01-12', departedOn: '2027-01-26',
+      employmentPeriods: [
+        { hiredOn: '2026-09-10', departedOn: '2026-10-01', contractType: 'CDD' },
+        { hiredOn: '2026-12-01', departedOn: '2026-12-01', contractType: 'CDD' },
+        { hiredOn: '2027-01-12', departedOn: '2027-01-26', contractType: 'CDD' },
+      ],
+    };
+    expect(isPlanningPersonEmployedDuring(person, planningReferenceMonthRange('2026-11-15'))).toBe(false);
+    expect(isPlanningPersonEmployedDuring(person, planningReferenceMonthRange('2026-12-15'))).toBe(true);
+    const unavailable = (startsOn: string, endsOn = startsOn) => evaluatePlanningAssignment(
+      { ...overview, people: [person] },
+      { id: 'return', personId: person.id, person: 'Marc LIBRE', vessel: 'GOURY', functionLabel: 'Matelot',
+        status: 'En Mer', startsOn, endsOn },
+    ).some(({ code }) => code === 'inactive_person');
+    expect(unavailable('2026-10-01')).toBe(false);
+    expect(unavailable('2026-12-01')).toBe(false);
+    expect(unavailable('2026-12-02', '2027-01-11')).toBe(true);
+    expect(unavailable('2027-01-12', '2027-01-26')).toBe(false);
+    expect(unavailable('2027-01-27')).toBe(true);
+  });
+
   it('uses employment dates instead of the current active flag for historical assignments', () => {
     const historicalPerson = {
       ...overview.people[1],

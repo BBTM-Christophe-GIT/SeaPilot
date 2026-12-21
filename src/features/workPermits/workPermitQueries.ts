@@ -5,6 +5,8 @@ export interface PermitLocation {
   id: number;
   name: string;
   asset_kind: FleetAssetKind;
+  active: boolean;
+  acronym?: string | null;
   length_overall?: string | null;
   can_sign: boolean;
 }
@@ -79,13 +81,28 @@ export async function saveEvent(client: SupabaseClient, vesselId: number, values
   return data as QhseEvent;
 }
 
+async function loadLocations(client: SupabaseClient): Promise<PermitLocation[]> {
+  const { data, error } = await client.rpc('list_work_permit_locations_with_lengths');
+  if (error) throw new Error(error.message);
+  const locations = (data ?? []) as PermitLocation[];
+  // Only enrich the assigned IDs. The demo catalogue already supplies the fleet status.
+  const ids = locations.filter(site => site.active == null).map(site => site.id);
+  if (!ids.length) return locations;
+  const fleet = await client.from('vessels').select('id,active,acronym').in('id', ids);
+  if (fleet.error) throw new Error(fleet.error.message);
+  const byId = new Map((fleet.data ?? []).map(row => [row.id, row]));
+  return locations.map(site => {
+    const vessel = byId.get(site.id);
+    return { ...site, active: vessel?.active ?? site.active ?? false, acronym: vessel?.acronym ?? site.acronym };
+  });
+}
+
 export async function loadWorkPermits(client: SupabaseClient) {
   const [locations, permits, events] = await Promise.all([
-    client.rpc('list_work_permit_locations_with_lengths'),
+    loadLocations(client),
     client.from('qhse_work_permits').select(columns).order('starts_at').order('id').range(0, 499),
     loadEvents(client),
   ]);
-  if (locations.error) throw new Error(locations.error.message);
   if (permits.error) throw new Error(permits.error.message);
   const list = (permits.data ?? []) as WorkPermit[];
   // PostgREST limits each response. Page through the complete visible register.
@@ -94,7 +111,7 @@ export async function loadWorkPermits(client: SupabaseClient) {
     if (page.error) throw new Error(page.error.message);
     list.push(...(page.data ?? []) as WorkPermit[]);
   }
-  return { locations: (locations.data ?? []) as PermitLocation[], permits: list, events };
+  return { locations, permits: list, events };
 }
 
 export async function saveWorkPermit(client: SupabaseClient, locationId: number, values: Partial<PermitValues>, current?: WorkPermit) {

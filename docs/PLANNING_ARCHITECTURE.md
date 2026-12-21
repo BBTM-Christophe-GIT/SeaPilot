@@ -1,6 +1,6 @@
 # SeaPilot — architecture et audit du module Planning
 
-Dernière mise à jour le 14 décembre 2026
+Dernière mise à jour le 21 décembre 2026
 Périmètre audité : route `/modules/planning`, composants React, accès Supabase, migrations SQL, RLS, rôles, tests et rendu responsive.
 
 ## 1. Synthèse
@@ -10,6 +10,12 @@ Le Planning SeaPilot est un cockpit React/Vite connecté aux données réelles S
 Le socle existant est fonctionnel pour consulter et corriger le planning : vues Jour/Semaine/Deux semaines/Mois/An, filtres métier, zoom, plein écran, création, modification, duplication, glisser-déposer, changement de navire, redimensionnement, formulaires rapide/complet, export CSV, alertes documentaires et audit des écritures. Les mutations simples mettent à jour l’instantané React sans recharger l’ensemble du Planning et restaurent la valeur précédente si Supabase refuse l’écriture. P0.4 sépare désormais préparation, validation, publication, administration et lecture dans une matrice d’actions appliquée à la fois par React, les RPC et les politiques RLS.
 
 Le premier lot P0 du 13 juillet 2026 a ajouté le moteur central de contrôle des affectations, ses niveaux configurables et le centre de conflits. Le lot de publication qui suit ajoute un workflow administrateur Soumettre → Valider → Publier, un verrou PostgreSQL couvrant les quatre sources d’événements existantes et un instantané immuable à chaque version publiée. Les règles utilisent les données Planning et RH existantes ; aucune donnée fictive et aucune table d’événements concurrente n’ont été créées.
+
+### Réembauches et bordées
+
+**Ajouter un marin** retient chaque marin une seule fois si au moins une période d’emploi recouvre le mois de référence. Le libellé de contrat et de départ correspond à la période concernée. Le Planning inclut le jour du départ, y compris lorsqu’il tombe le premier du mois. La grille vérifie chaque journée saisie ou collée et refuse les jours entre deux contrats.
+
+Appliquer `20261221154906_planning_employment_periods.sql` avant la mise à jour du client. La fonction `private.planning_employment_dates` réunit les intervalles de `people.employment_periods` et utilise les dates simples si l’historique est vide. Les contrôles d’ajout de ligne et d’affectation vérifient le chevauchement. Le transfert des périodes préparées d’une bordée générique exige une couverture complète.
 
 ### Statut collectif
 

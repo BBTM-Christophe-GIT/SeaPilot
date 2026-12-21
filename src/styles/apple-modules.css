@@ -244,9 +244,22 @@
     color: var(--sp-muted);
   }
 
-  html:root :is(.fleet-navigator .fleet-search, .fcx-unified-library .fcx-library-controls > label):focus-within {
+  /* When the icon and the borderless input share a frame, focus the whole
+     frame once. Inputs with their own border keep the normal focus ring. */
+  html:root .app-shell :is(
+    .disciplinary-search, .working-time-register-search > span, .working-time-report-multiselect__search,
+    .service-provider-search, .purchase-search, .manual-search, .marad-dashboard__search > div,
+    .fleet-search, .fcx-library-controls > label, .chem-search, .reg-library__search, .ia-search,
+    .dpr-search, .so-search, .useful-links__search
+  ):has(> input:focus) {
     outline: 2px solid var(--sp-focus);
     outline-offset: -1px;
+    box-shadow: none;
+
+    & > input:focus {
+      outline: none;
+      box-shadow: none;
+    }
   }
 
   /* Unified fleet document workspace. */

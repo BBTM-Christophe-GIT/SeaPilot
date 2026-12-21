@@ -8,6 +8,10 @@ describe('planning Supabase errors', () => {
       .toThrow("Vous n'avez pas l'autorisation");
     expect(() => throwPlanningDataError('create-assignment', 'Échec.', { code: '23503', message: 'foreign key' }))
       .toThrow("n'existe plus");
+    for (const message of ['PLANNING_GRID_PERSON_NOT_FOUND', 'PLANNING_BOARD_PERSON_NOT_FOUND']) {
+      expect(() => throwPlanningDataError('save-grid', 'Échec.', { code: '23503', message }))
+        .toThrow('Vérifiez ses périodes d’emploi');
+    }
     consoleError.mockRestore();
   });
 

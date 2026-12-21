@@ -2529,6 +2529,51 @@ describe('PlanningPage cockpit', () => {
     expect(screen.getByRole('button', { name: 'Supprimer la ligne vide de Camille FUTURE' })).toBeInTheDocument();
   });
 
+  it('adds a rehired sailor in the earlier month and checks each grid date against the separate contracts', async () => {
+    const user = userEvent.setup();
+    const returning = {
+      ...secondCrewRow, function_label: 'Chef Mécanicien', contract_type: 'CDD',
+      hired_on: '2027-01-12', departed_on: '2027-01-26',
+      employment_periods: [
+        { hiredOn: '2026-11-15', departedOn: '2026-12-01', contractType: 'CDI' },
+        { hiredOn: '2027-01-12', departedOn: '2027-01-26', contractType: 'CDD' },
+      ],
+    };
+    const assignments = [{ ...assignmentOverviewRow, starts_on: '2026-12-01', ends_on: '2026-12-31' }];
+    const { client, rpc } = createClient({
+      assignments, people: [captainRow, crewRow, returning], boardRows: [], days: [], periods: [],
+      createdBoardRow: { ...emptyBoardRow, id: 901, person_id: returning.id, function_label: returning.function_label },
+    });
+    render(<PlanningPage client={client as never} roles={['armement']} />);
+    fireEvent.change(await screen.findByLabelText('Mois de référence'), { target: { value: '2026-12' } });
+    const open = async () => {
+      await user.click(await screen.findByRole('button', { name: 'Ajouter un marin à Affectation de COTENTIN' }));
+      return within(screen.getByRole('region', { name: 'Chef Mécanicien' }));
+    };
+    const december = await open();
+    expect(december.getByText('CDI · Départ 01/12/2026')).toBeInTheDocument();
+    expect(december.queryByText(/26\/01\/2027/)).not.toBeInTheDocument();
+    await user.click(december.getByRole('button', { name: 'Ajouter Luc MOREL' }));
+    await screen.findByText('Luc MOREL a été ajouté comme ligne vide à Affectation.');
+    expect(rpc).toHaveBeenCalledWith('add_planning_board_row_for_month', {
+      p_vessel_id: 1, p_person_id: returning.id, p_watch_group: 'Affectation', p_reference_month: '2026-12-01',
+    });
+    await user.dblClick(screen.getByRole('button', { name: /Case vide de Luc MOREL le 02\/12\/2026/ }));
+    expect(screen.getByText(/02\/12\/2026 est hors des périodes d’emploi de Luc MOREL/)).toBeInTheDocument();
+    expect(rpc).not.toHaveBeenCalledWith('apply_planning_grid_cells', expect.anything());
+    assignments.push({ ...assignmentOverviewRow, id: 102, crew_person_id: returning.id, crew_name: 'Luc MOREL',
+      starts_on: '2026-12-01', ends_on: '2026-12-01' });
+    await user.dblClick(screen.getByRole('button', { name: /Case vide de Luc MOREL le 01\/12\/2026/ }));
+    expect(rpc).toHaveBeenCalledWith('apply_planning_grid_cells', {
+      p_cells: [expect.objectContaining({ personId: returning.id, workDate: '2026-12-01' })],
+    });
+    await screen.findByRole('button', { name: 'Modifier le statut et le commentaire du 01/12/2026 pour Luc MOREL' });
+    fireEvent.change(screen.getByLabelText('Mois de référence'), { target: { value: '2027-01' } });
+    const january = await open();
+    expect(january.getByText('CDD · Départ 26/01/2027')).toBeInTheDocument();
+    expect(january.queryByText(/01\/12\/2026/)).not.toBeInTheDocument();
+  });
+
   it('orders function groups, hides missing functions and only shows dated contract details', async () => {
     const user = userEvent.setup();
     const orderedPeople = [
