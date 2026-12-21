@@ -727,7 +727,19 @@ describe('ProceduresPage', () => {
     expect(projectValues).toContain('P254 - NIVELAGE QUAI BOUGAINVILLE');
     expect(projectValues).not.toContain('P264 - PROJET ARCHIVÉ');
     const sourceFile = new File(['source'], 'urgence.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
-    await user.upload(within(dialog).getByLabelText('Fichier à importer'), sourceFile);
+    const fileInput = within(dialog).getByLabelText('Fichier à importer');
+    expect(fileInput).toHaveAccessibleDescription(/30 Mo max/);
+    const tooLarge = new File(['too big'], 'depassement.docx');
+    Object.defineProperty(tooLarge, 'size', { value: 30 * 1024 * 1024 + 1 });
+    await user.upload(fileInput, tooLarge);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('30 Mo');
+    expect(within(dialog).getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
+    fireEvent.submit(fileInput.closest('form')!);
+    expect(drive.connect).not.toHaveBeenCalled();
+    Object.defineProperty(sourceFile, 'size', { value: 30 * 1024 * 1024 });
+    await user.upload(fileInput, sourceFile);
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Enregistrer' })).toBeEnabled();
     fireEvent.submit(within(dialog).getByRole('button', { name: 'Enregistrer' }).closest('form') as HTMLFormElement);
 
     expect(await screen.findByText('Document QSMS ajouté.')).toBeInTheDocument();
@@ -744,6 +756,7 @@ describe('ProceduresPage', () => {
       tags: ['Sécurité', 'Machine'],
       source_storage_bucket: null,
       source_google_drive_path: 'URG 08 A - Plan de préparation aux urgences.docx',
+      source_size_bytes: 30 * 1024 * 1024,
       source_file_name: 'URG 08 A - Plan de préparation aux urgences.docx',
     }));
     expect(screen.getByRole('list', { name: 'Tags de Plan de préparation aux urgences' })).toHaveTextContent('SécuritéMachine');

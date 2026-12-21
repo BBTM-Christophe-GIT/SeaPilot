@@ -442,6 +442,66 @@ New-Item -ItemType Junction -Path (Join-Path $procedureRoot 'linked') -Value $ou
 Assert-ChemicalRejected { [SeaPilotProcedureFiles]::Read($procedureRoot,'linked/outside.docx') }
 Write-Output 'PASS: procedure create/retry, no overwrite, exact RPC source, PDF receipt, read-only publication, integrity, traversal and junction rejection.'
 
+# Exercise the procedure-specific limit through the browser's base64 transfer and
+# the publication path. Keep other modules on their existing size limits.
+function Assert-ProcedureTooLarge([scriptblock]$operation) {
+    try { & $operation | Out-Null }
+    catch {
+        if ($_.Exception.GetBaseException().Message -notmatch '30 Mo') { throw }
+        return
+    }
+    throw 'A procedure larger than 30 MiB was accepted.'
+}
+$limitFixture = New-Object ProcedureScopeFixture
+$limitFixture.Scope['directory'] = 'Procedures'
+$limitFixture.Action = 'write'
+$limitRequest = [Collections.Generic.Dictionary[string,object]]::new()
+$limitRequest['action'] = 'write'
+$limitRequest['path'] = 'URG 02 A - Maximum.docx'
+$limitFixture.Scope['path'] = $limitRequest['path']
+$limitFixture.Scope['pdfName'] = 'URG 02 A - Maximum.pdf'
+$sourcePath = Join-Path $procedureRoot $limitRequest['path']
+$publishedPath = Join-Path (Join-Path $moduleRoot 'Procedures PDF') $limitFixture.Scope['pdfName']
+try {
+    $maximum = [byte[]]::new(30MB)
+    $maximum[0] = 1
+    $maximum[$maximum.Length - 1] = 2
+    $limitRequest['base64'] = [Convert]::ToBase64String($maximum)
+    $source = [SeaPilotProcedureFiles]::Execute($moduleRoot,$limitRequest,$limitFixture.Remote,$limitFixture.Export,$limitFixture.Open)
+    if ($source.bytes -ne 30MB -or $source.sha256 -ne [SeaPilotProcedureFiles]::Hash($maximum)) { throw 'Incorrect 30 MiB import receipt.' }
+    $limitRequest.Remove('base64') | Out-Null
+    $oversized = [byte[]]::new(30MB + 1)
+    Assert-ProcedureTooLarge { [SeaPilotProcedureFiles]::Write($procedureRoot,'oversized.docx',$oversized) }
+    if (Test-Path -LiteralPath (Join-Path $procedureRoot 'oversized.docx')) { throw 'Oversized import created a file.' }
+    $limitRequest['procedureId'] = 42; $limitFixture.Procedure = 42
+    $limitFixture.Action = 'open'; $limitRequest['action'] = 'open'
+    [SeaPilotProcedureFiles]::Execute($moduleRoot,$limitRequest,$limitFixture.Remote,$limitFixture.Export,$limitFixture.Open) | Out-Null
+    if ($limitFixture.Opened -ne $sourcePath) { throw 'Failed to open the imported 30 MiB procedure.' }
+    $limitFixture.Action = 'publish'; $limitRequest['action'] = 'publish'
+    [Text.Encoding]::ASCII.GetBytes('%PDF-1.4').CopyTo($oversized,0)
+    $limitFixture.Pdf = $oversized
+    Assert-ProcedureTooLarge { [SeaPilotProcedureFiles]::Execute($moduleRoot,$limitRequest,$limitFixture.Remote,$limitFixture.Export,$limitFixture.Open) }
+    if (Test-Path -LiteralPath $publishedPath) { throw 'Oversized PDF created a publication.' }
+    [Text.Encoding]::ASCII.GetBytes('%PDF-1.4').CopyTo($maximum,0)
+    $limitFixture.Pdf = $maximum
+    $converted = [SeaPilotProcedureFiles]::Execute($moduleRoot,$limitRequest,$limitFixture.Remote,$limitFixture.Export,$limitFixture.Open)
+    if ($converted.bytes -ne 30MB -or $converted.sha256 -ne [SeaPilotProcedureFiles]::Hash($maximum)) { throw 'Incorrect 30 MiB PDF receipt.' }
+    $published = [SeaPilotProcedureFiles]::Read((Join-Path $moduleRoot 'Procedures PDF'),$converted.path)
+    if ([SeaPilotProcedureFiles]::Hash($published) -ne $converted.sha256) { throw 'Incorrect 30 MiB PDF read.' }
+    $file = [IO.File]::OpenWrite($sourcePath)
+    try { $file.SetLength(30MB + 1) } finally { $file.Dispose() }
+    Assert-ProcedureTooLarge { [SeaPilotProcedureFiles]::Read($procedureRoot,$source.path) }
+    $rejected = $false
+    try { [SeaPilotDriveBridge]::WriteFile($moduleRoot,'Ressources Humaines/maximum.pdf',$maximum) }
+    catch { $rejected = $_.Exception.GetBaseException() -is [ArgumentException] }
+    if (!$rejected) { throw 'Procedure upload limit leaked into other modules.' }
+    Write-Output 'PASS: 30 MiB procedure import, open, PDF export and read, one extra byte rejected, other modules unchanged.'
+} finally {
+    foreach ($created in @($sourcePath,$publishedPath)) {
+        if (Test-Path -LiteralPath $created) { Remove-Item -LiteralPath $created }
+    }
+}
+
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $testExecutable = Join-Path $testRoot 'SeaPilotDriveTest.exe'
 & $compiler /nologo /target:winexe /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll "/out:$testExecutable" (Join-Path $PSScriptRoot 'SeaPilotDrive.cs') (Join-Path $PSScriptRoot 'SeaPilotDriveBridge.cs')
@@ -461,7 +521,7 @@ try {
     for ($attempt = 0; $attempt -lt 20; $attempt++) {
         try { $health = Invoke-RestMethod -Uri "$endpoint/health" -Headers $allowedHeaders -TimeoutSec 2; $ready = $true; break } catch { $healthError = $_.Exception.Message; Start-Sleep -Milliseconds 150 }
     }
-    if (!$ready -or $health.version -ne '2.7.0' -or $health.nonce -ne $nonce) { throw "Native bridge failed to start (process exited: $($nativeProcess.HasExited)): $healthError" }
+    if (!$ready -or $health.version -ne '2.8.0' -or $health.nonce -ne $nonce) { throw "Native bridge failed to start (process exited: $($nativeProcess.HasExited)): $healthError" }
     foreach ($testUri in @("http://127.0.0.1:$port/wrong/health", "$endpoint/request")) {
         $denied = $false
         try { Invoke-RestMethod -Uri $testUri -Method Post -ContentType 'application/json' -Body '{}' -Headers $allowedHeaders -TimeoutSec 5 | Out-Null } catch { $denied = $true }
@@ -493,7 +553,7 @@ try {
             if (!$ready) { throw 'Installed launcher did not start.' }
             $replacement = Install-SeaPilotDriveBinary -InstallFolder $installTestFolder -Compiler $compiler -Sources $sources
             if ($replacement -eq $published -or !(Test-Path -LiteralPath $replacement)) { throw 'Update did not publish a separate executable.' }
-            if ((Invoke-RestMethod -Uri $nextEndpoint -Headers $allowedHeaders -TimeoutSec 2).version -ne '2.7.0') { throw 'Update interrupted the running launcher.' }
+            if ((Invoke-RestMethod -Uri $nextEndpoint -Headers $allowedHeaders -TimeoutSec 2).version -ne '2.8.0') { throw 'Update interrupted the running launcher.' }
             $invalidSource = Join-Path $testRoot 'invalid.cs'
             Set-Content -LiteralPath $invalidSource -Value 'This is an intentionally invalid compiler fixture'
             $failed = $false

@@ -14,7 +14,7 @@ using System.Web.Script.Serialization;
 // No remote listener, startup service, saved login token, or arbitrary file reads.
 public static class SeaPilotDriveBridge
 {
-    public const string Version = "2.7.0";
+    public const string Version = "2.8.0";
     public const int ConnectionPortCount = 16;
     const int MaxBody = 72 * 1024 * 1024;
     const string Api = "https://szlvyrrmvdvhzixilymh.supabase.co";
@@ -442,7 +442,8 @@ public static class SeaPilotDriveBridge
 // signed-in profile. No client-supplied path can grant access to a source file.
 public static class SeaPilotProcedureFiles
 {
-    const int Limit = 25 * 1024 * 1024;
+    const int Limit = 30 * 1024 * 1024;
+    const string SizeError = "La procedure doit peser entre 1 octet et 30 Mo.";
     static string Text(Dictionary<string, object> data, string key) { return data.ContainsKey(key) ? Convert.ToString(data[key], CultureInfo.InvariantCulture) : ""; }
     static long Id(Dictionary<string, object> data, string key) { return data.ContainsKey(key) ? Convert.ToInt64(data[key], CultureInfo.InvariantCulture) : 0; }
     public static string Hash(byte[] bytes) { using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant(); }
@@ -459,7 +460,7 @@ public static class SeaPilotProcedureFiles
         SeaPilotDrive.CheckWithinRoot(root, path);
         using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)) {
             SeaPilotDrive.CheckWithinRoot(root, path);
-            if (file.Length <= 0 || file.Length > Limit) throw new IOException("La procedure doit peser entre 1 octet et 25 Mo.");
+            if (file.Length <= 0 || file.Length > Limit) throw new IOException(SizeError);
             byte[] bytes = new byte[(int)file.Length]; int offset = 0;
             while (offset < bytes.Length) { int n = file.Read(bytes, offset, bytes.Length - offset); if (n == 0) throw new IOException("Fichier incomplet."); offset += n; }
             return bytes;
@@ -470,7 +471,8 @@ public static class SeaPilotProcedureFiles
     public static void Write(string root, string name, byte[] bytes)
     {
         Validate(name, false);
-        if (name.Contains("/") || bytes.Length <= 0 || bytes.Length > Limit) throw new ArgumentException("Nom ou taille de procedure invalide.");
+        if (name.Contains("/")) throw new ArgumentException("Nom de procedure invalide.");
+        if (bytes.Length <= 0 || bytes.Length > Limit) throw new ArgumentException(SizeError);
         SeaPilotDrive.CheckWithinRoot(root, root);
         string path = Path.Combine(root, name);
         if (File.Exists(path)) {
@@ -522,7 +524,8 @@ public static class SeaPilotProcedureFiles
                 }
             }
             byte[] pdf = exportPdf(fullPath);
-            if (!Pdf(pdf) || pdf.Length > Limit) throw new IOException("Le fichier converti n'est pas un PDF valide de moins de 25 Mo.");
+            if (pdf.Length > Limit) throw new IOException("Le PDF converti depasse la limite de 30 Mo.");
+            if (!Pdf(pdf)) throw new IOException("Le fichier converti n'est pas un PDF valide.");
             if (Hash(Read(root, relative)) != sourceHash) throw new IOException("Le document a ete modifie pendant la conversion. Enregistrez-le puis relancez la publication.");
             Write(pdfRoot, name, pdf);
             File.WriteAllText(cachePath, json.Serialize(new { sourceHash = sourceHash, pdfHash = Hash(pdf) }));
