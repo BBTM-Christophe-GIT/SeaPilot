@@ -1,8 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { planningLocalDateTimeToUtc, utcToPlanningLocalDateTime } from '../planning/planningDates';
 import { workPermitChecklistById, workPermitChecklists } from './workPermitChecklists';
-import { WorkPermitMap } from './WorkPermitMap';
-import { workPermitPlansForAsset } from './workPermitPlans';
+import { QhsePlan } from './QhsePlan';
 import type { PermitAnswers, PermitLocation, PermitValues, WorkPermit } from './workPermitQueries';
 
 interface Props {
@@ -68,21 +67,14 @@ function Checklist({ type, phase, values, onChange }: {
 export function WorkPermitEditor({ locations, initialLocation, permit, busy, onSave, onCancel }: Props) {
   const [locationId, setLocationId] = useState(permit?.vessel_id ?? initialLocation);
   const location = locations.find((item) => item.id === locationId);
-  const plans = workPermitPlansForAsset(location?.name ?? '');
-  const [planId, setPlanId] = useState(permit?.plan_key ?? plans[0]?.id ?? '');
-  const [displayedPlan, setDisplayedPlan] = useState(planId);
   const [start, setStart] = useState(() => utcToPlanningLocalDateTime(permit?.starts_at ?? new Date().toISOString()));
   const [values, setValues] = useState<PermitValues>(() => permit ?? ({
-    title: '', permit_type: workPermitChecklists[0].id, zone: '', plan_key: plans[0]?.id ?? null,
+    title: '', permit_type: workPermitChecklists[0].id, zone: '', plan_key: null,
     point_x: null, point_y: null, starts_at: '', checklist_answers: {}, closing_answers: {}, exclusion_zones: [],
   }));
   const [error, setError] = useState('');
   const readOnly = permit?.status === 'closed';
   const lockedScope = readOnly || permit?.status === 'paused' || (permit?.paused_seconds ?? 0) > 0 || !!permit?.pause_history?.length;
-  const currentPlan = plans.find((plan) => plan.id === displayedPlan) ?? plans[0];
-  const pin = values.point_x !== null && values.point_y !== null && currentPlan?.id === planId
-    ? [{ id: 'permit', label: values.title, point: { x: values.point_x, y: values.point_y } }]
-    : [];
   const date = start.slice(0, 10);
 
   function update(patch: Partial<PermitValues>) {
@@ -97,7 +89,7 @@ export function WorkPermitEditor({ locations, initialLocation, permit, busy, onS
         ? permit.starts_at : planningLocalDateTimeToUtc(start);
       await onSave(locationId, {
         title: values.title.trim(), permit_type: values.permit_type, zone: values.zone.trim(),
-        plan_key: planId || null, point_x: values.point_x, point_y: values.point_y,
+        plan_key: values.plan_key, point_x: values.point_x, point_y: values.point_y, point_height: values.point_height ?? null,
         starts_at: startsAt, checklist_answers: values.checklist_answers, closing_answers: values.closing_answers,
         exclusion_zones: values.exclusion_zones,
       });
@@ -119,10 +111,7 @@ export function WorkPermitEditor({ locations, initialLocation, permit, busy, onS
               const next = locations.find((item) => item.id === Number(event.target.value));
               if (!next) return;
               setLocationId(next.id);
-              const first = workPermitPlansForAsset(next.name)[0]?.id ?? '';
-              setPlanId(first);
-              setDisplayedPlan(first);
-              update({ zone: '', point_x: null, point_y: null, exclusion_zones: [] });
+              update({ zone: '', point_x: null, point_y: null, point_height: null, plan_key: null, exclusion_zones: [] });
             }}>
               {locations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
@@ -140,23 +129,9 @@ export function WorkPermitEditor({ locations, initialLocation, permit, busy, onS
           </label>
           {permit?.ends_at && <p>Fin enregistrée le {new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Paris' }).format(new Date(permit.ends_at))}</p>}
         </div>
-        {currentPlan && <>
-          <div className="work-permits-actions">
-            <label>Plan affiché
-              <select value={currentPlan.id} onChange={(event) => setDisplayedPlan(event.target.value)}>
-                {plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.title}</option>)}
-              </select>
-            </label>
-            {!readOnly && values.point_x !== null && <button type="button" onClick={() => update({ point_x: null, point_y: null })}>Supprimer le repère</button>}
-          </div>
-          <WorkPermitMap key={currentPlan.id} plan={currentPlan} pins={pin} zones={values.exclusion_zones}
-            onPoint={!readOnly && (!lockedScope || currentPlan.id === planId) ? ({ x, y }) => {
-              setPlanId(currentPlan.id);
-              update({ point_x: x, point_y: y });
-            } : undefined}
-            onZones={!lockedScope ? (zones) => update({ exclusion_zones: zones }) : undefined} />
-          {!!values.exclusion_zones.length && <p>{values.exclusion_zones.length} zone(s) d’exclusion sur l’ensemble des plans</p>}
-        </>}
+        {location && <QhsePlan key={location.id} name={location.name} records={[{ ...values, id: 'permit' }]} selectedId="permit"
+          zones={values.exclusion_zones} onChange={readOnly ? undefined : update} locked={lockedScope}
+          onZones={lockedScope ? undefined : (zones) => update({ exclusion_zones: zones })} />}
         {!readOnly && lockedScope && <p>Le périmètre signé est verrouillé depuis la première pause.</p>}
         {permit?.status === 'open' && !lockedScope && <p>Une modification du périmètre des travaux exige une nouvelle signature du Capitaine.</p>}
         <h3>Checklist d’ouverture</h3>

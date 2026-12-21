@@ -118,7 +118,7 @@ export default function App({ previewModeOverride }: AppProps) {
                 ) : module.key === 'admin' ? (
                   <AdminPage client={previewMode ? previewSupabaseClient : undefined} previewMode={previewMode} />
                 ) : module.key === 'workPermits' ? (
-                  <Suspense fallback={<div className="admin-state" role="status">Chargement des permis de travaux…</div>}><WorkPermitsPage /></Suspense>
+                  <Suspense fallback={<div className="admin-state" role="status">Chargement des évènements QHSE…</div>}><WorkPermitsPage /></Suspense>
                 ) : module.key === 'qhsePolicy' ? (
                   <Suspense fallback={<div className="admin-state" role="status">Chargement de la politique QHSE…</div>}><QhsePolicyPage /></Suspense>
                 ) : module.key === 'kpi' ? (

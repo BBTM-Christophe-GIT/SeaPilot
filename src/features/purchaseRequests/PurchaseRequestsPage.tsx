@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleUserRound,
+  CircleX,
   ClipboardCheck,
   FileCheck2,
   FileText,
@@ -68,6 +69,7 @@ interface PurchaseFilters {
 
 interface ActionDialogState {
   action: PurchaseRequestAction;
+  requestId: number;
   comment: string;
   effectiveDate: string;
   title: string;
@@ -82,18 +84,23 @@ const EMPTY_REQUESTS: PurchaseRequestRecord[] = [];
 const EMPTY_VESSELS: PurchaseVesselOption[] = [];
 
 const PAGE_SIZE = 10;
-const STAGE_LABELS: Record<PurchaseRequestStage, string> = {
+type PurchaseRequestView = PurchaseRequestStage | 'refused';
+const VIEW_LABELS: Record<PurchaseRequestView, string> = {
   to_process: 'À traiter',
   ordered: 'En commande',
   receiving: 'À réception',
   completed: 'Traitées',
+  refused: 'Refusées',
+  cancelled: 'Annulées',
 };
-type PurchaseRequestView = PurchaseRequestStage | 'refused';
-const VIEW_LABELS: Record<PurchaseRequestView, string> = { ...STAGE_LABELS, refused: 'Refusées' };
+
+function requestView(request: PurchaseRequestRecord): PurchaseRequestView {
+  if (request.stage === 'cancelled') return 'cancelled';
+  return isPurchaseRequestRejected(request) ? 'refused' : request.stage;
+}
 
 function requestMatchesView(request: PurchaseRequestRecord, view: PurchaseRequestView): boolean {
-  const rejected = isPurchaseRequestRejected(request);
-  return view === 'refused' ? rejected : !rejected && request.stage === view;
+  return requestView(request) === view;
 }
 
 const EMPTY_FORM: CreatePurchaseRequestInput = {
@@ -164,6 +171,10 @@ function categoryKind(category: string): 'supply' | 'service' {
 }
 
 function requestStateLabel(request: PurchaseRequestRecord): string {
+  if (request.stage === 'cancelled') {
+    const cancellation = request.events.find((event) => event.eventType === 'cancelled');
+    return cancellation ? formatDate(cancellation.createdAt) : '';
+  }
   if (isPurchaseRequestRejected(request)) return request.approvalReason || 'Demande refusée';
   if (request.urgent && request.stage === 'to_process') return 'Urgente';
   if (request.stage === 'completed') return request.receivedOn ? 'Reçue' : 'Terminée';
@@ -307,7 +318,8 @@ export function PurchaseRequestsPage({ client, roles }: PurchaseRequestsPageProp
     ordered: baseRequests.filter((request) => requestMatchesView(request, 'ordered')).length,
     receiving: baseRequests.filter((request) => requestMatchesView(request, 'receiving')).length,
     completed: baseRequests.filter((request) => requestMatchesView(request, 'completed')).length,
-    refused: baseRequests.filter(isPurchaseRequestRejected).length,
+    refused: baseRequests.filter((request) => requestMatchesView(request, 'refused')).length,
+    cancelled: baseRequests.filter((request) => requestMatchesView(request, 'cancelled')).length,
   }), [baseRequests]);
   const visibleRequests = useMemo(() => baseRequests.filter((request) => requestMatchesView(request, activeStage)), [activeStage, baseRequests]);
   const pageCount = Math.max(1, Math.ceil(visibleRequests.length / PAGE_SIZE));
@@ -319,7 +331,12 @@ export function PurchaseRequestsPage({ client, roles }: PurchaseRequestsPageProp
   const selectedRequestApproved = selectedRequest ? isPurchaseRequestApproved(selectedRequest) : false;
   const selectedRequestRejected = selectedRequest ? isPurchaseRequestRejected(selectedRequest) : false;
   const selectedRequestDecisionPending = selectedRequest ? isPurchaseRequestDecisionPending(selectedRequest) : false;
+  const selectedCancellation = selectedRequest?.events.find((event) => event.eventType === 'cancelled');
   const linkedRequestOnPage = paginatedRequests.some((request) => request.id === requestedId);
+
+  useEffect(() => {
+    if (actionDialog && actionDialog.requestId !== selectedRequest?.id) setActionDialog(null);
+  }, [actionDialog, selectedRequest?.id]);
 
   useEffect(() => {
     if (requestedIdParameter === null) {
@@ -341,7 +358,7 @@ export function PurchaseRequestsPage({ client, roles }: PurchaseRequestsPageProp
       setSelectedId(null);
       return;
     }
-    const linkedStage = isPurchaseRequestRejected(linkedRequest) ? 'refused' : linkedRequest.stage;
+    const linkedStage = requestView(linkedRequest);
     const linkedRequests = baseRequests.filter((request) => requestMatchesView(request, linkedStage));
     setActiveStage(linkedStage);
     setPage(Math.floor(linkedRequests.findIndex((request) => request.id === linkedRequest.id) / PAGE_SIZE) + 1);
@@ -431,17 +448,32 @@ export function PurchaseRequestsPage({ client, roles }: PurchaseRequestsPageProp
   }
 
   async function runAction(action: PurchaseRequestAction, options: { comment?: string; effectiveDate?: string } = {}) {
-    if (!selectedRequest) return;
+    if (!selectedRequest || isSaving || selectedRequest.stage === 'cancelled'
+      || (actionDialog && actionDialog.requestId !== selectedRequest.id)) return;
     setIsSaving(true);
+    setStatusMessage(null);
     setErrorMessage(null);
     try {
       await transitionPurchaseRequest(effectiveClient, selectedRequest.id, action, options);
       if (!mounted.current || currentAccess.current.accessScope !== accessScope || currentAccess.current.client !== effectiveClient) return;
       setActionDialog(null);
-      setStatusMessage('Le suivi de la demande a été actualisé.');
+      if (action === 'cancel') {
+        setStatusMessage(`Demande #${selectedRequest.requestNumber} annulée.`);
+        // Keep the confirmed request in view, including on mobile and across pages.
+        if (requestedId === null) {
+          const nextParams = new URLSearchParams(searchParams);
+          nextParams.set('requestId', String(selectedRequest.id));
+          setSearchParams(nextParams, { replace: true });
+        }
+      } else {
+        setStatusMessage('Le suivi de la demande a été actualisé.');
+      }
       await loadData();
     } catch (error) {
-      if (mounted.current && currentAccess.current.accessScope === accessScope && currentAccess.current.client === effectiveClient) setErrorMessage(error instanceof Error ? error.message : 'Action impossible.');
+      if (mounted.current && currentAccess.current.accessScope === accessScope && currentAccess.current.client === effectiveClient) {
+        setErrorMessage(error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+          ? error.message : 'Action impossible.');
+      }
     } finally {
       if (mounted.current && currentAccess.current.accessScope === accessScope && currentAccess.current.client === effectiveClient) setIsSaving(false);
     }
@@ -501,7 +533,7 @@ export function PurchaseRequestsPage({ client, roles }: PurchaseRequestsPageProp
         </div>
       </header>
 
-      <ModuleRibbon ariaLabel="Menu des demandes d’achat" className="purchase-module-toolbar">
+      <ModuleRibbon ariaLabel="Menu des demandes d’achat" className="purchase-module-toolbar" singleRow>
         <ModuleRibbonGroup label="Demandes">
           {creationAllowed ? <ModuleRibbonCommand icon={<Plus aria-hidden="true" size={22} />} label="Nouvelle demande" onClick={() => setShowCreateDialog(true)} /> : null}
           <ModuleRibbonCommand className={showFilters ? 'is-active' : ''} icon={<Filter aria-hidden="true" size={22} />} label="Filtres" onClick={() => setShowFilters((current) => !current)} />
@@ -515,6 +547,7 @@ export function PurchaseRequestsPage({ client, roles }: PurchaseRequestsPageProp
           <ModuleRibbonCommand className={activeStage === 'receiving' ? 'is-active' : ''} count={stageCounts.receiving} icon={<PackageCheck aria-hidden="true" size={22} />} label="À réception" onClick={() => selectStage('receiving')} />
           <ModuleRibbonCommand className={activeStage === 'completed' ? 'is-active' : ''} count={stageCounts.completed} icon={<CheckCircle2 aria-hidden="true" size={22} />} label="Traitées" onClick={() => selectStage('completed')} />
           <ModuleRibbonCommand className={activeStage === 'refused' ? 'is-active' : ''} count={stageCounts.refused} icon={<Ban aria-hidden="true" size={22} />} label="Refusées" onClick={() => selectStage('refused')} />
+          <ModuleRibbonCommand aria-pressed={activeStage === 'cancelled'} className={activeStage === 'cancelled' ? 'is-active' : ''} count={stageCounts.cancelled} icon={<CircleX aria-hidden="true" size={22} />} label="Annulées" onClick={() => selectStage('cancelled')} />
         </ModuleRibbonGroup>
       </ModuleRibbon>
 
@@ -529,7 +562,7 @@ export function PurchaseRequestsPage({ client, roles }: PurchaseRequestsPageProp
 
       <div className="admin-notices" aria-live="polite">
         {statusMessage ? <p className="admin-success">{statusMessage}</p> : null}
-        {errorMessage && !showCreateDialog ? <p className="form-error">{errorMessage}</p> : null}
+        {errorMessage && !showCreateDialog && !actionDialog ? <p className="form-error">{errorMessage}</p> : null}
       </div>
 
       <div className="purchase-master-detail">
@@ -545,11 +578,14 @@ export function PurchaseRequestsPage({ client, roles }: PurchaseRequestsPageProp
           <div className="purchase-list-body">
             {paginatedRequests.length ? paginatedRequests.map((request) => (
               <button className={`purchase-list-row${selectedRequest?.id === request.id ? ' is-selected' : ''}`} key={request.id} onClick={() => selectRequest(request.id)} type="button">
-                <span className="purchase-request-name">{request.urgent ? <i aria-label="Urgent" /> : null}<strong>#{request.requestNumber}</strong><small>{request.title}</small></span>
+                <span className="purchase-request-name">{request.urgent && request.stage !== 'cancelled' ? <i aria-label="Urgent" /> : null}<strong>#{request.requestNumber}</strong><small>{request.title}</small></span>
                 <span>{request.vesselName || '—'}</span>
                 <span><em className={`purchase-category is-${categoryKind(request.categoryLabel)}`}>{categoryKind(request.categoryLabel) === 'service' ? 'Prestation' : 'Fourniture'}</em></span>
                 <span>{formatDate(request.expectedDeliveryOn)}</span>
-                <span className={`purchase-list-state is-${isPurchaseRequestRejected(request) ? 'refused' : request.stage}`}><strong>{isPurchaseRequestRejected(request) ? 'Refusée' : request.urgent && request.stage === 'to_process' ? 'Urgente' : STAGE_LABELS[request.stage]}</strong><small>{requestStateLabel(request)}</small></span>
+                <span className={`purchase-list-state is-${activeStage}`}>
+                  <strong>{activeStage === 'cancelled' ? 'Annulée' : activeStage === 'refused' ? 'Refusée' : request.urgent && activeStage === 'to_process' ? 'Urgente' : VIEW_LABELS[activeStage]}</strong>
+                  <small>{requestStateLabel(request)}</small>
+                </span>
               </button>
             )) : <div className="purchase-empty">{activeStage === 'refused' ? 'Aucune demande refusée pour ces filtres.' : 'Aucune demande dans cette étape.'}</div>}
           </div>
@@ -568,16 +604,32 @@ export function PurchaseRequestsPage({ client, roles }: PurchaseRequestsPageProp
                   <div className="purchase-detail-meta"><span><Ship size={15} />{selectedRequest.vesselName || 'Sans navire'}</span><em className={`purchase-category is-${categoryKind(selectedRequest.categoryLabel)}`}>{categoryKind(selectedRequest.categoryLabel) === 'service' ? 'Prestation' : 'Fourniture'}</em><span><CircleUserRound size={15} />{selectedRequest.requesterName || 'Demandeur'}</span><span><CalendarDays size={15} />{formatDate(selectedRequest.requestedOn)}</span></div>
                   <div className="purchase-context-actions">
                     {approvalAllowed && selectedRequest.stage === 'to_process' && selectedRequestDecisionPending ? <button className="purchase-context-primary" disabled={isSaving} onClick={() => void runAction('approve')} type="button"><ShieldCheck size={15} />Approuver</button> : null}
-                    {decisionAllowed && selectedRequest.stage === 'to_process' && selectedRequestDecisionPending ? <button className="purchase-context-danger" disabled={isSaving} onClick={() => setActionDialog({ action: 'refuse', comment: '', effectiveDate: '', title: 'Refuser la demande' })} type="button"><AlertTriangle size={15} />Refuser</button> : null}
+                    {decisionAllowed && selectedRequest.stage === 'to_process' && selectedRequestDecisionPending ? <button className="purchase-context-danger" disabled={isSaving} onClick={() => setActionDialog({ action: 'refuse', requestId: selectedRequest.id, comment: '', effectiveDate: '', title: 'Refuser la demande' })} type="button"><AlertTriangle size={15} />Refuser</button> : null}
                     {processingAllowed && selectedRequest.stage === 'to_process' && selectedRequestApproved ? <button className="purchase-context-primary" disabled={isSaving} onClick={() => void runAction('take_charge')} type="button"><ClipboardCheck size={15} />Prendre en charge</button> : null}
-                    {processingAllowed && selectedRequestApproved && selectedRequest.stage === 'ordered' ? <button className="purchase-context-primary" disabled={isSaving} onClick={() => setActionDialog({ action: 'plan_delivery', comment: '', effectiveDate: selectedRequest.expectedDeliveryOn, title: 'Planifier la livraison à bord' })} type="button"><Truck size={15} />Planifier la livraison</button> : null}
+                    {processingAllowed && selectedRequestApproved && selectedRequest.stage === 'ordered' ? <button className="purchase-context-primary" disabled={isSaving} onClick={() => setActionDialog({ action: 'plan_delivery', requestId: selectedRequest.id, comment: '', effectiveDate: selectedRequest.expectedDeliveryOn, title: 'Planifier la livraison à bord' })} type="button"><Truck size={15} />Planifier la livraison</button> : null}
                     {processingAllowed && selectedRequestApproved && selectedRequest.stage === 'receiving' ? <button className="purchase-context-primary" disabled={isSaving} onClick={() => void runAction('mark_received')} type="button"><PackageCheck size={15} />Reçu à bord</button> : null}
+                    {decisionAllowed && selectedRequest.stage !== 'cancelled' ? (
+                      <button className="purchase-context-danger" disabled={isSaving} onClick={() => {
+                        setErrorMessage(null);
+                        setActionDialog({ action: 'cancel', requestId: selectedRequest.id, comment: '', effectiveDate: '', title: `Annuler la demande #${selectedRequest.requestNumber} ?` });
+                      }} type="button"><CircleX size={15} />Annuler la demande</button>
+                    ) : null}
                   </div>
                 </div>
               </div>
             </header>
 
-            <div className="purchase-workflow" aria-label="Avancement de la demande">
+            {selectedRequest.stage === 'cancelled' ? (
+              <section className="purchase-detail-section">
+                <h3>Demande annulée</h3>
+                <dl>
+                  {selectedCancellation ? <div><dt>Annulée par</dt><dd>{selectedCancellation.actorName} · {formatDate(selectedCancellation.createdAt, true)}</dd></div> : null}
+                  {selectedRequest.approvalStatus ? <div><dt>Décision initiale</dt><dd>{selectedRequest.approvalStatus}</dd></div> : null}
+                  {selectedRequest.orderedOn ? <div><dt>Commande</dt><dd>{formatDate(selectedRequest.orderedOn)}</dd></div> : null}
+                  {selectedRequest.receivedOn ? <div><dt>Réception</dt><dd>{formatDate(selectedRequest.receivedOn)}</dd></div> : null}
+                </dl>
+              </section>
+            ) : <div className="purchase-workflow" aria-label="Avancement de la demande">
               <WorkflowStep active={false} complete icon={<FileCheck2 size={22} />} label="Demande créée" meta={`${formatDate(selectedRequest.createdAt, true)} · ${selectedRequest.requesterName || 'Demandeur'}`} />
               <span className={`purchase-workflow-line${selectedRequestApproved ? ' is-complete' : ''}`} />
               <WorkflowStep active={selectedRequest.stage === 'to_process' && !selectedRequestApproved} complete={selectedRequestApproved} icon={<ShieldCheck size={22} />} label={selectedRequestRejected ? 'Refusée' : 'Approbation'} meta={selectedRequestRejected && selectedRequest.approvalReason ? selectedRequest.approvalReason : selectedRequest.approvalStatus || 'En attente de décision'} rejected={selectedRequestRejected} />
@@ -585,7 +637,7 @@ export function PurchaseRequestsPage({ client, roles }: PurchaseRequestsPageProp
               <WorkflowStep active={selectedRequest.stage === 'ordered' || (selectedRequest.stage === 'to_process' && selectedRequestApproved)} complete={['receiving', 'completed'].includes(selectedRequest.stage)} icon={<ShoppingCart size={22} />} label="Commande" meta={selectedRequest.orderedOn ? formatDate(selectedRequest.orderedOn) : selectedRequestApproved ? 'À prendre en charge' : 'À venir'} />
               <span className={`purchase-workflow-line${selectedRequest.stage === 'completed' ? ' is-complete' : ''}`} />
               <WorkflowStep active={selectedRequest.stage === 'receiving'} complete={selectedRequest.stage === 'completed'} icon={<PackageCheck size={22} />} label="Réception" meta={selectedRequest.receivedOn ? formatDate(selectedRequest.receivedOn) : selectedRequest.expectedDeliveryOn ? `Prévue ${formatDate(selectedRequest.expectedDeliveryOn)}` : 'À venir'} />
-            </div>
+            </div>}
 
             <div className="purchase-detail-section"><h3>Besoin</h3><p>{htmlToText(selectedRequest.description) || selectedRequest.urgencyReason || 'Aucune description complémentaire.'}</p>{selectedRequest.reference ? <dl><div><dt>Référence</dt><dd>{selectedRequest.reference}</dd></div><div><dt>Quantité</dt><dd>{selectedRequest.quantity || '—'} {selectedRequest.unitLabel}</dd></div><div><dt>Fournisseur</dt><dd>{selectedRequest.supplierName || 'À définir'}</dd></div><div><dt>Montant HT</dt><dd>{selectedRequest.amountHt.toLocaleString('fr-FR', { style: 'currency', currency: selectedRequest.currency || 'EUR' })}</dd></div></dl> : null}</div>
             <div className="purchase-detail-section"><h3>Livraison à bord</h3><dl><div><dt>Navire</dt><dd>{selectedRequest.vesselName || '—'}</dd></div><div><dt>Lieu de livraison</dt><dd>{selectedRequest.deliveryLocation || '—'}</dd></div><div><dt>Date souhaitée</dt><dd>{formatDate(selectedRequest.expectedDeliveryOn)}</dd></div><div><dt>Responsable</dt><dd>{selectedRequest.ownerName || 'Non attribué'}</dd></div><div><dt>Précision</dt><dd>{selectedRequest.deliveryDetails || '—'}</dd></div><div><dt>Traitement</dt><dd>{selectedRequest.processingComment || '—'}</dd></div></dl></div>
@@ -610,8 +662,35 @@ export function PurchaseRequestsPage({ client, roles }: PurchaseRequestsPageProp
         </section></div>
       </AppDialog> : null}
 
-      {actionDialog ? <AppDialog footer={<div className="app-dialog__actions"><button className="is-secondary" onClick={() => setActionDialog(null)} type="button">Annuler</button><button className="is-primary" disabled={isSaving || (['refuse', 'request_information'].includes(actionDialog.action) && !actionDialog.comment.trim()) || (actionDialog.action === 'plan_delivery' && !actionDialog.effectiveDate)} onClick={() => void runAction(actionDialog.action, { comment: actionDialog.comment, effectiveDate: actionDialog.effectiveDate })} type="button">Confirmer</button></div>} icon={actionDialog.action === 'refuse' ? <AlertTriangle size={20} /> : <ClipboardCheck size={20} />} isBusy={isSaving} onClose={() => setActionDialog(null)} size="sm" title={actionDialog.title}>
-        {actionDialog.action === 'plan_delivery' ? <label>Date de livraison<input onChange={(event) => setActionDialog((current) => current ? { ...current, effectiveDate: event.target.value } : current)} required type="date" value={actionDialog.effectiveDate} /></label> : <label>{actionDialog.action === 'refuse' ? 'Justification du refus' : 'Complément demandé'}<textarea onChange={(event) => setActionDialog((current) => current ? { ...current, comment: event.target.value } : current)} required value={actionDialog.comment} /></label>}
+      {actionDialog && selectedRequest && actionDialog.requestId === selectedRequest.id ? <AppDialog
+        description={actionDialog.action === 'cancel' ? (
+          <><strong>{selectedRequest.title}</strong><p>L’annulation est définitive dans SeaPilot. L’historique et les pièces jointes restent consultables. Aucune commande n’est annulée auprès du fournisseur.</p></>
+        ) : undefined}
+        footer={<div className="app-dialog__actions">
+          <button className="is-secondary" disabled={isSaving} onClick={() => setActionDialog(null)} type="button">{actionDialog.action === 'cancel' ? 'Retour' : 'Annuler'}</button>
+          <button
+            className={actionDialog.action === 'cancel' ? 'is-danger' : 'is-primary'}
+            disabled={isSaving || (['refuse', 'request_information'].includes(actionDialog.action) && !actionDialog.comment.trim()) || (actionDialog.action === 'plan_delivery' && !actionDialog.effectiveDate)}
+            onClick={() => void runAction(actionDialog.action, { comment: actionDialog.comment, effectiveDate: actionDialog.effectiveDate })}
+            type="button"
+          >{actionDialog.action === 'cancel' ? 'Confirmer l’annulation' : 'Confirmer'}</button>
+        </div>}
+        icon={actionDialog.action === 'plan_delivery' ? <ClipboardCheck size={20} /> : <AlertTriangle size={20} />}
+        isBusy={isSaving} onClose={() => setActionDialog(null)} size="sm" title={actionDialog.title}
+      >
+        {errorMessage ? <p className="form-error" role="alert">{errorMessage}</p> : null}
+        {actionDialog.action === 'plan_delivery' ? <label>Date de livraison<input onChange={(event) => setActionDialog((current) => current ? { ...current, effectiveDate: event.target.value } : current)} required type="date" value={actionDialog.effectiveDate} /></label> : (
+          <label>
+            {actionDialog.action === 'cancel' ? 'Motif de l’annulation (facultatif)' : actionDialog.action === 'refuse' ? 'Justification du refus' : 'Complément demandé'}
+            <textarea
+              disabled={isSaving}
+              maxLength={actionDialog.action === 'cancel' ? 4000 : undefined}
+              onChange={(event) => setActionDialog((current) => current ? { ...current, comment: event.target.value } : current)}
+              required={actionDialog.action !== 'cancel'}
+              value={actionDialog.comment}
+            />
+          </label>
+        )}
       </AppDialog> : null}
     </section>
   );

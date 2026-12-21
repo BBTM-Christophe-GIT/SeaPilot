@@ -1,0 +1,65 @@
+[
+  {
+    "name": "Extincteur poudre 6 kg (timonerie)",
+    "deck": "main",
+    "x": 11.548672566371682,
+    "y": 2.37,
+    "z": -0.22123893805309736,
+    "type": "poudre 6 kg",
+    "kind": "p6"
+  },
+  {
+    "name": "Extincteur CO₂ 2 kg (timonerie)",
+    "deck": "main",
+    "x": 12.728613569321535,
+    "y": 2.37,
+    "z": 1.5486725663716814,
+    "type": "CO₂ 2 kg",
+    "kind": "c2"
+  },
+  {
+    "name": "Extincteur CO₂ 5 kg (salle des machines)",
+    "deck": "below",
+    "x": 6.6371681415929205,
+    "y": -1.16,
+    "z": 0.56047197640118,
+    "type": "CO₂ 5 kg",
+    "kind": "c5"
+  },
+  {
+    "name": "Extincteur poudre 9 kg (salle des machines)",
+    "deck": "below",
+    "x": 7.463126843657817,
+    "y": -1.16,
+    "z": 0.56047197640118,
+    "type": "poudre 9 kg",
+    "kind": "p9"
+  },
+  {
+    "name": "Extincteur poudre 6 kg (cabines)",
+    "deck": "below",
+    "x": 11.401179941002951,
+    "y": -0.6,
+    "z": -0.41297935103244837,
+    "type": "poudre 6 kg",
+    "kind": "p6"
+  },
+  {
+    "name": "Extincteur CO₂ 2 kg (cuisine)",
+    "deck": "below",
+    "x": 12.979351032448378,
+    "y": -0.6,
+    "z": 0.17699115044247787,
+    "type": "CO₂ 2 kg",
+    "kind": "c2"
+  },
+  {
+    "name": "Extincteur mousse 6 l (cabines)",
+    "deck": "below",
+    "x": 13.982300884955754,
+    "y": -0.6,
+    "z": -0.7817109144542773,
+    "type": "mousse 6 l",
+    "kind": "f6"
+  }
+]

@@ -9,6 +9,7 @@ import type { WorkPermit } from './workPermitQueries';
 const queries = vi.hoisted(() => ({
   loadWorkPermits: vi.fn(),
   saveWorkPermit: vi.fn(),
+  saveEvent: vi.fn(),
   transitionWorkPermit: vi.fn(),
   deleteWorkPermit: vi.fn(),
 }));
@@ -31,6 +32,30 @@ function setup(role: RoleKey = 'marin') {
 
 describe('registre opérationnel des permis de travaux', () => {
   beforeEach(() => vi.resetAllMocks());
+
+  it.each([
+    ['Accident', 'accident'], ['Presque accident', 'near_miss'], ['Situation dangereuse', 'hazard'],
+  ])('déclare un évènement %s sans déclencher le circuit des permis', async (label, kind) => {
+    queries.loadWorkPermits.mockResolvedValue({ locations: [location], permits: [], events: [] });
+    queries.saveEvent.mockImplementation(async (_, vessel_id, values) => ({ ...values, vessel_id, id: 'report' }));
+    setup('marin');
+    await screen.findByRole('region', { name: 'Déclarations QHSE' });
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    expect(screen.queryByText('Checklist d’ouverture')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Intitulé'), { target: { value: '  Essai  ' } });
+    fireEvent.change(screen.getByLabelText('Date et heure (Paris)'), { target: { value: '2026-07-14T16:30' } });
+    fireEvent.change(screen.getByLabelText('Lieu précis'), { target: { value: 'Coursive' } });
+    fireEvent.change(screen.getByLabelText('Faits observés'), { target: { value: 'Description des faits' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la déclaration' }));
+    expect(await screen.findByRole('region', { name: 'Déclaration sélectionnée' })).toHaveTextContent('Description des faits');
+    expect(queries.saveEvent).toHaveBeenCalledWith(expect.anything(), location.id, expect.objectContaining({
+      kind, title: 'Essai', zone: 'Coursive', description: 'Description des faits', occurred_at: '2026-07-14T14:30:00.000Z',
+    }));
+    expect(queries.saveWorkPermit).not.toHaveBeenCalled();
+    expect(queries.transitionWorkPermit).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Filtrer les déclarations'), { target: { value: kind === 'hazard' ? 'accident' : 'hazard' } });
+    expect(screen.queryByRole('button', { name: 'Essai' })).not.toBeInTheDocument();
+  });
 
   it('conserve en frise un permis ancien et met à jour les actions après une pause', async () => {
     queries.loadWorkPermits.mockResolvedValueOnce({ locations: [location], permits: [permit] })

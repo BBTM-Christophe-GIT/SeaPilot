@@ -1,0 +1,36 @@
+.qhse-ship { display: grid; min-width: 0; gap: .75rem; }
+.qhse-ship .work-permits-actions label { display: grid; gap: .25rem; min-width: 0; font-size: .85rem; }
+.qhse-ship .work-permits-actions { align-items: end; }
+.qhse-ship select { min-width: 0; width: min(100%, 24rem); min-height: var(--sp-control-height); }
+.qhse-ship-stage {
+  display: grid;
+  place-items: center;
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  height: clamp(320px, 51vh, 640px);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-panel-radius);
+  background: linear-gradient(160deg, var(--sp-surface-subtle), var(--sp-primary-soft));
+}
+.qhse-ship-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.qhse-ship-stage canvas:active { cursor: grabbing; }
+.qhse-ship-tools { position: absolute; top: .65rem; right: .65rem; display: grid; gap: .25rem; }
+.qhse-ship-tools button { display: grid; place-items: center; width: var(--sp-control-height); height: var(--sp-control-height); padding: 0; }
+.qhse-ship-stage .qhse-ship-pin {
+  position: absolute; transform: translate(-50%, -100%); background: var(--sp-primary);
+  color: var(--sp-surface); font-size: .8rem; font-weight: 600; max-width: min(14rem, 55%); border: 2px solid var(--sp-surface);
+  border-radius: var(--sp-control-radius) var(--sp-control-radius) var(--sp-control-radius) 0;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.qhse-ship-stage .qhse-ship-pin[data-incident=true] { background: var(--sp-danger); }
+.qhse-ship-stage .qhse-ship-pin[aria-pressed=true] { z-index: 1; outline: 2px solid var(--sp-text); }
+@media (max-width: 720px) {
+  .qhse-ship-stage { height: 310px; }
+  .qhse-ship-tools { grid-auto-flow: column; }
+  .qhse-ship .work-permits-actions label { width: 100%; }
+}
+
+.qhse-ship-stage[data-drawing=true] canvas { cursor: crosshair; }
+.qhse-ship-stage[data-drawing=true] .qhse-ship-pin { pointer-events: none; opacity: .6; }
+.work-permits-actions > label:has(select) { display: grid; gap: .25rem; font-size: .85rem; }

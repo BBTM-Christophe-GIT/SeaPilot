@@ -44,10 +44,11 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
     reminders: ['Les échéances apparaissent à J−30 dans le module, les notifications et l’accueil, et restent signalées après expiration.', 'Pour les volumes comparables, 10 unités de 10 mL couvrent une dotation de 20 unités de 5 mL. La case Hors dotation garde uniquement les alertes de péremption.', 'Les dates au mois gardent la date interne du fichier comme repère des alertes. Une date inconnue ne crée aucune échéance fictive.', 'Si un autre utilisateur a enregistré une modification, actualisez avant de reprendre votre correction.'],
   },
   workPermits: {
-    purpose: 'Préparer, localiser et suivre les travaux soumis à permis à bord et à quai.',
+    purpose: 'Déclarer un évènement QHSE et suivre les permis de travaux à bord et à quai.',
     access: 'Les profils affectés accèdent aux permis de leur navire ou site. Administration et Direction voient tous les permis de leur entreprise. Seul le Capitaine affecté peut valider avec sa signature RH active.',
     steps: [
-      { title: 'Préparer le permis', detail: 'Dans QHSE → Permis de Travaux, choisissez Nouveau permis. Saisissez l’heure de début, indiquez le lieu et remplissez la checklist du type de travaux.' },
+      { title: 'Déclarer un évènement', detail: 'Choisissez le navire ou le quai puis Accident, Presque accident ou Situation dangereuse. Indiquez la date, le lieu et les faits observés. Consultez la fiche enregistrée dans le registre du site.' },
+      { title: 'Préparer le permis', detail: 'Dans QHSE → Evènements QHSE, choisissez Nouveau permis. Saisissez l’heure de début, indiquez le lieu et remplissez la checklist du type de travaux.' },
       { title: 'Délimiter les travaux', detail: 'Placez un repère et dessinez les zones d’exclusion sur les plans disponibles. Un même permis peut avoir des zones sur plusieurs ponts.' },
       { title: 'Signer et suivre', detail: 'Le Capitaine valide le permis. La frise affiche les permis ouverts, y compris pendant une pause, et déduit les pauses de la durée de travail.' },
       { title: 'Clôturer', detail: 'Complétez la checklist de fermeture puis clôturez le permis. SeaPilot enregistre l’heure de fin et conserve la fiche dans les archives.' },
@@ -282,12 +283,13 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
   },
   purchaseRequests: {
     purpose: 'Suivre le traitement des achats et confirmer la réception des commandes à bord.',
-    access: 'Le Marin peut traiter les étapes opérationnelles disponibles sur les demandes accessibles. Il ne crée pas de demande et ne décide pas de son approbation.',
+    access: 'Marin et Capitaine peuvent créer une demande et suivre son traitement. Le Marin peut aussi approuver une demande en attente. Seuls les profils Administrateur, Direction et Armement peuvent refuser ou annuler une demande.',
     steps: [
       { title: 'Retrouver la demande', detail: 'Parcourez les onglets du circuit d’achat et sélectionnez la demande concernée. Vérifiez le navire, le matériel et les quantités.' },
       { title: 'Prendre en charge une demande approuvée', detail: 'Quand Prendre en charge est proposé, utilisez-le pour démarrer le traitement de la commande.' },
       { title: 'Planifier la livraison', detail: 'Dans En commande, utilisez Planifier la livraison et renseignez les informations demandées.' },
       { title: 'Confirmer la réception', detail: 'Dans À réception, vérifiez la livraison physique puis utilisez Reçu à bord.' },
+      { title: 'Consulter les annulations', detail: 'Une demande peut être annulée à toute étape, même après réception. Retrouvez-la dans Annulées avec son historique et ses pièces jointes. L’annulation dans SeaPilot ne prévient pas le fournisseur.' },
     ],
     reminders: ['Les boutons dépendent du statut de la demande : une étape doit être terminée avant la suivante.', 'Ne confirmez la réception qu’après le contrôle de la livraison.'],
   },

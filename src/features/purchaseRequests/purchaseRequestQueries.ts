@@ -139,7 +139,7 @@ interface PurchaseEventRow {
   created_at: string;
 }
 
-export type PurchaseRequestStage = 'to_process' | 'ordered' | 'receiving' | 'completed';
+export type PurchaseRequestStage = 'to_process' | 'ordered' | 'receiving' | 'completed' | 'cancelled';
 
 export interface PurchaseRequestAttachment {
   id: number;
@@ -254,6 +254,7 @@ export type PurchaseRequestAction =
   | 'mark_received'
   | 'approve'
   | 'refuse'
+  | 'cancel'
   | 'request_information';
 
 function nullableText(value: string | number | null | undefined): string {
@@ -275,6 +276,7 @@ function normalizeSearchValue(value: string): string {
 
 export function derivePurchaseRequestStage(input: Pick<PurchaseRequestRecord, 'expectedDeliveryOn' | 'orderedOn' | 'receivedOn' | 'status'>): PurchaseRequestStage {
   const status = normalizeSearchValue(input.status);
+  if (status.trim() === 'annulee') return 'cancelled';
   if (status.includes('a traiter') || (status.includes('approbation') && status.includes('attente'))) return 'to_process';
   if (input.receivedOn || status.includes('traitee') || status.includes('recu') || status.includes('termine')) return 'completed';
   if (status.includes('reception')) return 'receiving';
@@ -298,7 +300,7 @@ export function isPurchaseRequestDecisionPending(request: Pick<PurchaseRequestRe
 }
 
 export function isActiveUrgentPurchaseRequest(request: Pick<PurchaseRequestRecord, 'stage' | 'urgent'>): boolean {
-  return request.urgent && request.stage !== 'completed';
+  return request.urgent && request.stage !== 'completed' && request.stage !== 'cancelled';
 }
 
 function mapEventRows(rows: PurchaseEventRow[]): Map<number, PurchaseRequestEvent[]> {
@@ -424,11 +426,12 @@ export function mapPurchaseRequestRows(
 }
 
 export function buildPurchaseRequestMetrics(requests: PurchaseRequestRecord[]): PurchaseRequestMetrics {
+  const retained = requests.filter((request) => request.stage !== 'cancelled');
   return {
-    openRequestCount: requests.filter((request) => request.stage !== 'completed').length,
+    openRequestCount: retained.filter((request) => request.stage !== 'completed').length,
     requestCount: requests.length,
-    supplierCount: new Set(requests.map((request) => request.supplierName).filter(Boolean)).size,
-    totalAmountHt: requests.reduce((total, request) => total + request.amountHt, 0),
+    supplierCount: new Set(retained.map((request) => request.supplierName).filter(Boolean)).size,
+    totalAmountHt: retained.reduce((total, request) => total + request.amountHt, 0),
     urgentCount: requests.filter(isActiveUrgentPurchaseRequest).length,
   };
 }

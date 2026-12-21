@@ -53,3 +53,9 @@
 .work-permits-vertex::after{content:"";width:10px;height:10px;border:2px solid var(--sp-surface);border-radius:50%;background:var(--sp-danger)}
 .work-permits-zone-label{position:absolute;z-index:2;transform:translate(-50%,-50%);pointer-events:none;padding:2px 4px;border-radius:var(--sp-control-radius);background:var(--sp-surface);color:var(--sp-danger);font-size:.75rem;font-weight:600;white-space:nowrap}
 @media(pointer:coarse){.work-permits-map-image .work-permits-vertex{width:36px;height:36px}}
+
+.qhse-description { display: grid; gap: .25rem; }
+.qhse-description textarea { resize: vertical; padding: .65rem; font: inherit; border: 1px solid var(--sp-border-strong); border-radius: var(--sp-control-radius); }
+.qhse-facts, .work-permits-records li, .work-permits-panel h2 { white-space: pre-wrap; overflow-wrap: anywhere; }
+.work-permits-records button[aria-pressed=true] { border-color: var(--sp-primary); background: var(--sp-primary-soft); }
+.work-permits-panel > .work-permits-actions:empty { display: none; }

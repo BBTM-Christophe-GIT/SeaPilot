@@ -1,4 +1,4 @@
-import { Archive, CheckCircle2, FilePenLine, FileText, Pause, Play, Plus, RefreshCw, Signature, Trash2 } from 'lucide-react';
+import { Ambulance, CircleAlert, TriangleAlert, Archive, CheckCircle2, FilePenLine, FileText, Pause, Play, Plus, RefreshCw, Signature, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { AppDialog } from '../../components/AppDialog';
@@ -8,11 +8,11 @@ import { LiftingVesselFilter } from '../lifting/LiftingVesselFilter';
 import type { AppShellOutletContext } from '../shell/AppShell';
 import '../lifting/liftingNavigation.css';
 import { WorkPermitEditor } from './WorkPermitEditor';
-import { WorkPermitMap } from './WorkPermitMap';
+import { QhsePlan } from './QhsePlan';
+import { QhseEventEditor, eventLabels } from './QhseEventEditor';
 import { WorkPermitsTimeline } from './WorkPermitsTimeline';
 import { workPermitChecklistById } from './workPermitChecklists';
-import { workPermitPlansForAsset } from './workPermitPlans';
-import { deleteWorkPermit, loadWorkPermits, saveWorkPermit, transitionWorkPermit, type PermitValues, type WorkPermit, type PermitAction } from './workPermitQueries';
+import { saveEvent, type EventKind, type QhseEventValues, deleteWorkPermit, loadWorkPermits, saveWorkPermit, transitionWorkPermit, type PermitValues, type WorkPermit, type PermitAction } from './workPermitQueries';
 import './workPermits.css';
 import './workPermitsNavigation.css';
 
@@ -34,7 +34,8 @@ export function WorkPermitsPage() {
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [siteId, setSiteId] = useState<number>();
-  const [planId, setPlanId] = useState('');
+  const [report, setReport] = useState<EventKind>();
+  const [filter, setFilter] = useState<EventKind | ''>('');
   const [selectedId, setSelectedId] = useState<string>();
   const [editing, setEditing] = useState<string | 'new'>();
   const [confirmAction, setConfirmAction] = useState<'sign' | 'close'>();
@@ -51,9 +52,12 @@ export function WorkPermitsPage() {
   }, [client, refresh]);
 
   useEffect(() => {
-    if (editing) editorRef.current?.scrollIntoView?.({ block: 'start' });
+    if (editing || report) {
+      editorRef.current?.scrollIntoView?.({ block: 'start' });
+      editorRef.current?.querySelector('input')?.focus({ preventScroll: true });
+    }
     if (confirmAction) confirmationRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [editing, confirmAction]);
+  }, [editing, report, confirmAction]);
 
   const locations = [...(data?.locations ?? [])].sort(compareFleetAssets);
   const permits = data?.permits ?? [];
@@ -64,16 +68,18 @@ export function WorkPermitsPage() {
   const selected = permits.find(({ id }) => id === selectedId);
   const edited = permits.find(({ id }) => id === editing);
   const site = locations.find(({ id }) => id === siteId) ?? locations[0];
-  const plans = workPermitPlansForAsset(site?.name ?? '');
-  const plan = plans.find(({ id }) => id === planId) ?? plans[0];
-  const mappedPermits = activePermits.filter(({ vessel_id }) => vessel_id === site?.id);
+  const reports = (data?.events ?? []).filter((item) => item.vessel_id === site?.id);
+  const filtered = reports.filter((item) => !filter || filter === item.kind);
+  const currentReport = reports.find(({ id }) => id === selectedId);
+  const mappedPermits = permits.filter((item) => item.vessel_id === site?.id && (item.id === selectedId || item.status === 'open' || item.status === 'paused'));
+  const inForm = !!editing || !!report;
   const locationName = (id: number) => locations.find((item) => item.id === id)?.name ?? 'Navire ou site';
   const canSign = !!locations.find(({ id }) => id === selected?.vessel_id)?.can_sign;
 
   function chooseSite(id: number) {
     if (id === site?.id) return;
     setSiteId(id);
-    setPlanId('');
+    setFilter('');
     setSelectedId(undefined);
     setConfirmAction(undefined);
   }
@@ -89,9 +95,31 @@ export function WorkPermitsPage() {
   function select(permit: WorkPermit) {
     setSelectedId(permit.id);
     setSiteId(permit.vessel_id);
-    setPlanId(permit.plan_key ?? '');
+    setReport(undefined);
     setEditing(undefined);
     setConfirmAction(undefined);
+  }
+
+  function declare(kind: EventKind) {
+    setReport(kind);
+    setConfirmAction(undefined);
+  }
+
+  async function recordEvent(fields: QhseEventValues) {
+    setBusy(true);
+    setError('');
+    try {
+      const row = await saveEvent(client, site.id, fields);
+      setData((current) => current && {
+        ...current,
+        events: [row, ...(current.events ?? [])].sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at)),
+      });
+      setReport(undefined);
+      setFilter('');
+      setSelectedId(row.id);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function save(locationId: number, fields: PermitValues) {
@@ -153,17 +181,22 @@ export function WorkPermitsPage() {
   return (
     <section className="work-permits-module">
       <header className="sp-module-header">
-        <div><p className="work-permits-eyebrow">QHSE · Travaux à bord et à quai</p><h1>Permis de Travaux</h1></div>
+        <div><p className="work-permits-eyebrow">QHSE · À bord et à quai</p><h1>Evènements QHSE</h1></div>
       </header>
-      <ModuleRibbon ariaLabel="Commandes des permis de travaux" singleRow>
-        <ModuleRibbonGroup label="Registre">
-          <ModuleRibbonCommand icon={<Plus size={22} aria-hidden="true" />} label="Nouveau permis" disabled={busy || !site || !!editing}
-            onClick={() => { setEditing('new'); setConfirmAction(undefined); }} />
-          <ModuleRibbonCommand icon={<RefreshCw size={22} aria-hidden="true" />} label="Actualiser" disabled={busy}
-            onClick={() => { setError(''); setRefresh((value) => value + 1); }} />
-          <ModuleRibbonCommand icon={<Archive size={22} aria-hidden="true" />} label="Archives" count={archives.length} disabled={busy || !site} onClick={showArchives} />
+      <ModuleRibbon ariaLabel="Commandes des évènements QHSE" singleRow>
+        <ModuleRibbonGroup label="Déclarer">
+          <ModuleRibbonCommand icon={<Ambulance size={22} aria-hidden="true" />} label="Accident" disabled={busy || !site || inForm} onClick={() => declare('accident')} />
+          <ModuleRibbonCommand icon={<CircleAlert size={22} aria-hidden="true" />} label="Presque accident" disabled={busy || !site || inForm} onClick={() => declare('near_miss')} />
+          <ModuleRibbonCommand icon={<TriangleAlert size={22} aria-hidden="true" />} label="Situation dangereuse" disabled={busy || !site || inForm} onClick={() => declare('hazard')} />
         </ModuleRibbonGroup>
-        {selected && !editing && <ModuleRibbonGroup label="Permis sélectionné">
+        <ModuleRibbonGroup label="Registre">
+          <ModuleRibbonCommand icon={<Plus size={22} aria-hidden="true" />} label="Nouveau permis" disabled={busy || !site || inForm}
+            onClick={() => { setEditing('new'); setConfirmAction(undefined); }} />
+          <ModuleRibbonCommand icon={<RefreshCw size={22} aria-hidden="true" />} label="Actualiser" disabled={busy || inForm}
+            onClick={() => { setError(''); setRefresh((value) => value + 1); }} />
+          <ModuleRibbonCommand icon={<Archive size={22} aria-hidden="true" />} label="Archives" count={archives.length} disabled={busy || !site || inForm} onClick={showArchives} />
+        </ModuleRibbonGroup>
+        {selected && !inForm && <ModuleRibbonGroup label="Permis sélectionné">
           <ModuleRibbonCommand icon={selected.status === 'closed' ? <FileText size={22} aria-hidden="true" /> : <FilePenLine size={22} aria-hidden="true" />}
             label={selected.status === 'closed' ? 'Consulter la fiche' : 'Modifier la fiche et le plan'} disabled={busy}
             onClick={() => { setConfirmAction(undefined); setEditing(selected.id); }} />
@@ -177,14 +210,22 @@ export function WorkPermitsPage() {
       </ModuleRibbon>
       {site && <LiftingVesselFilter
         vessels={locations.map((location) => ({ ...location, name: fleetDisplayName(location), illustration_thumbnail_url: fleetIllustration(location) }))}
-        value={site.id} disabled={busy || !!editing} includeYard={locations.some(({ asset_kind }) => asset_kind === 'quay')}
-        contextLabel="Plan des travaux" onChange={chooseSite}
+        value={site.id} disabled={busy || inForm} includeYard={locations.some(({ asset_kind }) => asset_kind === 'quay')}
+        contextLabel="Evènements QHSE" onChange={chooseSite}
       />}
       <div className="work-permits-page">
         {error && <p className="work-permits-error" role="alert">{error}</p>}
         {!data && !error && <p role="status">Chargement du registre…</p>}
         {data && !locations.length && <p>Aucun navire ni site accessible pour votre affectation.</p>}
         {data && site && <>
+          {editing && (editing === 'new' || edited) && <div ref={editorRef}>
+            <WorkPermitEditor key={editing} locations={locations} initialLocation={site.id} permit={edited} busy={busy} onSave={save}
+              onCancel={() => setEditing(undefined)} />
+          </div>}
+          {report && <div ref={editorRef}>
+            <QhseEventEditor kind={report} site={site} busy={busy} onSave={recordEvent} onCancel={() => setReport(undefined)} />
+          </div>}
+          {!inForm && <>
           <WorkPermitsTimeline
             permits={activePermits.map((permit) => ({
               id: permit.id, title: permit.title, startsAt: permit.starts_at, endsAt: permit.ends_at,
@@ -199,27 +240,26 @@ export function WorkPermitsPage() {
           />
           <section className="sp-panel work-permits-panel" aria-label="Plan des travaux">
             <div className="work-permits-heading">
-              <h2>Plan des travaux</h2>
-              <div className="work-permits-actions">
-                <strong>{fleetDisplayName(site)}</strong>
-                {plans.length > 1 && <label>Plan
-                  <select value={plan?.id ?? ''} onChange={(event) => setPlanId(event.target.value)}>
-                    {plans.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-                  </select>
-                </label>}
-              </div>
+              <h2>{fleetDisplayName(site)}</h2>
+              <span className="work-permits-map-legend">{filtered.length} déclaration{filtered.length > 1 ? 's' : ''} · {activePermits.filter((item) => item.vessel_id === site.id).length} permis en cours</span>
             </div>
-            {plan ? <WorkPermitMap key={`${site.id}:${plan.id}`} plan={plan}
-              pins={mappedPermits.flatMap((permit) => permit.plan_key === plan.id && permit.point_x !== null && permit.point_y !== null
-                ? [{ id: permit.id, label: permit.title, point: { x: permit.point_x, y: permit.point_y }, selected: selectedId === permit.id }]
-                : [])}
-              zones={mappedPermits.flatMap(({ exclusion_zones }) => exclusion_zones)}
+            <QhsePlan key={site.id + ':' + (selectedId ?? '')} name={site.name} selectedId={selectedId}
+              records={[...mappedPermits, ...filtered]} zones={mappedPermits.flatMap((item) => item.exclusion_zones)}
               onSelect={(id) => {
                 const permit = mappedPermits.find((item) => item.id === id);
                 if (permit) select(permit);
-              }} /> : <p>Plan à venir. Le lieu des travaux est renseigné dans la fiche du permis.</p>}
+                else { setSelectedId(id); setConfirmAction(undefined); }
+              }} />
           </section>
-          {selected && !editing && <section className="sp-panel work-permits-panel" aria-label="Permis sélectionné">
+          {currentReport && <section className="sp-panel work-permits-panel" aria-label="Déclaration sélectionnée">
+            <div className="work-permits-heading">
+              <h2>{currentReport.title}</h2>
+              <strong>{eventLabels[currentReport.kind]}</strong>
+            </div>
+            <p>{site.name} · {currentReport.zone} · {dateTime.format(new Date(currentReport.occurred_at))}</p>
+            <p className="qhse-facts">{currentReport.description}</p>
+          </section>}
+          {selected && !inForm && <section className="sp-panel work-permits-panel" aria-label="Permis sélectionné">
             <div className="work-permits-heading"><h2>{selected.title}</h2><strong>{statusLabel[selected.status]}</strong></div>
             <p>{locationName(selected.vessel_id)} · {selected.zone} · {workPermitChecklistById[selected.permit_type]?.title}</p>
             <p>Début le {dateTime.format(new Date(selected.starts_at))}{selected.ends_at && ` · Fin le ${dateTime.format(new Date(selected.ends_at))}`}</p>
@@ -233,10 +273,26 @@ export function WorkPermitsPage() {
               </div>
             </div>}
           </section>}
-          {editing && (editing === 'new' || edited) && <div ref={editorRef}>
-            <WorkPermitEditor key={editing} locations={locations} initialLocation={site.id} permit={edited} busy={busy} onSave={save}
-              onCancel={() => setEditing(undefined)} />
-          </div>}
+          <section aria-label="Déclarations QHSE" className="sp-panel work-permits-panel">
+            <div className="work-permits-heading">
+              <h2>Déclarations · {site.name}</h2>
+              <select aria-label="Filtrer les déclarations" value={filter} onChange={(event) => {
+                setFilter(event.target.value as EventKind | '');
+                if (currentReport) setSelectedId(undefined);
+              }}>
+                <option value="">Tous les types</option>
+                {Object.entries(eventLabels).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+              </select>
+            </div>
+            {filtered.length ? <ul className="work-permits-records">{filtered.map((item) => <li key={item.id}>
+              <button type="button" aria-pressed={selectedId === item.id} onClick={() => {
+                setSelectedId(item.id);
+                setConfirmAction(undefined);
+              }}>{item.title}</button>
+              <strong>{eventLabels[item.kind]}</strong>
+              <span>{item.zone} · {dateTime.format(new Date(item.occurred_at))}</span>
+            </li>)}</ul> : <p>Aucune déclaration pour cette sélection.</p>}
+          </section>
           <section className="sp-panel work-permits-panel">
             <h2>En attente de signature ({drafts.length})</h2>
             {drafts.length ? <ul className="work-permits-records">{drafts.map((permit) => <li key={permit.id}>
@@ -249,6 +305,7 @@ export function WorkPermitsPage() {
               <button type="button" onClick={() => select(permit)}>{permit.title}</button><span>{locationName(permit.vessel_id)} · {permit.closed_at && dateTime.format(new Date(permit.closed_at))}</span>
             </li>)}</ul> : <p>Aucun permis clôturé.</p>}
           </details>
+          </>}
         </>}
       </div>
       {canDelete && deleteTarget && <AppDialog title="Supprimer le permis ?" eyebrow={deleteTarget.title} size="sm" isBusy={busy} onClose={cancelRemoval}

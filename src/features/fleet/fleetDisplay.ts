@@ -10,13 +10,13 @@ export interface FleetDisplayAsset {
 }
 
 export function normalizeFleetName(name: string): string {
-  return name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase().replace(/[–—-]/g, ' ').replace(/\s+/g, ' ');
+  return name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase().replace(/[–—-]/g, ' ').replace(/\s+/g, ' ').replace(/^L['’] *(?=ILE DE FRANCE$)/, '');
 }
 
 // Fallbacks for imported records without dimensions. Source: BBTM fleet brochures.
 // A length entered in the vessel record always takes precedence.
 const BBTM_LENGTHS: Record<string, number> = {
-  GOURY: 30.62, LANDEMER: 19.5, 'LE ROZEL': 19.2, SUROIT: 18.6,
+  GOURY: 30.62, 'ILE DE FRANCE': 22, LANDEMER: 19.5, 'LE ROZEL': 19.2, SUROIT: 18.6,
   KROKDUR: 15, 'HIRONDELLE DE LA MANCHE': 11.98, 'HOLENN EUSA': 6.9,
 };
 

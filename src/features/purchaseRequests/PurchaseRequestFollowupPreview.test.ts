@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { previewSupabaseClient } from '../preview/previewSupabaseClient';
-import { addPurchaseRequestComment, fetchAssignedPurchaseVesselIds, fetchPurchaseRequests } from './purchaseRequestQueries';
+import { addPurchaseRequestComment, fetchAssignedPurchaseVesselIds, fetchPurchaseRequests, transitionPurchaseRequest } from './purchaseRequestQueries';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -49,6 +49,16 @@ describe('purchase follow-up preview fixture', () => {
 
     expect(second.id).toBeGreaterThan(first.id);
     expect(requests.find((request) => request.id === 9952)?.events).toEqual(expect.arrayContaining([first, second]));
+  });
+
+  it('preserves the receipt and records a single cancellation event in preview', async () => {
+    await transitionPurchaseRequest(previewSupabaseClient, 9955, 'cancel', { comment: '  Doublon  ' });
+    await expect(transitionPurchaseRequest(previewSupabaseClient, 9955, 'cancel')).rejects.toMatchObject({ code: '55000' });
+    const requests = await fetchPurchaseRequests(previewSupabaseClient);
+    expect(requests.find((request) => request.id === 9955)).toMatchObject({
+      stage: 'cancelled', status: 'Annulée', receivedOn: '2026-07-20', approvalStatus: 'Approuvée',
+      events: [{ eventType: 'cancelled', comment: 'Doublon', actorName: 'Administrateur Démonstration' }],
+    });
   });
 
   it.each([

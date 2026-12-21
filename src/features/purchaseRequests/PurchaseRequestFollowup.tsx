@@ -99,7 +99,7 @@ export function PurchaseRequestFollowup({ request, canComment, isBusy = false, o
           </li>
         ))}
       </ol>
-      {request.approvalHistory && request.events.every((event) => event.eventType === 'comment_added') ? <p className="purchase-followup-legacy"><strong>{request.approvalStatus || 'Approbation'}</strong><br />{request.approvalHistory}{request.approverName ? <><br />{request.approverName}</> : null}{request.approvalReason ? <><br />{request.approvalReason}</> : null}</p> : null}
+      {request.approvalHistory && request.events.every((event) => event.eventType === 'comment_added' || event.eventType === 'cancelled') ? <p className="purchase-followup-legacy"><strong>{request.approvalStatus || 'Approbation'}</strong><br />{request.approvalHistory}{request.approverName ? <><br />{request.approverName}</> : null}{request.approvalReason ? <><br />{request.approvalReason}</> : null}</p> : null}
     </section>
   );
 }

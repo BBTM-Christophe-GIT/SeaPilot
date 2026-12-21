@@ -24,11 +24,27 @@ active. Le Capitaine seul ne peut ni approuver ni refuser. Chaque décision et
 chaque transition reste enregistrée dans `purchase_request_events`, avec
 l'identité de son auteur.
 
+## Annulation
+
+Les profils Administrateur, Direction et Armement de la société de la demande
+peuvent choisir **Annuler la demande** à chaque étape, même après un refus ou
+une réception. La confirmation est définitive dans SeaPilot. Elle ne modifie
+aucune commande passée auprès d’un fournisseur.
+
+La demande reste dans **Annulées** avec ses pièces jointes, sa décision
+initiale, ses dates de commande et de réception et son historique. Le suivi
+enregistre l’auteur, la date et le motif facultatif. La demande quitte les
+compteurs de demandes ouvertes et d’urgences, les alertes et le calcul du
+score Achats. Le serveur bloque toute nouvelle transition pour cette demande.
+Les commentaires de suivi restent disponibles aux profils habituels.
+
 ## Déploiement
 
-Appliquer la migration
-`20260905170017_purchase_request_approval_gate.sql`, puis
-`20260924100759_allow_marin_purchase_request_approval.sql` avant de déployer le client.
+Appliquer les migrations dans l’ordre jusqu’à
+`20261221083000_purchase_request_cancellation.sql` avant de déployer le client.
+Vérifier l’action `cancel` de `purchase_request_transition` avec
+`purchase_request_cancellation_test.sql` et le calcul du radar avec
+`radar_operational_aggregates_test.sql`.
 Aucune nouvelle variable d'environnement n'est requise.
 
 La migration d'approbation Marin a été appliquée au projet SeaPilot le
@@ -64,8 +80,7 @@ classement des statuts sont couverts par `PurchaseRequestsPage.test.tsx`.
 
 ## Retour arrière
 
-Pour retirer uniquement l'approbation Marin, restaurer la fonction
-`purchase_request_transition` de la migration
-`20260905170017_purchase_request_approval_gate.sql` et le contrôle d'affichage
-précédent du bouton **Approuver**. Les événements déjà journalisés ne doivent
-pas être supprimés.
+Pour retirer uniquement l'approbation Marin, retirer le rôle `marin` du
+contrôle de l’action `approve` dans une nouvelle migration et adapter
+l’affichage du bouton **Approuver**. Conserver le contrôle des demandes
+annulées, la lecture de leur statut et tous les événements déjà journalisés.

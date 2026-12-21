@@ -703,6 +703,66 @@ describe('PurchaseRequestsPage', () => {
     expect(screen.queryByRole('button', { name: 'Prendre en charge' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['admin', baseRequest], ['armement', approvedRequest],
+    ['direction', { ...baseRequest, approval_status: 'Demande refusée' }],
+    ['armement', linkedOrderedRequest], ['admin', { ...approvedRequest, status: 'À réception' }],
+    ['direction', completedUrgentRequest],
+  ] as const)('allows %s to cancel at every stage without erasing the original decision', async (role, request) => {
+    const requests = [{ ...request, urgent: true }];
+    const { client, rpc } = createClient(requests);
+    rpc.mockImplementationOnce(async () => {
+      requests[0].status = 'Annulée';
+      return { data: requests[0], error: null };
+    });
+    render(<PurchaseRequestsPage client={client as never} roles={[role]} />, role === 'admin' ? '/purchase-requests' : `/purchase-requests?requestId=${request.id}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Annuler la demande' }));
+    const dialog = within(screen.getByRole('dialog', { name: `Annuler la demande #${request.request_number} ?` }));
+    expect(dialog.getByText(request.title)).toBeInTheDocument();
+    expect(rpc).not.toHaveBeenCalled();
+    const reason = dialog.getByLabelText('Motif de l’annulation (facultatif)');
+    expect(reason).not.toBeRequired();
+    fireEvent.change(reason, { target: { value: '  Doublon  ' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Confirmer l’annulation' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Annulées 1' })).toHaveAttribute('aria-selected', 'true'));
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('purchase_request_transition', {
+      p_request_id: request.id, p_action: 'cancel', p_comment: 'Doublon', p_effective_date: null,
+    });
+    expect(screen.getByRole('button', { name: 'Annulées (1)' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('tab', { name: 'Refusées 0' })).toBeInTheDocument();
+    expect(screen.getByText('0 demandes ouvertes · 0 urgentes')).toBeInTheDocument();
+    expect(screen.getByText(request.approval_status)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Demande annulée' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Annuler la demande|Approuver|Refuser|Prendre en charge|Planifier la livraison|Reçu à bord/ })).not.toBeInTheDocument();
+  });
+
+  it.each(['marin', 'capitaine'] as const)('hides cancellation from the %s profile', async (role) => {
+    const { client } = createClient([approvedRequest]);
+    render(<PurchaseRequestsPage client={client as never} roles={[role]} />);
+    expect(await screen.findByRole('button', { name: 'Prendre en charge' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Annuler la demande' })).not.toBeInTheDocument();
+  });
+
+  it('returns focus on Escape and keeps the confirmation open after a failed cancellation', async () => {
+    const user = userEvent.setup();
+    const { client, rpc } = createClient([baseRequest]);
+    rpc.mockResolvedValueOnce({ data: null, error: { code: '42501', message: 'Opération non autorisée.' } });
+    render(<PurchaseRequestsPage client={client as never} roles={['direction']} />);
+    const cancel = await screen.findByRole('button', { name: 'Annuler la demande' });
+    await user.click(cancel);
+    await user.click(screen.getByLabelText('Motif de l’annulation (facultatif)'));
+    await user.keyboard('{Escape}');
+    expect(cancel).toHaveFocus();
+    expect(rpc).not.toHaveBeenCalled();
+    await user.click(cancel);
+    await user.click(screen.getByRole('button', { name: 'Confirmer l’annulation' }));
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Opération non autorisée.');
+    expect(screen.getByRole('tab', { name: 'Annulées 0' })).toBeInTheDocument();
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('purchase_request_transition', {
+      p_request_id: baseRequest.id, p_action: 'cancel', p_comment: null, p_effective_date: null,
+    });
+  });
+
   it('excludes sold urgent requests from the alert badge and urgency filter', async () => {
     const user = userEvent.setup();
     const { client } = createClient([urgentRequest, completedUrgentRequest]);

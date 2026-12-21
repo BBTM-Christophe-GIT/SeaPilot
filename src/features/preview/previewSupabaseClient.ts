@@ -23,6 +23,7 @@ import { parseProjectLocationPlan } from '../projects/projectLocation';
 import { DEFAULT_PROJECT_DOCUMENT_CATEGORIES, validateProjectDocumentCategories } from '../projects/projectDocumentCategories';
 import { configurePerformancePreviewAssets, performancePreviewRpc, performancePreviewTable, resolvePerformancePreviewDashboardLinks } from './previewProcessPerformanceFixtures';
 import { createEmploymentContractPreview } from './employmentContractPreview';
+import { createQhseEventsPreview } from './qhseEventsPreview';
 import { previewWorkingTimeRpc } from './workingTimePreview';
 import { editWorkingTimePreview, workingTimePreviewTable } from './workingTimePreviewRows';
 import { PREVIEW_DEMO_POLICY } from '../workingTime/preview/workingTimePreviewProjection';
@@ -2650,6 +2651,8 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
   }
   const employmentResult = employmentContractPreview.rpc(functionName, args);
   if (employmentResult) return createPreviewQuery(employmentResult);
+  const qhseResult = qhseEventsPreview.rpc(functionName, args);
+  if (qhseResult) return createPreviewQuery(qhseResult);
   const performanceResult = performancePreviewRpc(functionName, args);
   if (performanceResult) return performanceResult;
   if (functionName === 'projects_document_deletion_snapshot' || functionName === 'projects_delete_document') {
@@ -2747,6 +2750,21 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
   }
   if (functionName === 'purchase_request_own_submission_ids') {
     return createPreviewQuery({ data: [], error: null });
+  }
+  if (functionName === 'purchase_request_transition' && args.p_action === 'cancel') {
+    const request = previewRows('purchase_requests').find((row) => Number(row.id) === Number(args.p_request_id));
+    if (!request) return createPreviewQuery({ data: null, error: { code: 'P0002', message: 'Demande introuvable ou inaccessible.' } });
+    if (request.status === 'Annulée') return createPreviewQuery({ data: null, error: { code: '55000', message: 'Cette demande a déjà été annulée.' } });
+    const comment = String(args.p_comment || '').trim();
+    if (comment.length > 4000) return createPreviewQuery({ data: null, error: { code: '22023', message: 'Le motif ne peut pas dépasser 4 000 caractères.' } });
+    const now = new Date().toISOString();
+    Object.assign(request, { status: 'Annulée', updated_at: now });
+    previewRows('purchase_request_events').push({
+      id: nextPreviewId('purchase_request_events', 0), purchase_request_id: request.id, event_type: 'cancelled',
+      status_label: 'Annulée', actor_name: 'Administrateur Démonstration', comment: comment || null,
+      effective_on: now.slice(0, 10), created_at: now,
+    });
+    return createPreviewQuery({ data: request, error: null });
   }
   if (functionName === 'purchase_request_add_comment') {
     const request = previewRows('purchase_requests').find((row) => Number(row.id) === Number(args.p_request_id));
@@ -3936,6 +3954,7 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
 }
 
 const employmentContractPreview = createEmploymentContractPreview({ people: () => PREVIEW_ROWS.people, signaturePng: previewSignaturePng });
+const qhseEventsPreview = createQhseEventsPreview(previewRows, PREVIEW_CERTIFICATE_VESSELS);
 
 let previewFleetLayout: unknown = null;
 function previewFleetLayoutTable() {
@@ -3951,7 +3970,7 @@ function previewFleetLayoutTable() {
 export const previewSupabaseClient = {
   workingTimeDemo: true,
   resolveProcessPerformanceTaskLinks: resolvePerformancePreviewDashboardLinks,
-  from: (table: string) => workingTimePreviewTable(table, PREVIEW_ROWS) || employmentContractPreview.from(table) || performancePreviewTable(table) || (table === 'admin_people_directory'
+  from: (table: string) => workingTimePreviewTable(table, PREVIEW_ROWS) || employmentContractPreview.from(table) || qhseEventsPreview.from(table) || performancePreviewTable(table) || (table === 'admin_people_directory'
     ? createPreviewQuery({ data: visiblePreviewRows('people'), error: null })
     : table === 'fleet_vessel_layouts' ? previewFleetLayoutTable()
     : table === 'fleet_certificate_categories' ? previewFleetCertificateCategoryTable()

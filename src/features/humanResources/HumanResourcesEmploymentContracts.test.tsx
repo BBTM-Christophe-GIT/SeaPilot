@@ -121,7 +121,7 @@ describe('HR profile employment contracts access', () => {
     expect(sectionRender).toHaveBeenLastCalledWith(expect.objectContaining({ client, person }));
   });
 
-  it('limits the ribbon contract selector to current personnel while retaining office personnel and trainees', async () => {
+  it('lists current and upcoming staff in the contract selector, including office personnel and trainees', async () => {
     const user = userEvent.setup();
     vi.mocked(fetchHumanResourcesData).mockResolvedValue({
       people: [person,
@@ -137,7 +137,29 @@ describe('HR profile employment contracts access', () => {
     await user.click(screen.getByRole('button', { name: 'Générer le contrat' }));
     const dialog = screen.getByRole('dialog', { name: 'Générer un contrat' });
     expect(within(within(dialog).getByLabelText('Collaborateur')).getAllByRole('option')
-      .map(option => (option as HTMLOptionElement).value).sort()).toEqual(['', '11', '12', '7']);
+      .map(option => (option as HTMLOptionElement).value).sort()).toEqual(['', '10', '11', '12', '7']);
+  });
+
+  it.each(['Données contractuelles', 'Documents'])('opens %s for a future hire hidden by the current roster and search', async section => {
+    const user = userEvent.setup();
+    const hire = { ...person, id: 10, firstName: 'Lou', hiredOn: '2026-12-01' };
+    vi.mocked(fetchHumanResourcesData).mockResolvedValue({ people: [person, hire], documents: [], documentTypes: [], visibilityRules: [] });
+    vi.mocked(loadEmploymentContractDetails).mockResolvedValue({ socialSecurityNumber: 'DEMO', vesselNames: 'Navire fictif', salaryGridRowId: 'post-grid' });
+    render(<MemoryRouter><HumanResourcesPage client={{} as SupabaseClient} currentPersonId={7} roles={['direction']} /></MemoryRouter>);
+    await screen.findByRole('complementary', { name: 'Fiche RH de Alice MARTIN' });
+    await user.type(screen.getByLabelText('Recherche RH'), 'Alice');
+    await user.click(screen.getByRole('button', { name: 'Générer le contrat' }));
+    const dialog = screen.getByRole('dialog', { name: 'Générer un contrat' });
+    await user.selectOptions(within(dialog).getByLabelText('Collaborateur'), '10');
+    if (section === 'Documents') {
+      await within(dialog).findByText('Génération pour Lou MARTIN');
+      act(() => profileFieldsRender.mock.lastCall![0].onGenerated());
+    } else {
+      await user.click(within(dialog).getByRole('button', { name: 'Ouvrir la fiche RH' }));
+    }
+    const profile = await screen.findByRole('complementary', { name: 'Fiche RH de Lou MARTIN' });
+    expect(within(profile).getByRole('button', { name: section })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByLabelText('Recherche RH')).toHaveValue('');
   });
 
   it.each<RoleKey>(['armement', 'marin', 'capitaine'])('never mounts confidential contracts for a real %s fixture', async role => {
