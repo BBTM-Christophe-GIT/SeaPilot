@@ -21,10 +21,13 @@ const setLevel = vi.fn();
 function mockScene() {
   vi.spyOn(shipScene, 'createShipScene').mockImplementation((canvas, model, onPick) => {
     let level = 'main';
-    const pickAt = (x: number, y: number) => onPick({
-      key: '3d-' + level, name: x === .2 ? 'Treuil' : 'Coursive',
-      point: { x, y }, height: level === 'shelter' ? 7.12 : 4.12,
-    });
+    const pickAt = (x: number, y: number) => {
+      const surface = x === .65 ? 'main' : level;
+      onPick({
+        key: '3d-' + surface, name: x === .2 ? 'Treuil' : 'Coursive',
+        point: { x, y }, height: surface === 'shelter' ? 7.12 : 4.12,
+      });
+    };
     const pick = ({ clientX, clientY }: MouseEvent) => pickAt(clientX / 100, clientY / 100);
     canvas.addEventListener('click', pick);
     return {
@@ -168,6 +171,19 @@ describe('registre opérationnel des permis de travaux', () => {
     expect(queries.saveEvent).toHaveBeenCalledWith(expect.anything(), location.id, expect.objectContaining({
       zone: 'Coursive', plan_key: null, point_x: null, point_y: null, point_height: null,
     }));
+  });
+
+  it('suit la surface touchée quand un pont inférieur reste visible dans la coupe', async () => {
+    queries.loadWorkPermits.mockResolvedValue({ locations: [location], permits: [] });
+    setup();
+    const plan = await loadPlan();
+    fireEvent.change(screen.getByLabelText('Pont'), { target: { value: 'shelter' } });
+    fireEvent.click(plan, { clientX: 65, clientY: 43 });
+    expect(screen.getByLabelText('Pont')).toHaveValue('main');
+    fireEvent.click(screen.getByRole('button', { name: 'Nouveau permis' }));
+    await loadPlan();
+    expect(screen.getByLabelText('Pont')).toHaveValue('main');
+    expect(screen.getByLabelText('Lieu précis des travaux')).toHaveValue('Coursive');
   });
 
   it('conserve en frise un permis ancien et met à jour les actions après une pause', async () => {

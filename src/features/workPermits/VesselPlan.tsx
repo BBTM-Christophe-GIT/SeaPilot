@@ -45,14 +45,20 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
     pick.current = (point) => {
       setError('');
       if (draft) {
-        if (draft.length < MAX_POLYGON_VERTICES) setDraft([...draft, point.point]);
+        if (point.key !== key) setError('Placez tous les sommets sur le pont choisi.');
+        else if (draft.length < MAX_POLYGON_VERTICES) setDraft([...draft, point.point]);
         else setError('La zone peut avoir 40 sommets au maximum.');
-      } else if (onPoint) {
-        if (!lockedKey || point.key === lockedKey) onPoint(point);
-        else setError('Repère modifiable uniquement sur le pont signé.');
-      } else if (onPrepare) {
-        onPrepare({ level, hit: point });
+        return;
       }
+      if (!onPoint && !onPrepare) return;
+      if (lockedKey && point.key !== lockedKey) {
+        setError('Repère modifiable uniquement sur le pont signé.');
+        return;
+      }
+      const next = level ? point.key.slice(3) : '';
+      if (next !== level) setLevel(next);
+      onPoint?.(point);
+      onPrepare?.({ level: next, hit: point });
     };
   });
 

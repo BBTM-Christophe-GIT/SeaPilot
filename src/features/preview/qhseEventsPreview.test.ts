@@ -55,7 +55,15 @@ describe('QHSE demo client', () => {
     await deleteWorkPermit(client, updated);
   });
 
-  it('accepts a pin on each vessel model and preserves the existing 2D plans and exclusion zones', async () => {
+  it('only accepts the quay level for new 3D pins at the yard', async () => {
+    const site = (await loadWorkPermits(client)).locations.find(location => location.asset_kind === 'quay')!;
+    const permit = await saveWorkPermit(client, site.id, { ...work, ...point, point_height: 0 });
+    expect(permit).toMatchObject({ vessel_id: site.id, plan_key: '3d-main', point_height: 0 });
+    await expect(saveWorkPermit(client, site.id, { plan_key: '3d-below' }, permit)).rejects.toThrow('plan');
+    await deleteWorkPermit(client, permit);
+  });
+
+  it('accepts a pin on each vessel model and preserves historical coordinates and exclusion zones', async () => {
     for (const id of [1, 349, 5, 9210, 9211]) {
       const permit = await saveWorkPermit(client, id, { ...work, ...point });
       expect(permit).toMatchObject({ vessel_id: id, ...point });

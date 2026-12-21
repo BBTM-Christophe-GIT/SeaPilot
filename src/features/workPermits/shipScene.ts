@@ -98,7 +98,11 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
   resize();
 
   function hitAt(position: THREE.Vector3, name: string, deck: string): ShipHit {
-    const level = active ?? deckOf(levels, deck, position.y);
+    // Un pont découvert reste visible sous une coupe supérieure, notamment
+    // sur le Suroît. Le repère appartient à la surface réellement touchée.
+    const floor = active?.draw?.(position.x) ?? active?.y;
+    const level = active && floor !== undefined && position.y >= floor - .15
+      ? active : deckOf(levels, deck, position.y);
     return { point: planPoint(position.x, position.z), height: position.y, name, key: '3d-' + level.key };
   }
   let start: PointerEvent | undefined;

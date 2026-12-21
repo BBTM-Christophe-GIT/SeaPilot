@@ -295,7 +295,17 @@ select is((select count(*) from public.qhse_work_permits where title = 'Permit f
 select is((select count(*) from public.qhse_work_permits where title = 'Permit fixture Yard'), 1::bigint,
   'The other permit is preserved');
 select is(private.qhse_plan_keys((select id from permit_test_locations where label = 'YARD - Le Havre')),
-  array['yard-3d'], 'The yard only accepts its existing plan');
+  array['yard-3d','3d-main'], 'The yard supports its legacy pins and the single interactive quay level');
+select lives_ok($q$
+  insert into public.qhse_events(vessel_id, kind, title, description, occurred_at, zone, plan_key, point_x, point_y, point_height)
+  select id, 'hazard', 'Essai', 'Description', current_timestamp, 'Quai', '3d-main', .45, .32, 0
+  from permit_test_locations where label = 'YARD - Le Havre'
+$q$, 'The quay accepts a ground-level event on its 3D model');
+select throws_ok($q$
+  insert into public.qhse_events(vessel_id, kind, title, description, occurred_at, zone, plan_key, point_x, point_y, point_height)
+  select id, 'hazard', 'Essai', 'Description', current_timestamp, 'Quai', '3d-below', .45, .32, 0
+  from permit_test_locations where label = 'YARD - Le Havre'
+$q$, '42501', null, 'The quay rejects a lower deck that exists only on vessels');
 select set_config('request.jwt.claim.sub', (select actor::text from permit_test_actors where label = 'marin'), true);
 select lives_ok($q$
   insert into public.qhse_events(vessel_id, kind, title, description, occurred_at, zone, plan_key, point_x, point_y, point_height)
