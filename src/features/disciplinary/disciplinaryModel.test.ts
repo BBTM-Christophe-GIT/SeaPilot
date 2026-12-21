@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { maritimeCitation, maritimeReferences } from './disciplinaryReasons';
 import { afterClearWorkingDays, deadlines, FAULTS, frenchDate, frenchHolidays, generateLetter, initialForm, isLetterReviewed, isEmployed, letterIssues, monthDeadline, REASONS, SANCTIONS, todayParis, type FaultKey, type ReasonKey, type SanctionKey } from './disciplinaryModel';
 
 const person = { id: 1, companyId: 1, firstName: 'Élodie', lastName: 'durand', functionLabel: 'Matelot', postalAddress: '1 rue du Port\n50100 Cherbourg', hiredOn: '2025-01-01', departedOn: '', contractType: 'CDI' };
@@ -96,4 +97,75 @@ it('keeps review confirmation across JSONB key ordering and rejects changed prep
   expect(isLetterReviewed(reordered, { ...letter, reviewedForm: JSON.stringify(form) })).toBe(true);
   expect(isLetterReviewed({ ...form, facts: 'Changement réel' }, letter)).toBe(false);
   expect(isLetterReviewed(form, { ...letter, reviewedForm: 'invalid' })).toBe(false);
+});
+
+describe('French disciplinary procedure for a CDI', () => {
+  const emitter = { name: 'Direction', function: 'Directrice', signature: 'data:image/png;base64,AA==' };
+  const form = {
+    ...initialForm(person), maritime: true, sanction: 'licenciement' as const, reason: 'vol' as const,
+    factsOn: '2025-03-01', knownOn: '2025-03-02', facts: 'Observation datée.', rules: 'Obligation de test.', evidence: 'Inventaire fictif.',
+    summonsSentOn: '2025-03-03', summonsReceivedOn: '2025-03-04', interviewAt: '2025-03-11T09:30',
+    interviewPlace: 'Siège', explanations: 'Observations du salarié.', interviewOutcome: 'held' as const,
+    dismissalSummonsConfirmed: true, sanctionDetails: 'Préavis précisé.', notificationOn: '2025-03-14',
+  };
+  const notification = (data: ReturnType<typeof initialForm>) =>
+    ({ ...generateLetter(data, 'notification', emitter), date: '2025-03-14' });
+
+  it.each([
+    ['desobeissance', 1], ['impregnation_presumee', 2], ['ivresse_manifeste', 2], ['stupefiants_averes', 2],
+    ['alcool_avere', 2], ['comportement_evocateur', 2], ['introduction_alcool', 2], ['introduction_stupefiants', 2],
+    ['absence_irreguliere', 3], ['voies_de_fait', 4], ['securite', 5], ['harcelement_moral', 6], ['harcelement_sexuel', 6],
+    ['vol', 7], ['degradation', 7], ['trafic', 7], ['non_respect_consigne', 8], ['violences', 9], ['ordre_public', 10],
+  ] as const)('maps %s to the correct paragraph of R. 5531-5', (reason, point) => {
+    const ref = `R. 5531-5, ${point}°`;
+    expect(maritimeReferences(reason)[0].label).toBe(ref);
+    expect(maritimeReferences(reason).every(({ url }) => url.startsWith('https://www.legifrance.gouv.fr/codes/article_lc/'))).toBe(true);
+    for (const kind of ['convocation', 'notification'] as const) {
+      expect(generateLetter({ ...form, reason }, kind, emitter).body).toContain(ref);
+    }
+  });
+
+  it('only adds maritime law within scope and distinguishes signs, testing and established use', () => {
+    expect(maritimeReferences('autre')).toEqual([]);
+    expect(maritimeCitation('autre')).toBe('');
+    expect(notification({ ...form, maritime: false }).body).not.toMatch(/5531|relevé de services/);
+    expect(maritimeCitation('impregnation_presumee')).toMatch(/ne suffisent pas.*L\. 5531-22/);
+    expect(maritimeCitation('comportement_evocateur')).toContain('ne constitue pas un fondement de dépistage des stupéfiants');
+    expect(maritimeCitation('stupefiants_averes')).toContain('L. 5531-50');
+    expect(maritimeCitation('harcelement_sexuel')).toContain('L. 5534-2');
+  });
+
+  it('keeps the summons neutral, with both addresses and the earliest possible date', () => {
+    const data = { ...form, representatives: false, advisorAddresses: 'Inspection', municipalityAddress: 'Mairie', fault: 'lourde' as const };
+    const summons = { ...generateLetter(data, 'convocation', emitter), date: '2025-03-03' };
+    expect(summons.body).toContain('11/03/2025 à 09:30');
+    expect(summons.body).toMatch(/conseiller du salarié.*Inspection.*Mairie/);
+    expect(summons.body).not.toMatch(/Inventaire fictif|faute lourde|Observations du salarié/);
+    expect(letterIssues(data, summons)).toEqual([]);
+    expect(letterIssues({ ...data, municipalityAddress: '' }, summons).join(' ')).toContain('adresses');
+    expect(letterIssues({ ...data, interviewAt: '2025-03-10T09:30' }, summons).join(' ')).toContain('5 jours');
+    expect(letterIssues({ ...data, summonsReceivedOn: '', interviewAt: '2025-03-05T09:30' }, summons).join(' ')).toContain('5 jours');
+  });
+
+  it('requires an actual interview outcome, regulates an absence and guards the notification window', () => {
+    expect(letterIssues(form, notification(form))).toEqual([]);
+    expect(notification(form).body).toMatch(/Observations du salarié.*relevé de services.*15 jours/);
+    expect(letterIssues({ ...form, interviewOutcome: 'scheduled' }, notification(form)).join(' ')).toContain('tenue effective');
+    expect(letterIssues({ ...form, dismissalSummonsConfirmed: false }, notification(form)).join(' ')).toContain('licenciement possible');
+    expect(letterIssues(form, { ...notification(form), date: '2025-03-13' }).join(' ')).toContain('réflexion');
+    expect(letterIssues({ ...form, notificationOn: '2025-04-14' }, notification(form)).join(' ')).toContain('un mois');
+    const absent = { ...form, interviewOutcome: 'absent' as const };
+    expect(notification(absent).body).toContain('Cette absence ne fait pas partie des griefs');
+    expect(notification(absent).body).not.toContain('Observations du salarié');
+    expect(letterIssues(absent, notification(absent))).toEqual([]);
+  });
+
+  it('separates service by a mandated captain from regular registered mail', () => {
+    const data = { ...form, captainMandate: true, summonsReceivedOn: form.summonsSentOn };
+    expect(notification(data).body).toContain('capitaine spécialement mandaté');
+    expect(notification(data).body).toContain('journal de bord');
+    expect(letterIssues(data, notification(data))).toEqual([]);
+    expect(notification(form).body).toContain('Lettre recommandée avec avis de réception');
+    expect(notification({ ...data, maritime: false }).body).not.toContain('capitaine spécialement mandaté');
+  });
 });

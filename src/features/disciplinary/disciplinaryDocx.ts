@@ -71,5 +71,13 @@ export function downloadBlob(blob: Blob, fileName: string): void {
 }
 export async function imageFileDataUrl(file: Blob): Promise<string> {
   if (!['image/png', 'image/jpeg'].includes(file.type) || !file.size || file.size > 1_048_576) throw new Error('Choisissez une signature PNG ou JPEG de moins de 1 Mo.');
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file);
+      bitmap.close();
+    } catch {
+      throw new Error('Image de signature illisible. Choisissez un autre fichier PNG ou JPEG.');
+    }
+  }
   return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsDataURL(file); });
 }
