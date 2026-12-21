@@ -304,13 +304,28 @@ function buildDecks(M) {
   PART('Plaque d’arrimage tribord avant (œillets)', 'Structure', 'main'); { box(M, 2.1, 0.03, 1.3, 7.95, Y, 2.35, g, M.steel); [[-0.8, -0.5], [-0.8, 0.5], [0.8, -0.5], [0.8, 0.5]].forEach(([a, b]) => { const t = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.015, 6, 14), M.black); t.rotation.x = Math.PI / 2; t.position.set(7.95 + a, Y + 0.06, 2.35 + b); g.add(t); }); }
   PART('Trappe d’évacuation de l’équipage (bâbord)', 'Structure', 'main'); { box(M, 0.8, 0.12, 0.8, 12.4, Y, -1.9, g, M.engineB); cyl(M, 0.11, 0.04, 12.4, Y + 0.12, -1.9, g, M.steel, 14); }
   PART('Trappe d’évacuation (arrière bâbord)', 'Structure', 'main'); { box(M, 0.8, 0.12, 1.0, 0.75, Y, -3.0, g, M.engineB); }
-  // conteneur rouge
+  // Entre la face avant de la passerelle et le pied de grue, en retrait de la trappe bâbord.
   PART('Conteneur rouge (pont de travail)', 'Manutention', 'main');
-  { const x0 = 9.8, L = 6.0, W = 2.45, H = 2.6, cx = x0 + L / 2, cz = 1.75;
+  {
+    const container = new PartGroup();
+    container.name = 'Conteneur rouge';
+    container.position.set(12, Y + 0.04, -0.5);
+    container.scale.setScalar(0.5);
+    g.add(container);
+    const L = 6, W = 2.45, H = 2.6;
     const ct = canvasTex(256, 128, (x, w, h) => { x.fillStyle = '#d6190f'; x.fillRect(0, 0, w, h); x.fillStyle = 'rgba(0,0,0,.28)'; for (let i = 0; i < w; i += 8) x.fillRect(i, 6, 3, h - 12); x.fillStyle = 'rgba(255,255,255,.12)'; for (let i = 4; i < w; i += 8) x.fillRect(i, 6, 2, h - 12); x.fillStyle = 'rgba(0,0,0,.4)'; x.fillRect(0, 0, w, 6); x.fillRect(0, h - 6, w, 6); }), cm = clipMat(M, M.red, 0xffffff, { map: ct, roughness: .6, side: THREE.DoubleSide });
-    const body = box(M, L, H, W, cx, Y + 0.12, cz, g, cm);
-    [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([a, b]) => box(M, 0.2, H + 0.04, 0.2, cx + a * (L / 2 - 0.1), Y + 0.12, cz + b * (W / 2 - 0.1), g, M.dark)); box(M, L + 0.02, 0.14, W + 0.02, cx, Y + 0.0, cz, g, M.dark);
-    [-1, 1].forEach(s => { [0.55, 1.15].forEach(o => cyl(M, 0.018, H - 0.2, x0 + 0.06, Y + 0.22, cz + s * o * 0.5 + 0.0, g, M.steel, 8)); }); box(M, 0.03, H - 0.3, 0.02, x0 - 0.01, Y + 0.25, cz, g, M.black); }
+    box(M, L, H, W, 0, 0.12, 0, container, cm);
+    box(M, L + 0.02, 0.14, W + 0.02, 0, 0, 0, container, M.dark);
+    for (const side of [-1, 1]) {
+      for (const end of [-1, 1]) {
+        box(M, 0.2, H + 0.04, 0.2, end * (L / 2 - 0.1), 0.12, side * (W / 2 - 0.1), container, M.dark);
+      }
+      for (const offset of [0.275, 0.575]) {
+        cyl(M, 0.018, H - 0.2, -L / 2 + 0.06, 0.22, side * offset, container, M.steel, 8);
+      }
+    }
+    box(M, 0.03, H - 0.3, 0.02, -L / 2 - 0.01, 0.25, 0, container, M.black);
+  }
   return { main: g };
 }
 function buildCrane(M) {
