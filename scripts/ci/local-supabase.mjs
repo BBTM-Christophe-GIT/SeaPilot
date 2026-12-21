@@ -84,6 +84,7 @@ const pgTapTests = [
   'working_time_assignment_profiles_test.sql',
   'working_time_captain_assignment_role_test.sql',
   'temporary_captain_permissions_test.sql',
+  'planning_historical_assignment_eligibility_test.sql',
   'purchase_request_crew_creation_test.sql',
   'purchase_request_marin_operations_test.sql',
   'purchase_request_marin_approval_test.sql',

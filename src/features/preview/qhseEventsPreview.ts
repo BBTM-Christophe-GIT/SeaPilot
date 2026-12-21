@@ -47,6 +47,7 @@ export function createQhseEventsPreview(rows: (table: string) => Row[], certific
       const id = Number(vessel.id), name = String(vessel.name);
       const length = vessel.length_overall || vessel.overall_length_m || (vessel.acronym === 'IDF' ? 22 : fleetLength({ name }));
       assets.set(id, { id, name, asset_kind: vessel.asset_kind === 'quay' ? 'quay' : 'vessel',
+        active: vessel.active !== false, acronym: String(vessel.acronym ?? ''),
         length_overall: length ? String(length) : null, can_sign: assigned.has(id) });
     }
     return [...assets.values()].sort(compareFleetAssets);

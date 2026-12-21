@@ -410,10 +410,16 @@ describe('planning reference loading', () => {
   });
 
   it('loads marins without filtering inactive historical relations', async () => {
-    const orderByFirstName = vi.fn().mockResolvedValue({ data: [captainRow, crewRow], error: null });
+    const period = { hiredOn: '2026-10-01', departedOn: '2026-12-01', contractType: 'CDD' };
+    const returning = { ...crewRow, employment_periods: [{ ...period, departureReason: 'Fin de contrat' }] };
+    const orderByFirstName = vi.fn().mockResolvedValue({ data: [captainRow, returning], error: null });
     const orderByLastName = vi.fn().mockReturnValue({ order: orderByFirstName });
-    const from = vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ order: orderByLastName }) });
-    await expect(fetchPlanningPeople({ from } as never)).resolves.toEqual(mapPlanningPeopleRows([captainRow, crewRow]));
+    const select = vi.fn().mockReturnValue({ order: orderByLastName });
+    const from = vi.fn().mockReturnValue({ select });
+    const people = await fetchPlanningPeople({ from } as never);
+    expect(select).toHaveBeenCalledWith(expect.stringContaining('employment_periods'));
+    expect(people[1].employmentPeriods).toEqual([period]);
+    expect(people[0]).toEqual(mapPlanningPeopleRows([captainRow])[0]);
     expect(from).toHaveBeenCalledTimes(1);
     expect(from).toHaveBeenCalledWith('people');
   });

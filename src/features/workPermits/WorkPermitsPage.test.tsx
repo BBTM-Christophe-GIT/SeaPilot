@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkPermitsPage } from './WorkPermitsPage';
 import type { RoleKey } from '../permissions/roles';
 import { workPermitChecklistById } from './workPermitChecklists';
-import type { WorkPermit } from './workPermitQueries';
+import type { PermitLocation, WorkPermit } from './workPermitQueries';
 import * as shipScene from './shipScene';
 
 const queries = vi.hoisted(() => ({
@@ -47,7 +47,7 @@ async function loadPlan() {
   return screen.getByLabelText('Plan 3D interactif de GOURY');
 }
 
-const location = { id: 11, name: 'GOURY', asset_kind: 'vessel' as const, can_sign: false };
+const location = { id: 11, name: 'GOURY', asset_kind: 'vessel' as const, can_sign: false, active: true };
 const permit: WorkPermit = {
   id: 'permit', vessel_id: 11, status: 'open', title: 'Intervention à bord', permit_type: 'point-chaud',
   zone: 'Salle de travail', plan_key: '3d-main', point_x: .3, point_y: .4, point_height: 4.12, exclusion_zones: [],
@@ -216,6 +216,61 @@ describe('registre opérationnel des permis de travaux', () => {
     fireEvent.click(within(strip).getByRole('button', { name: 'Navire sans longueur' }));
     fireEvent.click(screen.getByRole('button', { name: 'Nouveau permis' }));
     expect(screen.getByLabelText('Lieu précis des travaux')).toHaveValue('');
+  });
+
+  it('ne propose que les unités actives autorisées et déclare sur la bonne Hirondelle', async () => {
+    const hirondelle = { ...location, id: 6, name: 'HIRONDELLE DE LA MANCHE' };
+    const sites: PermitLocation[] = [
+      { ...hirondelle, id: 57, active: false, can_sign: true },
+      { ...hirondelle, id: 48, name: 'Hirondelle  de la Manche' }, hirondelle,
+      { ...location, id: 1, active: false },
+      { ...location, id: 2, asset_kind: 'quay', name: 'Ancien quai', active: false },
+      { ...location, id: 3, asset_kind: 'office', name: 'Bureaux', active: false },
+      { ...location, id: 4, name: 'Yard - Le Havre', asset_kind: 'quay' },
+      ...['BBTM 2710', 'BR-71', 'Écréhouel', 'TAMARIS', 'BR710'].map((name, i) => ({ ...location, id: 20 + i, name })),
+      { ...location, id: 30, name: 'Annexe', acronym: 'BR71' },
+    ];
+    const { loadWorkPermits } = await vi.importActual<typeof import('./workPermitQueries')>('./workPermitQueries');
+    const lookup = vi.fn().mockResolvedValue({ data: sites.map(({ id, active, acronym }) => ({ id, active, acronym })) });
+    const rows = { select: () => rows, order: () => rows, range: () => ({ data: [] }) };
+    const client = {
+      rpc: () => ({ data: sites.map(({ id, name, can_sign, asset_kind }) => ({ id, name, can_sign, asset_kind })) }),
+      from: (table: string) => table === 'vessels' ? { select: () => ({ in: lookup }) } : rows,
+    };
+    const snapshot = await loadWorkPermits(client as never);
+    expect(lookup).toHaveBeenCalledWith('id', sites.map(site => site.id));
+    queries.loadWorkPermits.mockResolvedValue({ ...snapshot, events: [
+      { id: 'old', vessel_id: 57, title: 'Déclaration historique', occurred_at: permit.starts_at },
+    ] });
+    queries.saveEvent.mockImplementation(async (_, vessel_id, values) => ({ ...values, vessel_id, id: 'new' }));
+    setup('admin');
+    const strip = await screen.findByRole('group', { name: 'Filtrer par navire' });
+    expect(within(strip).getAllByRole('button').map(button => button.getAttribute('aria-label')))
+      .toEqual([hirondelle.name, 'BR710', 'Yard - LE HAVRE']);
+    expect(screen.getByText('3 unités')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Déclaration historique' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Accident' }));
+    fireEvent.change(screen.getByLabelText('Intitulé'), { target: { value: 'Incident' } });
+    fireEvent.change(screen.getByLabelText('Lieu précis'), { target: { value: 'Pont' } });
+    fireEvent.change(screen.getByLabelText('Faits observés'), { target: { value: 'Faits' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la déclaration' }));
+    await screen.findByRole('region', { name: 'Déclaration sélectionnée' });
+    expect(queries.saveEvent).toHaveBeenCalledWith(expect.anything(), hirondelle.id, expect.anything());
+  });
+
+  it('conserve les archives de la dernière unité désactivée sans permettre de nouvelle saisie', async () => {
+    queries.loadWorkPermits.mockResolvedValue({
+      locations: [{ ...location, active: false }], permits: [{ ...permit, status: 'closed', closed_at: permit.starts_at }],
+    });
+    setup('capitaine');
+    await screen.findByText('Aucun navire ni site accessible pour votre affectation.');
+    expect(screen.queryByRole('group', { name: 'Filtrer par navire' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Archives/ }));
+    fireEvent.click(screen.getByRole('button', { name: permit.title }));
+    expect(screen.getByRole('button', { name: 'Accident' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Nouveau permis' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Consulter la fiche' }));
+    expect(screen.getByRole('heading', { name: 'Permis clôturé · GOURY' })).toBeVisible();
   });
 
   it('conserve le format des réponses et permet de retirer le choix actif', async () => {

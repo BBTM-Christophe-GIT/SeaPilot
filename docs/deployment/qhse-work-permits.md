@@ -35,7 +35,9 @@ La migration initiale `20261105052516_qhse_work_permits.sql` crée le registre e
 
 ## Ruban, checklists et suppression
 
-Le ruban du module regroupe les commandes du registre et celles du permis sélectionné. Le bandeau illustré sélectionne le navire ou site affiché sur le plan. Les navires sont classés du plus long au plus court.
+Le ruban du module regroupe les commandes du registre et celles du permis sélectionné. Le bandeau illustré propose les unités actives accessibles pour la déclaration et les nouveaux permis. Les navires sont classés du plus long au plus court, puis viennent les quais. BBTM 2710, BR71, Écréhouel et Tamaris sont exclus du sélecteur même si leur fiche est active.
+
+Le registre vérifie le statut dans `vessels` pour les seuls identifiants autorisés par `list_work_permit_locations_with_lengths`. Une unité comme Hirondelle de la Manche dispose d’une seule vignette. Les déclarations des fiches de même type et de même nom restent regroupées sur le plan. Les permis et leurs droits de signature restent associés à leur identifiant d’origine, y compris dans les archives.
 
 Les checklists proposent les choix Oui, Non et Sans objet par question. Un clic sur le choix actif retire la réponse. Les catégories s’affichent sur une à trois colonnes selon l’espace disponible.
 

@@ -166,14 +166,6 @@
     color: var(--sp-text);
   }
 
-  html:root .app-shell .content-area :is(
-    .qhse-policy-document__search, .procedure-search, .action-control-queue-search label,
-    .lifting-search, .chem-search, .pharmacy-search, .reg-library__search, .ia-search
-  ):focus-within {
-    outline: 2px solid var(--sp-focus);
-    outline-offset: -1px;
-  }
-
   /* Shared record lists retain their inline status badges and selected documents. */
   html:root .app-shell .content-area :is(
     .action-fleet-asset, .lifting-item, .lifting-report-row, .pharmacy-category-section,

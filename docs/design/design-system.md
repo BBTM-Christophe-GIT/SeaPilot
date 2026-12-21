@@ -13,6 +13,10 @@ L’interface SeaPilot applique par défaut la charte Apple sur ordinateur, tabl
 
 Ajouter toute règle commune au socle et limiter les feuilles d’un module à la composition ou aux besoins de ce module. Les feuilles `apple-*.css` s’appliquent à l’écran. Pour les adaptations des anciens sélecteurs, cibler les composants concernés avec une spécificité qui reste valable après un chargement différé. L’[audit historique](./module-design-audit.md) recense les surfaces, sélecteurs et cas de test existants.
 
+### Focus des champs de recherche
+
+Une recherche présente un seul contour de focus de 2 px avec `--sp-focus`. Quand la loupe et le champ sans bordure sont côte à côte, le cadre commun porte ce contour. Quand le champ possède sa propre bordure, il conserve son contour de focus et le libellé reste sans contour. Vérifier la navigation au clavier et la saisie dans la page et dans les dialogues.
+
 ## Valeurs obligatoires pour l'interface
 
 | Élément | Règle |

@@ -62,6 +62,8 @@ export function throwPlanningDataError(operation: string, fallbackMessage: strin
     message = 'Le rythme ou les dates de la rotation sont invalides.';
   } else if (details.code === '42501' || /row-level security|permission denied/i.test(details.message)) {
     message = "Vous n'avez pas l'autorisation d'effectuer cette opération.";
+  } else if (details.code === '23503' && /^PLANNING_(GRID|BOARD)_PERSON_NOT_FOUND$/.test(details.message)) {
+    message = 'Ce marin est indisponible pour les dates sélectionnées. Vérifiez ses périodes d’emploi dans RH / Brevets.';
   } else if (details.code === '23503') {
     message = "Le navire ou le marin sélectionné n'existe plus. Actualisez le planning puis réessayez.";
   } else if (details.code === '23514' || details.code === '22007' || details.code === '22023') {

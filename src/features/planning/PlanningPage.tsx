@@ -84,6 +84,7 @@ import {
   isPlanningPersonEmployedDuring,
   isSedentaryPlanningFunction,
   normalizePlanningText,
+  planningEmploymentPeriodsDuring,
   planningReferenceMonthLabel,
   planningReferenceMonthRange,
   planningStatusDisplayLabel,
@@ -1050,9 +1051,14 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
       .sort((left, right) => formatPlanningPerson(left).localeCompare(formatPlanningPerson(right), 'fr'));
   }, [assignmentForm.endsOn, assignmentForm.startsOn, planningData.people, referenceMonthRange.start]);
   const eligibleBoardPeople = useMemo(
-    () => planningData.people
-      .filter((person) => isPlanningPersonEmployedDuring(person, referenceMonthRange))
-      .sort((left, right) => formatPlanningPerson(left).localeCompare(formatPlanningPerson(right), 'fr')),
+    () => planningData.people.flatMap((person) => {
+      const periods = planningEmploymentPeriodsDuring(person, referenceMonthRange);
+      if (!periods.length) return [];
+      const departureDetail = periods.filter((period) => period.departedOn)
+        .map((period) => [period.contractType?.trim(), `Départ ${formatPlanningDate(period.departedOn)}`].filter(Boolean).join(' · '))
+        .join(' / ');
+      return [{ ...person, departureDetail }];
+    }),
     [planningData.people, referenceMonthRange],
   );
   const crewListVessels = useMemo(
@@ -1370,6 +1376,16 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
     return hydratePlanningGridCells(cells, refreshed.assignments);
   }
 
+  function checkGridEmployment(cells: PlanningGridCell[]) {
+    const people = new Map(planningData.people.map((person) => [person.id, person]));
+    for (const { personId, workDate } of cells) {
+      const person = people.get(personId);
+      if (person && !isPlanningPersonEmployedDuring(person, { start: workDate, end: workDate })) {
+        throw new Error(`Le ${formatPlanningDate(workDate)} est hors des périodes d’emploi de ${formatPlanningPerson(person)}.`);
+      }
+    }
+  }
+
   async function persistPlanningGridCells(cells: PlanningGridCell[], message: string): Promise<boolean> {
     if (!cells.length || !canEditPlanning) return false;
     setIsSaving(true);
@@ -1377,6 +1393,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
     setErrorMessage(null);
     setStatusMessage(null);
     try {
+      checkGridEmployment(cells);
       await applyPlanningGridCells(effectiveClient, planningGridMutationCells(cells));
       const hydrated = await refreshPlanningGridData(cells);
       setSelectedGridCells(new Map(hydrated.map((cell) => [cell.key, cell])));
@@ -1536,6 +1553,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
     setIsSaving(true);
     setErrorMessage(null);
     try {
+      checkGridEmployment(targets);
       if (gridClipboard.mode === 'cut') {
         const targetKeys = new Set(targets.map((cell) => cell.key));
         const sources = gridClipboard.cells.filter((cell) => cell.assignmentId !== null && !targetKeys.has(cell.key));
@@ -1644,6 +1662,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
       setErrorMessage('Ce navire est indisponible. Actualisez le planning.');
       return;
     }
+    setErrorMessage(null);
     setEligiblePeopleDialog({ vesselId, vesselName: vessel.name, watchGroup });
   }
 
@@ -3388,7 +3407,7 @@ function PlanningDayStateDialog({ form, isSaving, onChange, onClose, onDelete, o
 
 function PlanningEligiblePeopleDialog({ state, people, referenceMonthLabel, isSaving, pendingId, onAdd, onAddGeneric, onClose, error }: {
   state: PlanningEligiblePeopleDialogState;
-  people: PlanningPerson[];
+  people: (PlanningPerson & { departureDetail: string })[];
   referenceMonthLabel: string;
   isSaving: boolean;
   pendingId: string | null;
@@ -3405,7 +3424,7 @@ function PlanningEligiblePeopleDialog({ state, people, referenceMonthLabel, isSa
     return [...usual, ...additional];
   }, [people]);
   const peopleByFunction = useMemo(() => {
-    const groups = new Map<string, PlanningPerson[]>();
+    const groups = new Map<string, typeof people>();
     people.forEach((person) => {
       const functionLabel = person.functionLabel.trim();
       if (!functionLabel) return;
@@ -3437,11 +3456,8 @@ function PlanningEligiblePeopleDialog({ state, people, referenceMonthLabel, isSa
           <header><h3 id={headingId}>{group.functionLabel}</h3><span>{group.people.length}</span></header>
           <div>{group.people.map((person) => {
             const isPending = pendingId === `departed-person-${person.id}`;
-            const departureDetail = person.departedOn
-              ? [person.contractType.trim(), `Départ ${formatPlanningDate(person.departedOn)}`].filter(Boolean).join(' · ')
-              : '';
             return <article aria-busy={isPending} key={person.id}>
-              <span><strong>{formatPlanningPerson(person)}</strong>{departureDetail ? <small>{departureDetail}</small> : null}</span>
+              <span><strong>{formatPlanningPerson(person)}</strong>{person.departureDetail ? <small>{person.departureDetail}</small> : null}</span>
               <button aria-label={`Ajouter ${formatPlanningPerson(person)}`} disabled={isSaving} onClick={() => onAdd(person)} type="button">{isPending ? 'Ajout…' : 'Ajouter'}</button>
             </article>;
           })}</div>
