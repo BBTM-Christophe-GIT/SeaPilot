@@ -1,0 +1,101 @@
+[
+  {
+    "name": "Extincteur poudre 6 kg (timonerie)",
+    "deck": "wh",
+    "x": 16.5,
+    "y": 8.62,
+    "z": 2.5,
+    "type": "poudre 6 kg",
+    "kind": "p6"
+  },
+  {
+    "name": "Extincteur CO₂ 5 kg (timonerie)",
+    "deck": "wh",
+    "x": 16.5,
+    "y": 8.62,
+    "z": -2.5,
+    "type": "CO₂ 5 kg",
+    "kind": "co5"
+  },
+  {
+    "name": "Extincteur poudre 6 kg (pont supérieur)",
+    "deck": "shelter",
+    "x": 15.2,
+    "y": 6.49,
+    "z": -1.6,
+    "type": "poudre 6 kg",
+    "kind": "p6"
+  },
+  {
+    "name": "Extincteur poudre 6 kg (coursive)",
+    "deck": "main",
+    "x": 20.586,
+    "y": 3.71,
+    "z": 0.9636,
+    "type": "poudre 6 kg",
+    "kind": "p6"
+  },
+  {
+    "name": "Extincteur CO₂ 2 kg (cuisine)",
+    "deck": "main",
+    "x": 16.2936,
+    "y": 3.71,
+    "z": 0.1752,
+    "type": "CO₂ 2 kg",
+    "kind": "c2"
+  },
+  {
+    "name": "Extincteur à mousse 6 l (salle de travail)",
+    "deck": "main",
+    "x": 8.5848,
+    "y": 3.71,
+    "z": 3.7668,
+    "type": "mousse 6 l",
+    "kind": "f6"
+  },
+  {
+    "name": "Extincteur à mousse 6 l (atelier)",
+    "deck": "main",
+    "x": 4.0296,
+    "y": 3.71,
+    "z": -2.19,
+    "type": "mousse 6 l",
+    "kind": "f6"
+  },
+  {
+    "name": "Extincteur poudre 6 kg (salle des machines)",
+    "deck": "below",
+    "x": 7.0,
+    "y": 0.92,
+    "z": -2.4,
+    "type": "poudre 6 kg",
+    "kind": "p6"
+  },
+  {
+    "name": "Extincteur CO₂ 5 kg (salle des machines)",
+    "deck": "below",
+    "x": 6.0,
+    "y": 0.92,
+    "z": 1.7,
+    "type": "CO₂ 5 kg",
+    "kind": "co5"
+  },
+  {
+    "name": "Extincteur à mousse 6 l (salle des machines n°1)",
+    "deck": "below",
+    "x": 10.8,
+    "y": 0.92,
+    "z": -2.6,
+    "type": "mousse 6 l",
+    "kind": "f6"
+  },
+  {
+    "name": "Extincteur à mousse 6 l (salle des machines n°2)",
+    "deck": "below",
+    "x": 6.1,
+    "y": 0.92,
+    "z": 2.6,
+    "type": "mousse 6 l",
+    "kind": "f6"
+  }
+]

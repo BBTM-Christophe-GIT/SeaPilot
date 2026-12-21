@@ -1190,6 +1190,18 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
     }
   }
 
+  function openContractProfile(personId: number, section: 'contract' | 'documents') {
+    // The contract selector also includes people hidden by the current roster filters.
+    if (!visiblePersonIds.has(personId)) {
+      if (!populationVisiblePeople.some(person => person.id === personId)) setRosterPopulation('all');
+      setSearchQuery('');
+      setFilters(EMPTY_FILTERS);
+    }
+    setSelectedPersonId(personId);
+    setProfileSectionRequest(current => ({ personId, section, revision: (current?.revision || 0) + 1 }));
+    setIsContractCreationOpen(false);
+  }
+
   function updateRosterPopulation(value: HrRosterPopulation) {
     const nextPopulationPeople = roleVisiblePeople.filter((person) => matchesRosterPopulation(person, value));
     setRosterPopulation(value);
@@ -1800,8 +1812,8 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
 
       {isContractCreationOpen && canManageEmploymentContracts(effectiveRoles) ? <EmploymentContractCreationDialog client={effectiveClient}
         people={roleVisiblePeople} initialPersonId={selectedPerson?.id} onClose={() => setIsContractCreationOpen(false)}
-        onOpenProfile={(personId) => { setSelectedPersonId(personId); setProfileSectionRequest(current => ({ personId, section: 'contract', revision: (current?.revision || 0) + 1 })); setIsContractCreationOpen(false); }}
-        onGenerated={(personId) => { setSelectedPersonId(personId); setProfileSectionRequest(current => ({ personId, section: 'documents', revision: (current?.revision || 0) + 1 })); setIsContractCreationOpen(false); }} /> : null}
+        onOpenProfile={(personId) => openContractProfile(personId, 'contract')}
+        onGenerated={(personId) => openContractProfile(personId, 'documents')} /> : null}
       {isSalaryGridOpen && canManageEmploymentContracts(effectiveRoles) ? <SalaryGridDialog client={effectiveClient}
         onClose={() => setIsSalaryGridOpen(false)} onSaved={() => setSalaryGridRefresh(value => value + 1)} /> : null}
 

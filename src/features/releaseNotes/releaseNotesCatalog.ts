@@ -165,6 +165,17 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
       'La signature affiche directement le nom du navire et présente l’adresse postale en texte simple. Si le téléphone et le mail du navire sont tous deux absents, elle reprend les coordonnées disponibles du capitaine de la bordée.',
     ],
   },
+  {
+    id: '3.155.0-qhse-events-at-sea',
+    version: '3.155.0',
+    publishedOn: '2026-12-21',
+    title: 'Évènements en mer',
+    changes: [
+      'Dans le menu QHSE, « Permis de Travaux » devient « Evènements QHSE ». Vous pouvez désormais y déclarer un accident, un presque accident ou une situation dangereuse.',
+      'Sur Goury, Suroît, Landemer, Le Rozel et l’Île de France, choisissez un pont pour afficher sa coupe en 3D. Cliquez sur le lieu de l’évènement ou des travaux, puis choisissez le type de déclaration ou « Nouveau permis ».',
+      'Dans la fiche, cliquez à nouveau sur la maquette pour déplacer le repère. Pour un permis, vous retrouvez les huit checklists, le tracé des zones d’exclusion et la signature du Capitaine.',
+    ],
+  },
 ];
 
 export function chronologicalNotes(notes: readonly ReleaseNote[]): ReleaseNote[] {

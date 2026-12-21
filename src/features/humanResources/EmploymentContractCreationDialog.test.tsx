@@ -41,7 +41,7 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('ribbon contract creation from recorded RH data', () => {
-  it('lists only current active staff while retaining future departures, current rehires, trainees and office staff', () => {
+  it('lists active profiles with a current or scheduled period once, including rehires, trainees and office staff', () => {
     const people = [
       person,
       { ...person, id: 8, lastName: 'FUTUR_DEPART', departedOn: '2026-11-05' },
@@ -55,18 +55,25 @@ describe('ribbon contract creation from recorded RH data', () => {
       ] },
       { ...person, id: 14, lastName: 'STAGIAIRE', functionLabel: 'Stagiaire', roleLabel: 'Stagiaire' },
       { ...person, id: 15, lastName: 'SEDENTAIRE', functionLabel: 'Président', roleLabel: 'Sédentaire' },
+      { ...person, id: 16, lastName: 'RETOUR', employmentPeriods: [
+        { hiredOn: '2026-01-01', departedOn: '2026-11-06', contractType: 'CDD', departureReason: '' },
+        { hiredOn: '2026-11-09', departedOn: '', contractType: 'CDI', departureReason: '' },
+      ] },
     ];
     render(<EmploymentContractCreationDialog client={client} people={people}
       onClose={vi.fn()} onOpenProfile={vi.fn()} onGenerated={vi.fn()} />);
     expect(within(screen.getByLabelText('Collaborateur')).getAllByRole('option').map(option => (option as HTMLOptionElement).value))
-      .toEqual(['', '7', '8', '13', '14', '15']);
+      .toEqual(['', '7', '8', '11', '13', '14', '15', '16']);
+    expect(screen.getByRole('option', { name: /EMBAUCHE_FUTURE/ })).toHaveTextContent('à partir du 05/11/2026');
+    expect(screen.getByRole('option', { name: /RETOUR/ })).toHaveTextContent('à partir du 09/11/2026');
     expect(loadEmploymentContractDetails).not.toHaveBeenCalled();
   });
 
   it.each([
     ['former staff', { departedOn: '2026-11-03' }],
     ['a departure today', { departedOn: '2026-11-04' }],
-    ['a future hire', { hiredOn: '2026-11-05' }],
+    ['a missing hire date', { hiredOn: '' }],
+    ['an archived future hire', { active: false, hiredOn: '2026-11-05' }],
     ['an archived profile', { active: false }],
   ] as const)('ignores an initial selection for %s without loading or generating a contract', (_label, patch) => {
     render(<EmploymentContractCreationDialog client={client} people={[{ ...person, ...patch }, { ...person, id: 8, lastName: 'CURRENT' }]}
@@ -80,13 +87,30 @@ describe('ribbon contract creation from recorded RH data', () => {
     expect(saveEmploymentContract).not.toHaveBeenCalled();
   });
 
-  it('explains when no current active collaborator can be selected', () => {
+  it('explains when no current or scheduled collaborator can be selected', () => {
     render(<EmploymentContractCreationDialog client={client} people={[{ ...person, active: false }]} initialPersonId={7}
       onClose={vi.fn()} onOpenProfile={vi.fn()} onGenerated={vi.fn()} />);
-    expect(screen.getByText('Aucun collaborateur en poste disponible.')).toBeInTheDocument();
+    expect(screen.getByText('Aucun collaborateur avec une période en cours ou à venir.')).toBeInTheDocument();
     expect(screen.getByLabelText('Collaborateur')).toBeDisabled();
     expect(loadEmploymentContractDetails).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Générer le PDF' })).not.toBeInTheDocument();
+  });
+
+  it('preselects a scheduled rehire and files the future CDD with its recorded dates and today’s signature', async () => {
+    const user = userEvent.setup();
+    const rehired = { ...person, departedOn: '2026-11-04', employmentPeriods: [
+      { hiredOn: '2026-12-01', departedOn: '2027-01-01', contractType: 'CDD', departureReason: '' },
+      { hiredOn: '2026-01-01', departedOn: '2026-11-04', contractType: 'CDI', departureReason: '' },
+    ] };
+    render(<EmploymentContractCreationDialog client={client} people={[rehired]} initialPersonId={7}
+      onClose={vi.fn()} onOpenProfile={vi.fn()} onGenerated={vi.fn()} />);
+    expect(screen.getByLabelText('Collaborateur')).toHaveValue('7');
+    await user.click(await screen.findByRole('button', { name: 'Générer le PDF' }));
+    await waitFor(() => expect(saveEmploymentContract).toHaveBeenCalledWith(client, expect.objectContaining({
+      personId: 7, contractType: 'CDD', inputData: expect.objectContaining({
+        startDate: '2026-12-01', endDate: '2026-12-31', signatureDate: '2026-11-04',
+      }),
+    })));
   });
 
   it('chooses a collaborator and directly generates the saved profile without copying its fields', async () => {

@@ -78,7 +78,7 @@ export const TOWING_PLAN_ROUTE = {
 export const APP_MODULES: AppModule[] = [
   { key: 'home', label: 'Accueil', family: 'Accueil', navigationKind: 'direct', allowedRoles: ALL_ROLES },
   { key: 'qhsePolicy', label: 'Politique QHSE', family: 'QHSE', navigationKind: 'submenu', allowedRoles: ALL_ROLES },
-  { key: 'workPermits', label: 'Permis de Travaux', family: 'QHSE', navigationKind: 'submenu', allowedRoles: ALL_ROLES },
+  { key: 'workPermits', label: 'Evènements QHSE', family: 'QHSE', navigationKind: 'submenu', allowedRoles: ALL_ROLES },
   { key: 'kpi', label: 'KPI', family: 'QHSE', navigationKind: 'submenu', allowedRoles: ALL_ROLES },
   { key: 'chemicals', label: 'Produits Chimiques', family: 'Registres', navigationKind: 'submenu', allowedRoles: ALL_ROLES },
   { key: 'emergencyExercises', label: 'Registre des Exercices', family: 'Registres', navigationKind: 'submenu', allowedRoles: ALL_ROLES },

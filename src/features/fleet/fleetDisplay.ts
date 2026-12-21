@@ -13,10 +13,15 @@ export function normalizeFleetName(name: string): string {
   return name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase().replace(/[–—-]/g, ' ').replace(/\s+/g, ' ');
 }
 
+// Les catalogues techniques omettent l’article. Préserver le nom métier dans les autres modules.
+export function fleetCatalogName(name: string): string {
+  return normalizeFleetName(name).replace(/^L['’] *(?=ILE DE FRANCE$)/, '');
+}
+
 // Fallbacks for imported records without dimensions. Source: BBTM fleet brochures.
 // A length entered in the vessel record always takes precedence.
 const BBTM_LENGTHS: Record<string, number> = {
-  GOURY: 30.62, LANDEMER: 19.5, 'LE ROZEL': 19.2, SUROIT: 18.6,
+  GOURY: 30.62, 'ILE DE FRANCE': 22, LANDEMER: 19.5, 'LE ROZEL': 19.2, SUROIT: 18.6,
   KROKDUR: 15, 'HIRONDELLE DE LA MANCHE': 11.98, 'HOLENN EUSA': 6.9,
 };
 
@@ -34,7 +39,7 @@ export function fleetDisplayName(asset: FleetDisplayAsset): string {
 
 export function fleetLength(asset: FleetDisplayAsset): number {
   const parsed = Number.parseFloat(String(asset.lengthOverall ?? asset.length_overall ?? '').replace(',', '.'));
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : BBTM_LENGTHS[normalizeFleetName(asset.name)] ?? 0;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : BBTM_LENGTHS[fleetCatalogName(asset.name)] ?? 0;
 }
 
 export function compareFleetAssets(a: FleetDisplayAsset, b: FleetDisplayAsset): number {
@@ -51,6 +56,6 @@ export function compareFleetNames(a: string, b: string): number {
 export function fleetIllustration(asset: FleetDisplayAsset, thumbnail?: string): string {
   if (thumbnail) return thumbnail;
   if (fleetAssetKind(asset) === 'office') return '/action-plan/offices.png';
-  const photo = BBTM_FLEET_PHOTOS.find((item) => normalizeFleetName(item.name) === normalizeFleetName(asset.name));
+  const photo = BBTM_FLEET_PHOTOS.find((item) => fleetCatalogName(item.name) === fleetCatalogName(asset.name));
   return photo ? fleetCatalogThumbnailPath(photo) : '';
 }

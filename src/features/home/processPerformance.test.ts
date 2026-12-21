@@ -139,6 +139,8 @@ describe('process performance evidence and scoring', () => {
     const result = buildProcessPerformance(sources({ purchases: [
       { ...base, id: 1, status: 'À traiter' }, { ...base, id: 2, status: 'En cours', ordered_on: '2026-10-20' },
       { ...base, id: 3, status: 'Réception', expected_delivery_on: '2026-10-20' }, { ...base, id: 4, status: 'Traitée', received_on: '2026-10-21' },
+      { ...base, id: 5, status: 'Annulée', expected_delivery_on: '2026-10-20' },
+      { ...base, id: 6, status: 'Annulée', received_on: '2026-10-21' },
     ] }), TODAY).find((item) => item.key === 'purchases')!;
     expect(result.score).toBe(40);
     expect(result.tasks.map((task) => task.state)).toEqual(['overdue', 'unplanned', 'in_progress']);

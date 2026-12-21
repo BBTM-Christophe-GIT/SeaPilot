@@ -294,6 +294,7 @@ function purchases(sources: ProcessPerformanceSources, today: string): ProcessPe
   for (const row of sources.purchases || []) {
     const stage = derivePurchaseRequestStage({ status: row.status || '', expectedDeliveryOn: row.expected_delivery_on || '',
       orderedOn: row.ordered_on || '', receivedOn: row.received_on || '' });
+    if (stage === 'cancelled') continue;
     const rejected = isPurchaseRequestRejected({ approvalStatus: row.approval_status || '' });
     const closed = stage === 'completed' || rejected;
     if (closed && !(row.requested_on || '').startsWith(`${year}-`)) continue;

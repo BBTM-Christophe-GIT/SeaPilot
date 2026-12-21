@@ -46,6 +46,8 @@ begin
     (company, vessel, null, 'Ordered', 'En cours', null, today, today + 1, today, null),
     (company, vessel, null, 'Completed this year', 'Traitée', null, today, null, null, null),
     (company, vessel, null, 'Rejected this year', 'À traiter', 'Refusée', today, null, null, null),
+    (company, vessel, null, 'Cancelled after receipt', 'Annulée', 'Approuvée', today, null, today, today),
+    (company, vessel, null, 'Cancelled before approval', 'Annulée', null, today, today - 1, null, null),
     (company, vessel, null, 'Old completed excluded', 'Terminée', null, '2025-12-01', null, null, null),
     (company, vessel, null, 'Old open still overdue', 'Réception', null, '2025-12-01', today - 1, null, null),
     (company, empty_vessel, legacy_label, 'Explicit ID wins', 'Traitée', null, today, null, null, null),

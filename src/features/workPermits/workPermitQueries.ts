@@ -14,13 +14,17 @@ export type PlanPoint = { x: number; y: number };
 export type ExclusionZone = { planKey: string; points: PlanPoint[] };
 export type PermitAction = 'sign' | 'pause' | 'resume' | 'close';
 
-export interface PermitValues {
+export interface EventLocation {
   title: string;
-  permit_type: string;
   plan_key: string | null;
   zone: string;
   point_x: number | null;
   point_y: number | null;
+  point_height?: number | null;
+}
+
+export interface PermitValues extends EventLocation {
+  permit_type: string;
   starts_at: string;
   exclusion_zones: ExclusionZone[];
   checklist_answers: PermitAnswers;
@@ -41,12 +45,45 @@ export interface WorkPermit extends PermitValues {
   updated_at: string;
 }
 
-const columns = 'id,vessel_id,status,title,permit_type,plan_key,zone,point_x,point_y,starts_at,ends_at,paused_at,paused_seconds,pause_history,exclusion_zones,checklist_answers,closing_answers,captain_signed_at,captain_signer_name,closed_at,updated_at';
+const columns = 'id,vessel_id,status,title,permit_type,plan_key,zone,point_x,point_y,point_height,starts_at,ends_at,paused_at,paused_seconds,pause_history,exclusion_zones,checklist_answers,closing_answers,captain_signed_at,captain_signer_name,closed_at,updated_at';
+
+export type EventKind = 'accident' | 'near_miss' | 'hazard';
+export interface QhseEventValues extends EventLocation {
+  kind: EventKind;
+  description: string;
+  occurred_at: string;
+}
+
+export interface QhseEvent extends QhseEventValues {
+  id: string;
+  vessel_id: number;
+}
+
+const eventColumns = 'id,vessel_id,title,kind,description,occurred_at,zone,plan_key,point_x,point_y,point_height';
+
+async function loadEvents(client: SupabaseClient) {
+  const events: QhseEvent[] = [];
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await client.from('qhse_events').select(eventColumns)
+      .order('occurred_at', { ascending: false }).order('id').range(offset, offset + 499);
+    if (error) throw new Error(error.message);
+    events.push(...(data ?? []) as QhseEvent[]);
+    if (!data || data.length < 500) return events;
+  }
+}
+
+export async function saveEvent(client: SupabaseClient, vesselId: number, values: QhseEventValues) {
+  const { data, error } = await client.from('qhse_events').insert({ ...values, vessel_id: vesselId })
+    .select(eventColumns).maybeSingle();
+  if (error || !data) throw new Error(error?.message ?? 'Enregistrement impossible.');
+  return data as QhseEvent;
+}
 
 export async function loadWorkPermits(client: SupabaseClient) {
-  const [locations, permits] = await Promise.all([
+  const [locations, permits, events] = await Promise.all([
     client.rpc('list_work_permit_locations_with_lengths'),
     client.from('qhse_work_permits').select(columns).order('starts_at').order('id').range(0, 499),
+    loadEvents(client),
   ]);
   if (locations.error) throw new Error(locations.error.message);
   if (permits.error) throw new Error(permits.error.message);
@@ -57,7 +94,7 @@ export async function loadWorkPermits(client: SupabaseClient) {
     if (page.error) throw new Error(page.error.message);
     list.push(...(page.data ?? []) as WorkPermit[]);
   }
-  return { locations: (locations.data ?? []) as PermitLocation[], permits: list };
+  return { locations: (locations.data ?? []) as PermitLocation[], permits: list, events };
 }
 
 export async function saveWorkPermit(client: SupabaseClient, locationId: number, values: Partial<PermitValues>, current?: WorkPermit) {

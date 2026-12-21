@@ -1,0 +1,65 @@
+import type { Group } from 'three';
+import { fleetCatalogName } from '../fleet/fleetDisplay';
+import type { PlanPoint } from './workPermitQueries';
+
+export interface Deck {
+  key: string;
+  label: string;
+  y: number;
+  cut: number;
+  draw?: (x: number) => number;
+}
+
+export interface ShipModel {
+  levels: Deck[];
+  buildShip(): Group;
+}
+
+const loaders: Record<string, () => Promise<ShipModel>> = {
+  'YARD LE HAVRE': () => import('./models/yard'),
+  'YARD DU HAVRE': () => import('./models/yard'),
+  GOURY: () => import('./models/goury.js'),
+  SUROIT: () => import('./models/suroit.js'),
+  LANDEMER: () => import('./models/landemer.js'),
+  'LE ROZEL': () => import('./models/rozel'),
+  'ILE DE FRANCE': () => import('./models/ileDeFrance'),
+};
+
+export function shipLoader(name: string) {
+  const vessel = fleetCatalogName(name);
+  return Object.hasOwn(loaders, vessel) ? loaders[vessel] : undefined;
+}
+
+// Repère fixe en mètres, indépendant du cadrage et des accessoires de chaque maquette.
+// Les deux axes horizontaux restent au format normalisé des plans historiques.
+export function planPoint(x: number, z: number): PlanPoint {
+  return { x: (x + 5) / 45, y: (z + 10) / 20 };
+}
+
+export function shipPosition(point: PlanPoint, deck: Deck, height?: number | null) {
+  const x = point.x * 45 - 5;
+  return { x, y: height ?? deck.draw?.(x) ?? deck.y, z: point.y * 20 - 10 };
+}
+
+export interface ShipPin {
+  id: string;
+  label: string;
+  key: string;
+  point: PlanPoint;
+  height?: number | null;
+  selected?: boolean;
+  incident?: boolean;
+  approximate?: boolean;
+}
+
+export interface ShipHit {
+  name: string;
+  key: string;
+  point: PlanPoint;
+  height: number;
+}
+
+export interface PlanSelection {
+  level: string;
+  hit?: ShipHit;
+}

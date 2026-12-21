@@ -294,5 +294,46 @@ select is((select count(*) from public.qhse_work_permits where title = 'Permit f
   'The deleted permit no longer appears in archives');
 select is((select count(*) from public.qhse_work_permits where title = 'Permit fixture Yard'), 1::bigint,
   'The other permit is preserved');
+select is(private.qhse_plan_keys((select id from permit_test_locations where label = 'YARD - Le Havre')),
+  array['yard-3d','3d-main'], 'The yard supports its legacy pins and the single interactive quay level');
+select lives_ok($q$
+  insert into public.qhse_events(vessel_id, kind, title, description, occurred_at, zone, plan_key, point_x, point_y, point_height)
+  select id, 'hazard', 'Essai', 'Description', current_timestamp, 'Quai', '3d-main', .45, .32, 0
+  from permit_test_locations where label = 'YARD - Le Havre'
+$q$, 'The quay accepts a ground-level event on its 3D model');
+select throws_ok($q$
+  insert into public.qhse_events(vessel_id, kind, title, description, occurred_at, zone, plan_key, point_x, point_y, point_height)
+  select id, 'hazard', 'Essai', 'Description', current_timestamp, 'Quai', '3d-below', .45, .32, 0
+  from permit_test_locations where label = 'YARD - Le Havre'
+$q$, '42501', null, 'The quay rejects a lower deck that exists only on vessels');
+select set_config('request.jwt.claim.sub', (select actor::text from permit_test_actors where label = 'marin'), true);
+select lives_ok($q$
+  insert into public.qhse_events(vessel_id, kind, title, description, occurred_at, zone, plan_key, point_x, point_y, point_height)
+  select l.id, k, 'Essai', 'Description', current_timestamp, 'Machine', '3d-below', .45, .32, .95
+  from permit_test_locations l cross join unnest(array['accident','near_miss','hazard']) k
+  where l.label = 'GOURY'
+$q$, 'Assigned crew can report all three kinds without a permit');
+select is((select count(*) from public.qhse_events), 3::bigint, 'Crew can read their site register');
+select throws_ok($q$
+  insert into public.qhse_events(vessel_id, kind, title, description, occurred_at, zone)
+  select id, 'hazard', 'Essai', 'Description', current_timestamp, 'Quai' from permit_test_locations where label = 'YARD - Le Havre'
+$q$, '42501', null, 'Crew cannot file an event at another site');
+select throws_ok($q$
+  insert into public.qhse_events(vessel_id, kind, title, description, occurred_at, zone, plan_key, point_x, point_y, point_height)
+  select id, 'hazard', 'Essai', 'Description', current_timestamp, 'Pont', '3d-bridge', .45, .32, 3.8
+  from permit_test_locations where label = 'GOURY'
+$q$, '42501', null, 'A deck of another model cannot be used');
+select lives_ok($q$
+  insert into public.qhse_work_permits(vessel_id, title, permit_type, zone, starts_at, plan_key, point_x, point_y, point_height, exclusion_zones)
+  select id, 'Essai 3D', 'point-chaud', 'Cuisine', current_timestamp, '3d-main', .45, .32, 3.85,
+  '[{"planKey":"3d-shelter","points":[{"x":0,"y":0},{"x":0.5,"y":0},{"x":0.25,"y":0.5}]}]'::jsonb
+  from permit_test_locations where label = 'GOURY'
+$q$, 'A permit can carry a 3D marker and a zone on another deck');
+select is((select point_height from public.qhse_work_permits where title = 'Essai 3D'), 3.85::double precision,
+  'The marker retains its height');
+select set_config('request.jwt.claim.sub', (select actor::text from permit_test_actors where label = 'unassigned'), true);
+select is((select count(*) from public.qhse_events), 0::bigint, 'No access without confirmed assignment');
+select set_config('request.jwt.claim.sub', (select actor::text from permit_test_actors where label = 'foreign-admin'), true);
+select is((select count(*) from public.qhse_events), 0::bigint, 'Events are isolated by company');
 select * from finish();
 rollback;
