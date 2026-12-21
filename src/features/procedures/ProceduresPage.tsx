@@ -77,7 +77,7 @@ import { procedureAppliesToVessel } from './procedureList';
 import { procedureDisplayTitle } from './procedureDisplay';
 import { CHAPTERS, ISM_CHAPTER_THEMES, chapterKey, type ProcedureChapterKey } from './procedureChapters';
 import { createProcedureTemplateFile } from './procedureTemplate';
-import { createProcedureFileStore, procedureDriveFilename, PROCEDURE_IMPORT_TYPES, showProcedureBlob, type ProcedureFileStore } from './procedureDriveFiles';
+import { createProcedureFileStore, procedureDriveFilename, procedureFileSizeError, PROCEDURE_IMPORT_TYPES, PROCEDURE_LIMIT_MB, showProcedureBlob, type ProcedureFileStore } from './procedureDriveFiles';
 
 interface ProceduresPageProps {
   client?: SupabaseClient;
@@ -253,6 +253,7 @@ function ProcedureEditor({ procedure, procedures, projectOptions, vesselOptions,
   const [file, setFile] = useState<File | null>(null);
   const [fromTemplate, setFromTemplate] = useState(false);
   const [fileError, setFileError] = useState('');
+  const sizeError = file ? procedureFileSizeError(file.size) : '';
   const [tagsValue, setTagsValue] = useState(() => procedure?.tags.join(', ') || '');
   const generatedProcedureCode = buildProcedureCode(form.theme, form.documentNumber, form.versionLabel);
   const annualReviewDueOn = form.annualReview ? getAnnualReviewDueDate(form.diffusionOn) : '';
@@ -284,7 +285,7 @@ function ProcedureEditor({ procedure, procedures, projectOptions, vesselOptions,
   }
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || numberTaken) return;
+    if (saving || numberTaken || sizeError) return;
     setFileError('');
     const versionLabel = form.versionLabel.trim().toUpperCase();
     try {
@@ -347,11 +348,20 @@ function ProcedureEditor({ procedure, procedures, projectOptions, vesselOptions,
           </section>
           {!fromTemplate ? <section className="procedure-form-section procedure-file-section" aria-labelledby="procedure-file-title">
             <header><Upload aria-hidden="true" size={18} /><div><h3 id="procedure-file-title">Importer un fichier</h3><p>Google Drive synchronisé · dossier Procedures</p></div></header>
-            <label className="procedure-file-field"><span>{procedure ? 'Nouveau fichier (facultatif)' : 'Fichier à importer'}</span><input aria-label={procedure ? 'Nouveau fichier (facultatif)' : 'Fichier à importer'} accept={PROCEDURE_IMPORT_TYPES} required={!procedure} type="file" onChange={event => setFile(event.target.files?.[0] || null)} /><small>{file?.name || procedure?.fileName || 'Word, Excel, PowerPoint, OpenDocument, texte ou PDF · 25 Mo max.'}</small></label>
+            <label className="procedure-file-field">
+              <span>{procedure ? 'Nouveau fichier (facultatif)' : 'Fichier à importer'}</span>
+              <input aria-label={procedure ? 'Nouveau fichier (facultatif)' : 'Fichier à importer'}
+                aria-describedby="procedure-file-hint" aria-invalid={!!sizeError}
+                accept={PROCEDURE_IMPORT_TYPES} required={!procedure} type="file" onChange={event => {
+                  setFile(event.target.files?.[0] || null);
+                  setFileError('');
+                }} />
+              <small id="procedure-file-hint">{!file && procedure?.fileName ? procedure.fileName : 'Word, Excel, PowerPoint, OpenDocument, texte ou PDF'} · {PROCEDURE_LIMIT_MB} Mo max.</small>
+            </label>
           </section> : null}
-          {fileError ? <p className="form-error" role="alert">{fileError}</p> : null}
+          {sizeError || fileError ? <p className="form-error" role="alert">{sizeError || fileError}</p> : null}
         </div>
-        <footer><button className="procedure-button-secondary" disabled={saving} onClick={onClose} type="button">Annuler</button><button className="procedure-button-primary" disabled={saving || numberTaken} type="submit">{saving ? 'Enregistrement…' : fromTemplate ? 'Ouvrir' : 'Enregistrer'}</button></footer>
+        <footer><button className="procedure-button-secondary" disabled={saving} onClick={onClose} type="button">Annuler</button><button className="procedure-button-primary" disabled={saving || numberTaken || !!sizeError} type="submit">{saving ? 'Enregistrement…' : fromTemplate ? 'Ouvrir' : 'Enregistrer'}</button></footer>
       </form>
     </section>
   </div>;

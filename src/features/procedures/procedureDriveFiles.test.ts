@@ -1,6 +1,6 @@
 import { createHash, webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createProcedureFileStore, procedureDriveFilename } from './procedureDriveFiles';
+import { createProcedureFileStore, procedureDriveFilename, procedureFileSizeError } from './procedureDriveFiles';
 import type { ProcedureInput, ProcedureRecord, PublishedProcedureRecord } from './procedureQueries';
 import { hasDocumentBlobFile } from '../documents/documentBlobStorage';
 import { installDocumentDriveStorage } from '../documents/documentDriveStorage';
@@ -70,12 +70,32 @@ describe('synchronized procedure files', () => {
       await expect(createProcedureFileStore(client).write(input, file, session)).rejects.toThrow('ne correspond');
     }
   });
+  it('accepts through 30 MiB inclusive and requires the new launcher only above 25 MiB', async () => {
+    for (const size of [1, 25 * 1024 * 1024, 25 * 1024 * 1024 + 1, 30 * 1024 * 1024]) {
+      expect(procedureFileSizeError(size)).toBe('');
+    }
+    const store = createProcedureFileStore(client);
+    const large = new File(['large'], 'large.pdf');
+    Object.defineProperty(large, 'size', { value: 25 * 1024 * 1024 + 1 });
+    const outdated = { ...session, version: '2.7.0' };
+    await expect(store.write(input, large, outdated)).rejects.toThrow('lanceur Windows 2.8');
+    bridge.connect.mockResolvedValue(outdated);
+    const record = { ...input, id: 42, sizeBytes: large.size } as ProcedureRecord;
+    await expect(store.publish(record)).rejects.toThrow('lanceur Windows 2.8');
+    expect(bridge.request).not.toHaveBeenCalled();
+    bridge.connect.mockResolvedValue({ ...session, version: '2.8.0' });
+    const receipt = { path: procedureDriveFilename(input, '.pdf'), bytes: 30 * 1024 * 1024, sha256: hash };
+    bridge.request.mockResolvedValue(receipt);
+    await expect(store.publish(record)).resolves.toEqual(receipt);
+    bridge.request.mockResolvedValue({ ...receipt, bytes: receipt.bytes + 1 });
+    await expect(store.publish(record)).rejects.toThrow('vérifiée');
+  });
   it('rejects empty and oversized imports before contacting the bridge', async () => {
     const store = createProcedureFileStore(client);
-    await expect(store.write(input, new File([], 'empty.docx'), session)).rejects.toThrow('25 Mo');
+    await expect(store.write(input, new File([], 'empty.docx'), session)).rejects.toThrow('30 Mo');
     const large = new File(['large'], 'large.docx');
-    Object.defineProperty(large, 'size', { value: 26 * 1024 * 1024 });
-    await expect(store.write(input, large, session)).rejects.toThrow('25 Mo');
+    Object.defineProperty(large, 'size', { value: 30 * 1024 * 1024 + 1 });
+    await expect(store.write(input, large, session)).rejects.toThrow('30 Mo');
     expect(bridge.request).not.toHaveBeenCalled();
   });
   it('requests conversion by procedure ID and requires the expected PDF receipt', async () => {

@@ -1,6 +1,6 @@
 begin;
 
-select plan(20);
+select plan(29);
 
 select has_column('public', 'procedures', 'source_google_drive_file_id', 'Drive IDs belong to private source metadata');
 select has_column('public', 'procedures', 'source_google_drive_path', 'Sources retain a per-workstation relative path');
@@ -146,6 +146,56 @@ select is((select count(*)::integer from public.procedures where procedure_code 
 select is((select count(*)::integer from public.published_procedures where procedure_code = 'TST 9001-A'), 1, 'marin sees only the complete published PDF record');
 select is((select count(*)::integer from storage.objects where bucket_id = 'procedure-documents' and name like '%qsms-%'), 1, 'marin reads only the linked published PDF object');
 select is((select count(*)::integer from storage.objects where bucket_id = 'procedure-documents' and name = 'published/test/qsms-unlinked.pdf'), 0, 'marin cannot read an unlinked PDF object');
+
+-- Synchronized procedure sources, direct publication and verified Blob uploads
+-- use the same inclusive 30 MiB ceiling.
+select set_config('request.jwt.claim.sub', '7a000000-0000-0000-0000-000000000001', true);
+select lives_ok(
+  $$insert into public.procedures (procedure_code, title, status, source_label, theme, document_number,
+      version_label, source_google_drive_path, source_file_name, source_mime_type, source_size_bytes)
+    values ('TST 9002-A', 'Drive limit', 'draft', 'test', 'TST', '9002', 'A',
+      'TST 9002 A - Drive limit.pdf', 'TST 9002 A - Drive limit.pdf', 'application/pdf', 31457280)$$,
+  'an administrator can import a synchronized 30 MiB PDF'
+);
+select throws_ok(
+  $$update public.procedures set source_size_bytes = 31457281 where procedure_code = 'TST 9002-A'$$,
+  '23514', null, 'a replacement one byte over the source limit is rejected'
+);
+select throws_ok(
+  $$update public.procedures set source_size_bytes = 0 where procedure_code = 'TST 9002-A'$$,
+  '23514', null, 'an empty source is still rejected'
+);
+select throws_ok(
+  $$select public.publish_procedure_drive(p.id, public.procedure_drive_pdf_name(p), 31457281, repeat('a',64))
+    from public.procedures p where p.procedure_code = 'TST 9002-A'$$,
+  'P0001', 'Recu PDF invalide', 'direct publication rejects 30 MiB plus one byte'
+);
+select is(
+  (select (public.publish_procedure_drive(p.id, public.procedure_drive_pdf_name(p), 31457280, repeat('a',64))).size_bytes
+    from public.procedures p where p.procedure_code = 'TST 9001-A'),
+  31457280::bigint, 'direct publication accepts exactly 30 MiB'
+);
+select throws_ok(
+  $$select public.prepare_procedure_blob_publication(p.id, public.procedure_drive_pdf_name(p), 31457281, repeat('b',64))
+    from public.procedures p where p.procedure_code = 'TST 9002-A'$$,
+  '22023', null, 'Blob preparation rejects 30 MiB plus one byte'
+);
+select is(
+  (select (public.prepare_procedure_blob_publication(p.id, public.procedure_drive_pdf_name(p), 31457280, repeat('b',64))).status
+    from public.procedures p where p.procedure_code = 'TST 9002-A'),
+  'draft', 'a 30 MiB receipt creates a draft pending verification'
+);
+select is(
+  (select (public.document_blob_upload_scope('procedure-publications-drive', p.id::text, p.file_name,
+    'application/pdf', 31457280, repeat('b',64))->>'bytes')::bigint
+    from public.published_procedures p where p.procedure_code = 'TST 9002-A'),
+  31457280::bigint, 'the Blob upload reservation accepts the full 30 MiB'
+);
+reset role;
+select throws_ok(
+  $$update public.published_procedures set size_bytes = 31457281 where procedure_code = 'TST 9002-A'$$,
+  '23514', null, 'the publication table rejects oversized Drive receipts independently of the RPC'
+);
 
 select * from finish();
 rollback;

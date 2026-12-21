@@ -7,7 +7,7 @@ Les anciennes publications Supabase restent consultables.
 ## Installation et dossiers automatiques
 
 1. Installer Google Drive pour ordinateur et connecter le compte autorisé.
-2. Télécharger le lanceur **2.3** depuis **Administration → Documents et Google
+2. Télécharger le lanceur **2.8.0** depuis **Administration → Documents et Google
    Drive**, extraire l'archive et exécuter `Installer.cmd` sur chaque PC.
 3. Configurer seulement la racine, par exemple `G:\Mon Drive\SeaPilot`.
 
@@ -34,8 +34,18 @@ Le thème suit le chapitre ISM selon la correspondance documentée dans
 
 **Importer un fichier** copie directement le fichier dans `Procedures`, avec le
 même nommage et son extension d'origine. Formats : DOC/DOCX, XLS/XLSX, PPT/PPTX,
-ODT/ODS/ODP, TXT et PDF, entre 1 octet et 25 Mo. Aucun choix de stockage, lien
+ODT/ODS/ODP, TXT et PDF, entre 1 octet et 30 Mo inclus par fichier. Aucun choix de stockage, lien
 Google ou chemin manuel n'est demandé.
+
+Pour importer ou remplacer une source de plus de 25 Mo, installer le lanceur
+Windows 2.8.0 ou ultérieur. Les anciennes versions à partir de la 2.3 restent
+compatibles jusqu’à 25 Mo. Le PDF destiné à la publication peut également
+atteindre 30 Mo (31 457 280 octets). Ce plafond est propre aux procédures.
+
+Déployer la migration `20261221102212_procedure_drive_30_mib.sql` avant la
+version 3.156.0 de SeaPilot. Elle met à jour les contrôles des fichiers
+synchronisés, des reçus de publication et du téléversement des PDF dans Blob.
+Les documents historiques restent consultables.
 
 L'ouverture des sources utilise le document enregistré autorisé par le serveur.
 Un fichier différent portant le même nom n'est jamais écrasé : modifier la
