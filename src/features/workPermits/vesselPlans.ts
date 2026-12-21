@@ -1,5 +1,5 @@
 import type { Group } from 'three';
-import { normalizeFleetName } from '../fleet/fleetDisplay';
+import { fleetCatalogName } from '../fleet/fleetDisplay';
 import type { PlanPoint } from './workPermitQueries';
 
 export interface Deck {
@@ -24,7 +24,7 @@ const loaders: Record<string, () => Promise<ShipModel>> = {
 };
 
 export function shipLoader(name: string) {
-  const vessel = normalizeFleetName(name);
+  const vessel = fleetCatalogName(name);
   return Object.hasOwn(loaders, vessel) ? loaders[vessel] : undefined;
 }
 

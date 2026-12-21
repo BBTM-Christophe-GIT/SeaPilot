@@ -1,4 +1,4 @@
-import { compareFleetAssets, fleetLength, normalizeFleetName } from '../fleet/fleetDisplay';
+import { compareFleetAssets, fleetLength, fleetCatalogName } from '../fleet/fleetDisplay';
 import { planningDateFromTimestamp } from '../planning/planningDates';
 import type { PermitLocation } from '../workPermits/workPermitQueries';
 
@@ -19,7 +19,7 @@ const validText = (value: unknown, limit: number) => typeof value === 'string' &
 
 // Same keys as private.qhse_plan_keys, without eagerly loading 3D assets in the app shell.
 function planKeys(name: string) {
-  switch (normalizeFleetName(name).replace(/^L['’] */, '')) {
+  switch (fleetCatalogName(name)) {
     case 'GOURY': return ['pont-principal', 'pont-superieur', 'sous-pont-principal', 'profil', '3d-wh', '3d-shelter', '3d-main', '3d-below'];
     case 'YARD LE HAVRE': case 'YARD DU HAVRE': return ['yard-3d'];
     case 'SUROIT': case 'LE ROZEL': return ['3d-top', '3d-bridge', '3d-main', '3d-below'];
