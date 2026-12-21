@@ -22,7 +22,7 @@ describe('disciplinary role and UI workflows', () => {
       data: initialForm(person), letter: null, updated_at: '2026-09-15T12:00:00Z', issuer_id: 'fixture-user', workflow_status: 'draft' } as DisciplinaryCase;
     const load = vi.spyOn(queries, 'fetchDisciplinaryData').mockResolvedValue({ people: [person], cases: [record], reviewers: [], actorId: 'fixture-user' });
     const docs = vi.spyOn(queries, 'fetchDisciplinaryDocuments').mockResolvedValue([]);
-    const review = vi.spyOn(workflow, 'fetchCollaboration').mockResolvedValue(workflow.EMPTY_COLLABORATION);
+    const history = vi.spyOn(workflow, 'fetchCaseHistory').mockResolvedValue(workflow.EMPTY_CASE_HISTORY);
     const register = vi.spyOn(queries, 'registerDisciplinaryDocument').mockImplementation(async (_client, metadata) => ({ ...metadata, created_at: '2026-09-15T12:00:00Z' }));
     const connect = vi.spyOn(launcher, 'connectLocalDrive');
     const upload = vi.fn().mockResolvedValue({ error: null });
@@ -45,7 +45,7 @@ describe('disciplinary role and UI workflows', () => {
       expect(open).toHaveBeenCalledWith('', '_blank');
       await waitFor(() => expect(popup.location.replace).toHaveBeenCalledWith('https://example/fresh'));
       expect(createSignedUrl).toHaveBeenCalledWith(expect.any(String), 120);
-    } finally { [load, docs, review, register, connect, open].forEach(spy => spy.mockRestore()); }
+    } finally { [load, docs, history, register, connect, open].forEach(spy => spy.mockRestore()); }
   });
   it.each(['armement', 'capitaine', 'marin'] as const)('blocks the real %s profile before loading any data', (role) => {
     const client = renderPage(role);
@@ -71,7 +71,7 @@ describe('disciplinary role and UI workflows', () => {
     const body = screen.getByRole('textbox', { name: 'Corps du courrier modifiable' });
     expect(body.querySelector('strong')).toHaveTextContent('Constat factuel de test.');
     expect(body.querySelector('li')).toHaveTextContent('Observation datée');
-    expect(body).toHaveTextContent('ne constitue pas un fondement de dépistage des stupéfiants');
+    expect(body).toHaveTextContent('Les signes observés ne permettent pas, à eux seuls, de conclure');
     expect(screen.getByLabelText('Prénom et NOM de l’émetteur')).toHaveDisplayValue('Marie DIRECTION');
     expect(screen.getByText(`Cherbourg-en-Cotentin, le ${new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris' }).format(new Date())}`)).toBeInTheDocument();
     await user.clear(body); await user.type(body, 'Texte modifié par la direction.');

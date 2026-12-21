@@ -29,6 +29,31 @@ describe('employment history editor', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('indicateurs RH sont recalculés');
   });
 
+  it('keeps Avenant on the first period when saved and reopened without changing its dates', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    const period = { hiredOn: '2026-06-15', departedOn: '2026-12-31', contractType: 'CDD', departureReason: '' };
+    const source = { ...row, hired_on: period.hiredOn, departed_on: period.departedOn, contract_type: 'CDD', departure_reason: '' };
+    const amended = { ...period, contractType: 'Avenant' };
+    const single = vi.fn().mockResolvedValue({ data: { ...source, contract_type: 'Avenant', employment_periods: [amended] }, error: null });
+    const update = vi.fn().mockReturnValue({ eq: () => ({ select: () => ({ single }) }) });
+    const client = { from: () => ({ update }) };
+    const { rerender } = render(<EmploymentPeriodsPanel client={client as never} person={mapPersonRows([source as never])[0]} canEdit onSaved={onSaved} />);
+    await user.click(screen.getByRole('button', { name: 'Gérer les périodes' }));
+    const first = screen.getByRole('combobox', { name: 'Contrat · période 1' });
+    expect(first).toHaveValue('CDD');
+    await user.selectOptions(first, 'Avenant');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer les périodes' }));
+    expect(update).toHaveBeenCalledWith({ employment_periods: [amended] });
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ contractType: 'Avenant', employmentPeriods: [amended] }));
+    rerender(<EmploymentPeriodsPanel client={client as never} person={onSaved.mock.calls[0][0]} canEdit onSaved={onSaved} />);
+    expect(screen.getByText('Avenant')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Gérer les périodes' }));
+    expect(screen.getByRole('combobox', { name: 'Contrat · période 1' })).toHaveValue('Avenant');
+    await user.click(screen.getByRole('button', { name: 'Ajouter une réembauche' }));
+    expect(screen.getByRole('combobox', { name: 'Contrat · période 2' })).toHaveValue('Avenant');
+  });
+
   it('does not expose employment editing to a read-only profile', () => {
     render(<EmploymentPeriodsPanel client={{} as never} person={mapPersonRows([row as never])[0]} canEdit={false} onSaved={vi.fn()} />);
     expect(screen.queryByRole('button', { name: 'Gérer les périodes' })).not.toBeInTheDocument();

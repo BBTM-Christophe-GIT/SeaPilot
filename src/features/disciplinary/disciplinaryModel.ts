@@ -1,15 +1,32 @@
 import { disciplinaryBodyHasContent, disciplinaryBodyToHtml, disciplinaryBodyToPlainText, disciplinaryTextToHtml } from './disciplinaryRichText';
 
-export const LEGAL_REVIEWED_ON = '2026-09-15';
+import { REASONS, maritimeCitation, type ReasonKey } from './disciplinaryReasons';
+export { REASONS, type ReasonKey };
+
+export const LEGAL_REVIEWED_ON = '2026-12-21';
 export const LEGAL_SOURCES = [
+  { label: 'Service Public · licenciement pour motif personnel', url: 'https://www.service-public.gouv.fr/particuliers/vosdroits/N480' },
+  { label: 'Modèle de convocation', url: 'https://www.service-public.gouv.fr/particuliers/vosdroits/R58714' },
+  { label: 'Modèle de licenciement disciplinaire', url: 'https://www.service-public.gouv.fr/particuliers/vosdroits/R58717' },
   { label: 'Service Public · sanctions disciplinaires', url: 'https://www.service-public.gouv.fr/particuliers/vosdroits/F2234' },
   { label: 'Service Public · faute et conséquences', url: 'https://www.service-public.gouv.fr/particuliers/vosdroits/F1137' },
   { label: 'Service Public · procédure de licenciement', url: 'https://www.service-public.gouv.fr/particuliers/vosdroits/F2839' },
   { label: 'Service Public · indemnité de licenciement', url: 'https://www.service-public.gouv.fr/particuliers/vosdroits/F987' },
   { label: 'Service Public · recours et délais', url: 'https://www.service-public.gouv.fr/particuliers/vosdroits/F2360' },
   { label: 'Service Public · modification du contrat', url: 'https://www.service-public.gouv.fr/particuliers/vosdroits/F2339' },
-  { label: 'Code des transports · L5531-22', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033555230' },
-  { label: 'Code des transports · L5531-31', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033555250' },
+] as const;
+
+export const MARITIME_SOURCES = [
+  { label: 'Discipline du bord · L. 5531-4', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000023079876' },
+  { label: 'Sanctions du bord · L. 5531-5', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000023079874' },
+  { label: 'Enquête de bord · R. 5531-1 à R. 5531-6', url: 'https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000023086525/LEGISCTA000037337909/' },
+  { label: 'Mandat du capitaine · décret 78-389, art. 25-1', url: 'https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000702494' },
+  { label: 'Préavis du marin · L. 5542-43 et L. 5542-44', url: 'https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000023086525/LEGISCTA000023091348/' },
+  { label: 'Rapatriement · L. 5542-29', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000023079736' },
+  { label: 'Frais de rapatriement · L. 5542-33', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000027724861' },
+  { label: 'Relevé de services · L. 5542-39-1', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000027719706' },
+  { label: 'Litiges maritimes · L. 5542-48', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000039786140' },
+  { label: 'Ministère chargé de la Mer · litiges individuels', url: 'https://www.mer.gouv.fr/relations-individuelles-du-travail-maritime' },
 ] as const;
 
 export const FAULTS = {
@@ -27,37 +44,8 @@ export const SANCTIONS = {
   licenciement: { label: 'Licenciement disciplinaire (CDI)', definition: 'Rupture du CDI pour faute simple, grave ou lourde, après une procédure de licenciement pour motif personnel.' },
 } as const;
 
-export const REASONS = {
-  stupefiants_averes: {
-    label: 'Consommation de stupéfiants avérée',
-    definition: 'Décrire les éléments licitement recueillis établissant la consommation, leur date, les fonctions exercées et le manquement professionnel précis.',
-    paragraph: 'Les éléments établissant une consommation de stupéfiants et le manquement professionnel reproché sont exposés ci-dessous. Leur origine et les conditions de leur recueil doivent être précisées.',
-  },
-  alcool_avere: {
-    label: 'Consommation d’alcool avérée',
-    definition: 'Distinguer consommation, dépassement d’un seuil applicable et manquement au règlement intérieur. Préciser la preuve et le contexte de travail.',
-    paragraph: 'Les éléments établissant une consommation d’alcool dans le contexte professionnel et le manquement aux obligations applicables sont exposés ci-dessous.',
-  },
-  impregnation_presumee: {
-    label: 'Signes laissant présumer une imprégnation alcoolique',
-    definition: 'Consigner des observations précises sans conclure à une consommation certaine. L5531-22 encadre le contrôle de l’alcoolémie, notamment les exceptions pendant le repos.',
-    paragraph: 'Des éléments ou signes manifestes laissant présumer une imprégnation alcoolique ont été observés. Ces signes sont décrits ci-dessous ; ils ne constituent pas, à eux seuls, une preuve de consommation. L’article L5531-22 du Code des transports encadre les contrôles de l’alcoolémie à bord, notamment pendant le repos.',
-  },
-  ivresse_manifeste: {
-    label: 'État d’ivresse manifeste',
-    definition: 'Décrire les manifestations observées, leur impact et les témoignages. L5531-31 prévoit, dans son champ d’application, un dépistage ou une vérification de l’alcoolémie.',
-    paragraph: 'Un état d’ivresse manifeste a été constaté au regard des manifestations concrètes relatées ci-dessous. À bord d’un navire battant pavillon français et pour les personnes concernées dans l’exercice de leurs fonctions, l’article L5531-31 du Code des transports encadre le dépistage ou les vérifications de l’alcoolémie par le capitaine ou son suppléant.',
-  },
-  comportement_evocateur: {
-    label: 'Comportement évocateur d’alcool ou de stupéfiants',
-    definition: 'Retenir uniquement les signes effectivement observés : comportement, élocution, équilibre, odeur d’alcool, désorientation, agressivité inhabituelle ou somnolence. Aucune substance ne doit être affirmée sans preuve.',
-    paragraph: 'Un comportement susceptible d’évoquer une consommation d’alcool ou de stupéfiants a été observé. Les signes effectivement constatés sont détaillés ci-dessous, sans préjuger de leur cause ni tenir une consommation pour établie. L’article L5531-31 du Code des transports concerne le contrôle de l’alcoolémie ; il ne constitue pas un fondement de dépistage des stupéfiants.',
-  },
-} as const;
-
 export type FaultKey = keyof typeof FAULTS;
 export type SanctionKey = keyof typeof SANCTIONS;
-export type ReasonKey = keyof typeof REASONS;
 export type LetterKind = 'convocation' | 'notification' | 'conservatoire';
 export const LETTER_KINDS: Record<LetterKind, string> = {
   convocation: 'Convocation à un entretien préalable', notification: 'Notification / proposition de sanction', conservatoire: 'Mise à pied conservatoire',
@@ -74,6 +62,10 @@ export interface DisciplinaryForm {
   notificationOn: string; extraHolidays: string; optionalInterview: boolean; representatives: boolean;
   advisorAddresses: string; contractType: string; protectedEmployee: boolean;
   sanctionDetails: string; harmfulIntent: string;
+  // Optional for dossiers saved before the guided procedure.
+  maritime?: boolean; captainMandate?: boolean; summonsDelivery?: 'registered' | 'hand';
+  municipalityAddress?: string; interviewOutcome?: 'scheduled' | 'held' | 'absent';
+  dismissalSummonsConfirmed?: boolean;
 }
 export interface DisciplinaryLetter {
   kind: LetterKind; date: string; subject: string; body: string;
@@ -114,14 +106,17 @@ export function isEmployed(person: DisciplinaryPerson, on = todayParis()): boole
 export function initialForm(person: DisciplinaryPerson): DisciplinaryForm {
   return {
     employeeName: personName(person), address: person.postalAddress, fault: 'simple', sanction: 'avertissement',
-    reason: 'impregnation_presumee', facts: '', factsOn: todayParis(), knownOn: todayParis(), vessel: '', evidence: '', rules: '',
+    reason: 'autre', facts: '', factsOn: todayParis(), knownOn: todayParis(), vessel: '', evidence: '', rules: '',
     summonsSentOn: '', summonsReceivedOn: '', interviewAt: '', interviewPlace: '', explanations: '', notificationOn: '', extraHolidays: '',
     optionalInterview: false, representatives: true, advisorAddresses: '', contractType: person.contractType || '',
     protectedEmployee: false, sanctionDetails: '', harmfulIntent: '',
+    maritime: false, captainMandate: false, summonsDelivery: 'registered', municipalityAddress: '',
+    interviewOutcome: 'scheduled', dismissalSummonsConfirmed: false,
   };
 }
 export function requiresInterview(form: DisciplinaryForm): boolean {
-  return !['avertissement', 'blame'].includes(form.sanction) || form.optionalInterview;
+  return !['avertissement', 'blame'].includes(form.sanction) || form.optionalInterview
+    || Boolean(form.summonsSentOn || form.summonsReceivedOn);
 }
 
 // UTC date-only arithmetic avoids daylight-saving and browser time-zone drift.
@@ -161,8 +156,11 @@ export function afterClearWorkingDays(value: string, count: number, extra: strin
   while (date.getUTCDay() === 0 || isHoliday(date, extra)) date = next(date);
   return key(date);
 }
+function extraDays(form: DisciplinaryForm) {
+  return form.extraHolidays.split(/[\s,;]+/).filter((v) => /^\d{4}-\d{2}-\d{2}$/.test(v));
+}
 export function deadlines(form: DisciplinaryForm) {
-  const extra = form.extraHolidays.split(/[\s,;]+/).filter((v) => /^\d{4}-\d{2}-\d{2}$/.test(v));
+  const extra = extraDays(form);
   return {
     initiateBy: form.knownOn ? monthDeadline(form.knownOn, 2, extra) : '',
     interviewFrom: form.sanction === 'licenciement' && form.summonsReceivedOn ? afterClearWorkingDays(form.summonsReceivedOn, 5, extra) : '',
@@ -171,22 +169,39 @@ export function deadlines(form: DisciplinaryForm) {
   };
 }
 
-export function procedureNotes(form: DisciplinaryForm): { title: string; text: string }[] {
+export function procedureNotes(form: DisciplinaryForm) {
   const dismissal = form.sanction === 'licenciement';
+  const interview = requiresInterview(form);
   return [
-    { title: 'Engagement de la procédure', text: 'Engager les poursuites dans les 2 mois suivant la connaissance des faits. Les exceptions, notamment pénales, exigent une analyse du dossier. Vérifier le règlement intérieur, la convention collective et les règles maritimes applicables.' },
-    { title: 'Entretien préalable', text: requiresInterview(form)
-      ? `Convoquer par LRAR ou remise contre décharge, en précisant objet, date, heure, lieu et assistance. ${dismissal ? 'Respecter 5 jours ouvrables entiers après la première présentation ou la remise. Sans représentants du personnel, mentionner aussi le conseiller du salarié et les adresses de consultation de la liste.' : 'Prévoir un délai raisonnable de préparation ; aucun minimum général de 5 jours pour cette sanction.'} Recueillir les explications sans annoncer la décision pendant l’entretien.`
-      : 'En principe facultatif pour un avertissement ou un blâme sans effet sur la présence, la fonction, la carrière ou la rémunération. Cocher « Entretien nécessaire ou choisi » si le règlement, la convention ou les effets de la sanction l’exigent. Un entretien volontaire déclenche les délais de notification.' },
-    { title: 'Notification', text: `${requiresInterview(form) ? 'Attendre 2 jours ouvrables entiers après l’entretien ; notifier au plus tard 1 mois après. ' : ''}Motiver précisément l’écrit. ${dismissal ? 'Envoyer le licenciement par LRAR.' : 'Remettre contre décharge ou adresser en recommandé.'} Conserver les preuves de présentation, d’envoi et de remise.` },
-    { title: 'Préavis et indemnités', text: !dismissal
-      ? form.sanction === 'mise_a_pied' ? 'Pas de préavis de rupture ni d’indemnité de licenciement. La suspension et la retenue de salaire correspondent strictement à la durée disciplinaire autorisée et notifiée.' : 'Le contrat continue : pas de préavis de rupture ni d’indemnité de licenciement. Les amendes et autres sanctions pécuniaires sont interdites.'
-      : form.fault === 'simple' ? 'CDI : préavis selon ancienneté, convention et contrat (règle générale : 1 mois entre 6 mois et moins de 2 ans ; 2 mois dès 2 ans ; en dessous, texte ou usage applicable). Dispense décidée par l’employeur : indemnité compensatrice. Indemnité légale dès 8 mois d’ancienneté ininterrompue : 1/4 de mois par année jusqu’à 10 ans, puis 1/3 au-delà, sauf formule plus favorable. Congés payés acquis non pris à indemniser.' : 'Faute grave ou lourde : pas de préavis ni d’indemnité légale de licenciement, sous réserve de dispositions plus favorables. Les congés payés acquis non pris restent indemnisables. Remettre les documents de fin de contrat.' },
-    ...(['mutation', 'retrogradation'].includes(form.sanction) ? [{ title: 'Accord sur le contrat', text: 'Si la sanction modifie le contrat, solliciter l’accord exprès du salarié avant application. Son refus n’est pas une nouvelle faute. Une autre sanction éventuelle nécessite de respecter la procédure et les délais applicables.' }] : []),
-    ...(form.sanction === 'mise_a_pied' ? [{ title: 'Durée de suspension', text: 'Indiquer la durée et les dates d’exécution, dans la limite du règlement intérieur. La mise à pied conservatoire est une mesure d’attente distincte : elle ne constitue pas une sanction et impose d’engager rapidement la procédure.' }] : []),
-    { title: 'Proportionnalité et protection', text: 'Aucune sanction automatique selon le motif. Ne pas sanctionner deux fois les mêmes faits ; une sanction de plus de 3 ans ne peut appuyer une nouvelle sanction. Pour un salarié protégé, vérifier la procédure spéciale et l’autorisation administrative avant tout licenciement. Les modèles de licenciement proposés concernent le CDI, pas la rupture anticipée d’un CDD.' },
-    { title: 'Motifs interdits', text: 'Une sanction ne peut reposer sur une discrimination, l’exercice régulier du droit de grève ou de retrait, une liberté fondamentale ou un signalement protégé. Une observation uniquement orale ne constitue pas une sanction disciplinaire.' },
-    { title: 'Contestation', text: dismissal ? 'Recours devant le conseil de prud’hommes : délai général de 12 mois à compter de la notification de la rupture. Des délais particuliers existent notamment pour les salaires, le harcèlement et la discrimination.' : 'Recours devant le conseil de prud’hommes : délai général de 2 ans à compter de la connaissance des faits permettant d’agir pour l’exécution du contrat. Des délais particuliers existent notamment pour les salaires, le harcèlement et la discrimination.' },
+    { title: 'Vérifier les faits', text: 'Engager la procédure dans les 2 mois suivant la connaissance des faits, sauf exception telle que des poursuites pénales. Vérifier la convention, le règlement intérieur et les protections du salarié.' },
+    ...(form.maritime ? [{
+      title: 'Enquête de bord',
+      text: 'En cas de faute de bord, le capitaine inscrit l’ouverture de l’enquête au livre de bord et entend l’intéressé dans les 24 h de cette ouverture ainsi que les témoins. Garantir compréhension, communications et assistance par un représentant du personnel ou un majeur embarqué. Présenter le rapport pour signature, noter tout refus, remettre copie et consigner la remise. Transmettre au directeur interrégional de la mer du lieu d’immatriculation au plus tard au retour dans un port. Cette audition est distincte de l’entretien de l’employeur.',
+    }] : []),
+    ...(interview ? [
+      { title: 'Convoquer', text: 'Indiquer l’objet, la date, l’heure, le lieu et les possibilités d’assistance. Garder la preuve de remise ou de première présentation. ' + (dismissal
+        ? 'Laisser 5 jours ouvrables complets après cette date et avant l’entretien. Mentionner le licenciement envisagé.'
+        : 'Accorder un délai raisonnable de préparation.') },
+      { title: 'Tenir l’entretien', text: 'Présenter les motifs envisagés, écouter les explications et les consigner. Une absence ne constitue pas une faute. Garder la décision ouverte pendant l’entretien.' },
+    ] : [{ title: 'Entretien facultatif', text: 'Un avertissement ou un blâme sans incidence sur l’emploi, la présence, la carrière ou la rémunération peut en principe être notifié directement. Vérifier les règles conventionnelles. Un entretien choisi déclenche les délais de notification.' }]),
+    { title: 'Décider et notifier', text: (interview ? 'Attendre 2 jours ouvrables entiers après la date fixée et notifier dans le mois qui suit, même en cas d’absence. ' : '')
+      + 'Classer sans suite ou motiver la mesure proportionnée par écrit. '
+      + (dismissal ? 'Faire signer par l’employeur ou son mandataire et envoyer par recommandé avec avis de réception, sauf remise à bord sous mandat spécial.' : 'Notifier par recommandé avec avis de réception ou remise contre décharge.') },
+    ...(['mutation', 'retrogradation'].includes(form.sanction) ? [{ title: 'Accord du salarié', text: 'Obtenir son accord exprès pour une modification du contrat. Un refus ne constitue pas une nouvelle faute. Vérifier la procédure et les délais avant toute autre mesure.' }] : []),
+    ...(form.sanction === 'mise_a_pied' ? [{ title: 'Durée de suspension', text: 'Préciser durée et dates dans la limite prévue par le règlement intérieur. La mise à pied conservatoire est une mesure provisoire distincte qui impose d’engager rapidement la procédure.' }] : []),
+    ...(dismissal ? [
+      { title: 'Préavis et indemnités', text: form.fault !== 'simple'
+        ? 'Faute grave ou lourde établie, sans préavis ni indemnité légale de licenciement, sauf disposition plus favorable. Indemniser les congés acquis non pris.'
+        : (form.maritime
+          ? 'Vérifier le contrat et la convention. Pour le même employeur, 1 mois entre 1 et moins de 2 ans de services continus avec 6 mois d’embarquement effectif continu, 2 mois dès 2 ans de services continus. Prévoir au moins un quart du préavis rémunéré à terre au port le plus proche de la résidence, hors congés.'
+          : 'Vérifier contrat et convention. En principe, 1 mois de préavis à partir de 6 mois d’ancienneté, 2 mois dès 2 ans. En dessous de 6 mois, vérifier les textes et usages.')
+        + ' Vérifier les indemnités de licenciement, de dispense de préavis et de congés.' },
+      { title: 'Après la notification', text: 'Le salarié peut demander des précisions dans les 15 jours. L’employeur a 15 jours après réception pour répondre. Préparer les documents de fin de contrat.' + (form.maritime ? ' Prévoir le relevé de services, organiser le rapatriement et avancer les frais même en cas de débarquement pour faute grave.' : '') },
+    ] : []),
+    { title: 'Garanties', text: 'Aucune sanction automatique ou pécuniaire. Ne pas sanctionner deux fois les mêmes faits ni invoquer une sanction de plus de 3 ans. Exclure les motifs discriminatoires, l’exercice légitime d’un droit et les signalements protégés. Consigner la suite donnée dans Suivi.' },
+    { title: 'Contestation', text: form.maritime
+      ? 'Pour un différend entre un marin et son employeur, saisir la DDTM pour une tentative de conciliation avant de saisir le tribunal judiciaire (L. 5542-48). Vérifier les règles propres au capitaine.'
+      : 'Conseil de prud’hommes. Délai de droit commun de 12 mois pour la rupture, 2 ans pour l’exécution du contrat. Des délais spécifiques existent notamment pour le harcèlement et la discrimination.' },
   ];
 }
 
@@ -198,37 +213,74 @@ export function generateLetter(form: DisciplinaryForm, kind: LetterKind, emitter
     fragments.push(disciplinaryBodyHasContent(value) ? disciplinaryBodyToHtml(value) : disciplinaryTextToHtml(fallback));
     return `\n\n\uE000${fragments.length - 1}\uE001\n\n`;
   };
-  const detail = rich(form.sanctionDetails, '[Préciser les modalités, dates et conséquences de la sanction]');
-  const facts = `Le ${frenchDate(form.factsOn)}, ${form.vessel ? `à bord / sur le site ${form.vessel}, ` : ''}les faits suivants ont été relevés :${rich(form.facts, '[Décrire des faits précis, datés et personnellement imputables]')}${REASONS[form.reason].paragraph}${rich(form.evidence, '[Préciser les constats, témoignages et preuves licitement recueillis]')}Obligations professionnelles concernées :${rich(form.rules, '[Identifier les obligations, le règlement intérieur ou les consignes applicables]')}`;
+  const detail = rich(form.sanctionDetails, '[Préciser les modalités de la mesure et ses conséquences]');
+  const citation = form.maritime ? maritimeCitation(form.reason) : '';
+  const observations = `Le ${frenchDate(form.factsOn)}${form.vessel ? ` (${form.vessel})` : ''}, les faits suivants ont été rapportés.`
+    + rich(form.facts, '[Décrire des faits précis, datés et personnellement imputables]');
+  const facts = observations + REASONS[form.reason].paragraph
+    + rich(form.evidence, '[Préciser les éléments vérifiables et leur origine]')
+    + 'Ces faits concernent les obligations professionnelles suivantes.'
+    + rich(form.rules, '[Identifier les obligations et consignes applicables]') + citation;
+  const captain = dismissal && form.maritime && form.captainMandate;
+  const delivery = captain
+    ? 'Remise en main propre contre décharge par le capitaine spécialement mandaté, avec mention au journal de bord.'
+    : kind === 'convocation' && form.summonsDelivery === 'hand'
+      ? 'Lettre remise en main propre contre décharge'
+      : 'Lettre recommandée avec avis de réception';
   let subject: string, body: string;
   if (kind === 'convocation') {
     subject = `Convocation à un entretien préalable à une éventuelle ${dismissal ? 'mesure de licenciement' : 'sanction disciplinaire'}`;
     const assistance = dismissal && !form.representatives
-      ? `Vous pouvez être assisté(e) par une personne de votre choix appartenant au personnel de l’entreprise ou par un conseiller du salarié inscrit sur la liste départementale. Cette liste peut être consultée aux adresses suivantes : ${form.advisorAddresses || '[Adresses de l’inspection du travail et de la mairie compétentes]'}.`
-      : 'Vous pouvez être assisté(e) par une personne de votre choix appartenant au personnel de l’entreprise.';
-    body = `Nous envisageons à votre égard une éventuelle ${dismissal ? 'mesure de licenciement pour motif disciplinaire' : 'sanction disciplinaire'}. Aucune décision n’est prise à ce stade.\n\nNous vous invitons à un entretien le ${frenchDate(form.interviewAt)} à ${form.interviewAt.slice(11, 16) || '[heure]'}, à ${form.interviewPlace || '[lieu de l’entretien]'}. Nous vous exposerons les motifs envisagés et recueillerons vos explications.\n\n${assistance}\n\nLes éléments à examiner sont les suivants :\n${facts}`;
+      ? `Vous pouvez vous faire assister par une personne de votre choix appartenant au personnel de l’entreprise ou par un conseiller du salarié inscrit sur la liste départementale. Vous pouvez consulter cette liste auprès de l’inspection du travail (${form.advisorAddresses || '[adresse de l’inspection du travail]'}) et de la mairie compétente (${form.municipalityAddress || '[adresse de la mairie]'}).`
+      : 'Vous pouvez vous faire assister par une personne de votre choix appartenant au personnel de l’entreprise.';
+    body = [
+      `Nous envisageons à votre égard ${dismissal ? 'une sanction disciplinaire pouvant aller jusqu’au licenciement' : 'une sanction disciplinaire'}. Aucune décision n’est prise à ce stade.`,
+      `Nous vous convoquons à un entretien préalable le ${frenchDate(form.interviewAt)} à ${form.interviewAt.slice(11, 16) || '[heure]'} (heure de Paris), au lieu indiqué ci-après.\n${form.interviewPlace || '[lieu de l’entretien]'}\n\nNous vous exposerons les motifs de la mesure envisagée et recueillerons vos explications.`,
+      assistance,
+      observations + citation,
+    ].join('\n\n');
   } else if (kind === 'conservatoire') {
     subject = 'Notification d’une mise à pied à titre conservatoire';
-    body = `Au regard des faits ci-dessous et dans l’attente de la décision à intervenir, nous vous informons de votre mise à pied à titre conservatoire, prenant effet selon les modalités suivantes : ${detail}\n\nCette mesure provisoire ne constitue pas une sanction disciplinaire et ne préjuge pas de la décision finale. Une procédure disciplinaire est engagée sans délai ; les modalités de votre entretien vous sont communiquées par convocation distincte. Le traitement de la rémunération sera régularisé selon l’issue de la procédure et les règles applicables.\n\n${facts}`;
+    body = `Au regard des faits ci-dessous et dans l’attente de la décision à intervenir, nous vous informons de votre mise à pied à titre conservatoire, prenant effet selon les modalités suivantes : ${detail}\n\nCette mesure provisoire ne constitue pas une sanction disciplinaire et ne préjuge pas de la décision finale. Une procédure disciplinaire est engagée sans délai. Les modalités de votre entretien vous sont communiquées par convocation distincte. Le traitement de la rémunération sera régularisé selon l’issue de la procédure et les règles applicables.\n\n${facts}`;
   } else {
     const sanctionSubjects = { avertissement: 'Notification d’un avertissement', blame: 'Notification d’un blâme', mise_a_pied: 'Notification d’une mise à pied disciplinaire', mutation: 'Proposition de mutation disciplinaire', retrogradation: 'Proposition de rétrogradation', licenciement: `Notification de licenciement pour ${FAULTS[form.fault].label.toLowerCase()}` };
     subject = sanctionSubjects[form.sanction];
-    const hearing = requiresInterview(form) ? `À la suite de l’entretien préalable du ${frenchDate(form.interviewAt)}, nous avons examiné vos explications : ${form.explanations || '[Restituer les explications ou constater l’absence à l’entretien]'}.\n\n` : '';
-    const decision = dismissal
-      ? `Nous vous notifions votre licenciement pour ${FAULTS[form.fault].label.toLowerCase()}. ${form.fault === 'simple' ? `Les modalités du préavis et les indemnités applicables sont les suivantes : ${detail}` : `Les circonstances qui rendent votre maintien impossible, même pendant le préavis, sont les suivantes : ${detail} La rupture intervient sans préavis ni indemnité légale de licenciement, sous réserve des dispositions plus favorables applicables. Les congés payés acquis non pris restent indemnisables.`}${form.fault === 'lourde' ? `\nL’intention de nuire à l’employeur est caractérisée par les éléments distincts suivants : ${form.harmfulIntent || '[Établir l’intention de nuire]'}.` : ''}\nLes documents de fin de contrat vous seront remis selon les modalités convenues.`
-      : ['mutation', 'retrogradation'].includes(form.sanction) ? `Nous vous proposons une ${SANCTIONS[form.sanction].label.toLowerCase()} selon les modalités suivantes : ${detail} Si cette mesure modifie votre contrat, elle ne sera appliquée qu’après votre accord exprès. Nous vous invitons à nous faire connaître votre réponse écrite dans le délai indiqué ci-dessus.`
-        : form.sanction === 'mise_a_pied' ? `Nous vous notifions une mise à pied disciplinaire selon les modalités suivantes : ${detail} La suspension du contrat et de la rémunération est limitée à cette période et respecte la durée maximale autorisée par le règlement intérieur.`
-          : `Nous vous notifions un ${SANCTIONS[form.sanction].label.toLowerCase()}.${disciplinaryBodyHasContent(form.sanctionDetails) ? ` Modalités de la sanction : ${detail}` : ' '}Nous vous demandons de respecter les obligations et consignes rappelées ci-dessus et de ne pas réitérer les manquements établis.`;
-    body = `${hearing}${facts}\n\nAprès examen des faits établis, de leur contexte et de leur proportionnalité, ${decision[0].toLowerCase()}${decision.slice(1)}`;
+    const hearing = !requiresInterview(form) ? '' : form.interviewOutcome === 'absent'
+      ? `Vous avez été convoqué(e) à un entretien préalable fixé au ${frenchDate(form.interviewAt)}. Vous ne vous y êtes pas présenté(e). Cette absence ne fait pas partie des griefs retenus.\n\n`
+      : `Lors de l’entretien préalable du ${frenchDate(form.interviewAt)}, vous avez pu vous expliquer sur les faits évoqués. Nous avons pris en compte les observations suivantes.\n\n${form.explanations.trim() || '[Restituer les explications ou préciser que le salarié n’a pas souhaité en donner]'}\n\n`;
+    let decision: string;
+    if (dismissal) {
+      const consequences = form.fault === 'simple'
+        ? `Voici les modalités de votre préavis et les indemnités applicables.${detail}`
+        : `Votre maintien dans l’entreprise, même pendant le préavis, est impossible pour les raisons suivantes.${detail}`
+          + (form.fault === 'lourde' ? `Les éléments suivants caractérisent votre intention de nuire à l’employeur.\n\n${form.harmfulIntent.trim() || '[Établir l’intention de nuire]'}\n\n` : '')
+          + 'Votre contrat prend fin sans préavis ni indemnité légale de licenciement, sous réserve de dispositions plus favorables.';
+      const certificate = form.maritime ? 'relevé de services tenant lieu de certificat de travail' : 'certificat de travail';
+      decision = [
+        `Nous vous notifions votre licenciement pour ${FAULTS[form.fault].label.toLowerCase()}.`,
+        consequences,
+        'Les congés payés acquis et non pris donneront lieu à une indemnité compensatrice.',
+        `À la fin du contrat, nous tiendrons à votre disposition votre ${certificate}, votre attestation France Travail et votre reçu pour solde de tout compte.`,
+        'Dans les 15 jours suivant la notification du licenciement, vous pouvez demander des précisions sur ses motifs par lettre recommandée avec avis de réception ou remise contre récépissé. Nous pourrons y répondre dans les mêmes formes dans les 15 jours suivant la réception de votre demande.',
+      ].join('\n\n');
+    } else if (['mutation', 'retrogradation'].includes(form.sanction)) {
+      decision = `Nous vous proposons une ${SANCTIONS[form.sanction].label.toLowerCase()} selon les modalités suivantes.${detail}Si cette mesure modifie votre contrat, elle ne sera appliquée qu’après votre accord exprès. Nous vous invitons à nous faire connaître votre réponse écrite dans le délai indiqué ci-dessus.`;
+    } else if (form.sanction === 'mise_a_pied') {
+      decision = `Nous vous notifions une mise à pied disciplinaire selon les modalités suivantes.${detail}La suspension du contrat et de la rémunération est limitée à cette période.`;
+    } else {
+      decision = `Nous vous notifions un ${SANCTIONS[form.sanction].label.toLowerCase()}.${disciplinaryBodyHasContent(form.sanctionDetails) ? detail : ' '}Nous vous demandons de respecter les obligations rappelées ci-dessus.`;
+    }
+    body = `${hearing}${facts}\n\n${decision}`;
   }
-  const bodyHtml = disciplinaryTextToHtml(`Madame, Monsieur,\n\n${body}\n\nVeuillez agréer, Madame, Monsieur, l’expression de nos salutations distinguées.`)
+  const header = kind === 'convocation' || (kind === 'notification' && dismissal) ? `${delivery}\n\n` : '';
+  const bodyHtml = disciplinaryTextToHtml(`${header}Madame, Monsieur,\n\n${body}\n\nVeuillez agréer, Madame, Monsieur, l’expression de nos salutations distinguées.`)
     .replace(/<p>\uE000(\d+)\uE001<\/p>/g, (_, index: string) => fragments[Number(index)] || '');
   return { kind, date: todayParis(), subject, body: bodyHtml, employeeName: form.employeeName, address: form.address, emitterName: emitter.name, emitterFunction: emitter.function, signatureDataUrl: emitter.signature || '', reviewedForm: formFingerprint(form) };
 }
 
 export function letterIssues(form: DisciplinaryForm, letter: DisciplinaryLetter): string[] {
   const errors: string[] = [];
-  if (!isLetterReviewed(form, letter)) errors.push('La préparation a changé : relire et adapter le courrier, puis confirmer sa relecture ou régénérer le modèle.');
+  if (!isLetterReviewed(form, letter)) errors.push('La préparation a changé. Régénérez le courrier pour intégrer les nouvelles données.');
   if (!letter.subject.trim() || !disciplinaryBodyHasContent(letter.body)) errors.push('Renseigner l’objet et le corps du courrier.');
   if (!letter.employeeName.trim() || !letter.address.trim()) errors.push('Renseigner le nom et l’adresse du collaborateur.');
   if (!letter.emitterName.trim() || !letter.emitterFunction.trim()) errors.push('Renseigner le nom et la fonction de l’émetteur.');
@@ -236,13 +288,28 @@ export function letterIssues(form: DisciplinaryForm, letter: DisciplinaryLetter)
   if (!disciplinaryBodyHasContent(form.facts) || !disciplinaryBodyHasContent(form.evidence) || !disciplinaryBodyHasContent(form.rules)) errors.push('Préciser les faits, leurs éléments justificatifs et les obligations applicables.');
   if (!form.factsOn || !form.knownOn || !letter.date) errors.push('Renseigner les dates des faits, de leur connaissance et du courrier.');
   if (/\[[^\]]+\]/.test(disciplinaryBodyToPlainText(letter.body))) errors.push('Compléter les passages entre crochets du modèle.');
-  if (form.sanction === 'licenciement' && !/^cdi$/i.test(form.contractType.trim())) errors.push('Le modèle de licenciement nécessite un CDI confirmé ; faire adapter la procédure pour un autre contrat.');
-  if (form.protectedEmployee && form.sanction === 'licenciement' && letter.kind === 'notification') errors.push('Salarié protégé : adapter le courrier après la procédure spéciale et l’autorisation administrative ; ce modèle générique ne suffit pas.');
-  if (form.fault === 'lourde' && !form.harmfulIntent.trim()) errors.push('Documenter séparément l’intention de nuire pour une faute lourde.');
-  if ((letter.kind === 'convocation' || (letter.kind === 'notification' && requiresInterview(form))) && (!form.interviewAt || !form.interviewPlace)) errors.push('Renseigner la date, l’heure et le lieu de l’entretien.');
+  if (form.sanction === 'licenciement' && !/^cdi$/i.test(form.contractType.trim())) errors.push('Le modèle de licenciement nécessite un CDI confirmé. Faites adapter la procédure pour un autre contrat.');
+  if (form.protectedEmployee && form.sanction === 'licenciement' && letter.kind === 'notification') errors.push('Pour un salarié protégé, utilisez un courrier adapté après la procédure spéciale et l’autorisation administrative.');
+  if (letter.kind === 'notification' && form.fault === 'lourde' && !form.harmfulIntent.trim()) errors.push('Documenter séparément l’intention de nuire pour une faute lourde.');
+  if ((letter.kind === 'convocation' || (letter.kind === 'notification' && requiresInterview(form))) && (!form.interviewAt || !form.interviewPlace.trim())) errors.push('Renseigner la date, l’heure et le lieu de l’entretien.');
+  if (letter.kind === 'notification' && requiresInterview(form) && form.summonsReceivedOn && form.summonsReceivedOn < form.knownOn) errors.push('La remise de la convocation précède la connaissance des faits.');
   if (form.factsOn > form.knownOn) errors.push('La connaissance des faits ne peut précéder les faits.');
-  if (form.sanction === 'licenciement' && letter.kind === 'convocation' && !form.representatives && !form.advisorAddresses.trim()) errors.push('Indiquer les adresses où consulter la liste des conseillers du salarié.');
+  if (form.sanction === 'licenciement' && letter.kind === 'convocation' && !form.representatives && (!form.advisorAddresses.trim() || !form.municipalityAddress?.trim())) errors.push('Indiquer les adresses où consulter la liste des conseillers du salarié.');
   const dates = deadlines(form);
+  const interviewDay = form.interviewAt.slice(0, 10);
+  if (letter.date < form.knownOn || (form.summonsSentOn && form.summonsSentOn < form.knownOn)) errors.push('Le courrier et la convocation doivent être postérieurs ou concomitants à la connaissance des faits.');
+  if (letter.kind === 'convocation' && interviewDay && interviewDay <= letter.date) errors.push('Prévoir un délai de préparation après la convocation.');
+  if (requiresInterview(form) && interviewDay && interviewDay <= (form.summonsReceivedOn || form.summonsSentOn)) errors.push('Prévoir l’entretien après la remise de la convocation.');
+  if (letter.kind === 'notification' && requiresInterview(form)) {
+    if (!['held', 'absent'].includes(form.interviewOutcome || '') || interviewDay > todayParis()) errors.push('Consigner la tenue effective de l’entretien ou l’absence du salarié avant de notifier.');
+    if (form.interviewOutcome === 'held' && !form.explanations.trim()) errors.push('Renseigner les observations du salarié ou son choix de ne pas s’exprimer.');
+    if (form.sanction === 'licenciement' && !form.dismissalSummonsConfirmed) errors.push('Confirmer que la convocation mentionnait un licenciement possible et les droits à assistance.');
+    if (form.sanction === 'licenciement' && !disciplinaryBodyHasContent(form.sanctionDetails)) errors.push('Préciser les conséquences du licenciement et, selon la faute, le préavis ou les raisons du maintien impossible.');
+  }
+  if (letter.kind !== 'conservatoire' && (form.summonsDelivery === 'hand' || (form.maritime && form.captainMandate && form.sanction === 'licenciement'))
+      && form.summonsSentOn && form.summonsReceivedOn && form.summonsSentOn !== form.summonsReceivedOn) {
+    errors.push('En main propre, la date de remise de la convocation doit être identique dans les deux champs.');
+  }
   const notificationDate = form.notificationOn || letter.date;
   if (letter.kind === 'notification' && form.notificationOn && form.notificationOn < letter.date) errors.push('L’envoi ne peut précéder la date du courrier.');
   if (letter.kind === 'convocation' && form.summonsSentOn && form.summonsSentOn < letter.date) errors.push('L’envoi de la convocation ne peut précéder la date du courrier.');
@@ -252,7 +319,9 @@ export function letterIssues(form: DisciplinaryForm, letter: DisciplinaryLetter)
   if (dates.initiateBy && ((letter.kind === 'convocation' && letter.date > dates.initiateBy)
     || (form.summonsSentOn && form.summonsSentOn > dates.initiateBy)
     || (letter.kind === 'notification' && !requiresInterview(form) && notificationDate > dates.initiateBy))) errors.push('Le délai initial de 2 mois est dépassé : faire vérifier les exceptions et adapter le dossier.');
-  if (dates.interviewFrom && form.interviewAt && form.interviewAt.slice(0, 10) < dates.interviewFrom) errors.push('L’entretien ne respecte pas le délai de 5 jours ouvrables.');
+  const earliest = dates.interviewFrom || (letter.kind === 'convocation' && form.sanction === 'licenciement' && letter.date
+    ? afterClearWorkingDays(form.summonsSentOn || letter.date, 5, extraDays(form)) : '');
+  if (earliest && interviewDay && interviewDay < earliest) errors.push('L’entretien ne respecte pas le délai de 5 jours ouvrables.');
   if (letter.kind === 'notification' && dates.notifyFrom && (letter.date < dates.notifyFrom || notificationDate < dates.notifyFrom)) errors.push('La notification est datée avant la fin du délai de réflexion.');
   if (letter.kind === 'notification' && dates.notifyBy && notificationDate > dates.notifyBy) errors.push('La notification dépasse le délai d’un mois : vérifier les exceptions avant de poursuivre.');
   return errors;

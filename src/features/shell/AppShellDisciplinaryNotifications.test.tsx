@@ -18,19 +18,19 @@ vi.mock('../actionPlan/actionPlanQueries', () => ({ fetchActionPlanNotifications
 vi.mock('../planning/planningLeaveNotifications', () => ({ fetchPlanningLeaveNotifications: async () => [], markPlanningLeaveNotificationRead: vi.fn(), PLANNING_NOTIFICATIONS_CHANGED: 'planning-notifications:changed' }));
 vi.mock('../disciplinary/disciplinaryWorkflow', () => ({ fetchDisciplinaryNotifications: vi.fn(), markDisciplinaryNotificationRead: vi.fn(), DISCIPLINARY_NOTIFICATIONS_CHANGED: 'seapilot:disciplinary-notifications' }));
 
-const notices = [{ id: 'notice-1', case_id: 'case-1', title: 'Courrier partagé pour relecture', created_at: '2026-09-15T12:00:00Z' }];
+const notices = [{ id: 'notice-1', case_id: 'case-1', title: 'Vous êtes désormais l’émetteur du courrier disciplinaire', created_at: '2026-09-15T12:00:00Z' }];
 function renderShell() {
   return render(<MemoryRouter><Routes><Route element={<AppShell client={{} as never} />}><Route index element={<div>Accueil</div>} /><Route path="modules/disciplinary" element={<div>Dossier ouvert</div>} /></Route></Routes></MemoryRouter>);
 }
 describe('confidential disciplinary bell notifications', () => {
   beforeEach(() => { vi.clearAllMocks(); fixture.roles = ['direction']; vi.mocked(fetchDisciplinaryNotifications).mockResolvedValue(notices); vi.mocked(markDisciplinaryNotificationRead).mockResolvedValue(undefined); });
-  it.each(['admin', 'direction'] as RoleKey[])('notifies the real %s profile and opens the exact case review', async (role) => {
+  it.each(['admin', 'direction'] as RoleKey[])('notifies the real %s profile and opens the assigned letter', async (role) => {
     fixture.roles = [role]; const user = userEvent.setup(); renderShell();
     const notificationButton = await screen.findByRole('button', { name: /^Notifications(?:,|$)/ }, { timeout: 5_000 });
     await waitFor(() => expect(notificationButton).toHaveAccessibleName(/Notifications, 1 élément/), { timeout: 5_000 });
     await user.click(notificationButton);
-    const link = screen.getByRole('link', { name: /Courrier partagé pour relecture/ });
-    expect(link).toHaveAttribute('href', '/modules/disciplinary?case=case-1&tab=review');
+    const link = screen.getByRole('link', { name: /Vous êtes désormais l’émetteur du courrier disciplinaire/ });
+    expect(link).toHaveAttribute('href', '/modules/disciplinary?case=case-1&tab=letter');
     await user.click(link);
     expect(await screen.findByText('Dossier ouvert')).toBeInTheDocument();
     await waitFor(() => expect(markDisciplinaryNotificationRead).toHaveBeenCalledWith(expect.anything(), 'notice-1'));
@@ -49,7 +49,7 @@ describe('confidential disciplinary bell notifications', () => {
     act(() => window.dispatchEvent(new Event('focus')));
     await user.click(await screen.findByRole('button', { name: /Notifications, 1 élément/ }));
     vi.mocked(markDisciplinaryNotificationRead).mockRejectedValue(new Error('Hors connexion'));
-    await user.click(screen.getByRole('link', { name: /Courrier partagé pour relecture/ }));
+    await user.click(screen.getByRole('link', { name: /Vous êtes désormais l’émetteur du courrier disciplinaire/ }));
     await screen.findByText('Dossier ouvert');
     expect(screen.getByRole('button', { name: /Notifications, 1 élément/ })).toBeInTheDocument();
   });

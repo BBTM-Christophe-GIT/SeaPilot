@@ -3,14 +3,15 @@ begin;
 do $$
 declare
  company bigint; person bigint; target_case_id uuid:=gen_random_uuid();
- emitter uuid:=gen_random_uuid(); reviewer uuid:=gen_random_uuid(); outsider uuid:=gen_random_uuid(); actor uuid;
- c jsonb; stale_version timestamptz; proposal uuid; proposal2 uuid; role_name text;
- form jsonb:='{"employeeName":"Fixture COLLABORATION","address":"Adresse de test","fault":"simple","sanction":"avertissement","reason":"impregnation_presumee","facts":"Faits datés","evidence":"Témoin","rules":"Consigne","factsOn":"2026-09-15","knownOn":"2026-09-15"}';
+ emitter uuid:=gen_random_uuid(); administrator uuid:=gen_random_uuid(); outsider uuid:=gen_random_uuid(); actor uuid;
+ c jsonb; stale_version timestamptz; proposal uuid; role_name text;
+ assigned_case_id uuid:=gen_random_uuid(); reason_key text; retired_action text;
+ form jsonb:='{"employeeName":"Fixture COLLABORATION","address":"Adresse de test","fault":"simple","sanction":"avertissement","reason":"vol","maritime":true,"captainMandate":false,"summonsDelivery":"registered","interviewOutcome":"held","municipalityAddress":"Mairie de test","dismissalSummonsConfirmed":true,"facts":"Faits datés","evidence":"Témoin","rules":"Consigne","factsOn":"2026-09-15","knownOn":"2026-09-15"}';
  letter jsonb;
 begin
  select id into strict company from public.companies where code='bbtm';
- foreach actor in array array[emitter,reviewer,outsider] loop
-   role_name:=case when actor=emitter then 'direction' when actor=reviewer then 'admin' else 'marin' end;
+ foreach actor in array array[emitter,administrator,outsider] loop
+   role_name:=case when actor=emitter then 'direction' when actor=administrator then 'admin' else 'marin' end;
    insert into auth.users(id,email) values(actor,actor::text || '@example.invalid');
    insert into public.profiles(id,email,display_name,active_company_id) values(actor,actor::text || '@example.invalid','Fixture ' || role_name,company);
    insert into public.company_memberships(company_id,user_id,active) values(company,actor,true) on conflict(company_id,user_id) do update set active=true;
@@ -22,72 +23,96 @@ begin
  execute 'set local role authenticated';
  c:=public.disciplinary_mutate('create',target_case_id,null,jsonb_build_object('company_id',company,'person_id',person,'data',form));
  assert c->>'issuer_id'=emitter::text and c->>'workflow_status'='draft', 'Default issuer/draft incorrect';
+ assert c->'data'=form, 'New preparation fields not preserved during creation';
+ assert exists(select 1 from jsonb_array_elements(public.disciplinary_reviewers(company)) x where x->>'id'=administrator::text), 'Issuer directory lost admin';
+ assert not exists(select 1 from jsonb_array_elements(public.disciplinary_reviewers(company)) x where x->>'id'=outsider::text), 'Forbidden issuer in directory';
+ foreach reason_key in array array[
+   'stupefiants_averes','alcool_avere','impregnation_presumee','ivresse_manifeste','comportement_evocateur',
+   'vol','harcelement_moral','harcelement_sexuel','violences','voies_de_fait','desobeissance','absence_irreguliere',
+   'securite','degradation','trafic','introduction_alcool','introduction_stupefiants','non_respect_consigne','ordre_public','autre'
+ ] loop
+   c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,
+     jsonb_build_object('data',form || jsonb_build_object('reason',reason_key),'letter',null));
+   assert c->'data'->>'reason'=reason_key and c->'data'->>'summonsDelivery'='registered', 'Saved reason or extra field lost';
+ end loop;
  begin
-   perform public.disciplinary_mutate('share',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('recipients',jsonb_build_array(reviewer)));
-   raise exception 'Shared nonexistent letter';
+   perform public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('data',form || '{"reason":"invalide"}'));
+   raise exception 'Unrecognized reason accepted';
  exception when check_violation then null; end;
  letter:=jsonb_build_object('kind','notification','date','2026-09-15','subject','Objet initial','body','<p>Texte initial</p>',
    'employeeName','Fixture COLLABORATION','address','Adresse de test','emitterName','Faux nom','emitterFunction','Direction','signatureDataUrl','data:image/png;base64,AA==','reviewedForm',form::text);
  c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('data',form,'letter',letter));
  assert c->'letter'->>'emitterName'='Fixture direction', 'Issuer identity was spoofed';
- begin
-   perform public.disciplinary_mutate('share',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('recipients',jsonb_build_array(reviewer,outsider)));
-   raise exception 'Shared to forbidden role';
- exception when insufficient_privilege then null; end;
- assert not exists(select 1 from public.disciplinary_participants p where p.case_id=target_case_id), 'Invalid recipient partially shared';
- c:=public.disciplinary_mutate('share',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('recipients',jsonb_build_array(reviewer)));
- assert c->>'workflow_status'='in_review', 'Share state wrong';
- execute 'reset role';
- perform set_config('request.jwt.claim.sub',reviewer::text,true);
- execute 'set local role authenticated';
- assert (select count(*)=1 from public.disciplinary_bell_notifications() n where n.case_id=target_case_id), 'No recipient bell notification';
- update public.disciplinary_notifications n set read_at=clock_timestamp() where n.case_id=target_case_id;
- assert not exists(select 1 from public.disciplinary_bell_notifications() n where n.case_id=target_case_id), 'Read notification remains unread';
- begin update public.disciplinary_cases set letter='{}' where id=target_case_id; raise exception 'Direct write bypassed review'; exception when insufficient_privilege then null; end;
- begin update public.disciplinary_notifications n set title='tampered' where n.case_id=target_case_id; raise exception 'Notification mutable'; exception when insufficient_privilege then null; end;
- c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('data',form,'letter',(c->'letter') || '{"subject":"Objet proposé","body":"<p><b>Texte proposé</b></p>"}'));
- assert c->'letter'->>'subject'='Objet initial', 'Reviewer overwrote canonical letter';
- select id into strict proposal from public.disciplinary_reviews r where r.case_id=target_case_id and field='subject';
- select id into strict proposal2 from public.disciplinary_reviews r where r.case_id=target_case_id and field='body';
- begin perform public.disciplinary_mutate('resolve',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('review_id',proposal,'decision','accepted')); raise exception 'Reviewer accepted own change'; exception when insufficient_privilege then null; end;
- begin perform public.disciplinary_mutate('validate',target_case_id,(c->>'updated_at')::timestamptz); raise exception 'Reviewer validated'; exception when insufficient_privilege then null; end;
- c:=public.disciplinary_mutate('comment',target_case_id,null,'{"comment":"Commentaire de test"}');
- execute 'reset role';
- perform set_config('request.jwt.claim.sub',emitter::text,true);
- execute 'set local role authenticated';
- assert (select count(*)>=2 from public.disciplinary_bell_notifications() n where n.case_id=target_case_id), 'Emitter not notified of comment/proposals';
- begin perform public.disciplinary_mutate('validate',target_case_id,(c->>'updated_at')::timestamptz); raise exception 'Pending changes ignored'; exception when check_violation then null; end;
- c:=public.disciplinary_mutate('resolve',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('review_id',proposal,'decision','accepted'));
- assert c->'letter'->>'subject'='Objet proposé', 'Accepted field not applied';
- assert c->'letter'->>'body'='<p>Texte initial</p>', 'Unaccepted field applied';
- c:=public.disciplinary_mutate('resolve',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('review_id',proposal2,'decision','rejected'));
- assert c->'letter'->>'body'='<p>Texte initial</p>', 'Rejected field applied';
- begin perform public.disciplinary_mutate('resolve',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('review_id',proposal2,'decision','accepted')); raise exception 'Decision replay allowed'; exception when check_violation then null; end;
  stale_version:=(c->>'updated_at')::timestamptz;
- c:=public.disciplinary_mutate('save',target_case_id,stale_version,jsonb_build_object('data',form,'letter',(c->'letter') || '{"body":"<p>Correction émetteur</p>"}'));
+ c:=public.disciplinary_mutate('save',target_case_id,stale_version,jsonb_build_object('data',form,'letter',(c->'letter') || '{"subject":"Nouvel objet émetteur"}'));
  begin perform public.disciplinary_mutate('save',target_case_id,stale_version,jsonb_build_object('data',form,'letter',letter)); raise exception 'Stale write applied'; exception when serialization_failure then null; end;
+ begin perform public.disciplinary_mutate('issuer',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('issuer_id',outsider)); raise exception 'Marin became issuer'; exception when insufficient_privilege then null; end;
+ perform public.disciplinary_mutate('create',assigned_case_id,null,
+   jsonb_build_object('company_id',company,'person_id',person,'issuer_id',administrator,'data',form,'letter',null));
+ assert not exists(select 1 from public.disciplinary_notifications n where n.case_id=assigned_case_id), 'Another recipient’s notification leaked';
  execute 'reset role';
- perform set_config('request.jwt.claim.sub',reviewer::text,true);
+
+ -- A non-issuer can still read and log follow-up. Neither a draft nor a proposal may be written.
+ perform set_config('request.jwt.claim.sub',administrator::text,true);
  execute 'set local role authenticated';
- c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('data',form,'letter',(c->'letter') || '{"subject":"Proposition concurrente"}'));
- select id into strict proposal from public.disciplinary_reviews r where r.case_id=target_case_id and status='pending' and kind='change';
+ assert (select count(*)=1 from public.disciplinary_bell_notifications() n where n.case_id=assigned_case_id), 'Missing initial assignment';
+ begin update public.disciplinary_cases set letter='{}' where id=target_case_id; raise exception 'Direct write bypassed RPC'; exception when insufficient_privilege then null; end;
+ begin update public.disciplinary_notifications n set title='tampered' where n.case_id=assigned_case_id; raise exception 'Notification mutable'; exception when insufficient_privilege then null; end;
+ begin
+   perform public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('data',form,'letter',letter));
+   raise exception 'Non-issuer wrote another issuer’s draft';
+ exception when insufficient_privilege then null; end;
+ begin perform public.disciplinary_mutate('validate',target_case_id,(c->>'updated_at')::timestamptz); raise exception 'Non-issuer validated'; exception when insufficient_privilege then null; end;
+ assert not exists(select 1 from public.disciplinary_reviews r where r.case_id=target_case_id), 'Non-issuer created a proposal';
  execute 'reset role';
+
+ -- Reassignment invalidates the former signature. Seed legacy history as the fixture owner.
  perform set_config('request.jwt.claim.sub',emitter::text,true);
  execute 'set local role authenticated';
- c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('data',form,'letter',(c->'letter') || '{"subject":"Nouvel objet émetteur"}'));
- begin perform public.disciplinary_mutate('resolve',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('review_id',proposal,'decision','accepted')); raise exception 'Conflicting field overwritten'; exception when serialization_failure then null; end;
- c:=public.disciplinary_mutate('resolve',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('review_id',proposal,'decision','rejected'));
- begin perform public.disciplinary_mutate('issuer',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('issuer_id',outsider)); raise exception 'Marin became issuer'; exception when insufficient_privilege then null; end;
- c:=public.disciplinary_mutate('issuer',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('issuer_id',reviewer));
+ c:=public.disciplinary_mutate('issuer',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('issuer_id',administrator));
  assert c->'letter'->>'signatureDataUrl'='' and c->'letter'->>'emitterName'='Fixture admin', 'Transfer retained former identity/signature';
  execute 'reset role';
- perform set_config('request.jwt.claim.sub',reviewer::text,true);
+ insert into public.disciplinary_participants(case_id,user_id,invited_by) values(target_case_id,emitter,administrator);
+ insert into public.disciplinary_reviews(case_id,author_id,author_name,kind,target,field,before_value,after_value)
+ values(target_case_id,emitter,'Fixture direction','change','letter','subject',c->'letter'->'subject','"Ancienne proposition"') returning id into proposal;
+ insert into public.disciplinary_notifications(case_id,recipient_id,title) values
+ (target_case_id,administrator,'Courrier disciplinaire partagé pour relecture'),
+ (target_case_id,administrator,'Nouveau commentaire sur un courrier disciplinaire'),
+ (target_case_id,emitter,'Un dossier disciplinaire vous a été attribué');
  execute 'set local role authenticated';
+ assert not exists(select 1 from public.disciplinary_bell_notifications() n where n.case_id=target_case_id), 'Obsolete assignment remains visible to former issuer';
+ begin perform public.disciplinary_mutate('issuer',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('issuer_id',emitter)); raise exception 'Direction reclaimed draft without permission'; exception when insufficient_privilege then null; end;
+ execute 'reset role';
+ perform set_config('request.jwt.claim.sub',administrator::text,true);
+ execute 'set local role authenticated';
+ assert (select count(*)=1 and bool_and(n.title='Vous êtes désormais l’émetteur du courrier disciplinaire') from public.disciplinary_bell_notifications() n where n.case_id=target_case_id), 'Incorrect assignment or old review visible';
+ update public.disciplinary_notifications n set read_at=clock_timestamp() where n.id in (select b.id from public.disciplinary_bell_notifications() b where b.case_id=target_case_id);
+ assert not exists(select 1 from public.disciplinary_bell_notifications() n where n.case_id=target_case_id), 'Read notification remains visible';
+ foreach retired_action in array array['share','comment','resolve'] loop
+   begin
+     perform public.disciplinary_mutate(retired_action,target_case_id,(c->>'updated_at')::timestamptz,
+       jsonb_build_object('recipients',jsonb_build_array(emitter),'comment','Test','review_id',proposal,'decision','accepted'));
+     raise exception 'Retired action still allowed: %',retired_action;
+   exception when insufficient_privilege then null; end;
+ end loop;
  begin perform public.disciplinary_mutate('validate',target_case_id,(c->>'updated_at')::timestamptz); raise exception 'Unsigned validation allowed'; exception when check_violation then null; end;
- c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('data',form,'letter',(c->'letter') || '{"emitterFunction":"Administration","signatureDataUrl":"data:image/png;base64,AA=="}'));
+ c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('data',form || '{"facts":"Faits modifiés"}','letter',(c->'letter') || '{"emitterFunction":"Administration","signatureDataUrl":"data:image/png;base64,AA=="}'));
+ begin perform public.disciplinary_mutate('validate',target_case_id,(c->>'updated_at')::timestamptz); raise exception 'Outdated letter allowed'; exception when check_violation then null; end;
+ c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('data',form,'letter',c->'letter'));
+ execute 'reset role';
+ update public.disciplinary_cases set workflow_status='in_review' where id=target_case_id;
+ select to_jsonb(d) into c from public.disciplinary_cases d where d.id=target_case_id;
+ execute 'set local role authenticated';
  begin insert into public.disciplinary_documents(case_id,file_name,drive_path,document_date,kind,letter_snapshot) values(target_case_id,'draft.docx','fixture/draft.docx',current_date,'letter',c->'letter'); raise exception 'Unvalidated final archive allowed'; exception when check_violation then null; end;
  c:=public.disciplinary_mutate('validate',target_case_id,(c->>'updated_at')::timestamptz);
- assert c->>'workflow_status'='validated' and c->>'validated_by'=reviewer::text, 'Validation not recorded';
+ assert (select count(*)=1 from public.disciplinary_reviews r where r.case_id=target_case_id and r.id=proposal and r.status='pending'), 'Legacy proposal was erased or resolved';
+ assert exists(select 1 from public.disciplinary_participants p where p.case_id=target_case_id and p.user_id=emitter), 'Participant history erased';
+ assert c->'letter'->>'subject'='Nouvel objet émetteur', 'Validation applied an old proposal';
+ execute 'reset role';
+ assert not exists(select 1 from public.disciplinary_notifications n where n.case_id=target_case_id and n.title='Courrier disciplinaire validé'), 'Legacy participant notified';
+ assert not exists(select 1 from public.disciplinary_events e where e.case_id=target_case_id and e.kind in ('comment','share','resolve','proposed')), 'Retired action recorded as event';
+ execute 'set local role authenticated';
+ assert c->>'workflow_status'='validated' and c->>'validated_by'=administrator::text, 'Validation not recorded';
  begin perform public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('data',form,'letter',letter)); raise exception 'Validated letter editable'; exception when check_violation then null; end;
  begin perform public.disciplinary_mutate('issuer',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('issuer_id',emitter)); raise exception 'Validated issuer changed'; exception when check_violation then null; end;
  insert into public.disciplinary_documents(case_id,file_name,drive_path,document_date,kind,letter_snapshot) values(target_case_id,'final.docx','fixture/final.docx',current_date,'letter',c->'letter');
@@ -110,15 +135,15 @@ begin
  assert not exists(select 1 from public.disciplinary_reviews r where r.case_id=target_case_id), 'Reviews leaked to Marin';
  assert not exists(select 1 from public.disciplinary_events e where e.case_id=target_case_id), 'Events leaked to Marin';
  assert not exists(select 1 from public.disciplinary_notifications n where n.case_id=target_case_id), 'Notifications leaked to Marin';
- begin perform public.disciplinary_mutate('comment',target_case_id,null,'{"comment":"Forbidden"}'); raise exception 'Marin commented'; exception when insufficient_privilege then null; end;
+ begin perform public.disciplinary_mutate('procedure',target_case_id,null,'{"step":"facts","date":"2026-09-15"}'); raise exception 'Marin recorded follow-up'; exception when insufficient_privilege then null; end;
  begin perform public.disciplinary_reviewers(company); raise exception 'Directory leaked'; exception when insufficient_privilege then null; end;
  execute 'reset role';
  update public.company_memberships set active=false where user_id=emitter and company_id=company;
  perform set_config('request.jwt.claim.sub',emitter::text,true);
  execute 'set local role authenticated';
  assert not exists(select 1 from public.disciplinary_bell_notifications() n where n.case_id=target_case_id), 'Inactive account notifications leaked';
- begin perform public.disciplinary_mutate('comment',target_case_id,null,'{"comment":"Revoked"}'); raise exception 'Inactive account wrote'; exception when insufficient_privilege then null; end;
+ begin perform public.disciplinary_mutate('procedure',target_case_id,null,'{"step":"facts","date":"2026-09-15"}'); raise exception 'Inactive account wrote'; exception when insufficient_privilege then null; end;
  execute 'reset role';
 end $$;
-select 'PASS: atomic proposals, emitter decisions, conflicts, private notifications, transfer, validation lock, final archive and procedure follow-up' as result;
+select 'PASS: issuer-only drafts, archived reviews, reasons, conflicts, assignment notifications, transfer, validation lock, final archive and procedure follow-up' as result;
 rollback;

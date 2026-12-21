@@ -1,10 +1,17 @@
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import JSZip from 'jszip';
-import { describe, expect, it } from 'vitest';
-import { buildDisciplinaryDocx } from './disciplinaryDocx';
+import { describe, expect, it, vi } from 'vitest';
+import { buildDisciplinaryDocx, imageFileDataUrl } from './disciplinaryDocx';
 import { generateLetter, initialForm } from './disciplinaryModel';
 
 describe('editable BBTM letters', () => {
+  it('rejects a signature that would prevent export after locking the letter', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('Invalid PNG')));
+    try {
+      await expect(imageFileDataUrl(new Blob(['broken'], { type: 'image/png' }))).rejects.toThrow('signature illisible');
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('retains the supplied letterhead, escapes text and embeds the signature in the Office package', async () => {
     const template = await readFile('public/templates/disciplinary-letterhead-bbtm.docx');
     const person = { id: 1, companyId: 1, firstName: 'Camille', lastName: 'EXEMPLE', functionLabel: 'Matelot', postalAddress: '10 rue Exemple\n50100 Cherbourg-en-Cotentin', hiredOn: '2024-01-01', departedOn: '', contractType: 'CDI' };

@@ -44,8 +44,18 @@ begin
     if role_name in ('admin','direction') then
       assert public.disciplinary_has_access(company), 'Allowed role denied';
       assert public.desktop_drive_scope('disciplinary',company,target_person)->>'directory' = 'Sanctions Disciplinaires', 'Launcher scope denied';
-      assert (select count(*)=1 from public.disciplinary_documents where disciplinary_documents.case_id=test_case_id), 'Allowed role cannot read attachment metadata';
-      perform public.disciplinary_mutate('save',test_case_id,(select updated_at from public.disciplinary_cases where id=test_case_id),jsonb_build_object('data',(select data || '{"facts":"Updated by authorized fixture"}'::jsonb from public.disciplinary_cases where id=test_case_id),'letter',null));
+      assert exists(select 1 from public.disciplinary_documents where case_id=test_case_id and file_name='fixture.docx'), 'Allowed role cannot read attachment metadata';
+      if role_name = 'direction' then
+        perform public.disciplinary_mutate('save',test_case_id,(select updated_at from public.disciplinary_cases where id=test_case_id),jsonb_build_object('data',(select data || '{"facts":"Updated by issuer"}'::jsonb from public.disciplinary_cases where id=test_case_id),'letter',null));
+      else
+        begin
+          perform public.disciplinary_mutate('save',test_case_id,(select updated_at from public.disciplinary_cases where id=test_case_id),jsonb_build_object('data',(select data || '{"facts":"Updated by non-issuer"}'::jsonb from public.disciplinary_cases where id=test_case_id),'letter',null));
+          raise exception 'Admin overwrote another issuer’s draft';
+        exception when insufficient_privilege then null; end;
+        perform public.disciplinary_mutate('procedure',test_case_id,null,'{"step":"facts","date":"2026-09-15"}');
+        insert into public.disciplinary_documents(case_id,file_name,drive_path,document_date,kind)
+        values(test_case_id,'admin.pdf','fixture/non-issuer-admin.pdf',current_date,'attachment');
+      end if;
     else
       assert not public.disciplinary_has_access(company), 'Forbidden role access';
       begin
@@ -87,5 +97,5 @@ begin
   end;
   execute 'reset role';
 end $$;
-select 'PASS: Admin/Direction read and write; Armement/Capitaine/Marin, anonymous, wrong company and revoked permissions denied; document metadata protected; case identity immutable' as result;
+select 'PASS: Admin/Direction read and follow up, issuer alone edits. Other roles, anonymous, wrong company and revoked permissions denied. Document metadata protected and case identity immutable.' as result;
 rollback;
