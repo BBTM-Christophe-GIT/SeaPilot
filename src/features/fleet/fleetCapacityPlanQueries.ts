@@ -13,7 +13,19 @@ type Vessel = Pick<FleetVessel, 'id' | 'companyId'>;
 
 export interface FleetCapacityPlan {
   key: string;
+  fileName: string;
   name: string;
+  categoryId: string | null;
+}
+
+export interface FleetPlanCategory {
+  id: string;
+  name: string;
+}
+
+export function defaultPlanName(fileName: string) {
+  const dot = fileName.lastIndexOf('.');
+  return dot > 0 ? fileName.slice(0, dot).trim() || fileName : fileName;
 }
 
 function vesselFolder(vessel: Vessel) {
@@ -31,7 +43,7 @@ function planName(key: string): string | null {
   }
 }
 
-export async function fetchFleetCapacityPlans(client: SupabaseClient, vessel: Vessel): Promise<FleetCapacityPlan[]> {
+async function listPlanFiles(client: SupabaseClient, vessel: Vessel) {
   const bucket = client.storage.from(FLEET_CAPACITY_PLANS_BUCKET);
   const folder = vesselFolder(vessel);
   const plans: FleetCapacityPlan[] = [];
@@ -41,11 +53,62 @@ export async function fetchFleetCapacityPlans(client: SupabaseClient, vessel: Ve
     if (error) throw error;
     for (const file of data) {
       const name = file.id ? planName(file.name) : null;
-      if (name) plans.push({ key: file.name, name });
+      if (name) plans.push({ key: file.name, fileName: name, name: defaultPlanName(name), categoryId: null });
     }
     if (data.length < limit) break;
   }
-  return plans.sort((left, right) => left.name.localeCompare(right.name, 'fr', { numeric: true }));
+  return plans;
+}
+
+async function readPages<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>) {
+  const rows: T[] = [];
+  const limit = 500;
+  for (let offset = 0; ; offset += limit) {
+    const { data, error } = await page(offset, offset + limit - 1);
+    if (error || !data) throw error;
+    rows.push(...data);
+    if (data.length < limit) return rows;
+  }
+}
+
+export async function fetchFleetCapacityPlans(client: SupabaseClient, vessel: Vessel) {
+  // Keep the files available for download if the catalogue cannot be loaded.
+  const [plans, catalog] = await Promise.all([
+    listPlanFiles(client, vessel),
+    Promise.all([
+      readPages<FleetPlanCategory>((from, to) => client.from('fleet_plan_categories')
+        .select('id,name').eq('company_id', vessel.companyId).order('id').range(from, to)),
+      readPages<{ file_key: string; display_name: string | null; category_id: string | null }>((from, to) =>
+        client.from('fleet_plan_metadata').select('file_key,display_name,category_id')
+          .eq('company_id', vessel.companyId).eq('vessel_id', vessel.id).order('file_key').range(from, to)),
+    ]).catch(() => null),
+  ]);
+  if (!catalog) return { plans, categories: null };
+  const [categories, metadata] = catalog;
+  const byKey = new Map(metadata.map(row => [row.file_key, row]));
+  for (const plan of plans) {
+    const row = byKey.get(plan.key);
+    plan.name = row?.display_name ?? plan.name;
+    plan.categoryId = row?.category_id ?? null;
+  }
+  return { plans, categories };
+}
+
+export async function createFleetPlanCategory(client: SupabaseClient, companyId: number, name: string): Promise<FleetPlanCategory> {
+  const { data, error } = await client.from('fleet_plan_categories')
+    .insert({ company_id: companyId, name: name.trim() }).select('id,name').single();
+  if (error?.code === '23505') throw new Error('Cette catégorie existe déjà.');
+  if (error || !data) throw new Error('Impossible de créer la catégorie.');
+  return data;
+}
+
+export async function saveFleetPlanDetails(client: SupabaseClient, vessel: Vessel, plan: FleetCapacityPlan) {
+  const { error } = await client.from('fleet_plan_metadata').upsert({
+    company_id: vessel.companyId, vessel_id: vessel.id, file_key: plan.key,
+    display_name: plan.name === defaultPlanName(plan.fileName) ? null : plan.name,
+    category_id: plan.categoryId,
+  }, { onConflict: 'company_id,vessel_id,file_key' });
+  if (error) throw new Error('Impossible d’enregistrer les modifications du plan.');
 }
 
 export async function uploadFleetCapacityPlan(client: SupabaseClient, vessel: Vessel, file: File): Promise<FleetCapacityPlan> {
@@ -57,7 +120,7 @@ export async function uploadFleetCapacityPlan(client: SupabaseClient, vessel: Ve
   const nameBytes = new TextEncoder().encode(file.name);
   if (nameBytes.length > 255) throw new Error('Raccourcissez le nom du fichier avant de l’ajouter.');
 
-  // Encode the display name so Storage keys stay ASCII and never contain path separators.
+  // Encode the original filename so Storage keys stay ASCII and never contain path separators.
   const encodedName = btoa(String.fromCharCode(...nameBytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
   const key = `${crypto.randomUUID()}.${encodedName}`;
   const body = file.slice(0, file.size, contentType);
@@ -65,12 +128,12 @@ export async function uploadFleetCapacityPlan(client: SupabaseClient, vessel: Ve
     contentType, upsert: false,
   });
   if (error) throw error;
-  return { key, name: file.name };
+  return { key, fileName: file.name, name: defaultPlanName(file.name), categoryId: null };
 }
 
 export async function fleetCapacityPlanDownloadUrl(client: SupabaseClient, vessel: Vessel, plan: FleetCapacityPlan): Promise<string> {
   const { data, error } = await client.storage.from(FLEET_CAPACITY_PLANS_BUCKET)
-    .createSignedUrl(`${vesselFolder(vessel)}/${plan.key}`, 300, { download: plan.name });
+    .createSignedUrl(`${vesselFolder(vessel)}/${plan.key}`, 300, { download: plan.fileName });
   if (error || !data?.signedUrl) throw error ?? new Error('Impossible de préparer le téléchargement du plan.');
   return data.signedUrl;
 }

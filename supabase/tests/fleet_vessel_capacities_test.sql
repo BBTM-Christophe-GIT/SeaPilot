@@ -36,6 +36,9 @@ declare
   second_plan_key constant text := '/432473d2-a2d2-4357-aac3-1e4b1ba4d7aa.UGxhbi5wbmc';
   plan_path text;
   second_plan_path text;
+  shared_category uuid;
+  foreign_category uuid;
+  plan_file constant text := substr(plan_key, 2);
   foreign_path text;
   denied_path text;
 begin
@@ -94,6 +97,10 @@ begin
     allowed_mime_types = array['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
     from storage.buckets where id = 'fleet-capacity-plans'), 'Plans use a private, type-restricted bucket';
   insert into storage.objects(bucket_id, name) values ('fleet-capacity-plans', foreign_path);
+  insert into public.fleet_plan_categories(company_id, name) values (other_company, 'Plans généraux')
+    returning id into foreign_category;
+  insert into public.fleet_plan_metadata(company_id, vessel_id, file_key, category_id)
+    values (other_company, other_ship_id, plan_file, foreign_category);
 
   execute 'set local role authenticated';
   perform set_config('request.jwt.claim.sub', '6ac32000-0000-4000-8000-000000000001', true);
@@ -207,6 +214,48 @@ begin
   insert into storage.objects(bucket_id, name) values ('fleet-capacity-plans', plan_path), ('fleet-capacity-plans', second_plan_path);
   assert (select count(*) from storage.objects where bucket_id = 'fleet-capacity-plans' and name in (plan_path, second_plan_path)) = 2,
     'Admin can insert and list multiple plans for the same vessel';
+  insert into public.fleet_plan_categories(company_id, name) values (company, 'Plans généraux')
+    returning id into shared_category;
+  assert not exists (select 1 from public.fleet_plan_categories where id = foreign_category)
+    and not exists (select 1 from public.fleet_plan_metadata where company_id = other_company),
+    'Even admins cannot read plan labels outside their company';
+  begin
+    insert into public.fleet_plan_categories(company_id, name) values (company, 'PLANS  généraux');
+    raise exception 'Duplicate plan category accepted';
+  exception when unique_violation then null;
+  end;
+  begin
+    insert into public.fleet_plan_categories(company_id, name) values (company, '   ');
+    raise exception 'Empty plan category accepted';
+  exception when check_violation then null;
+  end;
+  begin
+    insert into public.fleet_plan_categories(company_id, name) values (other_company, 'Autre');
+    raise exception 'Admin created a category for a different company';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.fleet_plan_metadata(company_id, vessel_id, file_key, category_id)
+      values (company, ship_id, plan_file, foreign_category);
+    raise exception 'Plan assigned to a category from another company';
+  exception when foreign_key_violation then null;
+  end;
+  begin
+    insert into public.fleet_plan_metadata(company_id, vessel_id, file_key, category_id)
+      values (company, goury_id, plan_file, shared_category);
+    raise exception 'Plan labels saved for a nonexistent file';
+  exception when foreign_key_violation then null;
+  end;
+  insert into storage.objects(bucket_id, name) values ('fleet-capacity-plans', company || '/' || goury_id || plan_key);
+  insert into public.fleet_plan_metadata(company_id, vessel_id, file_key, category_id)
+    values (company, ship_id, plan_file, shared_category), (company, goury_id, plan_file, shared_category);
+  insert into public.fleet_plan_metadata(company_id, vessel_id, file_key, display_name, category_id)
+    values (company, ship_id, plan_file, 'Vue du pont', shared_category)
+    on conflict (company_id, vessel_id, file_key) do update
+      set display_name = excluded.display_name, category_id = excluded.category_id;
+  assert (select count(*) from public.fleet_plan_metadata where category_id = shared_category) = 2
+    and exists (select 1 from public.fleet_plan_metadata where vessel_id = goury_id and file_key = plan_file and display_name is null),
+    'Two vessels share a category but keep independent plan titles';
   foreach denied_path in array array[
     foreign_path, company || '/' || other_ship_id || second_plan_key, other_company || '/' || ship_id || second_plan_key,
     company || '/' || office_id || plan_key, company || '/99999999999999999999' || plan_key,
@@ -230,6 +279,24 @@ begin
       'Assigned Capitaine and Marin can read vessel plans';
     assert not exists (select 1 from storage.objects where bucket_id = 'fleet-capacity-plans' and name = foreign_path),
       'Onboard profiles cannot read another company plan';
+    assert exists (select 1 from public.fleet_plan_metadata m
+      join public.fleet_plan_categories c on c.company_id = m.company_id and c.id = m.category_id
+      where m.vessel_id = ship_id and m.display_name = 'Vue du pont' and c.name = 'Plans généraux'),
+      'Assigned Capitaine and Marin can read plan titles and categories';
+    update public.fleet_plan_metadata set display_name = 'Interdit', category_id = null where vessel_id = ship_id;
+    get diagnostics affected = row_count;
+    assert affected = 0, 'Onboard profiles cannot rename or reclassify plans';
+    begin
+      insert into public.fleet_plan_metadata(company_id, vessel_id, file_key, display_name)
+        values (company, ship_id, substr(second_plan_key, 2), 'Interdit');
+      raise exception 'Onboard profile added a label to a new plan';
+    exception when insufficient_privilege then null;
+    end;
+    begin
+      insert into public.fleet_plan_categories(company_id, name) values (company, 'Interdit');
+      raise exception 'Onboard profile created a plan category';
+    exception when insufficient_privilege then null;
+    end;
 
     update public.vessels set capacity_sections = '[]' where id = ship_id;
     get diagnostics affected = row_count;
@@ -309,6 +376,12 @@ begin
   assert affected = 1, 'Admin can remove only the plan belonging to their company';
   assert exists (select 1 from storage.objects where bucket_id = 'fleet-capacity-plans' and name = second_plan_path),
     'Deleting one plan leaves the other plan in place';
+  assert not exists (select 1 from public.fleet_plan_metadata where vessel_id = ship_id and file_key = plan_file),
+    'Deleting a plan cleans up its metadata';
+  update public.fleet_plan_metadata set category_id = null where vessel_id = goury_id and file_key = plan_file;
+  get diagnostics affected = row_count;
+  assert affected = 1 and exists (select 1 from public.fleet_plan_categories where id = shared_category),
+    'Clearing the last assignment keeps the category available to the fleet';
 
   update public.vessels set
     fuel_tank_capacities_liters[2] = 16791,
