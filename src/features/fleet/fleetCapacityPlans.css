@@ -6,23 +6,73 @@
   flex-wrap: wrap;
   gap: var(--sp-space-2);
 }
-.fleet-capacity-plans h4 { margin: 0; color: #173f56; font-size: 14px; }
+.fleet-capacity-plans h4 { margin: 0 auto 0 0; color: var(--sp-heading); font-size: .875rem; }
+.fleet-capacity-plans h5 { margin: var(--sp-space-2) 0; color: var(--sp-heading); font-size: .8125rem; overflow-wrap: anywhere; }
 .fleet-capacity-plans-hint { margin: var(--sp-space-2) 0; color: var(--sp-muted); font-size: 12px; }
 .fleet-capacity-plan-picker { position: relative; }
-.fleet-capacity-plan-picker:focus-within { outline: 2px solid var(--sp-primary); outline-offset: 2px; }
+.fleet-capacity-plan-picker:focus-within,
+.fleet-plan-editor :is(input, select):focus-visible { outline: 2px solid var(--sp-focus); outline-offset: 2px; }
 .fleet-capacity-plan-picker:has(:disabled) { opacity: .65; }
 .fleet-capacity-plan-picker input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .fleet-capacity-plan-picker input:disabled { cursor: default; }
-.fleet-capacity-plan-list { display: grid; gap: var(--sp-space-2); padding: 0; list-style: none; }
-.fleet-capacity-plan-list li {
+.fleet-capacity-plan-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-space-2); padding: 0; list-style: none; }
+.fleet-plan-row {
   display: flex;
   align-items: center;
   gap: var(--sp-space-2);
   padding: var(--sp-space-2);
-  border: 1px solid #dce7ec;
-  border-radius: 8px;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-control-radius);
 }
-.fleet-capacity-plan-list li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.fleet-capacity-plan-list li > svg { flex: none; color: #0a7080; }
-.fleet-capacity-plan-list button { flex: none; }
-.fleet-capacity-plan-errors { color: var(--sp-danger); overflow-wrap: anywhere; }
+.fleet-plan-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fleet-plan-row > svg { flex: none; color: var(--sp-category-marine); }
+.fleet-plan-row button { flex: none; }
+.fleet-plan-editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-3);
+  margin-top: var(--sp-space-2);
+  padding: var(--sp-space-3);
+  background: var(--sp-surface-subtle);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-control-radius);
+}
+.fleet-plan-editor label {
+  display: grid;
+  flex: 1 1 210px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: var(--sp-space-1);
+  color: var(--sp-heading);
+  font-size: .8125rem;
+  font-weight: 600;
+}
+.fleet-plan-editor :is(input, select) {
+  min-width: 0;
+  width: 100%;
+  min-height: var(--sp-control-height);
+  padding: 0 var(--sp-space-2);
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-control-radius);
+  color: var(--sp-text);
+  font: 400 .9375rem var(--sp-font);
+}
+.fleet-plan-editor-footer {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-space-2);
+}
+.fleet-plan-editor-footer span { flex: 1 1 225px; color: var(--sp-muted); font-size: .8125rem; }
+.fleet-capacity-plan-errors { flex-basis: 100%; color: var(--sp-danger); overflow-wrap: anywhere; }
+.fleet-overview .fleet-capacity-plans [role="alert"] p { color: inherit; }
+
+@container fleet-detail (max-width: 510px) {
+  .fleet-capacity-plans-heading h4 { width: 100%; }
+  .fleet-capacity-plans-heading > .sp-button { flex: 1 1 auto; }
+  .fleet-plan-row { flex-wrap: wrap; justify-content: flex-end; }
+  .fleet-plan-row > span { flex-basis: calc(100% - 32px); }
+}

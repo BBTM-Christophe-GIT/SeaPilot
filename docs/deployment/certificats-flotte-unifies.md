@@ -4,6 +4,14 @@ La version 3.137.0 regroupe le référentiel des actifs et la bibliothèque docu
 
 Depuis la version 3.142.3, les utilisateurs qui disposent des deux accès trouvent une carte « Navires et documents » et un aperçu à droite. Sur un écran étroit, l’aperçu passe sous la liste. Une recherche commune porte sur les navires, les données d’immatriculation, les catégories et les fichiers. Le sélecteur d’actifs permet de consulter les bureaux, les quais et les éléments retirés.
 
+## Plans des navires en 3.160.0
+
+Appliquer `20261222101211_fleet_plan_categories.sql` avant la publication du client. Les fichiers déjà déposés dans le bucket privé `fleet-capacity-plans` restent à leur emplacement. Le nom affiché par défaut reprend le nom du fichier sans sa dernière extension. Le téléchargement conserve le nom d’origine.
+
+Dans **Fiche navire → Vue d’ensemble → Capacités → Plans**, un administrateur habilité à gérer le navire peut utiliser le crayon pour renommer un plan et le classer. Vider le nom rétablit le titre par défaut. Choisir **Sans catégorie** retire le classement. Les lecteurs voient les plans regroupés par catégorie.
+
+**Nouvelle catégorie** crée une catégorie commune à tous les navires de la société, même avant le premier dépôt. Vérifier sa disponibilité sur un second navire de la même société, sans que le plan du premier y apparaisse. La suppression d’un plan retire ses métadonnées et conserve la catégorie.
+
 ## Documents et visites en 3.142.5
 
 Sur chaque ligne, le titre et le nom du fichier sont alignés à gauche, à côté de la case de sélection. Le crayon ouvre « Modifier les informations ». Le triangle bleu avec point d’exclamation permet de déclarer un écart. La flèche de téléchargement récupère la version affichée pour le document prévisualisé et la version courante pour les autres documents.

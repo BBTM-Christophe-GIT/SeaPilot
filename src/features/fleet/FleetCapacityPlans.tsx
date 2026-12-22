@@ -1,10 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { Download, FileText, Trash2, Upload } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { Download, FileText, FolderPlus, Pencil, Trash2, Upload } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FleetVessel } from './fleetQueries';
 import {
-  FLEET_CAPACITY_PLAN_ACCEPT, fetchFleetCapacityPlans, fleetCapacityPlanDownloadUrl, removeFleetCapacityPlan,
-  uploadFleetCapacityPlan, type FleetCapacityPlan,
+  FLEET_CAPACITY_PLAN_ACCEPT, createFleetPlanCategory, defaultPlanName, fetchFleetCapacityPlans,
+  fleetCapacityPlanDownloadUrl, removeFleetCapacityPlan, saveFleetPlanDetails, uploadFleetCapacityPlan,
+  type FleetCapacityPlan, type FleetPlanCategory,
 } from './fleetCapacityPlanQueries';
 import './fleetCapacityPlans.css';
 
@@ -14,10 +15,98 @@ interface Props {
   canManage: boolean;
 }
 
+const byName = (left: { name: string }, right: { name: string }) =>
+  left.name.localeCompare(right.name, 'fr', { numeric: true });
+
+function PlanEditor({ client, vessel, plan, categories, onCreate, onSave, onClose }: {
+  client: SupabaseClient;
+  vessel: Props['vessel'];
+  plan?: FleetCapacityPlan;
+  categories: FleetPlanCategory[];
+  onCreate: (category: FleetPlanCategory) => void;
+  onSave: (plan: FleetCapacityPlan) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(plan?.name ?? '');
+  const [category, setCategory] = useState(plan ? plan.categoryId ?? '' : 'new');
+  const [newCategory, setNewCategory] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const original = plan ? defaultPlanName(plan.fileName) : '';
+  const hint = useId();
+
+  async function submit() {
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      let categoryId = category || null;
+      if (category === 'new') {
+        const created = await createFleetPlanCategory(client, vessel.companyId, newCategory);
+        onCreate(created);
+        categoryId = created.id;
+        // Keep the new category selected if saving the plan needs a retry.
+        setCategory(created.id);
+      }
+      if (plan) {
+        const updated = { ...plan, name: name.trim() || original, categoryId };
+        await saveFleetPlanDetails(client, vessel, updated);
+        onSave(updated);
+      }
+      onClose();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Enregistrement impossible.');
+      setSaving(false);
+    }
+  }
+
+  return <form className="fleet-plan-editor" onSubmit={event => {
+    event.preventDefault();
+    void submit();
+  }} onKeyDown={event => {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      if (!saving) onClose();
+    }
+  }}>
+    {plan && <>
+      <label>Nom du plan
+        <input autoFocus maxLength={255} value={name} placeholder={original} disabled={saving}
+          aria-describedby={hint} onChange={event => setName(event.target.value)} />
+      </label>
+      <label>Catégorie
+        <select value={category} disabled={saving} onChange={event => setCategory(event.target.value)}>
+          <option value="">Sans catégorie</option>
+          {categories.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          <option value="new">+ Nouvelle catégorie…</option>
+        </select>
+      </label>
+    </>}
+    {category === 'new' && <label>Nom de la catégorie
+      <input autoFocus={!plan} required maxLength={80} value={newCategory} disabled={saving}
+        onChange={event => setNewCategory(event.target.value)} />
+    </label>}
+    <div className="fleet-plan-editor-footer">
+      <span id={hint}>{category === 'new' ? 'Cette catégorie sera disponible pour tous les navires.'
+        : 'Laissez le nom vide pour reprendre celui du fichier.'}</span>
+      <button type="button" className="sp-button sp-button--secondary" disabled={saving} onClick={onClose}>Annuler</button>
+      <button type="submit" className="sp-button sp-button--primary"
+        disabled={saving || (category === 'new' && !newCategory.trim())}>
+        {saving ? 'Enregistrement…' : plan ? 'Enregistrer' : 'Créer'}
+      </button>
+    </div>
+    {error && <div role="alert" className="fleet-capacity-plan-errors">{error}</div>}
+  </form>;
+}
+
 export function FleetCapacityPlans({ client, vessel: { id, companyId }, canManage }: Props) {
   const title = useId();
   const hint = useId();
   const [plans, setPlans] = useState<FleetCapacityPlan[]>();
+  const [categories, setCategories] = useState<FleetPlanCategory[] | null>(null);
+  const [editor, setEditor] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+  const trigger = useRef<HTMLButtonElement | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -26,7 +115,9 @@ export function FleetCapacityPlans({ client, vessel: { id, companyId }, canManag
   useEffect(() => {
     let active = true;
     void fetchFleetCapacityPlans(client, { id, companyId }).then(result => {
-      if (active) setPlans(result);
+      if (!active) return;
+      setPlans(result.plans);
+      setCategories(result.categories?.sort(byName) ?? null);
     }).catch(() => {
       if (active) setLoadFailed(true);
     });
@@ -36,6 +127,7 @@ export function FleetCapacityPlans({ client, vessel: { id, companyId }, canManag
   async function addPlans(files: File[]) {
     if (!canManage || busy || !files.length) return;
     setBusy(true);
+    setNotice('');
     setMessages([]);
     const added: FleetCapacityPlan[] = [];
     const errors: string[] = [];
@@ -46,7 +138,7 @@ export function FleetCapacityPlans({ client, vessel: { id, companyId }, canManag
         errors.push(`${file.name} — ${error instanceof Error ? error.message : 'Import impossible.'}`);
       }
     }
-    setPlans(current => [...(current ?? []), ...added].sort((left, right) => left.name.localeCompare(right.name, 'fr', { numeric: true })));
+    setPlans(current => [...(current ?? []), ...added]);
     setMessages(errors);
     setBusy(false);
   }
@@ -57,7 +149,7 @@ export function FleetCapacityPlans({ client, vessel: { id, companyId }, canManag
     try {
       const link = document.createElement('a');
       link.href = await fleetCapacityPlanDownloadUrl(client, { id, companyId }, plan);
-      link.download = plan.name;
+      link.download = plan.fileName;
       link.click();
     } catch {
       setMessages([`Impossible de télécharger le plan « ${plan.name} ».`]);
@@ -80,37 +172,84 @@ export function FleetCapacityPlans({ client, vessel: { id, companyId }, canManag
     }
   }
 
+  function openEditor(key: string, button: HTMLButtonElement) {
+    setNotice('');
+    setMessages([]);
+    trigger.current = button;
+    setEditor(key);
+  }
+
+  function renderEditor(plan?: FleetCapacityPlan) {
+    if (!canManage || !categories || editor !== (plan?.key ?? 'new')) return null;
+    return <PlanEditor client={client} vessel={{ id, companyId }} categories={categories} plan={plan}
+      onCreate={created => {
+        setCategories([...categories, created].sort(byName));
+        if (!plan) setNotice(`Catégorie « ${created.name} » créée pour tous les navires.`);
+      }}
+      onSave={updated => setPlans(current => current?.map(item => item.key === updated.key ? updated : item))}
+      onClose={() => {
+        setEditor(null);
+        requestAnimationFrame(() => trigger.current?.focus());
+      }} />;
+  }
+
+  const locked = busy || editor !== null;
+  const positions = new Map(categories?.map((item, index) => [item.id, index]));
+  const position = (plan: FleetCapacityPlan) => positions.get(plan.categoryId ?? '') ?? positions.size;
+  const sorted = [...(plans ?? [])].sort((a, b) => position(a) - position(b) || byName(a, b));
+  const grouped = sorted.some(plan => plan.categoryId !== null);
+
   return <section className="fleet-capacity-plans" aria-labelledby={title}>
     <div className="fleet-capacity-plans-heading">
       <h4 id={title}>Plans</h4>
-      {canManage && <label className="sp-button sp-button--secondary fleet-capacity-plan-picker">
-        <Upload size={16} aria-hidden="true" />
-        {busy ? 'Opération en cours…' : 'Ajouter des plans'}
-        <input type="file" aria-label="Ajouter des plans" aria-describedby={hint} multiple
-          accept={FLEET_CAPACITY_PLAN_ACCEPT} disabled={!plans || busy} onChange={event => {
-            const files = Array.from(event.currentTarget.files ?? []);
-            event.currentTarget.value = '';
-            void addPlans(files);
-          }} />
-      </label>}
+      {canManage && <>
+        <button type="button" className="sp-button sp-button--secondary" disabled={!categories || locked}
+          aria-expanded={editor === 'new'} onClick={event => openEditor('new', event.currentTarget)}>
+          <FolderPlus size={16} aria-hidden="true" />Nouvelle catégorie
+        </button>
+        <label className="sp-button sp-button--secondary fleet-capacity-plan-picker">
+          <Upload size={16} aria-hidden="true" />
+          {busy ? 'Opération en cours…' : 'Ajouter des plans'}
+          <input type="file" aria-label="Ajouter des plans" aria-describedby={hint} multiple
+            accept={FLEET_CAPACITY_PLAN_ACCEPT} disabled={!plans || locked} onChange={event => {
+              const files = Array.from(event.currentTarget.files ?? []);
+              event.currentTarget.value = '';
+              void addPlans(files);
+            }} />
+        </label>
+      </>}
     </div>
     {canManage && <p id={hint} className="fleet-capacity-plans-hint">PDF, JPEG, PNG ou WebP · 25 Mo par fichier</p>}
-    {loadFailed ? <div className="fleet-capacity-plans-heading">
-      <p role="alert">Impossible de charger les plans.</p>
-      <button type="button" className="sp-button sp-button--secondary" onClick={() => {
+    {renderEditor()}
+    {notice && <p role="status">{notice}</p>}
+    {(loadFailed || (plans && !categories)) && <div className="fleet-capacity-plans-heading">
+      <p role="alert">{loadFailed ? 'Impossible de charger les plans.' : 'Noms personnalisés et catégories indisponibles.'}</p>
+      <button type="button" className="sp-button sp-button--secondary" disabled={locked} onClick={() => {
         setLoadFailed(false);
+        setPlans(undefined);
         setRevision(value => value + 1);
       }}>Réessayer</button>
-    </div> : !plans ? <p role="status">Chargement des plans…</p>
+    </div>}
+    {loadFailed ? null : !plans ? <p role="status">Chargement des plans…</p>
       : plans.length === 0 ? <p>Aucun plan enregistré.</p>
         : <ul className="fleet-capacity-plan-list">
-          {plans.map(plan => <li key={plan.key}>
-            <FileText size={17} aria-hidden="true" />
-            <span>{plan.name}</span>
-            <button type="button" className="sp-button sp-button--secondary" aria-label={`Télécharger ${plan.name}`}
-              title="Télécharger" disabled={busy} onClick={() => void downloadPlan(plan)}><Download size={16} aria-hidden="true" /></button>
-            {canManage && <button type="button" className="sp-button sp-button--secondary" aria-label={`Supprimer ${plan.name}`}
-              title="Supprimer" disabled={busy} onClick={() => void deletePlan(plan)}><Trash2 size={16} aria-hidden="true" /></button>}
+          {sorted.map((plan, index) => <li key={plan.key}>
+            {grouped && (!index || plan.categoryId !== sorted[index - 1].categoryId) &&
+              <h5>{categories?.[position(plan)]?.name ?? 'Sans catégorie'}</h5>}
+            <div className="fleet-plan-row">
+              <FileText size={17} aria-hidden="true" />
+              <span title={plan.fileName}>{plan.name}</span>
+              {canManage && <button type="button" className="sp-button sp-button--secondary"
+                aria-label={`Renommer et classer ${plan.name}`} title="Renommer et classer" disabled={!categories || locked}
+                aria-expanded={editor === plan.key} onClick={event => openEditor(plan.key, event.currentTarget)}>
+                <Pencil size={16} aria-hidden="true" />
+              </button>}
+              <button type="button" className="sp-button sp-button--secondary" aria-label={`Télécharger ${plan.name}`}
+                title="Télécharger" disabled={locked} onClick={() => void downloadPlan(plan)}><Download size={16} aria-hidden="true" /></button>
+              {canManage && <button type="button" className="sp-button sp-button--secondary" aria-label={`Supprimer ${plan.name}`}
+                title="Supprimer" disabled={locked} onClick={() => void deletePlan(plan)}><Trash2 size={16} aria-hidden="true" /></button>}
+            </div>
+            {renderEditor(plan)}
           </li>)}
         </ul>}
     {messages.length > 0 && <div role="alert" className="fleet-capacity-plan-errors">
