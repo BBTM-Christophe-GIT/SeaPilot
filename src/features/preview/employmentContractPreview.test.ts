@@ -2,12 +2,23 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { previewSupabaseClient } from './previewSupabaseClient';
 import { createEmploymentContractPreview, EMPLOYMENT_PREVIEW_SALARY_ROWS } from './employmentContractPreview';
 import { loadHrSalaryGrid, saveHrSalaryGrid } from '../humanResources/salaryGridQueries';
+import { loadTrainingCosts, saveTrainingCosts } from '../humanResources/trainingCosts';
 import { downloadEmploymentContract, downloadEmploymentContractSigner, loadEmploymentContractDetails,
   loadEmploymentContracts, saveEmploymentContract, saveEmploymentContractDetails } from '../humanResources/employmentContractQueries';
 
 afterEach(() => vi.restoreAllMocks());
 
 describe('isolated contract and salary preview', () => {
+  it('stores the training schedule in the demo session and prevents stale changes', async () => {
+    const original = await loadTrainingCosts(previewSupabaseClient);
+    expect(original.costs.cfbs).toBe(140000);
+    const costs = { ...original.costs, cfbs: 145525, em2: 13800 };
+    const saved = await saveTrainingCosts(previewSupabaseClient, costs, original.revision);
+    expect(saved).toEqual({ costs, revision: 1 });
+    await expect(loadTrainingCosts(previewSupabaseClient)).resolves.toEqual(saved);
+    await expect(saveTrainingCosts(previewSupabaseClient, original.costs, 0)).rejects.toThrow('Les coûts ont changé');
+  });
+
   it('ships ten explicitly fictitious salary rows without source company payroll amounts or position labels', async () => {
     expect(EMPLOYMENT_PREVIEW_SALARY_ROWS.map(row => row.positionLabel))
       .toEqual(Array.from({ length: 10 }, (_, index) => `Poste de démonstration ${index + 1}`));

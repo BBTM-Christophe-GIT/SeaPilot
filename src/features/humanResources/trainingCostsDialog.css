@@ -1,0 +1,80 @@
+.hr-training-costs {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.hr-training-costs__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8.5rem;
+  align-items: center;
+  gap: var(--sp-space-1) var(--sp-space-3);
+  font-size: var(--sp-subtitle-size);
+  line-height: 1.4;
+}
+
+.hr-training-costs__row + .hr-training-costs__row {
+  margin-top: var(--sp-space-3);
+  padding-top: var(--sp-space-3);
+  border-top: 1px solid var(--sp-border);
+}
+
+.hr-training-costs__row label {
+  color: var(--sp-muted);
+  overflow-wrap: anywhere;
+}
+
+.hr-training-costs__row strong {
+  display: block;
+  color: var(--sp-heading);
+}
+
+.hr-training-costs__amount {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.hr-training-costs__amount input {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  min-height: var(--sp-control-height);
+  padding: var(--sp-space-2) 2rem var(--sp-space-2) var(--sp-space-2);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-control-radius);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.hr-training-costs__amount span {
+  position: absolute;
+  right: var(--sp-space-3);
+  color: var(--sp-muted);
+  pointer-events: none;
+}
+
+.hr-training-costs__error {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-space-2);
+  margin-top: var(--sp-space-3);
+}
+
+.hr-training-costs__error p,
+.hr-training-costs__row p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--sp-danger);
+  font-size: var(--sp-subtitle-size);
+}
+
+@media (pointer: coarse) {
+  .hr-training-costs__amount input { min-height: 44px; font-size: 1rem; }
+}
+
+@media (max-width: 359px) {
+  .hr-training-costs__row { grid-template-columns: minmax(0, 1fr); }
+}

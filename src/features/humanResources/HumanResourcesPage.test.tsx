@@ -1,12 +1,13 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { HumanResourcesPage, HumanResourcesRoute } from './HumanResourcesPage';
 import { connectHrDrive, readHrDriveFile, writeHrDriveFile } from './hrDocumentDrive';
 vi.mock('../documents/documentBlobStorage', async original => ({ ...await original<typeof import('../documents/documentBlobStorage')>(), hasDocumentBlobFile: vi.fn().mockResolvedValue(false) }));
 vi.mock('./hrDocumentDrive', () => ({ connectHrDrive: vi.fn(), writeHrDriveFile: vi.fn(async (_client, id, name) => ({ storage_bucket: 'hr-documents', storage_path: `people/${id}/fixture-${name}`, drive_path: null, drive_sha256: null })), readHrDriveFile: vi.fn() }));
 import { openTrainingPlanReport } from './trainingPlanReport';
+import { DEFAULT_TRAINING_COSTS } from './trainingCosts';
 import { openQualificationsMatrix } from './qualificationsMatrixExport';
 import { buildCollaboratorSheetPdf, buildCollaboratorSheetsExport } from './collaboratorSheet';
 import { buildHrKpiReportPdf } from './hrKpiReportPdf';
@@ -26,7 +27,7 @@ vi.mock('./trainingPlanReport', async () => {
   const actual = await vi.importActual<typeof import('./trainingPlanReport')>('./trainingPlanReport');
   return {
     ...actual,
-    openTrainingPlanReport: vi.fn().mockResolvedValue(true),
+    openTrainingPlanReport: vi.fn((load: Parameters<typeof actual.openTrainingPlanReport>[0]) => load()),
   };
 });
 vi.mock('./qualificationsMatrixExport', () => ({ openQualificationsMatrix: vi.fn().mockResolvedValue(true) }));
@@ -280,6 +281,12 @@ async function withoutBrowserDownload(test: () => Promise<void>) {
 }
 
 describe('HumanResourcesPage', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-24T12:00:00Z'));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
   it('opens a fresh document URL on each click with a popup created before signing', async () => {
     const user = userEvent.setup();
     const navigate = vi.fn();
@@ -815,15 +822,61 @@ describe('HumanResourcesPage', () => {
     const openReport = vi.mocked(openTrainingPlanReport);
     openReport.mockClear();
 
-    render(<HumanResourcesPage client={createClient() as never} roles={['admin']} />);
+    const rpc = vi.fn().mockResolvedValue({ data: { costs: null, revision: 0 }, error: null });
+    render(<HumanResourcesPage client={{ ...createClient(), rpc } as never} roles={['admin']} />);
 
     await screen.findByRole('heading', { name: 'Ressources humaines' });
     await user.selectOptions(screen.getByLabelText('Période du graphe des effectifs'), '2024');
     await user.click(screen.getByRole('button', { name: 'Plan de formation' }));
 
     await waitFor(() => expect(openReport).toHaveBeenCalledTimes(1));
-    expect(openReport.mock.calls[0][0].indicatorYear).toBe(2024);
-    expect(openReport.mock.calls[0][0].annualIndicators.at(-1)?.year).toBe(2024);
+    const report = await openReport.mock.results[0].value;
+    expect(report.indicatorYear).toBe(2024);
+    expect(report.annualIndicators.at(-1)?.year).toBe(2024);
+  });
+
+  it.each(['admin', 'direction', 'armement'] as const)('saves shared training prices and refreshes the PDF for %s', async role => {
+    const user = userEvent.setup();
+    const next = { ...DEFAULT_TRAINING_COSTS, cfbs: 155525 };
+    const rpc = vi.fn(async (name: string) => {
+      if (name === 'get_hr_training_costs') return { data: { costs: null, revision: 0 }, error: null };
+      if (name === 'save_hr_training_costs') return { data: { costs: next, revision: 1 }, error: null };
+      return { data: null, error: null };
+    });
+    const cfbs = { ...documents[1], title: 'CFBS', category_key: 'safety_training', expires_on: '2027-04-15', status: 'valid' };
+    render(<HumanResourcesPage client={{ ...createClient([activePerson], [cfbs]), rpc } as never} roles={[role]} />);
+    await user.click(await screen.findByRole('button', { name: 'Coûts des formations' }));
+    const field = await screen.findByRole('textbox', { name: 'Coût unitaire CFBS en euros' });
+    expect(field).toHaveValue('1400,00');
+    fireEvent.change(field, { target: { value: '-1' } });
+    const save = screen.getByRole('button', { name: 'Enregistrer' });
+    await user.click(save);
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(rpc).not.toHaveBeenCalledWith('save_hr_training_costs', expect.anything());
+    fireEvent.change(field, { target: { value: '1 555,25' } });
+    await user.click(save);
+    expect(rpc).toHaveBeenCalledWith('save_hr_training_costs', { p_costs: next, p_expected_revision: 0 });
+    expect(await screen.findByText(/Coûts des formations enregistrés/)).toBeInTheDocument();
+
+    // Another manager changes the price while this tab is open.
+    rpc.mockResolvedValueOnce({ data: { costs: { ...next, cfbs: 155575 }, revision: 2 }, error: null });
+    const open = vi.mocked(openTrainingPlanReport).mockClear();
+    await user.click(screen.getByRole('button', { name: 'Plan de formation' }));
+    expect(rpc).toHaveBeenLastCalledWith('get_hr_training_costs');
+    expect(await open.mock.results[0].value).toMatchObject({ totalActions: 1, totalCost: 1555.75 });
+  });
+
+  it.each(['marin', 'capitaine'] as const)('does not expose plan prices to %s', async role => {
+    render(<HumanResourcesPage client={createClient() as never} currentPersonId={1} roles={[role]} />);
+    await screen.findByRole('heading', { name: 'Ressources humaines' });
+    expect(screen.queryByRole('button', { name: 'Coûts des formations' })).not.toBeInTheDocument();
+  });
+
+  it('prevents a misleading default-priced export if the saved costs cannot be read', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: { code: '42501' } });
+    render(<HumanResourcesPage client={{ ...createClient(), rpc } as never} roles={['admin']} />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Plan de formation' }));
+    expect(await screen.findByText(/Le plan n’a pas été généré/)).toBeInTheDocument();
   });
 
   it('filters the workforce curve by year and calculates turnover from departure dates', async () => {
@@ -882,17 +935,18 @@ describe('HumanResourcesPage', () => {
       id: index + 10,
       first_name: `Sedentaire${index + 1}`,
       function_label: functionLabel,
-      grade_label: 'Sédentaire',
+      grade_label: functionLabel === 'Président' ? 'Capitaine' : 'Sédentaire',
       role_label: 'Navigant',
       user_id: null,
     }));
 
-    render(<HumanResourcesPage client={createClient([activePerson, ...sedentaryPeople], []) as never} roles={['admin']} />);
+    const officeCaptain = { ...activePerson, id: 8, grade_label: 'Sédentaire', first_name: 'Marie' };
+    render(<HumanResourcesPage client={createClient([activePerson, officeCaptain, ...sedentaryPeople], []) as never} roles={['admin']} />);
 
     const distribution = await screen.findByRole('region', { name: 'Effectifs par fonction' });
     expect(within(distribution).getByText('Sédentaires')).toBeInTheDocument();
-    expect(within(distribution).getByText('5')).toBeInTheDocument();
-    expect(within(screen.getByLabelText('Effectif RH')).getByText('5')).toBeInTheDocument();
+    expect(within(distribution).getByText('6')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('Effectif RH')).getByText('6')).toBeInTheDocument();
     sedentaryFunctions.forEach((functionLabel) => {
       expect(within(distribution).queryByText(functionLabel)).not.toBeInTheDocument();
     });
@@ -1753,6 +1807,7 @@ describe('HumanResourcesPage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Ressources humaines' })).toBeInTheDocument();
     expect(screen.getByText('Pilotage RH analytique · 3 documents suivis')).toBeInTheDocument();
+    expect(screen.getByLabelText('Visites medicales a revalider')).toHaveTextContent('1');
     expect(screen.getByLabelText('Documents manquants')).toHaveTextContent('0');
     expect(screen.queryByRole('region', { name: 'Documents RH a rattacher' })).not.toBeInTheDocument();
   });

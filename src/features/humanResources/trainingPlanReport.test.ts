@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { HrDocumentRecord, PersonRecord } from './peopleQueries';
+import { buildHumanResourcesDashboard, type HrDocumentRecord, type PersonRecord } from './peopleQueries';
 import { buildAnnualHrIndicators, buildTrainingPlanReport, openTrainingPlanReport } from './trainingPlanReport';
+import { DEFAULT_TRAINING_COSTS } from './trainingCosts';
 
 function person(
   id: number,
@@ -38,6 +39,88 @@ afterEach(() => {
 });
 
 describe('buildTrainingPlanReport', () => {
+  it('applies the saved cent prices to actions, group totals and budget, including free and optional training', () => {
+    const report = buildTrainingPlanReport({
+      costs: { ...DEFAULT_TRAINING_COSTS, cfbs: 155525, cgo: 0, em1: 10, em2: 25322, em3: 20 },
+      people: [person(1, 'Marie', 'MARIN'), person(2, 'Louis', 'TEST')],
+      generatedOn: new Date('2026-12-22T12:00:00'),
+      documents: [
+        document(1, 1, 'CFBS', '2027-01-02'), document(2, 2, 'CFBS', '2027-02-02'),
+        document(3, 1, 'CGO', '2027-02-01'), document(4, 1, 'EM I', '2027-03-01'),
+        document(5, 1, 'EM II', '2027-04-01'), document(6, 2, 'Enseignement Médical de niveau II', '2027-05-01'),
+        document(7, 2, 'EM III', '2027-06-01'), document(8, 2, 'Visite', '2027-02-28', 'medical_visit'),
+      ],
+    });
+    expect(report.trainingGroups.map(group => group.subtotal)).toEqual([3110.5, 0, 0.1, 506.44, 0.2]);
+    expect(report.trainingGroups[0].actions.map(action => action.unitCost)).toEqual([1555.25, 1555.25]);
+    expect(report).toMatchObject({ totalActions: 7, totalCost: 3617.24, medicalCertificateCount: 1 });
+  });
+
+  it('budgets both tables only during a contract, including fixed-term and trainee departures', () => {
+    const people = [
+      person(1, 'Aline', 'MARIN'),
+      { ...person(2, 'Luc', 'PARTI', true, '2026-03-09', '2026-06-30'), contractType: 'CDD' },
+      { ...person(3, 'Léa', 'FIN', true, '2026-08-01', '2026-12-31'), contractType: 'CDD' },
+      { ...person(4, 'Alex', 'STAGE', true, '2026-12-01', '2027-03-01'), contractType: 'Stage' },
+      person(5, 'Tom', 'SANS DATE', true, ''),
+    ];
+    const report = buildTrainingPlanReport({
+      people, generatedOn: new Date('2026-12-22T12:00:00'), indicatorYear: 2025,
+      documents: [
+        document(1, 1, 'CFBS', '2027-09-20'),
+        document(2, 2, 'CFBS', '2027-11-21'),
+        document(3, 3, 'CGO', '2027-03-01'),
+        document(4, 4, 'CRO', '2027-02-28'),
+        document(5, 4, 'CGO', '2027-03-01'),
+        document(6, 5, 'CFBS', '2027-01-01'),
+        document(7, 1, 'CGO', '2027-02-30'),
+        ...people.map(p => document(10 + p.id, p.id, 'Visite', '2027-03-01', 'medical_visit')),
+        document(20, 4, 'Visite', '2027-02-28', 'medical_visit'),
+      ],
+    });
+    expect(report).toMatchObject({ targetYear: 2027, totalActions: 2, totalCost: 2000, medicalCertificateCount: 2 });
+    expect(report.trainingGroups.map(group => group.subtotal)).toEqual([1400, 600]);
+    expect(report.medicalCertificates.map(row => row.personName)).toEqual(['Alex STAGE', 'Aline MARIN']);
+    expect(report.headlineIndicator.year).toBe(2025);
+  });
+
+  it('uses the catalogue abbreviations, distinguishes levels and never bills a medical visit or a surname', () => {
+    const report = buildTrainingPlanReport({
+      people: [person(1, 'Anne', 'LACROIX')], generatedOn: new Date('2026-12-22T12:00:00'),
+      documents: [
+        document(1, 1, 'Anne LACROIX - EM I - 2027.pdf', '2027-01-31'),
+        document(2, 1, 'EM III', '2027-02-28'),
+        document(3, 1, 'Enseignement Médical de niveau II', '2027-04-01'),
+        document(4, 1, 'Anne LACROIX - CFBS', '2027-03-01', 'medical_visit'),
+        document(5, 1, 'Anne LACROIX - Pièce', '2027-03-01', 'administrative'),
+      ],
+    });
+    expect(report.trainingGroups.map(group => group.subtotal)).toEqual([200, 2000]);
+    expect(report).toMatchObject({ totalActions: 2, totalCost: 2200, medicalCertificateCount: 1 });
+  });
+
+  it('preserves earlier hires and exits, skips gaps and agrees with dashboard tenure after a rehire', () => {
+    const employee = { ...person(1, 'Julie', 'RETOUR', true, '2027-03-01'), employmentPeriods: [
+      { hiredOn: '2020-01-01', departedOn: '2021-01-01', contractType: 'CDI', departureReason: '' },
+      { hiredOn: '2026-01-01', departedOn: '2027-01-01', contractType: 'CDD', departureReason: '' },
+      { hiredOn: '2027-03-01', departedOn: '', contractType: 'CDI', departureReason: '' },
+    ] };
+    const report = buildTrainingPlanReport({
+      people: [employee], generatedOn: new Date('2026-07-01T12:00:00'),
+      documents: ['2027-01-01', '2027-02-28', '2027-03-01'].flatMap((date, index) => [
+        document(index, 1, 'CGO', date), document(index + 3, 1, 'Visite', date, 'medical_visit'),
+      ]),
+    });
+    expect(report.annualIndicators[0]).toMatchObject({ year: 2020, averageTenureYears: 1 });
+    expect(report.annualIndicators[1]).toMatchObject({ permanentDepartures: 1, peopleWithTenure: 0 });
+    expect(report.headlineIndicator.averageTenureYears).toBe(1.5);
+    expect(report.headlineIndicator.averageTenureYears).toBe(
+      buildHumanResourcesDashboard([employee], [], '2026-07-01').metrics.averageTenureYears,
+    );
+    expect(report.trainingGroups[0].actions.map(row => row.expiresOn)).toEqual(['2027-03-01']);
+    expect(report.medicalCertificates.map(row => row.expiresOn)).toEqual(['2027-03-01']);
+  });
+
   it('recreates the SPFx training plan rules for the following year', () => {
     const people = [
       person(1, 'Adrien', 'BOIS'),
@@ -147,12 +230,17 @@ describe('buildTrainingPlanReport', () => {
 
   it('reports a blocked popup without attempting to generate the PDF', async () => {
     vi.spyOn(window, 'open').mockReturnValue(null);
-    const report = buildTrainingPlanReport({
-      documents: [],
-      generatedOn: new Date('2026-07-12T12:00:00'),
-      people: [],
-    });
+    const load = vi.fn();
+    await expect(openTrainingPlanReport(load)).resolves.toBeNull();
+    expect(load).not.toHaveBeenCalled();
+  });
 
-    await expect(openTrainingPlanReport(report)).resolves.toBe(false);
+  it('reserves the popup during the click and closes it on a pricing failure', async () => {
+    const popup = { document: { open: vi.fn(), write: vi.fn(), close: vi.fn() }, close: vi.fn() };
+    const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+    const load = vi.fn().mockRejectedValue(new Error('Tarifs indisponibles'));
+    await expect(openTrainingPlanReport(load)).rejects.toThrow('Tarifs indisponibles');
+    expect(open).toHaveBeenCalledBefore(load);
+    expect(popup.close).toHaveBeenCalledOnce();
   });
 });

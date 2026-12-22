@@ -9,6 +9,40 @@ function makePerson(periods: EmploymentPeriod[]) {
 }
 
 describe('employment history and workforce indicators', () => {
+  it('separates current medical validity from renewals after a departure and keeps past records readable', () => {
+    const current = makePerson([period('2026-01-01', '2027-01-15', 'CDD')]);
+    const former = { ...makePerson([period('2026-01-01', '2026-12-01')]), id: 2 };
+    const trainee = { ...makePerson([period('2026-01-01', '2026-12-31', 'Stage'), period('2027-02-01')]), id: 3 };
+    const docs = [
+      { personId: 1, categoryKey: 'medical_visit', expiresOn: '2027-01-15', status: 'renew_due' },
+      { personId: 1, categoryKey: 'deck', expiresOn: '2027-01-14', status: 'valid' },
+      { personId: 1, categoryKey: 'safety_training', expiresOn: '2027-02-03', status: 'valid' },
+      { personId: 1, categoryKey: 'administrative', expiresOn: '2026-12-21', status: 'renew_due' },
+      { personId: 2, categoryKey: 'medical_visit', expiresOn: '2026-12-01', status: 'expired' },
+    ] as HrDocumentRecord[];
+    const dashboard = buildHumanResourcesDashboard([current, former, trainee], docs, '2026-12-22');
+    expect(dashboard.metrics).toMatchObject({
+      activePeople: 2, trainees: 1, seafarerPeople: 1, urgent: 1, expiredDocuments: 1, renewalDue: 2,
+      certificateRenewals: 1, medicalVisitRenewals: 0, otherRenewals: 1, medicalComplianceRate: 100,
+    });
+    expect(dashboard.groups[0].people).toHaveLength(3);
+    const filtered = buildHumanResourcesDashboard([current], [docs[1]], '2026-12-22', docs);
+    expect(filtered.metrics).toMatchObject({ medicalComplianceRate: 100, renewalDue: 1, urgent: 0 });
+  });
+
+  it('rechecks the 90-day window and does not count expired, future or pending visits as compliant', () => {
+    const docs = [
+      { personId: 1, categoryKey: 'medical_visit', expiresOn: '2026-12-21', status: 'valid' },
+      { personId: 1, categoryKey: 'medical_visit', expiresOn: '2027-01-01', status: 'pending_validation' },
+      { personId: 1, categoryKey: 'medical_visit', issuedOn: '2027-01-01', expiresOn: '2028-01-01', status: 'valid' },
+      { personId: 1, categoryKey: 'medical_visit', status: 'missing' },
+      { personId: 1, categoryKey: 'deck', expiresOn: '2027-03-22', status: 'valid' },
+      { personId: 1, categoryKey: 'deck', expiresOn: '2027-03-23', status: 'valid' },
+    ] as HrDocumentRecord[];
+    expect(buildHumanResourcesDashboard([makePerson([period('2024-01-01')])], docs, '2026-12-22').metrics)
+      .toMatchObject({ urgent: 2, missing: 1, medicalComplianceRate: 0, renewalDue: 2, certificateRenewals: 1 });
+  });
+
   it('anticipates the next return in the roster without counting gaps, first hires or inactive files', () => {
     const previous = period('2026-08-01', '2026-12-01', 'CDD');
     const next = period('2027-01-12', '2027-01-26', 'CDD');

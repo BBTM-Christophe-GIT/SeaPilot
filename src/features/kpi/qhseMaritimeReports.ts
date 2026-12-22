@@ -217,7 +217,7 @@ function training(snapshot: QhseReportSnapshot, options: QhseReportOptions): Qhs
     const p = people.find((person) => person.id === d.personId);
     return [[p?.firstName, p?.lastName].filter(Boolean).join(' ') || 'Non renseigné', d.title, d.expiresOn.split('-').reverse().join('/'), d.expiresOn < cutoff ? 'Échéance passée · vérifier' : 'À planifier'];
   }) }];
-  content.notes = [note('Données de formation à compléter', 'Les tarifs du rapport RH historique sont codés dans l’application, pas enregistrés dans Supabase : ils ne sont pas repris. Budget, heures de formation réalisées et taux de réalisation restent non disponibles. Le statut de renouvellement doit être vérifié dans la fiche RH.'), { title: 'Lecture historique', text: 'Le rapport utilise les documents RH actuellement accessibles : il ne reconstitue pas les versions des titres ou leur validité historique. Aucune aptitude médicale individuelle n’est publiée.' }];
+  content.notes = [note('Données de formation à compléter', 'Le budget prévisionnel figure dans le plan de formation du module RH / Brevets. Ce rapport ne reprend ni le budget, ni les heures réalisées, ni le taux de réalisation. Le statut de renouvellement doit être vérifié dans la fiche RH.'), { title: 'Lecture historique', text: 'Le rapport utilise les documents RH actuellement accessibles : il ne reconstitue pas les versions des titres ou leur validité historique. Aucune aptitude médicale individuelle n’est publiée.' }];
   return content;
 }
 

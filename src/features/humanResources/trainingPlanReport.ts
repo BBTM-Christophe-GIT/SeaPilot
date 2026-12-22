@@ -1,20 +1,18 @@
 import {
   buildPermanentWorkforceTurnover,
+  buildWorkforceTenure,
   buildWorkforceTurnover,
   formatPersonName,
+  getPersonEmploymentPeriods,
   isPersonEmployedOn,
+  normalizeIsoDateKey,
   type HrDocumentRecord,
   type PersonRecord,
 } from './peopleQueries';
+import { DEFAULT_TRAINING_COSTS, TRAINING_COST_RULES, type TrainingCostKey, type TrainingCosts } from './trainingCosts';
 
 type PdfDocument = import('jspdf').jsPDF;
 type Rgb = [number, number, number];
-
-interface TrainingCostRule {
-  label: string;
-  matches: (normalizedTitle: string) => boolean;
-  unitCost: number;
-}
 
 interface TrainingPlanAction {
   expiresOn: string;
@@ -51,6 +49,7 @@ export interface AnnualHrIndicator {
 }
 
 export interface TrainingPlanReportInput {
+  costs?: TrainingCosts;
   documents: HrDocumentRecord[];
   generatedOn?: Date;
   indicatorYear?: number | null;
@@ -82,42 +81,13 @@ const PALE: Rgb = [248, 250, 252];
 const REPORT_FOOTER =
   "REP 07-A - Vérifiez la liste de diffusion pour vous assurer d'avoir toujours la dernière version de ce formulaire.";
 
-const TRAINING_COST_RULES: TrainingCostRule[] = [
-  {
-    label: 'CFBS - Certificat de Formation de Base à la Sécurité',
-    matches: (title) => title.includes('cfbs') || title.includes('certificat de formation de base'),
-    unitCost: 1400,
-  },
-  {
-    label: "CGO - Certificat Général d'Opérateur",
-    matches: (title) => title.includes('cgo') || title.includes("certificat general d'operateur"),
-    unitCost: 800,
-  },
-  {
-    label: "CRO - Certificat Restreint d'Opérateur",
-    matches: (title) => title.includes('cro') || title.includes("certificat restreint d'operateur"),
-    unitCost: 600,
-  },
-  {
-    label: 'Enseignement Médical de niveau I',
-    matches: (title) =>
-      title.includes('enseignement medical de niveau i') && !title.includes('enseignement medical de niveau iii'),
-    unitCost: 200,
-  },
-  {
-    label: 'Enseignement Médical de niveau III',
-    matches: (title) => title.includes('enseignement medical de niveau iii'),
-    unitCost: 2000,
-  },
-];
-
 function normalizeTitle(value: string): string {
   return value
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[’']/g, "'")
     .toLocaleLowerCase('fr-FR')
-    .replace(/\s+/g, ' ')
+    .replace(/[\s_]+/g, ' ')
     .trim();
 }
 
@@ -128,10 +98,6 @@ function parseDate(value: string): Date | null {
 
 function endOfYear(year: number): Date {
   return new Date(year, 11, 31, 23, 59, 59, 999);
-}
-
-function roundMetric(value: number): number {
-  return Math.round(value * 10) / 10;
 }
 
 function formatDate(value: Date | string): string {
@@ -167,25 +133,15 @@ function buildHrIndicator(
   const endsOn = getLocalDateKey(referenceDate);
   const exitMetric = buildWorkforceTurnover(people, endsOn, startsOn);
   const permanentMetric = buildPermanentWorkforceTurnover(people, endsOn, startsOn);
-  const tenureValues = people.flatMap((person) => {
-    const hiredOn = parseDate(person.hiredOn);
-    return hiredOn && isPersonEmployedOn(person, endsOn)
-      ? [(referenceDate.getTime() - hiredOn.getTime()) / (365.25 * 24 * 60 * 60 * 1000)]
-      : [];
-  });
 
   return {
-    averageTenureYears:
-      tenureValues.length > 0
-        ? roundMetric(tenureValues.reduce((total, value) => total + value, 0) / tenureValues.length)
-        : 0,
+    ...buildWorkforceTenure(people, endsOn),
     endsOn,
     exitAverageHeadcount: exitMetric.averageHeadcount,
     exitDepartures: exitMetric.departures,
     exitRate: exitMetric.rate,
     headcountEnd: exitMetric.headcountEnd,
     headcountStart: exitMetric.headcountStart,
-    peopleWithTenure: tenureValues.length,
     permanentAverageHeadcount: permanentMetric.averageHeadcount,
     permanentDepartures: permanentMetric.departures,
     permanentTurnoverRate: permanentMetric.rate,
@@ -201,12 +157,10 @@ export function buildAnnualHrIndicators(
 ): AnnualHrIndicator[] {
   const currentYear = generatedOn.getFullYear();
   const reportYear = indicatorYear ?? currentYear;
-  const hires = people.flatMap((person) => {
-    const hiredOn = parseDate(person.hiredOn);
-    return hiredOn ? [hiredOn] : [];
-  });
-  const firstHireYear =
-    hires.length > 0 ? Math.min(reportYear, ...hires.map((date) => date.getFullYear())) : reportYear;
+  const firstHireYear = people.reduce((first, person) => {
+    const earliest = getPersonEmploymentPeriods(person)[0];
+    return earliest ? Math.min(first, Number(earliest.hiredOn.slice(0, 4))) : first;
+  }, reportYear);
 
   return Array.from({ length: reportYear - firstHireYear + 1 }, (_, index) => {
     const year = firstHireYear + index;
@@ -232,32 +186,38 @@ export function buildTrainingPlanReport(input: TrainingPlanReportInput): Trainin
           generatedOn.getFullYear(),
         )
       : annualIndicators[annualIndicators.length - 1];
-  const activePeople = new Map(input.people.filter((person) => person.active).map((person) => [person.id, person]));
-  const expiringDocuments = input.documents.filter((document) => {
-    const expiresOn = parseDate(document.expiresOn);
-    return document.personId !== null && activePeople.has(document.personId) && expiresOn?.getFullYear() === targetYear;
-  });
+  const peopleById = new Map(input.people.map(person => [person.id, person]));
+  const costs = input.costs ?? DEFAULT_TRAINING_COSTS;
+  const actionsByRule = new Map<TrainingCostKey, TrainingPlanAction[]>();
+  const medicalCertificates: MedicalCertificateAction[] = [];
+  for (const document of input.documents) {
+    if (document.personId === null || !document.expiresOn) continue;
+    const expiresOn = normalizeIsoDateKey(document.expiresOn);
+    if (Number(expiresOn.slice(0, 4)) !== targetYear) continue;
+    const person = peopleById.get(document.personId);
+    if (!person?.active || !isPersonEmployedOn(person, expiresOn)) continue;
+    const action = { expiresOn, personName: formatPersonName(person) };
+    if (document.categoryKey === 'medical_visit') {
+      medicalCertificates.push(action);
+      continue;
+    }
+    const title = normalizeTitle(document.title);
+    const rule = TRAINING_COST_RULES.find(candidate => candidate.pattern.test(title));
+    if (!rule) continue;
+    const cents = costs[rule.key];
+    if (cents === null) continue;
+    const actions = actionsByRule.get(rule.key) ?? [];
+    actions.push({ ...action, unitCost: cents / 100 });
+    actionsByRule.set(rule.key, actions);
+  }
+  medicalCertificates.sort((left, right) => left.personName.localeCompare(right.personName, 'fr'));
   const trainingGroups = TRAINING_COST_RULES.flatMap<TrainingPlanGroup>((rule) => {
-    const actions = expiringDocuments
-      .filter((document) => TRAINING_COST_RULES.find((candidate) => candidate.matches(normalizeTitle(document.title))) === rule)
-      .map<TrainingPlanAction>((document) => ({
-        expiresOn: document.expiresOn,
-        personName: formatPersonName(activePeople.get(document.personId!)!),
-        unitCost: rule.unitCost,
-      }))
-      .sort((left, right) => left.personName.localeCompare(right.personName, 'fr'));
-
-    return actions.length > 0
-      ? [{ actions, label: rule.label, subtotal: actions.length * rule.unitCost, unitCost: rule.unitCost }]
-      : [];
+    const actions = actionsByRule.get(rule.key);
+    const cents = costs[rule.key];
+    if (!actions || cents === null) return [];
+    actions.sort((left, right) => left.personName.localeCompare(right.personName, 'fr'));
+    return [{ actions, label: rule.label, subtotal: actions.length * cents / 100, unitCost: cents / 100 }];
   });
-  const medicalCertificates = expiringDocuments
-    .filter((document) => document.categoryKey === 'medical_visit')
-    .map<MedicalCertificateAction>((document) => ({
-      expiresOn: document.expiresOn,
-      personName: formatPersonName(activePeople.get(document.personId!)!),
-    }))
-    .sort((left, right) => left.personName.localeCompare(right.personName, 'fr'));
 
   return {
     annualIndicators,
@@ -269,7 +229,7 @@ export function buildTrainingPlanReport(input: TrainingPlanReportInput): Trainin
     medicalCertificates,
     targetYear,
     totalActions: trainingGroups.reduce((total, group) => total + group.actions.length, 0),
-    totalCost: trainingGroups.reduce((total, group) => total + group.subtotal, 0),
+    totalCost: trainingGroups.reduce((total, group) => total + Math.round(group.subtotal * 100), 0) / 100,
     trainingGroups,
   };
 }
@@ -357,6 +317,7 @@ function drawLineChart(
 ): void {
   const height = 43;
   const { color, points, suffix, title, width, x, y } = options;
+  doc.setLineWidth(0.2);
   doc.setDrawColor(...GRID);
   doc.setFillColor(...PALE);
   doc.roundedRect(x, y, width, height, 1.5, 1.5, 'FD');
@@ -425,17 +386,20 @@ function drawCostChart(doc: PdfDocument, report: TrainingPlanReport, y: number):
   const x = 10;
   const width = 190;
   const height = 55;
-  const plotLeft = x + 18;
+  const plotLeft = x + 22;
   const plotRight = x + width - 6;
   const plotTop = y + 10;
-  const plotBottom = y + height - 9;
+  const plotBottom = y + height - 14;
   const plotWidth = plotRight - plotLeft;
   const plotHeight = plotBottom - plotTop;
-  const axisStep = 2000;
-  const axisMax = Math.max(axisStep, Math.ceil(report.totalCost / axisStep) * axisStep);
+  const totalCents = Math.round(report.totalCost * 100);
+  const scale = 10 ** Math.floor(Math.log10(Math.max(1, totalCents / 5)));
+  const axisStep = Math.max(1, Math.ceil(totalCents / 5 / scale)) * scale;
+  const axisMax = Math.max(axisStep, Math.ceil(totalCents / axisStep) * axisStep);
   const actions = report.trainingGroups
     .flatMap((group) => group.actions)
     .sort((left, right) => left.expiresOn.localeCompare(right.expiresOn) || left.personName.localeCompare(right.personName, 'fr'));
+  doc.setLineWidth(0.2);
   doc.setDrawColor(...GRID);
   doc.setFillColor(...PALE);
   doc.roundedRect(x, y, width, height, 1.5, 1.5, 'FD');
@@ -453,14 +417,14 @@ function drawCostChart(doc: PdfDocument, report: TrainingPlanReport, y: number):
   for (let value = 0; value <= axisMax; value += axisStep) {
     const gridY = plotBottom - (value / axisMax) * plotHeight;
     doc.line(plotLeft, gridY, plotRight, gridY);
-    doc.text(formatMoney(value), plotLeft - 1.5, gridY + 1.5, { align: 'right' });
+    doc.text(formatMoney(value / 100), plotLeft - 1.5, gridY + 1.5, { align: 'right' });
   }
   for (let month = 0; month < 12; month += 1) {
-    const monthX = plotLeft + (month / 11) * plotWidth;
+    const monthX = plotLeft + datePosition(new Date(report.targetYear, month, 1), report.targetYear) * plotWidth;
     doc.text(String(month + 1).padStart(2, '0'), monthX, plotBottom + 4, { align: 'center' });
   }
 
-  let cumulative = 0;
+  let cumulativeCents = 0;
   let previousX = plotLeft;
   let previousY = plotBottom;
   doc.setDrawColor(...BLUE);
@@ -468,13 +432,12 @@ function drawCostChart(doc: PdfDocument, report: TrainingPlanReport, y: number):
   actions.forEach((action) => {
     const date = parseDate(action.expiresOn)!;
     const actionX = plotLeft + datePosition(date, report.targetYear) * plotWidth;
-    const nextCumulative = cumulative + action.unitCost;
-    const nextY = plotBottom - (nextCumulative / axisMax) * plotHeight;
+    cumulativeCents += Math.round(action.unitCost * 100);
+    const nextY = plotBottom - (cumulativeCents / axisMax) * plotHeight;
     doc.line(previousX, previousY, actionX, previousY);
     doc.line(actionX, previousY, actionX, nextY);
     previousX = actionX;
     previousY = nextY;
-    cumulative = nextCumulative;
   });
   doc.line(previousX, previousY, plotRight, previousY);
 
@@ -484,13 +447,12 @@ function drawCostChart(doc: PdfDocument, report: TrainingPlanReport, y: number):
   quarterMonths.forEach((month, index) => {
     const quarterEnd = endOfYear(report.targetYear);
     quarterEnd.setMonth(month + 1, 0);
-    const quarterTotal = actions
+    const quarterCents = actions
       .filter((action) => parseDate(action.expiresOn)! <= quarterEnd)
-      .reduce((total, action) => total + action.unitCost, 0);
-    const quarterX = plotLeft + datePosition(quarterEnd, report.targetYear) * plotWidth;
-    const quarterY = Math.max(plotTop + 3, plotBottom - (quarterTotal / axisMax) * plotHeight - 3);
+      .reduce((total, action) => total + Math.round(action.unitCost * 100), 0);
+    const quarterX = plotLeft + ((index + 0.5) / 4) * plotWidth;
     doc.setTextColor(...NAVY);
-    doc.text(`T${index + 1}: ${formatMoney(quarterTotal)}`, Math.min(quarterX, plotRight - 13), quarterY, { align: 'right' });
+    doc.text(`T${index + 1}: ${formatMoney(quarterCents / 100)}`, quarterX, plotBottom + 10, { align: 'center' });
   });
 }
 
@@ -532,7 +494,7 @@ function drawFormulaSection(doc: PdfDocument, y: number, report: TrainingPlanRep
     [
       `Turnover CDI ${periodLabel}: ${lastIndicator.permanentDepartures} départ(s) / ${formatMetric(lastIndicator.permanentAverageHeadcount, 2)} CDI moyens, soit ${formatMetric(lastIndicator.permanentTurnoverRate)} %.`,
       `Sorties tous contrats: ${lastIndicator.exitDepartures} / ${formatMetric(lastIndicator.exitAverageHeadcount, 2)} salariés moyens, soit ${formatMetric(lastIndicator.exitRate)} %.`,
-      "Moyenne calculée chaque jour; stagiaires exclus du turnover CDI.",
+      "Effectifs quotidiens moyens. Seules les périodes en CDI entrent dans le turnover CDI.",
     ],
   );
   drawFormulaBox(
@@ -540,9 +502,9 @@ function drawFormulaSection(doc: PdfDocument, y: number, report: TrainingPlanRep
     'Ancienneté moyenne',
     "Ancienneté moyenne N = Somme des anciennetés individuelles à la date de référence / salariés présents avec date d'embauche",
     [
-      "Ancienneté individuelle = jours depuis la date d'embauche / 365,25.",
+      "Ancienneté individuelle = jours cumulés en poste / 365,25.",
       `Pour ${lastIndicator.year}: ${lastIndicator.peopleWithTenure} salarié(s) inclus dans le calcul.`,
-      "Les salariés sans date d'embauche sont exclus; les salariés sortis restent pris en compte dans les années où ils étaient présents.",
+      "Les réembauches sont incluses. Les interruptions et les périodes futures sont exclues.",
     ],
   );
 }
@@ -585,10 +547,10 @@ export async function generateTrainingPlanPdf(report: TrainingPlanReport): Promi
   doc.setTextColor(...SLATE);
   const indicatorPeriod =
     report.indicatorYear === null
-      ? `12 mois glissants; courbes annuelles jusqu'en ${currentIndicator.year}`
-      : `année ${currentIndicator.year} (filtre sélectionné)`;
+      ? `12 mois glissants pour les taux, courbes par année civile jusqu'en ${currentIndicator.year}`
+      : `l'année ${currentIndicator.year} (filtre sélectionné)`;
   doc.text(
-    `Rapport généré le ${formatDate(report.generatedOn)}. Indicateurs: ${indicatorPeriod}. Échéances du plan: ${report.targetYear}.`,
+    `Rapport du ${formatDate(report.generatedOn)}. Indicateurs sur ${indicatorPeriod}.`,
     10,
     46,
   );
@@ -663,6 +625,10 @@ export async function generateTrainingPlanPdf(report: TrainingPlanReport): Promi
   doc.addPage();
   drawHeader(doc, title, logo);
   drawSectionTitle(doc, '2', `Plan de Formation ${report.targetYear}`, 39);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.2);
+  doc.setTextColor(...SLATE);
+  doc.text("Seules les échéances couvertes par une période d'emploi sont retenues, du jour de l'embauche à la veille du départ.", 10, 45);
   const trainingRows: string[][] = [];
   report.trainingGroups.forEach((group) => {
     group.actions.forEach((action, index) => {
@@ -690,15 +656,19 @@ export async function generateTrainingPlanPdf(report: TrainingPlanReport): Promi
     headStyles: { fillColor: LIGHT, fontStyle: 'bold', textColor: NAVY },
     margin: { bottom: 16, left: 10, right: 10, top: 12 },
     rowPageBreak: 'avoid',
-    startY: 43,
+    startY: 48,
     styles: { cellPadding: 1.25, font: 'helvetica', fontSize: 6.6, lineColor: GRID, lineWidth: { bottom: 0.15 }, textColor: NAVY },
     theme: 'plain',
   });
   let nextY = tableFinalY(doc, 80) + 7;
+  if (nextY > 264) {
+    doc.addPage();
+    nextY = 18;
+  }
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(...NAVY);
-  doc.text("Certificats médicaux d'aptitude à la navigation maritime", 10, nextY);
+  doc.text(`Certificats médicaux d'aptitude à la navigation maritime (${report.medicalCertificateCount})`, 10, nextY);
   autoTable(doc, {
     body:
       report.medicalCertificates.length > 0
@@ -709,7 +679,7 @@ export async function generateTrainingPlanPdf(report: TrainingPlanReport): Promi
           ])
         : [['Aucun certificat médical', '', '']],
     columnStyles: { 0: { cellWidth: 90, fontStyle: 'bold' }, 1: { cellWidth: 65 }, 2: { cellWidth: 35 } },
-    head: [['Formation', 'Prénom et NOM du collaborateur', 'Échéance']],
+    head: [['Certificat', 'Prénom et NOM du collaborateur', 'Échéance']],
     headStyles: { fillColor: LIGHT, fontStyle: 'bold', textColor: NAVY },
     margin: { bottom: 16, left: 10, right: 10, top: 12 },
     rowPageBreak: 'avoid',
@@ -727,11 +697,12 @@ export async function generateTrainingPlanPdf(report: TrainingPlanReport): Promi
   return doc.output('blob');
 }
 
-export async function openTrainingPlanReport(report: TrainingPlanReport): Promise<boolean> {
+export async function openTrainingPlanReport(createReport: () => Promise<TrainingPlanReport>): Promise<TrainingPlanReport | null> {
+  // Open in the click handler before waiting for the company's current prices.
   const reportWindow = window.open('', '_blank');
 
   if (!reportWindow) {
-    return false;
+    return null;
   }
 
   reportWindow.document.open();
@@ -741,12 +712,13 @@ export async function openTrainingPlanReport(report: TrainingPlanReport): Promis
   reportWindow.document.close();
 
   try {
+    const report = await createReport();
     const blob = await generateTrainingPlanPdf(report);
     const file = new File([blob], report.fileName, { type: 'application/pdf' });
     const pdfUrl = URL.createObjectURL(file);
     reportWindow.location.replace(pdfUrl);
     window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 5 * 60 * 1000);
-    return true;
+    return report;
   } catch (error) {
     reportWindow.close();
     throw error;

@@ -1,4 +1,6 @@
 import { loadPeoplePortraits } from './portraitMedia';
+import { calculateEmploymentSeniority } from './employmentSeniority';
+import { addIsoDateDays } from './hrDocumentNotifications';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readHrDriveFile, writeHrDriveFile } from './hrDocumentDrive';
 import { hasDocumentDriveFile } from '../documents/documentDriveStorage';
@@ -360,6 +362,7 @@ export interface HumanResourcesDashboardMetrics {
 }
 
 export interface HumanResourcesDashboard {
+  activePeople: PersonRecord[];
   metrics: HumanResourcesDashboardMetrics;
   groups: HumanResourcesDashboardGroup[];
 }
@@ -543,21 +546,20 @@ function normalizeStatus(status: string | null): HrDocumentStatus {
   return 'valid';
 }
 
-function statusFromDueDate(value: string): HrDocumentStatus {
-  if (!value) {
-    return 'valid';
-  }
+function statusFromDueDate(value: string, asOf = getLocalIsoDate()): HrDocumentStatus {
+  if (!value) return 'valid';
+  if (value < asOf) return 'expired';
+  return value <= addIsoDateDays(asOf, 90) ? 'renew_due' : 'valid';
+}
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const expiryDate = new Date(`${value}T00:00:00`);
-
-  if (expiryDate < today) {
-    return 'expired';
-  }
-
-  const renewalWindowMs = 90 * 24 * 60 * 60 * 1000;
-  return expiryDate.getTime() - today.getTime() <= renewalWindowMs ? 'renew_due' : 'valid';
+/** Re-evaluate the stored status without losing a valid certificate before the end of a contract. */
+export function getHrDocumentAsOf(document: HrDocumentRecord, asOf: string, person?: PersonRecord): HrDocumentRecord {
+  if (!document.expiresOn || (document.status !== 'valid' && document.status !== 'renew_due')) return document;
+  const expiry = normalizeIsoDateKey(document.expiresOn);
+  if (!expiry) return document;
+  let status = statusFromDueDate(expiry, asOf);
+  if (status === 'renew_due' && person && !isPersonEmployedOn(person, expiry)) status = 'valid';
+  return status === document.status ? document : { ...document, status };
 }
 
 function normalizeSearchValue(value: string): string {
@@ -911,15 +913,23 @@ export function mapHrDocumentRows(rows: HrDocumentRow[]): HrDocumentRecord[] {
 
 function isSedentary(person: PersonRecord): boolean {
   const searchable = normalizeSearchValue(`${person.gradeLabel} ${person.roleLabel} ${person.functionLabel}`);
-  return searchable.includes('sedentaire') || searchable.includes('direction') || searchable.includes('yard manager');
+  const functionLabel = normalizeSearchValue(normalizeHrFunctionLabel(person.functionLabel));
+  return searchable.includes('sedentaire') || searchable.includes('direction') || searchable.includes('yard manager')
+    || HR_SEDENTARY_FUNCTIONS.some(label => normalizeSearchValue(label) === functionLabel);
 }
 
 function isTrainee(person: PersonRecord): boolean {
-  return normalizeSearchValue(`${person.roleLabel} ${person.functionLabel} ${person.gradeLabel}`).includes('stagiaire');
+  return normalizeSearchValue(person.contractType || '') === 'stage'
+    || normalizeSearchValue(`${person.roleLabel} ${person.functionLabel} ${person.gradeLabel}`).includes('stagiaire');
+}
+
+export function getHrPopulationCategory(person: PersonRecord) {
+  if (isTrainee(person)) return 'trainee';
+  return isSedentary(person) ? 'sedentary' : 'seafarer';
 }
 
 export function isPersonMedicalVisitRequired(person: PersonRecord): boolean {
-  return !isSedentary(person) && !isTrainee(person);
+  return getHrPopulationCategory(person) === 'seafarer';
 }
 
 function hasContractReady(person: PersonRecord): boolean {
@@ -948,16 +958,18 @@ function getLocalIsoDate(date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
-function normalizeIsoDateKey(value: string): string {
+export function normalizeIsoDateKey(value: string): string {
   const key = value.trim().slice(0, 10);
   const date = parseIsoDate(key);
   return /^\d{4}-\d{2}-\d{2}$/.test(key) && date && getLocalIsoDate(date) === key ? key : '';
 }
 
+function coversDate(period: EmploymentPeriod, dateKey: string): boolean {
+  return period.hiredOn <= dateKey && (!period.departedOn || period.departedOn > dateKey);
+}
+
 export function isPersonEmployedOn(person: PersonRecord, dateKey: string): boolean {
-  return getPersonEmploymentPeriods(person).some(({ hiredOn, departedOn }) =>
-    Boolean(hiredOn && hiredOn <= dateKey && (!departedOn || departedOn > dateKey)),
-  );
+  return getPersonEmploymentPeriods(person).some(period => coversDate(period, dateKey));
 }
 
 export function isPersonFormerOn(person: PersonRecord, dateKey: string): boolean {
@@ -1007,8 +1019,8 @@ function countPeopleEmployedOn(people: PersonRecord[], dateKey: string): number 
 }
 
 function personExitsDuring(person: PersonRecord, startsOn: string, endsOn: string): EmploymentPeriod[] {
-  return getPersonEmploymentPeriods(person).filter(({ departedOn }) =>
-    departedOn && departedOn > startsOn && departedOn <= endsOn,
+  return getPersonEmploymentPeriods(person).filter(({ hiredOn, departedOn }) =>
+    departedOn && departedOn >= hiredOn && departedOn > startsOn && departedOn <= endsOn,
   );
 }
 
@@ -1043,37 +1055,35 @@ function roundMetric(value: number, digits = 1): number {
   return Math.round(value * scale) / scale;
 }
 
+export function buildWorkforceTenure(people: PersonRecord[], asOf: string) {
+  const present = people.filter((person) => isPersonEmployedOn(person, asOf));
+  const workedDays = present.reduce((sum, person) =>
+    sum + calculateEmploymentSeniority(getPersonEmploymentPeriods(person), asOf).workedDays, 0);
+  return {
+    averageTenureYears: present.length ? roundMetric(workedDays / 365.25 / present.length) : 0,
+    peopleWithTenure: present.length,
+  };
+}
+
 function buildStrategicMetrics(
   people: PersonRecord[],
-  activePeople: PersonDashboardRecord[],
-  documentsByPersonId: Map<number, HrDocumentRecord[]>,
+  activePeople: PersonRecord[],
+  complianceDocuments: HrDocumentRecord[],
   asOf: string,
 ) {
-  const asOfDate = parseIsoDate(asOf) || new Date();
   const turnover = buildWorkforceTurnover(people, asOf);
-  const tenureYears = activePeople.flatMap((person) => {
-    const periods = getPersonEmploymentPeriods(person);
-    if (!periods.length) return [];
-    return [periods.reduce((total, period) => {
-      const start = parseIsoDate(period.hiredOn)!;
-      const end = period.departedOn && period.departedOn < asOf ? parseIsoDate(period.departedOn)! : asOfDate;
-      return total + Math.max(0, end.getTime() - start.getTime()) / (365.25 * 24 * 60 * 60 * 1000);
-    }, 0)];
-  });
+  const { averageTenureYears } = buildWorkforceTenure(activePeople, asOf);
   const peopleRequiringMedicalVisit = activePeople.filter(isPersonMedicalVisitRequired);
-  const medicallyCompliant = peopleRequiringMedicalVisit.filter((person) =>
-    (documentsByPersonId.get(person.id) || []).some(
-      (document) =>
-        document.categoryKey === 'medical_visit' &&
-        (document.status === 'valid' || document.status === 'renew_due') &&
-        !document.medicalUnfit,
-    ),
-  ).length;
+  const compliantIds = new Set(complianceDocuments
+    .filter(doc => doc.categoryKey === 'medical_visit' && !doc.medicalUnfit && (!doc.issuedOn || doc.issuedOn <= asOf))
+    .map(doc => getHrDocumentAsOf(doc, asOf))
+    .filter(doc => doc.status === 'valid' || doc.status === 'renew_due')
+    .map(doc => doc.personId));
+  const medicallyCompliant = peopleRequiringMedicalVisit.filter(person => compliantIds.has(person.id)).length;
 
   return {
     turnoverRate: turnover.rate,
-    averageTenureYears:
-      tenureYears.length > 0 ? roundMetric(tenureYears.reduce((total, value) => total + value, 0) / tenureYears.length) : 0,
+    averageTenureYears,
     medicalComplianceRate:
       peopleRequiringMedicalVisit.length > 0
         ? Math.round((medicallyCompliant / peopleRequiringMedicalVisit.length) * 100)
@@ -1148,19 +1158,33 @@ export function buildHrRoster(
 
 export function buildHumanResourcesDashboard(
   people: PersonRecord[],
-  documents: HrDocumentRecord[],
+  visibleDocuments: HrDocumentRecord[],
   asOf = getLocalIsoDate(),
+  complianceDocuments: HrDocumentRecord[] = visibleDocuments,
 ): HumanResourcesDashboard {
-  const { groups, dashboardPeople, documentsByPersonId } = buildHrRoster(people, documents);
-  const activePeople = dashboardPeople.filter((person) => isPersonEmployedOn(person, asOf));
-  const strategicMetrics = buildStrategicMetrics(people, activePeople, documentsByPersonId, asOf);
+  const byId = new Map(people.map(person => [person.id, person]));
+  const asOfDocument = (doc: HrDocumentRecord) =>
+    getHrDocumentAsOf(doc, asOf, doc.personId === null ? undefined : byId.get(doc.personId));
+  const records = visibleDocuments.map(asOfDocument);
+  const { groups } = buildHrRoster(people, records);
+  const activePeople = people.flatMap(person => {
+    const current = getPersonEmploymentPeriods(person).find(period => coversDate(period, asOf));
+    return current ? [{ ...person, contractType: current.contractType }] : [];
+  });
+  const activeIds = new Set(activePeople.map(person => person.id));
+  const categories = activePeople.map(getHrPopulationCategory);
+  // Keep unattached imports in the register, outside employee alerts until reconciled.
+  const documents = records.filter(doc => doc.personId !== null && activeIds.has(doc.personId));
+  // A filter on a different document type must not hide a person's medical evidence.
+  const strategicMetrics = buildStrategicMetrics(people, activePeople, complianceDocuments, asOf);
 
   return {
+    activePeople,
     metrics: {
       activePeople: activePeople.length,
-      sedentaryPeople: activePeople.filter((person) => isSedentary(person) && !isTrainee(person)).length,
-      seafarerPeople: activePeople.filter((person) => !isSedentary(person) && !isTrainee(person)).length,
-      trainees: activePeople.filter(isTrainee).length,
+      sedentaryPeople: categories.filter(category => category === 'sedentary').length,
+      seafarerPeople: categories.filter(category => category === 'seafarer').length,
+      trainees: categories.filter(category => category === 'trainee').length,
       documents: documents.length,
       renewalDue: documents.filter(isHrDocumentRenewalDue).length,
       urgent: documents.filter(isHrDocumentUrgent).length,
@@ -1175,7 +1199,7 @@ export function buildHumanResourcesDashboard(
       otherRenewals: documents.filter(
         (document) => document.categoryKey === 'administrative' && isHrDocumentRenewalDue(document),
       ).length,
-      unassignedDocuments: documents.filter((document) => document.personId === null).length,
+      unassignedDocuments: records.filter((document) => document.personId === null).length,
       contractsReady: activePeople.filter(hasContractReady).length,
       emergencyContactsReady: activePeople.filter(hasEmergencyContactReady).length,
       habilitationsReady: activePeople.filter(hasHabilitationReady).length,
@@ -1230,12 +1254,15 @@ export function buildWorkforceTurnover(
   startsOn = shiftIsoYear(endsOn, -1),
 ): WorkforceTurnoverMetric {
   const dateKeys = getIsoDateKeys(startsOn, endsOn);
+  // Normalize histories once per window, not once for every calendar day of every chart year.
+  const histories = people.map(getPersonEmploymentPeriods);
+  const countOn = (date: string) => histories.filter(periods => periods.some(period => coversDate(period, date))).length;
   const departures = people.reduce((count, person) => count + personExitsDuring(person, startsOn, endsOn).length, 0);
-  const headcountStart = countPeopleEmployedOn(people, startsOn);
-  const headcountEnd = countPeopleEmployedOn(people, endsOn);
+  const headcountStart = countOn(startsOn);
+  const headcountEnd = countOn(endsOn);
   const averageHeadcount =
     dateKeys.length > 0
-      ? dateKeys.reduce((total, dateKey) => total + countPeopleEmployedOn(people, dateKey), 0) / dateKeys.length
+      ? dateKeys.reduce((total, dateKey) => total + countOn(dateKey), 0) / dateKeys.length
       : 0;
 
   return {
