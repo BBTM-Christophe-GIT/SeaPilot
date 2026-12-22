@@ -223,6 +223,30 @@ describe('editable billing service quantities and client references', () => {
     expect(screen.getByRole('group', { name: 'Prestation 2 : Mobilisation' })).toBeVisible();
   });
 
+  it('protects edited service rows without treating untouched catalog defaults as changes', async () => {
+    catalog[0] = { ...catalog[0], defaultProjectIds: [project.id] };
+    const confirmMonthChange = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    try {
+      await mount();
+      const month = screen.getByLabelText('Mois', { exact: true });
+      fireEvent.change(field('Référence client de la prestation'), { target: { value: 'REF-A-ENREGISTRER' } });
+      fireEvent.change(month, { target: { value: '2026-10' } });
+      expect(confirmMonthChange).toHaveBeenCalledTimes(1);
+      expect(month).toHaveValue('2026-09');
+      expect(field('Référence client de la prestation')).toHaveValue('REF-A-ENREGISTRER');
+
+      await saveLine();
+      fireEvent.change(month, { target: { value: '2026-10' } });
+      await waitFor(() => expect(field('Référence client de la prestation')).toHaveValue('REF-CATALOGUE'));
+      expect(month).toHaveValue('2026-10');
+      fireEvent.change(month, { target: { value: '2026-09' } });
+      await waitFor(() => expect(field('Référence client de la prestation')).toHaveValue('REF-A-ENREGISTRER'));
+      expect(confirmMonthChange).toHaveBeenCalledTimes(1);
+    } finally {
+      confirmMonthChange.mockRestore();
+    }
+  });
+
   it('leaves an unconfigured project empty and still allows an explicit add', async () => {
     stored.services = [];
     catalog[0] = { ...catalog[0], defaultProjectIds: [999] };
