@@ -4,6 +4,12 @@ La version 3.137.0 regroupe le référentiel des actifs et la bibliothèque docu
 
 Depuis la version 3.142.3, les utilisateurs qui disposent des deux accès trouvent une carte « Navires et documents » et un aperçu à droite. Sur un écran étroit, l’aperçu passe sous la liste. Une recherche commune porte sur les navires, les données d’immatriculation, les catégories et les fichiers. Le sélecteur d’actifs permet de consulter les bureaux, les quais et les éléments retirés.
 
+## Classement des plans à l’ajout en 3.162.0
+
+Dans **Fiche navire → Vue d’ensemble → Capacités → Plans**, choisir la **Catégorie à l’ajout** avant de cliquer sur **Ajouter des plans**. Tous les fichiers sélectionnés ensemble reçoivent cette catégorie. Le choix reste actif pour les ajouts suivants tant que la fiche est ouverte. Il revient à **Sans catégorie** à la réouverture ou si la catégorie choisie est supprimée. Le bouton **Nouvelle catégorie** présélectionne la catégorie créée.
+
+Un fichier refusé ne bloque pas les autres. Si seul le classement échoue, le fichier reste disponible dans **Sans catégorie**. Le crayon permet de corriger son classement sans le déposer à nouveau. Aucune nouvelle migration.
+
 ## Gestion des catégories de plans en 3.161.0
 
 Appliquer `20261222104039_manage_fleet_plan_categories.sql` après la migration des plans de la version 3.160.0, avant de publier le client.

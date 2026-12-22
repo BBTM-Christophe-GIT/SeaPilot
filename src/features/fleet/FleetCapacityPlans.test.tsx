@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { FleetCapacityPlans } from './FleetCapacityPlans';
 import {
@@ -22,7 +22,7 @@ function storageFixture() {
   const remove = vi.fn(async (paths: string[]) => ({
     data: paths.filter(path => objects.delete(path)).map(name => ({ name })), error: null,
   }));
-  const createSignedUrl = vi.fn(async () => ({ data: { signedUrl: 'https://storage.example/signed' }, error: null }));
+  const createSignedUrl = vi.fn(async () => ({ data: { signedUrl: 'https://storage.example/signed?token=test' }, error: null }));
   const from = vi.fn(() => ({ list, upload, createSignedUrl, remove }));
   type Row = Record<string, unknown>;
   const categories: Row[] = [];
@@ -68,6 +68,47 @@ function storageFixture() {
 }
 
 describe('Plans de capacités', () => {
+  it('applies the selected category to every uploaded file and persists it for readers', async () => {
+    const { client, upsert } = storageFixture();
+    const category = await createFleetPlanCategory(client, vessel.companyId, 'Sécurité');
+    const view = render(<FleetCapacityPlans client={client} vessel={vessel} canManage />);
+    await screen.findByText('Aucun plan enregistré.');
+    const select = screen.getByLabelText('Catégorie à l’ajout');
+    expect(select).toHaveValue('');
+    fireEvent.change(select, { target: { value: category.id } });
+    const files = [new File(['pdf'], 'Incendie.pdf'), new File(['png'], 'Évacuation.png')];
+    fireEvent.change(screen.getByLabelText('Ajouter des plans'), { target: { files } });
+    await screen.findByRole('heading', { name: 'Sécurité' });
+    expect(select).toHaveDisplayValue('Sécurité');
+    expect(upsert).toHaveBeenCalledTimes(2);
+    view.unmount();
+
+    render(<FleetCapacityPlans client={client} vessel={vessel} canManage={false} />);
+    await screen.findByRole('heading', { name: 'Sécurité' });
+    expect(screen.getByText('Incendie')).toBeVisible();
+    expect(screen.getByText('Évacuation')).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Sans catégorie' })).toBeNull();
+    expect(screen.queryByLabelText('Catégorie à l’ajout')).toBeNull();
+  });
+
+  it('keeps the affected plan unclassified and continues the batch if a category write fails', async () => {
+    const { client, upload, upsert } = storageFixture();
+    const category = await createFleetPlanCategory(client, vessel.companyId, 'Coque');
+    render(<FleetCapacityPlans client={client} vessel={vessel} canManage />);
+    await screen.findByText('Aucun plan enregistré.');
+    fireEvent.change(screen.getByLabelText('Catégorie à l’ajout'), { target: { value: category.id } });
+    upsert.mockResolvedValueOnce({ error: { code: '42501' } });
+    const files = [new File(['pdf'], 'Coupe.pdf'), new File(['pdf'], 'Profil.pdf')];
+    fireEvent.change(screen.getByLabelText('Ajouter des plans'), { target: { files } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Coupe.pdf — Fichier ajouté sans catégorie.');
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('heading', { name: 'Sans catégorie' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Coque' })).toBeVisible();
+    expect(screen.getByText('Profil')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Renommer et classer Coupe' }));
+    expect(screen.getByLabelText('Catégorie')).toHaveValue('');
+  });
+
   it('keeps the original downloads when a plan is renamed and grouped, including for readers', async () => {
     const storage = storageFixture();
     const uploadView = render(<FleetCapacityPlans client={storage.client} vessel={vessel} canManage />);
@@ -76,6 +117,7 @@ describe('Plans de capacités', () => {
     fireEvent.change(screen.getByLabelText('Ajouter des plans'), { target: { files } });
     await screen.findByText('Plan pont 2');
     expect(screen.getByText('Plan côté bâbord.rev.2')).toBeVisible();
+    expect(storage.upsert).not.toHaveBeenCalled();
     const paths = [...storage.objects.keys()];
     expect(paths).toHaveLength(2);
     expect(paths.every(path => /^8\/104\/[0-9a-f-]+\.[A-Za-z0-9_-]+$/.test(path))).toBe(true);
@@ -103,7 +145,9 @@ describe('Plans de capacités', () => {
       fireEvent.click(download);
       await waitFor(() => expect(click).toHaveBeenCalledOnce());
       expect(click.mock.instances[0]).toHaveProperty('download', files[0].name);
-      expect(storage.createSignedUrl).toHaveBeenCalledWith(paths[0], 300, { download: files[0].name });
+      expect(storage.createSignedUrl).toHaveBeenCalledWith(paths[0], 300);
+      const params = new URLSearchParams({ token: 'test', download: files[0].name });
+      expect(click.mock.instances[0]).toHaveProperty('search', `?${params}`);
     } finally {
       click.mockRestore();
     }
@@ -134,6 +178,7 @@ describe('Plans de capacités', () => {
 
     const second = render(<FleetCapacityPlans client={client} vessel={other} canManage />);
     await screen.findByRole('heading', { name: 'Coque' });
+    fireEvent.change(screen.getByLabelText('Catégorie à l’ajout'), { target: { value: category.id } });
     fireEvent.click(screen.getByRole('button', { name: 'Gérer les catégories' }));
     fireEvent.click(screen.getByRole('button', { name: 'Supprimer la catégorie Coque' }));
     fireEvent.click(screen.getByRole('button', { name: 'Annuler' }));
@@ -141,6 +186,7 @@ describe('Plans de capacités', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Supprimer la catégorie Coque' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirmer la suppression' }));
     await screen.findByRole('heading', { name: 'Sans catégorie' });
+    expect(screen.getByLabelText('Catégorie à l’ajout')).toHaveValue('');
     expect(screen.getByText('Pont 105')).toBeVisible();
     second.unmount();
 
@@ -172,6 +218,7 @@ describe('Plans de capacités', () => {
     fireEvent.change(screen.getByLabelText('Nom de la catégorie'), { target: { value: 'Sécurité' } });
     fireEvent.click(screen.getByRole('button', { name: 'Créer' }));
     await waitFor(() => expect(screen.queryByLabelText('Nom de la catégorie')).toBeNull());
+    expect(screen.getByLabelText('Catégorie à l’ajout')).toHaveDisplayValue('Sécurité');
     first.unmount();
 
     for (const companyId of [vessel.companyId, 42]) {
@@ -181,7 +228,8 @@ describe('Plans de capacités', () => {
       fireEvent.change(screen.getByLabelText('Ajouter des plans'), { target: { files } });
       fireEvent.click(await screen.findByRole('button', { name: 'Renommer et classer Pont' }));
       expect(screen.getByLabelText('Catégorie')).toHaveValue('');
-      expect(screen.queryByRole('option', { name: 'Sécurité' }) !== null).toBe(companyId === vessel.companyId);
+      const options = within(screen.getByLabelText('Catégorie'));
+      expect(options.queryByRole('option', { name: 'Sécurité' }) !== null).toBe(companyId === vessel.companyId);
       view.unmount();
     }
   });
@@ -203,7 +251,7 @@ describe('Plans de capacités', () => {
     expect(screen.getByLabelText('Catégorie')).toHaveDisplayValue('Général');
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Renommer et classer Ensemble' }));
-    expect(screen.getByRole('option', { name: 'Général' })).toBeInTheDocument();
+    expect(within(screen.getByLabelText('Catégorie')).getByRole('option', { name: 'Général' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Nom du plan'), { target: { value: '' } });
     fireEvent.change(screen.getByLabelText('Catégorie'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));

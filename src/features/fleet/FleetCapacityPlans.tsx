@@ -105,6 +105,7 @@ export function FleetCapacityPlans({ client, vessel: { id, companyId }, canManag
   const hint = useId();
   const [plans, setPlans] = useState<FleetCapacityPlan[]>();
   const [categories, setCategories] = useState<FleetPlanCategory[] | null>(null);
+  const [uploadCategoryId, setUploadCategoryId] = useState('');
   const [editor, setEditor] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const trigger = useRef<HTMLButtonElement | null>(null);
@@ -133,11 +134,23 @@ export function FleetCapacityPlans({ client, vessel: { id, companyId }, canManag
     const added: FleetCapacityPlan[] = [];
     const errors: string[] = [];
     for (const file of files) {
+      let plan: FleetCapacityPlan;
       try {
-        added.push(await uploadFleetCapacityPlan(client, { id, companyId }, file));
+        plan = await uploadFleetCapacityPlan(client, { id, companyId }, file);
       } catch (error) {
         errors.push(`${file.name} — ${error instanceof Error ? error.message : 'Import impossible.'}`);
+        continue;
       }
+      if (uploadCategoryId) {
+        const classified = { ...plan, categoryId: uploadCategoryId };
+        try {
+          await saveFleetPlanDetails(client, { id, companyId }, classified);
+          plan = classified;
+        } catch {
+          errors.push(`${file.name} — Fichier ajouté sans catégorie. Utilisez le crayon pour le classer.`);
+        }
+      }
+      added.push(plan);
     }
     setPlans(current => [...(current ?? []), ...added]);
     setMessages(errors);
@@ -190,7 +203,10 @@ export function FleetCapacityPlans({ client, vessel: { id, companyId }, canManag
     return <PlanEditor client={client} vessel={{ id, companyId }} categories={categories} plan={plan}
       onCreate={created => {
         setCategories([...categories, created].sort(byName));
-        if (!plan) setNotice(`Catégorie « ${created.name} » créée pour tous les navires.`);
+        if (!plan) {
+          setUploadCategoryId(created.id);
+          setNotice(`Catégorie « ${created.name} » créée pour tous les navires.`);
+        }
       }}
       onSave={updated => setPlans(current => current?.map(item => item.key === updated.key ? updated : item))}
       onClose={closeEditor} />;
@@ -213,6 +229,17 @@ export function FleetCapacityPlans({ client, vessel: { id, companyId }, canManag
           aria-expanded={editor === 'new'} onClick={event => openEditor('new', event.currentTarget)}>
           <FolderPlus size={16} aria-hidden="true" />Nouvelle catégorie
         </button>
+      </>}
+    </div>
+    {canManage && <>
+      <div className="fleet-plan-upload">
+        <label className="fleet-plan-upload-category">Catégorie à l’ajout
+          <select value={uploadCategoryId} disabled={!categories?.length || locked} aria-describedby={hint}
+            onChange={event => setUploadCategoryId(event.target.value)}>
+            <option value="">Sans catégorie</option>
+            {categories?.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
+          </select>
+        </label>
         <label className="sp-button sp-button--secondary fleet-capacity-plan-picker">
           <Upload size={16} aria-hidden="true" />
           {busy ? 'Opération en cours…' : 'Ajouter des plans'}
@@ -223,9 +250,11 @@ export function FleetCapacityPlans({ client, vessel: { id, companyId }, canManag
               void addPlans(files);
             }} />
         </label>
-      </>}
-    </div>
-    {canManage && <p id={hint} className="fleet-capacity-plans-hint">PDF, JPEG, PNG ou WebP · 25 Mo par fichier</p>}
+      </div>
+      <p id={hint} className="fleet-capacity-plans-hint">
+        La catégorie s’applique à tous les fichiers sélectionnés. PDF, JPEG, PNG ou WebP · 25 Mo par fichier
+      </p>
+    </>}
     {renderEditor()}
     {canManage && categories && editor === 'categories' && <FleetPlanCategories client={client} companyId={companyId}
       categories={categories} onClose={closeEditor}
@@ -235,6 +264,7 @@ export function FleetCapacityPlans({ client, vessel: { id, companyId }, canManag
       }}
       onDelete={categoryId => {
         setCategories(categories.filter(item => item.id !== categoryId));
+        if (uploadCategoryId === categoryId) setUploadCategoryId('');
         setPlans(current => current?.map(plan => plan.categoryId === categoryId ? { ...plan, categoryId: null } : plan));
         setNotice('Catégorie supprimée. Les plans associés sont dans « Sans catégorie ».');
       }} />}
