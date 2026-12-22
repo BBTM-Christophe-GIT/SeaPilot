@@ -137,6 +137,7 @@ const assertionTests = [
   'hr_contract_section_permissions_test.sql',
   'hr_employment_contract_pdf_signer_test.sql',
   'hr_salary_grid_test.sql',
+  'hr_training_costs_test.sql',
   'hr_employment_periods_test.sql',
   'organigramme_access_test.sql',
   'people_directory_aliases_test.sql',

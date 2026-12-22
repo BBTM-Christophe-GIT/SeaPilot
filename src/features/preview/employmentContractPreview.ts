@@ -1,4 +1,5 @@
 import type { HrSalaryGridRow } from '../humanResources/salaryGridQueries';
+import { isTrainingCosts, type TrainingCosts } from '../humanResources/trainingCosts';
 
 type DemoRow = Record<string, unknown>;
 type DemoResult = { data: unknown; error: { code?: string; message: string } | null };
@@ -27,6 +28,7 @@ export function createEmploymentContractPreview(options: { people: () => unknown
   const files = new Map<string, Blob>();
   const urls = new Map<string, string>();
   let nextId = 991100;
+  let trainingPrices: { costs: TrainingCosts | null; revision: number } = { costs: null, revision: 0 };
   let grid = { company_id: 1, rows: structuredClone(EMPLOYMENT_PREVIEW_SALARY_ROWS), revision: 1, updated_at: new Date().toISOString() };
   const hasPerson = (personId: number) => options.people().some(person => Number((person as DemoRow).id) === personId);
   const defaultDetails = (personId: number): DemoRow => ({ socialSecurityNumber: `DEMONSTRATION-${personId}`,
@@ -80,6 +82,13 @@ export function createEmploymentContractPreview(options: { people: () => unknown
 
   function rpc(name: string, args: DemoRow = {}): DemoResult | null {
     if (name === 'current_planning_company_id') return success(1);
+    if (name === 'get_hr_training_costs') return success(structuredClone(trainingPrices));
+    if (name === 'save_hr_training_costs') {
+      if (args.p_expected_revision !== trainingPrices.revision) return failure('Les coûts ont changé.', '40001');
+      if (!isTrainingCosts(args.p_costs)) return failure('Coûts des formations invalides.');
+      trainingPrices = { costs: structuredClone(args.p_costs), revision: trainingPrices.revision + 1 };
+      return success(structuredClone(trainingPrices));
+    }
     if (name === 'get_hr_salary_grid') return success(structuredClone(grid));
     if (name === 'save_hr_salary_grid') {
       if (args.p_expected_revision !== grid.revision) return failure('La grille a changé. Rechargez-la.', '40001');

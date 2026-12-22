@@ -9,15 +9,10 @@ import {
   type HrDocumentRecord,
   type PersonRecord,
 } from './peopleQueries';
+import { DEFAULT_TRAINING_COSTS, TRAINING_COST_RULES, type TrainingCostKey, type TrainingCosts } from './trainingCosts';
 
 type PdfDocument = import('jspdf').jsPDF;
 type Rgb = [number, number, number];
-
-interface TrainingCostRule {
-  label: string;
-  matches: (normalizedTitle: string) => boolean;
-  unitCost: number;
-}
 
 interface TrainingPlanAction {
   expiresOn: string;
@@ -54,6 +49,7 @@ export interface AnnualHrIndicator {
 }
 
 export interface TrainingPlanReportInput {
+  costs?: TrainingCosts;
   documents: HrDocumentRecord[];
   generatedOn?: Date;
   indicatorYear?: number | null;
@@ -84,34 +80,6 @@ const LIGHT: Rgb = [238, 244, 250];
 const PALE: Rgb = [248, 250, 252];
 const REPORT_FOOTER =
   "REP 07-A - Vérifiez la liste de diffusion pour vous assurer d'avoir toujours la dernière version de ce formulaire.";
-
-const TRAINING_COST_RULES: TrainingCostRule[] = [
-  {
-    label: 'CFBS - Certificat de Formation de Base à la Sécurité',
-    matches: (title) => /\bcfbs\b|\bcertificat de formation de base\b|\bformation de base a la securite\b/.test(title),
-    unitCost: 1400,
-  },
-  {
-    label: "CGO - Certificat Général d'Opérateur",
-    matches: (title) => /\bcgo\b|\bcertificat general d'operateur\b/.test(title),
-    unitCost: 800,
-  },
-  {
-    label: "CRO - Certificat Restreint d'Opérateur",
-    matches: (title) => /\bcro\b|\bcertificat restreint d'operateur\b/.test(title),
-    unitCost: 600,
-  },
-  {
-    label: 'Enseignement Médical de niveau I',
-    matches: (title) => /\b(?:enseignement medical de niveau|em) i\b/.test(title),
-    unitCost: 200,
-  },
-  {
-    label: 'Enseignement Médical de niveau III',
-    matches: (title) => /\b(?:enseignement medical de niveau|em) iii\b/.test(title),
-    unitCost: 2000,
-  },
-];
 
 function normalizeTitle(value: string): string {
   return value
@@ -219,7 +187,8 @@ export function buildTrainingPlanReport(input: TrainingPlanReportInput): Trainin
         )
       : annualIndicators[annualIndicators.length - 1];
   const peopleById = new Map(input.people.map(person => [person.id, person]));
-  const actionsByRule = new Map<TrainingCostRule, TrainingPlanAction[]>();
+  const costs = input.costs ?? DEFAULT_TRAINING_COSTS;
+  const actionsByRule = new Map<TrainingCostKey, TrainingPlanAction[]>();
   const medicalCertificates: MedicalCertificateAction[] = [];
   for (const document of input.documents) {
     if (document.personId === null || !document.expiresOn) continue;
@@ -233,20 +202,21 @@ export function buildTrainingPlanReport(input: TrainingPlanReportInput): Trainin
       continue;
     }
     const title = normalizeTitle(document.title);
-    const rule = TRAINING_COST_RULES.find(candidate => candidate.matches(title));
+    const rule = TRAINING_COST_RULES.find(candidate => candidate.pattern.test(title));
     if (!rule) continue;
-    const actions = actionsByRule.get(rule) ?? [];
-    actions.push({ ...action, unitCost: rule.unitCost });
-    actionsByRule.set(rule, actions);
+    const cents = costs[rule.key];
+    if (cents === null) continue;
+    const actions = actionsByRule.get(rule.key) ?? [];
+    actions.push({ ...action, unitCost: cents / 100 });
+    actionsByRule.set(rule.key, actions);
   }
   medicalCertificates.sort((left, right) => left.personName.localeCompare(right.personName, 'fr'));
   const trainingGroups = TRAINING_COST_RULES.flatMap<TrainingPlanGroup>((rule) => {
-    const actions = actionsByRule.get(rule) ?? [];
+    const actions = actionsByRule.get(rule.key);
+    const cents = costs[rule.key];
+    if (!actions || cents === null) return [];
     actions.sort((left, right) => left.personName.localeCompare(right.personName, 'fr'));
-
-    return actions.length > 0
-      ? [{ actions, label: rule.label, subtotal: actions.length * rule.unitCost, unitCost: rule.unitCost }]
-      : [];
+    return [{ actions, label: rule.label, subtotal: actions.length * cents / 100, unitCost: cents / 100 }];
   });
 
   return {
@@ -259,7 +229,7 @@ export function buildTrainingPlanReport(input: TrainingPlanReportInput): Trainin
     medicalCertificates,
     targetYear,
     totalActions: trainingGroups.reduce((total, group) => total + group.actions.length, 0),
-    totalCost: trainingGroups.reduce((total, group) => total + group.subtotal, 0),
+    totalCost: trainingGroups.reduce((total, group) => total + Math.round(group.subtotal * 100), 0) / 100,
     trainingGroups,
   };
 }
@@ -416,14 +386,16 @@ function drawCostChart(doc: PdfDocument, report: TrainingPlanReport, y: number):
   const x = 10;
   const width = 190;
   const height = 55;
-  const plotLeft = x + 18;
+  const plotLeft = x + 22;
   const plotRight = x + width - 6;
   const plotTop = y + 10;
-  const plotBottom = y + height - 9;
+  const plotBottom = y + height - 14;
   const plotWidth = plotRight - plotLeft;
   const plotHeight = plotBottom - plotTop;
-  const axisStep = 2000;
-  const axisMax = Math.max(axisStep, Math.ceil(report.totalCost / axisStep) * axisStep);
+  const totalCents = Math.round(report.totalCost * 100);
+  const scale = 10 ** Math.floor(Math.log10(Math.max(1, totalCents / 5)));
+  const axisStep = Math.max(1, Math.ceil(totalCents / 5 / scale)) * scale;
+  const axisMax = Math.max(axisStep, Math.ceil(totalCents / axisStep) * axisStep);
   const actions = report.trainingGroups
     .flatMap((group) => group.actions)
     .sort((left, right) => left.expiresOn.localeCompare(right.expiresOn) || left.personName.localeCompare(right.personName, 'fr'));
@@ -445,14 +417,14 @@ function drawCostChart(doc: PdfDocument, report: TrainingPlanReport, y: number):
   for (let value = 0; value <= axisMax; value += axisStep) {
     const gridY = plotBottom - (value / axisMax) * plotHeight;
     doc.line(plotLeft, gridY, plotRight, gridY);
-    doc.text(formatMoney(value), plotLeft - 1.5, gridY + 1.5, { align: 'right' });
+    doc.text(formatMoney(value / 100), plotLeft - 1.5, gridY + 1.5, { align: 'right' });
   }
   for (let month = 0; month < 12; month += 1) {
     const monthX = plotLeft + datePosition(new Date(report.targetYear, month, 1), report.targetYear) * plotWidth;
     doc.text(String(month + 1).padStart(2, '0'), monthX, plotBottom + 4, { align: 'center' });
   }
 
-  let cumulative = 0;
+  let cumulativeCents = 0;
   let previousX = plotLeft;
   let previousY = plotBottom;
   doc.setDrawColor(...BLUE);
@@ -460,13 +432,12 @@ function drawCostChart(doc: PdfDocument, report: TrainingPlanReport, y: number):
   actions.forEach((action) => {
     const date = parseDate(action.expiresOn)!;
     const actionX = plotLeft + datePosition(date, report.targetYear) * plotWidth;
-    const nextCumulative = cumulative + action.unitCost;
-    const nextY = plotBottom - (nextCumulative / axisMax) * plotHeight;
+    cumulativeCents += Math.round(action.unitCost * 100);
+    const nextY = plotBottom - (cumulativeCents / axisMax) * plotHeight;
     doc.line(previousX, previousY, actionX, previousY);
     doc.line(actionX, previousY, actionX, nextY);
     previousX = actionX;
     previousY = nextY;
-    cumulative = nextCumulative;
   });
   doc.line(previousX, previousY, plotRight, previousY);
 
@@ -476,13 +447,12 @@ function drawCostChart(doc: PdfDocument, report: TrainingPlanReport, y: number):
   quarterMonths.forEach((month, index) => {
     const quarterEnd = endOfYear(report.targetYear);
     quarterEnd.setMonth(month + 1, 0);
-    const quarterTotal = actions
+    const quarterCents = actions
       .filter((action) => parseDate(action.expiresOn)! <= quarterEnd)
-      .reduce((total, action) => total + action.unitCost, 0);
-    const quarterX = plotLeft + datePosition(quarterEnd, report.targetYear) * plotWidth;
-    const quarterY = Math.max(plotTop + 3, plotBottom - (quarterTotal / axisMax) * plotHeight - 3);
+      .reduce((total, action) => total + Math.round(action.unitCost * 100), 0);
+    const quarterX = plotLeft + ((index + 0.5) / 4) * plotWidth;
     doc.setTextColor(...NAVY);
-    doc.text(`T${index + 1}: ${formatMoney(quarterTotal)}`, Math.min(quarterX, plotRight - 13), quarterY, { align: 'right' });
+    doc.text(`T${index + 1}: ${formatMoney(quarterCents / 100)}`, quarterX, plotBottom + 10, { align: 'center' });
   });
 }
 
@@ -727,11 +697,12 @@ export async function generateTrainingPlanPdf(report: TrainingPlanReport): Promi
   return doc.output('blob');
 }
 
-export async function openTrainingPlanReport(report: TrainingPlanReport): Promise<boolean> {
+export async function openTrainingPlanReport(createReport: () => Promise<TrainingPlanReport>): Promise<TrainingPlanReport | null> {
+  // Open in the click handler before waiting for the company's current prices.
   const reportWindow = window.open('', '_blank');
 
   if (!reportWindow) {
-    return false;
+    return null;
   }
 
   reportWindow.document.open();
@@ -741,12 +712,13 @@ export async function openTrainingPlanReport(report: TrainingPlanReport): Promis
   reportWindow.document.close();
 
   try {
+    const report = await createReport();
     const blob = await generateTrainingPlanPdf(report);
     const file = new File([blob], report.fileName, { type: 'application/pdf' });
     const pdfUrl = URL.createObjectURL(file);
     reportWindow.location.replace(pdfUrl);
     window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 5 * 60 * 1000);
-    return true;
+    return report;
   } catch (error) {
     reportWindow.close();
     throw error;

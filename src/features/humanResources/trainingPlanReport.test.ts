@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildHumanResourcesDashboard, type HrDocumentRecord, type PersonRecord } from './peopleQueries';
 import { buildAnnualHrIndicators, buildTrainingPlanReport, openTrainingPlanReport } from './trainingPlanReport';
+import { DEFAULT_TRAINING_COSTS } from './trainingCosts';
 
 function person(
   id: number,
@@ -38,6 +39,23 @@ afterEach(() => {
 });
 
 describe('buildTrainingPlanReport', () => {
+  it('applies the saved cent prices to actions, group totals and budget, including free and optional training', () => {
+    const report = buildTrainingPlanReport({
+      costs: { ...DEFAULT_TRAINING_COSTS, cfbs: 155525, cgo: 0, em1: 10, em2: 25322, em3: 20 },
+      people: [person(1, 'Marie', 'MARIN'), person(2, 'Louis', 'TEST')],
+      generatedOn: new Date('2026-12-22T12:00:00'),
+      documents: [
+        document(1, 1, 'CFBS', '2027-01-02'), document(2, 2, 'CFBS', '2027-02-02'),
+        document(3, 1, 'CGO', '2027-02-01'), document(4, 1, 'EM I', '2027-03-01'),
+        document(5, 1, 'EM II', '2027-04-01'), document(6, 2, 'Enseignement Médical de niveau II', '2027-05-01'),
+        document(7, 2, 'EM III', '2027-06-01'), document(8, 2, 'Visite', '2027-02-28', 'medical_visit'),
+      ],
+    });
+    expect(report.trainingGroups.map(group => group.subtotal)).toEqual([3110.5, 0, 0.1, 506.44, 0.2]);
+    expect(report.trainingGroups[0].actions.map(action => action.unitCost)).toEqual([1555.25, 1555.25]);
+    expect(report).toMatchObject({ totalActions: 7, totalCost: 3617.24, medicalCertificateCount: 1 });
+  });
+
   it('budgets both tables only during a contract, including fixed-term and trainee departures', () => {
     const people = [
       person(1, 'Aline', 'MARIN'),
@@ -212,12 +230,17 @@ describe('buildTrainingPlanReport', () => {
 
   it('reports a blocked popup without attempting to generate the PDF', async () => {
     vi.spyOn(window, 'open').mockReturnValue(null);
-    const report = buildTrainingPlanReport({
-      documents: [],
-      generatedOn: new Date('2026-07-12T12:00:00'),
-      people: [],
-    });
+    const load = vi.fn();
+    await expect(openTrainingPlanReport(load)).resolves.toBeNull();
+    expect(load).not.toHaveBeenCalled();
+  });
 
-    await expect(openTrainingPlanReport(report)).resolves.toBe(false);
+  it('reserves the popup during the click and closes it on a pricing failure', async () => {
+    const popup = { document: { open: vi.fn(), write: vi.fn(), close: vi.fn() }, close: vi.fn() };
+    const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+    const load = vi.fn().mockRejectedValue(new Error('Tarifs indisponibles'));
+    await expect(openTrainingPlanReport(load)).rejects.toThrow('Tarifs indisponibles');
+    expect(open).toHaveBeenCalledBefore(load);
+    expect(popup.close).toHaveBeenCalledOnce();
   });
 });

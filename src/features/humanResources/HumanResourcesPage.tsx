@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   ContactRound,
+  Euro,
   ClipboardList,
   FileDown,
   FilePlus2,
@@ -117,6 +118,8 @@ import {
   type WorkforceExitBreakdown,
 } from './peopleQueries';
 import { buildTrainingPlanReport, openTrainingPlanReport } from './trainingPlanReport';
+import { loadTrainingCosts } from './trainingCosts';
+import { TrainingCostsDialog } from './TrainingCostsDialog';
 import { buildQualificationsMatrix, QUALIFICATIONS_MATRIX_CATEGORIES } from './qualificationsMatrixModel';
 import { openQualificationsMatrix } from './qualificationsMatrixExport';
 import { CollaboratorSheetDialog } from './CollaboratorSheetDialog';
@@ -792,6 +795,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isContractCreationOpen, setIsContractCreationOpen] = useState(false);
   const [isSalaryGridOpen, setIsSalaryGridOpen] = useState(false);
+  const [isTrainingCostsOpen, setIsTrainingCostsOpen] = useState(false);
   const [salaryGridRefresh, setSalaryGridRefresh] = useState(0);
   const [profileSectionRequest, setProfileSectionRequest] = useState<{ personId: number; section: HrDetailsSectionKey; revision: number } | null>(null);
   const [isBulkSheetOpen, setIsBulkSheetOpen] = useState(false);
@@ -1460,16 +1464,19 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
   }
 
   async function handleTrainingPlanReport() {
-    const report = buildTrainingPlanReport({
-      documents: roleVisibleDocuments,
-      indicatorYear: selectedStaffEvolutionYear,
-      people: roleVisiblePeople,
-    });
-
+    if (!isManager || !hasLoadedHrData || isGeneratingTrainingPlan) return;
     setErrorMessage(null);
     setIsGeneratingTrainingPlan(true);
+    let pricesLoaded = false;
     try {
-      if (await openTrainingPlanReport(report)) {
+      const report = await openTrainingPlanReport(async () => {
+        const { costs } = await loadTrainingCosts(effectiveClient);
+        pricesLoaded = true;
+        return buildTrainingPlanReport({
+          costs, documents: roleVisibleDocuments, indicatorYear: selectedStaffEvolutionYear, people: roleVisiblePeople,
+        });
+      });
+      if (report) {
         setStatusMessage(`Plan de Formation ${report.targetYear} ouvert au format PDF.`);
       } else {
         setStatusMessage(null);
@@ -1477,7 +1484,8 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
       }
     } catch {
       setStatusMessage(null);
-      setErrorMessage('Impossible de générer le rapport PDF. Réessayez dans quelques instants.');
+      setErrorMessage(pricesLoaded ? 'Impossible de générer le rapport PDF. Réessayez dans quelques instants.'
+        : 'Impossible de charger les coûts des formations. Le plan n’a pas été généré. Réessayez.');
     } finally {
       setIsGeneratingTrainingPlan(false);
     }
@@ -1549,6 +1557,9 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
           <ModuleRibbonCommand icon={<FileDown aria-hidden="true" size={22} />} label="Plan de formation" disabled={!hasLoadedHrData || isGeneratingTrainingPlan}
             onFocus={revealHrRibbonCommand}
             aria-busy={isGeneratingTrainingPlan || undefined} onClick={handleTrainingPlanReport} />
+          <ModuleRibbonCommand icon={<Euro aria-hidden="true" size={22} />} label="Coûts des formations"
+            disabled={isBusy || isGeneratingTrainingPlan} onFocus={revealHrRibbonCommand}
+            onClick={() => setIsTrainingCostsOpen(true)} />
           <ModuleRibbonCommand icon={<UserPlus aria-hidden="true" size={22} />} label="Ajouter un collaborateur" disabled={isBusy}
             onFocus={revealHrRibbonCommand}
             onClick={() => setIsCreateOpen(true)} />
@@ -1833,6 +1844,12 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
         onGenerated={(personId) => openContractProfile(personId, 'documents')} /> : null}
       {isSalaryGridOpen && canManageEmploymentContracts(effectiveRoles) ? <SalaryGridDialog client={effectiveClient}
         onClose={() => setIsSalaryGridOpen(false)} onSaved={() => setSalaryGridRefresh(value => value + 1)} /> : null}
+      {isTrainingCostsOpen && isManager ? <TrainingCostsDialog client={effectiveClient}
+        onClose={() => setIsTrainingCostsOpen(false)}
+        onSaved={() => {
+          setErrorMessage(null);
+          setStatusMessage('Coûts des formations enregistrés. Le prochain plan utilisera ces tarifs.');
+        }} /> : null}
 
       {isBulkSheetOpen && !isMarinView && visiblePeople.length ? (
         <CollaboratorSheetDialog
