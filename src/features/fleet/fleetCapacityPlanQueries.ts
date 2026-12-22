@@ -150,9 +150,12 @@ export async function uploadFleetCapacityPlan(client: SupabaseClient, vessel: Ve
 
 export async function fleetCapacityPlanDownloadUrl(client: SupabaseClient, vessel: Vessel, plan: FleetCapacityPlan): Promise<string> {
   const { data, error } = await client.storage.from(FLEET_CAPACITY_PLANS_BUCKET)
-    .createSignedUrl(`${vesselFolder(vessel)}/${plan.key}`, 300, { download: plan.fileName });
+    .createSignedUrl(`${vesselFolder(vessel)}/${plan.key}`, 300);
   if (error || !data?.signedUrl) throw error ?? new Error('Impossible de préparer le téléchargement du plan.');
-  return data.signedUrl;
+  // Set the filename after signing so the Storage SDK cannot encode it twice.
+  const url = new URL(data.signedUrl);
+  url.searchParams.set('download', plan.fileName);
+  return url.href;
 }
 
 export async function removeFleetCapacityPlan(client: SupabaseClient, vessel: Vessel, plan: FleetCapacityPlan): Promise<void> {
