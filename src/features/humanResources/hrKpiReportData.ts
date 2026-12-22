@@ -1,8 +1,9 @@
 import { buildHrAgePyramid } from './hrAgePyramidModel';
 import type { HrKpiReportSection } from './hrKpiReportPdf';
 import {
-  HR_SEDENTARY_FUNCTIONS,
-  type HumanResourcesDashboardGroup,
+  compareHrFunctionLabels,
+  getHrPopulationCategory,
+  normalizeHrFunctionLabel,
   type HumanResourcesDashboardMetrics,
   type PersonRecord,
   type WorkforceTurnoverMetric,
@@ -45,18 +46,16 @@ export function getHrCountBreakdowns(metrics: HumanResourcesDashboardMetrics) {
   };
 }
 
-export function getHrFunctionDistribution(groups: HumanResourcesDashboardGroup[]) {
-  const sedentaryLabels = new Set<string>(HR_SEDENTARY_FUNCTIONS);
-  const firstSedentaryIndex = groups.findIndex(({ label }) => sedentaryLabels.has(label));
-  const distribution = groups.filter(({ label }) => !sedentaryLabels.has(label))
-    .map(({ label, people }) => ({ label, count: people.length }));
-
-  if (firstSedentaryIndex !== -1) {
-    const count = groups.reduce((total, group) => total + (sedentaryLabels.has(group.label) ? group.people.length : 0), 0);
-    if (count > 0) distribution.splice(firstSedentaryIndex, 0, { label: 'Sédentaires', count });
+export function getHrFunctionDistribution(activePeople: readonly PersonRecord[]) {
+  const counts = new Map<string, number>();
+  for (const person of activePeople) {
+    const category = getHrPopulationCategory(person);
+    const label = category === 'sedentary' ? 'Sédentaires'
+      : category === 'trainee' ? 'Stagiaire' : normalizeHrFunctionLabel(person.functionLabel) || 'Non renseigné';
+    counts.set(label, (counts.get(label) ?? 0) + 1);
   }
-
-  return distribution;
+  return Array.from(counts, ([label, count]) => ({ label, count }))
+    .sort((left, right) => compareHrFunctionLabels(left.label, right.label));
 }
 
 export function formatHrMetric(value: number, maximumFractionDigits = 1): string {

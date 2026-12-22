@@ -787,11 +787,11 @@ describe('buildHumanResourcesDashboard', () => {
     const documents = mapHrDocumentRows([
       documentRow,
       { ...documentRow, id: 11, person_id: 1, category_key: 'certificate', title: 'CGO', status: 'expired' },
-      { ...documentRow, id: 12, person_id: 2, category_key: 'safety_training', title: 'CFBS', status: 'valid' },
+      { ...documentRow, id: 12, person_id: 2, category_key: 'safety_training', title: 'CFBS', status: 'valid', expires_on: '2027-08-15' },
       { ...documentRow, id: 13, person_id: 2, category_key: 'administrative', title: 'Piece identite', status: 'missing' },
     ]);
 
-    const dashboard = buildHumanResourcesDashboard(people, documents);
+    const dashboard = buildHumanResourcesDashboard(people, documents, '2026-07-24');
 
     expect(dashboard.metrics).toEqual({
       activePeople: 3,

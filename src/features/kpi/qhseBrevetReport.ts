@@ -66,7 +66,7 @@ export function buildBrevetReport(input: QhseReportSnapshot, options: QhseReport
   const periodTurnover = selectedYear === null ? trailingTurnover : buildPermanentWorkforceTurnover(people, endsOn, startsOn);
   sections.push(...buildHrKpiReportSections({
     selectedIds: available, metrics: dashboard.metrics, breakdowns: getHrCountBreakdowns(dashboard.metrics),
-    asOf, agePeople: current, distribution: getHrFunctionDistribution(dashboard.groups),
+    asOf, agePeople: current, distribution: getHrFunctionDistribution(dashboard.activePeople),
     evolution, evolutionPeriod, selectedYear, trailingTurnover, periodTurnover,
   }));
   if (selected.has(exitsChoice.id)) {

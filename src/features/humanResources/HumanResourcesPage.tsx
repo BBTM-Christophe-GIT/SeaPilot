@@ -85,6 +85,7 @@ import {
   fetchHumanResourcesData,
   formatPersonName,
   getFileExtension,
+  getHrDocumentAsOf,
   getHrDocumentDisplayName,
   getHrDocumentCategoryLabel,
   getHrEnimClassification,
@@ -861,13 +862,14 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
       }),
     [effectiveRoles, people, visibilityRules],
   );
-  const roleVisibleDocuments = useMemo(
-    () =>
-      documents.filter((document) =>
-        isVisibilityItemAllowed(visibilityRules, 'document_type', document.categoryKey, effectiveRoles),
-      ),
-    [documents, effectiveRoles, visibilityRules],
-  );
+  const analyticsToday = getLocalDateKey();
+  const roleVisibleDocuments = useMemo(() => {
+    const byId = new Map(roleVisiblePeople.map(person => [person.id, person]));
+    return documents
+      .filter(document => isVisibilityItemAllowed(visibilityRules, 'document_type', document.categoryKey, effectiveRoles))
+      .map(document => getHrDocumentAsOf(document, analyticsToday,
+        document.personId === null ? undefined : byId.get(document.personId)));
+  }, [analyticsToday, documents, effectiveRoles, roleVisiblePeople, visibilityRules]);
   const documentsByPersonId = useMemo(
     () =>
       roleVisibleDocuments.reduce<Map<number, HrDocumentRecord[]>>((result, document) => {
@@ -880,7 +882,6 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
       }, new Map<number, HrDocumentRecord[]>()),
     [roleVisibleDocuments],
   );
-  const analyticsToday = useMemo(() => getLocalDateKey(), []);
   const canSeeReturnDates = canManageEmploymentContracts(effectiveRoles)
     && isVisibilityItemAllowed(visibilityRules, 'section', 'contract', effectiveRoles);
   const scheduledReturns = useMemo(() => {
@@ -952,7 +953,8 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
     () =>
       roleVisibleDocuments.filter((document) => {
         const belongsToVisiblePerson = document.personId !== null && visiblePersonIds.has(document.personId);
-        const isVisibleUnassigned = isManager && document.personId === null;
+        const isVisibleUnassigned = isManager && document.personId === null && rosterPopulation !== 'former'
+          && !filters.collaboratorId && !filters.functionKey;
 
         if (!belongsToVisiblePerson && !isVisibleUnassigned) {
           return false;
@@ -972,25 +974,15 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
 
         return documentMatchesSearch(document, normalizedSearchQuery);
       }),
-    [filters, isManager, normalizedSearchQuery, roleVisibleDocuments, visiblePeopleSearchMatches, visiblePersonIds],
+    [filters, isManager, normalizedSearchQuery, roleVisibleDocuments, rosterPopulation, visiblePeopleSearchMatches, visiblePersonIds],
   );
-  const dashboard = useMemo(() => {
-    // Keep scheduled returns and their documents out of today's indicators.
-    if (rosterPopulation !== 'current' || !scheduledReturns.size) {
-      return buildHumanResourcesDashboard(visiblePeople, visibleDocuments, analyticsToday);
-    }
-    return buildHumanResourcesDashboard(
-      visiblePeople.filter(person => !scheduledReturns.has(person.id)),
-      visibleDocuments.filter(doc => doc.personId === null || !scheduledReturns.has(doc.personId)),
-      analyticsToday,
-    );
-  }, [analyticsToday, rosterPopulation, scheduledReturns, visibleDocuments, visiblePeople]);
+  const dashboard = useMemo(
+    () => buildHumanResourcesDashboard(visiblePeople, visibleDocuments, analyticsToday, roleVisibleDocuments),
+    [analyticsToday, roleVisibleDocuments, visibleDocuments, visiblePeople],
+  );
   const countBreakdowns = getHrCountBreakdowns(dashboard.metrics);
-  const functionDistribution = getHrFunctionDistribution(dashboard.groups);
-  const agePyramidPeople = useMemo(
-    () => isRestrictedHrView ? [] : visiblePeople.filter((person) => isPersonEmployedOn(person, analyticsToday)),
-    [analyticsToday, isRestrictedHrView, visiblePeople],
-  );
+  const functionDistribution = getHrFunctionDistribution(dashboard.activePeople);
+  const agePyramidPeople = isRestrictedHrView ? [] : dashboard.activePeople;
   const rosterGroups = useMemo(() => {
     if (!scheduledReturns.size || rosterPopulation === 'former') return buildHumanResourcesRosterGroups(dashboard.groups);
     const { groups } = buildHrRoster(visiblePeople, visibleDocuments, scheduledReturns);
@@ -1554,7 +1546,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
             onFocus={revealHrRibbonCommand}
             disabled={isBusy || isGeneratingQualificationsMatrix || !roleVisiblePeople.length}
             aria-busy={isGeneratingQualificationsMatrix || undefined} onClick={() => void handleQualificationsMatrix()} />
-          <ModuleRibbonCommand icon={<FileDown aria-hidden="true" size={22} />} label="Plan de formation" disabled={isGeneratingTrainingPlan}
+          <ModuleRibbonCommand icon={<FileDown aria-hidden="true" size={22} />} label="Plan de formation" disabled={!hasLoadedHrData || isGeneratingTrainingPlan}
             onFocus={revealHrRibbonCommand}
             aria-busy={isGeneratingTrainingPlan || undefined} onClick={handleTrainingPlanReport} />
           <ModuleRibbonCommand icon={<UserPlus aria-hidden="true" size={22} />} label="Ajouter un collaborateur" disabled={isBusy}

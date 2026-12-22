@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { HumanResourcesPage, HumanResourcesRoute } from './HumanResourcesPage';
 import { connectHrDrive, readHrDriveFile, writeHrDriveFile } from './hrDocumentDrive';
@@ -280,6 +280,12 @@ async function withoutBrowserDownload(test: () => Promise<void>) {
 }
 
 describe('HumanResourcesPage', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-24T12:00:00Z'));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
   it('opens a fresh document URL on each click with a popup created before signing', async () => {
     const user = userEvent.setup();
     const navigate = vi.fn();
@@ -882,17 +888,18 @@ describe('HumanResourcesPage', () => {
       id: index + 10,
       first_name: `Sedentaire${index + 1}`,
       function_label: functionLabel,
-      grade_label: 'Sédentaire',
+      grade_label: functionLabel === 'Président' ? 'Capitaine' : 'Sédentaire',
       role_label: 'Navigant',
       user_id: null,
     }));
 
-    render(<HumanResourcesPage client={createClient([activePerson, ...sedentaryPeople], []) as never} roles={['admin']} />);
+    const officeCaptain = { ...activePerson, id: 8, grade_label: 'Sédentaire', first_name: 'Marie' };
+    render(<HumanResourcesPage client={createClient([activePerson, officeCaptain, ...sedentaryPeople], []) as never} roles={['admin']} />);
 
     const distribution = await screen.findByRole('region', { name: 'Effectifs par fonction' });
     expect(within(distribution).getByText('Sédentaires')).toBeInTheDocument();
-    expect(within(distribution).getByText('5')).toBeInTheDocument();
-    expect(within(screen.getByLabelText('Effectif RH')).getByText('5')).toBeInTheDocument();
+    expect(within(distribution).getByText('6')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('Effectif RH')).getByText('6')).toBeInTheDocument();
     sedentaryFunctions.forEach((functionLabel) => {
       expect(within(distribution).queryByText(functionLabel)).not.toBeInTheDocument();
     });
@@ -1753,6 +1760,7 @@ describe('HumanResourcesPage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Ressources humaines' })).toBeInTheDocument();
     expect(screen.getByText('Pilotage RH analytique · 3 documents suivis')).toBeInTheDocument();
+    expect(screen.getByLabelText('Visites medicales a revalider')).toHaveTextContent('1');
     expect(screen.getByLabelText('Documents manquants')).toHaveTextContent('0');
     expect(screen.queryByRole('region', { name: 'Documents RH a rattacher' })).not.toBeInTheDocument();
   });

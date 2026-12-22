@@ -40,7 +40,8 @@ describe('RH / Brevets in the QHSE composer', () => {
     const { sections } = buildBrevetReport(snapshot(), { asOfDate });
     expect(sections.map(({ title }) => title)).toEqual(BREVET_REPORT_CHOICES.map(({ label }) => label));
     expect(sections[0]).toMatchObject({ items: [{ value: '3' }, { value: '1' }, { value: '1' }, { value: '1' }] });
-    expect(sections[1]).toMatchObject({ items: [{ value: '3' }, { value: '1' }, { value: '1' }, { value: '1' }] });
+    // The unattached import stays outside the renewal totals.
+    expect(sections[1]).toMatchObject({ items: [{ value: '2' }, { value: '1' }, { value: '1' }] });
     expect(sections[2]).toMatchObject({ items: [{ value: '2' }, { value: '1' }, { value: '1' }] });
     expect(sections[3]).toMatchObject({ items: [{ value: '100 %' }] });
     expect(sections[4]).toMatchObject({ items: [{ value: '0 %' }, { value: '0 %' }] });
