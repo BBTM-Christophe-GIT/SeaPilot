@@ -102,6 +102,23 @@ export async function createFleetPlanCategory(client: SupabaseClient, companyId:
   return data;
 }
 
+export async function renameFleetPlanCategory(
+  client: SupabaseClient, companyId: number, category: FleetPlanCategory, name: string,
+): Promise<FleetPlanCategory> {
+  const { data, error } = await client.from('fleet_plan_categories').update({ name: name.trim() })
+    .eq('company_id', companyId).eq('id', category.id).eq('name', category.name).select('id,name').single();
+  if (error?.code === '23505') throw new Error('Cette catégorie existe déjà.');
+  if (error || !data) throw new Error('Impossible de renommer la catégorie. Actualisez la fiche et réessayez.');
+  return data;
+}
+
+export async function deleteFleetPlanCategory(client: SupabaseClient, companyId: number, category: FleetPlanCategory) {
+  // Match the name shown in the confirmation. The foreign key unsets only category_id across the fleet.
+  const { data, error } = await client.from('fleet_plan_categories').delete()
+    .eq('company_id', companyId).eq('id', category.id).eq('name', category.name).select('id,name').single();
+  if (error || !data) throw new Error('Impossible de supprimer la catégorie. Actualisez la fiche et réessayez.');
+}
+
 export async function saveFleetPlanDetails(client: SupabaseClient, vessel: Vessel, plan: FleetCapacityPlan) {
   const { error } = await client.from('fleet_plan_metadata').upsert({
     company_id: vessel.companyId, vessel_id: vessel.id, file_key: plan.key,

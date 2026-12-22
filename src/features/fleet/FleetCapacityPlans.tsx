@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { Download, FileText, FolderPlus, Pencil, Trash2, Upload } from 'lucide-react';
+import { Download, FileText, FolderCog, FolderPlus, Pencil, Trash2, Upload } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FleetVessel } from './fleetQueries';
+import { FleetPlanCategories } from './FleetPlanCategories';
 import {
   FLEET_CAPACITY_PLAN_ACCEPT, createFleetPlanCategory, defaultPlanName, fetchFleetCapacityPlans,
   fleetCapacityPlanDownloadUrl, removeFleetCapacityPlan, saveFleetPlanDetails, uploadFleetCapacityPlan,
@@ -179,6 +180,11 @@ export function FleetCapacityPlans({ client, vessel: { id, companyId }, canManag
     setEditor(key);
   }
 
+  function closeEditor() {
+    setEditor(null);
+    requestAnimationFrame(() => trigger.current?.focus());
+  }
+
   function renderEditor(plan?: FleetCapacityPlan) {
     if (!canManage || !categories || editor !== (plan?.key ?? 'new')) return null;
     return <PlanEditor client={client} vessel={{ id, companyId }} categories={categories} plan={plan}
@@ -187,22 +193,22 @@ export function FleetCapacityPlans({ client, vessel: { id, companyId }, canManag
         if (!plan) setNotice(`Catégorie « ${created.name} » créée pour tous les navires.`);
       }}
       onSave={updated => setPlans(current => current?.map(item => item.key === updated.key ? updated : item))}
-      onClose={() => {
-        setEditor(null);
-        requestAnimationFrame(() => trigger.current?.focus());
-      }} />;
+      onClose={closeEditor} />;
   }
 
   const locked = busy || editor !== null;
   const positions = new Map(categories?.map((item, index) => [item.id, index]));
   const position = (plan: FleetCapacityPlan) => positions.get(plan.categoryId ?? '') ?? positions.size;
   const sorted = [...(plans ?? [])].sort((a, b) => position(a) - position(b) || byName(a, b));
-  const grouped = sorted.some(plan => plan.categoryId !== null);
 
   return <section className="fleet-capacity-plans" aria-labelledby={title}>
     <div className="fleet-capacity-plans-heading">
       <h4 id={title}>Plans</h4>
       {canManage && <>
+        {categories && <button type="button" className="sp-button sp-button--secondary" disabled={locked}
+          aria-expanded={editor === 'categories'} onClick={event => openEditor('categories', event.currentTarget)}>
+          <FolderCog size={16} aria-hidden="true" />Gérer les catégories
+        </button>}
         <button type="button" className="sp-button sp-button--secondary" disabled={!categories || locked}
           aria-expanded={editor === 'new'} onClick={event => openEditor('new', event.currentTarget)}>
           <FolderPlus size={16} aria-hidden="true" />Nouvelle catégorie
@@ -221,6 +227,17 @@ export function FleetCapacityPlans({ client, vessel: { id, companyId }, canManag
     </div>
     {canManage && <p id={hint} className="fleet-capacity-plans-hint">PDF, JPEG, PNG ou WebP · 25 Mo par fichier</p>}
     {renderEditor()}
+    {canManage && categories && editor === 'categories' && <FleetPlanCategories client={client} companyId={companyId}
+      categories={categories} onClose={closeEditor}
+      onRename={updated => {
+        setCategories(categories.map(item => item.id === updated.id ? updated : item).sort(byName));
+        setNotice(`Catégorie renommée « ${updated.name} » pour tous les navires.`);
+      }}
+      onDelete={categoryId => {
+        setCategories(categories.filter(item => item.id !== categoryId));
+        setPlans(current => current?.map(plan => plan.categoryId === categoryId ? { ...plan, categoryId: null } : plan));
+        setNotice('Catégorie supprimée. Les plans associés sont dans « Sans catégorie ».');
+      }} />}
     {notice && <p role="status">{notice}</p>}
     {(loadFailed || (plans && !categories)) && <div className="fleet-capacity-plans-heading">
       <p role="alert">{loadFailed ? 'Impossible de charger les plans.' : 'Noms personnalisés et catégories indisponibles.'}</p>
@@ -234,7 +251,7 @@ export function FleetCapacityPlans({ client, vessel: { id, companyId }, canManag
       : plans.length === 0 ? <p>Aucun plan enregistré.</p>
         : <ul className="fleet-capacity-plan-list">
           {sorted.map((plan, index) => <li key={plan.key}>
-            {grouped && (!index || plan.categoryId !== sorted[index - 1].categoryId) &&
+            {(!index || plan.categoryId !== sorted[index - 1].categoryId) &&
               <h5>{categories?.[position(plan)]?.name ?? 'Sans catégorie'}</h5>}
             <div className="fleet-plan-row">
               <FileText size={17} aria-hidden="true" />

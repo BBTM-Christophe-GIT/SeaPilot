@@ -27,6 +27,25 @@
 .fleet-plan-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .fleet-plan-row > svg { flex: none; color: var(--sp-category-marine); }
 .fleet-plan-row button { flex: none; }
+.fleet-plan-categories {
+  margin-top: var(--sp-space-3);
+  padding: var(--sp-space-3);
+  background: var(--sp-surface-subtle);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-control-radius);
+}
+.fleet-plan-category-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.fleet-plan-category-list .fleet-plan-row {
+  padding-inline: 0;
+  border: 0;
+  border-bottom: 1px solid var(--sp-border);
+  border-radius: 0;
+}
+.fleet-plan-category-list .fleet-plan-editor { background: var(--sp-surface); overflow-wrap: anywhere; }
 .fleet-plan-editor {
   display: flex;
   flex-wrap: wrap;
@@ -72,7 +91,8 @@
 
 @container fleet-detail (max-width: 510px) {
   .fleet-capacity-plans-heading h4 { width: 100%; }
-  .fleet-capacity-plans-heading > .sp-button { flex: 1 1 auto; }
-  .fleet-plan-row { flex-wrap: wrap; justify-content: flex-end; }
-  .fleet-plan-row > span { flex-basis: calc(100% - 32px); }
+  .fleet-capacity-plans > .fleet-capacity-plans-heading > .sp-button { flex: 1 1 auto; }
+  .fleet-capacity-plan-list .fleet-plan-row { flex-wrap: wrap; justify-content: flex-end; }
+  .fleet-capacity-plan-list .fleet-plan-row > span { flex-basis: calc(100% - 32px); }
+  .fleet-plan-category-list .fleet-plan-editor-footer > * { flex-basis: 100%; }
 }

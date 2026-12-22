@@ -2,7 +2,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { FleetCapacityPlans } from './FleetCapacityPlans';
-import { FLEET_CAPACITY_PLANS_BUCKET } from './fleetCapacityPlanQueries';
+import {
+  FLEET_CAPACITY_PLANS_BUCKET, createFleetPlanCategory, saveFleetPlanDetails, uploadFleetCapacityPlan,
+} from './fleetCapacityPlanQueries';
 
 const vessel = { companyId: 8, id: 104 };
 
@@ -30,26 +32,39 @@ function storageFixture() {
     return { error: null as { code: string } | null };
   });
   function table(name: string) {
-    const filters = new Map<string, number>();
+    const filters = new Map<string, number | string>();
+    const matches = (row: Row) => [...filters].every(([key, value]) => row[key] === value);
+    let update: Row | null = null;
     return {
       select() { return this; },
       order() { return this; },
-      eq(column: string, value: number) { filters.set(column, value); return this; },
+      eq(column: string, value: number | string) { filters.set(column, value); return this; },
       async range(start: number, end: number) {
         const rows = name === 'fleet_plan_categories' ? categories : [...metadata.values()];
-        const data = rows.filter(row => [...filters].every(([key, value]) => row[key] === value));
-        return { data: data.slice(start, end + 1), error: null };
+        return { data: rows.filter(matches).slice(start, end + 1).map(row => ({ ...row })), error: null };
       },
       insert(row: Row) {
         const data = { ...row, id: crypto.randomUUID() };
         categories.push(data);
         return { select: () => ({ single: async () => ({ data, error: null }) }) };
       },
+      update(changes: Row) { update = changes; return this; },
+      delete() { return this; },
+      async single() {
+        const category = categories.find(matches);
+        if (!category) return { data: null, error: { code: 'PGRST116' } };
+        if (update) Object.assign(category, update);
+        else {
+          categories.splice(categories.indexOf(category), 1);
+          for (const row of metadata.values()) if (row.category_id === category.id) row.category_id = null;
+        }
+        return { data: { ...category }, error: null };
+      },
       upsert,
     };
   }
   const client = { storage: { from }, from: table } as unknown as SupabaseClient;
-  return { client, from, list, upload, createSignedUrl, remove, objects, upsert };
+  return { client, from, list, upload, createSignedUrl, remove, objects, upsert, categories };
 }
 
 describe('Plans de capacités', () => {
@@ -82,7 +97,7 @@ describe('Plans de capacités', () => {
     expect(screen.getByRole('heading', { name: 'Sans catégorie' })).toBeVisible();
     expect(screen.getByText('Plan pont 2')).toBeVisible();
     expect(screen.queryByLabelText('Ajouter des plans')).toBeNull();
-    expect(screen.queryByRole('button', { name: /Supprimer|Renommer|Nouvelle catégorie/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Supprimer|Renommer|Nouvelle catégorie|Gérer les catégories/ })).toBeNull();
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     try {
       fireEvent.click(download);
@@ -97,6 +112,56 @@ describe('Plans de capacités', () => {
     render(<FleetCapacityPlans client={storage.client} vessel={{ ...vessel, id: 105 }} canManage />);
     await screen.findByText('Aucun plan enregistré.');
     expect(screen.queryByText('Plan général')).toBeNull();
+  });
+
+  it('renames a shared category and only unclassifies the plans after confirmation', async () => {
+    const { client, objects, remove } = storageFixture();
+    const category = await createFleetPlanCategory(client, vessel.companyId, 'Structure');
+    const other = { ...vessel, id: 105 };
+    for (const ship of [vessel, other]) {
+      const file = await uploadFleetCapacityPlan(client, ship, new File(['pdf'], 'GA.pdf'));
+      await saveFleetPlanDetails(client, ship, { ...file, name: `Pont ${ship.id}`, categoryId: category.id });
+    }
+    const files = [...objects.entries()];
+    const first = render(<FleetCapacityPlans client={client} vessel={vessel} canManage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Gérer les catégories' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Renommer la catégorie Structure' }));
+    expect(screen.getByLabelText('Nom de la catégorie')).toHaveValue('Structure');
+    fireEvent.change(screen.getByLabelText('Nom de la catégorie'), { target: { value: 'Coque' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await screen.findByRole('heading', { name: 'Coque' });
+    first.unmount();
+
+    const second = render(<FleetCapacityPlans client={client} vessel={other} canManage />);
+    await screen.findByRole('heading', { name: 'Coque' });
+    fireEvent.click(screen.getByRole('button', { name: 'Gérer les catégories' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer la catégorie Coque' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Annuler' }));
+    expect(screen.getByRole('heading', { name: 'Coque' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer la catégorie Coque' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmer la suppression' }));
+    await screen.findByRole('heading', { name: 'Sans catégorie' });
+    expect(screen.getByText('Pont 105')).toBeVisible();
+    second.unmount();
+
+    render(<FleetCapacityPlans client={client} vessel={vessel} canManage={false} />);
+    await screen.findByRole('heading', { name: 'Sans catégorie' });
+    expect(screen.getByRole('button', { name: 'Télécharger Pont 104' })).toBeVisible();
+    expect(screen.queryByText('Coque')).toBeNull();
+    expect(remove).not.toHaveBeenCalled();
+    expect([...objects.entries()]).toEqual(files);
+  });
+
+  it('does not delete an empty category renamed by someone else during confirmation', async () => {
+    const { client, categories } = storageFixture();
+    await createFleetPlanCategory(client, vessel.companyId, 'Ponts');
+    render(<FleetCapacityPlans client={client} vessel={vessel} canManage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Gérer les catégories' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer la catégorie Ponts' }));
+    categories[0].name = 'Sécurité';
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmer la suppression' }));
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(categories).toMatchObject([{ name: 'Sécurité' }]);
   });
 
   it('shares an empty category with other vessels of the same company only', async () => {

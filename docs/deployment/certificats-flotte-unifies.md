@@ -4,6 +4,12 @@ La version 3.137.0 regroupe le référentiel des actifs et la bibliothèque docu
 
 Depuis la version 3.142.3, les utilisateurs qui disposent des deux accès trouvent une carte « Navires et documents » et un aperçu à droite. Sur un écran étroit, l’aperçu passe sous la liste. Une recherche commune porte sur les navires, les données d’immatriculation, les catégories et les fichiers. Le sélecteur d’actifs permet de consulter les bureaux, les quais et les éléments retirés.
 
+## Gestion des catégories de plans en 3.161.0
+
+Appliquer `20261222104039_manage_fleet_plan_categories.sql` après la migration des plans de la version 3.160.0, avant de publier le client.
+
+Dans **Fiche navire → Vue d’ensemble → Capacités → Plans → Gérer les catégories**, les administrateurs habilités peuvent renommer ou supprimer une catégorie, même vide. Ces modifications concernent tous les navires de la société. La suppression nécessite une confirmation et replace les plans dans **Sans catégorie** en conservant leurs titres et leurs fichiers. Si un autre utilisateur a renommé la catégorie entre-temps, rouvrir la fiche avant de confirmer à nouveau.
+
 ## Plans des navires en 3.160.0
 
 Appliquer `20261222101211_fleet_plan_categories.sql` avant la publication du client. Les fichiers déjà déposés dans le bucket privé `fleet-capacity-plans` restent à leur emplacement. Le nom affiché par défaut reprend le nom du fichier sans sa dernière extension. Le téléchargement conserve le nom d’origine.

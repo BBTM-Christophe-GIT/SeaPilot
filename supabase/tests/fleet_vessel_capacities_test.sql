@@ -37,7 +37,9 @@ declare
   plan_path text;
   second_plan_path text;
   shared_category uuid;
+  other_category uuid;
   foreign_category uuid;
+  saved_category record;
   plan_file constant text := substr(plan_key, 2);
   foreign_path text;
   denied_path text;
@@ -219,6 +221,10 @@ begin
   assert not exists (select 1 from public.fleet_plan_categories where id = foreign_category)
     and not exists (select 1 from public.fleet_plan_metadata where company_id = other_company),
     'Even admins cannot read plan labels outside their company';
+  update public.fleet_plan_categories set name = 'Interdit' where company_id = other_company and id = foreign_category;
+  assert not found, 'Admin cannot rename another company category';
+  delete from public.fleet_plan_categories where company_id = other_company and id = foreign_category;
+  assert not found, 'Admin cannot delete another company category';
   begin
     insert into public.fleet_plan_categories(company_id, name) values (company, 'PLANS  généraux');
     raise exception 'Duplicate plan category accepted';
@@ -256,6 +262,20 @@ begin
   assert (select count(*) from public.fleet_plan_metadata where category_id = shared_category) = 2
     and exists (select 1 from public.fleet_plan_metadata where vessel_id = goury_id and file_key = plan_file and display_name is null),
     'Two vessels share a category but keep independent plan titles';
+  insert into public.fleet_plan_categories(company_id, name) values (company, 'Machines')
+    returning id into other_category;
+  insert into public.fleet_plan_metadata(company_id, vessel_id, file_key, category_id)
+    values (company, ship_id, substr(second_plan_key, 2), other_category);
+  begin
+    update public.fleet_plan_categories set name = 'MACHINES' where company_id = company and id = shared_category;
+    raise exception 'Renaming to a duplicate category was allowed';
+  exception when unique_violation then null;
+  end;
+  update public.fleet_plan_categories set name = 'Plans du pont' where company_id = company and id = shared_category
+    returning id, name into strict saved_category;
+  assert saved_category.id = shared_category and saved_category.name = 'Plans du pont'
+    and (select count(*) from public.fleet_plan_metadata where category_id = shared_category) = 2,
+    'Renaming a category retains all vessel assignments';
   foreach denied_path in array array[
     foreign_path, company || '/' || other_ship_id || second_plan_key, other_company || '/' || ship_id || second_plan_key,
     company || '/' || office_id || plan_key, company || '/99999999999999999999' || plan_key,
@@ -281,8 +301,12 @@ begin
       'Onboard profiles cannot read another company plan';
     assert exists (select 1 from public.fleet_plan_metadata m
       join public.fleet_plan_categories c on c.company_id = m.company_id and c.id = m.category_id
-      where m.vessel_id = ship_id and m.display_name = 'Vue du pont' and c.name = 'Plans généraux'),
+      where m.vessel_id = ship_id and m.display_name = 'Vue du pont' and c.name = 'Plans du pont'),
       'Assigned Capitaine and Marin can read plan titles and categories';
+    update public.fleet_plan_categories set name = 'Interdit' where company_id = company and id = shared_category;
+    assert not found, 'Onboard profiles cannot rename a category';
+    delete from public.fleet_plan_categories where company_id = company and id = shared_category;
+    assert not found, 'Onboard profiles cannot delete a category';
     update public.fleet_plan_metadata set display_name = 'Interdit', category_id = null where vessel_id = ship_id;
     get diagnostics affected = row_count;
     assert affected = 0, 'Onboard profiles cannot rename or reclassify plans';
@@ -371,6 +395,22 @@ begin
     raise exception 'An empty sounding was accepted';
   exception when invalid_parameter_value then null;
   end;
+  update public.fleet_plan_metadata set display_name = 'Passerelle' where vessel_id = goury_id and file_key = plan_file;
+  delete from public.fleet_plan_categories where company_id = company and id = shared_category
+    returning id, name into strict saved_category;
+  assert saved_category.id = shared_category and saved_category.name = 'Plans du pont'
+    and not exists (select 1 from public.fleet_plan_categories where id = shared_category),
+    'The admin can remove the renamed category';
+  assert (select count(*) from public.fleet_plan_metadata m
+      join storage.objects o on o.id = m.object_id and o.name = m.storage_path and o.bucket_id = 'fleet-capacity-plans'
+      where m.company_id = company and m.file_key = plan_file and m.category_id is null
+        and ((m.vessel_id = ship_id and m.display_name = 'Vue du pont')
+          or (m.vessel_id = goury_id and m.display_name = 'Passerelle'))) = 2,
+    'Deleting a category unclassifies both vessels’ plans and preserves their files and titles';
+  assert exists (select 1 from public.fleet_plan_metadata where vessel_id = ship_id
+    and file_key = substr(second_plan_key, 2) and category_id = other_category),
+    'Deleting a category leaves other assignments intact';
+
   delete from storage.objects where bucket_id = 'fleet-capacity-plans' and name in (plan_path, foreign_path);
   get diagnostics affected = row_count;
   assert affected = 1, 'Admin can remove only the plan belonging to their company';
@@ -378,9 +418,9 @@ begin
     'Deleting one plan leaves the other plan in place';
   assert not exists (select 1 from public.fleet_plan_metadata where vessel_id = ship_id and file_key = plan_file),
     'Deleting a plan cleans up its metadata';
-  update public.fleet_plan_metadata set category_id = null where vessel_id = goury_id and file_key = plan_file;
+  update public.fleet_plan_metadata set category_id = null where vessel_id = ship_id and file_key = substr(second_plan_key, 2);
   get diagnostics affected = row_count;
-  assert affected = 1 and exists (select 1 from public.fleet_plan_categories where id = shared_category),
+  assert affected = 1 and exists (select 1 from public.fleet_plan_categories where id = other_category),
     'Clearing the last assignment keeps the category available to the fleet';
 
   update public.vessels set
