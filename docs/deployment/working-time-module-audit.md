@@ -1,5 +1,14 @@
 # Audit du suivi du temps de travail
 
+## Commentaire de saisie · 3.162.1 · 23 décembre 2026
+
+Appliquer `20261223081519_working_time_comment_only_on_excess.sql` avant le client.
+La saisie ne reprend plus les alertes de couverture du mois pour exiger un commentaire.
+Le serveur contrôle le dépassement sur les heures enregistrées, y compris pour
+plusieurs plages. À 12 h d’amplitude, le commentaire reste facultatif
+en l’absence d’autre dépassement. Les corrections autorisées,
+les signatures et la justification à l’approbation conservent leurs règles.
+
 ## Amplitude et charge Supabase, 5 novembre 2026
 
 Depuis la version `3.82.1` (build `2026-11-05.002`), le registre aligne

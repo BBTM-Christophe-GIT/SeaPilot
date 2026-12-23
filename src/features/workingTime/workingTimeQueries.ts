@@ -1179,7 +1179,7 @@ const WORKING_TIME_ERROR_MESSAGES: Array<[string, string]> = [
   ['WORKING_TIME_DAY_LOCKED', 'Cette journée a déjà été validée et est en lecture seule.'],
   ['WORKING_TIME_RECORDED_DATA_EDIT_DISABLED', 'Les heures déjà saisies sont en lecture seule pour votre compte.'],
   ['WORKING_TIME_SUBMITTED_DAY_MOVE_FORBIDDEN', 'Une journée soumise ne peut pas être déplacée vers une autre date.'],
-  ['WORKING_TIME_ALERT_COMMENT_REQUIRED', 'Le commentaire est obligatoire lorsqu’une alerte ou une non-conformité est détectée.'],
+  ['WORKING_TIME_ALERT_COMMENT_REQUIRED', 'Les heures saisies dépassent une limite de durée. Ajoutez un commentaire pour justifier ce dépassement.'],
   ['WORKING_TIME_NON_COMPLIANCE_DETAILS_REQUIRED', 'Chaque journée non conforme exige une catégorie de cause et un contexte opérationnel.'],
   ['WORKING_TIME_SUBJECT_SIGNATURE_REQUIRED', 'Le titulaire doit disposer d’une signature de profil active avant que le capitaine puisse valider sa journée.'],
   ['WORKING_TIME_ACTIVE_SIGNATURE_REQUIRED', 'Une signature de profil active est obligatoire.'],
