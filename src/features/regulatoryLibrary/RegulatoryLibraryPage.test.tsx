@@ -12,10 +12,12 @@ import { fetchCurrentUserRoles } from '../profiles/profileQueries';
 import type { AppShellOutletContext } from '../shell/AppShell';
 import { RegulatoryLibraryPage } from './RegulatoryLibraryPage';
 import { REGULATORY_REFERENCE_TEXTS, RegulatoryDeletionConflictError, RegulatorySourceChangedError, type RegulatoryCategory, type RegulatoryReview, type RegulatoryText } from './regulatoryModel';
-import { deleteRegulatoryPreviewText, readRegulatoryPreview, writeRegulatoryPreview } from './regulatoryPreview';
-import { fetchRegulatoryLibrary, recordRegulatoryReview, saveRegulatoryText } from './regulatoryQueries';
+import { deleteRegulatoryPreviewText, previewRegulatoryFavorites, readRegulatoryPreview, writeRegulatoryPreview } from './regulatoryPreview';
+import { fetchRegulatoryFavorites, fetchRegulatoryLibrary, recordRegulatoryReview, saveRegulatoryText, setRegulatoryFavorite } from './regulatoryQueries';
 
 vi.mock('./regulatoryQueries', () => ({
+  fetchRegulatoryFavorites: vi.fn(),
+  setRegulatoryFavorite: vi.fn(),
   fetchRegulatoryLibrary: vi.fn(),
   recordRegulatoryReview: vi.fn(),
   saveRegulatoryText: vi.fn(),
@@ -68,6 +70,8 @@ function rowFor(text: RegulatoryText) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  previewRegulatoryFavorites.clear();
+  vi.mocked(fetchRegulatoryFavorites).mockResolvedValue(new Set());
   writeRegulatoryPreview({ texts: REGULATORY_REFERENCE_TEXTS, reviews: [] });
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(NOW));
@@ -93,7 +97,8 @@ describe('regulatory library page', () => {
     expect(screen.getByText('5 revues à réaliser')).toBeVisible();
   });
 
-  it('keeps every official maritime source href and opens the Division 214 PDF reader', async () => {
+  it('keeps the selected maritime sources and opens the Division 214 PDF reader', async () => {
+    vi.mocked(fetchRegulatoryFavorites).mockResolvedValue(new Set(REGULATORY_REFERENCE_TEXTS.map((text) => text.id)));
     renderProfile('armement', 'safety');
     await watchTable();
     const sources = within(screen.getByRole('region', { name: 'Sources réglementaires' }));
@@ -119,6 +124,78 @@ describe('regulatory library page', () => {
     const sources = within(screen.getByRole('region', { name: 'Sources réglementaires' }));
     expect(sources.getByRole('link', { name: 'Ouvrir le site officiel' })).toHaveAttribute('href', 'https://www.legifrance.gouv.fr/loda/id/LEGISCTA000043341020');
     expect(screen.queryByRole('button', { name: 'Lire le PDF dans SeaPilot' })).not.toBeInTheDocument();
+  });
+
+  it.each(['marin', 'capitaine'] as const)('lets an authenticated %s star a PDF without modifying shared references', async (role) => {
+    const user = userEvent.setup();
+    const client = renderProfile(role, 'safety');
+    await watchTable();
+    const favorites = within(screen.getByRole('region', { name: 'Mes favoris' }));
+    expect(favorites.queryByRole('article')).not.toBeInTheDocument();
+    expect(screen.queryByText('Liens directs')).not.toBeInTheDocument();
+    const row = within(rowFor(division160));
+    await user.click(row.getByRole('button', { name: 'Lire le PDF dans SeaPilot' }));
+    expect(screen.getByTitle(`Lecture : ${division160.title}`)).toHaveAttribute('src', division160.url);
+    await user.click(row.getByRole('button', { name: /Ajouter .* aux favoris/ }));
+    expect(setRegulatoryFavorite).toHaveBeenCalledWith(client, division160.id, true);
+    expect(favorites.getByRole('link')).toHaveAttribute('href', division160.url);
+    expect(row.getByRole('button', { name: /Retirer .* des favoris/ })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(favorites.getByRole('button', { name: /Retirer .* des favoris/ }));
+    expect(setRegulatoryFavorite).toHaveBeenLastCalledWith(client, division160.id, false);
+    expect(favorites.queryByRole('article')).not.toBeInTheDocument();
+    expect(row.getByRole('link', { name: /Division 160/ })).toBeVisible();
+    expect(screen.getByText('5 revues à réaliser')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Ajouter un lien' })).not.toBeInTheDocument();
+    expect(saveRegulatoryText).not.toHaveBeenCalled();
+    expect(recordRegulatoryReview).not.toHaveBeenCalled();
+  });
+
+  it('chooses a saved transport link independently of the watch search and preserves other categories', async () => {
+    const user = userEvent.setup();
+    const transport: RegulatoryText = { ...division160, id: 'attestation', category: 'transport', title: 'Attestation Remorquage', url: 'https://example.org/a' };
+    vi.mocked(fetchRegulatoryFavorites).mockResolvedValue(new Set([division160.id]));
+    vi.mocked(fetchRegulatoryLibrary).mockResolvedValue({ texts: [...REGULATORY_REFERENCE_TEXTS, transport], reviews: [] });
+    const client = renderProfile('admin', 'transport');
+    await watchTable();
+    await user.type(screen.getByRole('textbox', { name: 'Rechercher un texte' }), 'absent');
+    const favorites = within(screen.getByRole('region', { name: 'Mes favoris' }));
+    expect(favorites.queryByRole('article')).not.toBeInTheDocument();
+    await user.click(favorites.getByRole('button', { name: 'Choisir mes favoris' }));
+    const chooser = within(screen.getByRole('dialog', { name: 'Choisir mes favoris' }));
+    expect(chooser.queryByText(division160.title)).not.toBeInTheDocument();
+    expect(chooser.getByRole('button', { name: 'Ajouter Code des Transports aux favoris' })).toBeVisible();
+    await user.click(chooser.getByRole('button', { name: 'Ajouter Attestation Remorquage aux favoris' }));
+    expect(setRegulatoryFavorite).toHaveBeenCalledExactlyOnceWith(client, transport.id, true);
+    await user.click(chooser.getByRole('button', { name: 'Terminé' }));
+    expect(favorites.getByRole('link')).toHaveAttribute('href', transport.url);
+    expect(favorites.getByRole('link')).toHaveAttribute('title', transport.title);
+    expect(screen.getByText('Aucun texte ne correspond à votre recherche.')).toBeVisible();
+  });
+
+  it('keeps the watch list usable on loading failure and does not lose a favorite if the write fails', async () => {
+    vi.mocked(fetchRegulatoryFavorites).mockRejectedValueOnce(new Error()).mockResolvedValueOnce(new Set([division213.id]));
+    vi.mocked(setRegulatoryFavorite).mockRejectedValueOnce(new Error());
+    const user = userEvent.setup();
+    renderProfile('direction', 'safety');
+    await watchTable();
+    expect(screen.getByRole('alert')).toHaveTextContent('Impossible de charger vos favoris');
+    expect(rowFor(division160)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }));
+    const favorites = within(screen.getByRole('region', { name: 'Mes favoris' }));
+    await user.click(favorites.getByRole('button', { name: /Retirer .* des favoris/ }));
+    expect(favorites.getByRole('alert')).toHaveTextContent('inchangée');
+    expect(favorites.getByRole('link')).toHaveAttribute('href', division213.url);
+  });
+
+  it('keeps demonstration preferences local and drops removed references', async () => {
+    renderProfile('admin', 'safety', regulatoryModules, true);
+    await watchTable();
+    await userEvent.setup().click(within(rowFor(division160)).getByRole('button', { name: /Ajouter .* aux favoris/ }));
+    expect(previewRegulatoryFavorites.has(division160.id)).toBe(true);
+    deleteRegulatoryPreviewText(division160);
+    expect(previewRegulatoryFavorites.has(division160.id)).toBe(false);
+    expect(fetchRegulatoryFavorites).not.toHaveBeenCalled();
+    expect(setRegulatoryFavorite).not.toHaveBeenCalled();
   });
 
   it('persists a custom link in its category and edits the saved record without duplicating it', async () => {

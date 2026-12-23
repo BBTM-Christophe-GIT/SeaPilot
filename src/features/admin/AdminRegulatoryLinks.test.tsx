@@ -68,8 +68,8 @@ describe('Administration · Liens réglementaires', () => {
     expect(screen.getByRole('button', { name: 'Suppression…' })).toBeDisabled();
     expect(remove).toBeInTheDocument();
     finish();
-    await waitFor(() => expect(remove).not.toBeInTheDocument());
-    expect(screen.getByText(/Lien « Division 160.*supprimé/)).toHaveFocus();
+    await waitFor(() => expect(screen.getByText(/Lien « Division 160.*supprimé/)).toHaveFocus());
+    expect(remove).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Code des Transports' }));
     expect(screen.getByRole('link', { name: transport.title })).toBeVisible();
   });

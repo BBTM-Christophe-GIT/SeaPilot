@@ -20,11 +20,12 @@ function assertResult(error: { message?: string; code?: string } | null, fallbac
   throw new Error(error.message || fallback);
 }
 
-async function fetchPages<T>(client: SupabaseClient, table: string, columns: string, sort: string, ascending: boolean): Promise<T[]> {
+async function fetchPages<T>(client: SupabaseClient, table: string, columns: string, sort: string, ascending: boolean, uniqueKey = 'id'): Promise<T[]> {
   const rows: T[] = [];
   for (let offset = 0; ; offset += PAGE_SIZE) {
-    const { data, error } = await client.from(table).select(columns)
-      .order(sort, { ascending }).order('id', { ascending: true }).range(offset, offset + PAGE_SIZE - 1);
+    const query = client.from(table).select(columns).order(sort, { ascending });
+    if (sort !== uniqueKey) query.order(uniqueKey, { ascending: true });
+    const { data, error } = await query.range(offset, offset + PAGE_SIZE - 1);
     assertResult(error, 'Impossible de charger la bibliothèque réglementaire.');
     const page = (data || []) as T[];
     rows.push(...page);
@@ -34,6 +35,16 @@ async function fetchPages<T>(client: SupabaseClient, table: string, columns: str
 
 export function fetchRegulatoryTexts(client: SupabaseClient): Promise<RegulatoryText[]> {
   return fetchPages<RegulatoryText>(client, 'regulatory_texts', TEXT_SELECT, 'sort_order', true);
+}
+
+export async function fetchRegulatoryFavorites(client: SupabaseClient): Promise<Set<string>> {
+  const rows = await fetchPages<{ text_id: string }>(client, 'regulatory_favorites', 'text_id', 'text_id', true, 'text_id');
+  return new Set(rows.map((row) => row.text_id));
+}
+
+export async function setRegulatoryFavorite(client: SupabaseClient, textId: string, favorite: boolean): Promise<void> {
+  const { data, error } = await client.rpc('set_regulatory_favorite', { p_text_id: textId, p_favorite: favorite });
+  if (error || data !== favorite) throw new Error('Impossible de modifier ce favori. Réessayez.');
 }
 
 export async function fetchRegulatoryLibrary(client: SupabaseClient): Promise<RegulatoryLibraryData> {

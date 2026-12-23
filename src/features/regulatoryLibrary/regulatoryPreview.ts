@@ -3,6 +3,7 @@ import type { RegulatoryLibraryData } from './regulatoryQueries';
 
 // Keep demo changes across library and administration routes until the tab reloads.
 let preview: RegulatoryLibraryData = { texts: REGULATORY_REFERENCE_TEXTS, reviews: [] };
+export const previewRegulatoryFavorites = new Set<string>();
 
 export function readRegulatoryPreview(): RegulatoryLibraryData {
   return preview;
@@ -18,4 +19,5 @@ export function deleteRegulatoryPreviewText(text: RegulatoryText): void {
     throw new RegulatoryDeletionConflictError();
   }
   preview = { ...preview, texts: preview.texts.filter((item) => item.id !== text.id) };
+  previewRegulatoryFavorites.delete(text.id);
 }
