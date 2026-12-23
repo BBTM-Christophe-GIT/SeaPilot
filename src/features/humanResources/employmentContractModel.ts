@@ -2,6 +2,8 @@ import type { PersonRecord } from './peopleQueries';
 import type { EmploymentSalaryCalculation } from './employmentSeniority';
 import { EMPLOYMENT_CONTRACT_TEXT } from './employmentContractText';
 
+export const DEFAULT_SIGNATURE_PLACE = 'Le Rozel';
+
 export type EmploymentContractType = 'CDI' | 'CDD';
 
 export interface EmploymentContractDraft {
@@ -212,7 +214,11 @@ export function buildEmploymentContractPreview(draft: EmploymentContractDraft): 
   );
 }
 
-export function buildEmploymentContractFileName(draft: EmploymentContractDraft): string {
+export function employmentContractFilePerson(draft: Pick<EmploymentContractDraft, 'firstName' | 'lastName' | 'personId'>): string {
   const person = `${draft.lastName}-${draft.firstName}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 100);
-  return `Contrat-${draft.type}-${person || `profil-${draft.personId}`}-${draft.startDate}.pdf`;
+  return person || `profil-${draft.personId}`;
+}
+
+export function buildEmploymentContractFileName(draft: EmploymentContractDraft): string {
+  return `Contrat-${draft.type}-${employmentContractFilePerson(draft)}-${draft.startDate}.pdf`;
 }

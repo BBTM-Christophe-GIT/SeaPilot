@@ -4,7 +4,8 @@ import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEmploymentContractDraft, employmentContractValues } from './employmentContractModel';
-import { generateEmploymentContractPdf } from './employmentContractPdf';
+import { generateEmploymentContractPdf, generateEmploymentContractRenewalPdf } from './employmentContractPdf';
+import { EMPLOYMENT_CONTRACT_RENEWAL_TITLE, type EmploymentContractRenewalDraft } from './employmentContractRenewal';
 import { EMPLOYMENT_CONTRACT_TEXT } from './employmentContractText';
 import type { PersonRecord } from './peopleQueries';
 import { salaryGridConventionLabel } from './salaryGridModel';
@@ -37,7 +38,75 @@ async function pdfText(bytes: Uint8Array) {
   return pages;
 }
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+describe('BBTM maritime CDD renewals', () => {
+  const renewal: EmploymentContractRenewalDraft = {
+    personId: person.id, firstName: person.firstName, lastName: person.lastName, sailorNumber: person.sailorNumber,
+    renewalNumber: 1, originalStartDate: '2026-07-14', previousEndDate: '2026-12-31', renewalStartDate: '2027-01-01',
+    renewedEndDate: '2027-04-30', reason: 'Poursuite de la campagne en cours.', signatureDate: '2026-12-18', signaturePlace: 'Cherbourg',
+  };
+
+  async function mockLogo() {
+    const logo = await readFile('public/bbtm-report-logo.png');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new Uint8Array(logo))));
+  }
+
+  it('prints only the renewal terms, parties and signatures on one page', async () => {
+    await mockLogo();
+    const blob = await generateEmploymentContractRenewalPdf(renewal, signature);
+    expect(blob.type).toBe('application/pdf');
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const document = await PDFDocument.load(bytes);
+    expect(document.getPageCount()).toBe(1);
+    expect(document.getPage(0).node.Resources()!.lookup(PDFName.of('XObject'), PDFDict).keys()).toHaveLength(2);
+    const [page] = await pdfText(bytes);
+    expect(page).toContain(EMPLOYMENT_CONTRACT_RENEWAL_TITLE);
+    expect(page).toContain('RENOUVELLEMENT N° 1 DU CONTRAT');
+    expect(page).toContain('Cherbourg');
+    expect(page).toContain('15 impasse du Pou, 50340 Le Rozel');
+    expect(page).toContain('SIRET 884 601 170 00019');
+    expect(page).toContain('Éléonore & Alex D’EXEMPLE');
+    expect(page).toContain(renewal.sailorNumber);
+    expect(page).toContain('14/07/2026');
+    expect(page).toContain('31/12/2026 inclus');
+    expect(page).toContain('du 01/01/2027 au 30/04/2027 inclus');
+    expect(page).toContain(renewal.reason);
+    expect(page).toContain('restent inchangées');
+    expect(page).toContain('vendredi 18 décembre 2026');
+    expect(page).toContain('Signature du marin');
+    expect(page).toContain('Benjamin BON');
+    expect(page).not.toMatch(/salaire|rémunération|sécurité sociale|période d’essai/i);
+  });
+
+  it('fits a long name and a 400-character reason and omits optional fields when blank', async () => {
+    await mockLogo();
+    const input = { ...renewal, firstName: 'Alexandre-Louis', lastName: 'de la Roche Saint Clair', sailorNumber: '', reason: 'W'.repeat(396) + ' FIN' };
+    for (const reason of [input.reason, '', '  \n\t\u00a0  ']) {
+      const blob = await generateEmploymentContractRenewalPdf({ ...input, reason }, signature);
+      const [page] = await pdfText(new Uint8Array(await blob.arrayBuffer()));
+      expect(page).toContain('Alexandre-Louis DE LA ROCHE SAINT CLAIR');
+      expect(page).not.toContain('N° de marin');
+      if (reason.trim()) {
+        expect(page).toContain('Motif du renouvellement');
+        expect(page.replace(/\s/g, '')).toContain(reason.replace(/\s/g, ''));
+      } else {
+        expect(page).not.toContain('Motif du renouvellement');
+        expect(page).toContain('ARTICLE 2 — DISPOSITIONS INCHANGÉES');
+      }
+    }
+  });
+
+  it('prevents issuance with wrong dates, an illegible signature or a clipped name', async () => {
+    await mockLogo();
+    await expect(generateEmploymentContractRenewalPdf({ ...renewal, renewedEndDate: renewal.previousEndDate }, signature))
+      .rejects.toThrow('nouvelle date de fin');
+    await expect(generateEmploymentContractRenewalPdf(renewal, { ...signature, bytes: new Uint8Array([0]) }))
+      .rejects.toThrow('signature enregistrée');
+    await expect(generateEmploymentContractRenewalPdf({ ...renewal, lastName: 'M'.repeat(180) }, signature))
+      .rejects.toThrow('trop long');
+  });
+});
 
 describe('BBTM employment PDFs', () => {
   it.each(['CDI', 'CDD'] as const)('fills %s on its original three pages with today’s date and the private final signature', async (type) => {
@@ -71,7 +140,15 @@ describe('BBTM employment PDFs', () => {
     }
     const firstImages = document.getPage(0).node.Resources()!.lookup(PDFName.of('XObject'), PDFDict).keys();
     const finalImages = document.getPage(document.getPageCount() - 1).node.Resources()!.lookup(PDFName.of('XObject'), PDFDict).keys();
-    expect(firstImages).toHaveLength(1); // BBTM logo only, no public employer signature.
+    expect(firstImages).toHaveLength(2); // BBTM logo plus the same private signature below the date.
+    const task = getDocument({ data: bytes.slice(), useSystemFonts: true });
+    const page = await (await task.promise).getPage(1);
+    const items = (await page.getTextContent()).items.flatMap(item => 'str' in item ? [item] : []);
+    const prefix = items.find(item => item.str.trim() === 'Le')!;
+    const date = items.find(item => item.str.includes('mercredi 4 novembre 2026'))!;
+    expect(date.transform[5]).toBeCloseTo(prefix.transform[5], 2);
+    expect(date.transform[4]).toBeGreaterThan(prefix.transform[4] + prefix.width);
+    await task.destroy();
     expect(finalImages).toHaveLength(2); // BBTM logo plus the supplied private signature.
   });
 

@@ -134,6 +134,7 @@ const assertionTests = [
   'radar_operational_aggregates_test.sql',
   'vessel_radar_scores_test.sql',
   'hr_employment_contracts_test.sql',
+  'hr_cdd_renewals_test.sql',
   'hr_contract_section_permissions_test.sql',
   'hr_employment_contract_pdf_signer_test.sql',
   'hr_salary_grid_test.sql',

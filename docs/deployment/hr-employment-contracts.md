@@ -1,4 +1,4 @@
-# Contrats de travail CDI et CDD
+# Contrats de travail CDI, CDD et avenants de renouvellement
 
 Le module RH regroupe ses commandes dans un ruban commun sur une seule rangée : « Générer le contrat », « Grille de salaire », « Matrice des Qualifications », « Plan de formation » et « Ajouter un collaborateur ». Les deux premières commandes sont réservées aux profils Administrateur et Direction ; les autres conservent les droits de gestion RH existants.
 
@@ -6,7 +6,26 @@ Le module RH regroupe ses commandes dans un ruban commun sur une seule rangée :
 
 « Générer le PDF » reprend les données RH enregistrées et la dernière période saisie. Si des éléments manquent, le dialogue les indique et propose « Ouvrir la fiche RH » pour les compléter. Après génération, le PDF et la saisie utilisée sont conservés dans la section Documents du collaborateur. Si les filtres de la liste RH masquent le collaborateur choisi, ils sont réinitialisés à l’ouverture de sa fiche ou de ses documents. La liste « En poste » et les indicateurs d’effectif continuent de compter uniquement les périodes en cours.
 
-Les données s’enregistrent avec « Enregistrer la fiche ». Pour un CDD, la durée en jours, semaines ou mois se règle dans « Données contractuelles » en modifiant la fiche ; sa fin calculée, dernier jour inclus, est enregistrée avec les autres informations. La génération utilise cette durée enregistrée sans la demander à nouveau. Le PDF reprend les clauses des modèles, porte la date du jour en Europe/Paris et, à la fin, le prénom NOM du salarié, « Benjamin BON » et sa signature privée.
+Les données s’enregistrent avec « Enregistrer la fiche ». Pour un CDD, la durée en jours, semaines ou mois se règle dans « Données contractuelles » en modifiant la fiche. La génération du contrat initial utilise cette durée enregistrée, dernier jour inclus, sans la demander à nouveau. Le PDF reprend les clauses des modèles, porte la date du jour en Europe/Paris et, à la fin, le prénom NOM du salarié, « Benjamin BON » et sa signature privée.
+
+## Renouvellement d’un CDD maritime
+
+Depuis la version 3.163.0, ouvrir **RH/Brevets → Générer le contrat**, sélectionner le collaborateur en CDD et choisir **Avenant de renouvellement**. Si la dernière période porte déjà le type « Avenant », le formulaire s’ouvre directement. Les droits restent réservés aux profils Administrateur et Direction.
+
+1. Dans **Parcours dans la compagnie**, saisir le CDD initial puis une période « Avenant » par renouvellement. Le dialogue reprend le début du CDD, son dernier jour en cours, le début de la nouvelle période et sa fin incluse. Par exemple, pour une période du 24 au 31 décembre précédée d’un CDD finissant le 23, le PDF porte bien les dates du 24 au 31 inclus. Si deux périodes partagent la même date de transition, le dernier jour inclus de la précédente est la veille.
+2. En l’absence de période d’avenant planifiée, vérifier le terme du dernier document classé, à défaut la date contractuelle enregistrée ou la date de départ RH. Le début se calcule au lendemain. Compléter les dates inconnues à partir de l’exemplaire signé, en particulier le début d’un CDD externe. Le planning continue d’exclure le jour de départ. Vérifier séparément le planning et l’échéance contractuelle.
+3. Vérifier le lieu de conclusion et, si nécessaire, renseigner le motif. Un motif vide ou composé d’espaces supprime toute la rubrique « Motif du renouvellement ». Le PDF est daté du jour à Paris. Une alerte signale un terme passé. Ne pas antidater ni régulariser rétroactivement par cette commande.
+4. Choisir **Générer l’avenant PDF**. L’avenant modifie uniquement le terme, sans nouvel essai. La grille de salaire et un contrat initial dans SeaPilot ne sont pas requis. Après signature, conserver le contrat d’origine, les avenants et les informations individuelles remises ensemble. La génération laisse la fiche RH et le planning inchangés.
+
+Le numéro tient compte du parcours et des PDF déjà classés pour le même CDD. Une période et son PDF comptent une seule fois. La génération d’un troisième avenant est bloquée. Pour obtenir une copie, utiliser **Documents → Contrats de travail**. Le PDF utilise la signature privée habituelle de Benjamin BON et réserve un emplacement au marin. Le classement privé précède le téléchargement. Le type reste `CDD`. La saisie immuable porte `documentKind = cdd-renewal`, `renewalNumber`, `employmentStart`, `originalStartDate`, `previousEndDate`, `renewalStartDate` et `renewedEndDate`. Les champs de l’organigramme `startDate` et `endDate` restent distincts.
+
+**Le plafond logiciel de deux ne vaut pas autorisation juridique.** Avant signature, contrôler le régime du marin, les textes conventionnels, le contrat initial, le temps embarqué et les repos acquis. Le [Code du travail, articles L. 1243-13 et L. 1243-13-1](https://www.legifrance.gouv.fr/codes/id/LEGISCTA000006189460/) prévoit deux renouvellements à défaut de stipulation de branche applicable. Le [Code des transports, article L. 5542-8](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000023079792) limite en principe à un seul report le terme prévu par une clause et à douze mois l’embarquement effectif total. Vérifier les [exceptions de l’article L. 5542-14](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000023654332), les [contrats successifs](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000027724865) et l’[échéance en voyage](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000023079684).
+
+## Modèles initiaux et données contractuelles
+
+Le début vient de la dernière période du parcours. Pour le CDD initial, en l’absence de durée contractuelle enregistrée pour la période, le départ de cette période fournit la date de fin proposée. Vérifier le dernier jour inclus.
+
+Dans le CDD et le CDI, la signature enregistrée de Benjamin BON apparaît en première page dans la case 16 « Signature de l’Armateur », sous la date alignée avec « Le ». La même signature figure en dernière page. Les modèles publics restent vierges de toute signature privée. Les documents déjà classés restent inchangés.
 
 Sur la page 2 des CDI et CDD, l’introduction commence par « Entre Prénom NOM et l’entreprise… », avec le nom du salarié une seule fois et en gras. Le paragraphe « Poste » présente directement le navire et le code fonction ENIM ; « Rémunération » indique « rémunération mensuelle brute de [montant] ». Ces corrections ciblées s’appliquent lors du rendu des clauses, avant le remplacement des valeurs de la fiche RH, et sont conservées après une reconstruction des extractions source.
 
@@ -30,9 +49,11 @@ Appliquer également `supabase/migrations/20261104083615_hr_contract_details_pat
 
 Appliquer ensuite `supabase/migrations/20261104084334_hr_employment_contract_pdf_and_company_signer.sql`. Toute nouvelle génération et tout nouvel envoi doivent être au format PDF. Les éventuels anciens fichiers Word restent téléchargeables ; ils ne peuvent plus être créés par ce parcours.
 
-Appliquer enfin `supabase/migrations/20261104085011_hr_salary_grid.sql` pour la grille salariale et le poste choisi. Les quatre migrations précèdent le déploiement du client.
+Appliquer `supabase/migrations/20261104085011_hr_salary_grid.sql` pour la grille salariale et le poste choisi.
 
 Cette dernière migration crée uniquement le schéma et les contrôles d’accès. Les données métier initiales ont été chargées séparément dans l’environnement BBTM privé ; sur un nouvel environnement, renseigner la grille par son interface protégée. La préversion utilise exclusivement des lignes et montants fictifs.
+
+Avant le client 3.163.0, appliquer `supabase/migrations/20261223103627_hr_cdd_renewals.sql`. La contrainte contrôle les numéros 1 et 2, la validité des dates et la continuité avec le terme déclaré. L’index unique empêche deux sessions de classer le même numéro pour un CDD identifié par l’entreprise, la personne et la date de début initiale. Vérification transactionnelle dans `supabase/tests/hr_cdd_renewals_test.sql`. Les documents initiaux et les droits d’accès restent inchangés.
 
 Les métadonnées et les saisies confidentielles sont enregistrées dans `public.hr_employment_contracts`. Les fichiers PDF sont conservés dans le bucket privé `hr-employment-contracts`, avec une limite de 10 Mo par fichier. Un chemin contient l’identifiant de l’entreprise, celui du collaborateur et un identifiant aléatoire. La clé étrangère composée interdit le rattachement à un collaborateur d’une autre entreprise.
 
