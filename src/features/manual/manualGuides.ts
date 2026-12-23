@@ -28,7 +28,7 @@ function documentaryAuditGuide(label: string, multipleClients = false): ManualGu
   };
 }
 
-const REGULATORY_LIBRARY_ACCESS = 'Marin et Capitaine consultent les textes, les dernières revues et leur historique. Administration, Direction et Armement peuvent ajouter ou modifier les liens et enregistrer les revues de leur société. La bibliothèque et chaque rubrique doivent être autorisées pour votre compte.';
+const REGULATORY_LIBRARY_ACCESS = 'Marin et Capitaine consultent les textes, les dernières revues et leur historique. Administration, Direction et Armement peuvent ajouter ou modifier les liens et enregistrer les revues de leur société. Seuls les administrateurs peuvent supprimer un lien dans Administration → Liens réglementaires. Le lien disparaît de la bibliothèque et du carnet de veille pour toute la société. SeaPilot conserve les revues précédentes sans les afficher. La bibliothèque et chaque rubrique doivent être autorisées pour votre compte.';
 
 // Notices du profil Marin. Les noms, l’ordre et les accès viennent de la navigation.
 export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
@@ -89,7 +89,7 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
       { title: 'Lire un PDF ou ouvrir la source officielle', detail: 'Le titre d’une division ouvre son PDF dans un nouvel onglet. Lire le PDF dans SeaPilot affiche le lecteur intégré. Si le lecteur reste vide, utilisez Ouvrir le PDF. Ouvrir le site officiel donne accès au Pôle réglementation ; le site du ministère bloque son affichage intégré et se consulte dans un nouvel onglet.' },
       { title: 'Consulter le suivi de la rubrique', detail: 'Le Carnet de veille reprend les dernières revues et les mises à jour constatées pour chaque texte. Historique conserve les vérifications précédentes. Administration, Direction et Armement réalisent les revues et peuvent ajouter d’autres références avec un titre, une adresse HTTPS et la rubrique Sécurité Maritime.' },
     ],
-    reminders: ['Les quatre PDF sont les références enregistrées dans la bibliothèque ; vérifiez les versions disponibles sur la source officielle avant de valider une revue.', 'Une alerte apparaît après un mois calendaire sans revue ; consulter un PDF ne valide pas la revue.', 'Les accès externes dépendent de la disponibilité du site officiel.'],
+    reminders: ['Vérifiez les versions disponibles sur la source officielle avant de valider une revue.', 'Une alerte apparaît après un mois calendaire sans revue ; consulter un PDF ne valide pas la revue.', 'Les accès externes dépendent de la disponibilité du site officiel.'],
   },
   regulatoryTransport: {
     purpose: 'Ouvrir la référence Code des Transports sur Légifrance et consulter les revues et les mises à jour relevées.',

@@ -160,6 +160,8 @@ describe('Manuel d’utilisation', () => {
     expect(within(article).getByRole('link', { name: 'Ouvrir le module' })).toHaveAttribute('href', `/modules/${moduleKey}`);
     expect(article).toHaveTextContent('Marin et Capitaine consultent les textes');
     expect(article).toHaveTextContent('Administration, Direction et Armement peuvent ajouter ou modifier les liens et enregistrer les revues de leur société.');
+    expect(article).toHaveTextContent('Seuls les administrateurs peuvent supprimer un lien dans Administration → Liens réglementaires.');
+    expect(article).toHaveTextContent('SeaPilot conserve les revues précédentes sans les afficher.');
     for (const detail of details) expect(article).toHaveTextContent(detail);
   });
 

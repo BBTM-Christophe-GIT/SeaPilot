@@ -50,6 +50,39 @@
 }
 
 .admin-panel[hidden] { display: none; }
+.admin-regulatory { grid-template-columns: minmax(0, 1fr); gap: var(--sp-space-4); overflow-wrap: anywhere; }
+.admin-regulatory__categories { display: flex; justify-self: start; max-width: 100%; }
+.admin-regulatory__categories button {
+  min-width: 0;
+  min-height: var(--sp-control-height);
+  padding: var(--sp-space-2) var(--sp-space-4);
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: var(--sp-subtitle-size);
+}
+.admin-regulatory ul { margin: 0; padding: 0; list-style: none; }
+.admin-regulatory li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-space-3);
+  border-top: 1px solid var(--sp-border);
+  padding: var(--sp-space-4) 0;
+}
+.admin-regulatory li:last-child { padding-bottom: 0; }
+.admin-regulatory__source { display: grid; min-width: 0; gap: var(--sp-space-1); line-height: 1.5; }
+.admin-regulatory__source a { display: flex; align-items: baseline; gap: var(--sp-space-1); justify-self: start; color: var(--sp-primary); font-weight: 600; text-decoration: none; }
+.admin-regulatory__source svg { flex: none; }
+.admin-regulatory__source a:hover { text-decoration: underline; }
+.admin-regulatory__source small { color: var(--sp-muted); }
+.admin-regulatory__remove.sp-button { flex: none; color: var(--sp-danger); }
+.admin-regulatory__remove.sp-button:hover { border-color: var(--sp-danger); }
+.admin-regulatory :focus-visible { outline: 2px solid var(--sp-focus); outline-offset: 2px; }
+@media (max-width: 600px) {
+  .admin-regulatory li { flex-direction: column; align-items: stretch; }
+  .admin-regulatory__categories { justify-self: stretch; }
+  .admin-regulatory__categories button { flex: 1; padding-inline: var(--sp-space-2); }
+}
 .admin-crew-preferences fieldset { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .admin-crew-preferences label { font-weight: 700; }
 .admin-crew-preferences select { width: 100%; max-width: 360px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #253044; font: inherit; }
@@ -91,6 +124,7 @@
 
 @media (max-width: 600px) {
   .admin-section-menu { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .admin-section-menu a:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .admin-section-menu a { min-height: 88px; padding: 12px; font-size: 0.82rem; }
   .admin-panel { padding: 16px; }
   .admin-setup-steps li { gap: 12px; }

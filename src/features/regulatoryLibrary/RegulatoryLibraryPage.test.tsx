@@ -11,7 +11,8 @@ import type { RoleKey } from '../permissions/roles';
 import { fetchCurrentUserRoles } from '../profiles/profileQueries';
 import type { AppShellOutletContext } from '../shell/AppShell';
 import { RegulatoryLibraryPage } from './RegulatoryLibraryPage';
-import { REGULATORY_REFERENCE_TEXTS, RegulatorySourceChangedError, type RegulatoryCategory, type RegulatoryReview, type RegulatoryText } from './regulatoryModel';
+import { REGULATORY_REFERENCE_TEXTS, RegulatoryDeletionConflictError, RegulatorySourceChangedError, type RegulatoryCategory, type RegulatoryReview, type RegulatoryText } from './regulatoryModel';
+import { deleteRegulatoryPreviewText, readRegulatoryPreview, writeRegulatoryPreview } from './regulatoryPreview';
 import { fetchRegulatoryLibrary, recordRegulatoryReview, saveRegulatoryText } from './regulatoryQueries';
 
 vi.mock('./regulatoryQueries', () => ({
@@ -67,6 +68,7 @@ function rowFor(text: RegulatoryText) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  writeRegulatoryPreview({ texts: REGULATORY_REFERENCE_TEXTS, reviews: [] });
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(NOW));
   vi.mocked(fetchRegulatoryLibrary).mockResolvedValue({ texts: REGULATORY_REFERENCE_TEXTS, reviews: [] });
@@ -209,8 +211,41 @@ describe('regulatory library page', () => {
     expect(history.getByRole('link', { name: division160.title })).toHaveAttribute('href', division160.url);
     expect(history.getByText('Aucune mise à jour constatée')).toBeVisible();
     expect(history.queryByRole('link', { name: changed.title })).not.toBeInTheDocument();
+    expect(() => deleteRegulatoryPreviewText(division160)).toThrow(RegulatoryDeletionConflictError);
+    expect(readRegulatoryPreview().texts).toContainEqual(changed);
+    expect(readRegulatoryPreview().reviews).toMatchObject([{ text_id: division160.id, url_snapshot: division160.url }]);
     expect(fetchRegulatoryLibrary).not.toHaveBeenCalled();
     expect(recordRegulatoryReview).not.toHaveBeenCalled();
+    expect(saveRegulatoryText).not.toHaveBeenCalled();
+  });
+
+  it('omits a deleted preview link from the maritime sources, watch list and monthly count', async () => {
+    deleteRegulatoryPreviewText(division160);
+    expect(() => deleteRegulatoryPreviewText(division160)).toThrow(RegulatoryDeletionConflictError);
+    renderProfile('admin', 'safety', regulatoryModules, true);
+    await watchTable();
+    expect(screen.queryByRole('link', { name: `${division160.title} (nouvel onglet)` })).not.toBeInTheDocument();
+    expect(rowFor(division213)).toBeVisible();
+    expect(screen.getByText('4 revues à réaliser')).toBeVisible();
+    expect(fetchRegulatoryLibrary).not.toHaveBeenCalled();
+  });
+
+  it('shows an empty category after its last preview link is removed and accepts a replacement', async () => {
+    const transport = REGULATORY_REFERENCE_TEXTS.find((text) => text.category === 'transport')!;
+    deleteRegulatoryPreviewText(transport);
+    renderProfile('admin', 'transport', regulatoryModules, true);
+    expect(await screen.findByText('Aucun texte disponible dans cette rubrique.')).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Ouvrir le site officiel' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Les revues sont à jour')).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Ajouter un lien' }));
+    await user.type(screen.getByLabelText('Titre du texte'), 'Nouveau code');
+    await user.type(screen.getByLabelText('Adresse du lien'), 'https://example.org/code');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le lien' }));
+    expect(await screen.findByText('1 revue à réaliser')).toBeVisible();
+    expect(readRegulatoryPreview().texts.filter((text) => text.category === 'transport')).toMatchObject([
+      { title: 'Nouveau code', url: 'https://example.org/code' },
+    ]);
     expect(saveRegulatoryText).not.toHaveBeenCalled();
   });
 

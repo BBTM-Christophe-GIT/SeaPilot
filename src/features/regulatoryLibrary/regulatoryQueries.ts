@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { RegulatoryReview, RegulatoryReviewDraft, RegulatoryText, RegulatoryTextDraft } from './regulatoryModel';
-import { normalizeRegulatoryUrl, RegulatorySourceChangedError, validateRegulatoryReviewDraft, validateRegulatoryTextDraft } from './regulatoryModel';
+import { normalizeRegulatoryUrl, RegulatoryDeletionConflictError, RegulatorySourceChangedError, validateRegulatoryReviewDraft, validateRegulatoryTextDraft } from './regulatoryModel';
 
 export type { RegulatoryCategory, RegulatoryReview, RegulatoryReviewDraft, RegulatoryText, RegulatoryTextDraft } from './regulatoryModel';
 export { RegulatorySourceChangedError } from './regulatoryModel';
@@ -32,12 +32,24 @@ async function fetchPages<T>(client: SupabaseClient, table: string, columns: str
   }
 }
 
+export function fetchRegulatoryTexts(client: SupabaseClient): Promise<RegulatoryText[]> {
+  return fetchPages<RegulatoryText>(client, 'regulatory_texts', TEXT_SELECT, 'sort_order', true);
+}
+
 export async function fetchRegulatoryLibrary(client: SupabaseClient): Promise<RegulatoryLibraryData> {
   const [texts, reviews] = await Promise.all([
-    fetchPages<RegulatoryText>(client, 'regulatory_texts', TEXT_SELECT, 'sort_order', true),
+    fetchRegulatoryTexts(client),
     fetchPages<RegulatoryReview>(client, 'regulatory_reviews', REVIEW_SELECT, 'reviewed_at', false),
   ]);
   return { texts, reviews };
+}
+
+export async function deleteRegulatoryText(client: SupabaseClient, text: RegulatoryText): Promise<void> {
+  const { data, error } = await client.rpc('delete_regulatory_text', {
+    p_text_id: text.id, p_category: text.category, p_title: text.title, p_url: text.url,
+  });
+  assertResult(error, 'Impossible de supprimer ce lien.');
+  if (data !== true) throw new RegulatoryDeletionConflictError();
 }
 
 export async function saveRegulatoryText(client: SupabaseClient, draft: RegulatoryTextDraft, id?: string): Promise<RegulatoryText> {

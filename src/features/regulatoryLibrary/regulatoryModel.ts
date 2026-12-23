@@ -2,6 +2,9 @@ import type { RoleKey } from '../permissions/roles';
 
 export type RegulatoryCategory = 'safety' | 'transport';
 
+export const REGULATORY_CATEGORY_LABELS = { safety: 'Sécurité Maritime', transport: 'Code des Transports' };
+export const REGULATORY_CATEGORY_MODULES = { safety: 'regulatorySafety', transport: 'regulatoryTransport' } as const;
+
 export interface RegulatoryText {
   id: string;
   category: RegulatoryCategory;
@@ -33,6 +36,13 @@ export interface RegulatoryReview {
 export interface RegulatoryReviewDraft {
   has_updates: boolean;
   updates: string;
+}
+
+export class RegulatoryDeletionConflictError extends Error {
+  constructor() {
+    super('Ce lien a été modifié ou supprimé. Actualisez la liste avant de continuer.');
+    this.name = 'RegulatoryDeletionConflictError';
+  }
 }
 
 export class RegulatorySourceChangedError extends Error {
