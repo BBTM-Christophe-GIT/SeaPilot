@@ -1,4 +1,4 @@
-# Contrats de travail CDI et CDD
+# Contrats de travail CDI, CDD et avenants de renouvellement
 
 Le module RH regroupe ses commandes dans un ruban commun sur une seule rangée : « Générer le contrat », « Grille de salaire », « Matrice des Qualifications », « Plan de formation » et « Ajouter un collaborateur ». Les deux premières commandes sont réservées aux profils Administrateur et Direction ; les autres conservent les droits de gestion RH existants.
 
@@ -6,7 +6,20 @@ Le module RH regroupe ses commandes dans un ruban commun sur une seule rangée :
 
 « Générer le PDF » reprend les données RH enregistrées et la dernière période saisie. Si des éléments manquent, le dialogue les indique et propose « Ouvrir la fiche RH » pour les compléter. Après génération, le PDF et la saisie utilisée sont conservés dans la section Documents du collaborateur. Si les filtres de la liste RH masquent le collaborateur choisi, ils sont réinitialisés à l’ouverture de sa fiche ou de ses documents. La liste « En poste » et les indicateurs d’effectif continuent de compter uniquement les périodes en cours.
 
-Les données s’enregistrent avec « Enregistrer la fiche ». Pour un CDD, la durée en jours, semaines ou mois se règle dans « Données contractuelles » en modifiant la fiche ; sa fin calculée, dernier jour inclus, est enregistrée avec les autres informations. La génération utilise cette durée enregistrée sans la demander à nouveau. Le PDF reprend les clauses des modèles, porte la date du jour en Europe/Paris et, à la fin, le prénom NOM du salarié, « Benjamin BON » et sa signature privée.
+Les données s’enregistrent avec « Enregistrer la fiche ». Pour un CDD, la durée en jours, semaines ou mois se règle dans « Données contractuelles » en modifiant la fiche. La génération du contrat initial utilise cette durée enregistrée, dernier jour inclus, sans la demander à nouveau. Le PDF reprend les clauses des modèles, porte la date du jour en Europe/Paris et, à la fin, le prénom NOM du salarié, « Benjamin BON » et sa signature privée.
+
+## Renouvellement d’un CDD maritime
+
+Depuis la version 3.163.0, ouvrir **RH/Brevets → Générer le contrat**, sélectionner le collaborateur en CDD et choisir **Avenant de renouvellement**. Si la dernière période porte déjà le type « Avenant », le formulaire s’ouvre directement. Les droits restent réservés aux profils Administrateur et Direction.
+
+1. Vérifier le début et la fin incluse du CDD sur le contrat à renouveler. Les dates proposées proviennent du dernier CDD ou avenant généré pour cette période, puis à défaut de la fiche RH. Elles sont modifiables pour les contrats établis hors de SeaPilot. La date de départ RH, qui exclut le jour du départ, ne remplace jamais l’échéance contractuelle.
+2. Saisir la nouvelle date de fin incluse et, si nécessaire, le motif. Si le champ est vide ou ne contient que des espaces, le PDF omet entièrement la rubrique « Motif du renouvellement ». Le renouvellement commence le lendemain de l’échéance précédente. SeaPilot signale une échéance déjà passée et date le PDF du jour de génération à Paris.
+3. Choisir **Générer l’avenant PDF**. L’avenant prolonge uniquement la durée du contrat. Il conserve les autres clauses et ne reprend ni le salaire ni le numéro de sécurité sociale. La grille de salaire et un contrat initial dans SeaPilot ne sont pas requis.
+4. Retrouver l’avenant dans **Documents → Contrats de travail**. Après signature, vérifier séparément les dates de la fiche RH et le départ prévu. La génération ne modifie ni la fiche ni l’historique d’emploi.
+
+Le PDF utilise la signature privée habituelle de Benjamin BON et laisse un emplacement pour la signature du marin. Le classement privé précède le téléchargement. Le type de contrat reste `CDD`. La saisie immuable porte `documentKind = cdd-renewal`, le début de la période RH et les dates propres à l’avenant. Elles sont distinctes de `startDate` et `endDate` pour préserver l’échéance de l’organigramme. Ce changement ne nécessite aucune migration ni réglage supplémentaire.
+
+## Modèles initiaux et données contractuelles
 
 Sur la page 2 des CDI et CDD, l’introduction commence par « Entre Prénom NOM et l’entreprise… », avec le nom du salarié une seule fois et en gras. Le paragraphe « Poste » présente directement le navire et le code fonction ENIM ; « Rémunération » indique « rémunération mensuelle brute de [montant] ». Ces corrections ciblées s’appliquent lors du rendu des clauses, avant le remplacement des valeurs de la fiche RH, et sont conservées après une reconstruction des extractions source.
 

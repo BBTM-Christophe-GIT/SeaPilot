@@ -17,6 +17,27 @@
   font: inherit;
 }
 .hr-contract-actions { display: flex; flex-wrap: wrap; gap: var(--sp-space-2); }
+.hr-profile-tabs.hr-contract-kind {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-block: var(--sp-space-4);
+  gap: var(--sp-space-1);
+  padding: var(--sp-space-1);
+}
+.hr-profile-tabs.hr-contract-kind button {
+  min-height: var(--sp-control-height);
+  height: auto;
+  white-space: normal;
+  padding: var(--sp-space-2);
+}
+.hr-contract-renewal-title {
+  font-size: var(--sp-subtitle-size);
+  color: var(--sp-heading);
+  margin-block: var(--sp-space-4);
+}
+.hr-contract-renewal textarea { font: var(--sp-subtitle-size) / 1.5 var(--sp-font); }
+.hr-contract-renewal ul[role="alert"] { list-style: none; }
+.hr-contract-renewal [role="alert"]:focus { outline: 2px solid var(--sp-focus); outline-offset: var(--sp-space-1); }
+.app-dialog .hr-contract-renewal .hr-contract-fields input[readonly] { background-color: var(--sp-surface-subtle); color: var(--sp-muted); }
 .hr-contract-list { list-style: none; padding: 0; margin: var(--sp-space-3) 0 0; }
 .hr-contract-list li { display: flex; gap: var(--sp-space-2); align-items: center; border-top: 1px solid var(--sp-border); padding-block: var(--sp-space-3); }
 .hr-contract-list li > div { display: grid; gap: var(--sp-space-1); flex: 1; min-width: 0; overflow-wrap: anywhere; }

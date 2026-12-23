@@ -7,8 +7,7 @@ import {
   validateEmploymentContractDraft, type EmploymentContractDetails, type EmploymentContractDurationUnit,
   type EmploymentContractType,
 } from './employmentContractModel';
-import { downloadEmploymentContractSigner, saveEmploymentContract } from './employmentContractQueries';
-import { saveEmploymentContractBlob } from './EmploymentContractsSection';
+import { issueEmploymentContract } from './issueEmploymentContract';
 import { calculateEmploymentSalary } from './employmentSeniority';
 import { loadHrSalaryGrid } from './salaryGridQueries';
 import './employmentContracts.css';
@@ -57,18 +56,11 @@ export function EmploymentContractProfileFields({ client, person, details, disab
       const validation = validateEmploymentContractDraft(draft);
       if (validation.length) { setIssues(validation); return; }
       const { generateEmploymentContractPdf } = await import('./employmentContractPdf');
-      const { signature, blob: signatureBlob } = await downloadEmploymentContractSigner(client);
-      const blob = await generateEmploymentContractPdf(draft, {
-        bytes: new Uint8Array(await signatureBlob.arrayBuffer()), mimeType: signature.mimeType,
-      });
-      const fileName = buildEmploymentContractFileName(draft);
-      await saveEmploymentContract(client, { personId: person.id, contractType: draft.type,
-        fileName, file: blob, inputData: { ...draft, employerRepresentative: signature.signerName,
-          ...buildEmploymentContractSalarySnapshot(salary, salaryGridRow.id, grid.revision),
-          employerSignatureId: signature.id, employerSignerPersonId: signature.personId,
-          employerSignatureSha256: signature.sha256 } });
+      await issueEmploymentContract(client, {
+        personId: person.id, contractType: draft.type, fileName: buildEmploymentContractFileName(draft),
+        inputData: { ...draft, ...buildEmploymentContractSalarySnapshot(salary, salaryGridRow.id, grid.revision) },
+      }, signature => generateEmploymentContractPdf(draft, signature));
       setNotice(`Contrat ${draft.type} généré et enregistré dans Documents.`);
-      saveEmploymentContractBlob(blob, fileName);
       onGenerated?.();
     } catch (cause) {
       setIssues([cause instanceof Error ? cause.message : 'Impossible de générer et classer le contrat.']);
