@@ -144,7 +144,7 @@
     .hr-profile-tabs, .annual-review-tabs, .disciplinary-tabs,
     .working-time-view-toggle, .working-time-side-tabs,
     .org-document-tabs, .org-view-tabs, .project-detail-tabs,
-    .project-billing-workspace-tabs, .purchase-tabs
+    .project-billing-workspace-tabs, .purchase-tabs, .admin-regulatory__categories
   ) {
     gap: 3px;
     padding: 3px;
@@ -158,7 +158,7 @@
     .hr-profile-tabs, .annual-review-tabs, .disciplinary-tabs,
     .working-time-view-toggle, .working-time-side-tabs,
     .org-document-tabs, .org-view-tabs, .project-detail-tabs,
-    .project-billing-workspace-tabs, .purchase-tabs
+    .project-billing-workspace-tabs, .purchase-tabs, .admin-regulatory__categories
   ) :is(button, [role="tab"]):not(:disabled) {
     border-color: transparent;
     border-radius: var(--sp-control-radius);
@@ -171,7 +171,7 @@
     .hr-profile-tabs, .annual-review-tabs, .disciplinary-tabs,
     .working-time-view-toggle, .working-time-side-tabs,
     .org-document-tabs, .org-view-tabs, .project-detail-tabs,
-    .project-billing-workspace-tabs, .purchase-tabs
+    .project-billing-workspace-tabs, .purchase-tabs, .admin-regulatory__categories
   ) :is(button, [role="tab"]):is(.active, .is-active, [aria-selected="true"], [aria-pressed="true"]) {
     border-color: var(--sp-border);
     background: var(--sp-surface);
@@ -383,7 +383,7 @@
   html:root .app-shell :is(
     .hr-profile-tabs, .annual-review-tabs, .disciplinary-tabs,
     .working-time-view-toggle, .working-time-side-tabs, .org-document-tabs, .org-view-tabs,
-    .project-detail-tabs, .project-billing-workspace-tabs, .purchase-tabs
+    .project-detail-tabs, .project-billing-workspace-tabs, .purchase-tabs, .admin-regulatory__categories
   ) :is(button, [role="tab"]) {
     min-height: 44px;
   }

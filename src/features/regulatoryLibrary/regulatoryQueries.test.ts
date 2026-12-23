@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { fetchRegulatoryLibrary, recordRegulatoryReview, RegulatorySourceChangedError, saveRegulatoryText } from './regulatoryQueries';
+import { fetchRegulatoryFavorites, fetchRegulatoryLibrary, recordRegulatoryReview, RegulatorySourceChangedError, saveRegulatoryText, setRegulatoryFavorite } from './regulatoryQueries';
 import { REGULATORY_REFERENCE_TEXTS } from './regulatoryModel';
 
 function clientFixture(result: { data: unknown; error: { message?: string; code?: string } | null }) {
@@ -14,6 +14,27 @@ function clientFixture(result: { data: unknown; error: { message?: string; code?
 }
 
 describe('regulatory library queries', () => {
+  it('loads personal references in stable pages without assuming a separate id column', async () => {
+    const { client, from, query } = clientFixture({ data: [{ text_id: 'last' }], error: null });
+    query.range.mockResolvedValueOnce({ data: Array.from({ length: 500 }, (_, i) => ({ text_id: String(i) })), error: null });
+    const favorites = await fetchRegulatoryFavorites(client);
+    expect(from).toHaveBeenCalledWith('regulatory_favorites');
+    expect(query.order.mock.calls.map(([column]) => column)).toEqual(['text_id', 'text_id']);
+    expect(query.range).toHaveBeenNthCalledWith(2, 500, 999);
+    expect(favorites.size).toBe(501);
+    expect(favorites.has('last')).toBe(true);
+  });
+
+  it.each([true, false])('sets favorite to %s for the authenticated account only', async (favorite) => {
+    const rpc = vi.fn().mockResolvedValueOnce({ data: favorite, error: null })
+      .mockResolvedValueOnce({ data: !favorite, error: null }).mockResolvedValueOnce({ data: null, error: { code: '42501' } });
+    const client = { rpc } as unknown as SupabaseClient;
+    await setRegulatoryFavorite(client, 'text', favorite);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('set_regulatory_favorite', { p_text_id: 'text', p_favorite: favorite });
+    await expect(setRegulatoryFavorite(client, 'text', favorite)).rejects.toThrow('Impossible');
+    await expect(setRegulatoryFavorite(client, 'text', favorite)).rejects.toThrow('Impossible');
+  });
+
   it('loads texts and persisted history without creating any review', async () => {
     const { client, from, query } = clientFixture({ data: [], error: null });
     expect(await fetchRegulatoryLibrary(client)).toEqual({ texts: [], reviews: [] });

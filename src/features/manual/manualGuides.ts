@@ -28,7 +28,12 @@ function documentaryAuditGuide(label: string, multipleClients = false): ManualGu
   };
 }
 
-const REGULATORY_LIBRARY_ACCESS = 'Marin et Capitaine consultent les textes, les dernières revues et leur historique. Administration, Direction et Armement peuvent ajouter ou modifier les liens et enregistrer les revues de leur société. La bibliothèque et chaque rubrique doivent être autorisées pour votre compte.';
+const REGULATORY_LIBRARY_ACCESS = 'Marin et Capitaine consultent les textes, les dernières revues et leur historique. Administration, Direction et Armement peuvent ajouter ou modifier les liens et enregistrer les revues de leur société. Seuls les administrateurs peuvent supprimer un lien dans Administration → Liens réglementaires. Le lien disparaît de la bibliothèque et du carnet de veille pour toute la société. SeaPilot conserve les revues précédentes sans les afficher. La bibliothèque et chaque rubrique doivent être autorisées pour votre compte.';
+
+const REGULATORY_FAVORITES_STEP = {
+  title: 'Personnaliser Mes favoris',
+  detail: 'Choisir mes favoris affiche tous les liens de la rubrique. Cliquez sur l’étoile d’un texte dans cette liste ou dans le Carnet de veille pour l’ajouter ou le retirer. Chaque choix est enregistré immédiatement pour votre compte, y compris si vous êtes Marin ou Capitaine. Mes favoris présente vos liens sur de petites cartes verticales avec une icône liée au titre. Cliquez sur l’étoile d’une carte pour retirer le favori sans modifier la bibliothèque partagée.',
+};
 
 // Notices du profil Marin. Les noms, l’ordre et les accès viennent de la navigation.
 export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
@@ -84,18 +89,20 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
     purpose: 'Consulter les références officielles de sécurité maritime et les divisions applicables, puis retrouver leur suivi de revue.',
     access: REGULATORY_LIBRARY_ACCESS,
     steps: [
-      { title: 'Ouvrir Sécurité Maritime', detail: 'Dans Bibliothèque Réglementaire, choisissez Sécurité Maritime. Les Liens directs sont affichés au-dessus de l’accès au Pôle réglementation de la sécurité maritime sur mer.gouv.fr.' },
+      { title: 'Ouvrir Sécurité Maritime', detail: 'Dans Bibliothèque Réglementaire, choisissez Sécurité Maritime. Vous y retrouvez vos favoris et l’accès au Pôle réglementation de la sécurité maritime sur mer.gouv.fr.' },
+      REGULATORY_FAVORITES_STEP,
       { title: 'Choisir une division', detail: 'Les références initiales sont Division 160 - Gestion de la Sécurité, Division 213 - Prévention de la Pollution, Division 214 - Protection des travailleurs et appareils de levage et Division 222 - Conception et Exploitation des navires de charge de jauge brute inférieure à 500.' },
-      { title: 'Lire un PDF ou ouvrir la source officielle', detail: 'Le titre d’une division ouvre son PDF dans un nouvel onglet. Lire le PDF dans SeaPilot affiche le lecteur intégré. Si le lecteur reste vide, utilisez Ouvrir le PDF. Ouvrir le site officiel donne accès au Pôle réglementation ; le site du ministère bloque son affichage intégré et se consulte dans un nouvel onglet.' },
+      { title: 'Lire un PDF ou ouvrir la source officielle', detail: 'Le titre d’une division ouvre son PDF dans un nouvel onglet. Dans le Carnet de veille, cliquez sur Lire le PDF dans SeaPilot, même si le texte ne figure pas dans vos favoris. Si le lecteur reste vide, utilisez Ouvrir le PDF. Utilisez Ouvrir le site officiel pour consulter le Pôle réglementation dans un nouvel onglet, car le site du ministère bloque son affichage intégré.' },
       { title: 'Consulter le suivi de la rubrique', detail: 'Le Carnet de veille reprend les dernières revues et les mises à jour constatées pour chaque texte. Historique conserve les vérifications précédentes. Administration, Direction et Armement réalisent les revues et peuvent ajouter d’autres références avec un titre, une adresse HTTPS et la rubrique Sécurité Maritime.' },
     ],
-    reminders: ['Les quatre PDF sont les références enregistrées dans la bibliothèque ; vérifiez les versions disponibles sur la source officielle avant de valider une revue.', 'Une alerte apparaît après un mois calendaire sans revue ; consulter un PDF ne valide pas la revue.', 'Les accès externes dépendent de la disponibilité du site officiel.'],
+    reminders: ['Vérifiez les versions disponibles sur la source officielle avant de valider une revue.', 'Une alerte apparaît après un mois calendaire sans revue ; consulter un PDF ne valide pas la revue.', 'Les accès externes dépendent de la disponibilité du site officiel.'],
   },
   regulatoryTransport: {
     purpose: 'Ouvrir la référence Code des Transports sur Légifrance et consulter les revues et les mises à jour relevées.',
     access: REGULATORY_LIBRARY_ACCESS,
     steps: [
       { title: 'Ouvrir Code des Transports', detail: 'Dans Bibliothèque Réglementaire, choisissez Code des Transports. Le bouton Ouvrir le site officiel ouvre la référence Légifrance dans un nouvel onglet.' },
+      REGULATORY_FAVORITES_STEP,
       { title: 'Consulter Légifrance', detail: 'Légifrance bloque son affichage intégré. Consultez le texte sur le site officiel et suivez sa vérification d’accès si elle apparaît. Le carnet de veille SeaPilot reste disponible pour suivre les vérifications du texte.' },
       { title: 'Lire les revues et les mises à jour', detail: 'Dans le Carnet de veille, consultez la Dernière revue, les Mises à jour et l’État du texte. Historique reprend les revues conservées. Administration, Direction et Armement utilisent Faire la revue après consultation de Légifrance, décrivent les évolutions constatées si nécessaire, puis choisissent Valider la revue.' },
       { title: 'Compléter les références', detail: 'Administration, Direction et Armement peuvent utiliser Ajouter un lien pour enregistrer un autre texte. Renseignez son titre, une adresse HTTPS sans identifiant ni mot de passe et la rubrique Code des Transports. Chaque référence dispose ensuite de son propre suivi mensuel.' },

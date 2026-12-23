@@ -4,6 +4,24 @@ The `regulatoryLibrary` navigation module has two category modules: `regulatoryS
 
 Admin, Direction and Armement can add or edit HTTPS references and record manual reviews. Capitaine and Marin read references and review history. These rights are enforced in RLS for actual authenticated accounts, independently of the application's profile preview.
 
+## Personal favorites in SeaPilot 3.164.0
+
+On **Sécurité Maritime** and **Code des Transports**, **Mes favoris** replaces the automatic list of direct links. Open **Choisir mes favoris** or use a star in the watch list. Each change saves immediately for the signed-in user. Start with an empty selection so no links are presumed to be favorites. A star on a card removes only the personal shortcut. The watch list keeps all accessible titles, PDF readers and reviews. The official source remains available separately.
+
+The compact portrait cards use a subject icon based on the French title, with a category fallback for unrecognized subjects. The selector and watch list show the full title. The preview keeps selections in memory until reload.
+
+Apply `20261223135436_regulatory_personal_favorites.sql` after the removal migration and before deploying the client. The private preferences in `regulatory_favorites` pair the authenticated user with the source ID. The invoker RPC `set_regulatory_favorite` accepts a source ID and the desired state. RLS limits all reads and changes to preferences owned by the current account and to visible, active sources. Removing access or deleting a reference hides the associated shortcut. All five profiles can manage their own preferences without new rights on shared texts or reviews. The SQL fixture covers account isolation and visibility on both pages. A client rollback can leave preferences in place.
+
+## Removing a link in SeaPilot 3.164.0
+
+Open **Administration → Liens réglementaires** (`/modules/admin?section=regulatory`) and select **Sécurité Maritime** or **Code des Transports**. Choose **Supprimer** next to a direct link or primary source, check its title and URL, then select **Supprimer le lien**. **Annuler** or Escape leaves the source unchanged. The link leaves the company's library, watch list, counts and monthly reminders. Its past reviews remain stored and disappear from the application. An empty category still accepts new links.
+
+Apply `supabase/migrations/20261223134342_admin_delete_regulatory_text.sql` before deploying the client. The authenticated `delete_regulatory_text` RPC requires an active company membership, the company's admin role with Administration enabled, and access to the library and selected category. It compares the confirmed ID, category, title and URL in one update. A changed or missing source returns false and the dialog offers to refresh the list. Only a successful update records the authenticated administrator and server time in `deleted_by` and `deleted_at`.
+
+The restrictive policy on `regulatory_texts` hides removed rows and blocks subsequent edits. Review policies and the review guard require a visible source. The primary-source index applies only to active rows. Keep this migration in place during a frontend rollback so deleted links stay hidden and history remains intact.
+
+The 23 December 2026 migration was verified with `supabase/tests/regulatory_library_access_test.sql` on SeaPilotCI and the hosted project. The transaction rolls back its test accounts, links and reviews. The same fixture runs in `pnpm test:permissions`. The client tests cover cancellation, confirmation, failed and stale requests, visibility and empty categories.
+
 ## Migration and rollout
 
 Apply `supabase/migrations/20261001123711_regulatory_library.sql` and `supabase/migrations/20261001124152_regulatory_review_reference_index.sql` before deploying the frontend. The first creates company-scoped `regulatory_texts` and `regulatory_reviews`, explicit authenticated column grants, category RLS, immutable review guards and the module defaults. It seeds the supplied maritime source, Divisions 160/213/214/222 and the supplied Légifrance source for each existing company. The BBTM seed UUIDs match the preview reference catalog; other companies receive different UUIDs. New companies can add their references through the editor. The second covers the composite reference/company foreign key used by immutable reviews.
@@ -22,9 +40,9 @@ Imported references have **no pre-filled review** or fabricated update history. 
 
 The alert starts at one calendar month after the latest review, using Europe/Paris calendar time and the last valid day for shorter months (31 January → 28/29 February). Missing reviews remain visibly unreviewed. Invalid or future review dates never appear as up to date. This is an in-app alert, evaluated when the library is viewed; no email reminder or background schedule is created.
 
-The ministry landing page and Légifrance send `X-Frame-Options: SAMEORIGIN`; they open through visible official-source links instead of a blocked iframe. Légifrance may also display an access challenge. The four supplied PDF URLs returned PDF content without a framing prohibition on 1 October 2026. Their direct links appear above the ministry source, with an optional embedded reader and external fallback. Supplied PDF links are not mirrored or replaced by generated documents.
+The ministry landing page and Légifrance send `X-Frame-Options: SAMEORIGIN` and open through official-source links. Légifrance may also display an access challenge. The four supplied PDF URLs returned PDF content without a framing prohibition on 1 October 2026. The watch list and selected favorites offer an embedded reader and external fallback. Supplied PDF links are not mirrored or replaced by generated documents.
 
-The local preview begins with the six supplied references and an empty history. Preview edits are local demonstration state and are clearly distinguished from shared Supabase records. Production load failures are surfaced and are not replaced with fabricated reviews.
+The preview begins with six supplied references and an empty history. Additions, edits, reviews and removals share in-memory data between the library and Administration until the browser tab reloads. Production load failures are surfaced and are not replaced with fabricated reviews.
 
 ## Verification and rollback
 

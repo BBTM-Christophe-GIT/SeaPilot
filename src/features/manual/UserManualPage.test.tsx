@@ -151,7 +151,7 @@ describe('Manuel d’utilisation', () => {
 
   it.each((['marin', 'capitaine'] as const).flatMap((role) => [
     { role, moduleKey: 'regulatoryLibrary', label: 'Bibliothèque Réglementaire', details: ['un mois calendaire', 'Historique', 'Ajouter un lien', 'HTTPS', 'changer son adresse impose une nouvelle revue', 'elles ne sont pas détectées automatiquement'] },
-    { role, moduleKey: 'regulatorySafety', label: 'Sécurité Maritime', details: ['Division 160', 'Division 213', 'Division 214', 'Division 222', 'Lire le PDF dans SeaPilot', 'le site du ministère bloque son affichage intégré'] },
+    { role, moduleKey: 'regulatorySafety', label: 'Sécurité Maritime', details: ['Division 160', 'Division 213', 'Division 214', 'Division 222', 'Lire le PDF dans SeaPilot, même si le texte ne figure pas dans vos favoris', 'le site du ministère bloque son affichage intégré'] },
     { role, moduleKey: 'regulatoryTransport', label: 'Code des Transports', details: ['Légifrance bloque son affichage intégré', 'un nouvel onglet', 'Valider la revue', 'suivi mensuel'] },
   ]))('documents $moduleKey and the real $role read-only access', async ({ role, moduleKey, label, details }) => {
     renderManual({ role, route: `/manual/${moduleKey}` });
@@ -160,6 +160,14 @@ describe('Manuel d’utilisation', () => {
     expect(within(article).getByRole('link', { name: 'Ouvrir le module' })).toHaveAttribute('href', `/modules/${moduleKey}`);
     expect(article).toHaveTextContent('Marin et Capitaine consultent les textes');
     expect(article).toHaveTextContent('Administration, Direction et Armement peuvent ajouter ou modifier les liens et enregistrer les revues de leur société.');
+    expect(article).toHaveTextContent('Seuls les administrateurs peuvent supprimer un lien dans Administration → Liens réglementaires.');
+    expect(article).toHaveTextContent('SeaPilot conserve les revues précédentes sans les afficher.');
+    if (moduleKey !== 'regulatoryLibrary') {
+      expect(article).not.toHaveTextContent('Liens directs');
+      expect(article).toHaveTextContent('Choisir mes favoris affiche tous les liens de la rubrique');
+      expect(article).toHaveTextContent('enregistré immédiatement pour votre compte');
+      expect(article).toHaveTextContent('retirer le favori sans modifier la bibliothèque partagée');
+    }
     for (const detail of details) expect(article).toHaveTextContent(detail);
   });
 

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { CalendarDays, ClipboardCheck, Database, FolderSync, Image, MailPlus, PanelLeft, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react';
+import { CalendarDays, ClipboardCheck, Database, FolderSync, Image, Link2, MailPlus, PanelLeft, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import { APP_MODULES, type ModuleKey } from '../permissions/moduleAccess';
 import {
@@ -10,6 +10,8 @@ import {
   type NavigationPermission,
 } from '../permissions/navigationPermissions';
 import { ROLE_KEYS, ROLE_LABELS, type RoleKey } from '../permissions/roles';
+import { REGULATORY_CATEGORY_MODULES } from '../regulatoryLibrary/regulatoryModel';
+import type { AppShellOutletContext } from '../shell/AppShell';
 import {
   assignUserRole,
   deleteSeaPilotUser,
@@ -36,6 +38,7 @@ import { AdminCrewPreferences } from './AdminCrewPreferences';
 import { AdminFleetOrder } from './AdminFleetOrder';
 import { AdminApplicationLogo } from './AdminApplicationLogo';
 import { AdminWorkingTimeEditSettings } from './AdminWorkingTimeEditSettings';
+import { AdminRegulatoryLinks } from './AdminRegulatoryLinks';
 
 const permissionModules = APP_MODULES.filter((module) => module.navigationKind !== 'hidden' || module.key === 'fleet');
 
@@ -43,6 +46,7 @@ const ADMIN_SECTIONS = [
   { key: 'users', label: 'Utilisateurs', icon: Users },
   { key: 'access', label: 'Accès et rôles', icon: ShieldCheck },
   { key: 'documents', label: 'Documents et Google Drive', icon: FolderSync },
+  { key: 'regulatory', label: 'Liens réglementaires', icon: Link2 },
   { key: 'action-plan', label: 'Plan d’action', icon: ClipboardCheck },
   { key: 'crew', label: 'Équipages', icon: Users },
   { key: 'planning', label: 'Planning', icon: CalendarDays },
@@ -91,8 +95,15 @@ function updateNavigationPermissions(
 
 export function AdminPage({ client = supabase, previewMode = false }: AdminPageProps) {
   const [searchParams] = useSearchParams();
-  const activeSection = ADMIN_SECTIONS.find((section) => section.key === searchParams.get('section'))?.key ?? 'users';
-  const needsDirectoryData = activeSection !== 'branding';
+  const context = useOutletContext<AppShellOutletContext | null>();
+  const visible = new Set(context?.visibleModules?.map((module) => module.key));
+  const regulatoryCategories = (['safety', 'transport'] as const).filter((category) =>
+    context?.roles.includes('admin') && visible.has('admin') && visible.has('regulatoryLibrary')
+      && visible.has(REGULATORY_CATEGORY_MODULES[category]),
+  );
+  const sections = ADMIN_SECTIONS.filter(({ key }) => key !== 'regulatory' || regulatoryCategories.length > 0);
+  const activeSection = sections.find((section) => section.key === searchParams.get('section'))?.key ?? 'users';
+  const needsDirectoryData = activeSection !== 'branding' && activeSection !== 'regulatory';
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [people, setPeople] = useState<AdminCollaboratorRow[]>([]);
   const [population, setPopulation] = useState<AdminPopulation>('current');
@@ -282,7 +293,7 @@ export function AdminPage({ client = supabase, previewMode = false }: AdminPageP
       </header>
 
       <nav className="admin-section-menu" aria-label="Sections de l’administration">
-        {ADMIN_SECTIONS.map(({ key, label, icon: Icon }) => {
+        {sections.map(({ key, label, icon: Icon }) => {
           const params = new URLSearchParams(searchParams);
           params.set('section', key);
           return (
@@ -294,14 +305,16 @@ export function AdminPage({ client = supabase, previewMode = false }: AdminPageP
         })}
       </nav>
 
-      <div className="admin-notices" aria-live="polite">
-        {statusMessage ? <p className="admin-success">{statusMessage}</p> : null}
-        {errorMessage ? <p className="form-error">{errorMessage}</p> : null}
-      </div>
+      {activeSection !== 'regulatory' && (
+        <div className="admin-notices" aria-live="polite">
+          {statusMessage ? <p className="admin-success">{statusMessage}</p> : null}
+          {errorMessage ? <p className="form-error">{errorMessage}</p> : null}
+        </div>
+      )}
 
       {activeSection === 'crew' ? <AdminCrewPreferences client={client} /> : null}
 
-      {isLoading && activeSection !== 'documents' && activeSection !== 'branding' ? <div className="admin-state" role="status">Chargement des paramètres...</div> : null}
+      {isLoading && needsDirectoryData && activeSection !== 'documents' ? <div className="admin-state" role="status">Chargement des paramètres...</div> : null}
 
       {activeSection === 'users' && !isLoading && directoryReady ? (
         <>
@@ -485,6 +498,9 @@ export function AdminPage({ client = supabase, previewMode = false }: AdminPageP
       </section>
 
       {activeSection === 'documents' ? <AdminGoogleDriveSetup client={client} previewMode={previewMode} /> : null}
+      {activeSection === 'regulatory' ? (
+        <AdminRegulatoryLinks key={regulatoryCategories.join()} client={client} previewMode={previewMode} categories={regulatoryCategories} />
+      ) : null}
       {activeSection === 'planning' ? (
         <>
           <AdminWorkingTimeEditSettings client={client} />
