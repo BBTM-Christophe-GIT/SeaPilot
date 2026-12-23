@@ -34,7 +34,10 @@
   color: var(--sp-heading);
   margin-block: var(--sp-space-4);
 }
-.hr-contract-renewal textarea { font: var(--sp-subtitle-size) / 1.5 var(--sp-font); }
+.hr-contract-clauses { margin-top: var(--sp-space-3); overflow-wrap: anywhere; }
+.hr-contract-clause-fields { display: grid; gap: var(--sp-space-3); margin-top: var(--sp-space-3); }
+.hr-contract-clause-fields small { margin-top: calc(-1 * var(--sp-space-2)); color: var(--sp-muted); }
+.hr-contract-clause-fields :is(input, textarea), .hr-contract-renewal textarea { font: var(--sp-subtitle-size) / 1.5 var(--sp-font); }
 .hr-contract-renewal ul[role="alert"] { list-style: none; }
 .hr-contract-renewal > .hr-edit-field + .hr-edit-field { margin-top: var(--sp-space-3); }
 .hr-contract-renewal [role="alert"]:focus { outline: 2px solid var(--sp-focus); outline-offset: var(--sp-space-1); }

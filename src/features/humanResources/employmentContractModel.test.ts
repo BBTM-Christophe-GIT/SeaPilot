@@ -48,10 +48,26 @@ describe('employment contract data from the RH record', () => {
     expect(cdd).toContain('04/05/1990');
     expect(cdd).toContain('3\u202f250,50 €uros');
     expect(cdd).toContain('prime de précarité de 10%');
+    expect(cdd).toContain('du 04/11/2026 au 03/05/2027 inclus.');
+    expect(cdd).toContain('Tout renouvellement autorisé');
+    expect(cdd).not.toContain('Motif du CDD initial');
+    for (const body of [cdd, cdi]) {
+      expect(body).toContain('Le Rozel, le 04/11/2026.');
+      expect(body).toContain('Chaque partie reçoit un exemplaire signé avant embarquement.');
+      expect(body).not.toContain('Fin du contrat après essai');
+    }
     expect(cdi).toContain('pour une durée indéterminée');
     expect(cdi).toContain('La CONVENTION COLLECTIVE PERSONNELS EXECUTION.');
     expect(cdd + cdi).not.toContain('{{');
     expect(buildEmploymentContractFileName(complete('CDD'))).toBe('Contrat-CDD-DUPRE-Camille-2026-11-04.pdf');
+  });
+
+  it('prints only a non-empty initial CDD reason and checks document-specific fields', () => {
+    const cdd = { ...complete('CDD'), initialReason: '  Mission (9)  ', signaturePlace: 'Brest' };
+    expect(buildEmploymentContractPreview(cdd)).toContain('Motif du CDD initial — Mission (9)');
+    expect(buildEmploymentContractPreview({ ...cdd, initialReason: '   ' }).join(' ')).not.toContain('Motif du CDD initial');
+    expect(buildEmploymentContractPreview({ ...cdd, type: 'CDI' }).join(' ')).not.toContain('Mission (9)');
+    expect(validateEmploymentContractDraft({ ...cdd, signaturePlace: ' ', initialReason: 'x'.repeat(241) })).toHaveLength(2);
   });
 });
 
