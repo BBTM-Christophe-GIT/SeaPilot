@@ -1,4 +1,5 @@
 import type { RoleKey } from '../permissions/roles';
+import { validateAttachment } from '../../lib/privateAttachments';
 
 export type RegulatoryCategory = 'safety' | 'transport';
 
@@ -12,6 +13,8 @@ export interface RegulatoryText {
   url: string;
   is_primary: boolean;
   sort_order: number;
+  attachment_path?: string | null;
+  attachment_name?: string | null;
 }
 
 export interface RegulatoryTextDraft {
@@ -20,6 +23,8 @@ export interface RegulatoryTextDraft {
   url: string;
   is_primary?: boolean;
   sort_order?: number;
+  /** Omitted keeps the current file, null detaches it. */
+  attachment?: File | null;
 }
 
 export interface RegulatoryReview {
@@ -31,6 +36,8 @@ export interface RegulatoryReview {
   updates: string;
   title_snapshot?: string;
   url_snapshot?: string;
+  attachment_path_snapshot?: string | null;
+  attachment_name_snapshot?: string | null;
 }
 
 export interface RegulatoryReviewDraft {
@@ -84,15 +91,24 @@ export function normalizeRegulatoryUrl(value: string): string {
   return url.href;
 }
 
-export function validateRegulatoryTextDraft(draft: RegulatoryTextDraft): RegulatoryTextDraft {
+export function regulatoryUrl(value: string): URL | null {
+  if (!value) return null;
+  try { return new URL(normalizeRegulatoryUrl(value)); } catch { return null; }
+}
+
+export function validateRegulatoryTextDraft(draft: RegulatoryTextDraft, currentFileName?: string | null): RegulatoryTextDraft {
   if (draft.category !== 'safety' && draft.category !== 'transport') throw new Error('Choisissez une rubrique réglementaire.');
-  const title = draft.title.trim();
-  if (!title || title.length > 240) throw new Error('Le titre doit contenir entre 1 et 240 caractères.');
+  const url = draft.url.trim() ? normalizeRegulatoryUrl(draft.url) : '';
+  const fileName = draft.attachment === undefined ? currentFileName : draft.attachment && validateAttachment(draft.attachment);
+  const fallback = fileName || (url && new URL(url).hostname.replace(/^www\./, '')) || 'Référence sans titre';
+  const title = draft.title.trim() || Array.from(fallback).slice(0, 240).join('').trim();
+  if (Array.from(title).length > 240) throw new Error('Le titre dépasse 240 caractères.');
   if (draft.sort_order !== undefined && (!Number.isInteger(draft.sort_order) || draft.sort_order < 0 || draft.sort_order > 1_000_000)) {
     throw new Error('L’ordre du lien est invalide.');
   }
   return {
-    category: draft.category, title, url: normalizeRegulatoryUrl(draft.url),
+    category: draft.category, title, url,
+    ...(draft.attachment === undefined ? {} : { attachment: draft.attachment }),
     ...(draft.is_primary === undefined ? {} : { is_primary: draft.is_primary }),
     ...(draft.sort_order === undefined ? {} : { sort_order: draft.sort_order }),
   };
@@ -152,9 +168,10 @@ export function getRegulatoryReviewStatus(review: RegulatoryReview | null | unde
   return now.getTime() >= due.getTime() ? 'overdue' : 'current';
 }
 
-export function latestRegulatoryReview(textId: string, reviews: readonly RegulatoryReview[], sourceUrl?: string): RegulatoryReview | null {
+export function latestRegulatoryReview(textId: string, reviews: readonly RegulatoryReview[], sourceUrl?: string, attachmentPath?: string | null): RegulatoryReview | null {
   const matching = reviews.filter((review) => review.text_id === textId
-    && (!sourceUrl || !review.url_snapshot || review.url_snapshot === sourceUrl));
+    && (sourceUrl === undefined || ((review.url_snapshot ?? '') === sourceUrl
+      && (review.attachment_path_snapshot ?? null) === (attachmentPath ?? null))));
   return matching.reduce<RegulatoryReview | null>((latest, review) => {
     if (!latest) return review;
     const latestTime = new Date(latest.reviewed_at).getTime();

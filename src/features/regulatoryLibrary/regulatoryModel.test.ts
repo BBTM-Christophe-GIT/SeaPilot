@@ -59,6 +59,21 @@ describe('regulatory monthly review status', () => {
 });
 
 describe('regulatory editor validation', () => {
+  it('makes every field optional and derives a title from the file or hostname', () => {
+    const empty = { category: 'safety', title: ' ', url: '' } as const;
+    expect(validateRegulatoryTextDraft(empty)).toMatchObject({ title: 'Référence sans titre', url: '' });
+    const link = { ...empty, url: 'https://www.example.org/' };
+    expect(validateRegulatoryTextDraft(link).title).toBe('example.org');
+    expect(validateRegulatoryTextDraft({ ...link, attachment: new File(['1'], 'fiche.pdf') }).title).toBe('fiche.pdf');
+    expect(validateRegulatoryTextDraft({ ...empty, title: 'Note' }).title).toBe('Note');
+  });
+
+  it('invalidates a review on replacing or detaching the file even when there is no URL', () => {
+    const history = [{ ...review('2026-09-30T10:00:00Z'), url_snapshot: '', attachment_path_snapshot: 'first' }];
+    expect(latestRegulatoryReview('text', history, '', 'first')).toBe(history[0]);
+    expect(latestRegulatoryReview('text', history, '', 'next')).toBeNull();
+    expect(latestRegulatoryReview('text', history, '', null)).toBeNull();
+  });
   it.each(['admin', 'direction', 'armement'] as const)('allows management for %s', (role) => {
     expect(canManageRegulatoryLibrary([role])).toBe(true);
   });

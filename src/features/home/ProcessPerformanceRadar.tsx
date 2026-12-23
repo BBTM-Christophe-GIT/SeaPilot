@@ -34,7 +34,9 @@ function PerformanceTask({ task }: { task: ProcessPerformanceTask }) {
   return <Link className={`process-task is-${task.state}`} to={task.to}>
     <span className="process-task-marker" aria-hidden="true" />
     <span className="process-task-copy"><strong>{task.title}</strong><span>{task.context}</span>
-      <small><CalendarDays size={12} />{task.scheduledOn ? `Prévu le ${shortDate(task.scheduledOn)}` : `Échéance : ${shortDate(task.dueOn)}`}
+      <small><CalendarDays size={12} />{task.scheduledEndOn && task.scheduledEndOn !== task.scheduledOn
+        ? `Du ${shortDate(task.scheduledOn)} au ${shortDate(task.scheduledEndOn)}`
+        : task.scheduledOn ? `Prévu le ${shortDate(task.scheduledOn)}` : `Échéance : ${shortDate(task.dueOn)}`}
         {task.location ? <><MapPin size={12} />{task.location}</> : null}</small></span>
     <span className="process-task-status">{PERFORMANCE_TASK_STATE_LABELS[task.state]}</span><ArrowUpRight aria-hidden="true" size={16} />
   </Link>;

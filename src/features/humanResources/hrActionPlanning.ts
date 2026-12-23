@@ -1,4 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { downloadBlob } from '../../lib/elementPng';
+import { fetchPrivateAttachment, saveWithAttachment, validateAttachment, validateAttachmentName } from '../../lib/privateAttachments';
 
 export type HrActionKind = 'certificate' | 'medical_visit' | 'training' | 'annual_review';
 export type HrActionStatus = 'planned' | 'completed' | 'cancelled';
@@ -12,13 +14,16 @@ export interface HrActionRecord {
   status: HrActionStatus;
   dueOn: string;
   scheduledOn: string;
+  scheduledEndOn?: string;
+  attachmentName?: string;
+  attachmentPath?: string;
   completedOn: string;
   location: string;
   ownerName: string;
   notes: string;
 }
 
-export type HrActionInput = Omit<HrActionRecord, 'id'>;
+export type HrActionInput = Omit<HrActionRecord, 'id'> & { attachment?: File | null };
 
 export interface HrReviewAppointment {
   id: number;
@@ -67,10 +72,18 @@ export function hrActionIssues(input: HrActionInput, today = hrActionToday()): s
   if (!Object.hasOwn(HR_ACTION_STATUS_LABELS, input.status)) issues.push('Choisissez un état.');
   if (!input.title.trim()) issues.push('Renseignez un intitulé.');
   if (input.title.trim().length > 300) issues.push('Limitez l’intitulé à 300 caractères.');
-  for (const value of [input.dueOn, input.scheduledOn, input.completedOn]) {
+  for (const value of [input.dueOn, input.scheduledOn, input.scheduledEndOn, input.completedOn]) {
     if (value && !isDate(value)) issues.push('Saisissez une date valide.');
   }
   if (input.status === 'planned' && !input.scheduledOn) issues.push('Renseignez la date du rendez-vous.');
+  if (input.scheduledEndOn && !input.scheduledOn && input.status !== 'planned') issues.push('Renseignez la date de début du rendez-vous.');
+  if (input.scheduledOn && input.scheduledEndOn && input.scheduledEndOn < input.scheduledOn) {
+    issues.push('La date de fin ne peut pas précéder la date de début.');
+  }
+  if (input.attachment) {
+    try { validateAttachment(input.attachment); }
+    catch (error) { issues.push(error instanceof Error ? error.message : 'Pièce jointe invalide.'); }
+  }
   if (input.status === 'planned' && !input.location.trim()) issues.push('Renseignez le lieu ou l’organisme.');
   if (input.status === 'completed' && !input.completedOn) issues.push('Renseignez la date de réalisation.');
   if (input.status === 'completed' && input.completedOn > today) issues.push('Une réalisation ne peut pas être datée dans le futur.');
@@ -81,13 +94,15 @@ export function hrActionIssues(input: HrActionInput, today = hrActionToday()): s
 interface HrActionRow {
   id: number; person_id: number; document_id: number | null; kind: HrActionKind;
   title: string; status: HrActionStatus; due_on: string | null; scheduled_on: string | null;
+  scheduled_end_on: string | null; attachment_path: string | null; attachment_name: string | null;
   completed_on: string | null; location: string | null; owner_name: string | null; notes: string | null;
 }
-const SELECT = 'id,person_id,document_id,kind,title,status,due_on,scheduled_on,completed_on,location,owner_name,notes';
+const SELECT = 'id,person_id,document_id,kind,title,status,due_on,scheduled_on,scheduled_end_on,completed_on,location,owner_name,notes,attachment_path,attachment_name';
 
 function mapAction(row: HrActionRow): HrActionRecord {
   return { id: row.id, personId: row.person_id, documentId: row.document_id, kind: row.kind,
     title: row.title, status: row.status, dueOn: row.due_on || '', scheduledOn: row.scheduled_on || '',
+    scheduledEndOn: row.scheduled_end_on || '', attachmentName: row.attachment_name || '', attachmentPath: row.attachment_path || '',
     completedOn: row.completed_on || '', location: row.location || '', ownerName: row.owner_name || '', notes: row.notes || '' };
 }
 
@@ -110,21 +125,34 @@ export async function saveHrAction(client: SupabaseClient, input: HrActionInput,
   if (issues.length) throw new Error(issues.join(' '));
   const payload = { person_id: input.personId, document_id: input.documentId, kind: input.kind,
     title: input.title.trim(), status: input.status, due_on: input.dueOn || null,
-    scheduled_on: input.scheduledOn || null, completed_on: input.status === 'completed' ? input.completedOn : null,
+    scheduled_on: input.scheduledOn || null, scheduled_end_on: input.scheduledEndOn || null,
+    completed_on: input.status === 'completed' ? input.completedOn : null,
     location: input.location.trim(), owner_name: input.ownerName.trim(), notes: input.notes.trim() };
-  const query = id === undefined
-    ? client.from('hr_action_plans').insert(payload)
-    : client.from('hr_action_plans').update(payload).eq('id', id).eq('person_id', input.personId);
-  const { data, error } = await query.select(SELECT).single();
-  if (error) throw error;
-  return mapAction(data as HrActionRow);
+  return saveWithAttachment(client, 'hr-action-attachments', input.personId, input.attachment, input.attachmentPath, async (fileFields) => {
+    const table = client.from('hr_action_plans');
+    let query = id === undefined
+      ? table.insert({ ...payload, ...fileFields })
+      : table.update({ ...payload, ...fileFields }).eq('id', id).eq('person_id', input.personId);
+    if (id !== undefined && input.attachment !== undefined) {
+      query = input.attachmentPath ? query.eq('attachment_path', input.attachmentPath) : query.is('attachment_path', null);
+    }
+    const { data, error } = await query.select(SELECT).single();
+    if (error) throw error;
+    return mapAction(data as HrActionRow);
+  });
+}
+
+export async function downloadHrActionAttachment(client: SupabaseClient, path: string, name: string) {
+  const file = await fetchPrivateAttachment(client, 'hr-action-attachments', path);
+  downloadBlob(file, validateAttachmentName(name));
 }
 
 export function hrActionIsBooked(action: HrActionRecord, today = hrActionToday()): boolean {
-  return action.status === 'planned' && isDate(action.scheduledOn) && action.scheduledOn >= today && Boolean(action.location.trim());
+  return action.status === 'planned' && isDate(action.scheduledOn) && (action.scheduledEndOn || action.scheduledOn) >= today && Boolean(action.location.trim());
 }
 
 export function hrActionIsOverdue(action: HrActionRecord, today = hrActionToday()): boolean {
   if (action.status !== 'planned') return false;
-  return Boolean((action.scheduledOn && action.scheduledOn < today) || (action.dueOn && action.dueOn < today));
+  const end = action.scheduledEndOn || action.scheduledOn;
+  return Boolean((end && end < today) || (action.dueOn && action.dueOn < today));
 }

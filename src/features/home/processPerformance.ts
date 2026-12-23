@@ -8,7 +8,7 @@ import {
   type HrDocumentRecord,
   type PersonRecord,
 } from '../humanResources/peopleQueries';
-import type { HrActionRecord } from '../humanResources/hrActionPlanning';
+import { hrActionIsBooked, type HrActionRecord } from '../humanResources/hrActionPlanning';
 import { derivePurchaseRequestStage, isPurchaseRequestRejected } from '../purchaseRequests/purchaseRequestQueries';
 import { getAnnualReviewDueDate } from '../procedures/procedureReview';
 
@@ -22,6 +22,7 @@ export interface ProcessPerformanceTask {
   state: PerformanceTaskState;
   dueOn: string;
   scheduledOn: string;
+  scheduledEndOn?: string;
   location: string;
   to: string;
 }
@@ -158,7 +159,7 @@ function daysUntil(date: string, today: string): number {
 }
 function isPast(date: string, today: string): boolean { return Boolean(date && date.slice(0, 10) < today); }
 function scheduledAction(action: HrActionRecord, today: string, dueOn = ''): boolean {
-  return action.status === 'planned' && Boolean(action.location.trim()) && action.scheduledOn >= today
+  return hrActionIsBooked(action, today)
     && (!dueOn || action.scheduledOn <= dueOn);
 }
 function completedAction(action: HrActionRecord, today: string): boolean {
@@ -210,8 +211,8 @@ function humanResources(sources: ProcessPerformanceSources, today: string, optio
     const expired = isHrDocumentUrgent(document) || document.medicalUnfit;
     tasks.push({ id: `hr-document-${document.id}`, title: document.title,
       context: names.get(document.personId!) || document.personName,
-      state: expired || Boolean(appointment && isPast(appointment.scheduledOn, today)) ? 'overdue' : booking ? 'planned' : 'unplanned', dueOn: document.expiresOn,
-      scheduledOn: appointment?.scheduledOn || '', location: appointment?.location || '', to: hrLink(document.personId, document.id) });
+      state: expired || Boolean(appointment && isPast(appointment.scheduledEndOn || appointment.scheduledOn, today)) ? 'overdue' : booking ? 'planned' : 'unplanned', dueOn: document.expiresOn,
+      scheduledOn: appointment?.scheduledOn || '', scheduledEndOn: appointment?.scheduledEndOn, location: appointment?.location || '', to: hrLink(document.personId, document.id) });
   }
   for (const person of options.includeMedical === false || options.includeDocuments === false ? [] : people.filter(isPersonMedicalVisitRequired)) {
     if (documents.some((document) => document.personId === person.id && document.categoryKey === 'medical_visit')) continue;
@@ -224,9 +225,9 @@ function humanResources(sources: ProcessPerformanceSources, today: string, optio
   const relevantActions = independentActions.filter((action) => !action.dueOn || daysUntil(action.dueOn, today) <= 90);
   for (const action of relevantActions) {
     tasks.push({ id: `hr-action-${action.id}`, title: action.title, context: names.get(action.personId) || '',
-      state: isPast(action.dueOn, today) || isPast(action.scheduledOn, today) ? 'overdue'
+      state: isPast(action.dueOn, today) || isPast(action.scheduledEndOn || action.scheduledOn, today) ? 'overdue'
         : scheduledAction(action, today, action.dueOn) ? 'planned' : 'unplanned',
-      dueOn: action.dueOn, scheduledOn: action.scheduledOn, location: action.location, to: hrLink(action.personId) });
+      dueOn: action.dueOn, scheduledOn: action.scheduledOn, scheduledEndOn: action.scheduledEndOn, location: action.location, to: hrLink(action.personId) });
   }
   const reviews = (sources.reviews || []).filter((review) => review.review_year === year && ids.has(review.employee_person_id));
   const reviewPeople = options.reviewPersonIds === undefined ? people : people.filter((person) => options.reviewPersonIds!.includes(person.id));

@@ -67,7 +67,7 @@ function mapAction(row: Record<string, unknown>): HrActionRecord {
   const text = (value: unknown) => value == null ? '' : String(value);
   return { id: Number(row.id), personId: Number(row.person_id), documentId: row.document_id == null ? null : Number(row.document_id),
     kind: row.kind as HrActionRecord['kind'], status: row.status as HrActionRecord['status'], title: text(row.title),
-    dueOn: text(row.due_on), scheduledOn: text(row.scheduled_on), completedOn: text(row.completed_on), location: text(row.location), ownerName: text(row.owner_name), notes: text(row.notes) };
+    dueOn: text(row.due_on), scheduledOn: text(row.scheduled_on), scheduledEndOn: text(row.scheduled_end_on), completedOn: text(row.completed_on), location: text(row.location), ownerName: text(row.owner_name), notes: text(row.notes) };
 }
 
 async function loadAudits(client: SupabaseClient, office: boolean, vesselIds: number[], names: string[] = []) {
@@ -156,7 +156,7 @@ async function loadBaseSnapshot(client: SupabaseClient, context: SnapshotContext
     people: hr ? fetchPerformanceRows<Parameters<typeof mapPersonRows>[0][number]>(client, 'people', PEOPLE_SCORE_SELECT, peopleFilter).then(mapPersonRows) : skip(),
     documents: allowedDocuments.then((allowed) => allowed ? fetchPerformanceRows<Parameters<typeof mapHrDocumentRows>[0][number]>(client, 'hr_documents', DOCUMENT_SCORE_SELECT, personFilter).then((rows) =>
       mapHrDocumentRows(rows).map((item, index) => ({ ...item, updated_at: (rows[index] as { updated_at?: string }).updated_at }))) : []),
-    actions: allowedDocuments.then((allowed) => allowed ? fetchPerformanceRows<Record<string, unknown>>(client, 'hr_action_plans', 'id,person_id,document_id,kind,title,status,due_on,scheduled_on,completed_on,location,owner_name,updated_at', personFilter).then((rows) => rows.map((row) => ({ ...mapAction(row), updated_at: row.updated_at }))) : []),
+    actions: allowedDocuments.then((allowed) => allowed ? fetchPerformanceRows<Record<string, unknown>>(client, 'hr_action_plans', 'id,person_id,document_id,kind,title,status,due_on,scheduled_on,scheduled_end_on,completed_on,location,owner_name,updated_at', personFilter).then((rows) => rows.map((row) => ({ ...mapAction(row), updated_at: row.updated_at }))) : []),
     reviews: allowedReviews.then((allowed) => allowed ? fetchPerformanceRows(client, 'annual_reviews', 'id,employee_person_id,employee_name_snapshot,review_year,status,starts_at,due_on,meeting_location,meeting_mode,video_url,manager_validated_at,created_at',
       office ? {} : { ids: { column: 'employee_person_id', values: scope.personIds } }) : []),
     purchases: has('purchaseRequests') ? fetchPerformanceRows(client, 'purchase_requests', 'id,request_number,title,status,approval_status,requested_on,ordered_on,expected_delivery_on,received_on,urgent,vessel_id,vessel_name,owner_name,updated_at', vesselFilter) : skip(),

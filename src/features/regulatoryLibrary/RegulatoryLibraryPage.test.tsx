@@ -207,19 +207,76 @@ describe('regulatory library page', () => {
     await user.selectOptions(screen.getByLabelText('Rubrique'), 'transport');
     const custom: RegulatoryText = { id: 'custom-text', title: 'Nouvelle référence', url: 'https://example.org/nouvelle-reference', category: 'transport', is_primary: false, sort_order: 100 };
     vi.mocked(saveRegulatoryText).mockResolvedValue(custom);
-    await user.click(screen.getByRole('button', { name: 'Enregistrer le lien' }));
-    expect(await screen.findByText('Lien enregistré dans la bibliothèque partagée.')).toBeVisible();
-    expect(saveRegulatoryText).toHaveBeenCalledWith(client, { title: custom.title, url: custom.url, category: 'transport' }, undefined);
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(await screen.findByText('Référence enregistrée dans la bibliothèque partagée.')).toBeVisible();
+    expect(saveRegulatoryText).toHaveBeenCalledWith(client, { title: custom.title, url: custom.url, category: 'transport' }, undefined, undefined);
     expect(within(rowFor(custom)).getByText('À revoir')).toBeVisible();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: `Modifier le lien ${custom.title}` }));
     await user.clear(screen.getByLabelText('Titre du texte'));
     await user.type(screen.getByLabelText('Titre du texte'), 'Référence actualisée');
     vi.mocked(saveRegulatoryText).mockResolvedValue({ ...custom, title: 'Référence actualisée' });
-    await user.click(screen.getByRole('button', { name: 'Enregistrer le lien' }));
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
     await screen.findByRole('link', { name: 'Référence actualisée (nouvel onglet)' });
-    expect(saveRegulatoryText).toHaveBeenLastCalledWith(client, { title: 'Référence actualisée', url: custom.url, category: 'transport', is_primary: false, sort_order: 100 }, custom.id);
+    expect(saveRegulatoryText).toHaveBeenLastCalledWith(client, { title: 'Référence actualisée', url: custom.url, category: 'transport', is_primary: false, sort_order: 100 }, custom.id, undefined);
     expect(screen.queryByRole('link', { name: 'Nouvelle référence (nouvel onglet)' })).not.toBeInTheDocument();
+  });
+
+  it.each(['transport', 'safety'] as const)('accepts a completely empty %s reference without creating empty links', async category => {
+    renderProfile('admin', category, regulatoryModules, true);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Ajouter un lien' }));
+    expect(screen.getByLabelText('Rubrique')).toHaveValue(category);
+    expect(screen.getByRole('dialog').querySelector('[required]')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    const row = (await screen.findByText('Référence sans titre')).closest('tr')!;
+    expect(within(row).queryByRole('link')).toBeNull();
+    await user.click(within(row).getByRole('button', { name: /Ajouter .* aux favoris/ }));
+    const favorites = within(screen.getByRole('region', { name: 'Mes favoris' }));
+    expect(favorites.getByText('Référence sans titre')).toBeVisible();
+    expect(favorites.queryByRole('link')).toBeNull();
+    expect(readRegulatoryPreview().texts.at(-1)).toMatchObject({ title: 'Référence sans titre', category, url: '' });
+  });
+
+  it('adds a file without a link, reviews it and preserves the previous file when a replacement is saved', async () => {
+    renderProfile('armement', 'safety', regulatoryModules, true);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Ajouter un lien' }));
+    await user.upload(screen.getByLabelText('Pièce jointe'), new File(['report'], 'Attestation.pdf', { type: 'application/pdf' }));
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    const row = (await screen.findByRole('button', { name: 'Télécharger Attestation.pdf' })).closest('tr')!;
+    expect(within(row).queryByRole('link')).toBeNull();
+    await user.click(within(row).getByRole('button', { name: 'Faire la revue de Attestation.pdf' }));
+    expect(within(screen.getByRole('dialog')).queryByRole('link')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Valider la revue' }));
+    expect(within(row).getByText('À jour')).toBeVisible();
+    await user.click(within(row).getByRole('button', { name: /Modifier le lien/ }));
+    await user.upload(screen.getByLabelText('Pièce jointe'), new File(['new'], 'Modifiée.pdf', { type: 'application/pdf' }));
+    await user.type(screen.getByLabelText('Adresse du lien'), 'https://example.org/');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(within(row).getByText('À revoir')).toBeVisible();
+    expect(within(row).getByRole('button', { name: 'Télécharger Modifiée.pdf' })).toBeVisible();
+    expect(within(row).getByRole('link')).toHaveAttribute('href', 'https://example.org/');
+    await user.click(within(row).getByRole('button', { name: 'Historique (1)' }));
+    const history = within(screen.getByRole('dialog'));
+    expect(history.getByRole('button', { name: 'Télécharger Attestation.pdf' })).toBeVisible();
+    expect(history.queryByRole('link')).toBeNull();
+    expect(saveRegulatoryText).not.toHaveBeenCalled();
+  });
+
+  it.each(['marin', 'capitaine'] as const)('presents the file alone or alongside a link to %s without allowing edits', async role => {
+    const file = { attachment_path: 'private-id', attachment_name: 'Rapport.pdf' };
+    const texts = [{ ...division160, ...file, url: '' }, { ...division213, ...file, attachment_path: 'other' }];
+    vi.mocked(fetchRegulatoryLibrary).mockResolvedValue({ texts, reviews: [] });
+    vi.mocked(fetchRegulatoryFavorites).mockResolvedValue(new Set(texts.map(text => text.id)));
+    renderProfile(role, 'safety');
+    const table = await watchTable();
+    expect(within(table).getAllByRole('button', { name: 'Télécharger Rapport.pdf' })).toHaveLength(2);
+    expect(table.querySelector('a[href=""]')).toBeNull();
+    const favorites = within(screen.getByRole('region', { name: 'Mes favoris' }));
+    expect(favorites.getAllByRole('button', { name: 'Télécharger Rapport.pdf' })).toHaveLength(2);
+    expect(favorites.getByRole('link')).toHaveAttribute('href', division213.url);
+    expect(screen.queryByRole('button', { name: /Modifier|Ajouter un lien/ })).toBeNull();
   });
 
   it('preserves entered link values when the server rejects the save', async () => {
@@ -230,7 +287,7 @@ describe('regulatory library page', () => {
     await user.type(screen.getByLabelText('Adresse du lien'), 'https://example.org/reference');
     await user.selectOptions(screen.getByLabelText('Rubrique'), 'transport');
     vi.mocked(saveRegulatoryText).mockRejectedValue(new Error('Accès révoqué'));
-    await user.click(screen.getByRole('button', { name: 'Enregistrer le lien' }));
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Accès révoqué');
     expect(screen.getByRole('dialog', { name: 'Ajouter un lien' })).toBeVisible();
     expect(screen.getByLabelText('Titre du texte')).toHaveValue('Référence à conserver');
@@ -250,8 +307,8 @@ describe('regulatory library page', () => {
     const changed = { ...division160, url: 'https://example.org/division-160-nouvelle-version.pdf' };
     await user.type(screen.getByLabelText('Adresse du lien'), changed.url);
     vi.mocked(saveRegulatoryText).mockResolvedValue(changed);
-    await user.click(screen.getByRole('button', { name: 'Enregistrer le lien' }));
-    await screen.findByText('Lien enregistré dans la bibliothèque partagée.');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await screen.findByText('Référence enregistrée dans la bibliothèque partagée.');
     const row = within(rowFor(changed));
     expect(row.getByRole('link', { name: `${changed.title} (nouvel onglet)` })).toHaveAttribute('href', changed.url);
     expect(row.getByText('À revoir')).toBeVisible();
@@ -277,8 +334,8 @@ describe('regulatory library page', () => {
     await user.type(screen.getByLabelText('Titre du texte'), changed.title);
     await user.clear(screen.getByLabelText('Adresse du lien'));
     await user.type(screen.getByLabelText('Adresse du lien'), changed.url);
-    await user.click(screen.getByRole('button', { name: 'Enregistrer le lien' }));
-    expect(await screen.findByText('Lien ajouté à cette démonstration. Il ne sera pas enregistré en production.')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(await screen.findByText('Référence enregistrée dans cette démonstration uniquement.')).toBeVisible();
     const row = within(rowFor(changed));
     expect(row.getByText('À revoir')).toBeVisible();
     expect(row.getByText('Aucune revue enregistrée')).toBeVisible();
@@ -318,7 +375,7 @@ describe('regulatory library page', () => {
     await user.click(screen.getByRole('button', { name: 'Ajouter un lien' }));
     await user.type(screen.getByLabelText('Titre du texte'), 'Nouveau code');
     await user.type(screen.getByLabelText('Adresse du lien'), 'https://example.org/code');
-    await user.click(screen.getByRole('button', { name: 'Enregistrer le lien' }));
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
     expect(await screen.findByText('1 revue à réaliser')).toBeVisible();
     expect(readRegulatoryPreview().texts.filter((text) => text.category === 'transport')).toMatchObject([
       { title: 'Nouveau code', url: 'https://example.org/code' },
@@ -340,7 +397,7 @@ describe('regulatory library page', () => {
     vi.mocked(recordRegulatoryReview).mockResolvedValue(reviewFor(division160, { id: 'current-review', reviewed_at: NOW, reviewer_name: 'Claire Armement', has_updates: true, updates: 'Article 5 : nouvelle fréquence de contrôle.' }));
     await user.click(screen.getByRole('button', { name: 'Valider la revue' }));
     expect(await screen.findByText('Revue enregistrée. La prochaine revue est prévue dans un mois.')).toBeVisible();
-    expect(recordRegulatoryReview).toHaveBeenCalledWith(client, division160.id, { has_updates: true, updates: 'Article 5 : nouvelle fréquence de contrôle.' }, division160.url);
+    expect(recordRegulatoryReview).toHaveBeenCalledWith(client, division160.id, { has_updates: true, updates: 'Article 5 : nouvelle fréquence de contrôle.' }, division160.url, undefined);
     expect(within(rowFor(division160)).getByText('À jour')).toBeVisible();
     expect(within(rowFor(division160)).getByText('01/10/2026')).toBeVisible();
     expect(within(rowFor(division160)).getByText('À renouveler le 01/11/2026')).toBeVisible();
@@ -364,7 +421,7 @@ describe('regulatory library page', () => {
     vi.mocked(recordRegulatoryReview).mockResolvedValue(reviewFor(division160, { reviewed_at: NOW }));
     await user.click(screen.getByRole('button', { name: 'Valider la revue' }));
     await screen.findByText('Revue enregistrée. La prochaine revue est prévue dans un mois.');
-    expect(recordRegulatoryReview).toHaveBeenCalledWith(client, division160.id, { has_updates: false, updates: '' }, division160.url);
+    expect(recordRegulatoryReview).toHaveBeenCalledWith(client, division160.id, { has_updates: false, updates: '' }, division160.url, undefined);
     expect(within(rowFor(division160)).getByText('Aucune mise à jour constatée')).toBeVisible();
     expect(within(rowFor(division160)).getByText('À jour')).toBeVisible();
   });
@@ -403,7 +460,7 @@ describe('regulatory library page', () => {
     vi.mocked(recordRegulatoryReview).mockRejectedValueOnce(changedError);
     await user.click(screen.getByRole('button', { name: 'Valider la revue' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(changedError.message);
-    expect(recordRegulatoryReview).toHaveBeenCalledWith(client, division160.id, { has_updates: true, updates: 'Observation de la source précédente.' }, division160.url);
+    expect(recordRegulatoryReview).toHaveBeenCalledWith(client, division160.id, { has_updates: true, updates: 'Observation de la source précédente.' }, division160.url, undefined);
     expect(screen.getByRole('dialog', { name: 'Faire la revue' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Valider la revue' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Recharger la bibliothèque' }));
@@ -418,7 +475,7 @@ describe('regulatory library page', () => {
     vi.mocked(recordRegulatoryReview).mockResolvedValueOnce(reviewFor(changed, { id: 'new-source-review', reviewed_at: NOW }));
     await user.click(screen.getByRole('button', { name: 'Valider la revue' }));
     await screen.findByText('Revue enregistrée. La prochaine revue est prévue dans un mois.');
-    expect(recordRegulatoryReview).toHaveBeenLastCalledWith(client, changed.id, { has_updates: false, updates: '' }, changed.url);
+    expect(recordRegulatoryReview).toHaveBeenLastCalledWith(client, changed.id, { has_updates: false, updates: '' }, changed.url, undefined);
     expect(within(rowFor(changed)).getByText('À jour')).toBeVisible();
   });
 

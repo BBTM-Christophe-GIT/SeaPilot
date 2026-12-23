@@ -196,6 +196,12 @@
 .reg-library__form label { display:grid; gap:7px; font-size:14px; font-weight:600; }
 .reg-library__form :is(input:not([type=radio]),select,textarea) { width:100%; min-height:43px; padding:10px 12px; border:1px solid #cbd8e6; border-radius:7px; font:inherit; background:white; color:#122b45; }
 .reg-library__form textarea { resize:vertical; font-weight:400; }
+.reg-library__form { grid-template-columns:minmax(0, 1fr); }
+.reg-attachment__download > svg { flex:none; }
+.reg-library .reg-attachment__download { display:flex; text-align:left; overflow-wrap:anywhere; max-width:100%; }
+.reg-library__history .reg-attachment__download { margin-bottom:var(--sp-space-2); }
+.reg-library__text > div { min-width:0; overflow-wrap:anywhere; }
+.reg-library__history-title, .reg-library__history li, .reg-library__form h3 { overflow-wrap:anywhere; }
 .reg-library__form p { font-size:13px; color:#58708c; line-height:1.45; }
 .reg-library__form fieldset { border:1px solid #dbe5ef; border-radius:8px; padding:16px; display:grid; gap:14px; }
 .reg-library__form legend { font-size:14px; font-weight:600; padding:0 6px; }

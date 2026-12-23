@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { saveWithAttachment } from '../../lib/privateAttachments';
 import type { RegulatoryReview, RegulatoryReviewDraft, RegulatoryText, RegulatoryTextDraft } from './regulatoryModel';
 import { normalizeRegulatoryUrl, RegulatoryDeletionConflictError, RegulatorySourceChangedError, validateRegulatoryReviewDraft, validateRegulatoryTextDraft } from './regulatoryModel';
 
@@ -10,8 +11,8 @@ export interface RegulatoryLibraryData {
   reviews: RegulatoryReview[];
 }
 
-const TEXT_SELECT = 'id,category,title,url,is_primary,sort_order';
-const REVIEW_SELECT = 'id,text_id,reviewed_at,reviewer_name,has_updates,updates,title_snapshot,url_snapshot';
+const TEXT_SELECT = 'id,category,title,url,is_primary,sort_order,attachment_path,attachment_name';
+const REVIEW_SELECT = 'id,text_id,reviewed_at,reviewer_name,has_updates,updates,title_snapshot,url_snapshot,attachment_path_snapshot,attachment_name_snapshot';
 const PAGE_SIZE = 500;
 
 function assertResult(error: { message?: string; code?: string } | null, fallback: string): void {
@@ -58,30 +59,38 @@ export async function fetchRegulatoryLibrary(client: SupabaseClient): Promise<Re
 export async function deleteRegulatoryText(client: SupabaseClient, text: RegulatoryText): Promise<void> {
   const { data, error } = await client.rpc('delete_regulatory_text', {
     p_text_id: text.id, p_category: text.category, p_title: text.title, p_url: text.url,
+    ...(text.attachment_path ? { p_attachment_path: text.attachment_path } : {}),
   });
   assertResult(error, 'Impossible de supprimer ce lien.');
   if (data !== true) throw new RegulatoryDeletionConflictError();
 }
 
-export async function saveRegulatoryText(client: SupabaseClient, draft: RegulatoryTextDraft, id?: string): Promise<RegulatoryText> {
-  const payload = validateRegulatoryTextDraft(draft);
-  const query = id
-    ? client.from('regulatory_texts').update(payload).eq('id', id)
-    : client.from('regulatory_texts').insert(payload);
-  const { data, error } = await query.select(TEXT_SELECT).single();
-  assertResult(error, 'Impossible d’enregistrer ce lien.');
-  if (!data) throw new Error('Le lien n’a pas été enregistré.');
-  return data as RegulatoryText;
+export async function saveRegulatoryText(client: SupabaseClient, draft: RegulatoryTextDraft, id?: string, previousPath?: string | null): Promise<RegulatoryText> {
+  const { attachment, ...fields } = validateRegulatoryTextDraft(draft);
+  return saveWithAttachment(client, 'regulatory-attachments', fields.category, attachment, previousPath, async (fileFields) => {
+    const table = client.from('regulatory_texts');
+    let query = id
+      ? table.update(fields.is_primary ? fileFields : { ...fields, ...fileFields }).eq('id', id)
+      : table.insert({ ...fields, ...fileFields });
+    if (id && attachment !== undefined) {
+      query = previousPath ? query.eq('attachment_path', previousPath) : query.is('attachment_path', null);
+    }
+    const { data, error } = await query.select(TEXT_SELECT).single();
+    if (error?.code === 'PGRST116') throw new Error('La référence a changé. Rechargez la liste avant de continuer.');
+    assertResult(error, 'Impossible d’enregistrer la référence.');
+    if (!data) throw new Error('La référence n’a pas été enregistrée.');
+    return data as RegulatoryText;
+  });
 }
 
-export async function recordRegulatoryReview(client: SupabaseClient, textId: string, draft: RegulatoryReviewDraft, expectedUrl: string): Promise<RegulatoryReview> {
+export async function recordRegulatoryReview(client: SupabaseClient, textId: string, draft: RegulatoryReviewDraft, expectedUrl: string, expectedPath?: string | null): Promise<RegulatoryReview> {
   const payload = validateRegulatoryReviewDraft(draft);
-  if (typeof expectedUrl !== 'string' || !expectedUrl) throw new RegulatorySourceChangedError();
-  normalizeRegulatoryUrl(expectedUrl);
-  // Preserve the exact displayed URL as a concurrency token. The database verifies it
-  // while locking the source, then fills the timestamp, identity and source snapshots.
+  if (typeof expectedUrl !== 'string') throw new RegulatorySourceChangedError();
+  if (expectedUrl) normalizeRegulatoryUrl(expectedUrl);
+  // The database compares both sources while holding a lock and stamps the remaining snapshots.
   const { data, error } = await client.from('regulatory_reviews')
-    .insert({ text_id: textId, ...payload, url_snapshot: expectedUrl }).select(REVIEW_SELECT).single();
+    .insert({ text_id: textId, ...payload, url_snapshot: expectedUrl,
+      ...(expectedPath ? { attachment_path_snapshot: expectedPath } : {}) }).select(REVIEW_SELECT).single();
   if (error?.code === '40001') throw new RegulatorySourceChangedError();
   assertResult(error, 'Impossible d’enregistrer cette revue.');
   if (!data) throw new Error('La revue n’a pas été enregistrée.');

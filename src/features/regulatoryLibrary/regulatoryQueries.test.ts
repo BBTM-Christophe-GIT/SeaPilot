@@ -87,13 +87,13 @@ describe('regulatory library queries', () => {
       .rejects.toThrow('Rouvrez la revue');
   });
 
-  it('requires the exact expected HTTPS source before sending a review', async () => {
+  it('sends the exact URL including an empty one and the reviewed attachment path', async () => {
     const { client, query } = clientFixture({ data: { id: 'review' }, error: null });
-    await expect(recordRegulatoryReview(client, 'text', { has_updates: false, updates: '' }, ''))
-      .rejects.toBeInstanceOf(RegulatorySourceChangedError);
     await expect(recordRegulatoryReview(client, 'text', { has_updates: false, updates: '' }, 'javascript:alert(1)'))
       .rejects.toThrow('HTTPS');
     expect(query.insert).not.toHaveBeenCalled();
+    await recordRegulatoryReview(client, 'text', { has_updates: false, updates: '' }, '', 'docs/reference');
+    expect(query.insert).toHaveBeenCalledWith({ text_id: 'text', has_updates: false, updates: '', url_snapshot: '', attachment_path_snapshot: 'docs/reference' });
     await recordRegulatoryReview(client, 'text', { has_updates: false, updates: '' }, 'https://example.org');
     expect(query.insert).toHaveBeenCalledWith({ text_id: 'text', has_updates: false, updates: '', url_snapshot: 'https://example.org' });
   });

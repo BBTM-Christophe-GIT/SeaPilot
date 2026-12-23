@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APP_MODULES, type ModuleKey } from '../permissions/moduleAccess';
 import type { RoleKey } from '../permissions/roles';
 import { previewSupabaseClient } from '../preview/previewSupabaseClient';
-import { REGULATORY_REFERENCE_TEXTS } from '../regulatoryLibrary/regulatoryModel';
+import { REGULATORY_REFERENCE_TEXTS, type RegulatoryText } from '../regulatoryLibrary/regulatoryModel';
 import { readRegulatoryPreview, writeRegulatoryPreview } from '../regulatoryLibrary/regulatoryPreview';
 import { AdminPage } from './AdminPage';
 
@@ -14,10 +14,10 @@ const division = REGULATORY_REFERENCE_TEXTS[1];
 const transport = REGULATORY_REFERENCE_TEXTS.find((text) => text.category === 'transport')!;
 const modules: ModuleKey[] = ['admin', 'regulatoryLibrary', 'regulatorySafety', 'regulatoryTransport'];
 
-function renderLinks({ role = 'admin', hidden, preview = false, failLoad = false }: {
-  role?: RoleKey; hidden?: ModuleKey; preview?: boolean; failLoad?: boolean;
+function renderLinks({ role = 'admin', hidden, preview = false, failLoad = false, texts = [division, transport] }: {
+  role?: RoleKey; hidden?: ModuleKey; preview?: boolean; failLoad?: boolean; texts?: RegulatoryText[];
 } = {}) {
-  const range = vi.fn().mockResolvedValue({ data: [division, transport], error: null });
+  const range = vi.fn().mockResolvedValue({ data: texts, error: null });
   if (failLoad) range.mockResolvedValueOnce({ data: null, error: { message: 'Unavailable' } });
   const from = vi.fn((table: string) => {
     if (table !== 'regulatory_texts') return previewSupabaseClient.from(table);
@@ -72,6 +72,46 @@ describe('Administration · Liens réglementaires', () => {
     expect(remove).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Code des Transports' }));
     expect(screen.getByRole('link', { name: transport.title })).toBeVisible();
+  });
+
+  it.each(['', division.url])('confirms the attachment and guards against a file replacement with URL "%s"', async (url) => {
+    const text = { ...division, url, attachment_name: 'Avis.pdf', attachment_path: 'private/avis-v1.pdf' };
+    const { user, rpc } = renderLinks({ texts: [text] });
+    const row = within(await screen.findByRole('listitem'));
+    expect(row.getByText(text.title)).toBeVisible();
+    expect(row.getByText('Pièce jointe · Avis.pdf')).toBeVisible();
+    if (url) expect(row.getByRole('link')).toHaveAttribute('href', url);
+    else expect(row.queryByRole('link')).not.toBeInTheDocument();
+
+    await user.click(row.getByRole('button', { name: /Supprimer le lien/ }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('Pièce jointe · Avis.pdf')).toBeVisible();
+    expect(dialog.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.queryByText(text.attachment_path)).not.toBeInTheDocument();
+    rpc.mockResolvedValueOnce({ data: false, error: null });
+    await user.click(dialog.getByRole('button', { name: 'Supprimer le lien' }));
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('delete_regulatory_text', {
+      p_text_id: text.id, p_category: text.category, p_title: text.title, p_url: url, p_attachment_path: text.attachment_path,
+    });
+    expect(await dialog.findByRole('button', { name: 'Actualiser la liste' })).toBeVisible();
+    expect(row.getByText(text.title)).toBeVisible();
+  });
+
+  it('removes a reference with a default title and no address or file', async () => {
+    const text = { ...transport, is_primary: false, title: 'Référence sans titre', url: '' };
+    const { user, rpc } = renderLinks({ texts: [text], hidden: 'regulatorySafety' });
+    const row = within(await screen.findByRole('listitem'));
+    expect(row.getByText(text.title)).toBeVisible();
+    expect(row.queryByRole('link')).not.toBeInTheDocument();
+    await user.click(row.getByRole('button', { name: 'Supprimer le lien Référence sans titre' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText(text.title)).toBeVisible();
+    expect(dialog.queryByText(/Pièce jointe/)).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Supprimer le lien' }));
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('delete_regulatory_text', {
+      p_text_id: text.id, p_category: text.category, p_title: text.title, p_url: '',
+    });
+    expect(await screen.findByText('Aucun lien dans cette rubrique.')).toBeVisible();
   });
 
   it('can remove the last primary link and respects category visibility', async () => {

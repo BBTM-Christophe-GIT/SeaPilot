@@ -109,6 +109,23 @@ begin
     foreign_vessel::text, '{"humanResources":{"score":null,"people":0}}'::jsonb
   ), format('Unexpected HR aggregates for the two watches, empty dossiers or other tenant: %s', result);
 
+  -- The start, not the end, must meet the deadline. The booking stays active
+  -- through the last day, including when it has already been in progress.
+  update public.hr_action_plans set scheduled_on=today-2, scheduled_end_on=today, due_on=today-2
+    where person_id=south_crew and kind='training';
+  assert private.radar_hr_scores(company, array[crew_vessel], today)->crew_vessel::text = result->crew_vessel::text,
+    'An appointment ending today and starting on its deadline still counts';
+  update public.hr_action_plans set scheduled_end_on=today-1 where person_id=south_crew and kind='training';
+  assert private.radar_hr_scores(company, array[crew_vessel], today)->crew_vessel::text
+    = '{"humanResources":{"score":53,"people":2}}'::jsonb, 'A finished booking no longer counts';
+  update public.hr_action_plans set scheduled_end_on=today+3, due_on=today-3
+    where person_id=south_crew and kind='training';
+  assert private.radar_hr_scores(company, array[crew_vessel], today)->crew_vessel::text
+    = '{"humanResources":{"score":53,"people":2}}'::jsonb, 'Starting after the deadline is still too late';
+  update public.hr_action_plans set scheduled_end_on=null, due_on=today+1 where person_id=south_crew and kind='training';
+  assert private.radar_hr_scores(company, array[crew_vessel], today)->crew_vessel::text
+    = '{"humanResources":{"score":53,"people":2}}'::jsonb, 'A missing end date keeps the single-day rule';
+
   assert (private.radar_hr_scores(company, array[history_vessel], today - 1)->history_vessel::text)
     = '{"humanResources":{"score":0,"people":1}}'::jsonb, 'The last day before departure still counts';
   assert (private.radar_hr_scores(company, array[history_vessel], date '2026-05-01')->history_vessel::text)

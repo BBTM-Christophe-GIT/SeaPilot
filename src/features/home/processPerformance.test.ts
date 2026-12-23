@@ -52,6 +52,15 @@ describe('process performance evidence and scoring', () => {
     expect(result.tasks.find((task) => task.id === 'hr-review-1')?.state).toBe('overdue');
   });
 
+  it('keeps ongoing appointments planned through their last day for both certificates and standalone actions', () => {
+    const dates = { scheduledOn: '2026-10-28', scheduledEndOn: TODAY };
+    const result = rh(sources({ people: [person(1)], documents: [document(1, 1, { expires_on: '2026-12-01' })],
+      actions: [action(dates), action({ ...dates, documentId: null, id: 2, kind: 'training' })] }));
+    expect(result.tasks.find(task => task.id === 'hr-document-1')).toMatchObject({ ...dates, state: 'planned' });
+    expect(result.tasks.find(task => task.id === 'hr-action-2')).toMatchObject({ ...dates, state: 'planned' });
+    expect(result.criteria.find(item => item.id === 'planning')?.score).toBe(100);
+  });
+
   it('gives planning credit only to a future appointment with a place before expiry, without pretending a certificate was renewed', () => {
     const data = sources({ people: [person(1)], documents: [document(1, 1, { expires_on: '2026-12-01' })], actions: [action()] });
     const booked = rh(data);

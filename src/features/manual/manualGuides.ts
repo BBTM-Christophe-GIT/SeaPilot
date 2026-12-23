@@ -35,6 +35,16 @@ const REGULATORY_FAVORITES_STEP = {
   detail: 'Choisir mes favoris affiche tous les liens de la rubrique. Cliquez sur l’étoile d’un texte dans cette liste ou dans le Carnet de veille pour l’ajouter ou le retirer. Chaque choix est enregistré immédiatement pour votre compte, y compris si vous êtes Marin ou Capitaine. Mes favoris présente vos liens sur de petites cartes verticales avec une icône liée au titre. Cliquez sur l’étoile d’une carte pour retirer le favori sans modifier la bibliothèque partagée.',
 };
 
+const REGULATORY_ATTACHMENT_STEP = {
+  title: 'Télécharger une pièce jointe',
+  detail: 'Lorsqu’un fichier est joint, vous pouvez le télécharger depuis le Carnet de veille ou depuis Mes favoris dans la rubrique. Dans Historique, chaque revue conserve la pièce jointe disponible au moment de la vérification.',
+};
+
+const REGULATORY_REFERENCE_STEP = {
+  title: 'Ajouter ou modifier une référence',
+  detail: 'Administration, Direction et Armement utilisent Ajouter un lien. La rubrique est présélectionnée et tous les champs sont facultatifs. Si vous indiquez une adresse, utilisez HTTPS sans identifiant ni mot de passe. Sélectionnez un fichier dans Pièce jointe si nécessaire. Sans titre, SeaPilot utilise le nom du fichier, à défaut le domaine du lien, puis « Référence sans titre ». Cliquez sur Enregistrer. Pour remplacer ou retirer le fichier, cliquez sur le crayon, modifiez la pièce jointe puis cliquez sur Enregistrer.',
+};
+
 // Notices du profil Marin. Les noms, l’ordre et les accès viennent de la navigation.
 export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
   pharmacy: {
@@ -80,8 +90,9 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
       { title: 'Ouvrir la bibliothèque', detail: 'Cliquez sur Bibliothèque Réglementaire dans le menu principal pour afficher la vue d’ensemble. Les cartes Sécurité Maritime et Code des Transports ouvrent les rubriques. La flèche à côté du menu replie ou déplie les sous-menus sans quitter la page.' },
       { title: 'Lire le carnet de veille', detail: 'Le tableau présente chaque texte, la date de sa dernière revue, son auteur, les mises à jour constatées et son état. Recherchez un titre ou utilisez Revues à réaliser pour afficher les textes sans revue ou dont la revue doit être renouvelée.' },
       { title: 'Effectuer la revue mensuelle', detail: 'Administration, Direction et Armement utilisent Faire la revue après consultation de la source officielle. Choisissez Aucune mise à jour constatée ou Des mises à jour ont été constatées ; dans ce dernier cas, décrivez les évolutions et les articles concernés. Valider la revue enregistre automatiquement la date et l’auteur. L’échéance suivante intervient un mois calendaire après la revue.' },
-      { title: 'Consulter l’historique', detail: 'Ouvrez Historique sur la ligne d’un texte pour retrouver toutes les revues enregistrées, leurs auteurs, leurs dates et les mises à jour relevées. Les revues précédentes sont conservées, avec le titre et le lien consultés au moment de chaque vérification.' },
-      { title: 'Ajouter une référence', detail: 'Administration, Direction et Armement utilisent Ajouter un lien. Renseignez le Titre du texte, une Adresse du lien HTTPS sans identifiant ni mot de passe, puis la Rubrique Sécurité Maritime ou Code des Transports. Enregistrer le lien l’ajoute au carnet de veille. Le crayon permet de modifier une référence ajoutée ; changer son adresse impose une nouvelle revue.' },
+      { title: 'Consulter l’historique', detail: 'Ouvrez Historique sur la ligne d’un texte pour retrouver les revues, leurs auteurs, leurs dates et les mises à jour relevées. Chaque revue conserve le titre et l’adresse du texte à cette date. Pour un lien déjà vérifié, changer son adresse impose une nouvelle revue.' },
+      REGULATORY_ATTACHMENT_STEP,
+      REGULATORY_REFERENCE_STEP,
     ],
     reminders: ['Un texte sans revue enregistrée affiche À revoir. Après un mois calendaire sans nouvelle revue, il affiche En retard.', 'La date d’une version du document officiel ne remplace pas la date de revue dans SeaPilot. Les mises à jour sont renseignées après vérification de la source ; elles ne sont pas détectées automatiquement.', 'Marin et Capitaine disposent de la consultation ; demandez à un responsable habilité de compléter une revue ou un lien.'],
   },
@@ -93,7 +104,9 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
       REGULATORY_FAVORITES_STEP,
       { title: 'Choisir une division', detail: 'Les références initiales sont Division 160 - Gestion de la Sécurité, Division 213 - Prévention de la Pollution, Division 214 - Protection des travailleurs et appareils de levage et Division 222 - Conception et Exploitation des navires de charge de jauge brute inférieure à 500.' },
       { title: 'Lire un PDF ou ouvrir la source officielle', detail: 'Le titre d’une division ouvre son PDF dans un nouvel onglet. Dans le Carnet de veille, cliquez sur Lire le PDF dans SeaPilot, même si le texte ne figure pas dans vos favoris. Si le lecteur reste vide, utilisez Ouvrir le PDF. Utilisez Ouvrir le site officiel pour consulter le Pôle réglementation dans un nouvel onglet, car le site du ministère bloque son affichage intégré.' },
-      { title: 'Consulter le suivi de la rubrique', detail: 'Le Carnet de veille reprend les dernières revues et les mises à jour constatées pour chaque texte. Historique conserve les vérifications précédentes. Administration, Direction et Armement réalisent les revues et peuvent ajouter d’autres références avec un titre, une adresse HTTPS et la rubrique Sécurité Maritime.' },
+      REGULATORY_ATTACHMENT_STEP,
+      { title: 'Consulter le suivi de la rubrique', detail: 'Le Carnet de veille reprend les dernières revues et les mises à jour constatées pour chaque texte. Administration, Direction et Armement réalisent les revues.' },
+      REGULATORY_REFERENCE_STEP,
     ],
     reminders: ['Vérifiez les versions disponibles sur la source officielle avant de valider une revue.', 'Une alerte apparaît après un mois calendaire sans revue ; consulter un PDF ne valide pas la revue.', 'Les accès externes dépendent de la disponibilité du site officiel.'],
   },
@@ -103,9 +116,10 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
     steps: [
       { title: 'Ouvrir Code des Transports', detail: 'Dans Bibliothèque Réglementaire, choisissez Code des Transports. Le bouton Ouvrir le site officiel ouvre la référence Légifrance dans un nouvel onglet.' },
       REGULATORY_FAVORITES_STEP,
+      REGULATORY_ATTACHMENT_STEP,
       { title: 'Consulter Légifrance', detail: 'Légifrance bloque son affichage intégré. Consultez le texte sur le site officiel et suivez sa vérification d’accès si elle apparaît. Le carnet de veille SeaPilot reste disponible pour suivre les vérifications du texte.' },
-      { title: 'Lire les revues et les mises à jour', detail: 'Dans le Carnet de veille, consultez la Dernière revue, les Mises à jour et l’État du texte. Historique reprend les revues conservées. Administration, Direction et Armement utilisent Faire la revue après consultation de Légifrance, décrivent les évolutions constatées si nécessaire, puis choisissent Valider la revue.' },
-      { title: 'Compléter les références', detail: 'Administration, Direction et Armement peuvent utiliser Ajouter un lien pour enregistrer un autre texte. Renseignez son titre, une adresse HTTPS sans identifiant ni mot de passe et la rubrique Code des Transports. Chaque référence dispose ensuite de son propre suivi mensuel.' },
+      { title: 'Lire les revues et les mises à jour', detail: 'Le Carnet de veille présente le suivi mensuel de chaque texte. Consultez la Dernière revue, les Mises à jour et l’État du texte. Administration, Direction et Armement utilisent Faire la revue après consultation de Légifrance, décrivent les évolutions constatées si nécessaire, puis choisissent Valider la revue.' },
+      REGULATORY_REFERENCE_STEP,
     ],
     reminders: ['L’ouverture de Légifrance ne valide pas automatiquement une revue.', 'Un texte sans revue est À revoir ; après un mois calendaire sans nouvelle revue, l’alerte En retard apparaît.', 'Marin et Capitaine consultent les références et l’historique ; la saisie des liens et des revues est réservée aux responsables habilités.'],
   },
@@ -320,6 +334,8 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
       { title: 'Consulter votre fiche', detail: 'Parcourez les onglets de votre profil pour vérifier vos coordonnées, vos informations professionnelles et vos documents.' },
       { title: 'Mettre à jour vos informations', detail: 'Cliquez sur Modifier la fiche RH, corrigez les champs disponibles, puis cliquez sur Enregistrer la fiche.' },
       { title: 'Vérifier vos brevets et visites médicales', detail: 'Consultez les documents et leurs échéances. Transmettez les nouveaux justificatifs au service chargé de les enregistrer.' },
+      { title: 'Consulter les actions et rendez-vous', detail: 'Dans la fiche du marin, ouvrez Actions et rendez-vous juste sous Identité & poste. Sélectionnez le nom de la pièce jointe pour télécharger une convocation. Les entretiens annuels restent gérés dans Entretiens.' },
+      { title: 'Planifier un rendez-vous', detail: 'Administration, Direction et Armement peuvent choisir Planifier une action. Indiquez la date de début et le lieu. Pour plusieurs jours, ajoutez la date de fin incluse. Le responsable de suivi proposé est Sophie HAMEL. Vous pouvez le modifier et joindre un fichier avant de cliquer sur Enregistrer et partager. L’échéance du brevet et la date de réalisation se renseignent séparément.' },
       { title: 'Ajouter un document comme Capitaine', detail: 'Ouvrez votre fiche ou celle d’un membre de votre bordée, puis Documents → Ajouter un document. Choisissez le brevet ou document, son échéance et le fichier. Le bouton reste accessible pendant l’enregistrement de votre fiche RH.' },
       { title: 'Renseigner votre signature', detail: 'Utilisez la rubrique de signature de votre profil pour disposer d’une signature active, nécessaire notamment pour signer les notes de service.' },
     ],

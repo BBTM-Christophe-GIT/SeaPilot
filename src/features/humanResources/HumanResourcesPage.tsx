@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   BarChart3,
   BriefcaseBusiness,
+  CalendarClock,
   ChevronDown,
   ChevronRight,
   ContactRound,
@@ -265,8 +266,9 @@ const HR_CATEGORY_ORDER = [
   'administrative',
 ];
 
-const HR_DETAILS_SECTIONS = [
+const HR_PROFILE_SECTIONS = [
   { key: 'identity', label: 'Identité et poste' },
+  { key: 'actions', label: 'Actions et rendez-vous' },
   { key: 'contract', label: 'Données contractuelles' },
   { key: 'contact', label: 'Coordonnées' },
   { key: 'emergency', label: 'Contact urgence' },
@@ -278,7 +280,9 @@ const HR_DETAILS_SECTIONS = [
   { key: 'documents', label: 'Documents' },
 ] as const;
 
-type HrDetailsSectionKey = (typeof HR_DETAILS_SECTIONS)[number]['key'];
+// Appointments can only be scheduled once a person exists.
+const HR_DETAILS_SECTIONS = HR_PROFILE_SECTIONS.filter(section => section.key !== 'actions');
+type HrDetailsSectionKey = (typeof HR_PROFILE_SECTIONS)[number]['key'];
 
 function isVisibilityItemAllowed(
   rules: HrVisibilityRule[],
@@ -438,6 +442,8 @@ function formatDateForDisplay(value: string): string {
 
 function ProfileTabIcon({ tabKey }: { tabKey: HrDetailsSectionKey }) {
   switch (tabKey) {
+    case 'actions':
+      return <CalendarClock aria-hidden="true" size={18} />;
     case 'identity':
       return <UserRound aria-hidden="true" size={18} />;
     case 'contract':
@@ -473,6 +479,7 @@ function getProfileSectionLabel(tabKey: HrDetailsSectionKey): string {
     signature: 'Signature',
     annualReviews: 'Entretien Annuel',
     documents: 'Documents',
+    actions: 'Actions et rendez-vous',
   };
 
   return labels[tabKey];
@@ -763,7 +770,7 @@ export function HumanResourcesRoute(props: HumanResourcesPageProps) {
   const person = params.get('person');
   const documentId = Number(params.get('document')) || null;
   const personId = person === null ? undefined : /^\d+$/.test(person) && Number(person) > 0 ? Number(person) : null;
-  const section = documentId ? 'documents' : params.get('section') === 'contract' ? 'contract'
+  const section = params.get('section') === 'actions' ? 'actions' : documentId ? 'documents' : params.get('section') === 'contract' ? 'contract'
     : params.get('section') === 'signature' ? 'signature' : undefined;
   // A fresh navigation, including a click on the active RH link, starts on oneself.
   return <HumanResourcesPage key={location.key} {...props} initialPersonId={personId} initialDocumentId={documentId} initialSectionKey={section} initialActions={params.get('actions') === '1'} />;
@@ -1082,9 +1089,9 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
   const visibleSectionKeys = useMemo(
     () =>
       new Set(
-        HR_DETAILS_SECTIONS.filter((section) =>
+        HR_PROFILE_SECTIONS.filter((section) =>
           (section.key !== 'contract' || canManageEmploymentContracts(effectiveRoles)) &&
-          isVisibilityItemAllowed(visibilityRules, 'section', section.key, effectiveRoles),
+          isVisibilityItemAllowed(visibilityRules, 'section', section.key === 'actions' ? 'documents' : section.key, effectiveRoles),
         ).map((section) => section.key),
       ),
     [effectiveRoles, visibilityRules],
@@ -1109,9 +1116,10 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
 
   useEffect(() => {
     if (isLoading || !selectedPerson || selectedPerson.id !== initialPersonId) return;
-    const targetId = initialActions ? 'rh-actions' : initialDocumentId ? `hr-document-${initialDocumentId}` : '';
-    if (targetId) document.getElementById(targetId)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
-  }, [initialActions, initialDocumentId, initialPersonId, isLoading, selectedPerson]);
+    if (initialDocumentId && !initialActions && initialSectionKey !== 'actions') {
+      document.getElementById(`hr-document-${initialDocumentId}`)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    }
+  }, [initialActions, initialSectionKey, initialDocumentId, initialPersonId, isLoading, selectedPerson]);
 
   function updateFormValue(key: keyof PersonFormState, value: string) {
     setForm((currentForm) => ({
@@ -1791,7 +1799,8 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
           key={`${selectedPerson?.id || 'empty'}-${selectedPerson?.id === profileSectionRequest?.personId ? profileSectionRequest?.revision : 0}`}
           canManageContracts={canManageEmploymentContracts(effectiveRoles)}
           salaryGridRefresh={salaryGridRefresh}
-          initialSectionKey={profileSectionRequest && selectedPerson?.id === profileSectionRequest.personId ? profileSectionRequest.section : selectedPerson?.id === initialPersonId ? initialSectionKey : undefined}
+          initialSectionKey={profileSectionRequest && selectedPerson?.id === profileSectionRequest.personId ? profileSectionRequest.section
+            : selectedPerson?.id === initialPersonId ? initialActions ? 'actions' : initialSectionKey : undefined}
           canCreateDocument={isManager || isCaptainView}
           canDelete={canDeletePerson}
           canEdit={Boolean(
@@ -1831,10 +1840,6 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
           selectedDocumentIds={selectedDocumentIds}
           visibleSectionKeys={visibleSectionKeys}
         />
-        {selectedPerson && visibleSectionKeys.has('documents') ? <div id="hr-action-planning" className="hr-action-planning-anchor">
-          <HrActionPlanningPanel key={selectedPerson.id} client={effectiveClient} personId={selectedPerson.id}
-            personName={formatPersonName(selectedPerson)} documents={selectedPersonDocuments} canEdit={isManager} />
-        </div> : null}
         </div>
       </div>
 
@@ -3282,9 +3287,35 @@ function PersonDetailsPanel({
     functionCode: person.enimFunctionCode || getHrEnimClassification(person.functionLabel).functionCode,
     category: person.enimCategory ?? getHrEnimClassification(person.functionLabel).category,
   };
-  const availableSections = HR_DETAILS_SECTIONS.filter((section) => visibleSectionKeys.has(section.key));
+  const availableSections = HR_PROFILE_SECTIONS.filter((section) => visibleSectionKeys.has(section.key));
+  const profileMain = useRef<HTMLElement>(null);
+  const sectionNav = useRef<HTMLElement>(null);
+  const profileFormId = useId();
   const [activeSectionKey, setActiveSectionKey] = useState<HrDetailsSectionKey>(() =>
     initialSectionKey && visibleSectionKeys.has(initialSectionKey) ? initialSectionKey : availableSections[0]?.key || 'identity');
+
+  useEffect(() => {
+    const nav = sectionNav.current;
+    const tab = nav?.querySelector<HTMLButtonElement>('[aria-current="page"]');
+    if (!nav || !tab) return;
+    // Reveal the selection within the navigation without moving the whole employee file.
+    const reveal = () => {
+      const bounds = nav.getBoundingClientRect();
+      const item = tab.getBoundingClientRect();
+      if (item.left < bounds.left) nav.scrollLeft += item.left - bounds.left;
+      else if (item.right > bounds.right) nav.scrollLeft += item.right - bounds.right;
+      if (item.top < bounds.top) nav.scrollTop += item.top - bounds.top;
+      else if (item.bottom > bounds.bottom) nav.scrollTop += item.bottom - bounds.bottom;
+    };
+    reveal();
+    if (activeSectionKey === 'actions') {
+      profileMain.current?.querySelector('.hr-actions__heading')?.scrollIntoView?.({ block: 'center' });
+    }
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, [activeSectionKey]);
 
   useEffect(() => {
     if (preservedContractDraft.current?.personId === person.id) return;
@@ -3822,7 +3853,7 @@ function PersonDetailsPanel({
   }
 
   return (
-    <form className="hr-profile-editor" onSubmit={handleSubmit}>
+    <div className="hr-profile-editor">
       <header className="hr-profile-header">
         <PersonAvatar className="hr-profile-avatar" person={person} />
         <div className="hr-profile-identity">
@@ -3856,13 +3887,13 @@ function PersonDetailsPanel({
               >
                 Annuler
               </button>
-              <button className="hr-primary-button" disabled={isProfileSaving} type="submit">
+              <button className="hr-primary-button" disabled={isProfileSaving} type="submit" form={profileFormId}>
                 {isProfileSaving ? 'Enregistrement...' : 'Enregistrer la fiche'}
               </button>
             </>
           ) : (
             <>
-              {canEdit ? (
+              {canEdit && activeSectionKey !== 'actions' ? (
                 <button
                   aria-label="Modifier la fiche RH"
                   className="hr-profile-edit-button"
@@ -3935,15 +3966,18 @@ function PersonDetailsPanel({
           onClick={() => setContractDetailsRevision((value) => value + 1)}>Réessayer le chargement</button> : null}
       </div> : null}
       <div className="hr-profile-body">
-        <nav aria-label="Sections Fiche RH" className="hr-profile-section-nav">
+        <nav aria-label="Sections Fiche RH" className="hr-profile-section-nav" ref={sectionNav}>
           <p>Dossier collaborateur</p>
           {availableSections.map((section) => (
             <button
               aria-current={activeSectionKey === section.key ? 'page' : undefined}
               aria-label={section.label}
-              className={activeSectionKey === section.key ? 'is-active' : ''}
+              className={`${section.key === 'actions' ? 'hr-profile-actions-tab' : ''} ${activeSectionKey === section.key ? 'is-active' : ''}`.trim()}
               key={section.key}
-              onClick={() => setActiveSectionKey(section.key)}
+              onClick={() => {
+                if (profileMain.current) profileMain.current.scrollTop = 0;
+                setActiveSectionKey(section.key);
+              }}
               type="button"
             >
               <ProfileTabIcon tabKey={section.key} />
@@ -3954,15 +3988,23 @@ function PersonDetailsPanel({
             </button>
           ))}
         </nav>
-        <main className="hr-profile-main">
-          <div className="hr-profile-content-heading">
+        <main className="hr-profile-main" ref={profileMain}>
+          {activeSectionKey !== 'actions' && <div className="hr-profile-content-heading">
             <div>
               <p>{getProfileSectionLabel(activeSectionKey)}</p>
               <h3>{activeSectionKey === 'identity' ? 'Informations principales' : getProfileSectionLabel(activeSectionKey)}</h3>
             </div>
             <span>{isEditing ? 'Modification en cours' : canEdit ? 'Informations à jour' : 'Lecture seule'}</span>
-          </div>
-          <div className="hr-profile-editor-content">{renderActiveSection()}</div>
+          </div>}
+          <form id={profileFormId} className="hr-profile-editor-content" onSubmit={handleSubmit} hidden={activeSectionKey === 'actions'}>
+            {renderActiveSection()}
+          </form>
+          {visibleSectionKeys.has('actions') && (
+            <div id="hr-action-planning" className="hr-action-planning-anchor" hidden={activeSectionKey !== 'actions'}>
+              <HrActionPlanningPanel key={person.id} client={client} personId={person.id}
+                personName={formatPersonName(person)} documents={documents} canEdit={isManager} />
+            </div>
+          )}
         </main>
       </div>
       {isSheetOpen ? <CollaboratorSheetDialog
@@ -3973,7 +4015,7 @@ function PersonDetailsPanel({
         person={person}
         visibleSectionKeys={visibleSectionKeys}
       /> : null}
-    </form>
+    </div>
   );
 }
 
