@@ -472,6 +472,34 @@ describe('HumanResourcesPage', () => {
     }
   });
 
+  it('opens the appointments section inside the profile from the radar, keeping its form independent', async () => {
+    const client = createClient([activePerson], documents);
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={['/modules/humanResources?person=1&document=1&actions=1']}>
+      <HumanResourcesRoute client={client as never} roles={['admin']} />
+    </MemoryRouter>);
+    const profile = within(await screen.findByRole('complementary', { name: 'Fiche RH de Jean MARTIN' }));
+    const actionTab = profile.getByRole('button', { name: 'Actions et rendez-vous' });
+    expect(actionTab).toHaveAttribute('aria-current', 'page');
+    await user.click(profile.getByRole('button', { name: 'Planifier une action' }));
+    expect(profile.getByDisplayValue('Sophie HAMEL')).toBeVisible();
+    expect(document.querySelector('form form')).toBeNull();
+    await user.click(profile.getByRole('button', { name: 'Documents' }));
+    expect(profile.queryByRole('button', { name: 'Planifier une action' })).toBeNull();
+    await user.click(actionTab);
+    expect(profile.getByDisplayValue('Sophie HAMEL')).toBeVisible();
+  });
+
+  it('keeps appointments hidden when the user has no access to the documents section', async () => {
+    const client = createClient([activePerson], documents, [
+      { scope: 'section', item_key: 'documents', item_label: 'Documents', visible_to_roles: ['admin'] },
+    ]);
+    render(<HumanResourcesPage client={client as never} currentPersonId={1} roles={['marin']} initialActions initialPersonId={1} />);
+    const nav = await screen.findByRole('navigation', { name: 'Sections Fiche RH' });
+    expect(within(nav).queryByRole('button', { name: 'Actions et rendez-vous' })).toBeNull();
+    expect(client.from).not.toHaveBeenCalledWith('hr_action_plans');
+  });
+
   it.each(['individual', 'bulk'] as const)('reuses the loaded catalog for full names in the %s PDF export without another query', async (mode) => {
     await withoutBrowserDownload(async () => {
       const user = userEvent.setup();

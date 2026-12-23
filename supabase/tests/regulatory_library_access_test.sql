@@ -1,13 +1,27 @@
 -- Real Auth identities and membership fixtures, independent of simulated UI roles.
 begin;
+-- The local bootstrap omits this grant needed by the historical project-files
+-- policy on storage.objects. Keep it scoped to this rolled-back fixture.
+grant select(bucket_name,object_path,company_id) on public.project_billing_documents to authenticated;
+-- Storage metadata fixtures only, all enclosed by the final rollback.
+select set_config('storage.allow_delete_query','true',true);
 do $test$
 declare
   company bigint; foreign_company bigint; actor uuid; role_name text; i integer:=0;
   safety_text uuid; transport_text uuid; foreign_text uuid; review_id uuid; review_started timestamptz;
   created_text uuid; affected integer; original_title text;
   archived_text uuid; archived_review uuid; active_seeds integer;
+  file_text uuid; file_review uuid; temporary_text uuid;
+  first_path text; current_path text; staged_path text; temporary_path text;
+  bucket constant text := 'regulatory-attachments';
+  file_meta constant jsonb := '{"size":4096,"mimetype":"application/octet-stream"}';
 begin
   select id into strict company from public.companies where code='bbtm';
+  assert exists(select 1 from storage.buckets where id=bucket and not public and file_size_limit=20971520
+    and 'application/octet-stream'=any(allowed_mime_types)), 'Incorrect regulatory bucket configuration';
+  first_path := company||'/safety/'||gen_random_uuid();
+  current_path := company||'/safety/'||gen_random_uuid();
+  staged_path := company||'/safety/'||gen_random_uuid();
   insert into public.companies(id,code,name) overriding system value
     values(-214160,'regulatory-fixture-'||gen_random_uuid(),'Regulatory foreign fixture') returning id into foreign_company;
   select count(*) into active_seeds from public.regulatory_texts
@@ -33,6 +47,133 @@ begin
     assert (select count(*)=2 from public.regulatory_texts where id in (safety_text,transport_text)), 'Role cannot read references';
     assert not exists(select 1 from public.regulatory_texts where id=foreign_text), 'Foreign company reference leaked';
     assert (select count(*)=active_seeds from public.regulatory_texts where id::text like 'd1600000-%'), 'Active supplied source links missing';
+    temporary_path := company||'/transport/'||gen_random_uuid();
+    if role_name='admin' then
+      insert into public.regulatory_texts(category) values('safety') returning id into file_text;
+      assert exists(select 1 from public.regulatory_texts where id=file_text and title='Référence sans titre'
+        and url='' and attachment_path is null), 'Empty reference has incorrect defaults';
+      insert into storage.objects(bucket_id,name,owner_id,metadata) values
+        (bucket,first_path,actor::text,'{"size":20971520,"mimetype":"application/pdf"}'),
+        (bucket,current_path,actor::text,file_meta), (bucket,staged_path,actor::text,file_meta);
+      assert not exists(select 1 from storage.objects where bucket_id=bucket and name=first_path), 'Unattached upload readable';
+      begin
+        insert into storage.objects(bucket_id,name,owner_id,metadata) values(bucket,company||'/safety/not-a-uuid.pdf',actor::text,file_meta);
+        raise exception 'Invalid object key accepted';
+      exception when insufficient_privilege then null; end;
+      begin
+        insert into storage.objects(bucket_id,name,owner_id,metadata) values(bucket,temporary_path,gen_random_uuid()::text,file_meta);
+        raise exception 'Forged owner allowed';
+      exception when insufficient_privilege then null; end;
+      begin
+        insert into storage.objects(bucket_id,name,owner_id,metadata) values(bucket,foreign_company||'/safety/'||gen_random_uuid(),actor::text,file_meta);
+        raise exception 'Upload to another company allowed';
+      exception when insufficient_privilege then null; end;
+      begin
+        insert into public.regulatory_texts(category,attachment_path,attachment_name) values('transport',first_path,'Autre rubrique.pdf');
+        raise exception 'Attached an upload staged for another category';
+      exception when insufficient_privilege then null; end;
+      begin
+        update public.regulatory_texts set attachment_path=first_path, attachment_name='executable.exe' where id=file_text;
+        raise exception 'Invalid attachment extension accepted';
+      exception when check_violation then null; end;
+      begin
+        update public.regulatory_texts set attachment_path=first_path, attachment_name='../test.pdf' where id=file_text;
+        raise exception 'Attachment name with path accepted';
+      exception when check_violation then null; end;
+      begin
+        insert into storage.objects(bucket_id,name,owner_id,metadata)
+          values(bucket,temporary_path,actor::text,'{"size":20971521,"mimetype":"application/pdf"}');
+        insert into public.regulatory_texts(category,attachment_path,attachment_name) values('transport',temporary_path,'Test.pdf');
+        raise exception 'Oversized attachment accepted';
+      exception when check_violation then null; end;
+      update public.regulatory_texts set title='  ',url='',attachment_path=first_path,attachment_name='Article.PDF' where id=file_text;
+      begin
+        insert into public.regulatory_reviews(text_id,has_updates,url_snapshot) values(file_text,false,'');
+        raise exception 'Attachment token can be omitted for an attached file';
+      exception when serialization_failure then null; end;
+      begin
+        insert into public.regulatory_reviews(text_id,has_updates,url_snapshot,attachment_path_snapshot,attachment_name_snapshot)
+          values(file_text,false,'',first_path,'Forged.pdf');
+        raise exception 'Client-supplied filename snapshot accepted';
+      exception when insufficient_privilege then null; end;
+      insert into public.regulatory_reviews(text_id,has_updates,url_snapshot,attachment_path_snapshot)
+        values(file_text,false,'',first_path) returning id into file_review;
+      update public.regulatory_texts set attachment_path=current_path,attachment_name='Article modifié.docx' where id=file_text;
+      begin
+        insert into public.regulatory_reviews(text_id,has_updates,url_snapshot,attachment_path_snapshot)
+          values(file_text,false,'',first_path);
+        raise exception 'Stale attachment certified';
+      exception when serialization_failure then null; end;
+      assert not public.delete_regulatory_text(file_text,'safety','Référence sans titre',''), 'Deletion ignored new attachment';
+      assert not public.delete_regulatory_text(file_text,'safety','Référence sans titre','',first_path), 'Deletion ignored replaced attachment';
+      begin
+        insert into public.regulatory_texts(category,attachment_path,attachment_name) values('safety',first_path,'Autre.pdf');
+        raise exception 'Reused reviewed file for another reference';
+      exception when insufficient_privilege then null; end;
+      perform set_config('storage.operation','storage.object.delete_many',true);
+      delete from storage.objects where bucket_id=bucket and name in (first_path,current_path);
+      get diagnostics affected=row_count; assert affected=0, 'Deleted a current or historical file';
+      perform set_config('storage.operation','',true);
+    elsif role_name in ('direction','armement') then
+      begin
+        insert into public.regulatory_texts(category,attachment_path,attachment_name) values('safety',staged_path,'Autre.pdf');
+        raise exception 'Linked another user’s upload';
+      exception when insufficient_privilege then null; end;
+      perform set_config('storage.operation','storage.object.delete_many',true);
+      delete from storage.objects where bucket_id=bucket and name=staged_path;
+      get diagnostics affected=row_count; assert affected=0, 'Another user’s upload was discarded';
+      perform set_config('storage.operation','',true);
+      -- A different manager can move the text without reuploading the file.
+      update public.regulatory_texts set category='transport',attachment_path=current_path where id=file_text;
+      get diagnostics affected=row_count; assert affected=1, 'Cannot move reference with attachment';
+      assert (select count(*)=2 from storage.objects where bucket_id=bucket and name in (first_path,current_path)), 'Move lost current or historical attachment';
+      execute 'reset role';
+      update public.role_module_permissions set is_visible=false where role_key=role_name and module_key='regulatoryTransport';
+      execute 'set local role authenticated';
+      assert not exists(select 1 from storage.objects where bucket_id=bucket and name in (first_path,current_path)), 'Moved files still use original category visibility';
+      execute 'reset role';
+      update public.role_module_permissions set is_visible=true where role_key=role_name and module_key='regulatoryTransport';
+      execute 'set local role authenticated';
+      update public.regulatory_texts set category='safety' where id=file_text;
+    end if;
+    assert exists(select 1 from public.regulatory_reviews where id=file_review and url_snapshot=''
+      and title_snapshot='Référence sans titre' and attachment_path_snapshot=first_path
+      and attachment_name_snapshot='Article.PDF'), 'File snapshot altered or missing';
+    assert (select count(*)=2 from storage.objects where bucket_id=bucket and name in (first_path,current_path,staged_path)), 'Wrong file visibility';
+    update storage.objects set metadata='{}' where bucket_id=bucket and name=current_path;
+    get diagnostics affected=row_count; assert affected=0, 'Published object editable';
+    if role_name in ('admin','direction','armement') then
+      insert into storage.objects(bucket_id,name,owner_id,metadata) values(bucket,temporary_path,actor::text,file_meta);
+      insert into public.regulatory_texts(category,attachment_path,attachment_name)
+        values('transport',temporary_path,'Données.csv') returning id into temporary_text;
+      update public.regulatory_texts set attachment_path=null,attachment_name=null where id=temporary_text;
+      begin
+        insert into public.regulatory_texts(category,attachment_path,attachment_name) values('transport',temporary_path,'Copie.csv');
+        raise exception 'Detached object reused for another reference';
+      exception when insufficient_privilege then null; end;
+      perform set_config('storage.operation','storage.object.delete_many',true);
+      delete from storage.objects where bucket_id=bucket and name=temporary_path;
+      get diagnostics affected=row_count; assert affected=1, 'Detached file cleanup failed';
+      temporary_path := company||'/transport/'||gen_random_uuid();
+      insert into storage.objects(bucket_id,name,owner_id,metadata) values(bucket,temporary_path,actor::text,file_meta);
+      delete from storage.objects where bucket_id=bucket and name=temporary_path;
+      get diagnostics affected=row_count; assert affected=1, 'Failed upload cleanup denied';
+      if role_name='admin' then
+        temporary_path := company||'/transport/'||gen_random_uuid();
+        insert into storage.objects(bucket_id,name,owner_id,metadata) values(bucket,temporary_path,actor::text,file_meta);
+        update public.regulatory_texts set attachment_path=temporary_path,attachment_name='Archive.ods' where id=temporary_text;
+        assert public.delete_regulatory_text(temporary_text,'transport','Référence sans titre','',temporary_path), 'Confirmed attachment removal failed';
+        delete from storage.objects where bucket_id=bucket and name=temporary_path;
+        get diagnostics affected=row_count; assert affected=0, 'Deleted archived file';
+      end if;
+      perform set_config('storage.operation','',true);
+      assert not exists(select 1 from storage.objects where bucket_id=bucket and name=temporary_path), 'Archived or detached file still accessible';
+    else
+      begin
+        insert into storage.objects(bucket_id,name,owner_id,metadata) values(bucket,temporary_path,actor::text,file_meta);
+        raise exception 'Crew uploaded a regulatory attachment';
+      exception when insufficient_privilege then null; end;
+    end if;
     -- Each independent account can set the same preferences without affecting the others.
     assert not exists(select 1 from public.regulatory_favorites), 'Another account’s favorites leaked';
     assert public.set_regulatory_favorite(safety_text,true), 'Cannot favorite a safety link';
@@ -201,6 +342,7 @@ begin
     assert public.regulatory_library_has_access('transport'), 'Hiding safety also hides transport';
     assert not exists(select 1 from public.regulatory_texts where id=safety_text), 'Hidden category references leaked';
     assert not exists(select 1 from public.regulatory_reviews where text_id=safety_text), 'Hidden category review history leaked';
+    assert not exists(select 1 from storage.objects where bucket_id=bucket and name in (first_path,current_path)), 'Hidden category attachment leaked';
     assert exists(select 1 from public.regulatory_reviews where text_id=transport_text), 'Transport history unavailable';
     assert not exists(select 1 from public.regulatory_favorites where text_id=safety_text), 'Hidden category favorite leaked';
     assert exists(select 1 from public.regulatory_favorites where text_id=transport_text), 'Accessible transport favorite lost';
@@ -222,6 +364,7 @@ begin
     execute 'set local role authenticated';
     assert not exists(select 1 from public.regulatory_texts), 'Hidden parent still exposes category references';
     assert not exists(select 1 from public.regulatory_reviews), 'Hidden parent still exposes review history';
+    assert not exists(select 1 from storage.objects where bucket_id=bucket), 'Hidden parent still exposes attachments';
     assert not exists(select 1 from public.regulatory_favorites), 'Hidden parent still exposes favorites';
     begin
       perform public.set_regulatory_favorite(transport_text,true);
@@ -272,6 +415,7 @@ begin
   execute 'set local role authenticated';
   assert not public.regulatory_library_has_access('safety'), 'Inactive membership grants access';
   assert not exists(select 1 from public.regulatory_texts), 'Inactive member reads references';
+  assert not exists(select 1 from storage.objects where bucket_id=bucket), 'Inactive member reads attachments';
   assert not exists(select 1 from public.regulatory_favorites), 'Inactive member reads favorites';
   begin
     perform public.set_regulatory_favorite(safety_text,true);
@@ -282,12 +426,14 @@ begin
   update public.profiles set active_company_id=foreign_company where id=actor;
   execute 'set local role authenticated';
   assert not exists(select 1 from public.regulatory_favorites), 'Preferences leaked across active companies';
+  assert not exists(select 1 from storage.objects where bucket_id=bucket and name in (first_path,current_path)), 'Foreign company reads attachments';
   assert public.set_regulatory_favorite(foreign_text,true), 'Cannot favorite a primary transport link';
   assert public.delete_regulatory_text(foreign_text,'transport','Foreign fixture','https://example.invalid/foreign'), 'Admin cannot delete the last primary transport link';
   assert not exists(select 1 from public.regulatory_texts where id=foreign_text), 'Primary still visible';
   insert into public.regulatory_texts(category,title,url,is_primary) values('transport','Replacement','https://example.invalid/replacement',true);
   execute 'reset role';
   execute 'set local role anon';
+  assert not exists(select 1 from storage.objects where bucket_id=bucket), 'Anonymous attachment access';
   begin
     perform public.set_regulatory_favorite(transport_text,true);
     raise exception 'Anonymous favorite allowed';
@@ -310,5 +456,5 @@ begin
   exception when insufficient_privilege then null; end;
   execute 'reset role';
 end $test$;
-select 'PASS: private favorites for all five roles; real Admin/Direction/Armement management and Marin/Capitaine shared read-only; admin-only link removal in both categories; retained reviews; cumulative company roles; category/parent visibility; tenant isolation; immutable server-stamped reviews; stale-source rejection and fresh-source validation; HTTPS guards' as result;
+select 'PASS: optional sources and private attachments; private favorites for all five roles; real Admin/Direction/Armement management and Marin/Capitaine shared read-only; admin-only link removal in both categories; retained reviews; cumulative company roles; category/parent visibility; tenant isolation; immutable server-stamped reviews; stale-source rejection and fresh-source validation; HTTPS guards' as result;
 rollback;

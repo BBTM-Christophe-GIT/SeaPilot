@@ -1,5 +1,10 @@
 -- Transactional role fixtures, no profile simulation or production writes.
 begin;
+set local time zone 'Europe/Paris';
+-- Historical project-files RLS checks these columns in the local bootstrap.
+-- Limit the missing grant and all synthetic Storage metadata to this transaction.
+grant select(bucket_name,object_path,company_id) on public.project_billing_documents to authenticated;
+select set_config('storage.allow_delete_query','true',true);
 create temporary table hr_action_test_roles(user_id uuid, role_key text);
 insert into hr_action_test_roles values
   ('79000000-0000-0000-0000-000000000201', 'admin'),
@@ -23,8 +28,8 @@ from hr_action_test_roles fixture cross join public.companies company where comp
 insert into public.people(company_id,user_id,first_name,last_name,active)
 select company.id,fixture.user_id,'RHAction',fixture.role_key,true
 from hr_action_test_roles fixture cross join public.companies company where company.code = 'bbtm';
-insert into public.hr_action_plans(company_id,person_id,kind,title,scheduled_on,location)
-select p.company_id,p.id,'medical_visit','Action fixture',current_date + 10,'Le Havre'
+insert into public.hr_action_plans(company_id,person_id,kind,title,scheduled_on,scheduled_end_on,location)
+select p.company_id,p.id,'medical_visit','Action fixture',current_date + 10,current_date + 12,'Le Havre'
 from public.people p join hr_action_test_roles fixture on fixture.user_id = p.user_id;
 create temporary table hr_action_test_scope(key text primary key,id bigint,company_id bigint);
 grant select on hr_action_test_scope to authenticated;
@@ -61,16 +66,105 @@ set local role authenticated;
 select set_config('request.jwt.claim.role','authenticated',true);
 do $$
 declare fixture record; person_value bigint; action_value bigint; affected integer; foreign_value bigint; foreign_company bigint;
+  company bigint; sailor bigint; file_path text; interview_path text; staged_path text; manager_path text;
+  bucket constant text := 'hr-action-attachments';
+  file_meta constant jsonb := '{"size":4096,"mimetype":"application/octet-stream"}';
 begin
-  for fixture in select * from hr_action_test_roles loop
+  for fixture in select * from hr_action_test_roles order by user_id loop
     perform set_config('request.jwt.claim.sub',fixture.user_id::text,true);
+    company := public.current_planning_company_id();
     person_value := public.current_person_id();
+    manager_path := company||'/'||person_value||'/'||gen_random_uuid();
     select id into action_value from public.hr_action_plans where person_id = person_value and title = 'Action fixture';
     assert action_value is not null, 'Each real profile reads own appointment';
+    assert exists(select 1 from public.hr_action_plans where id=action_value and scheduled_end_on=scheduled_on+2),
+      'Each profile reads the full appointment period';
     assert not exists(select 1 from public.hr_action_plans where title = 'Other company appointment'), 'Every profile is isolated from other company actions';
+    if fixture.role_key='admin' then
+      select id into strict sailor from public.people where user_id='79000000-0000-0000-0000-000000000204';
+      file_path := company||'/'||sailor||'/'||gen_random_uuid();
+      interview_path := company||'/'||sailor||'/'||gen_random_uuid();
+      staged_path := company||'/'||sailor||'/'||gen_random_uuid();
+      insert into storage.objects(bucket_id,name,owner_id,metadata) values
+        (bucket,file_path,fixture.user_id::text,file_meta),
+        (bucket,interview_path,fixture.user_id::text,file_meta),
+        (bucket,staged_path,fixture.user_id::text,file_meta);
+      begin
+        update public.hr_action_plans set attachment_path=file_path,attachment_name='Erreur.pdf' where id=action_value;
+        raise exception 'Personal file linked to another employee';
+      exception when check_violation then null; end;
+      update public.hr_action_plans set attachment_path=file_path,attachment_name='Convocation.pdf'
+        where person_id=sailor and title='Action fixture';
+      update public.hr_action_plans set attachment_path=interview_path,attachment_name='Entretien.docx'
+        where person_id=sailor and title='Private review action';
+      begin
+        update public.hr_action_plans set kind='training' where person_id=sailor and title='Private review action';
+        raise exception 'Changing type disclosed a private interview attachment';
+      exception when check_violation then null; end;
+      begin
+        insert into storage.objects(bucket_id,name,owner_id,metadata) values(bucket,manager_path,gen_random_uuid()::text,file_meta);
+        raise exception 'Forged attachment owner accepted';
+      exception when insufficient_privilege then null; end;
+      begin
+        insert into storage.objects(bucket_id,name,owner_id,metadata)
+          select bucket,company_id||'/'||id||'/'||gen_random_uuid(),fixture.user_id::text,file_meta
+          from hr_action_test_scope where key='other-person';
+        raise exception 'Foreign company upload accepted';
+      exception when insufficient_privilege then null; end;
+    end if;
+    assert not exists(select 1 from storage.objects where bucket_id=bucket and name=staged_path), 'Unlinked upload readable';
+    assert exists(select 1 from storage.objects where bucket_id=bucket and name=file_path), 'Visible appointment attachment missing';
+    assert exists(select 1 from storage.objects where bucket_id=bucket and name=interview_path)
+      = (fixture.role_key in ('admin','direction','marin')), 'Interview file visibility differs from the private appointment';
     if fixture.role_key in ('admin','direction','armement') then
       insert into public.hr_action_plans(person_id,kind,title,due_on,scheduled_on,location)
       values(person_value,'certificate','Managers can plan',current_date + 30,current_date + 10,'Formation Le Havre') returning id into action_value;
+      assert exists(select 1 from public.hr_action_plans where id=action_value and scheduled_end_on is null), 'Single date no longer supported';
+      update public.hr_action_plans set scheduled_end_on=scheduled_on where id=action_value;
+      update public.hr_action_plans set scheduled_end_on=scheduled_on+3 where id=action_value;
+      assert exists(select 1 from public.hr_action_plans where id=action_value and scheduled_end_on=current_date+13), 'Cannot change appointment duration';
+      begin
+        update public.hr_action_plans set scheduled_end_on=scheduled_on-1 where id=action_value;
+        raise exception 'End before start was accepted';
+      exception when check_violation then null; end;
+      begin
+        update public.hr_action_plans set status='cancelled',scheduled_on=null where id=action_value;
+        raise exception 'An end without a start was accepted';
+      exception when check_violation then null; end;
+      begin
+        update public.hr_action_plans set scheduled_end_on='infinity' where id=action_value;
+        raise exception 'Infinite date was accepted';
+      exception when check_violation then null; end;
+      begin
+        update public.hr_action_plans set scheduled_end_on='2026-02-30' where id=action_value;
+        raise exception 'Impossible calendar date was accepted';
+      exception when datetime_field_overflow then null; end;
+      update public.hr_action_plans set scheduled_end_on=null where id=action_value;
+      if fixture.role_key<>'admin' then
+        begin
+          update public.hr_action_plans set attachment_path=staged_path,attachment_name='Autre.pdf'
+            where person_id=sailor and title='Action fixture';
+          raise exception 'Attached another manager’s pending upload';
+        exception when insufficient_privilege then null; end;
+      end if;
+      begin
+        insert into storage.objects(bucket_id,name,owner_id,metadata)
+          values(bucket,manager_path,fixture.user_id::text,'{"size":20971521,"mimetype":"application/pdf"}');
+        update public.hr_action_plans set attachment_path=manager_path,attachment_name='Convocation.pdf' where id=action_value;
+        raise exception 'Oversized file accepted';
+      exception when check_violation then null; end;
+      insert into storage.objects(bucket_id,name,owner_id,metadata) values(bucket,manager_path,fixture.user_id::text,file_meta);
+      begin
+        update public.hr_action_plans set attachment_path=manager_path,attachment_name='interdit.exe' where id=action_value;
+        raise exception 'Invalid attachment extension allowed';
+      exception when check_violation then null; end;
+      update public.hr_action_plans set attachment_path=manager_path,attachment_name='Formation.pdf' where id=action_value;
+      update storage.objects set metadata='{}' where bucket_id=bucket and name=manager_path;
+      get diagnostics affected=row_count; assert affected=0, 'Published attachment changed';
+      perform set_config('storage.operation','storage.object.delete_many',true);
+      delete from storage.objects where bucket_id=bucket and name=manager_path;
+      get diagnostics affected=row_count; assert affected=0, 'Linked attachment deleted';
+      perform set_config('storage.operation','',true);
       begin
         update public.hr_action_plans set scheduled_on = null where id = action_value;
         raise exception 'Incomplete planned booking was accepted';
@@ -114,14 +208,23 @@ begin
       delete from public.hr_action_plans where id = action_value;
       get diagnostics affected = row_count;
       assert affected = 1, 'Managers delete an appointment';
+      perform set_config('storage.operation','storage.object.delete_many',true);
+      delete from storage.objects where bucket_id=bucket and name=manager_path;
+      get diagnostics affected=row_count; assert affected=1, 'Unlinked attachment cleanup denied';
+      perform set_config('storage.operation','',true);
     else
+      begin
+        insert into storage.objects(bucket_id,name,owner_id,metadata) values(bucket,manager_path,fixture.user_id::text,file_meta);
+        raise exception 'Crew uploaded an appointment attachment';
+      exception when insufficient_privilege then null; end;
       begin
         insert into public.hr_action_plans(person_id,kind,title,scheduled_on,location)
         values(person_value,'certificate','Forbidden',current_date + 10,'Le Havre');
         raise exception 'Restricted profile inserted an appointment';
       exception when insufficient_privilege then null;
       end;
-      update public.hr_action_plans set location = 'Forbidden' where id = action_value;
+      update public.hr_action_plans set location = 'Forbidden',scheduled_end_on=current_date+13,
+        attachment_path=null,attachment_name=null where id = action_value;
       get diagnostics affected = row_count;
       assert affected = 0, 'Marin and Capitaine cannot edit appointments';
       delete from public.hr_action_plans where id = action_value;
@@ -132,7 +235,8 @@ begin
       end if;
       if fixture.role_key = 'capitaine' then
         assert exists(select 1 from public.hr_action_plans a join public.people p on p.id = a.person_id
-          where p.user_id = '79000000-0000-0000-0000-000000000204' and a.title = 'Action fixture'), 'Captain reads same-watch teammate appointment';
+          where p.user_id = '79000000-0000-0000-0000-000000000204' and a.title = 'Action fixture'
+            and a.scheduled_end_on=a.scheduled_on+2 and a.attachment_path=file_path), 'Captain reads same-watch teammate appointment';
         assert not exists(select 1 from public.hr_action_plans a join public.people p on p.id = a.person_id
           where p.user_id = '79000000-0000-0000-0000-000000000202' and a.title = 'Action fixture'), 'Captain cannot read unrelated employee appointment';
         assert not exists(select 1 from public.hr_action_plans where title = 'Private review action'), 'Captain watch access does not disclose private review planning';
@@ -150,5 +254,5 @@ begin
 end;
 $$;
 reset role;
-select 'PASS: RH action manager CRUD, real completion, company/document isolation and real Marin/Capitaine watch boundaries' as result;
+select 'PASS: RH appointment periods, private files, manager CRUD, completion, tenant/document isolation and real Marin/Capitaine watch boundaries' as result;
 rollback;

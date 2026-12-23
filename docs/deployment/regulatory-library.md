@@ -2,7 +2,15 @@
 
 The `regulatoryLibrary` navigation module has two category modules: `regulatorySafety` (Sécurité Maritime) and `regulatoryTransport` (Code des Transports). Each is visible by default to Admin, Direction, Armement, Capitaine and Marin; Administration can change this matrix. Database access requires both the parent and the corresponding category to be visible through the roles held in the active company, plus active company membership. Parent, category and manager rights accumulate independently across these company roles, matching the navigation permission matrix; roles held only in another company cannot grant rights here.
 
-Admin, Direction and Armement can add or edit HTTPS references and record manual reviews. Capitaine and Marin read references and review history. These rights are enforced in RLS for actual authenticated accounts, independently of the application's profile preview.
+Admin, Direction and Armement can add or edit references and record manual reviews. Capitaine and Marin read references and review history. These rights are enforced in RLS for actual authenticated accounts, independently of the application's profile preview.
+
+## Optional files and links in SeaPilot 3.165.0
+
+Apply the `regulatory_attachments` migration after personal favorites and before deploying the client. A reference can contain a title, an HTTPS link, an attachment, any combination of these or none. The page selects the category. A missing title falls back to the file name, the domain or **Référence sans titre**. The official reference keeps its existing title and URL while allowing a file to be attached.
+
+The private `regulatory-attachments` bucket accepts one file per reference up to 20 MiB. The editor supports PDF, PNG, JPEG, WebP, Word, Excel, PowerPoint, ODT, ODS, TXT and CSV. The app downloads the private bytes using the signed-in user's session. A new upload receives a unique path under the company and category. Only the uploader can bind it, and storage policies prevent its reuse or deletion while referenced. A failed save attempts to discard the unused upload.
+
+The review guard checks the expected URL including an empty string and the attachment path, then records both plus the file name. Replacing the link or file requires a fresh review. Previous files remain downloadable from the history while the reference is accessible. Administrative deletion also checks the confirmed attachment path. The preview keeps files in memory only. Verify using `supabase/tests/regulatory_library_access_test.sql`. Keep the migration and private objects if rolling back the client. Older clients assume every source has a URL, so avoid reverting to them after saving a file-only reference.
 
 ## Personal favorites in SeaPilot 3.164.0
 

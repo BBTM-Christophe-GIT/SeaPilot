@@ -44,7 +44,15 @@ Les notes sont des indices de suivi de 0 à 100, pas des certifications régleme
 | Pharmacie | Péremption 30 %, seuils de stock 30 %, données vérifiables (quantités et dates) 20 %, justificatifs de contrôle 20 %. Les formats de quantité inconnus restent à vérifier. |
 | Exercices | Un incendie et un abandon par marin et par mois ; chaque autre exercice actif une fois par bimestre fixe (janvier–février, etc.), dès un jour de présence à bord. Population reconstituée quotidiennement depuis le Planning, bordées et remplacements inclus. La note compte les obligations closes remplies ; les périodes ouvertes restent à organiser. Le détail affiche les présents d’une date, les marins distincts du mois et les journées de présence. Les TBT sont un complément hors score. |
 
-Pour les RH, un rendez-vous de renouvellement doit avoir une date future, un lieu et être prévu avant l’échéance pour créditer l’anticipation. Une réservation ou une action terminée ne prolonge jamais le document : le justificatif et la nouvelle validité restent à enregistrer dans RH. Les actions terminées, planifiées et annulées sont persistées dans `hr_action_plans`.
+Pour les RH, le radar tient compte des rendez-vous à venir ou en cours avec un lieu et un début au plus tard le jour de l’échéance. Le dernier jour est inclus. Sans date de fin, le rendez-vous dure une journée. L’échéance du document reste indépendante et sa prolongation nécessite toujours un nouveau justificatif et une nouvelle validité dans RH.
+
+## Rendez-vous de la fiche RH en 3.165.0
+
+Déployer la migration `hr_appointment_date_range` avant le client. Elle ajoute `scheduled_end_on` à `hr_action_plans`, conserve les dates existantes et aligne le calcul SQL de `private.radar_hr_scores` sur celui du radar détaillé. La date de fin facultative exige une date de début antérieure ou égale. La réalisation reste distincte.
+
+Les liens du radar avec `actions=1` ouvrent **Actions et rendez-vous** dans la fiche du marin. Cette section reprend la visibilité de **Documents**. Les nouveaux rendez-vous proposent Sophie HAMEL comme responsable modifiable. L’édition conserve le responsable enregistré. Chaque action peut recevoir une pièce jointe de 20 Mo maximum dans le compartiment privé `hr-action-attachments`. La lecture dépend des droits sur le rendez-vous et les pièces des entretiens annuels restent soumises à leurs restrictions propres.
+
+Contrôler les droits et la prise en compte des périodes avec `supabase/tests/hr_action_planning_test.sql` et `supabase/tests/radar_hr_aggregates_test.sql`. En cas de retour à la version précédente, conserver les colonnes et les fichiers privés. L’ancien client ne présente que la date de début.
 
 Un entretien est réalisé lorsqu’un compte rendu est validé par le manager ou archivé, ou lorsqu’une réalisation explicite est enregistrée. Une date d’échéance, un questionnaire remis et un créneau passé ne prouvent pas la réalisation. Un entretien planifié reçoit un crédit partiel de 50 %. Les rendez-vous existants restent gérés par le module Entretiens, sans duplication automatique.
 

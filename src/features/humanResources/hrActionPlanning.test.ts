@@ -17,6 +17,18 @@ describe('RH shared action planning', () => {
     expect(hrActionIssues({ ...input, scheduledOn: '2026-02-30' }, '2026-11-01')).toContain('Saisissez une date valide.');
   });
 
+  it('accepts single-day and inclusive multi-day bookings, rejecting invalid ranges', () => {
+    expect(hrActionIssues({ ...input, scheduledEndOn: input.scheduledOn })).toEqual([]);
+    expect(hrActionIssues({ ...input, scheduledEndOn: '2026-11-15' })).toContain('La date de fin ne peut pas précéder la date de début.');
+    expect(hrActionIssues({ ...input, scheduledEndOn: '2026-11-31' })).toContain('Saisissez une date valide.');
+    expect(hrActionIssues({ ...input, status: 'cancelled', scheduledOn: '', scheduledEndOn: '2026-11-19' })).toHaveLength(1);
+    const ongoing = { ...input, id: 2, scheduledEndOn: '2026-11-20' };
+    expect(hrActionIsBooked(ongoing, '2026-11-20')).toBe(true);
+    expect(hrActionIsOverdue(ongoing, '2026-11-20')).toBe(false);
+    expect(hrActionIsOverdue(ongoing, '2026-11-21')).toBe(true);
+    expect(hrActionIsOverdue({ ...ongoing, dueOn: '2026-11-18' }, '2026-11-19')).toBe(true);
+  });
+
   it('does not accept future or unproven completion', () => {
     expect(hrActionIssues({ ...input, status: 'completed' }, '2026-11-01')).toContain('Renseignez la date de réalisation.');
     expect(hrActionIssues({ ...input, status: 'completed', completedOn: '2026-11-02' }, '2026-11-01')).toContain('Une réalisation ne peut pas être datée dans le futur.');
@@ -57,14 +69,15 @@ describe('RH shared action planning', () => {
   it('writes the appointment only, without modifying a certificate validity', async () => {
     const insert = vi.fn(() => ({ select: () => ({ single: () => Promise.resolve({ data: {
       id: 3, person_id: 2, document_id: 8, kind: input.kind, title: input.title, status: input.status,
-      due_on: input.dueOn, scheduled_on: input.scheduledOn, completed_on: null,
+      due_on: input.dueOn, scheduled_on: input.scheduledOn, scheduled_end_on: '2026-11-19', completed_on: null,
       location: input.location, owner_name: input.ownerName, notes: input.notes,
     }, error: null }) }) }));
     const from = vi.fn(() => ({ insert }));
-    const saved = await saveHrAction({ from } as unknown as SupabaseClient, input);
+    const saved = await saveHrAction({ from } as unknown as SupabaseClient, { ...input, scheduledEndOn: '2026-11-19' });
     expect(saved.documentId).toBe(8);
+    expect(saved.scheduledEndOn).toBe('2026-11-19');
     expect(from).toHaveBeenCalledOnce();
     expect(from).toHaveBeenCalledWith('hr_action_plans');
-    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ due_on: '2026-12-31', scheduled_on: '2026-11-16', completed_on: null }));
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ due_on: '2026-12-31', scheduled_on: '2026-11-16', scheduled_end_on: '2026-11-19', completed_on: null }));
   });
 });

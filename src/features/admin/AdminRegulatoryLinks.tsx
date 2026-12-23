@@ -14,6 +14,21 @@ interface AdminRegulatoryLinksProps {
   categories: RegulatoryCategory[];
 }
 
+function RegulatorySource({ text, confirming = false }: { text: RegulatoryText; confirming?: boolean }) {
+  return (
+    <div className="admin-regulatory__source">
+      {text.is_primary && <small>Source principale</small>}
+      {text.url && !confirming ? (
+        <a href={text.url} target="_blank" rel="noopener noreferrer">
+          {text.title} <ExternalLink size={14} aria-hidden="true" />
+        </a>
+      ) : <strong>{text.title}</strong>}
+      {text.url && <small>{text.url}</small>}
+      {text.attachment_name && <small>Pièce jointe · {text.attachment_name}</small>}
+    </div>
+  );
+}
+
 export function AdminRegulatoryLinks({ client, previewMode, categories }: AdminRegulatoryLinksProps) {
   const [category, setCategory] = useState(categories[0]);
   const [texts, setTexts] = useState<RegulatoryText[] | null>(null);
@@ -93,13 +108,7 @@ export function AdminRegulatoryLinks({ client, previewMode, categories }: AdminR
           <ul aria-label={REGULATORY_CATEGORY_LABELS[category]}>
             {links.map((text) => (
               <li key={text.id}>
-                <div className="admin-regulatory__source">
-                  {text.is_primary && <small>Source principale</small>}
-                  <a href={text.url} target="_blank" rel="noopener noreferrer">
-                    {text.title} <ExternalLink size={14} aria-hidden="true" />
-                  </a>
-                  <small>{text.url}</small>
-                </div>
+                <RegulatorySource text={text} />
                 <button type="button" className="sp-button admin-regulatory__remove"
                   aria-label={`Supprimer le lien ${text.title}`}
                   onClick={() => { setFailure(null); setNotice(''); setPending(text); }}>
@@ -124,10 +133,7 @@ export function AdminRegulatoryLinks({ client, previewMode, categories }: AdminR
               )}
             </div>
           )}>
-          <div className="admin-regulatory__source">
-            <strong>{pending.title}</strong>
-            <small>{pending.url}</small>
-          </div>
+          <RegulatorySource text={pending} confirming />
           <p>{previewMode ? 'Ce lien sera retiré de la démonstration uniquement.'
             : 'Le lien disparaîtra de la bibliothèque et du carnet de veille pour toute la société. Les revues passées seront conservées mais ne seront plus affichées.'}</p>
           {failure && <p className="form-error" role="alert">{failure.message}</p>}
