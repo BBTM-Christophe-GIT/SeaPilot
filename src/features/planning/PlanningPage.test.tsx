@@ -334,6 +334,7 @@ function createClient(options: {
   createdBoardRow?: unknown;
   genericCrewRows?: GenericCrewRowData[];
   planningAudits?: unknown[];
+  hrTrainings?: unknown[];
   vesselResponses?: Array<{ data: unknown[] | null; error: unknown }>;
   auxiliaryResponses?: Partial<Record<AuxiliaryResource, Array<AuxiliaryResponse | Promise<AuxiliaryResponse>>>>;
 } = {}) {
@@ -518,6 +519,9 @@ function createClient(options: {
     }
     if (functionName === 'planning_audits_overview') {
       return nextAuxiliaryResponse('audits', options.planningAudits);
+    }
+    if (functionName === 'planning_hr_trainings') {
+      return { order: () => ({ range: async () => ({ data: options.hrTrainings ?? [] }) }) };
     }
     if (functionName === 'planning_assignment_overview_with_revisions') {
       return Promise.resolve({ data: options.assignments ?? [assignmentOverviewRow], error: null });
@@ -802,6 +806,36 @@ describe('PlanningPage cockpit', () => {
     expect(screen.getByRole('dialog', { name: 'Visite de certificat' })).toHaveTextContent('09:00');
     unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it('renders the training title on fleet and crew cells, moving then removing it on refresh', async () => {
+    const user = userEvent.setup();
+    const hrTrainings = [{ id: 33, person_id: 11, title: 'Recyclage CFBS', starts_on: '2026-07-02', ends_on: '2026-07-04' }];
+    const { client, rpc } = createClient({ hrTrainings, assignments: [assignmentOverviewRow], days: [], periods: [] });
+    render(<PlanningPage client={client as never} roles={['admin']} />);
+    const cell = await screen.findByRole('button', { name: /Formation · Recyclage CFBS · Paul DURAND, du 02\/07\/2026 au 04\/07\/2026/ });
+    expect(cell).toHaveTextContent('Recyclage CFBS');
+    expect(cell).toHaveClass('is-training');
+    expect(cell.style.gridColumn).toContain('span 3');
+    expect(cell.style.gridRow).toBe('2');
+    expect(cell.closest('.planning-timeline-row')?.querySelector('.planning-crew-bar')).toBeTruthy();
+    await user.click(cell);
+    expect(within(screen.getByRole('dialog', { name: 'Formation' })).getByText('Recyclage CFBS')).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Équipages' }));
+    expect(screen.getAllByRole('button', { name: /Formation · Recyclage CFBS/ })).toHaveLength(1);
+    hrTrainings[0] = { ...hrTrainings[0], title: 'Stage radar', starts_on: '2026-06-30', ends_on: '2026-06-30' };
+    await user.click(screen.getByRole('button', { name: 'Actualiser' }));
+    const moved = await screen.findByRole('button', { name: /Formation · Stage radar .*le 30\/06\/2026/ });
+    expect(moved.style.gridColumn).toContain('span 1');
+    expect(moved).toHaveTextContent('Stage radar');
+    expect(screen.queryByText('Recyclage CFBS')).toBeNull();
+    hrTrainings.pop();
+    await user.click(screen.getByRole('button', { name: 'Actualiser' }));
+    await waitFor(() => expect(screen.queryByText('Stage radar')).toBeNull());
+    expect(rpc.mock.calls.filter(([name]) => name === 'planning_hr_trainings')).toHaveLength(3);
+    expect(rpc).not.toHaveBeenCalledWith('apply_planning_grid_cells', expect.anything());
   });
 
   it('shows all audit kinds for a vessel with no crew and refreshes rescheduled dates without duplicates', async () => {

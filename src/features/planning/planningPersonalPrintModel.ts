@@ -95,9 +95,15 @@ export function buildPlanningPersonalPrintMonths({
     labels.set(key, notation);
   }
 
+  function addPeriod(startsOn: string, endsOn: string, notation: PlanningPrintNotation) {
+    const start = startsOn < range.start ? range.start : startsOn;
+    const end = endsOn > range.end ? range.end : endsOn;
+    for (let date = start; date <= end; date = addPlanningDays(date, 1)) addNotation(date, notation);
+  }
+
   // Scope first: imported planning entries can contain identical crew names.
   const events = getAllPlanningCrewEvents({
-    ...overview,
+    vessels: overview.vessels,
     assignments: overview.assignments.filter((record) => record.crewPersonId === personId),
     annualReviews: overview.annualReviews?.filter((record) => record.employeePersonId === personId),
     days: overview.days.filter((record) => record.personId === personId),
@@ -116,16 +122,14 @@ export function buildPlanningPersonalPrintMonths({
     }
   }
 
+  for (const training of overview.hrTrainings ?? []) {
+    if (training.personId !== personId) continue;
+    addPeriod(training.startsOn, training.endsOn, { label: training.title, tone: 'training' });
+  }
+
   for (const absence of absences) {
-    if (
-      absence.personId !== personId
-      || (absence.status !== 'approved' && absence.status !== 'requested')
-      || !rangesOverlap(absence.startsOn, absence.endsOn, range.start, range.end)
-    ) continue;
-    const start = absence.startsOn < range.start ? range.start : absence.startsOn;
-    const end = absence.endsOn > range.end ? range.end : absence.endsOn;
-    const notation = absenceNotation(absence);
-    for (let date = start; date <= end; date = addPlanningDays(date, 1)) addNotation(date, notation);
+    if (absence.personId !== personId || (absence.status !== 'approved' && absence.status !== 'requested')) continue;
+    addPeriod(absence.startsOn, absence.endsOn, absenceNotation(absence));
   }
 
   const months: PlanningPersonalPrintMonth[] = [];

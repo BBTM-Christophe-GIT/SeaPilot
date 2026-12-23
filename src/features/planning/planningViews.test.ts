@@ -39,6 +39,32 @@ const overview: PlanningOverview = {
 const range = { start: '2026-07-06', end: '2026-07-19' };
 const emptyFilters = { vesselName: '', personName: '', eventType: '', status: '', responsible: '' };
 
+describe('planning rows with training appointments', () => {
+  const training = { id: 1, personId: 10, title: 'Stage radar', startsOn: '2026-07-07', endsOn: '2026-07-08', status: 'Formation' } as const;
+  const days = buildPlanningTimeline('2026-07-08', 'day');
+
+  it('keeps an unassigned person visible without creating an assignment or inventing a vessel', () => {
+    const data = { ...overview, hrTrainings: [training], periods: [], assignments: [], days: [] };
+    const rows = buildPlanningCrewRows(data, days, emptyFilters);
+    expect(rows).toMatchObject([{ personId: 10, vesselId: null, events: [], hrTrainings: [training] }]);
+    expect(getAllPlanningCrewEvents(data)).toEqual([]);
+    expect(buildPlanningCrewRows(data, days, { ...emptyFilters, vesselName: 'SUROIT' })).toEqual([]);
+    expect(buildPlanningCrewRows(data, days, { ...emptyFilters, personName: 'Autre marin' })).toEqual([]);
+    expect(buildPlanningCrewLanes(data, range, { ...emptyFilters, status: 'Formation' }, 'people'))
+      .toMatchObject([{ personId: 10, events: [], hrTrainings: [training] }]);
+  });
+
+  it('respects vessel and type filters without losing the training when the assignment is filtered out', () => {
+    const data = { ...overview, hrTrainings: [training] };
+    const filters = { ...emptyFilters, eventType: 'training', status: 'Formation', vesselName: 'COTENTIN' };
+    expect(buildPlanningCrewLanes(data, range, filters, 'teams'))
+      .toMatchObject([{ personId: 10, watchGroup: 'Bordée 1', events: [], hrTrainings: [training] }]);
+    expect(buildPlanningCrewLanes(data, range, { ...filters, vesselName: 'SUROIT' }, 'people')).toEqual([]);
+    expect(buildPlanningCrewRows(data, days, emptyFilters).filter(item => item.hrTrainings))
+      .toMatchObject([{ personId: 10, vesselId: 1, hrTrainings: [training] }]);
+  });
+});
+
 function dailyState(id: number, workDate: string, sailorStatus: string, assignmentId = 100): PlanningOverview['days'][number] {
   return { ...overview.days[0], id, personId: 10, crewName: 'Paul DURAND', workDate, sailorStatus,
     slot365: `assignment:${assignmentId}`, sourceLabel: 'seapilot-assignment-note' };

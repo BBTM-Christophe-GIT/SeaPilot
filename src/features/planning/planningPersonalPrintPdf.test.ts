@@ -2,10 +2,34 @@
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it } from 'vitest';
 import { daysBetween, shiftPlanningMonths } from './planningDates';
-import type { PlanningPersonalPrintMonth } from './planningPersonalPrintModel';
+import { buildPlanningPersonalPrintMonths, type PlanningPersonalPrintMonth } from './planningPersonalPrintModel';
 import { generatePlanningPersonalPrintPdf } from './planningPersonalPrintPdf';
+import { createPlanningPreviewOverview } from './planningPreviewData';
 
 describe('generatePlanningPersonalPrintPdf', () => {
+  it('shows the shared preview training and its legend alongside the vessel in the sailor’s PDF', async () => {
+    const overview = createPlanningPreviewOverview('2027-01-10');
+    const range = { start: '2027-01-01', end: '2027-01-31' };
+    const months = buildPlanningPersonalPrintMonths({ overview, personId: 102, absences: [], range });
+    expect(months[0].groups).toContainEqual({
+      label: 'CFBS', tone: 'training', startDay: 10, endDay: 14, track: 1,
+    });
+    const blob = await generatePlanningPersonalPrintPdf({
+      personName: 'Pierre HARACHE', startsOn: range.start, endsOn: range.end, months,
+    });
+    const task = getDocument({ data: new Uint8Array(await blob.arrayBuffer()), useSystemFonts: true });
+    try {
+      const page = await (await task.promise).getPage(1);
+      const content = await page.getTextContent();
+      const text = content.items.map((item) => 'str' in item ? item.str : '').join(' ');
+      expect(text).toContain('GOURY');
+      expect(text).toContain('Formation');
+      expect(text.match(/CFBS/g)).toHaveLength(1);
+    } finally {
+      await task.destroy();
+    }
+  });
+
   it('keeps 12 months and full labels on one landscape A4 page', async () => {
     const startsOn = '2026-12-01';
     const endsOn = '2027-11-30';

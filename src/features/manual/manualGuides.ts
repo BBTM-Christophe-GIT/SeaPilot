@@ -320,6 +320,7 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
     steps: [
       { title: 'Choisir le navire et la période', detail: 'Votre navire d’affectation du jour est sélectionné à l’ouverture. Utilisez le filtre pour choisir un autre navire ou Tous les navires, puis les commandes de date pour consulter la période souhaitée.' },
       { title: 'Consulter une affectation', detail: 'Ouvrez les informations proposées sur une période pour vérifier le navire, le projet et les dates.' },
+      { title: 'Retrouver une formation', detail: 'Dans Flotte ou Équipages, repérez les cellules bleues sur la ligne du collaborateur. Sélectionnez le titre pour lire l’intitulé complet et les dates. Si une affectation occupe déjà ces jours, la formation apparaît juste en dessous. Le planning individuel imprimé reprend également ces dates.' },
       { title: 'Lire le nom complet d’une mission', detail: 'Dans la vue Flotte ou Projet, le nom complet d’une mission d’une journée s’affiche sous sa barre colorée et peut déborder sur les colonnes voisines. Si deux noms se chevauchent, la mission suivante descend d’une ligne avec sa barre.' },
       { title: 'Demander des congés ou des RTT', detail: 'Cliquez sur Demander des congés. Vérifiez votre nom et votre solde, choisissez le type Congés ou RTT, renseignez les dates de début et de fin et un motif si nécessaire, puis cliquez sur Envoyer la demande.' },
       { title: 'Suivre la décision', detail: 'Consultez le statut de votre demande. Une demande en attente n’est pas encore une absence approuvée.' },
@@ -332,6 +333,7 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
     access: 'Le Marin accède à sa propre fiche et peut modifier les informations personnelles autorisées. Le Capitaine peut aussi ajouter des documents dans son dossier et ceux de sa bordée ; les autres actions de gestion restent réservées aux profils habilités.',
     steps: [
       { title: 'Consulter votre fiche', detail: 'Parcourez les onglets de votre profil pour vérifier vos coordonnées, vos informations professionnelles et vos documents.' },
+      { title: 'Afficher une formation dans le planning', detail: 'Dans Actions et rendez-vous, choisissez Formation ou Brevet / certificat. Saisissez l’intitulé à afficher et les dates du rendez-vous, puis enregistrez. Le Planning affiche le statut Formation jusqu’à la date de fin incluse. Si le planning est déjà ouvert, cliquez sur Actualiser après une modification ou une annulation.' },
       { title: 'Mettre à jour vos informations', detail: 'Cliquez sur Modifier la fiche RH, corrigez les champs disponibles, puis cliquez sur Enregistrer la fiche.' },
       { title: 'Vérifier vos brevets et visites médicales', detail: 'Consultez les documents et leurs échéances. Transmettez les nouveaux justificatifs au service chargé de les enregistrer.' },
       { title: 'Consulter les actions et rendez-vous', detail: 'Dans la fiche du marin, ouvrez Actions et rendez-vous juste sous Identité & poste. Sélectionnez le nom de la pièce jointe pour télécharger une convocation. Les entretiens annuels restent gérés dans Entretiens.' },

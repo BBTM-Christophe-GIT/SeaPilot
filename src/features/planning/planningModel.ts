@@ -1,4 +1,5 @@
 import { comparePlanningRevision } from './planningSourcePriority';
+import { planningTrainingsByPerson, type PlanningHrTraining } from './planningHrTrainings';
 import { genericCrewEvents, type GenericCrewRow } from './planningGenericCrew';
 import {
   PLANNING_ASSIGNMENT_NOTE_SOURCE,
@@ -79,6 +80,7 @@ export interface PlanningCrewEvent {
 }
 
 export interface PlanningCrewRow {
+  hrTrainings?: PlanningHrTraining[];
   genericRow?: GenericCrewRow;
   key: string;
   type: 'vessel' | 'board' | 'person';
@@ -792,6 +794,30 @@ export function buildPlanningCrewRows(
             });
         });
     });
+  // A course belongs to a person across their watches. Never create a vessel
+  // assignment to make an otherwise unassigned colleague visible.
+  const trainings = planningTrainingsByPerson(overview.hrTrainings, range, filters);
+  if (trainings.size) {
+    const displayed = new Set<number>();
+    for (const row of rows) {
+      if (row.personId === null || !trainings.has(row.personId)) continue;
+      row.hrTrainings = trainings.get(row.personId);
+      displayed.add(row.personId);
+    }
+    if (!filters.vesselName) {
+      for (const person of overview.people) {
+        if (displayed.has(person.id) || !trainings.has(person.id)) continue;
+        const label = formatPlanningPerson(person);
+        if (filters.personName && label !== filters.personName) continue;
+        rows.push({
+          key: `hr-training-person-${person.id}`, type: 'person', personId: person.id, label,
+          vessel: '', vesselKey: '', vesselId: null, board: '', boardKey: '', boardRowId: null,
+          functionLabel: person.functionLabel, hasAnyRecords: true, events: [], projects: [],
+          hrTrainings: trainings.get(person.id),
+        });
+      }
+    }
+  }
   return rows;
 }
 

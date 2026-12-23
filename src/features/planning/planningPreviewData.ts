@@ -276,6 +276,14 @@ export function createPlanningPreviewOverview(anchorDate: string): PlanningOverv
       medicalUnfit: false,
       fileUrl: '',
     }],
+    hrTrainings: [{
+      id: 9951,
+      personId: 102,
+      title: 'CFBS',
+      status: 'Formation',
+      startsOn: anchorDate,
+      endsOn: addPlanningDays(anchorDate, 4),
+    }],
     annualReviews: [{
       id: 9901,
       employeePersonId: 101,
