@@ -10,13 +10,11 @@ import {
 import type { fetchMaradSnapshot, MaradVessel } from './maradQueries';
 
 type SnapshotResult = Exclude<Awaited<ReturnType<typeof fetchMaradSnapshot>>, { status: 'rate_limited' }>;
-type ReadySource<Source> = Extract<Source, { status: 'ready' }>;
+type ReadingSource = MaradSnapshot['jobs'] | MaradSnapshot['parts'];
 
 interface VesselReading {
-  latest: SnapshotResult;
-  retainedJobs?: ReadySource<MaradSnapshot['jobs']>;
-  retainedParts?: ReadySource<MaradSnapshot['parts']>;
-  lastReadAt?: string;
+  latest?: SnapshotResult;
+  displayed?: MaradSnapshot;
 }
 
 export type MaradVesselReadings = Partial<Record<number, VesselReading>>;
@@ -55,24 +53,28 @@ interface Metric<Summary> {
 }
 
 export function updateMaradVesselReading(latest: SnapshotResult, previous?: VesselReading): VesselReading {
-  if (latest.status !== 'ready') return { latest };
-  const prior = displayedSnapshot(previous);
+  if (latest.status === 'forbidden') return { latest };
+  const prior = previous?.displayed;
+  if (latest.status !== 'ready') return { latest, displayed: prior };
+  const checkedAt = latest.jobs.status === 'ready' || latest.parts.status === 'ready'
+    ? latest.checkedAt : prior?.checkedAt ?? latest.checkedAt;
   return {
     latest,
-    retainedJobs: latest.jobs.status !== 'ready' && prior?.jobs.status === 'ready' ? prior.jobs : undefined,
-    retainedParts: latest.parts.status !== 'ready' && prior?.parts.status === 'ready' ? prior.parts : undefined,
-    lastReadAt: latest.jobs.status === 'ready' || latest.parts.status === 'ready' ? latest.checkedAt : previous?.lastReadAt,
+    displayed: {
+      ...latest,
+      checkedAt,
+      jobs: latest.jobs.status !== 'ready' && prior?.jobs.status === 'ready' ? prior.jobs : latest.jobs,
+      parts: latest.parts.status !== 'ready' && prior?.parts.status === 'ready' ? prior.parts : latest.parts,
+    },
   };
 }
 
-function displayedSnapshot(reading?: VesselReading): MaradSnapshot | null {
-  if (reading?.latest.status !== 'ready') return null;
-  if (!reading.retainedJobs && !reading.retainedParts) return reading.latest;
-  return {
-    ...reading.latest,
-    jobs: reading.retainedJobs ?? reading.latest.jobs,
-    parts: reading.retainedParts ?? reading.latest.parts,
-  };
+export function savedMaradVesselReadings(snapshots: MaradSnapshot[]): MaradVesselReadings {
+  return Object.fromEntries(snapshots.map((snapshot) => [snapshot.vesselId, { displayed: snapshot }]));
+}
+
+function isSavedSource(source?: ReadingSource) {
+  return source?.status === 'ready' && source.rows === undefined;
 }
 
 function formatScore(value: number | null): string {
@@ -87,27 +89,42 @@ export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel
   history: ReactNode;
 }) {
   const displayed = useMemo(() => (
-    vessels.map((vessel) => ({ vessel, snapshot: displayedSnapshot(readings[vessel.id]) }))
+    vessels.map((vessel) => ({ vessel, snapshot: readings[vessel.id]?.displayed }))
   ), [readings, vessels]);
   const snapshots = displayed.flatMap(({ snapshot }) => snapshot ? [snapshot] : []);
   const expected = vessels.length;
   const { jobs, parts, jobsRead, partsRead } = summarizeMaradSnapshots(snapshots);
   const { score, jobsScore, partsScore } = combineMaradMaintenance(snapshots, expected);
   const partial = jobsRead < expected || partsRead < expected;
-  const retained = vessels.some(({ id }) => Boolean(readings[id]?.retainedJobs || readings[id]?.retainedParts));
-  const lastCheckedAt = Math.max(0, ...vessels.map(({ id }) => Date.parse(readings[id]?.lastReadAt ?? '') || 0));
-  const { jobsRows, partsRows, jobsRecords, partsRecords } = useMemo(() => {
+  const saved = snapshots.some(({ jobs, parts }) => isSavedSource(jobs) || isSavedSource(parts));
+  const retained = vessels.some(({ id }) => {
+    const reading = readings[id];
+    if (!reading?.latest || !reading.displayed) return false;
+    const live = reading.latest.status === 'ready' ? reading.latest : undefined;
+    return (reading.displayed.jobs.status === 'ready' && live?.jobs.status !== 'ready')
+      || (reading.displayed.parts.status === 'ready' && live?.parts.status !== 'ready');
+  });
+  const lastCheckedAt = Math.max(0, ...snapshots
+    .filter(({ jobs, parts }) => jobs.status === 'ready' || parts.status === 'ready')
+    .map(({ checkedAt }) => Date.parse(checkedAt)));
+  const { jobsRows, partsRows, jobsRecords, partsRecords, jobsDetails, partsDetails } = useMemo(() => {
     const jobsRows: MaradRecordEntry[] = [];
     const partsRows: MaradRecordEntry[] = [];
+    const jobsDetails = { vessels: 0, total: 0 };
+    const partsDetails = { vessels: 0, total: 0 };
     for (const { vessel, snapshot } of displayed) {
-      if (snapshot?.jobs.status === 'ready') {
-        snapshot.jobs.rows?.forEach((row, index) => jobsRows.push({ vessel: vessel.name, key: `${vessel.id}:${index}:${row.id ?? ''}`, row }));
+      if (snapshot?.jobs.status === 'ready' && snapshot.jobs.rows) {
+        jobsDetails.vessels++;
+        jobsDetails.total += snapshot.jobs.summary.total;
+        snapshot.jobs.rows.forEach((row, index) => jobsRows.push({ vessel: vessel.name, key: `${vessel.id}:${index}:${row.id ?? ''}`, row }));
       }
-      if (snapshot?.parts.status === 'ready') {
-        snapshot.parts.rows?.forEach((row, index) => partsRows.push({ vessel: vessel.name, key: `${vessel.id}:${index}:${row.id ?? ''}`, row }));
+      if (snapshot?.parts.status === 'ready' && snapshot.parts.rows) {
+        partsDetails.vessels++;
+        partsDetails.total += snapshot.parts.summary.total;
+        snapshot.parts.rows.forEach((row, index) => partsRows.push({ vessel: vessel.name, key: `${vessel.id}:${index}:${row.id ?? ''}`, row }));
       }
     }
-    return { jobsRows, partsRows, jobsRecords: jobsRows.map(({ row }) => row), partsRecords: partsRows.map(({ row }) => row) };
+    return { jobsRows, partsRows, jobsRecords: jobsRows.map(({ row }) => row), partsRecords: partsRows.map(({ row }) => row), jobsDetails, partsDetails };
   }, [displayed]);
 
   return (
@@ -129,11 +146,12 @@ export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel
             <div><dt>Ponctualité des tâches ({MARAD_MAINTENANCE_WEIGHTS.jobs} %)</dt><dd>{formatScore(jobsScore)}</dd></div>
             <div><dt>Conformité du stock ({MARAD_MAINTENANCE_WEIGHTS.parts} %)</dt><dd>{formatScore(partsScore)}</dd></div>
           </dl>
-          {(partial || retained) && (
+          {(partial || saved || retained) && (
             <p className="marad-dashboard__coverage">
               {partial && 'Couverture partielle des relevés.'}
-              {partial && retained && ' '}
-              {retained && 'Certaines valeurs proviennent d’un relevé précédent.'}
+              {partial && (saved || retained) && ' '}
+              {saved ? 'Certaines valeurs proviennent de relevés sauvegardés.'
+                : retained && 'Certaines valeurs proviennent d’un relevé précédent.'}
             </p>
           )}
         </div>
@@ -148,8 +166,9 @@ export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel
         </div>
         {lastCheckedAt > 0 && (jobsRead > 0 || partsRead > 0) && (
           <MaradCharts key={scopeLabel} jobs={jobsRecords} parts={partsRecords} stock={parts}
-            checkedAt={lastCheckedAt} scopeLabel={scopeLabel} jobsAvailable={jobsRead > 0} partsAvailable={partsRead > 0}
-            coverage={{ jobs: jobsRead, parts: partsRead, expected }} />
+            checkedAt={lastCheckedAt} scopeLabel={scopeLabel} jobsAvailable={jobsDetails.vessels > 0}
+            partsAvailable={partsDetails.vessels > 0} stockAvailable={partsRead > 0}
+            coverage={{ jobs: jobsDetails.vessels, parts: partsDetails.vessels, expected }} />
         )}
       </section>
 
@@ -158,7 +177,7 @@ export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel
         <div className="marad-page__table-wrap" role="region" aria-label="Couverture des relevés" tabIndex={0}>
           <table className="marad-page__table" aria-labelledby="marad-vessel-readings">
             <thead>
-              <tr><th scope="col">Navire</th><th scope="col">Tâches</th><th scope="col">Stock</th><th scope="col">Score global</th><th scope="col">Dernière tentative</th></tr>
+              <tr><th scope="col">Navire</th><th scope="col">Tâches</th><th scope="col">Stock</th><th scope="col">Score global</th><th scope="col">Dernière lecture</th></tr>
             </thead>
             <tbody>
               {vessels.map(({ id, name }) => {
@@ -166,17 +185,18 @@ export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel
                 const latest = reading?.latest;
                 const pending = pendingVesselIds.includes(id);
                 const snapshot = latest?.status === 'ready' ? latest : null;
-                const displayed = displayedSnapshot(reading);
-                const missing = pending ? 'Lecture en attente' : latest && latest.status !== 'ready' ? readingStatus[latest.status] : 'Non relevé';
+                const displayed = reading?.displayed;
+                const hasReading = displayed?.jobs.status === 'ready' || displayed?.parts.status === 'ready';
+                const missing = latest && latest.status !== 'ready' ? readingStatus[latest.status] : pending ? 'Lecture en attente' : 'Non relevé';
                 return (
                   <tr key={id}>
                     <th scope="row">{name}</th>
-                    <td>{snapshot ? <SourceStatus status={snapshot.jobs.status} retained={Boolean(reading?.retainedJobs)} /> : missing}</td>
-                    <td>{snapshot ? <SourceStatus status={snapshot.parts.status} retained={Boolean(reading?.retainedParts)} /> : missing}</td>
+                    <td><SourceStatus live={snapshot?.jobs} displayed={displayed?.jobs} missing={missing} failed={Boolean(latest)} /></td>
+                    <td><SourceStatus live={snapshot?.parts} displayed={displayed?.parts} missing={missing} failed={Boolean(latest)} /></td>
                     <td>{displayed ? formatScore(combineMaradMaintenance([displayed], 1).score) : '—'}</td>
                     <td>
-                      {snapshot ? <time dateTime={snapshot.checkedAt}>{readingTime.format(new Date(snapshot.checkedAt))}</time> : '—'}
-                      {snapshot && pending && <span className="marad-dashboard__source-note">Actualisation en attente</span>}
+                      {hasReading ? <time dateTime={displayed.checkedAt}>{readingTime.format(new Date(displayed.checkedAt))}</time> : '—'}
+                      {hasReading && pending && <span className="marad-dashboard__source-note">Actualisation en attente</span>}
                     </td>
                   </tr>
                 );
@@ -186,8 +206,8 @@ export function MaradDashboard({ vessels, readings, pendingVesselIds, scopeLabel
         </div>
       </section>
 
-      {jobsRead > 0 && <MaradDashboardRecords kind="jobs" rows={jobsRows} total={jobs.total} />}
-      {partsRead > 0 && <MaradDashboardRecords kind="parts" rows={partsRows} total={parts.total} />}
+      {jobsDetails.vessels > 0 && <MaradDashboardRecords kind="jobs" rows={jobsRows} total={jobsDetails.total} />}
+      {partsDetails.vessels > 0 && <MaradDashboardRecords kind="parts" rows={partsRows} total={partsDetails.total} />}
     </div>
   );
 }
@@ -219,13 +239,21 @@ function MetricsPanel<Summary extends Record<keyof Summary, number>>({ title, id
   );
 }
 
-function SourceStatus({ status, retained }: { status: MaradSnapshot['jobs']['status']; retained: boolean }) {
-  if (status === 'ready') return <span data-tone="success">Relevé disponible</span>;
-  const label = status === 'rate_limited' ? 'Limité par MARAD' : 'Relevé indisponible';
+function SourceStatus({ live, displayed, missing, failed }: {
+  live?: ReadingSource;
+  displayed?: ReadingSource;
+  missing: string;
+  failed: boolean;
+}) {
+  if (live?.status === 'ready') return <span data-tone="success">Relevé disponible</span>;
+  if (!failed && displayed?.status === 'ready') return <span>Relevé sauvegardé</span>;
+  const label = live?.status === 'rate_limited' ? 'Limité par MARAD' : live ? 'Relevé indisponible' : missing;
   return (
     <>
-      <span data-tone={status === 'rate_limited' ? 'warning' : 'danger'}>{label}</span>
-      {retained && <span className="marad-dashboard__source-note">Relevé précédent affiché</span>}
+      <span data-tone={live?.status === 'rate_limited' ? 'warning' : failed ? 'danger' : undefined}>{label}</span>
+      {displayed?.status === 'ready' && (
+        <span className="marad-dashboard__source-note">{isSavedSource(displayed) ? 'Relevé sauvegardé affiché' : 'Relevé précédent affiché'}</span>
+      )}
     </>
   );
 }

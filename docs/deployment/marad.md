@@ -1,6 +1,8 @@
 # Maintenance MARAD pour la flotte
 
-Dans **Maintenance → Marad**, choisissez **Flotte** ou un navire proposé, puis chargez le tableau de bord. La synthèse montre les tâches par statut, les retards critiques et les pièces sous leur minimum ou en rupture. Les listes permettent de rechercher une tâche ou une pièce et d’ouvrir sa fiche avec les champs transmis par MARAD. L’export **Exporter les indicateurs en PNG** télécharge la synthèse du périmètre affiché, avec la date, la couverture et les graphiques. Les compteurs partiels indiquent combien de navires ont répondu.
+À l’ouverture de **Maintenance → Marad**, la synthèse affiche le dernier relevé sauvegardé de chaque navire accessible, puis s’actualise automatiquement en arrière-plan. Le filtre **Flotte** ou **Navire** reste disponible pendant la lecture. En cas d’indisponibilité temporaire de MARAD, les relevés sauvegardés restent affichés. Les listes détaillées et la frise s’alimentent lorsque les fiches MARAD sont reçues.
+
+La synthèse montre les tâches par statut, les retards critiques et les pièces sous leur minimum ou en rupture. Les listes permettent de rechercher une tâche ou une pièce et d’ouvrir sa fiche avec les champs transmis par MARAD. L’export **Exporter les indicateurs en PNG** télécharge la synthèse du périmètre affiché, avec la date, la couverture et les graphiques. Les compteurs partiels indiquent le nombre de navires couverts.
 
 La frise **Échéances et expirations** affiche chaque mois de janvier à décembre pour l’année sélectionnée. Choisissez les échéances des tâches ou les expirations des pièces. **Exporter le graphique en PNG** télécharge la frise de l’année, de la source et du périmètre affichés. Les barres de **Répartition du stock** montrent l’état des références au moment du relevé. Les dates proviennent des fiches courantes de l’API MARAD. [Inventaire des données MARAD](./marad-api-inventory.md)
 
@@ -22,6 +24,8 @@ Chaque mois utilise le dernier relevé complet sur une même journée en heure d
 La collecte quotidienne enregistre les compteurs agrégés par navire et par jour. Un relevé entre dans l’historique quand les lectures tâches et stock ont toutes deux abouti. La collecte démarre à son activation et les deux API de lecture fournissent des états courants. Les fiches détaillées restent consultables dans la synthèse du dernier relevé à la demande.
 
 Appliquer `20261208084617_marad_daily_snapshots.sql` avant le déploiement. La collecte Vercel sur `/api/marad-collection` est planifiée à 04 h 15 UTC. Elle utilise `CRON_SECRET` et `SUPABASE_SECRET_KEY` ou `SUPABASE_SERVICE_ROLE_KEY` côté serveur, avec la clé et la société MARAD déjà configurées. La lecture `GET /api/marad-indicators?view=history&year=<année>` utilise les droits et navires suivis du compte connecté. [Sécurisation des tâches Vercel](https://vercel.com/docs/cron-jobs/manage-cron-jobs)
+
+Appliquer `20261208091057_marad_latest_snapshots.sql` pour activer la restitution des relevés sauvegardés à l’ouverture. `GET /api/marad-indicators?view=opening` inclut les compteurs du dernier relevé disponible des navires suivis et autorisés. Les lectures automatiques à l’ouverture fournissent les fiches détaillées. La collecte quotidienne alimente les sauvegardes.
 
 ## Sélection des navires suivis
 
@@ -49,6 +53,6 @@ Si l’ancien couple `MARAD_SEAPILOT_VESSEL_ID` et `MARAD_VESSEL_NAME` reste ren
 
 `GET /api/marad-indicators` liste les navires suivis accessibles au compte. `PUT /api/marad-indicators` enregistre la sélection pour un administrateur. Ces deux requêtes se limitent à SeaPilot. Les lectures avec `?vesselId=<id>&view=dashboard` apportent les fiches et les compteurs à la demande dans Marad. La vue `maintenance` utilisée au chargement du diagramme d’accueil reçoit uniquement les compteurs. La requête `?vesselId=<id>` reste disponible pour le compteur des tâches en retard. SeaPilot transmet le nom du navire à MARAD après vérification des droits et de la sélection, puis respecte le délai de reprise indiqué en cas de limitation. [Inventaire des données MARAD](./marad-api-inventory.md) · [Limites d’appels](https://external02.marad.ms/api/releasenotes) · [Conditions MARAD, article 14](https://www.marad.com/legal/terms)
 
-1. Dans **Maintenance → Marad**, charger les tâches et le stock. Vérifier la flotte visible, les graphiques mensuels, le détail d’une tâche, celui d’une pièce et l’export PNG. Dans l’accueil, vérifier le chargement automatique du score **Maintenance**, puis sélectionner un navire suivi et vérifier le périmètre de la lecture.
+1. Ouvrir **Maintenance → Marad** et vérifier l’apparition des relevés sauvegardés, puis l’actualisation automatique. Vérifier la flotte visible, les graphiques mensuels, le détail d’une tâche, celui d’une pièce et l’export PNG. Dans l’accueil, vérifier le chargement automatique du score **Maintenance**, puis sélectionner un navire suivi et vérifier le périmètre de la lecture.
 2. Tester un compte Administrateur, des comptes Direction et Armement autorisés et des comptes réels Marin et Capitaine. Vérifier l’enregistrement de la sélection avec l’administrateur, les affectations embarquées et le refus d’une lecture hors périmètre ou pour un navire non suivi.
 3. Vérifier qu’une réponse indisponible ou limitée apparaît comme telle et qu’un total partiel indique que des navires manquent.
