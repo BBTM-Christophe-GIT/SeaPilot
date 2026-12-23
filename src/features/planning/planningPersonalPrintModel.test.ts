@@ -161,6 +161,21 @@ describe('personal planning print months', () => {
     ]);
   });
 
+  it('prints one title for consecutive appointments with the same title and repeats it after a gap', () => {
+    const training = { personId: 10, title: 'Recyclage CFBS', status: 'Formation' as const };
+    const [january] = buildMonths({
+      hrTrainings: [
+        { ...training, id: 11, startsOn: '2027-01-04', endsOn: '2027-01-05' },
+        { ...training, id: 12, startsOn: '2027-01-06', endsOn: '2027-01-06' },
+        { ...training, id: 13, startsOn: '2027-01-08', endsOn: '2027-01-09' },
+      ],
+    });
+    expect(january.groups).toEqual([
+      { startDay: 4, endDay: 6, label: 'Recyclage CFBS', tone: 'training', track: 0 },
+      { startDay: 8, endDay: 9, label: 'Recyclage CFBS', tone: 'training', track: 0 },
+    ]);
+  });
+
   it('distinguishes provisional assignments from confirmed assignments on the same vessel', () => {
     const [january] = buildMonths({
       assignments: [

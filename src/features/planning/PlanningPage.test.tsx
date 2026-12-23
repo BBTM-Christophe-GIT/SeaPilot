@@ -810,11 +810,14 @@ describe('PlanningPage cockpit', () => {
 
   it('renders the training title on fleet and crew cells, moving then removing it on refresh', async () => {
     const user = userEvent.setup();
-    const hrTrainings = [{ id: 33, person_id: 11, title: 'Recyclage CFBS', starts_on: '2026-07-02', ends_on: '2026-07-04' }];
+    const hrTrainings = [
+      { id: 33, person_id: 11, title: 'Recyclage CFBS', starts_on: '2026-07-02', ends_on: '2026-07-03' },
+      { id: 34, person_id: 11, title: 'Recyclage CFBS', starts_on: '2026-07-04', ends_on: '2026-07-04' },
+    ];
     const { client, rpc } = createClient({ hrTrainings, assignments: [assignmentOverviewRow], days: [], periods: [] });
     render(<PlanningPage client={client as never} roles={['admin']} />);
     const cell = await screen.findByRole('button', { name: /Formation · Recyclage CFBS · Paul DURAND, du 02\/07\/2026 au 04\/07\/2026/ });
-    expect(cell).toHaveTextContent('Recyclage CFBS');
+    expect(screen.getAllByText('Recyclage CFBS')).toHaveLength(1);
     expect(cell).toHaveClass('is-training');
     expect(cell.style.gridColumn).toContain('span 3');
     expect(cell.style.gridRow).toBe('2');
@@ -825,6 +828,7 @@ describe('PlanningPage cockpit', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Équipages' }));
     expect(screen.getAllByRole('button', { name: /Formation · Recyclage CFBS/ })).toHaveLength(1);
+    hrTrainings.pop();
     hrTrainings[0] = { ...hrTrainings[0], title: 'Stage radar', starts_on: '2026-06-30', ends_on: '2026-06-30' };
     await user.click(screen.getByRole('button', { name: 'Actualiser' }));
     const moved = await screen.findByRole('button', { name: /Formation · Stage radar .*le 30\/06\/2026/ });

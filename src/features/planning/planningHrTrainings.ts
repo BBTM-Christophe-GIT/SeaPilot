@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { isPlanningDate, rangesOverlap } from './planningDates';
+import { daysBetween, isPlanningDate, rangesOverlap } from './planningDates';
 import type { PlanningDateRange, PlanningFilters } from './planningModel';
 
 export interface PlanningHrTraining {
@@ -37,11 +37,29 @@ export function planningTrainingsByPerson(
   if ((filters.status && filters.status !== 'Formation') || (filters.eventType && filters.eventType !== 'training')
     || filters.responsible) return byPerson;
   for (const training of trainings ?? []) {
-    if (!rangesOverlap(training.startsOn, training.endsOn, range.start, range.end)) continue;
     const items = byPerson.get(training.personId) ?? [];
     items.push(training);
     byPerson.set(training.personId, items);
   }
-  for (const items of byPerson.values()) items.sort((a, b) => a.startsOn.localeCompare(b.startsOn) || a.id - b.id);
+  for (const [personId, items] of byPerson) {
+    // Merge before clipping the visible window. Keep the underlying appointments
+    // independent so moving or cancelling one can split the display again.
+    const runs: PlanningHrTraining[] = [];
+    const latest = new Map<string, PlanningHrTraining>();
+    items.sort((a, b) => a.startsOn.localeCompare(b.startsOn) || a.id - b.id);
+    for (const item of items) {
+      const previous = latest.get(item.title);
+      if (previous && daysBetween(previous.endsOn, item.startsOn) <= 1) {
+        if (previous.endsOn < item.endsOn) previous.endsOn = item.endsOn;
+      } else {
+        const run = { ...item };
+        runs.push(run);
+        latest.set(item.title, run);
+      }
+    }
+    const visible = runs.filter(run => rangesOverlap(run.startsOn, run.endsOn, range.start, range.end));
+    if (visible.length) byPerson.set(personId, visible);
+    else byPerson.delete(personId);
+  }
   return byPerson;
 }

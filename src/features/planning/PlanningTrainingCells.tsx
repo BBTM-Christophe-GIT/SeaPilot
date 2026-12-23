@@ -40,14 +40,11 @@ export function PlanningTrainingCells({ trainings, days, person, occupied, hasDe
         style={{ gridColumn: `${placement.start + 1} / span ${placement.span}`,
           gridRow: track + 1 + (hasDeparture && track > 0 ? 1 : 0) }}
         aria-label={label} title={label} aria-haspopup="dialog" onClick={() => setSelectedId(training.id)}>
-        {placement.span > 1 && withTitle && <small>{training.status}</small>}
-        {placement.span === 1 && training.title.length <= 5 && <GraduationCap size={13} aria-hidden="true" />}
-        {placement.span > 1 && training.title.length <= 5
-          ? <span className="planning-training-days" aria-hidden="true">
-            {days.slice(placement.start - 1, placement.start - 1 + placement.span).map(day =>
-              <span key={day.date}>{training.title}</span>)}
-          </span>
-          : <span>{training.title}</span>}
+        <span className="planning-training-label">
+          {placement.span > 1 && withTitle && <small>{training.status}</small>}
+          {placement.span === 1 && training.title.length <= 5 && <GraduationCap size={13} aria-hidden="true" />}
+          <span>{training.title}</span>
+        </span>
       </button>;
     })}
     {selected && createPortal(

@@ -62,7 +62,7 @@ describe('contract departure marker', () => {
 });
 
 describe('crew daily status rendering', () => {
-  it('repeats short course titles on every covered day with one keyboard target for the entire course', () => {
+  it('centres one short title over all twelve days with a single keyboard target', () => {
     const course = { id: 8, personId: 15, title: 'CFBS', startsOn: '2026-09-10', endsOn: '2026-09-21', status: 'Formation' } as const;
     render(<PlanningCrewTimelineRow
       lane={{ key: 'person-15', label: event.person, detail: '', personId: 15, vesselId: 13,
@@ -71,7 +71,7 @@ describe('crew daily status rendering', () => {
       conflictDatesByEvent={new Map()} onCreate={vi.fn()} onMove={vi.fn()} onOpen={vi.fn()} onResize={vi.fn()} onSelect={vi.fn()} />);
     const target = screen.getByRole('button', { name: /Formation · CFBS/ });
     expect(target.style.gridColumn).toContain('span 12');
-    expect(screen.getAllByText('CFBS')).toHaveLength(12);
+    expect(screen.getAllByText('CFBS')).toHaveLength(1);
   });
 
   it('clips a training period, stacking double bookings without offering to edit the occupied days', () => {

@@ -27,10 +27,24 @@ describe('HR training appointments', () => {
   });
 
   it('includes the last day, excludes dates outside the window and separates people', () => {
-    const items = [training, { ...training, personId: 2, id: 7 }, { ...training, id: 4, endsOn: '2026-08-02' }];
+    const items = [training, { ...training, personId: 2, id: 7 }, { ...training, id: 4, title: 'Stage radio', endsOn: '2026-08-02' }];
     expect(planningTrainingsByPerson(items, range, { ...filters, eventType: 'training' }).get(9)).toEqual([training]);
     expect(planningTrainingsByPerson(items, range, { ...filters, status: 'Formation' }).size).toBe(2);
     expect(planningTrainingsByPerson(items, range, { ...filters, eventType: 'rest' }).size).toBe(0);
     expect(planningTrainingsByPerson(items, range, { ...filters, status: 'Repos' }).size).toBe(0);
+  });
+
+  it('joins adjacent and overlapping dates for one person and title, keeping gaps and other courses distinct', () => {
+    const first = { ...training, id: 2, startsOn: '2026-07-30', endsOn: '2026-07-31' };
+    const next = { ...training, id: 3, startsOn: '2026-08-01', endsOn: '2026-08-03' };
+    const overlap = { ...next, id: 4, startsOn: '2026-08-02', endsOn: '2026-08-04' };
+    const later = { ...next, id: 5, startsOn: '2026-08-06', endsOn: '2026-08-06' };
+    const other = { ...next, id: 6, title: 'Stage radio' };
+    const colleague = { ...next, id: 7, personId: 10 };
+    const grouped = planningTrainingsByPerson([overlap, later, other, colleague, next, first], range, filters);
+    expect(grouped.get(9)).toEqual([{ ...first, endsOn: '2026-08-04' }, other, later]);
+    expect(grouped.get(10)).toEqual([colleague]);
+    expect(first.endsOn).toBe('2026-07-31');
+    expect(planningTrainingsByPerson([first, later], range, filters).get(9)).toEqual([later]);
   });
 });

@@ -6,7 +6,7 @@ Les rendez-vous existants sont visibles dès le chargement. Après une modificat
 
 ## Affichage
 
-Les vues Flotte et Équipages affichent le statut Formation et l’intitulé sur la ligne de la personne. Un intitulé court est répété chaque jour. Ouvrir la plage pour afficher le texte intégral. En cas de chevauchement, une ligne supplémentaire préserve les affectations et les absences. Dans Flotte sans filtre de navire, un collaborateur sans affectation peut apparaître avec sa formation seule. Le PDF individuel reprend les dates et le titre de la personne sélectionnée.
+Les vues Flotte et Équipages affichent le statut Formation et l’intitulé sur la ligne de la personne. Les jours consécutifs portant le même titre sont regroupés en une plage avec un seul intitulé centré. Les rendez-vous d’origine restent distincts dans la fiche RH. Ouvrir la plage pour afficher le texte intégral et les dates. En cas de chevauchement, une ligne supplémentaire préserve les affectations et les absences. Dans Flotte sans filtre de navire, un collaborateur sans affectation peut apparaître avec sa formation seule. Le PDF individuel reprend les dates et le titre de la personne sélectionnée.
 
 Les rendez-vous sont lus indépendamment de la version diffusée. Cette présentation ne modifie ni les données opérationnelles, ni les soldes, ni les exports de paie. Elle n’ajoute aucune affectation, absence ou inscription à un calendrier externe.
 

@@ -282,6 +282,13 @@ export function createPlanningPreviewOverview(anchorDate: string): PlanningOverv
       title: 'CFBS',
       status: 'Formation',
       startsOn: anchorDate,
+      endsOn: addPlanningDays(anchorDate, 1),
+    }, {
+      id: 9952,
+      personId: 102,
+      title: 'CFBS',
+      status: 'Formation',
+      startsOn: addPlanningDays(anchorDate, 2),
       endsOn: addPlanningDays(anchorDate, 4),
     }],
     annualReviews: [{
