@@ -62,6 +62,33 @@ describe('contract departure marker', () => {
 });
 
 describe('crew daily status rendering', () => {
+  it('centres one short title over all twelve days with a single keyboard target', () => {
+    const course = { id: 8, personId: 15, title: 'CFBS', startsOn: '2026-09-10', endsOn: '2026-09-21', status: 'Formation' } as const;
+    render(<PlanningCrewTimelineRow
+      lane={{ key: 'person-15', label: event.person, detail: '', personId: 15, vesselId: 13,
+        vessel: event.vessel, watchGroup: '', events: [event], hrTrainings: [course] }}
+      days={days} dayWidth={52} editable pendingId={null} selectedId={null}
+      conflictDatesByEvent={new Map()} onCreate={vi.fn()} onMove={vi.fn()} onOpen={vi.fn()} onResize={vi.fn()} onSelect={vi.fn()} />);
+    const target = screen.getByRole('button', { name: /Formation · CFBS/ });
+    expect(target.style.gridColumn).toContain('span 12');
+    expect(screen.getAllByText('CFBS')).toHaveLength(1);
+  });
+
+  it('clips a training period, stacking double bookings without offering to edit the occupied days', () => {
+    const visibleDays = buildPlanningTimeline('2026-09-10', 'day');
+    const course = { id: 1, personId: 15, title: 'Stage radar', startsOn: '2026-08-30', endsOn: '2026-09-08', status: 'Formation' } as const;
+    const hrTrainings = [course, { ...course, id: 2, title: 'Recyclage CFBS', startsOn: '2026-09-08' }];
+    const { container } = render(<PlanningCrewTimelineRow
+      lane={{ key: 'person-15', label: event.person, detail: '', personId: 15, vesselId: 13,
+        vessel: event.vessel, watchGroup: '', events: [], hrTrainings }}
+      days={visibleDays} dayWidth={52} editable pendingId={null} selectedId={null}
+      conflictDatesByEvent={new Map()} onCreate={vi.fn()} onMove={vi.fn()} onOpen={vi.fn()} onResize={vi.fn()} onSelect={vi.fn()} />);
+    expect(screen.getByText('Stage radar').closest('button')).toHaveStyle({ gridRow: '1', gridColumn: '2 / span 2' });
+    expect(screen.getByText('Recyclage CFBS').closest('button')).toHaveStyle({ gridRow: '2', gridColumn: '3 / span 1' });
+    expect(container.querySelectorAll('button[data-planning-grid-cell]')).toHaveLength(5);
+    expect(screen.queryByRole('button', { name: /Case vide.*08\/09/ })).toBeNull();
+  });
+
   it.each(['Congés Paternité', 'Congés Paternités'])('renders a paternity leave period with its canonical status and leave palette on every day (%s)', (status) => {
     const { container } = renderRow({ ...event, status, dailyStatuses: {} });
     const bar = container.querySelector<HTMLElement>('.planning-crew-bar')!;

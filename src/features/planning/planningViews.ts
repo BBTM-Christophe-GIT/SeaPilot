@@ -1,4 +1,5 @@
 import { rangesOverlap } from './planningDates';
+import { planningTrainingsByPerson, type PlanningHrTraining } from './planningHrTrainings';
 import { comparePlanningCrewPeriods, planningCrewPeriod } from './planningCrewOrder';
 import { compareCrewNames, crewFunctionRank, DEFAULT_CREW_PREFERENCES, formatCrewName, type CrewDisplayPreferences } from './planningCrewPreferences';
 import {
@@ -67,6 +68,7 @@ export interface PlanningFleetLane {
 }
 
 export interface PlanningCrewLane {
+  hrTrainings?: PlanningHrTraining[];
   key: string;
   label: string;
   detail: string;
@@ -329,6 +331,26 @@ export function buildPlanningCrewLanes(
       if (!groups.has(key)) groups.set(key, { key, label: formatCrewName(person, preferences.nameFormat), detail: person.functionLabel,
         personId: person.id, vesselId: null, vessel: '', watchGroup: '', functionLabel: person.functionLabel, events: [] });
     });
+  }
+  const trainings = planningTrainingsByPerson(overview.hrTrainings, range, filters);
+  for (const [personId, hrTrainings] of trainings) {
+    const person = peopleById.get(personId);
+    if (!person || (filters.personName && filters.personName !== formatPlanningPerson(person))) continue;
+    const key = `person-${personId}`;
+    const lane = groups.get(key);
+    if (lane) {
+      lane.hrTrainings = hrTrainings;
+      continue;
+    }
+    // Filtering by Formation can remove the assignment that links the person
+    // to the chosen vessel. Preserve the link without displaying that event.
+    const context = filters.vesselName ? eventPool.find((event) => event.personId === personId
+      && event.vessel === filters.vesselName && event.confirmationStatus !== 'cancelled'
+      && rangesOverlap(event.startsOn, event.endsOn, range.start, range.end)) : undefined;
+    if (filters.vesselName && !context) continue;
+    groups.set(key, { key, label: formatCrewName(person, preferences.nameFormat), detail: person.functionLabel,
+      personId, vesselId: context?.vesselId ?? null, vessel: context?.vessel || '', watchGroup: context?.board || '',
+      functionLabel: person.functionLabel, events: [], hrTrainings });
   }
   const periodsByLane = new Map([...groups.values()].map((lane) => [lane.key, planningCrewPeriod(lane.events, range)]));
   return [...groups.values()].map((lane) => ({ ...lane,

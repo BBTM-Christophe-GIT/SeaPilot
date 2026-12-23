@@ -1,4 +1,5 @@
 import { formatPlanningCrewBalance, type PlanningCrewBalanceDays } from './planningCrewBalance';
+import { PlanningTrainingCells } from './PlanningTrainingCells';
 import { AlertTriangle, CalendarCheck2, CalendarOff, ChevronDown, ChevronRight, FileText, FileWarning, Flag, Plus, Trash2, UserRoundPlus } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import billedIcon from './assets/icone_a_facturer.svg';
@@ -903,11 +904,12 @@ function PlanningCrewTimelineRowContent({
   }, [days, hrDocuments, lane.events]);
   const laneCoverage = useMemo(() => ({
     occupiedDates: new Set(days
-      .filter((day) => lane.events.some((event) => event.startsOn <= day.date && event.endsOn >= day.date))
+      .filter((day) => lane.events.some((event) => event.startsOn <= day.date && event.endsOn >= day.date)
+        || lane.hrTrainings?.some((item) => item.startsOn <= day.date && item.endsOn >= day.date))
       .map((day) => day.date)),
     vesselId: (hierarchy ? undefined : lane.events.find((event) => event.vesselId !== null)?.vesselId) ?? lane.vesselId ?? null,
     functionLabel: lane.functionLabel || lane.events[0]?.functionLabel || 'Équipage',
-  }), [days, hierarchy, lane.events, lane.functionLabel, lane.vesselId]);
+  }), [days, hierarchy, lane.events, lane.hrTrainings, lane.functionLabel, lane.vesselId]);
   const laneAbsences = useMemo(
     () => absences.filter((absence) => absence.personId === lane.personId),
     [absences, lane.personId],
@@ -977,7 +979,7 @@ function PlanningCrewTimelineRowContent({
     ? departurePlacement.start + departurePlacement.span : null;
   const departureLabel = departureColumn ? `Fin de contrat de ${lane.label} le ${formatPlanningDate(contractDeparture)}` : '';
   return (
-    <div className={`planning-calendar-grid planning-timeline-row is-crew${hierarchy ? ' is-fleet-person' : ''}${balances ? ' has-crew-balances' : ''}${temporarySegments.length ? ' has-temporary-functions' : ''}${departurePlacement ? ' has-contract-departure' : ''}`}>
+    <div className={`planning-calendar-grid planning-timeline-row is-crew${hierarchy ? ' is-fleet-person' : ''}${balances ? ' has-crew-balances' : ''}${temporarySegments.length ? ' has-temporary-functions' : ''}${departurePlacement ? ' has-contract-departure' : ''}${lane.hrTrainings?.length ? ' has-hr-training' : ''}`}>
       <div className={`planning-row-label${onDeleteEmptyRow ? ' has-empty-row-action' : ''}`}>
         <span>
           {onReplacePerson ? <button className="planning-generic-person" type="button" onClick={onReplacePerson} aria-label={`Remplacer ${lane.label} par un marin`}>{lane.label}</button> : <strong>{lane.label}</strong>}
@@ -1276,6 +1278,8 @@ function PlanningCrewTimelineRowContent({
           {placement.span * dayWidth >= segment.functionLabel.length * 6 + 12 ? segment.functionLabel : planningShortFunctionLabel(segment.functionLabel)}
         </span>;
       })}
+      {lane.hrTrainings?.length ? <PlanningTrainingCells days={days} trainings={lane.hrTrainings} person={lane.label}
+        occupied={[...lane.events, ...laneAbsences]} hasDeparture={Boolean(departurePlacement)} /> : null}
       {laneAbsences.map((absence) => {
         const placement = dateGridPlacement(absence.startsOn, absence.endsOn, days);
         if (!placement) return null;

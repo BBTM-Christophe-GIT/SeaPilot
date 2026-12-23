@@ -29,12 +29,12 @@ type PlanningLoadPhase = 'idle' | 'loading' | 'ready' | 'refreshing' | 'error';
 // the latter stable so a completed history request does not rebuild every lane.
 export function usePlanningCoreOverview(overview: PlanningOverview): PlanningOverview {
   const { vessels, people, boardRows, genericCrewRows, assignments, fleetFunctionOrder, days, periods, projects, certificates,
-    hrDocuments, annualReviews, rules, handovers, derogations, derogationHistory, publications } = overview;
+    hrDocuments, annualReviews, hrTrainings, rules, handovers, derogations, derogationHistory, publications } = overview;
   return useMemo(() => ({
     ...EMPTY_PLANNING_OVERVIEW, vessels, people, boardRows, genericCrewRows, assignments, fleetFunctionOrder, days, periods, projects,
-    certificates, hrDocuments, annualReviews, rules, handovers, derogations, derogationHistory, publications,
+    certificates, hrDocuments, annualReviews, hrTrainings, rules, handovers, derogations, derogationHistory, publications,
   }), [vessels, people, boardRows, genericCrewRows, assignments, fleetFunctionOrder, days, periods, projects, certificates,
-    hrDocuments, annualReviews, rules, handovers, derogations, derogationHistory, publications]);
+    hrDocuments, annualReviews, hrTrainings, rules, handovers, derogations, derogationHistory, publications]);
 }
 
 interface PlanningLoadState {

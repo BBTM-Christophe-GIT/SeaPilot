@@ -446,7 +446,8 @@ describe('fetchPlanningOverview', () => {
     const periodsOrderById = vi.fn().mockReturnValue({ range: periodsRange });
     const periodsOrderByCrew = vi.fn().mockReturnValue({ order: periodsOrderById });
     const periodsOrderByStart = vi.fn().mockReturnValue({ order: periodsOrderByCrew });
-    const rpc = vi.fn().mockImplementation((name: string) => Promise.resolve({
+    const rpc = vi.fn().mockImplementation((name: string) => name === 'planning_hr_trainings'
+      ? { order: () => ({ range: async () => ({ data: [] }) }) } : Promise.resolve({
       data: name === 'planning_assignment_overview_with_revisions' ? [assignmentOverviewRow] : [],
       error: null,
     }));
@@ -597,7 +598,8 @@ describe('fetchPlanningOverview', () => {
     const periodsOrderById = vi.fn().mockReturnValue({ range: periodsRange });
     const periodsOrderByCrew = vi.fn().mockReturnValue({ order: periodsOrderById });
     const periodsOrderByStart = vi.fn().mockReturnValue({ order: periodsOrderByCrew });
-    const rpc = vi.fn().mockImplementation((name: string) => Promise.resolve({
+    const rpc = vi.fn().mockImplementation((name: string) => name === 'planning_hr_trainings'
+      ? { order: () => ({ range: async () => ({ data: [] }) }) } : Promise.resolve({
       data: name === 'planning_assignment_overview_with_revisions' ? [inactiveAssignmentOverviewRow] : [],
       error: null,
     }));

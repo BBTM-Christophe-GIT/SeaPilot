@@ -134,6 +134,48 @@ describe('personal planning print months', () => {
     ]);
   });
 
+  it('prints only the selected person’s training titles on separate tracks with inclusive dates and no duplicates', () => {
+    const training = {
+      id: 21, personId: 10, title: 'Recyclage CFBS', status: 'Formation' as const,
+      startsOn: '2027-01-31', endsOn: '2027-02-02',
+    };
+    const [january, february] = buildMonths({
+      assignments: [assignment(1, '2027-01-30', '2027-01-31')],
+      days: [dayNote(1, '2027-01-31', 'En Mer', 'Relève')],
+      hrTrainings: [
+        training,
+        { ...training, id: 22 },
+        { ...training, id: 23, title: 'Radar', endsOn: '2027-01-31' },
+        { ...training, id: 24, personId: 11, title: 'Brevet d’un autre marin' },
+        { ...training, id: 25, title: 'Hors période', startsOn: '2027-03-01', endsOn: '2027-03-02' },
+      ],
+    });
+    expect(january.groups).toEqual([
+      { startDay: 30, endDay: 31, label: 'GOURY', tone: 'sea', track: 0 },
+      { startDay: 31, endDay: 31, label: 'Relève', tone: 'sea', track: 1 },
+      { startDay: 31, endDay: 31, label: 'Recyclage CFBS', tone: 'training', track: 2 },
+      { startDay: 31, endDay: 31, label: 'Radar', tone: 'training', track: 3 },
+    ]);
+    expect(february.groups).toEqual([
+      { startDay: 1, endDay: 2, label: 'Recyclage CFBS', tone: 'training', track: 0 },
+    ]);
+  });
+
+  it('prints one title for consecutive appointments with the same title and repeats it after a gap', () => {
+    const training = { personId: 10, title: 'Recyclage CFBS', status: 'Formation' as const };
+    const [january] = buildMonths({
+      hrTrainings: [
+        { ...training, id: 11, startsOn: '2027-01-04', endsOn: '2027-01-05' },
+        { ...training, id: 12, startsOn: '2027-01-06', endsOn: '2027-01-06' },
+        { ...training, id: 13, startsOn: '2027-01-08', endsOn: '2027-01-09' },
+      ],
+    });
+    expect(january.groups).toEqual([
+      { startDay: 4, endDay: 6, label: 'Recyclage CFBS', tone: 'training', track: 0 },
+      { startDay: 8, endDay: 9, label: 'Recyclage CFBS', tone: 'training', track: 0 },
+    ]);
+  });
+
   it('distinguishes provisional assignments from confirmed assignments on the same vessel', () => {
     const [january] = buildMonths({
       assignments: [

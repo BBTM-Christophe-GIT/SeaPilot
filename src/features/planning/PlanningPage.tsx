@@ -2774,12 +2774,13 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
         </div>
       </header>
 
-      {statusMessage || errorMessage || loadErrorMessage || collective.error || isRefreshing ? (
+      {statusMessage || errorMessage || loadErrorMessage || overview.hrTrainingsUnavailable || collective.error || isRefreshing ? (
         <div className="planning-notices" aria-live="polite">
           {isRefreshing ? <p className="admin-state">Actualisation du planning...</p> : null}
           {statusMessage ? <p className="admin-success">{statusMessage}</p> : null}
           {errorMessage ? <p className="form-error" role="alert">{errorMessage}</p> : null}
           {loadErrorMessage ? <p className="form-error" role="alert">{loadErrorMessage}</p> : null}
+          {overview.hrTrainingsUnavailable ? <p className="form-error" role="alert">Les formations RH sont indisponibles. Actualisez le planning pour réessayer.</p> : null}
           {collective.error && <p className="form-error" role="alert">{collective.error}</p>}
         </div>
       ) : null}
@@ -2988,6 +2989,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
                   watchGroup: row.board,
                   functionLabel: row.functionLabel,
                   events: row.events,
+                  hrTrainings: row.hrTrainings,
                 };
                 return (
                   <PlanningCrewTimelineRow
@@ -2997,7 +2999,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
                     cutGridCellKeys={cutGridCellKeys}
                     dayWidth={effectiveDayWidth}
                     days={days}
-                    editable={canEditPlanning}
+                    editable={canEditPlanning && Boolean(row.vessel)}
                     hierarchy
                     hrDocuments={lane.personId === null ? undefined : hrDocumentsByPerson.get(lane.personId)}
                     key={row.key}

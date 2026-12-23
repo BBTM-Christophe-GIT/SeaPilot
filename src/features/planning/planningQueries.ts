@@ -1,4 +1,5 @@
 import { compareFleetAssets } from '../fleet/fleetDisplay';
+import { fetchPlanningHrTrainings, type PlanningHrTraining } from './planningHrTrainings';
 import { fetchGenericCrewRows, type GenericCrewRow } from './planningGenericCrew';
 import { fetchPlanningFleetOrder } from './planningFleetOrder';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -677,6 +678,8 @@ export interface PlanningOverview {
   certificates: PlanningCertificateRecord[];
   hrDocuments: PlanningHrDocumentRecord[];
   annualReviews?: PlanningAnnualReviewRecord[];
+  hrTrainings?: PlanningHrTraining[];
+  hrTrainingsUnavailable?: boolean;
   rules: PlanningRuleRecord[];
   publications: PlanningPublicationRecord[];
   versions: PlanningVersionRecord[];
@@ -1647,12 +1650,22 @@ export interface FetchPlanningOverviewOptions {
   cachedPeriods?: boolean;
 }
 
+async function loadHrTrainings(client: SupabaseClient) {
+  try {
+    const hrTrainings = await fetchPlanningHrTrainings(client);
+    return hrTrainings.length ? { hrTrainings } : {};
+  } catch (error) {
+    reportPlanningTechnicalError('load-hr-trainings', error, 'warning');
+    return { hrTrainingsUnavailable: true };
+  }
+}
+
 export async function fetchPlanningOverview(
   client: SupabaseClient,
   options: FetchPlanningOverviewOptions = {},
 ): Promise<PlanningOverview> {
   if (options.publishedOnly) {
-    const [[vessels, people, certificates, hrDocuments, annualReviews, rules, versions, fleetFunctionOrder], snapshot] = await Promise.all([
+    const [[vessels, people, certificates, hrDocuments, annualReviews, rules, versions, fleetFunctionOrder], snapshot, trainings] = await Promise.all([
       Promise.all([
         fetchVessels(client),
         fetchPlanningPeople(client),
@@ -1664,6 +1677,7 @@ export async function fetchPlanningOverview(
         fetchPlanningFleetOrder(client),
       ]),
       fetchLatestPlanningReleaseSnapshot(client),
+      loadHrTrainings(client),
     ]);
     const releasedPlanning = mapPlanningReleaseSnapshot(snapshot);
     return {
@@ -1672,6 +1686,7 @@ export async function fetchPlanningOverview(
       fleetFunctionOrder,
       boardRows: [],
       ...releasedPlanning,
+      ...trainings,
       certificates,
       hrDocuments,
       ...(annualReviews.length ? { annualReviews } : {}),
@@ -1683,7 +1698,7 @@ export async function fetchPlanningOverview(
     };
   }
 
-  const [vessels, people, boardRows, assignmentRows, days, periods, projects, certificates, hrDocuments, annualReviews, rules, versions, history, handovers, genericCrewRows, fleetFunctionOrder] = await Promise.all([
+  const [vessels, people, boardRows, assignmentRows, days, periods, projects, certificates, hrDocuments, annualReviews, rules, versions, history, handovers, genericCrewRows, fleetFunctionOrder, trainings] = await Promise.all([
     fetchVessels(client),
     fetchPlanningPeople(client),
     fetchPlanningBoardRows(client),
@@ -1700,6 +1715,7 @@ export async function fetchPlanningOverview(
     fetchPlanningHandovers(client),
     fetchGenericCrewRows(client),
     fetchPlanningFleetOrder(client),
+    loadHrTrainings(client),
   ]);
 
   return {
@@ -1708,6 +1724,7 @@ export async function fetchPlanningOverview(
     fleetFunctionOrder,
     boardRows,
     assignments: mapPlanningAssignmentOverviewRows(assignmentRows),
+    ...trainings,
     genericCrewRows,
     days,
     periods,

@@ -7968,7 +7968,8 @@ button:disabled {
   background: #ea580c;
 }
 
-.planning-crew-bar.is-training {
+.planning-crew-bar.is-training,
+.planning-hr-training {
   background: #276be8;
 }
 
