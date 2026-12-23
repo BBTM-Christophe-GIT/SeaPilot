@@ -203,7 +203,7 @@ export async function generateEmploymentContractRenewalPdf(
     paragraph(draft.reason, regular, black, 0, 10);
   }
   paragraph('ARTICLE 2 — DISPOSITIONS INCHANGÉES', bold, blue, 15);
-  paragraph('Toutes les autres clauses du contrat initial et de ses éventuels avenants restent inchangées et continuent de s’appliquer.', regular, black, 5);
+  paragraph('Le contrat initial et ses éventuels avenants forment avec le présent acte un ensemble à lire conjointement. Les autres clauses restent inchangées. Aucun nouvel essai ne commence.', regular, black, 5, 10);
 
   // Reserve the signature area even for long reasons or names. Never issue clipped text.
   const tableTop = 635, cellWidth = bodyWidth / 2;

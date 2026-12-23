@@ -1,6 +1,9 @@
 import type { PersonRecord } from './peopleQueries';
 import type { EmploymentSalaryCalculation } from './employmentSeniority';
 import { EMPLOYMENT_CONTRACT_TEXT } from './employmentContractText';
+import {
+  CDD_DURATION_HEADING, CONTRACT_HANDOVER_HEADING, CONTRACT_HANDOVER_TEXT, cddDurationParagraphs, contractParties,
+} from './employmentContractWording';
 
 export const DEFAULT_SIGNATURE_PLACE = 'Le Rozel';
 
@@ -25,6 +28,8 @@ export interface EmploymentContractDraft {
   startDate: string;
   endDate: string;
   signatureDate: string;
+  signaturePlace: string;
+  initialReason: string;
   employerRepresentative: string;
 }
 
@@ -97,6 +102,7 @@ export function createEmploymentContractDraft(
     collectiveAgreement: details.collectiveAgreement || 'CONVENTION COLLECTIVE PERSONNELS EXECUTION',
     grossMonthlySalary: details.grossMonthlySalary || '', startDate: person.hiredOn, endDate: type === 'CDD' ? details.endDate || '' : '',
     signatureDate: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date()),
+    signaturePlace: DEFAULT_SIGNATURE_PLACE, initialReason: '',
     employerRepresentative: details.employerRepresentative || 'Benjamin BON - Président',
   };
 }
@@ -161,6 +167,8 @@ export function validateEmploymentContractDraft(draft: EmploymentContractDraft):
   const errors: string[] = [];
   if (!['CDI', 'CDD'].includes(draft.type)) errors.push('Choisissez un contrat CDI ou CDD.');
   if (!Number.isSafeInteger(draft.personId) || draft.personId <= 0) errors.push('La fiche RH est introuvable.');
+  if (!draft.signaturePlace.trim() || draft.signaturePlace.length > 48) errors.push('Vérifiez le lieu de conclusion du contrat.');
+  if (draft.type === 'CDD' && draft.initialReason.length > 240) errors.push('Le motif du CDD initial est limité à 240 caractères.');
   for (const field of EMPLOYMENT_CONTRACT_FIELDS) {
     if (field.cddOnly && draft.type !== 'CDD') continue;
     const value = draft[field.key].trim();
@@ -209,9 +217,15 @@ export function employmentContractValues(draft: EmploymentContractDraft): Record
 
 export function buildEmploymentContractPreview(draft: EmploymentContractDraft): string[] {
   const values = employmentContractValues(draft);
-  return EMPLOYMENT_CONTRACT_TEXT[draft.type].map((paragraph) =>
-    paragraph.replace(/\{\{([A-Za-z]+)\}\}/g, (_, key: string) => values[key] || 'À renseigner'),
-  );
+  return EMPLOYMENT_CONTRACT_TEXT[draft.type].flatMap(paragraph => {
+    if (paragraph.startsWith('Entre l’employé')) return contractParties(values).map(run => run.text).join('');
+    if (draft.type === 'CDD') {
+      if (paragraph === 'Durée') return CDD_DURATION_HEADING;
+      if (paragraph.includes('date stipulée au (1a)')) return cddDurationParagraphs(values);
+    }
+    if (paragraph === 'Signatures') return [CONTRACT_HANDOVER_HEADING, CONTRACT_HANDOVER_TEXT, paragraph];
+    return paragraph.replace(/\{\{([A-Za-z]+)\}\}/g, (_, key: string) => values[key] || 'À renseigner');
+  });
 }
 
 export function employmentContractFilePerson(draft: Pick<EmploymentContractDraft, 'firstName' | 'lastName' | 'personId'>): string {

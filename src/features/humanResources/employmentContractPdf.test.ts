@@ -73,6 +73,9 @@ describe('BBTM maritime CDD renewals', () => {
     expect(page).toContain('du 01/01/2027 au 30/04/2027 inclus');
     expect(page).toContain(renewal.reason);
     expect(page).toContain('restent inchangées');
+    expect(page).toContain('un ensemble à lire conjointement');
+    expect(page).toContain('Aucun nouvel essai ne commence.');
+    expect(page).not.toContain('continuent de s’appliquer');
     expect(page).toContain('vendredi 18 décembre 2026');
     expect(page).toContain('Signature du marin');
     expect(page).toContain('Benjamin BON');
@@ -133,6 +136,22 @@ describe('BBTM employment PDFs', () => {
     expect(pages.slice(1).join(' ')).not.toContain('« Éléonore & Alex D’EXEMPLE »');
     expect(pages[1]).toContain('Entre Éléonore & Alex D’EXEMPLE et l’entreprise Benjamin Bon Travaux Maritimes');
     expect(pages[1]).not.toContain('défini au 2,3,4,5');
+    const body = pages.slice(1).join(' ');
+    expect(body).toContain('représentée par Benjamin BON, président.');
+    expect(body).toContain('Le Rozel, le 04/11/2026.');
+    expect(body.match(/Remise du contrat/g)).toHaveLength(1);
+    expect(body).toContain('Chaque partie reçoit un exemplaire signé avant embarquement.');
+    expect(body).toContain('Le capitaine conserve à bord une copie à disposition du marin.');
+    expect(body).not.toMatch(/Fin du contrat après essai|Motif du CDD initial|Poste et affectation/);
+    if (type === 'CDD') {
+      expect(body).toContain('Durée et échéance');
+      expect(body).toContain('Si le terme survient en voyage');
+      expect(body).toContain('Tout renouvellement autorisé');
+      expect(body).toContain('Il ne crée aucun nouvel essai.');
+      expect(body).toContain('Politique et Manuels QSSE de la compagnie');
+    } else {
+      expect(body).not.toMatch(/Durée et échéance|Tout renouvellement autorisé|Si le terme survient en voyage/);
+    }
     const clauses = EMPLOYMENT_CONTRACT_TEXT[type].slice(EMPLOYMENT_CONTRACT_TEXT[type].indexOf('CLAUSES GÉNÉRALES') + 1);
     for (const paragraph of clauses.filter((text) => text.length > 65 && !text.includes('{{') && !/l[’']employé|\((1a|1b|1|9|10|11|12|13|14)\)/i.test(text))) {
       // Word's preserved font runs may insert extraction-only spaces inside words.
@@ -165,12 +184,13 @@ describe('BBTM employment PDFs', () => {
     const clauses = pages.slice(1).join(' '), compact = clauses.replace(/\s+/g, '');
     expect(compact).toContain(`${fullName} est embauché au poste Capitaine sur GOURY & THÉRÈSE correspondant à la fonction ENIM AA01A et à la catégorie 12.`.replace(/\s+/g, ''));
     expect(compact).toContain(`${fullName} percevra la rémunération mensuelle brute de 3 250,50 €`.replace(/\s+/g, ''));
-    expect(compact).toContain(`${fullName} est embauché à compter de la date stipulée au 04/11/2026`.replace(/\s+/g, ''));
     if (type === 'CDD') {
-      expect(compact).toContain('se terminant au 03/05/2027'.replace(/\s+/g, ''));
+      expect(clauses).toContain('du 04/11/2026 au 03/05/2027 inclus.');
       expect(clauses).toContain('1 jour par semaine prévue au contrat dans la limite de');
+    } else {
+      expect(compact).toContain(`${fullName} est embauché à compter de la date stipulée au 04/11/2026 et pour une durée indéterminée.`.replace(/\s+/g, ''));
+      expect(clauses).toContain('trois (3) mois de navigation effective');
     }
-    else expect(clauses).toContain('trois (3) mois de navigation effective');
     expect(clauses).not.toMatch(/\((1a|1b|1|9|10|11|12|13|14)\)|l[’']employé/i);
     expect(clauses).toContain(input.collectiveAgreement);
     expect(compact).toContain('à l’occupation du poste défini au Capitaine au cours de cette période'.replace(/\s+/g, ''));
@@ -200,6 +220,16 @@ describe('BBTM employment PDFs', () => {
     if (type === 'CDI') expect(pages.slice(1).join(' ')).toContain(`La ${collectiveAgreement}.`);
     expect(pages[0]).toContain('3 250,50 €');
     expect(pages.slice(1).join(' ')).toContain('Le code des transports - partie Travail Maritime.');
+  });
+
+  it('keeps the selected place and literal initial CDD reason separate from template references and renewals', async () => {
+    const input = { ...draft('CDD'), signaturePlace: 'Brest', initialReason: 'Mission (14) au port, équipe (9).' };
+    const template = await readFile('public/templates/employment-contract-cdd-bbtm.pdf');
+    const blob = await generateEmploymentContractPdf(input, signature, new Uint8Array(template));
+    const body = (await pdfText(new Uint8Array(await blob.arrayBuffer()))).slice(1).join(' ');
+    expect(body).toContain('Brest, le ');
+    expect(body).toContain('Motif du CDD initial — ' + input.initialReason);
+    expect(body).not.toContain('Motif du renouvellement');
   });
 
   it('rejects overflowing profile values without clipping or losing text', async () => {

@@ -3,15 +3,17 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { EmploymentContractProfileFields } from './EmploymentContractProfileFields';
+import { EmploymentContractCreationDialog } from './EmploymentContractCreationDialog';
 import { generateEmploymentContractPdf } from './employmentContractPdf';
 import { saveEmploymentContractBlob } from './EmploymentContractsSection';
-import { downloadEmploymentContractSigner, saveEmploymentContract, type EmploymentContractRecord, type EmploymentContractSigner } from './employmentContractQueries';
+import { downloadEmploymentContractSigner, loadEmploymentContractDetails, saveEmploymentContract, type EmploymentContractRecord, type EmploymentContractSigner } from './employmentContractQueries';
 import type { PersonRecord } from './peopleQueries';
 import { loadHrSalaryGrid, type HrSalaryGridRow } from './salaryGridQueries';
 
 vi.mock('./employmentContractQueries', async () => ({
   ...await vi.importActual<typeof import('./employmentContractQueries')>('./employmentContractQueries'),
   saveEmploymentContract: vi.fn(),
+  loadEmploymentContractDetails: vi.fn(),
   downloadEmploymentContractSigner: vi.fn(),
 }));
 vi.mock('./employmentContractPdf', () => ({ generateEmploymentContractPdf: vi.fn() }));
@@ -77,7 +79,7 @@ describe('direct contract generation from saved HR profile', () => {
       type: 'CDI', personId: 7, firstName: 'Alice', lastName: 'MARTIN', birthDate: '1990-06-02', birthPlace: 'Rouen',
       postalAddress: '1 quai du Port, Rouen', sailorNumber: '2000007', functionLabel: 'Capitaine', startDate: '2026-01-01',
       socialSecurityNumber: savedDetails.socialSecurityNumber, vesselNames: 'GOURY', grossMonthlySalary: '3000.00',
-      signatureDate: '2026-11-04',
+      signatureDate: '2026-11-04', signaturePlace: 'Le Rozel',
     }), { bytes: signatureBytes, mimeType: 'image/png' });
     expect(downloadEmploymentContractSigner).toHaveBeenCalledWith(client);
     expect(saveEmploymentContract).toHaveBeenCalledWith(client, expect.objectContaining({
@@ -97,6 +99,69 @@ describe('direct contract generation from saved HR profile', () => {
     await act(async () => { finishSave(contract); });
     expect(await screen.findByRole('status')).toHaveTextContent('Contrat CDI généré et enregistré dans Documents.');
     expect(saveEmploymentContractBlob).toHaveBeenCalledWith(generatedFile, expect.stringMatching(/\.pdf$/));
+  });
+
+  it('includes optional CDD clauses in the PDF and the filed snapshot after collapsing the editor', async () => {
+    const user = userEvent.setup();
+    render(<EmploymentContractProfileFields client={client} person={{ ...person, contractType: 'CDD' }} details={savedDetails} useSavedDuration />);
+    const toggle = screen.getByRole('button', { name: 'Préciser les clauses', expanded: false });
+    const panel = document.getElementById(toggle.getAttribute('aria-controls')!);
+    expect(panel).not.toBeVisible();
+    expect(screen.getByText('Le Rozel').parentElement).toHaveTextContent('Motif du CDD non renseigné');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(panel).toBeVisible();
+    const fields = [
+      [screen.getByLabelText('Lieu de conclusion du contrat'), 'Brest', 48],
+      [screen.getByLabelText('Motif précis du CDD'), 'Mission de démonstration', 240],
+    ] as const;
+    for (const [field, value, limit] of fields) {
+      expect(field).toHaveAttribute('maxlength', String(limit));
+      await user.clear(field);
+      await user.type(field, ` ${value} `);
+    }
+    await user.click(toggle);
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Générer le contrat' }));
+    await waitFor(() => expect(saveEmploymentContract).toHaveBeenCalledOnce());
+    expect(screen.getByText('Brest').parentElement).toHaveTextContent('Motif du CDD renseigné');
+    const clauses = expect.objectContaining({ signaturePlace: fields[0][1], initialReason: fields[1][1] });
+    expect(generateEmploymentContractPdf).toHaveBeenCalledWith(clauses, expect.anything());
+    expect(vi.mocked(saveEmploymentContract).mock.calls[0][1].inputData).toEqual(clauses);
+    expect(savedDetails).not.toHaveProperty('initialReason');
+  });
+
+  it('omits the CDD reason on a CDI and reopens the editor to correct a blank place', async () => {
+    const user = userEvent.setup();
+    render(<EmploymentContractProfileFields client={client} person={person} details={savedDetails} />);
+    const toggle = screen.getByRole('button', { name: 'Préciser les clauses' });
+    await user.click(toggle);
+    expect(screen.queryByLabelText('Motif précis du CDD')).not.toBeInTheDocument();
+    const place = screen.getByLabelText('Lieu de conclusion du contrat');
+    expect(place).toBeRequired();
+    await user.clear(place);
+    await user.type(place, '   ');
+    await user.click(toggle);
+    await user.click(screen.getByRole('button', { name: 'Générer le contrat' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Renseignez le lieu de conclusion du contrat.');
+    await waitFor(() => expect(screen.getByLabelText('Lieu de conclusion du contrat')).toHaveFocus());
+    expect(downloadEmploymentContractSigner).not.toHaveBeenCalled();
+    expect(saveEmploymentContract).not.toHaveBeenCalled();
+  });
+
+  it('clears document-only clauses when the dialog selects another employee', async () => {
+    const user = userEvent.setup();
+    vi.mocked(loadEmploymentContractDetails).mockResolvedValue(savedDetails);
+    const cdd = { ...person, contractType: 'CDD' };
+    render(<EmploymentContractCreationDialog client={client} people={[cdd, { ...cdd, id: 8, firstName: 'Camille' }]}
+      initialPersonId={7} onClose={vi.fn()} onOpenProfile={vi.fn()} onGenerated={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Préciser les clauses' }));
+    await user.type(screen.getByLabelText('Motif précis du CDD'), 'Mission de test');
+    await user.clear(screen.getByLabelText('Lieu de conclusion du contrat'));
+    await user.selectOptions(screen.getByLabelText('Collaborateur'), '8');
+    await user.click(await screen.findByRole('button', { name: 'Préciser les clauses', expanded: false }));
+    expect(screen.getByLabelText('Motif précis du CDD')).toHaveValue('');
+    expect(screen.getByLabelText('Lieu de conclusion du contrat')).toHaveValue('Le Rozel');
   });
 
   it('requires only the CDD duration and computes the end from the saved beginning', async () => {

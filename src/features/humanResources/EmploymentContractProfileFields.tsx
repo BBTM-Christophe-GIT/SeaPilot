@@ -1,10 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { FileDown } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronDown, ChevronUp, FileDown } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
 import { getPersonEmploymentPeriods, getHrEnimClassification, type PersonRecord } from './peopleQueries';
 import {
   buildEmploymentContractFileName, buildEmploymentContractSalarySnapshot, calculateEmploymentContractEndDate, createEmploymentContractDraft,
-  validateEmploymentContractDraft, type EmploymentContractDetails, type EmploymentContractDurationUnit,
+  DEFAULT_SIGNATURE_PLACE, validateEmploymentContractDraft, type EmploymentContractDetails, type EmploymentContractDurationUnit,
   type EmploymentContractType,
 } from './employmentContractModel';
 import { issueEmploymentContract } from './issueEmploymentContract';
@@ -27,6 +27,10 @@ export function EmploymentContractProfileFields({ client, person, details, disab
   const [busy, setBusy] = useState(false);
   const [issues, setIssues] = useState<string[]>([]);
   const [notice, setNotice] = useState('');
+  const clausesId = useId();
+  const placeInput = useRef<HTMLInputElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [clauses, setClauses] = useState({ signaturePlace: DEFAULT_SIGNATURE_PLACE, initialReason: '' });
   const currentPeriod = getPersonEmploymentPeriods(person).at(-1);
   const contractType = (currentPeriod?.contractType || person.contractType).toUpperCase();
   const supported = contractType === 'CDI' || contractType === 'CDD';
@@ -38,9 +42,21 @@ export function EmploymentContractProfileFields({ client, person, details, disab
   };
   const locked = disabled || busy;
 
+  function updateClause(key: keyof typeof clauses, value: string) {
+    setClauses(current => ({ ...current, [key]: value }));
+    setIssues([]);
+    setNotice('');
+  }
+
   async function generate() {
     if (locked || !supported) return;
     setIssues([]); setNotice('');
+    if (!clauses.signaturePlace.trim()) {
+      setExpanded(true);
+      setIssues(['Renseignez le lieu de conclusion du contrat.']);
+      window.requestAnimationFrame(() => placeInput.current?.focus());
+      return;
+    }
     setBusy(true);
     onBusyChange?.(true);
     try {
@@ -50,6 +66,8 @@ export function EmploymentContractProfileFields({ client, person, details, disab
       const salary = calculateEmploymentSalary(person, salaryGridRow);
       const draft = createEmploymentContractDraft(recordedPerson, contractType as EmploymentContractType,
         { ...details, grossMonthlySalary: salary.grossMonthlySalary, annualGrossSalary: salary.annualGrossSalary });
+      draft.signaturePlace = clauses.signaturePlace.trim();
+      if (draft.type === 'CDD') draft.initialReason = clauses.initialReason.trim();
       if (draft.type === 'CDD' && !useSavedDuration) {
         draft.endDate = calculateEmploymentContractEndDate(draft.startDate, duration, durationUnit);
       }
@@ -85,8 +103,36 @@ export function EmploymentContractProfileFields({ client, person, details, disab
         : 'Renseignez un type de contrat CDI ou CDD dans la fiche RH.'}</p>
     </div>
     {contractType === 'CDD' ? <p className="hr-contract-help">{useSavedDuration ? 'La durée du CDD et ses dates proviennent de la fiche RH enregistrée.' : 'La date de fin est calculée depuis la date de début enregistrée, dernier jour inclus.'}</p> : null}
+    {supported ? <div className="hr-contract-clauses">
+      <button className="sp-button sp-button--secondary" type="button" disabled={locked}
+        aria-expanded={expanded} aria-controls={clausesId} onClick={() => setExpanded(value => !value)}>
+        {expanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
+        Préciser les clauses
+      </button>
+      <p className="hr-contract-help">
+        Lieu de conclusion · <strong>{clauses.signaturePlace.trim() || 'À préciser'}</strong>
+        {contractType === 'CDD' ? (clauses.initialReason.trim() ? ' · Motif du CDD renseigné' : ' · Motif du CDD non renseigné') : null}
+      </p>
+      <div id={clausesId} hidden={!expanded}>
+        {expanded ? <div className="hr-contract-clause-fields">
+          <label className="hr-edit-field">Lieu de conclusion du contrat
+            <input ref={placeInput} type="text" required maxLength={48} disabled={locked} value={clauses.signaturePlace}
+              onChange={event => updateClause('signaturePlace', event.target.value)} />
+          </label>
+          {contractType === 'CDD' ? <>
+            <label className="hr-edit-field">Motif précis du CDD
+              <textarea rows={2} maxLength={240} disabled={locked} value={clauses.initialReason}
+                aria-describedby={`${clausesId}-replacement`}
+                onChange={event => updateClause('initialReason', event.target.value)} />
+            </label>
+            <small id={`${clausesId}-replacement`}>En cas de remplacement, indiquez le nom et la qualification de la personne remplacée.</small>
+          </> : null}
+          <p className="hr-contract-help">Ces précisions figurent uniquement dans ce contrat et sa copie classée dans Documents.</p>
+        </div> : null}
+      </div>
+    </div> : null}
     {disabled ? <p className="hr-contract-help">Enregistrez la fiche RH avant de générer le contrat.</p> : null}
-    {issues.length ? <div className="form-error" role="alert"><strong>Vérifiez les informations de la fiche RH.</strong><ul>{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul></div> : null}
+    {issues.length ? <div className="form-error" role="alert"><strong>Vérifiez les informations du contrat.</strong><ul>{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul></div> : null}
     {notice ? <p role="status">{notice}</p> : null}
   </section>;
 }

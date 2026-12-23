@@ -23,6 +23,10 @@ Le numéro tient compte du parcours et des PDF déjà classés pour le même CDD
 
 ## Modèles initiaux et données contractuelles
 
+Depuis la version 3.163.1, **Préciser les clauses** permet de vérifier le lieu de conclusion (Le Rozel par défaut) et de saisir le motif du CDD initial. Ce motif est indépendant du motif de renouvellement. Si sa saisie est vide ou ne contient que des espaces, la ligne correspondante est omise. Les deux valeurs sont propres au document classé. Elles ne modifient pas la fiche RH.
+
+Les nouveaux PDF CDI et CDD précisent les parties, le lieu et la date de conclusion. Une rubrique « Remise du contrat » précède les signatures, en complément de la liste des documents remis au marin. Seul le CDD reçoit la nouvelle rédaction « Durée et échéance » sur le terme en voyage et le renouvellement. L’article 2 de l’avenant relie les actes successifs et précise qu’aucun nouvel essai ne commence. Les autres rubriques gardent leur rédaction antérieure. Le texte des nouvelles rubriques des contrats initiaux est partagé entre l’aperçu et le PDF dans `employmentContractWording.ts`. Aucune migration supplémentaire n’est nécessaire.
+
 Le début vient de la dernière période du parcours. Pour le CDD initial, en l’absence de durée contractuelle enregistrée pour la période, le départ de cette période fournit la date de fin proposée. Vérifier le dernier jour inclus.
 
 Dans le CDD et le CDI, la signature enregistrée de Benjamin BON apparaît en première page dans la case 16 « Signature de l’Armateur », sous la date alignée avec « Le ». La même signature figure en dernière page. Les modèles publics restent vierges de toute signature privée. Les documents déjà classés restent inchangés.
