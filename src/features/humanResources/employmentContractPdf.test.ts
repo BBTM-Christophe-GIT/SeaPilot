@@ -43,8 +43,8 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('BBTM maritime CDD renewals', () => {
   const renewal: EmploymentContractRenewalDraft = {
     personId: person.id, firstName: person.firstName, lastName: person.lastName, sailorNumber: person.sailorNumber,
-    originalStartDate: '2026-07-14', previousEndDate: '2026-12-31', renewalStartDate: '2027-01-01',
-    renewedEndDate: '2027-04-30', reason: 'Poursuite de la campagne en cours.', signatureDate: '2026-12-18',
+    renewalNumber: 1, originalStartDate: '2026-07-14', previousEndDate: '2026-12-31', renewalStartDate: '2027-01-01',
+    renewedEndDate: '2027-04-30', reason: 'Poursuite de la campagne en cours.', signatureDate: '2026-12-18', signaturePlace: 'Cherbourg',
   };
 
   async function mockLogo() {
@@ -62,6 +62,8 @@ describe('BBTM maritime CDD renewals', () => {
     expect(document.getPage(0).node.Resources()!.lookup(PDFName.of('XObject'), PDFDict).keys()).toHaveLength(2);
     const [page] = await pdfText(bytes);
     expect(page).toContain(EMPLOYMENT_CONTRACT_RENEWAL_TITLE);
+    expect(page).toContain('RENOUVELLEMENT N° 1 DU CONTRAT');
+    expect(page).toContain('Cherbourg');
     expect(page).toContain('15 impasse du Pou, 50340 Le Rozel');
     expect(page).toContain('SIRET 884 601 170 00019');
     expect(page).toContain('Éléonore & Alex D’EXEMPLE');
@@ -138,7 +140,15 @@ describe('BBTM employment PDFs', () => {
     }
     const firstImages = document.getPage(0).node.Resources()!.lookup(PDFName.of('XObject'), PDFDict).keys();
     const finalImages = document.getPage(document.getPageCount() - 1).node.Resources()!.lookup(PDFName.of('XObject'), PDFDict).keys();
-    expect(firstImages).toHaveLength(1); // BBTM logo only, no public employer signature.
+    expect(firstImages).toHaveLength(2); // BBTM logo plus the same private signature below the date.
+    const task = getDocument({ data: bytes.slice(), useSystemFonts: true });
+    const page = await (await task.promise).getPage(1);
+    const items = (await page.getTextContent()).items.flatMap(item => 'str' in item ? [item] : []);
+    const prefix = items.find(item => item.str.trim() === 'Le')!;
+    const date = items.find(item => item.str.includes('mercredi 4 novembre 2026'))!;
+    expect(date.transform[5]).toBeCloseTo(prefix.transform[5], 2);
+    expect(date.transform[4]).toBeGreaterThan(prefix.transform[4] + prefix.width);
+    await task.destroy();
     expect(finalImages).toHaveLength(2); // BBTM logo plus the supplied private signature.
   });
 

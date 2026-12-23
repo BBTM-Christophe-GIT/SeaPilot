@@ -59,6 +59,19 @@ describe('isolated contract and salary preview', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('rejects duplicate numbers and a third renewal in the demo session', async () => {
+    const issue = (renewalNumber: number) => saveEmploymentContract(previewSupabaseClient, {
+      personId: 9303, contractType: 'CDD', fileName: 'Avenant-CDD.pdf',
+      file: new Blob(['%PDF preview'], { type: 'application/pdf' }),
+      inputData: { documentKind: 'cdd-renewal', originalStartDate: '2026-01-01', renewalNumber },
+    });
+    await issue(1);
+    await expect(issue(1)).rejects.toMatchObject({ code: '23505' });
+    await issue(2);
+    await expect(issue(3)).rejects.toMatchObject({ code: '23514' });
+    expect(await loadEmploymentContracts(previewSupabaseClient, 9303)).toHaveLength(2);
+  });
+
   it('retains salary-grid revisions and rejects a stale demonstration save', async () => {
     const grid = await loadHrSalaryGrid(previewSupabaseClient);
     const rows = grid.rows.map((row, index) => index ? row : { ...row, totalAnnualBase: 51600 });

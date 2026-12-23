@@ -36,6 +36,7 @@
 }
 .hr-contract-renewal textarea { font: var(--sp-subtitle-size) / 1.5 var(--sp-font); }
 .hr-contract-renewal ul[role="alert"] { list-style: none; }
+.hr-contract-renewal > .hr-edit-field + .hr-edit-field { margin-top: var(--sp-space-3); }
 .hr-contract-renewal [role="alert"]:focus { outline: 2px solid var(--sp-focus); outline-offset: var(--sp-space-1); }
 .app-dialog .hr-contract-renewal .hr-contract-fields input[readonly] { background-color: var(--sp-surface-subtle); color: var(--sp-muted); }
 .hr-contract-list { list-style: none; padding: 0; margin: var(--sp-space-3) 0 0; }

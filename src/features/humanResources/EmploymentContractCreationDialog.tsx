@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { AppDialog } from '../../components/AppDialog';
 import { createEmploymentContractDraft, formatEmploymentContractDate, validateEmploymentContractDraft, type EmploymentContractDetails } from './employmentContractModel';
 import { loadEmploymentContractDetails, loadEmploymentContracts } from './employmentContractQueries';
-import { renewalReference } from './employmentContractRenewal';
+import { MAX_CDD_RENEWALS, renewalReference, renewalStartsOn } from './employmentContractRenewal';
 import { EmploymentContractRenewalForm } from './EmploymentContractRenewalForm';
 import { loadHrSalaryGrid } from './salaryGridQueries';
 import { calculateEmploymentSalary } from './employmentSeniority';
@@ -25,7 +25,7 @@ export function EmploymentContractCreationDialog({ client, people, initialPerson
   });
   const [personId, setPersonId] = useState(initialPersonId && candidates.some(({ person }) => person.id === initialPersonId) ? String(initialPersonId) : '');
   const [renewalSelected, setRenewalSelected] = useState(false);
-  const [reference, setReference] = useState<ReturnType<typeof renewalReference> | null>(null);
+  const [reference, setReference] = useState<ReturnType<typeof renewalReference>>(null);
   const renewalFormId = useId();
   const [details, setDetails] = useState<Partial<EmploymentContractDetails> | null>(null);
   const [loadedPersonId, setLoadedPersonId] = useState<number | null>(null);
@@ -38,7 +38,9 @@ export function EmploymentContractCreationDialog({ client, people, initialPerson
   const person = selected?.person;
   const type = (selected?.period.contractType || person?.contractType || '').toUpperCase();
   const renewal = type === 'AVENANT' || (type === 'CDD' && renewalSelected);
-  const renewalReady = renewal && person && loadedPersonId === person.id && reference && !loading && !error;
+  const renewalLoaded = renewal && person && loadedPersonId === person.id && reference && !loading && !error;
+  const renewalReady = renewalLoaded && reference.renewalNumber <= MAX_CDD_RENEWALS
+    && (!reference.scheduled || renewalStartsOn(reference.previousEndDate) === reference.renewalStartDate);
 
   useEffect(() => {
     let active = true;
@@ -63,6 +65,10 @@ export function EmploymentContractCreationDialog({ client, people, initialPerson
           ...saved, ...(salary ? { grossMonthlySalary: salary.grossMonthlySalary, annualGrossSalary: salary.annualGrossSalary, salaryGridRevision: String(grid.revision) } : {}),
         };
         const period = getPersonEmploymentPeriods(person).at(-1);
+        if (type === 'CDD' && period) {
+          if (saved?.endDateEmploymentStart && saved.endDateEmploymentStart !== period.hiredOn) values.endDate = '';
+          if (!values.endDate && period.departedOn) values.endDate = period.departedOn;
+        }
         const classification = getHrEnimClassification(person.functionLabel);
         const recorded = { ...person, hiredOn: period?.hiredOn || person.hiredOn,
           enimFunctionCode: person.enimFunctionCode || classification.functionCode, enimCategory: person.enimCategory ?? classification.category };
@@ -81,9 +87,9 @@ export function EmploymentContractCreationDialog({ client, people, initialPerson
   }, [client, person, attempt, today, type, renewal]);
 
   return <AppDialog title="Générer un contrat" size="md" onClose={onClose} isBusy={generating}
-    description={renewal ? 'Vérifiez les dates sur le CDD à renouveler. Seule sa durée change.' : 'Choisissez le collaborateur. Le PDF reprend les informations enregistrées dans sa fiche RH.'}
+    description={renewal ? 'Vérifiez les dates reprises du « Parcours dans la compagnie » et des contrats déjà générés.' : 'Choisissez le collaborateur. Le PDF reprend les informations enregistrées dans sa fiche RH.'}
     footer={<div className="app-dialog__actions hr-contract-actions"><button className="sp-button sp-button--secondary" type="button" disabled={generating} onClick={onClose}>Annuler</button>
-      {person && !renewal ? <button className="sp-button sp-button--secondary" type="button" disabled={generating} onClick={() => onOpenProfile(person.id)}>Ouvrir la fiche RH</button> : null}
+      {person && (!renewal || (renewalLoaded && !renewalReady)) ? <button className="sp-button sp-button--secondary" type="button" disabled={generating} onClick={() => onOpenProfile(person.id)}>Ouvrir la fiche RH</button> : null}
       {renewalReady ? <button type="submit" form={renewalFormId} className="sp-button sp-button--primary" disabled={generating}>{generating ? 'Génération…' : 'Générer l’avenant PDF'}</button> : null}
     </div>}>
     <label className="hr-edit-field">Collaborateur<select value={person ? personId : ''} disabled={generating || !candidates.length} onChange={event => { setPersonId(event.target.value); setRenewalSelected(false); }}>
@@ -98,6 +104,12 @@ export function EmploymentContractCreationDialog({ client, people, initialPerson
     {!candidates.length ? <p>Aucun collaborateur avec une période en cours ou à venir.</p> : null}
     {loading ? <p role="status">Chargement des informations de la fiche RH…</p> : null}
     {error ? <div><p className="form-error" role="alert">{error}</p><button className="sp-button sp-button--secondary" type="button" onClick={() => setAttempt(value => value + 1)}>Réessayer</button></div> : null}
+    {renewalLoaded && !renewalReady ? <p role="alert" className="form-error">
+      {reference.renewalNumber > MAX_CDD_RENEWALS
+        ? 'Ce CDD a atteint la limite de deux renouvellements.'
+        : `Le dernier avenant se termine le ${formatEmploymentContractDate(reference.previousEndDate)}. La période du ${formatEmploymentContractDate(reference.renewalStartDate)} ne commence pas le lendemain.`}
+      {' '}Vérifiez le parcours du collaborateur dans la fiche RH.
+    </p> : null}
     {renewalReady ? <EmploymentContractRenewalForm key={person.id} id={renewalFormId} client={client} person={person} period={selected.period}
       reference={reference} busy={generating} onBusyChange={setGenerating} onGenerated={() => onGenerated(person.id)} /> : null}
     {!renewal && !loading && issues.length ? <div role="alert" className="form-error"><strong>Complétez puis enregistrez la fiche RH avant de générer le contrat.</strong><ul>{issues.map((issue, index) => <li key={`${index}-${issue}`}>{issue}</li>)}</ul></div> : null}

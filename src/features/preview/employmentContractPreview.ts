@@ -59,6 +59,17 @@ export function createEmploymentContractPreview(options: { people: () => unknown
           if (table !== 'hr_employment_contracts' || !hasPerson(personId) || Number(inserted.company_id) !== 1 || !files.has(String(inserted.storage_path))) return failure('Fichier de démonstration introuvable.');
           if (!['CDI', 'CDD'].includes(String(inserted.contract_type)) || !String(inserted.file_name).endsWith('.pdf')) return failure('Contrat PDF de démonstration invalide.');
           if (contracts.some(contract => contract.storage_path === inserted!.storage_path)) return failure('Contrat de démonstration déjà classé.', '23505');
+          const input = inserted.input_data as DemoRow | undefined;
+          if (input?.documentKind === 'cdd-renewal') {
+            if (inserted.contract_type !== 'CDD' || !input.originalStartDate || (input.renewalNumber !== 1 && input.renewalNumber !== 2)) {
+              return failure('Avenant de démonstration invalide.', '23514');
+            }
+            if (contracts.some(contract => {
+              const prior = contract.input_data as DemoRow | undefined;
+              return contract.person_id === personId && prior?.documentKind === input.documentKind
+                && prior?.originalStartDate === input.originalStartDate && prior?.renewalNumber === input.renewalNumber;
+            })) return failure('Avenant de démonstration déjà classé.', '23505');
+          }
           const contract = { ...structuredClone(inserted), id: nextId++, created_at: new Date().toISOString() };
           contracts.push(contract);
           return success(structuredClone(single ? contract : [contract]));

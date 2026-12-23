@@ -75,7 +75,7 @@ function validateEmployerSignature(signature: EmploymentContractEmployerSignatur
 
 async function signAndSavePdf(
   pdf: PDFDocument, employerSignature: EmploymentContractEmployerSignature,
-  box: { page: number; x: number; top: number; width: number; height: number },
+  boxes: { page: number; x: number; top: number; width: number; height: number }[],
   title: string, subject: string,
 ): Promise<Blob> {
   let signature;
@@ -83,10 +83,12 @@ async function signAndSavePdf(
     signature = employerSignature.mimeType === 'image/png'
       ? await pdf.embedPng(employerSignature.bytes) : await pdf.embedJpg(employerSignature.bytes);
   } catch { throw new Error('La signature enregistrée de Benjamin BON est illisible.'); }
-  const scaled = signature.scaleToFit(box.width, box.height);
-  const page = pdf.getPage(box.page);
-  page.drawImage(signature, { x: box.x + (box.width - scaled.width) / 2,
-    y: page.getHeight() - box.top - scaled.height, width: scaled.width, height: scaled.height });
+  for (const box of boxes) {
+    const scaled = signature.scaleToFit(box.width, box.height);
+    const page = pdf.getPage(box.page);
+    page.drawImage(signature, { x: box.x + (box.width - scaled.width) / 2,
+      y: page.getHeight() - box.top - scaled.height, width: scaled.width, height: scaled.height });
+  }
   pdf.setTitle(title);
   pdf.setAuthor('BBTM'); pdf.setCreator('SeaPilot');
   pdf.setSubject(subject);
@@ -130,12 +132,18 @@ export async function generateEmploymentContractPdf(
   values.grossMonthlySalary += ' €';
   const layout = EMPLOYMENT_CONTRACT_PDF_LAYOUT[draft.type];
   for (const slot of layout.slots) {
-    let value = values[slot.key];
-    if (slot.key === 'employerRepresentative' && slot.page === 0) value = 'Benjamin BON - Président';
-    drawField(pdf.getPage(slot.page), slot, value, fonts[slot.font]);
+    const page = pdf.getPage(slot.page);
+    if (slot.page === 0 && (slot.key === 'signatureDate' || slot.key === 'employerRepresentative')) {
+      // Both unsigned templates already contain “Le” at y=176.42 pt in the armateur cell.
+      const date = slot.key === 'signatureDate';
+      page.drawText(date ? values.signatureDate : 'Benjamin BON - Président', {
+        x: slot.x, y: date ? 176.42 : 188.60, font: regular, size: 9.96,
+      });
+    } else drawField(page, slot, values[slot.key], fonts[slot.font]);
   }
   const box = await renderEmploymentContractClauses(pdf, signedDraft, values, fonts);
-  return signAndSavePdf(pdf, employerSignature, box, `Contrat ${draft.type} - ${values.fullName}`, `Contrat de travail ${draft.type}`);
+  const firstPageBox = { page: 0, x: 302.81, top: 672, width: 120, height: 48 };
+  return signAndSavePdf(pdf, employerSignature, [firstPageBox, box], `Contrat ${draft.type} - ${values.fullName}`, `Contrat de travail ${draft.type}`);
 }
 
 /** A renewal changes only the term of the CDD. Keep the original pay and job clauses out of this PDF. */
@@ -188,7 +196,7 @@ export async function generateEmploymentContractRenewalPdf(
   paragraph(fullName, bold, black, 5);
   if (draft.sailorNumber.trim()) paragraph(`N° de marin ${draft.sailorNumber.trim()}`);
   paragraph(`Le contrat d’engagement maritime à durée déterminée conclu entre les parties court du ${date(draft.originalStartDate)} au ${date(draft.previousEndDate)} inclus.`, regular, black, 16);
-  paragraph('ARTICLE 1 — RENOUVELLEMENT DU CONTRAT', bold, blue, 15);
+  paragraph(`ARTICLE 1 — RENOUVELLEMENT N° ${draft.renewalNumber} DU CONTRAT`, bold, blue, 15);
   paragraph(`Les parties conviennent de renouveler ce contrat du ${date(draft.renewalStartDate)} au ${date(draft.renewedEndDate)} inclus.`, regular, black, 5);
   if (draft.reason.trim()) {
     paragraph('Motif du renouvellement', bold, black, 8);
@@ -200,9 +208,9 @@ export async function generateEmploymentContractRenewalPdf(
   // Reserve the signature area even for long reasons or names. Never issue clipped text.
   const tableTop = 635, cellWidth = bodyWidth / 2;
   if (top > tableTop - 34) throw new Error('Le texte est trop long pour le modèle PDF de l’avenant. Vérifiez le motif et l’identité du marin.');
-  page.drawText(`Fait au Rozel, le ${date(draft.signatureDate, true)}, en deux exemplaires.`, {
-    x: left, y: height - tableTop + 22, font: regular, size: 11,
-  });
+  drawField(page, { key: 'signaturePlace', page: 0, x: left, top: tableTop - 32,
+    width: bodyWidth, height: 29, size: 10, font: 'regular' },
+    `Lieu de conclusion — ${draft.signaturePlace.trim()}, le ${date(draft.signatureDate, true)}, en deux exemplaires.`, regular);
   page.drawRectangle({ x: left, y: height - tableTop - 125, width: bodyWidth, height: 125, borderColor: black, borderWidth: .6 });
   page.drawLine({ start: { x: width / 2, y: height - tableTop }, end: { x: width / 2, y: height - tableTop - 125 }, thickness: .6 });
   page.drawLine({ start: { x: left, y: height - tableTop - 25 }, end: { x: width - left, y: height - tableTop - 25 }, thickness: .6 });
@@ -213,6 +221,6 @@ export async function generateEmploymentContractRenewalPdf(
     width: cellWidth - 20, height: 23, size: 10, font: 'regular' }, fullName, regular);
   page.drawText('www.bbtm.fr', { x: left, y: 40, font: regular, size: 10, color: blue });
   page.drawText('1', { x: width - left - 6, y: 40, font: regular, size: 10, color: blue });
-  return signAndSavePdf(pdf, employerSignature, { page: 0, x: left + 10, top: tableTop + 54, width: 125, height: 60 },
+  return signAndSavePdf(pdf, employerSignature, [{ page: 0, x: left + 10, top: tableTop + 54, width: 125, height: 60 }],
     `Avenant CDD - ${fullName}`, EMPLOYMENT_CONTRACT_RENEWAL_TITLE);
 }

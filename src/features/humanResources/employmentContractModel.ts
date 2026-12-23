@@ -2,6 +2,8 @@ import type { PersonRecord } from './peopleQueries';
 import type { EmploymentSalaryCalculation } from './employmentSeniority';
 import { EMPLOYMENT_CONTRACT_TEXT } from './employmentContractText';
 
+export const DEFAULT_SIGNATURE_PLACE = 'Le Rozel';
+
 export type EmploymentContractType = 'CDI' | 'CDD';
 
 export interface EmploymentContractDraft {
