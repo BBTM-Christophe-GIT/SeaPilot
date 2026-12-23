@@ -87,7 +87,7 @@
   max-width:164px;
   min-width:0;
   aspect-ratio:3 / 4;
-  min-height:186px;
+  min-height:12.75rem;
   border:1px solid var(--sp-border);
   border-radius:var(--sp-panel-radius);
   background:var(--sp-surface);
