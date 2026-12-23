@@ -3,7 +3,7 @@
 -- rather than the postgres maintenance bypass. Do not run against production.
 begin;
 
-select plan(33);
+select plan(40);
 insert into public.companies(code,name) values
   ('wt-signed-entry-test','Synthetic signed entry'),
   ('wt-signed-entry-other','Synthetic other signed entry');
@@ -70,6 +70,11 @@ select ok(
   and current_setting('test.signed_boundary')::jsonb->'violation_codes' ? 'consecutive_rest'
   and not (current_setting('test.signed_boundary')::jsonb->'violation_codes' ? 'rest_24h'),
   'the real recommendation rejects five hours fifty-nine minutes continuous despite ten cumulative hours');
+select throws_ok($$select public.save_working_time_phases(current_setting('test.signed_register')::bigint,
+  jsonb_build_array(jsonb_build_object('starts_at',current_setting('test.signed_day')||'T08:00:00Z',
+    'ends_at',current_setting('test.signed_day')||'T20:01:00Z')),'UTC',null,null,'   ')$$,
+  '23514','WORKING_TIME_ALERT_COMMENT_REQUIRED.',
+  'a Marin without Planning must justify work one minute above the twelve-hour limit');
 select lives_ok($$select public.save_working_time_phases(current_setting('test.signed_register')::bigint,
   jsonb_build_array(
     jsonb_build_object('starts_at',current_setting('test.signed_day')||'T04:00:00Z',
@@ -113,6 +118,35 @@ select set_config('request.jwt.claim.sub','99515000-0000-4000-8000-000000000002'
 select set_config('request.jwt.claims','{"sub":"99515000-0000-4000-8000-000000000002","role":"authenticated"}',true);
 select throws_ok($$select public.validate_working_time_day(current_setting('test.signed_approval')::bigint)$$,
   '42501',null,'a Capitaine without a matching Planning assignment cannot approve a peer');
+-- At exactly twelve hours, the remaining margin is zero without a breach.
+select set_config('test.captain_boundary',public.working_time_interval_recommendation(
+  current_setting('test.signed_captain')::bigint,
+  (current_setting('test.signed_day')||'T08:00:00Z')::timestamptz,
+  (current_setting('test.signed_day')||'T20:00:00Z')::timestamptz,'UTC')::text,true);
+select ok(current_setting('test.captain_boundary')::jsonb->>'status'='alerte'
+  and current_setting('test.captain_boundary')::jsonb->'violation_codes'='[]'::jsonb,
+  'the Capitaine receives only a proximity warning at the twelve-hour limit without Planning');
+select lives_ok($$select public.save_working_time_phases(
+  (select id from public.working_time_registers where person_id=current_setting('test.signed_captain')::bigint
+    and period_kind='monthly' and current_setting('test.signed_day')::date between period_start and period_end),
+  jsonb_build_array(jsonb_build_object('starts_at',current_setting('test.signed_day')||'T08:00:00Z',
+    'ends_at',current_setting('test.signed_day')||'T20:00:00Z')),'UTC',null,null,null)$$,
+  'the Capitaine can save twelve hours without a comment despite the warning');
+select ok(exists(select 1 from public.working_time_intervals
+  where person_id=current_setting('test.signed_captain')::bigint
+    and local_work_date=current_setting('test.signed_day')::date and comment is null),
+  'the saved interval keeps a null comment');
+select lives_ok($$select public.save_working_time_interval(
+  (select id from public.working_time_registers where person_id=current_setting('test.signed_captain')::bigint
+    and period_kind='monthly' and current_date-1 between period_start and period_end),
+  (current_date-1+time '08:00') at time zone 'UTC', (current_date-1+time '21:00') at time zone 'UTC',
+  'UTC',null,null,'Synthetic emergency')$$,
+  'the Capitaine can justify a thirteen-hour shift');
+select lives_ok($$select public.save_working_time_interval(
+  (select id from public.working_time_registers where person_id=current_setting('test.signed_captain')::bigint
+    and period_kind='monthly' and current_date between period_start and period_end),
+  (current_date+time '10:00') at time zone 'UTC', (current_date+time '11:00') at time zone 'UTC','UTC')$$,
+  'after sufficient rest the previous shift cannot require another comment');
 select set_config('request.jwt.claim.sub','99515000-0000-4000-8000-000000000006',true);
 select set_config('request.jwt.claims','{"sub":"99515000-0000-4000-8000-000000000006","role":"authenticated"}',true);
 select throws_ok($$select public.validate_working_time_day(current_setting('test.signed_approval')::bigint)$$,
@@ -160,10 +194,19 @@ set local session authorization authenticator;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','99515000-0000-4000-8000-000000000007',true);
 select set_config('request.jwt.claims','{"sub":"99515000-0000-4000-8000-000000000007","role":"authenticated"}',true);
-select lives_ok($$select public.save_working_time_phases(current_setting('test.signed_peer_register')::bigint,
+select throws_ok($$select public.save_working_time_phases(current_setting('test.signed_peer_register')::bigint,
   jsonb_build_array(jsonb_build_object('starts_at',current_setting('test.signed_day')||'T08:00:00Z',
-  'ends_at',current_setting('test.signed_day')||'T12:00:00Z')),'UTC',current_setting('test.signed_vessel')::bigint,'Synthetic A','Assigned draft')$$,
-  'a second Marin saves their own planned phases');
+    'ends_at',current_setting('test.signed_day')||'T11:00:00Z'),
+    jsonb_build_object('starts_at',current_setting('test.signed_day')||'T15:00:00Z',
+    'ends_at',current_setting('test.signed_day')||'T20:01:00Z')),'UTC',current_setting('test.signed_vessel')::bigint,'Synthetic A',null)$$,
+  '23514','WORKING_TIME_ALERT_COMMENT_REQUIRED.',
+  'split shifts spanning twelve hours and one minute require a comment even below twelve hours of work');
+select lives_ok($$select public.save_working_time_phases(current_setting('test.signed_peer_register')::bigint,
+  jsonb_build_array(jsonb_build_object('starts_at',current_setting('test.signed_day')||'T11:00:00Z',
+    'ends_at',current_setting('test.signed_day')||'T12:30:00Z'),
+    jsonb_build_object('starts_at',current_setting('test.signed_day')||'T15:00:00Z',
+    'ends_at',current_setting('test.signed_day')||'T18:30:00Z')),'UTC',current_setting('test.signed_vessel')::bigint,'Synthetic A',null)$$,
+  'a Marin saves five hours in two planned phases without a comment');
 select is((public.working_time_day_context(current_setting('test.signed_peer')::bigint,current_setting('test.signed_day')::date)->>'approver_person_id')::bigint,
   current_setting('test.signed_captain')::bigint,'Planning resolves the matching real Capitaine');
 select set_config('test.signed_peer_approval',public.submit_working_time_day(current_setting('test.signed_peer_register')::bigint,current_setting('test.signed_day')::date)::text,true);

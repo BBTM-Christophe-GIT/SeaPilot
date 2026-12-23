@@ -432,19 +432,30 @@ describe('WorkingTimeEntryBoard', () => {
     expect(onSubmit).toHaveBeenCalledWith(expect.any(Array), 'submit-day');
   });
 
-  it('makes the comment mandatory when the server detects an alert', async () => {
+  it.each([
+    ['alerte', [], false, false],
+    ['non_conforme', [], false, false],
+    ['non_conforme', ['work_24h'], true, false],
+    ['non_conforme', ['rest_periods_24h'], false, false],
+    ['non_conforme', ['work_7d'], false, true],
+    ['non_conforme', ['night_work_24h'], false, true],
+  ] as const)('checks the duration limit for %s with codes %j and prior violation %s', async (status, codes, alreadyNonCompliant, required) => {
+    const user = userEvent.setup();
     vi.mocked(fetchWorkingTimePhasesRecommendation).mockResolvedValue({
       ...recommendation,
-      status: 'alerte',
-      violationCodes: ['work_24h'],
+      status,
+      alreadyNonCompliant,
+      violationCodes: [...codes],
     });
-    render(<Harness />);
-    const cells = screen.getAllByRole('gridcell');
-
-    fireEvent.pointerDown(cells[16]);
-    fireEvent.pointerUp(cells[16]);
-
-    await waitFor(() => expect(screen.getByRole('textbox')).toBeRequired());
+    const onSubmit = vi.fn();
+    render(<Harness initialEnd="20:00" onSubmit={onSubmit} />);
+    const submit = screen.getByRole('button', { name: 'Valider' });
+    await waitFor(() => expect(submit).toBeEnabled());
+    const comment = screen.getByRole('textbox');
+    expect(comment).toHaveAttribute('aria-required', String(required));
+    expect(comment.hasAttribute('required')).toBe(required);
+    await user.click(submit);
+    expect(onSubmit).toHaveBeenCalledTimes(required ? 0 : 1);
   });
 
   it('clears all pending periods without keeping the last active range', async () => {
@@ -515,7 +526,7 @@ describe('WorkingTimeEntryBoard', () => {
 
   it('keeps the correction comment optional even above the amplitude limit with a non-compliant recommendation', async () => {
     const user = userEvent.setup();
-    vi.mocked(fetchWorkingTimePhasesRecommendation).mockResolvedValue({ ...recommendation, status: 'non_conforme' });
+    vi.mocked(fetchWorkingTimePhasesRecommendation).mockResolvedValue({ ...recommendation, status: 'non_conforme', violationCodes: ['work_24h'] });
     const onSubmit = vi.fn();
     render(<Harness editingIntervalId={88} initialEnd="22:01" onSubmit={onSubmit} />);
 

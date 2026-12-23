@@ -60,7 +60,9 @@ vi.mock('./workingTimeQueries', async (importOriginal) => {
   };
 });
 
-const client = {} as SupabaseClient;
+const client = {
+  storage: { from: () => ({ createSignedUrl: async () => ({ data: { signedUrl: '/signature.png' } }) }) },
+} as unknown as SupabaseClient;
 const currentPerson = { id: 10, firstName: 'Camille', lastName: 'CAPITAINE', functionLabel: 'Capitaine', gradeLabel: '', active: true, hiredOn: '2020-01-01', departedOn: '' };
 const reload = vi.fn().mockResolvedValue(true);
 const onOpenHse = vi.fn();
@@ -670,6 +672,54 @@ describe('WorkingTimeWorkflowPanel', () => {
     expect(submitWorkingTimeDay).toHaveBeenCalledWith(client, { registerId: 100, localWorkDate: '2026-08-03' });
     expect(await screen.findByText(/transmise pour approbation à un Administrateur/)).toBeInTheDocument();
     expect(validateWorkingTimeDay).not.toHaveBeenCalled();
+  });
+
+  it.each(['marin', 'capitaine'] as const)('lets a %s save split shifts without a comment despite an unrelated coverage gap', async (role) => {
+    const user = userEvent.setup();
+    const person = role === 'capitaine' ? currentPerson
+      : { ...currentPerson, id: 20, firstName: 'Alex', lastName: 'MARIN', functionLabel: 'Matelot' };
+    const data = workspace('draft', person.id);
+    data.currentPersonId = person.id;
+    for (const entry of [...data.readablePeople, ...data.editablePeople]) entry.isSelf = entry.personId === person.id;
+    data.intervals = [];
+    vi.mocked(fetchWorkingTimeDayContext).mockResolvedValue({
+      ...defaultDayContext, canEdit: true, dayHasRecordedData: false, approverPersonId: currentPerson.id,
+      captainCandidates: [{ personId: currentPerson.id, firstName: 'Camille', lastName: 'CAPITAINE', name: 'Camille CAPITAINE' }],
+    });
+    renderPanel([role], data, person, '2026-08-03', undefined, false);
+    await screen.findByText(/Affectation Planning appliquée/);
+
+    const gap = { startsAt: new Date('2026-08-01T08:00').toISOString(), endsAt: new Date('2026-08-01T12:00').toISOString() };
+    const shiftDay = { startsAt: new Date('2026-08-03T08:00').toISOString(), endsAt: new Date('2026-08-04T08:00').toISOString() };
+    vi.mocked(fetchWorkingTimeAssignmentAnalysis).mockResolvedValueOnce(analysisResult({
+      status: 'non_conforme',
+      violationCodes: ['work_24h'],
+      assignmentCoverage: [
+        { assignmentId: 2, scopeStartsAt: gap.startsAt, scopeEndsAt: gap.endsAt, status: 'uncovered', windows: [], uncoveredRanges: [gap] },
+        { assignmentId: 1, scopeStartsAt: shiftDay.startsAt, scopeEndsAt: shiftDay.endsAt,
+          status: role === 'capitaine' ? 'unknown' : 'covered', windows: [shiftDay], uncoveredRanges: [] },
+      ],
+    }));
+    const cells = screen.getAllByRole('gridcell');
+    for (const [first, last] of [[22, 24], [30, 36]]) {
+      fireEvent.pointerDown(cells[first]);
+      fireEvent.pointerEnter(cells[last]);
+      fireEvent.pointerUp(cells[last]);
+    }
+
+    await screen.findByText(role === 'capitaine' ? 'Couverture à confirmer' : 'Affectation couverte sans interruption', {}, { timeout: 3000 });
+    expect(screen.getByRole('tab', { name: /sam 01 août, journée non conforme/ })).toBeInTheDocument();
+    expect(screen.getByRole('meter', { name: 'Amplitude prévue' })).toHaveAttribute('aria-valuetext', '7 h 30');
+    expect(screen.getByRole('textbox', { name: /^Commentaire/ })).not.toBeRequired();
+    await user.click(screen.getByRole('button', { name: role === 'capitaine' ? 'Valider' : 'Enregistrer le brouillon' }));
+    expect(saveWorkingTimePhases).toHaveBeenCalledExactlyOnceWith(client, expect.objectContaining({
+      registerId: 100, comment: null, phases: [
+        { startsAt: new Date('2026-08-03T11:00').toISOString(), endsAt: new Date('2026-08-03T12:30').toISOString() },
+        { startsAt: new Date('2026-08-03T15:00').toISOString(), endsAt: new Date('2026-08-03T18:30').toISOString() },
+      ],
+    }));
+    if (role === 'capitaine') expect(submitWorkingTimeDay).toHaveBeenCalledExactlyOnceWith(client, { registerId: 100, localWorkDate: '2026-08-03' });
+    else expect(submitWorkingTimeDay).not.toHaveBeenCalled();
   });
 
   it('lets a Marin analyse and save disjoint morning and afternoon periods without Planning', async () => {

@@ -594,9 +594,13 @@ export function WorkingTimeEntryBoard({
     ? currentRecommendationError ? 'Analyse indisponible' : combinedPhases.length ? 'Analyse en cours' : 'Sélectionnez une période'
     : status === 'conforme' ? 'Conforme' : status === 'alerte' ? 'Alerte' : status === 'non_conforme' ? 'Non conforme' : 'Politique requise';
   const maxRecommended = currentRecommendation?.alreadyNonCompliant ? 0 : currentRecommendation?.maxAdditionalSeconds || 0;
-  const commentRequired = amplitudeCommentRequired || (!editingIntervalId && combinedPhases.length > 0 && (externalAnalysis
-    ? currentRecommendation?.assignmentCoverage?.some((scope) => scope.status === 'uncovered')
-    : status === 'alerte' || status === 'non_conforme'));
+  // The monthly analysis includes other days and unsaved drafts. Only the
+  // recommendation for these phases (or the save RPC) can confirm an overrun.
+  const phaseLimitExceeded = !externalAnalysis && currentRecommendation?.status === 'non_conforme'
+    && !currentRecommendation.alreadyNonCompliant
+    && currentRecommendation.violationCodes.some((code) =>
+      ['work_24h', 'work_7d', 'night_work_24h', 'amplitude', 'rest_interval'].includes(code));
+  const commentRequired = amplitudeCommentRequired || (!editingIntervalId && combinedPhases.length > 0 && phaseLimitExceeded);
   const selectionBlocked = phasesOverlap || phasesConflictExisting || Boolean(currentRecommendationError)
     || (combinedPhases.length > 0 && (analysisLoading || !currentRecommendation || status === 'sans_politique'));
 
@@ -852,7 +856,7 @@ export function WorkingTimeEntryBoard({
         <form className="working-time-interval-form working-time-entry-form" onSubmit={(event) => {
           event.preventDefault();
           if (isSaving || planningContextLoading || selectionBlocked || drag.current || resizeDrag.current) return;
-          if (amplitudeCommentRequired && !comment.trim()) {
+          if (commentRequired && !comment.trim()) {
             commentInputRef.current?.focus();
             return;
           }
