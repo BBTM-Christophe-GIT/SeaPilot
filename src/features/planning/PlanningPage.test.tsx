@@ -823,7 +823,9 @@ describe('PlanningPage cockpit', () => {
     expect(cell.style.gridRow).toBe('2');
     expect(cell.closest('.planning-timeline-row')?.querySelector('.planning-crew-bar')).toBeTruthy();
     await user.click(cell);
-    expect(within(screen.getByRole('dialog', { name: 'Formation' })).getByText('Recyclage CFBS')).toBeVisible();
+    const detail = within(screen.getByRole('dialog', { name: 'Formation' }));
+    expect(detail.getByText('Recyclage CFBS')).toBeVisible();
+    await waitFor(() => expect(detail.getByRole('button', { name: 'Fermer' })).toHaveFocus());
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Équipages' }));
