@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { APP_MODULES } from '../permissions/moduleAccess';
+import { RELEASE_NOTES } from '../releaseNotes/releaseNotesCatalog';
 import type { RoleKey } from '../permissions/roles';
 import { AppShell } from './AppShell';
 import { loadGmailAuthorization, type GoogleTokenClient, type GoogleTokenClientConfig } from '../mailbox/gmailAuthorization';
@@ -41,6 +42,11 @@ function renderAccount({ role = 'marin', previewMode = false }: { role?: RoleKey
       signOut: vi.fn().mockResolvedValue({ error: null }),
     },
     from: vi.fn().mockImplementation((table: string) => {
+      // These users have already dismissed the startup dialog. Its deferred
+      // focus must not interrupt an interaction in the account menu.
+      if (table === 'user_release_note_states') return {
+        select: () => ({ eq: async () => ({ data: RELEASE_NOTES.map(({ id }) => ({ note_id: id, read_at: null })), error: null }) }),
+      };
       const data = table === 'user_roles' ? [{ role_key: role }]
         : table === 'role_module_permissions' ? APP_MODULES.filter((module) => module.allowedRoles.includes(role)).map((module) => ({
           module_key: module.key, role_key: role, is_visible: true,
