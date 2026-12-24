@@ -1,5 +1,5 @@
 import { formatPlanningCrewBalance, type PlanningCrewBalanceDays } from './planningCrewBalance';
-import { PlanningTrainingCells } from './PlanningTrainingCells';
+import { PlanningTrainingCells, type TrainingSelection } from './PlanningTrainingCells';
 import { planningTrainingLayout } from './planningTrainingLayout';
 import { AlertTriangle, CalendarCheck2, CalendarOff, ChevronDown, ChevronRight, FileText, FileWarning, Flag, Plus, Trash2, UserRoundPlus } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
@@ -811,6 +811,7 @@ function PlanningCrewTimelineRowContent({
   onOpen,
   onResize,
   onEditDayState,
+  onShowTraining,
   onSelect,
   selectedId,
   selectedGridCells = EMPTY_SELECTED_GRID_CELLS,
@@ -843,6 +844,7 @@ function PlanningCrewTimelineRowContent({
   onOpen: (event: PlanningCrewEvent) => void;
   onResize: (event: PlanningCrewEvent, edge: 'start' | 'end', delta: number) => void;
   onEditDayState?: (event: PlanningCrewEvent, date: string | null) => void;
+  onShowTraining?: (selection: TrainingSelection) => void;
   onSelect: (id: string) => void;
   selectedId: string | null;
   selectedGridCells?: ReadonlyMap<string, PlanningGridCell>;
@@ -1286,8 +1288,7 @@ function PlanningCrewTimelineRowContent({
           {placement.span * dayWidth >= segment.functionLabel.length * 6 + 12 ? segment.functionLabel : planningShortFunctionLabel(segment.functionLabel)}
         </span>;
       })}
-      {trainingCells.length ? <PlanningTrainingCells cells={trainingCells} person={lane.label}
-        onOpen={editable ? onOpen : undefined} onEditDay={editable ? onEditDayState : undefined} /> : null}
+      {trainingCells.length && onShowTraining ? <PlanningTrainingCells cells={trainingCells} person={lane.label} onShow={onShowTraining} /> : null}
       {laneAbsences.map((absence, index) => {
         const placement = dateGridPlacement(absence.startsOn, absence.endsOn, days);
         if (!placement) return null;

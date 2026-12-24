@@ -65,6 +65,10 @@ function isDate(value: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+export function hrActionRequiresLocation(action: Pick<HrActionRecord, 'status' | 'kind'>): boolean {
+  return action.status === 'planned' && action.kind !== 'training' && action.kind !== 'certificate';
+}
+
 export function hrActionIssues(input: HrActionInput, today = hrActionToday()): string[] {
   const issues: string[] = [];
   if (!Number.isSafeInteger(input.personId) || input.personId < 1) issues.push('Choisissez un collaborateur.');
@@ -84,7 +88,8 @@ export function hrActionIssues(input: HrActionInput, today = hrActionToday()): s
     try { validateAttachment(input.attachment); }
     catch (error) { issues.push(error instanceof Error ? error.message : 'Pièce jointe invalide.'); }
   }
-  if (input.status === 'planned' && !input.location.trim()) issues.push('Renseignez le lieu ou l’organisme.');
+  if (hrActionRequiresLocation(input) && !input.location.trim()) issues.push('Renseignez le lieu ou l’organisme.');
+  if (input.location.trim().length > 500) issues.push('Limitez le lieu ou l’organisme à 500 caractères.');
   if (input.status === 'completed' && !input.completedOn) issues.push('Renseignez la date de réalisation.');
   if (input.status === 'completed' && input.completedOn > today) issues.push('Une réalisation ne peut pas être datée dans le futur.');
   if (input.documentId !== null && (!Number.isSafeInteger(input.documentId) || input.documentId < 1)) issues.push('Document lié invalide.');
@@ -148,7 +153,8 @@ export async function downloadHrActionAttachment(client: SupabaseClient, path: s
 }
 
 export function hrActionIsBooked(action: HrActionRecord, today = hrActionToday()): boolean {
-  return action.status === 'planned' && isDate(action.scheduledOn) && (action.scheduledEndOn || action.scheduledOn) >= today && Boolean(action.location.trim());
+  return action.status === 'planned' && isDate(action.scheduledOn) && (action.scheduledEndOn || action.scheduledOn) >= today
+    && (!hrActionRequiresLocation(action) || Boolean(action.location.trim()));
 }
 
 export function hrActionIsOverdue(action: HrActionRecord, today = hrActionToday()): boolean {

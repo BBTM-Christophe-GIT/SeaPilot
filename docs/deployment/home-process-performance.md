@@ -44,7 +44,7 @@ Les notes sont des indices de suivi de 0 à 100, pas des certifications régleme
 | Pharmacie | Péremption 30 %, seuils de stock 30 %, données vérifiables (quantités et dates) 20 %, justificatifs de contrôle 20 %. Les formats de quantité inconnus restent à vérifier. |
 | Exercices | Un incendie et un abandon par marin et par mois ; chaque autre exercice actif une fois par bimestre fixe (janvier–février, etc.), dès un jour de présence à bord. Population reconstituée quotidiennement depuis le Planning, bordées et remplacements inclus. La note compte les obligations closes remplies ; les périodes ouvertes restent à organiser. Le détail affiche les présents d’une date, les marins distincts du mois et les journées de présence. Les TBT sont un complément hors score. |
 
-Pour les RH, le radar tient compte des rendez-vous à venir ou en cours avec un lieu et un début au plus tard le jour de l’échéance. Le dernier jour est inclus. Sans date de fin, le rendez-vous dure une journée. L’échéance du document reste indépendante et sa prolongation nécessite toujours un nouveau justificatif et une nouvelle validité dans RH.
+Pour les RH, le radar tient compte des rendez-vous à venir ou en cours dont la date de début tombe au plus tard le jour de l’échéance. Le lieu est facultatif pour les formations et les brevets ou certificats. Le dernier jour est inclus. Sans date de fin, le rendez-vous dure une journée. L’échéance du document reste indépendante et sa prolongation nécessite toujours un nouveau justificatif et une nouvelle validité dans RH.
 
 ## Rendez-vous de la fiche RH en 3.165.0
 

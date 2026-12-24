@@ -808,6 +808,45 @@ describe('PlanningPage cockpit', () => {
     expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
+  it('removes just the confirmed sea days from the training alert and keeps the grouped HR dates', async () => {
+    const user = userEvent.setup();
+    const assignments = [assignmentOverviewRow];
+    const hrTrainings = [
+      { id: 33, person_id: 11, title: 'Recyclage CFBS', starts_on: '2026-07-02', ends_on: '2026-07-03' },
+      { id: 34, person_id: 11, title: 'Recyclage CFBS', starts_on: '2026-07-04', ends_on: '2026-07-04' },
+    ];
+    const days = [{ ...planningDayRow, work_date: '2026-07-03', sailor_status: 'Repos',
+      slot365: 'assignment:100', source_label: 'seapilot-assignment-note' }];
+    const { client, rpc } = createClient({ hrTrainings, assignments, days, periods: [] });
+    render(<PlanningPage client={client as never} roles={['admin']} />);
+    const mark = await screen.findByRole('button', { name: /Formation · Recyclage CFBS.*Conflit/ });
+    await user.click(mark.querySelector('.planning-grid-conflict-icon')!);
+    await user.click(screen.getByRole('button', { name: 'Supprimer « En Mer »' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('2 journées');
+    await user.click(screen.getByRole('button', { name: 'Annuler' }));
+    expect(rpc).not.toHaveBeenCalledWith('remove_planning_training_sea_days', expect.anything());
+    await user.click(screen.getByRole('button', { name: 'Fermer' }));
+    await user.click(screen.getByRole('button', { name: /^Alertes/ }));
+    await user.click(screen.getByRole('button', { name: /Formation et affectation en mer/ }));
+    await user.click(screen.getByRole('button', { name: 'Supprimer « En Mer »' }));
+    rpc.mockResolvedValueOnce({ data: null, error: { message: 'PLANNING_TRAINING_CHANGED' } });
+    await user.click(screen.getByRole('button', { name: 'Confirmer la suppression' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Aucune journée supprimée');
+    expect(rpc).toHaveBeenCalledWith('remove_planning_training_sea_days', {
+      p_person_id: 11, p_action_ids: [33, 34],
+      p_cells: ['2026-07-02', '2026-07-04'].map(workDate => ({ eventKind: 'assignment', eventId: 100, vesselId: 1, workDate })),
+    });
+    await user.click(screen.getByRole('button', { name: 'Supprimer « En Mer »' }));
+    assignments[0] = { ...assignmentOverviewRow, ends_on: '2026-07-01' };
+    assignments.push({ ...assignmentOverviewRow, id: 101, starts_on: '2026-07-05' });
+    rpc.mockResolvedValueOnce({ data: { deletedCells: 2 }, error: null });
+    await user.click(screen.getByRole('button', { name: 'Confirmer la suppression' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('button', { name: /Formation · Recyclage CFBS/ })).not.toHaveClass('has-conflict');
+    expect(screen.queryByText('Formation et affectation en mer')).toBeNull();
+    expect(rpc).not.toHaveBeenCalledWith('remove_planning_grid_cells', expect.anything());
+  });
+
   it('renders the training title on fleet and crew cells, moving then removing it on refresh', async () => {
     const user = userEvent.setup();
     const hrTrainings = [

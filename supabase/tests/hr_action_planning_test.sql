@@ -117,8 +117,23 @@ begin
     assert exists(select 1 from storage.objects where bucket_id=bucket and name=interview_path)
       = (fixture.role_key in ('admin','direction','marin')), 'Interview file visibility differs from the private appointment';
     if fixture.role_key in ('admin','direction','armement') then
-      insert into public.hr_action_plans(person_id,kind,title,due_on,scheduled_on,location)
-      values(person_value,'certificate','Managers can plan',current_date + 30,current_date + 10,'Formation Le Havre') returning id into action_value;
+      insert into public.hr_action_plans(person_id,kind,title,due_on,scheduled_on)
+      values(person_value,'certificate','Managers can plan',current_date + 30,current_date + 10) returning id into action_value;
+      assert exists(select 1 from public.hr_action_plans where id=action_value and location=''),
+        'A certificate appointment can be booked before its venue is known';
+      update public.hr_action_plans set kind='training', location='Centre du Havre' where id=action_value;
+      update public.hr_action_plans set location='' where id=action_value;
+      assert exists(select 1 from public.hr_action_plans where id=action_value and kind='training' and location=''),
+        'A training venue can be added and cleared';
+      begin
+        update public.hr_action_plans set kind='medical_visit' where id=action_value;
+        raise exception 'A medical appointment without a location was accepted';
+      exception when check_violation then null; end;
+      begin
+        update public.hr_action_plans set location=repeat('x', 501) where id=action_value;
+        raise exception 'An oversized training location was accepted';
+      exception when check_violation then null; end;
+      update public.hr_action_plans set kind='certificate', location='Formation Le Havre' where id=action_value;
       assert exists(select 1 from public.hr_action_plans where id=action_value and scheduled_end_on is null), 'Single date no longer supported';
       update public.hr_action_plans set scheduled_end_on=scheduled_on where id=action_value;
       update public.hr_action_plans set scheduled_end_on=scheduled_on+3 where id=action_value;

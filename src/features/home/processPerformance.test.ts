@@ -55,19 +55,19 @@ describe('process performance evidence and scoring', () => {
   it('keeps ongoing appointments planned through their last day for both certificates and standalone actions', () => {
     const dates = { scheduledOn: '2026-10-28', scheduledEndOn: TODAY };
     const result = rh(sources({ people: [person(1)], documents: [document(1, 1, { expires_on: '2026-12-01' })],
-      actions: [action(dates), action({ ...dates, documentId: null, id: 2, kind: 'training' })] }));
+      actions: [action({ ...dates, location: '' }), action({ ...dates, documentId: null, id: 2, kind: 'training', location: '' })] }));
     expect(result.tasks.find(task => task.id === 'hr-document-1')).toMatchObject({ ...dates, state: 'planned' });
     expect(result.tasks.find(task => task.id === 'hr-action-2')).toMatchObject({ ...dates, state: 'planned' });
     expect(result.criteria.find(item => item.id === 'planning')?.score).toBe(100);
   });
 
-  it('gives planning credit only to a future appointment with a place before expiry, without pretending a certificate was renewed', () => {
+  it('gives planning credit to a dated certificate appointment before expiry without treating it as a renewal', () => {
     const data = sources({ people: [person(1)], documents: [document(1, 1, { expires_on: '2026-12-01' })], actions: [action()] });
     const booked = rh(data);
     expect(booked.criteria.find((item) => item.id === 'planning')?.score).toBe(100);
     expect(booked.criteria.find((item) => item.id === 'certificates')?.score).toBe(0);
     expect(booked.tasks.find((task) => task.id === 'hr-document-1')).toMatchObject({ state: 'planned', location: 'Centre du Havre' });
-    for (const planned of [action({ scheduledOn: '2026-12-15' }), action({ location: '' }), action({ scheduledOn: '2026-10-01' }), action({ status: 'cancelled' })]) {
+    for (const planned of [action({ scheduledOn: '2026-12-15' }), action({ scheduledOn: '' }), action({ scheduledOn: '2026-10-01' }), action({ status: 'cancelled' })]) {
       expect(rh({ ...data, actions: [planned] }).criteria.find((item) => item.id === 'planning')?.score).toBe(0);
     }
     expect(rh({ ...data, actions: [action({ scheduledOn: '2026-10-01' })] }).tasks.find((task) => task.id === 'hr-document-1')).toMatchObject({ state: 'overdue', scheduledOn: '2026-10-01' });

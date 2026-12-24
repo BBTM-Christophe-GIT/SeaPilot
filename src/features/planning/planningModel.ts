@@ -151,6 +151,7 @@ export interface PlanningCrewRowOptions {
 }
 
 export interface PlanningAlert {
+  trainingConflict?: PlanningTrainingAlert;
   id: string;
   title: string;
   subtitle: string;
@@ -906,6 +907,7 @@ export interface PlanningAssignmentCandidate {
 }
 
 export interface PlanningControlResult {
+  trainingConflict?: PlanningTrainingAlert;
   id: string;
   code: PlanningControlCode;
   level: PlanningControlLevel;
@@ -1108,7 +1110,9 @@ export function evaluatePlanningAssignment(
   return results.sort((left, right) => levelRank[left.level] - levelRank[right.level] || left.date.localeCompare(right.date));
 }
 
-// Keep these read-only warnings out of the grid's assignment conflict resolver.
+export type PlanningTrainingAlert = { training: PlanningHrTraining; vessel: string; person: string };
+
+// Keep training warnings out of the generic assignment conflict resolver.
 // One warning per course and ship, even for adjacent imported daily records.
 function trainingOverlapControls(overview: PlanningOverview, eventPool: PlanningCrewEvent[], range?: PlanningDateRange): PlanningControlResult[] {
   if (!overview.hrTrainings?.length) return [];
@@ -1148,6 +1152,7 @@ function trainingOverlapControls(overview: PlanningOverview, eventPool: Planning
           controls.set(id, {
             id, code: 'training_overlap', level: DEFAULT_PLANNING_CONTROL_LEVELS.training_overlap, eventId: event.id, personId, date,
             title: 'Formation et affectation en mer',
+            trainingConflict: { training: course, vessel: event.vessel, person: event.person },
             detail: `${event.person} est en formation${title} pendant son affectation en mer${vessel}.`,
           });
           break;
@@ -1282,6 +1287,7 @@ export function buildPlanningHrAlerts(overview: PlanningOverview, today: string,
     });
   const trainings = controls.filter(control => control.code === 'training_overlap').map(control => ({
     id: control.id, title: control.title, subtitle: control.detail, date: control.date,
+    trainingConflict: control.trainingConflict,
     days: daysBetween(today, control.date), statusLabel: 'Conflit', tone: 'warning' as const,
   }));
   return [...trainings, ...documents].sort((left, right) => left.days - right.days || left.title.localeCompare(right.title, 'fr'));

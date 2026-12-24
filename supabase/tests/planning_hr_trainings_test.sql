@@ -13,12 +13,18 @@ declare
   actor uuid;
   person bigint;
   appointment bigint;
+  document bigint;
+  all_appointments bigint[];
   expected_rows integer;
   scope text;
 begin
   assert not has_function_privilege('anon','public.planning_hr_trainings()','execute'), 'Anonymous calendar access';
   assert (select not prosecdef and provolatile='s' from pg_proc where oid='public.planning_hr_trainings()'::regprocedure),
     'The Planning projection must be read-only and use the caller’s RLS';
+  assert not has_function_privilege('anon','public.planning_hr_training_details(bigint,bigint[])','execute'),
+    'Anonymous appointment detail access';
+  assert (select not prosecdef and provolatile='s' from pg_proc
+    where oid='public.planning_hr_training_details(bigint,bigint[])'::regprocedure), 'Detail access must use the caller’s RLS';
 
   insert into public.companies(code,name) values('hr-calendar-'||gen_random_uuid(),'HR calendar') returning id into company;
   insert into public.companies(code,name) values('hr-calendar-'||gen_random_uuid(),'Other tenant') returning id into foreign_company;
@@ -48,7 +54,12 @@ begin
       (company,person,'annual_review','Confidential interview','planned',current_date,null,null,'Office',''),
       (company,person,'training','Cancelled appointment','cancelled',current_date,null,null,'Office',''),
       (company,person,'certificate','No schedule','completed',null,null,current_date-1,'Office','');
+    insert into public.hr_documents(company_id,person_id,category_key,title,status)
+      values(company,person,'certificate','Brevet '||roles[i],'valid') returning id into document;
+    update public.hr_action_plans set document_id=document, owner_name='RH', due_on=current_date+30
+      where person_id=person and kind='training' and status='planned';
   end loop;
+  select array_agg(id) into all_appointments from public.hr_action_plans where company_id in (company, foreign_company);
 
   -- Same-watch HR access for the captain must not widen the personal calendar.
   insert into public.vessels(company_id,name,active) values(company,'Training fixture',true) returning id into ship;
@@ -75,24 +86,38 @@ begin
         'starts_on',current_date,'ends_on',current_date+2)), 'Incorrect interval, title or additional private data';
     assert exists(select 1 from public.planning_hr_trainings() where person_id=person and title='Certificat '||roles[i]
       and starts_on=current_date-3 and ends_on=starts_on), 'One-day certificate must use its booked day';
+    select id into strict appointment from public.planning_hr_trainings() where person_id=person and title='Formation '||roles[i];
+    assert (select count(*)=1 and bool_and(id=appointment and person_id=person and document_title='Brevet '||roles[i]
+      and owner_name='RH' and due_on=current_date+30 and location='Private venue' and notes='Private notes')
+      from public.planning_hr_training_details(person,array[appointment])), 'Missing or unrelated appointment details';
+    assert (select count(*)=2 and bool_and(person_id=person and kind in ('training','certificate'))
+      from public.planning_hr_training_details(person,all_appointments)), 'Other HR records leaked into the selected details';
+    assert not exists(select 1 from public.planning_hr_training_details(foreign_person,all_appointments)),
+      'Foreign details exposed';
+    assert (select count(*)=case when roles[i] in ('admin','direction','armement') then 2 else 0 end
+      from public.planning_hr_training_details(case when i=5 then people_ids[4] else people_ids[5] end,all_appointments)),
+      'Detail access to another employee must follow Planning scope, even on a shared watch';
     execute 'reset role';
 
     update public.role_module_permissions set is_visible=false where role_key=roles[i] and module_key='humanResources';
     execute 'set local role authenticated';
     assert (select count(*)=expected_rows and bool_and(title='Formation') from public.planning_hr_trainings()),
       'Hidden HR module must not leak appointment titles';
+    assert not exists(select 1 from public.planning_hr_training_details(person,all_appointments)), 'Hidden HR details leaked';
     execute 'reset role';
     update public.role_module_permissions set is_visible=true where role_key=roles[i] and module_key='humanResources';
 
     update public.role_module_permissions set is_visible=false where role_key=roles[i] and module_key='planning';
     execute 'set local role authenticated';
     assert not exists(select 1 from public.planning_hr_trainings()), 'Hidden Planning module still accessible';
+    assert not exists(select 1 from public.planning_hr_training_details(person,all_appointments)), 'Hidden Planning details leaked';
     execute 'reset role';
     update public.role_module_permissions set is_visible=true where role_key=roles[i] and module_key='planning';
 
     delete from public.planning_action_permissions where role_key=roles[i] and action_key='read' returning scope_mode into strict scope;
     execute 'set local role authenticated';
     assert not exists(select 1 from public.planning_hr_trainings()), 'Planning read revocation ignored';
+    assert not exists(select 1 from public.planning_hr_training_details(person,all_appointments)), 'Details after read revocation';
     execute 'reset role';
     insert into public.planning_action_permissions(role_key,action_key,scope_mode) values(roles[i],'read',scope);
   end loop;
@@ -112,12 +137,14 @@ begin
   delete from public.hr_action_plans where person_id=person and kind='certificate';
   execute 'set local role authenticated';
   assert not exists(select 1 from public.planning_hr_trainings()), 'Cancelled or deleted training still visible';
+  assert not exists(select 1 from public.planning_hr_training_details(person,all_appointments)), 'Cancelled or deleted details exposed';
   execute 'reset role';
 
   update public.hr_action_plans set status='planned' where id=appointment;
   update public.company_memberships set active=false where company_id=company and user_id=actor;
   execute 'set local role authenticated';
   assert not exists(select 1 from public.planning_hr_trainings()), 'Inactive membership has training access';
+  assert not exists(select 1 from public.planning_hr_training_details(person,all_appointments)), 'Inactive member saw training details';
   execute 'reset role';
 end $$;
 rollback;
