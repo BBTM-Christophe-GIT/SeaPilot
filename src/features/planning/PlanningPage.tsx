@@ -912,7 +912,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
   const todayDate = todayPlanningDate();
   const hasContractDepartureControl = permissions.canViewContractDepartures && perspective !== 'projects';
   const officeHolidays = usePlanningOfficeHolidays(
-    readPermissions.canRead ? effectiveClient : null, effectiveRoles, previewMode, days, planningData.vessels,
+    readPermissions.canRead ? effectiveClient : null, outletContext?.userId, effectiveRoles, previewMode, days, planningData.vessels,
   );
   const hasHolidayControl = officeHolidays.allowed && perspective !== 'projects';
   const contractDepartures = useMemo(() => showContractDepartures && permissions.canViewContractDepartures
@@ -2811,7 +2811,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
         </div>
       </header>
 
-      {statusMessage || errorMessage || loadErrorMessage || overview.hrTrainingsUnavailable || collective.error || isRefreshing ? (
+      {statusMessage || errorMessage || loadErrorMessage || overview.hrTrainingsUnavailable || collective.error || officeHolidays.error || isRefreshing ? (
         <div className="planning-notices" aria-live="polite">
           {isRefreshing ? <p className="admin-state">Actualisation du planning...</p> : null}
           {statusMessage ? <p className="admin-success">{statusMessage}</p> : null}
@@ -2819,6 +2819,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
           {loadErrorMessage ? <p className="form-error" role="alert">{loadErrorMessage}</p> : null}
           {overview.hrTrainingsUnavailable ? <p className="form-error" role="alert">Les formations RH sont indisponibles. Actualisez le planning pour réessayer.</p> : null}
           {collective.error && <p className="form-error" role="alert">{collective.error}</p>}
+          {officeHolidays.error && <p className="form-error" role="alert">{officeHolidays.error}</p>}
         </div>
       ) : null}
 
@@ -2887,9 +2888,10 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
               {hasHolidayControl ? (
                 <button
                   type="button" aria-pressed={officeHolidays.enabled}
+                  aria-busy={officeHolidays.saving} aria-disabled={officeHolidays.saving}
                   className={`planning-filter-toggle${officeHolidays.enabled ? ' is-active' : ''}`}
                   title="Afficher ou masquer les jours fériés français dans les bureaux"
-                  onClick={() => officeHolidays.setEnabled(value => !value)}
+                  onClick={officeHolidays.toggle}
                 >
                   <CalendarDays aria-hidden="true" size={17} /> Jours fériés
                 </button>

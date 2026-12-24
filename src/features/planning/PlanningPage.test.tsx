@@ -303,6 +303,7 @@ function deferredAuxiliaryResponse() {
 
 function createClient(options: {
   holidayButton?: boolean;
+  holidaysEnabled?: boolean;
   crewPreferences?: { name_format: string; sort_order: string };
   fleetFunctionOrder?: string[];
   vessels?: unknown[];
@@ -524,8 +525,13 @@ function createClient(options: {
     if (functionName === 'planning_holiday_permissions') {
       return Promise.resolve({ data: {
         allowed: options.holidayButton ?? true,
+        enabled: options.holidaysEnabled ?? false,
         admin: options.holidayButton ?? true, direction: true, armement: true, capitaine: true, marin: true,
       }, error: null });
+    }
+    if (functionName === 'planning_save_holiday_preference') {
+      options.holidaysEnabled = args.p_enabled === true;
+      return Promise.resolve({ data: options.holidaysEnabled, error: null });
     }
     if (functionName === 'planning_hr_trainings') {
       return { order: () => ({ range: async () => ({ data: options.hrTrainings ?? [] }) }) };
@@ -670,8 +676,39 @@ describe('PlanningPage cockpit', () => {
     expect(screen.queryByRole('button', { name: 'Jours fériés' })).toBeNull();
   });
 
+  it('restores both states of the holiday button on reopening without writing on load', async () => {
+    const user = userEvent.setup();
+    const { client, rpc } = createClient({
+      vessels: [{ ...vesselRow, name: 'Armement - Cherbourg', asset_kind: 'office' }],
+      assignments: [{ ...assignmentOverviewRow, vessel_name: 'Armement - Cherbourg' }],
+      days: [], periods: [], projects: [],
+    });
+    const open = () => render(<PlanningPage client={client as never} roles={['admin']} />);
+    const control = (pressed: boolean) => screen.findByRole('button', { name: 'Jours fériés', pressed });
+    const writes = () => rpc.mock.calls.filter(([name]) => name === 'planning_save_holiday_preference');
+    const first = open();
+    await user.click(await control(false));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    first.unmount();
+    const next = open();
+    const button = await control(true);
+    await screen.findByRole('button', { name: 'Replier Armement - Cherbourg' });
+    expect(next.container.querySelector('[data-holiday-date="2026-07-14"]')).toHaveTextContent('Fête nationale');
+    expect(writes()).toHaveLength(1);
+    await user.click(button);
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    next.unmount();
+    const last = open();
+    await control(false);
+    expect(last.container.querySelector('[data-holiday-date]')).toBeNull();
+    expect(writes()).toEqual([
+      ['planning_save_holiday_preference', { p_enabled: true }],
+      ['planning_save_holiday_preference', { p_enabled: false }],
+    ]);
+  });
+
   it('hides the holiday control for a disabled profile', async () => {
-    const { client, rpc } = createClient({ holidayButton: false });
+    const { client, rpc } = createClient({ holidayButton: false, holidaysEnabled: true });
     render(<PlanningPage client={client as never} roles={['admin', 'marin']} />);
     await screen.findByRole('button', { name: 'Replier COTENTIN' });
     expect(rpc).toHaveBeenCalledWith('planning_holiday_permissions');

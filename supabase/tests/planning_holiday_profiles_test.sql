@@ -7,7 +7,7 @@ declare
   actor uuid;
   actors uuid[] := '{}';
   roles constant text[] := array['admin','direction','armement','capitaine','marin'];
-  defaults constant jsonb := '{"admin":true,"direction":true,"armement":true,"capitaine":true,"marin":true,"allowed":true}';
+  defaults constant jsonb := '{"admin":true,"direction":true,"armement":true,"capitaine":true,"marin":true,"allowed":true,"enabled":false}';
   expected jsonb := defaults || '{"marin":false}'::jsonb;
 begin
   assert (select relrowsecurity from pg_class where oid='public.planning_holiday_profiles'::regclass);

@@ -116,6 +116,7 @@ const assertionTests = [
   'planning_hr_trainings_test.sql',
   'remove_planning_training_sea_days_test.sql',
   'planning_holiday_profiles_test.sql',
+  'planning_holiday_preferences_test.sql',
   'planning_sedentary_leave_test.sql',
   'planning_hors_projet_test.sql',
   'planning_billing_project_status_test.sql',
