@@ -107,7 +107,7 @@ function ProcessCard({ process, canEdit, onEdit, expanded, onToggle, policy, onO
           {policy && !expanded && <span className="kpi-process-objective-title">
             {objectives.length ? <>
               <span>{objectives[0].title}{objectives.length > 1 && ` (+${objectives.length - 1})`}</span>
-            </> : hiddenTaskCount ? hiddenTasksLabel(hiddenTaskCount) : 'Aucun objectif défini'}
+            </> : hiddenTaskCount ? hiddenTasksLabel(hiddenTaskCount, process.pilotFiltered) : 'Aucun objectif défini'}
           </span>}
         </span>
       </button>
@@ -122,7 +122,7 @@ function ProcessCard({ process, canEdit, onEdit, expanded, onToggle, policy, onO
               <FileDown size={16} aria-hidden="true" />Suivi et PDF
             </button>}
           </div>
-          {hiddenTaskCount > 0 && <p>{hiddenTasksLabel(hiddenTaskCount)}</p>}
+          {hiddenTaskCount > 0 && <p>{hiddenTasksLabel(hiddenTaskCount, process.pilotFiltered)}</p>}
           {!objectives.length && !hiddenTaskCount && <p>{policy ? 'Aucun objectif affecté à cette date.' : 'Objectifs indisponibles pour ce périmètre.'}</p>}
           {kpiObjectiveLevelGroups(objectives).map(({ level, label: heading, objectives: items }) => {
             // Map the midpoint of each configured level to one of the gauge's three sectors.

@@ -16,6 +16,7 @@ export interface KpiProcess {
   scoreLabel: string;
   maturity?: ReturnType<typeof maturitySummary>;
   hiddenTaskCount?: number;
+  pilotFiltered?: boolean;
   objectives: {
     id: string;
     taskId?: string;
@@ -42,17 +43,20 @@ export interface KpiProcessReport {
 type Objectives = KpiProcess['objectives'];
 
 /** Filter the displayed rows only. Maturity and scores still use the full campaign. */
-export function filterCompletedTasks(report: KpiProcessReport, hideCompleted: boolean): KpiProcessReport {
-  if (!hideCompleted) return report;
+export function filterProcessTasks(report: KpiProcessReport, hideCompleted: boolean, pilotTasks?: ReadonlySet<string>): KpiProcessReport {
+  if (!hideCompleted && !pilotTasks) return report;
   const processes = report.processes.map((process) => {
-    const objectives = process.objectives.filter((item) => !item.taskId || item.progress !== 100);
+    const objectives = process.objectives.filter((item) =>
+      (!pilotTasks || !!item.taskId && pilotTasks.has(item.taskId)) && (!hideCompleted || !item.taskId || item.progress !== 100));
     const hiddenTaskCount = process.objectives.length - objectives.length;
-    return hiddenTaskCount ? { ...process, objectives, hiddenTaskCount } : process;
+    return hiddenTaskCount ? { ...process, objectives, hiddenTaskCount, ...(pilotTasks && { pilotFiltered: true }) } : process;
   });
-  return { ...report, processes };
+  const scope = pilotTasks ? 'Filtre par pilote actif · ' + report.scope : report.scope;
+  return { ...report, scope, processes };
 }
 
-export function hiddenTasksLabel(count: number) {
+export function hiddenTasksLabel(count: number, pilotFiltered?: boolean) {
+  if (pilotFiltered) return count === 1 ? '1 objectif masqué par les filtres' : count + ' objectifs masqués par les filtres';
   return count === 1 ? '1 tâche à 100 % masquée' : count + ' tâches à 100 % masquées';
 }
 

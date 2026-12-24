@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { qhsePolicyIndicatorLabel, type QhsePolicyObjective, type QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
 import { defaultKpiMaturity, type KpiMaturityTask } from './kpiMaturity';
 import { defaultKpiOrganization } from './kpiOrganization';
-import { buildPilotReport } from './kpiPilotReport';
+import { buildPilotReport, campaignPilots } from './kpiPilotReport';
 
 const row = (id: string, patch: Partial<KpiMaturityTask> = {}): KpiMaturityTask => ({
   id, processId: 'safety', section: 'Prévention', category: 'Départs', task: 'Tâche ' + id, pilot: '',
@@ -35,6 +35,43 @@ function fixture() {
 }
 
 describe('Répartition des tâches par pilote', () => {
+  it('emploie les mêmes affectations dans la barre des filtres, la matrice et les deux rapports', () => {
+    const input = fixture();
+    const { options, keysByTask } = campaignPilots(input.config, input.policy);
+    expect(keysByTask).toEqual(new Map([
+      ['a', ['person:77', 'vessel:8']], ['b', ['office:atelier', 'vessel:8']], ['c', ['unassigned']], ['d', []],
+    ]));
+    const pilotKeys = ['vessel:8', 'person:77', 'vessel:8'];
+    const result = buildPilotReport({ ...input, pilotKeys });
+    expect(result.options).toEqual(options);
+    expect(result.filtered.map(({ id }) => id)).toEqual(['a', 'b']);
+    expect(result.report).toMatchObject({
+      pilot: 'Élodie MARTIN · Équipages GOURY', pilotCount: 2,
+      groups: [
+        { key: 'person:77', tasks: [{ id: 'a', sharedWith: ['Équipages GOURY'] }] },
+        { key: 'vessel:8', tasks: [{ id: 'a', sharedWith: ['Élodie MARTIN'] }, { id: 'b', sharedWith: ['Atelier'] }] },
+      ],
+    });
+    expect(result.processReport.groups).toMatchObject([
+      { key: 'quality', tasks: [{ id: 'b', pilots: ['Atelier', 'Équipages GOURY'] }] },
+      { key: 'safety', tasks: [{ id: 'a', pilots: ['Élodie MARTIN', 'Équipages GOURY'] }] },
+    ]);
+    expect(buildPilotReport({ ...input, pilotKeys: [] })).toEqual(buildPilotReport(input));
+    expect(buildPilotReport({ ...input, pilotKeys, pilotKey: 'person:77' })).toEqual(buildPilotReport({ ...input, pilotKey: 'person:77' }));
+  });
+
+  it('croise plusieurs pilotes et les tâches sans pilote avec les autres filtres sans perdre les choix', () => {
+    const input = fixture();
+    input.policy.objectives[0].progress = 100;
+    const pilotKeys = ['person:77', 'office:atelier', 'unassigned', 'person:absent'];
+    const selected = buildPilotReport({ ...input, pilotKeys, search: 'prevention', processId: 'safety', hideCompleted: true });
+    expect(selected.filtered.map(({ id }) => id)).toEqual(['c']);
+    expect(selected.processReport.groups).toMatchObject([{ key: 'safety', tasks: [{ id: 'c', pilots: [] }] }]);
+    expect(selected.report.groups).toMatchObject([{ key: 'unassigned', tasks: [{ id: 'c' }] }]);
+    expect(selected.options).toEqual(campaignPilots(input.config, input.policy).options);
+    expect(buildPilotReport({ ...input, pilotKeys: ['person:absent'] }).filtered).toEqual([]);
+  });
+
   it('ne retient que les pilotes affectés, sans doublons, et garde les catégories vides dans la grille uniquement', () => {
     const input = fixture();
     const { options, report, filtered, progressByTask } = buildPilotReport(input);
@@ -155,6 +192,9 @@ describe('Répartition des tâches par pilote', () => {
     expect(new Set(options.map(({ label }) => label)).size).toBe(options.length);
     expect(buildPilotReport({ ...input, pilotKey: 'person:99' }).filtered).toEqual([input.config.tasks[1]]);
     expect(buildPilotReport({ ...input, pilotKey: 'office:elodie martin' }).filtered).toEqual([input.config.tasks[2]]);
+    const both = buildPilotReport({ ...input, pilotKeys: ['person:99', 'person:77'] });
+    expect(both.filtered.map(({ id }) => id)).toEqual(['a', 'b']);
+    expect(both.report.pilot).toBe('Élodie MARTIN (1) · Élodie MARTIN (2)');
   });
 
   it('classe les tâches selon le premier niveau visé puis conserve l’ordre manuel et les cases réalisées hors objectif restent exclues', () => {

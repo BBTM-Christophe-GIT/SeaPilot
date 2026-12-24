@@ -9,7 +9,8 @@ import type { AppShellOutletContext } from '../shell/AppShell';
 import { defaultKpiOrganization, type KpiOrganization } from './kpiOrganization';
 import { fetchKpiOrganization, saveKpiOrganization, type KpiOrganizationSnapshot } from './kpiOrganizationQueries';
 import { buildKpiIndicatorValues } from './kpiIndicatorValues';
-import { buildKpiProcessReport, filterCompletedTasks } from './kpiProcessReport';
+import { buildKpiProcessReport, filterProcessTasks } from './kpiProcessReport';
+import { campaignPilots } from './kpiPilotReport';
 import { useKpiMaturity } from './useKpiMaturity';
 import { completeCurrentMaturity } from './kpiMaturity';
 import { QHSE_REPORT_CATALOG, type QhseReportId } from './qhseReportCatalog';
@@ -148,10 +149,30 @@ export function useKpiProcesses(client: SupabaseClient, snapshot: QhseReportSnap
         .catch((error) => { pending = undefined; throw error; });
     };
   }, [enriched, cutoff]);
+  // The filter only uses assignments in the accessible campaign, never the HR directory.
+  const [pilotChoice, setPilotChoice] = useState<{ identity: string; year: number; keys: string[] }>();
+  const pilots = useMemo(() => settings && maturity && policy ? campaignPilots(maturity.config, policy) : null,
+    [settings, maturity, policy]);
+  const selected = pilotChoice?.identity === identity && pilotChoice.year === year ? pilotChoice.keys : undefined;
+  const pilotFilter = pilots ? {
+    options: pilots.options, selected: selected ?? [],
+    onChange: (keys: string[]) => setPilotChoice({ identity, year, keys }),
+  } : undefined;
   // Organization, indicators and maturity scores always use the complete campaign.
-  const display = useMemo(() => enriched && hideCompleted
-    ? { ...enriched, kpiProcesses: filterCompletedTasks(enriched.kpiProcesses, hideCompleted) }
-    : enriched, [enriched, hideCompleted]);
+  const display = useMemo(() => {
+    if (!enriched) return null;
+    let taskIds: Set<string> | undefined;
+    if (pilots && selected?.length) {
+      const keys = new Set(selected);
+      taskIds = new Set<string>();
+      for (const [id, owners] of pilots.keysByTask) {
+        if (owners.some((owner) => keys.has(owner))) taskIds.add(id);
+      }
+    }
+    return hideCompleted || taskIds
+      ? { ...enriched, kpiProcesses: filterProcessTasks(enriched.kpiProcesses, hideCompleted, taskIds) }
+      : enriched;
+  }, [enriched, hideCompleted, pilots, selected]);
   const getSnapshot = useCallback(async (ids: QhseReportId[]) => {
     if (!display || !loaders) throw new Error('Données du périmètre non disponibles.');
     if (ids.some((id) => hrChapters.has(id)) && !display.brevet) throw new Error('Accès aux indicateurs RH indisponible.');
@@ -165,7 +186,7 @@ export function useKpiProcesses(client: SupabaseClient, snapshot: QhseReportSnap
     })) };
     return { ...display, kpiProcesses, radar };
   }, [display, loaders, getProcessHistory]);
-  return { enriched, display, catalog, getSnapshot, policy, identity, organization, canOrganize: Boolean(settings?.canEdit),
+  return { enriched, display, pilotFilter, catalog, getSnapshot, policy, identity, organization, canOrganize: Boolean(settings?.canEdit),
     maturity: settings && maturity, saveMaturity, saveOrganization, policyKey: JSON.stringify([policyKey, settings?.revision, maturity?.revision]),
     refreshPolicy: () => setPolicyRevision((value) => value + 1) };
 }

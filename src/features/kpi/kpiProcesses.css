@@ -3,7 +3,10 @@
   min-width: 0;
 }
 .kpi-page .kpi-page-head { margin: 0; }
-.kpi-page .kpi-filters { padding: var(--sp-space-3); }
+.kpi-page .kpi-filters { padding: var(--sp-space-3); flex-wrap: wrap; }
+.kpi-scope-filter label { overflow-wrap: anywhere; }
+.kpi-scope-filter summary strong { min-width: 0; }
+.kpi-scope-filter summary:focus-visible { outline: 2px solid var(--sp-focus); outline-offset: 2px; }
 .kpi-page .kpi-scope-filter summary {
   min-height: var(--sp-control-height);
   border-radius: var(--sp-control-radius);

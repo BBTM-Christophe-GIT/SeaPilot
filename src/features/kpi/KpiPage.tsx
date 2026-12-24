@@ -1,7 +1,7 @@
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { BookOpen, ChartColumn, ChevronDown, Database, FileText, ListChecks, RefreshCw, Settings2, Target } from 'lucide-react';
+import { BookOpen, ChartColumn, Database, FileText, ListChecks, RefreshCw, Settings2, Target } from 'lucide-react';
 import { KpiMaturityDialog } from './KpiMaturityDialog';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
@@ -11,6 +11,7 @@ import type { AppShellOutletContext } from '../shell/AppShell';
 import { canViewCompanyPerformance } from '../home/processPerformanceScope';
 import { useKpiProcesses } from './useKpiProcesses';
 import { KpiOrganizationDialog } from './KpiOrganizationDialog';
+import { PilotFilter, ScopeFilter } from './KpiScopeFilter';
 import { KpiProcessCards } from './KpiProcessCards';
 import { fetchQhseReportProjectOptions, fetchQhseReportSnapshot, type QhseReportScope, type QhseReportProjectOption, type QhseReportSnapshot } from './qhseReportData';
 import { QhseReportComposer } from './QhseReportComposer';
@@ -21,35 +22,6 @@ import { consumptionCutoff } from './qhseConsumption';
 import { SocialGovernancePanel } from './SocialGovernancePanel';
 import './kpiReports.css';
 import './kpiProcesses.css';
-
-function ScopeFilter({ label, summary, items, selected, onChange, required = false, disabled = false }: {
-  label: string; summary: string; items: Array<{ id: number; label: string }>; selected: number[]; onChange(ids: number[]): void; required?: boolean; disabled?: boolean;
-}) {
-  const filter = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const close = (event: Event) => {
-      if (filter.current?.open && !filter.current.contains(event.target as Node)) filter.current.open = false;
-    };
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('focusin', close);
-    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('focusin', close); };
-  }, []);
-  return <details className="kpi-scope-filter" ref={filter} onKeyDown={(event) => {
-    if (event.key === 'Escape') {
-      event.currentTarget.open = false;
-      event.currentTarget.querySelector('summary')?.focus();
-    }
-  }}><summary><span>{label}</span><strong>{summary}</strong><ChevronDown size={14} /></summary>
-    <fieldset aria-label={`${label} des indicateurs et rapports QHSE`} disabled={disabled}>
-      {!required && <label><input type="checkbox" checked={!selected.length} onChange={() => onChange([])} />{label === 'Navires' ? 'Tous les navires' : 'Tous les projets'}</label>}
-      {items.map((item) => <div key={item.id} className="kpi-scope-choice"><label><input type="checkbox" checked={selected.includes(item.id)} disabled={required && selected.length === 1 && selected[0] === item.id}
-        onChange={(event) => onChange(event.target.checked ? [...selected, item.id] : selected.filter((id) => id !== item.id))} />{item.label}</label>
-        {required && <button type="button" className="kpi-only" aria-label={'Uniquement ' + item.label}
-          onClick={() => { onChange([item.id]); if (filter.current) filter.current.open = false; }}>Uniquement</button>}
-      </div>)}
-      {!items.length && <p>Aucun choix accessible.</p>}
-    </fieldset></details>;
-}
 
 export function KpiPage({ client }: { client?: SupabaseClient }) {
   const context = useOutletContext<AppShellOutletContext | undefined>();
@@ -154,6 +126,7 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
       <ScopeFilter label="Années" summary={[...years].sort().join(', ')} items={yearOptions} selected={years} onChange={setYears} required />
       <ScopeFilter label="Navires" summary={scope.vesselName || (vessels.length ? `${vessels.length} sélectionné(s)` : 'Tous les navires')} items={vesselOptions} selected={vessels} onChange={setVessels} disabled={baseLoading} />
       <ScopeFilter label="Projets" summary={projectIds.length ? `${projectIds.length} sélectionné(s)` : 'Tous les projets'} items={projects} selected={projectIds} onChange={setProjectIds} disabled={baseLoading || Boolean(projectError)} />
+      {processes.pilotFilter && <PilotFilter {...processes.pilotFilter} />}
       <span className="kpi-freshness"><strong>{context?.previewMode ? 'Préversion · démonstration' : 'Source : Supabase'}</strong>{snapshot && snapshotState ? `Actualisé à ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).format(new Date(snapshotState.loadedAt))} · arrêté au ${cutoff.split('-').reverse().join('/')}` : loading ? 'Lecture des données…' : 'Données non disponibles'}</span>
     </section>
     {(error || projectError) && <div className="kpi-error" role="alert">{error || projectError}<button className="kpi-button" onClick={() => setRevision((r) => r + 1)}>Réessayer</button></div>}
@@ -182,7 +155,7 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
           {vessels.length > 1 && <option disabled value="multi">{vessels.length} navires sélectionnés</option>}
           {vesselOptions.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}
         </select></label>
-        <span>Filtres partagés avec les cartes{scope.projectNames?.length ? ' · ' + scope.projectNames.join(', ') : ''}{hideCompleted && ' · Tâches à 100 % masquées'}</span>
+        <span>Filtres partagés avec les cartes{scope.projectNames?.length ? ' · ' + scope.projectNames.join(', ') : ''}{processes.pilotFilter?.selected.length ? ' · Filtre par pilote actif' : ''}{hideCompleted && ' · Tâches à 100 % masquées'}</span>
       </section>
       <QhseReportComposer key={processes.identity} reports={processes.catalog} options={options}
         scopeKey={JSON.stringify([scope, processes.policyKey])} disabled={!processes.enriched || loading || Boolean(error)}
@@ -190,7 +163,7 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
     </div>
     {dialog === 'maturity' && processes.maturity && <KpiMaturityDialog key={JSON.stringify([processes.identity, scope.year])}
       client={effectiveClient} vessels={data?.vessels ?? []}
-      initialTask={selectedTask} initialProcess={selectedProcess} taskFilter={taskFilter} policy={processes.policy} onPolicySaved={processes.refreshPolicy}
+      initialTask={selectedTask} initialProcess={selectedProcess} pilotFilter={processes.pilotFilter} taskFilter={taskFilter} policy={processes.policy} onPolicySaved={processes.refreshPolicy}
       year={scope.year} cutoff={cutoff} config={processes.maturity.config} canEdit={processes.maturity.canEdit} organization={processes.organization}
       onClose={() => { setSelectedTask(''); setSelectedProcess(''); setDialog(null); }} onSave={processes.saveMaturity} />}
     {(dialog === 'organization' || dialog === 'targets') && processes.canOrganize && <KpiOrganizationDialog key={`dialog:${processes.identity}`}

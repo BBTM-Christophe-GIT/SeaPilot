@@ -457,6 +457,8 @@ declare
   }';
   draft jsonb;
   historical jsonb;
+  completed jsonb;
+  followup jsonb;
 begin
   insert into public.companies(code,name) values('complete-'||gen_random_uuid(),'Test completion') returning id into company;
   insert into public.qhse_policy_processes(company_id,name) values(company,'Quality') returning id into axis;
@@ -541,7 +543,101 @@ begin
   saved := public.kpi_maturity_snapshot(campaign);
   assert saved#>'{config,tasks,0,done}'='["b","a"]' and saved#>'{config,tasks,1,done}'='[]',
     'Only the active objective of the restored axis should complete its targets';
+
+  -- The initial history doubles as the completion entry for a new task.
+  config := jsonb_set(config,'{tasks}','[
+    {"id":"t4","processId":"quality","section":"","category":"","task":"Fourth","pilot":"","goals":["a"],"done":["a"]},
+    {"id":"t5","processId":"quality","section":"","category":"","task":"Fifth","pilot":"","goals":["a","b"],"done":["c","b"]},
+    {"id":"t6","processId":"quality","section":"","category":"","task":"Sixth","pilot":"","goals":[],"done":["a"]}
+  ]');
+  draft := draft||'{"taskId":"t4","title":"Fourth","initialProgress":42}';
+  begin
+    perform public.kpi_save_maturity_objectives(campaign,config,9,jsonb_build_array(draft||'{"initialProgress":101}'));
+    raise exception 'Automatic completion accepted invalid initial progress';
+  exception when invalid_parameter_value then null; end;
+  saved := public.kpi_save_maturity_objectives(campaign,config,9,jsonb_build_array(
+    draft, draft||'{"taskId":"t5","title":"Fifth"}', draft||'{"taskId":"t6","title":"Sixth"}'));
+  config := saved->'config';
+  target := (config#>>'{tasks,0,objectiveId}')::uuid;
+  second := (config#>>'{tasks,1,objectiveId}')::uuid;
+  assert saved->>'revision'='10';
+  assert (select count(*)=1 and bool_and(kind='initial' and progress=100)
+    from public.qhse_policy_objective_updates where objective_id=target);
+  assert (select progress=42 from public.qhse_policy_objectives where id=(config#>>'{tasks,2,objectiveId}')::uuid);
+
+  -- An unrelated edit after a manual reassessment, removing a target,
+  -- checking a non-target or completing another year cannot close an objective.
+  perform public.qhse_policy_add_objective_update(target,51,today,'Reopened',1);
+  assert public.kpi_save_maturity(campaign,jsonb_set(config,'{tasks,1,goals}','["b"]'),10)=11;
+  assert public.kpi_save_maturity(campaign,config,11)=12;
+  completed := jsonb_set(config,'{tasks,1,done}','["c","a","b"]');
+  assert public.kpi_save_maturity(campaign-1,completed,1)=2;
+  assert public.kpi_save_maturity(campaign+1,completed,0)=1;
+  assert (select progress=51 and revision=2 from public.qhse_policy_objectives where id=target);
+  assert (select progress=42 and revision=1 from public.qhse_policy_objectives where id=second);
+  begin
+    perform public.kpi_save_maturity(campaign,completed,11);
+    raise exception 'Stale completion accepted';
+  exception when serialization_failure then null; end;
+  assert public.kpi_save_maturity(campaign,completed,12)=13;
+  assert public.kpi_save_maturity(campaign,completed,13)=14;
+  assert (select progress=100 and revision=2 from public.qhse_policy_objectives where id=second);
+  assert (select count(*)=1 and bool_and(progress=100 and occurred_on=today and actor_id=actor
+    and note='Tous les niveaux visés de la tâche sont réalisés.')
+    from public.qhse_policy_objective_updates where objective_id=second and kind='progress');
+
+  -- Two simultaneous completions: one automatic, one with an explicit note.
+  -- Failure later in the batch must leave both objectives and matrix intact.
+  perform public.qhse_policy_add_objective_update(second,65,today,'Reopened',2);
+  config := jsonb_set(config,'{tasks,0,done}','[]');
+  assert public.kpi_save_maturity(campaign,config,14)=15;
+  followup := jsonb_build_object('progress',70,'occurredOn',today-1,'note','My note','uploadIds','[]'::jsonb);
+  draft := draft||jsonb_build_object('id',target,'expectedRevision',2,'initialProgress',null,'followup',followup);
+  begin
+    perform public.kpi_save_maturity_objectives(campaign,completed,15,
+      jsonb_build_array(jsonb_set(draft,'{followup,progress}','99.999')));
+    raise exception 'Automatic completion accepted invalid manual progress';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.kpi_save_maturity_objectives(campaign,completed,15,
+      jsonb_build_array(draft,draft||'{"taskId":"missing"}'));
+    raise exception 'Invalid second draft accepted';
+  exception when invalid_parameter_value then null; end;
+  assert public.kpi_maturity_snapshot(campaign)->'config'=config;
+  assert (select revision=2 and progress=51 from public.qhse_policy_objectives where id=target);
+  assert (select revision=3 and progress=65 from public.qhse_policy_objectives where id=second);
+  saved := public.kpi_save_maturity_objectives(campaign,completed,15,jsonb_build_array(draft));
+  assert saved->>'revision'='16' and saved->'config'=completed;
+  assert (select revision=4 and progress=100 from public.qhse_policy_objectives where id=target);
+  assert (select revision=4 and progress=100 from public.qhse_policy_objectives where id=second);
+  assert (select count(*)=1 and bool_and(note='My note' and occurred_on=today-1)
+    from public.qhse_policy_objective_updates where objective_id=target and progress=100 and kind='progress');
+
+  -- Neither a KPI-only editor nor a completion on an archived objective/axis
+  -- can add an entry to the policy history.
+  perform public.qhse_policy_add_objective_update(target,50,today,'Reopened',4);
+  perform public.qhse_policy_add_objective_update(second,60,today,'Reopened',4);
+  assert public.kpi_save_maturity(campaign,config,16)=17;
   execute 'reset role';
+  update public.role_module_permissions set is_visible=false where role_key='admin' and module_key='qhsePolicy';
+  execute 'set local role authenticated';
+  assert public.kpi_save_maturity(campaign,completed #- '{tasks,0,objectiveId}' #- '{tasks,1,objectiveId}'
+    #- '{tasks,2,objectiveId}',17)=18;
+  execute 'reset role';
+  update public.role_module_permissions set is_visible=true where role_key='admin' and module_key='qhsePolicy';
+  update public.qhse_policy_objectives set archived=true where id=second;
+  execute 'set local role authenticated';
+  assert public.kpi_save_maturity(campaign,config,18)=19;
+  assert public.kpi_save_maturity(campaign,jsonb_set(completed,'{tasks,0,done}','[]'),19)=20;
+  execute 'reset role';
+  update public.qhse_policy_processes set archived=true where id=axis;
+  execute 'set local role authenticated';
+  assert public.kpi_save_maturity(campaign,completed,20)=21;
+  execute 'reset role';
+  assert (select revision=5 and progress=50 from public.qhse_policy_objectives where id=target);
+  assert (select revision=5 and progress=60 from public.qhse_policy_objectives where id=second);
+  assert not has_function_privilege('authenticated','qhse_policy_private.maturity_task_progress(integer,jsonb,jsonb,numeric)','EXECUTE');
+  assert not has_function_privilege('anon','qhse_policy_private.maturity_task_progress(integer,jsonb,jsonb,numeric)','EXECUTE');
   assert not has_function_privilege('authenticated','qhse_policy_private.complete_maturity_goals(bigint,jsonb,uuid)','EXECUTE');
   assert not has_function_privilege('anon','qhse_policy_private.record_policy_progress(uuid,numeric,date,text,integer,uuid[])','EXECUTE');
 end $completion$;

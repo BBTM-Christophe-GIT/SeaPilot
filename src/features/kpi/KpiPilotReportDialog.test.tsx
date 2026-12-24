@@ -52,9 +52,14 @@ function setup(canEdit = false, initialProcess = '') {
     year={2026} cutoff="2026-04-15" organization={defaultKpiOrganization()} config={config}
     canEdit={canEdit} initialProcess={initialProcess} policy={policy} onSave={onSave} onClose={onClose} />);
   const user = userEvent.setup();
-  const filter = screen.getByRole('combobox', { name: 'Filtrer par pilote' });
+  const filter = screen.getByLabelText('Filtrer par pilote');
   const button = screen.getByRole('button', { name: 'PDF par pilote' });
-  const select = (name: string) => user.selectOptions(filter, within(filter).getByRole('option', { name }));
+  async function select(...names: string[]) {
+    await user.click(filter.closest('details')!.querySelector('summary')!);
+    await user.click(within(filter).getByLabelText('Tous les pilotes'));
+    for (const name of names) await user.click(within(filter).getByLabelText(name));
+    await user.keyboard('{Escape}');
+  }
   return { client, config, onSave, onClose, user, filter, button, select };
 }
 
@@ -83,9 +88,8 @@ describe('Rapport par pilote depuis la matrice de maturité', () => {
 
   it('exporte les tâches des pilotes principaux et secondaires en lecture seule sans charger l’annuaire', async () => {
     const { user, button, filter, client, onSave, onClose } = setup();
-    expect(filter).toHaveValue('');
-    expect(filter).toHaveDisplayValue('Tous les pilotes');
-    expect(within(filter).getByRole('option', { name: 'Sans pilote' })).toHaveValue('unassigned');
+    expect(within(filter).getByLabelText('Tous les pilotes')).toBeChecked();
+    expect(within(filter).getByLabelText('Sans pilote')).not.toBeChecked();
     expect(filter).not.toHaveTextContent(/Ancien pilote|Suggestion non affectée/);
     await user.click(button);
     await waitFor(() => expect(downloadQhseBlob).toHaveBeenCalledExactlyOnceWith(pdf, filename));
@@ -105,6 +109,19 @@ describe('Rapport par pilote depuis la matrice de maturité', () => {
     expect(client.from).not.toHaveBeenCalled();
     expect(onSave).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('limite les fiches PDF aux pilotes cochés et affiche chaque tâche partagée une seule fois dans la matrice', async () => {
+    const { user, button, select } = setup();
+    await select(crew, primary);
+    expect(screen.getByText('2 sélectionnés')).toBeVisible();
+    expect(screen.getByText('Vérifier le cahier')).toBeVisible();
+    expect(screen.queryByText('Vérifier les registres')).toBeNull();
+    await user.click(button);
+    await waitFor(() => expect(downloadQhseBlob).toHaveBeenCalledOnce());
+    const report = vi.mocked(buildPilotReportPdf).mock.calls[0][0];
+    expect(report.groups.map(({ label }) => label)).toEqual(expect.arrayContaining([primary, crew]));
+    expect(report.groups).toHaveLength(2);
   });
 
   it('ouvre le suivi depuis une carte et exporte une fois par processus les tâches du pilote secondaire', async () => {
@@ -149,8 +166,8 @@ describe('Rapport par pilote depuis la matrice de maturité', () => {
   });
 
   it('exporte les réalisations en cours sans enregistrement et ignore les catégories vides', async () => {
-    const { user, filter, button, onSave, onClose, config } = setup(true);
-    await user.selectOptions(filter, 'unassigned');
+    const { user, select, button, onSave, onClose, config } = setup(true);
+    await select('Sans pilote');
     expect(screen.queryByText('Vérifier le cahier')).toBeNull();
     await user.click(screen.getByLabelText('Réalisé · Niveau 1 · Vérifier les registres'));
     await user.click(button);
@@ -162,7 +179,7 @@ describe('Rapport par pilote depuis la matrice de maturité', () => {
     expect(config.tasks[3].done).toEqual([]);
     expect(onSave).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
-    await user.selectOptions(filter, '');
+    await select();
     fireEvent.change(screen.getByLabelText('Rechercher'), { target: { value: 'à compléter' } });
     expect(screen.getByText(/Catégorie à compléter/)).toBeVisible();
     expect(button).toBeDisabled();
@@ -182,7 +199,7 @@ describe('Rapport par pilote depuis la matrice de maturité', () => {
     await act(async () => { fail(new Error('Échec de la génération du PDF.')); });
     expect(await screen.findByRole('alert')).toHaveTextContent(/PDF.*Réessayez/);
     expect(downloadQhseBlob).not.toHaveBeenCalled();
-    expect(filter).toHaveDisplayValue(primary);
+    expect(within(filter).getByLabelText(primary)).toBeChecked();
     expect(button).toBeEnabled();
     await user.click(button);
     await waitFor(() => expect(downloadQhseBlob).toHaveBeenCalledExactlyOnceWith(pdf, filename));

@@ -98,7 +98,8 @@ describe('KPI executive workspace', () => {
       processes: [{ id: '1', name: 'Sécurité', description: '', archived: false, position: 0, revision: 1, updatedAt: '' }],
       objectives: ['done', 'partial'].map((id, i) => ({ id, progress: i ? 99.99 : 100, title: i ? 'Exercice à préparer' : 'Exercice terminé',
         processId: '1', archived: false, description: '', revision: 1, createdAt: '', updatedAt: '',
-        ownerKind: null, ownerLabel: 'Aline', ownerPersonId: null, ownerVesselId: null, dueOn: null })),
+        ownerKind: 'office', ownerLabel: i ? 'Bureau qualité' : 'Aline', ownerPersonId: null, ownerVesselId: null, dueOn: null,
+        additionalOwners: i ? [{ kind: 'person', id: 47, label: 'Paul' }] : [] })),
     });
     render(<MemoryRouter><Routes><Route element={<Outlet context={context} />}><Route index element={<KpiPage />} /></Route></Routes></MemoryRouter>);
     const pdf = screen.getByRole('button', { name: 'Atelier PDF' });
@@ -127,6 +128,31 @@ describe('KPI executive workspace', () => {
     await user.click(dialog.getByRole('button', { name: 'Terminer' }));
     expect(checkbox).not.toBeChecked();
     expect(pdf.dataset.processes).toContain('Exercice terminé');
+    const bar = within(screen.getByRole('region', { name: 'Périmètre partagé de la synthèse et des rapports' }));
+    await user.click(bar.getByText('Pilotes'));
+    await user.click(bar.getByLabelText('Paul'));
+    expect(screen.queryByText('Exercice terminé')).toBeNull();
+    expect(pdf.dataset.processes).not.toContain('Exercice terminé');
+    expect(pdf.dataset.processes).toContain('Exercice à préparer');
+    expect(pdf.dataset.processes).not.toContain('Paul');
+    await user.click(bar.getByLabelText('Bureau qualité'));
+    expect(bar.getByText('2 sélectionnés')).toBeVisible();
+    expect(screen.getAllByText('Exercice à préparer')).toHaveLength(1);
+    await user.click(bar.getByLabelText('Aline'));
+    expect(screen.getByText('Exercice terminé')).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(bar.getByText('Pilotes').closest('summary')).toHaveFocus();
+    await user.click(checkbox);
+    await user.click(screen.getByRole('button', { name: 'Suivi et PDF · Sécurité' }));
+    const shared = within(screen.getByRole('dialog', { name: 'Maturité des processus' }));
+    await user.click(shared.getByText('Pilotes'));
+    expect(shared.getByLabelText('Paul')).toBeChecked();
+    expect(shared.getByLabelText('Aline')).toBeChecked();
+    expect(shared.queryByText('Exercice terminé')).toBeNull();
+    await user.click(shared.getByLabelText('Tous les pilotes'));
+    await user.click(shared.getByRole('button', { name: 'Terminer' }));
+    expect(bar.getByLabelText('Tous les pilotes')).toBeChecked();
+    expect(toggle).toHaveAccessibleName(/1 sur 2/);
     expect(maturity.fetchKpiMaturity).toHaveBeenCalledOnce();
   });
   it('reflète dans les cartes le navire et l’année choisis pour le rapport', async () => {

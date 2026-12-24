@@ -117,7 +117,7 @@ export function drawKpiProcessesPdf(
       font(doc, 15, true, ink).text(title, 42, 17.5);
       const dateY = 23 + (title.length - 1) * 6.2;
       font(doc, 8.5, true, blue).text(`Exercice ${year}   ·   Situation au ${date}`, 42, dateY);
-      if (process.hiddenTaskCount) centered(doc, hiddenTasksLabel(process.hiddenTaskCount), 131, dateY, 46, 7.5, muted);
+      if (process.hiddenTaskCount) centered(doc, hiddenTasksLabel(process.hiddenTaskCount, process.pilotFiltered), 131, dateY, 46, 7.5, muted);
       font(doc, 7.5).text(summary, 14, 30 + (title.length - 1) * 6.2);
       doc.setFillColor('#edf5fc').roundedRect(158, 6, 38, 19, 2, 2, 'F');
       centered(doc, 'SCORE GLOBAL', 177, 9.7, 33, 6.6, muted, true);

@@ -8,7 +8,7 @@ import { buildQhseReportPdf, fitImageWithinBox, sanitizeQhsePdfText } from './qh
 import { maritimeYearSnapshot } from './qhseMaritimeReports';
 import { composeQhseReport, prepareQhseReport } from './qhseReportAssembly';
 import { KPI_INDICATOR_OPTIONS } from './kpiIndicatorCatalog';
-import { buildKpiProcessReport, filterCompletedTasks } from './kpiProcessReport';
+import { buildKpiProcessReport, filterProcessTasks } from './kpiProcessReport';
 
 function emptySnapshot(): QhseReportSnapshot {
   return {
@@ -110,7 +110,7 @@ describe('QHSE report catalog and calculations', () => {
     const report = QHSE_REPORT_CATALOG.find(({ id }) => id === 'kpi-processes')!;
     const done = { title: 'Tâche achevée', progress: 100, indicatorLabel: null, indicatorValue: null };
     const process = { score: 76.8, scoreLabel: '1 cible', indicators: [] };
-    snapshot.kpiProcesses = filterCompletedTasks({
+    snapshot.kpiProcesses = filterProcessTasks({
       year: 2026, asOf: '2026-04-15', scope: 'GOURY', warnings: [],
       processes: [
         { ...process, id: 'rh', label: 'Ressources humaines', objectives: [

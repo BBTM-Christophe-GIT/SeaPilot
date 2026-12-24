@@ -23,6 +23,7 @@ type ReportGroup = PilotOption & { tasks: PilotReportTask[] };
 export type PilotReport = {
   groupBy?: 'pilot' | 'process';
   pilot?: string;
+  pilotCount?: number;
   hideCompleted?: boolean;
   year: number;
   asOf: string;
@@ -39,7 +40,8 @@ type Input = {
   cutoff: string;
   processId: string;
   search: string;
-  pilotKey: string;
+  pilotKey?: string;
+  pilotKeys?: string[];
   hideCompleted?: boolean;
   draft: boolean;
 };
@@ -63,10 +65,15 @@ function reportTitle(task: string, title?: string) {
 
 // Resolve legacy text only against pilots already assigned in the visible campaign.
 // Never infer a person from a label shared by two different records.
-function assignments(owners: Pilot[][]) {
+function campaignRows(config: KpiMaturity, policy?: QhsePolicySnapshot | null) {
+  const objectives = new Map(policy?.objectives.map((item) => [item.id, item]));
+  const rows = config.tasks.map((item) => {
+    const objective = item.objectiveId ? objectives.get(item.objectiveId) : undefined;
+    return { item, objective, owners: taskOwners(item, objective) };
+  });
   const aliases = new Map<string, string | null>();
   const labels = new Map<string, string>();
-  for (const list of owners) for (const pilot of list) {
+  for (const { owners } of rows) for (const pilot of owners) {
     if (pilot.id === null) continue;
     const key = pilotKey(pilot);
     const name = pilotSearch(pilot.label);
@@ -81,7 +88,7 @@ function assignments(owners: Pilot[][]) {
       return key;
     }))];
   };
-  const keys = owners.map(keysFor);
+  const keysByTask = new Map(rows.map(({ item, owners }) => [item.id, item.task.trim() ? keysFor(owners) : []]));
   const options = Array.from(labels, ([key, label]) => ({ key, label })).sort(byName);
   const homonyms = new Map<string, PilotOption[]>();
   for (const option of options) {
@@ -97,10 +104,16 @@ function assignments(owners: Pilot[][]) {
       option.label += option.key.startsWith('office:') ? ' (saisie libre)' : ' (' + ++number + ')';
     }
   }
-  return { keys, options };
+  if (rows.some(({ item, owners }) => item.task.trim() && !owners.length)) options.push(unassigned);
+  return { rows, keysByTask, options };
 }
 
-export function buildPilotReport({ config, policy, organization, year, cutoff, processId, search, pilotKey: selected, hideCompleted, draft }: Input) {
+export function campaignPilots(config: KpiMaturity, policy?: QhsePolicySnapshot | null) {
+  const { keysByTask, options } = campaignRows(config, policy);
+  return { keysByTask, options };
+}
+
+export function buildPilotReport({ config, policy, organization, year, cutoff, processId, search, pilotKey, pilotKeys, hideCompleted, draft }: Input) {
   const historical = year < Number(cutoff.slice(0, 4));
   const asOf = historical ? `${year}-12-31` : cutoff;
   const closing = new Map<string, number>();
@@ -111,19 +124,15 @@ export function buildPilotReport({ config, policy, organization, year, cutoff, p
   }
   const processes = new Map<string, ReportGroup>(organization.processes.map(({ id, label }) => [id, { key: id, label, tasks: [] }]));
   const axes = new Map(policy?.processes.map((item) => [item.id, item]));
-  const objectives = new Map(policy?.objectives.map((item) => [item.id, item]));
-  const rows = config.tasks.map((item) => {
-    const objective = item.objectiveId ? objectives.get(item.objectiveId) : undefined;
-    return { item, objective, owners: taskOwners(item, objective) };
-  });
-  const { keys, options } = assignments(rows.map(({ owners }) => owners));
-  if (rows.some(({ item, owners }) => item.task.trim() && !owners.length)) options.push(unassigned);
+  const { rows, keysByTask, options } = campaignRows(config, policy);
+  const selected = new Set(pilotKey ? [pilotKey] : pilotKeys);
+  const selectedLabels = options.filter(({ key }) => selected.has(key)).map(({ label }) => label);
   const groups = new Map<string, ReportGroup>(options.map((option) => [option.key, { ...option, tasks: [] }]));
   const filtered: KpiMaturityTask[] = [];
   const progressByTask = new Map<string, number | null>();
   const query = pilotSearch(search);
   const order = new Map<string, number>();
-  for (const [index, { item, objective, owners }] of rows.entries()) {
+  for (const { item, objective, owners } of rows) {
     const axis = objective && axes.get(objective.processId);
     const process = processes.get(item.processId)?.label ?? 'Processus à réaffecter';
     const targets = config.levels.filter(({ id }) => item.goals.includes(id));
@@ -142,7 +151,8 @@ export function buildPilotReport({ config, policy, organization, year, cutoff, p
     progressByTask.set(item.id, progress);
     if (hideCompleted && progress === 100) continue;
     if (processId && item.processId !== processId) continue;
-    if (selected && (!item.task.trim() || !keys[index].includes(selected))) continue;
+    const keys = keysByTask.get(item.id)!;
+    if (selected.size && !keys.some((key) => selected.has(key))) continue;
     const indicators = objective && !objective.archived && axis && !axis.archived
       ? qhsePolicyIndicatorIds(objective).map(qhsePolicyIndicatorLabel) : [];
     if (query && !pilotSearch([item.section, item.category, item.task, process, objective?.title, ...indicators,
@@ -157,12 +167,12 @@ export function buildPilotReport({ config, policy, organization, year, cutoff, p
       progress, source, dueOn: objective?.dueOn ?? null, levelId: config.levels[first]?.id ?? '', levels, indicators,
     };
     // Keep one task per process, with all its pilots even when filtering by a co-pilot.
-    const pilots = keys[index].filter((key) => key !== unassigned.key).map((key) => groups.get(key)!.label);
+    const pilots = keys.filter((key) => key !== unassigned.key).map((key) => groups.get(key)!.label);
     if (!processes.has(item.processId)) processes.set(item.processId, { key: item.processId, label: process, tasks: [] });
     processes.get(item.processId)!.tasks.push({ ...task, pilots, sharedWith: [] });
-    for (const key of keys[index]) {
-      if (selected && key !== selected) continue;
-      const sharedWith = keys[index].filter((other) => other !== key).map((other) => groups.get(other)!.label);
+    for (const key of keys) {
+      if (selected.size && !selected.has(key)) continue;
+      const sharedWith = keys.filter((other) => other !== key).map((other) => groups.get(other)!.label);
       groups.get(key)!.tasks.push({ ...task, sharedWith });
     }
   }
@@ -176,7 +186,8 @@ export function buildPilotReport({ config, policy, organization, year, cutoff, p
     year, asOf, draft, search: search.trim(), groupBy: 'pilot', groups: orderedGroups(groups),
     ...(hideCompleted && { hideCompleted }),
     process: processId ? processes.get(processId)?.label ?? 'Processus à réaffecter' : 'Tous les processus',
-    pilot: selected ? groups.get(selected)?.label ?? 'Pilote sans tâche' : 'Tous les pilotes',
+    pilot: selected.size ? selectedLabels.join(' · ') || 'Pilote sans tâche' : 'Tous les pilotes',
+    ...(selectedLabels.length > 1 && { pilotCount: selectedLabels.length }),
   };
   const processReport: PilotReport = { ...report, groupBy: 'process', groups: orderedGroups(processes) };
   return { options, filtered, report, processReport, progressByTask };

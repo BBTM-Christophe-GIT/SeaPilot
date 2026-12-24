@@ -27,6 +27,13 @@ export function maturityLevelIndex(levels: readonly KpiMaturityLevel[], task: Kp
   return first === -1 ? levels.length : first;
 }
 
+/** A new check completes the task. Removing a target or resaving a reopened task does not. */
+export function newlyCompletedTask(task: KpiMaturityTask, previous?: KpiMaturityTask): boolean {
+  const completed = (row: KpiMaturityTask) => row.goals.length > 0 && row.goals.every((id) => row.done.includes(id));
+  return completed(task) && (!previous || !completed(previous))
+    && task.goals.some((id) => !previous?.done.includes(id));
+}
+
 /** Only complete targeted levels. A later progress change must not erase a saved validation. */
 export function completeMaturityTask(task: KpiMaturityTask, progress: number | null | undefined): KpiMaturityTask {
   if (progress !== 100) return task;
