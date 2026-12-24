@@ -24,7 +24,7 @@ La préversion de démonstration inclut des liens fictifs, dont un exemple RH su
 
 ## Classement des objectifs dans les KPI
 
-Le [guide du pilotage des processus](kpi-processus.md) décrit le calcul pondéré et la matrice annuelle. La migration `20261224134150_kpi_maturity.sql` ajoute les RPC `kpi_maturity_snapshot` et `kpi_save_maturity`. Chaque campagne a sa révision par société et par année. Les modifications concurrentes exigent une relecture. La matrice est indépendante des suivis de la politique.
+Le [guide du pilotage des processus](kpi-processus.md) décrit le calcul pondéré et la matrice annuelle. La migration `20261224134150_kpi_maturity.sql` ajoute les RPC `kpi_maturity_snapshot` et `kpi_save_maturity`. Chaque campagne a sa révision par société et par année. Les modifications concurrentes exigent une relecture. Depuis la version 3.169.6, la migration `20261224172442_kpi_complete_maturity_goals.sql` synchronise les suivis à 100 % avec la campagne courante. Si l’utilisateur possède les droits d’édition des deux modules, les niveaux visés par la tâche liée sont cochés **Réalisé** dans la même transaction. Les cases validées ne sont pas effacées si le pourcentage baisse ensuite. Les campagnes antérieures et les objectifs archivés restent inchangés.
 
 L’affectation à un processus KPI classe l’objectif dans le tableau de bord et son rapport sans déplacer l’objectif dans la politique. Elle conserve l’axe stratégique, les indicateurs liés, les suivis et les preuves. Une affectation déjà enregistrée subsiste en cas d’archivage. Seuls les objectifs actifs d’un axe actif de la société peuvent recevoir une nouvelle affectation.
 

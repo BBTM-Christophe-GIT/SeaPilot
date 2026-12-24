@@ -15,6 +15,7 @@ export interface KpiProcess {
   score: number | null;
   scoreLabel: string;
   maturity?: ReturnType<typeof maturitySummary>;
+  hiddenTaskCount?: number;
   objectives: {
     id: string;
     taskId?: string;
@@ -39,6 +40,22 @@ export interface KpiProcessReport {
 }
 
 type Objectives = KpiProcess['objectives'];
+
+/** Filter the displayed rows only. Maturity and scores still use the full campaign. */
+export function filterCompletedTasks(report: KpiProcessReport, hideCompleted: boolean): KpiProcessReport {
+  if (!hideCompleted) return report;
+  const processes = report.processes.map((process) => {
+    const objectives = process.objectives.filter((item) => !item.taskId || item.progress !== 100);
+    const hiddenTaskCount = process.objectives.length - objectives.length;
+    return hiddenTaskCount ? { ...process, objectives, hiddenTaskCount } : process;
+  });
+  return { ...report, processes };
+}
+
+export function hiddenTasksLabel(count: number) {
+  return count === 1 ? '1 tâche à 100 % masquée' : count + ' tâches à 100 % masquées';
+}
+
 export function kpiObjectiveLevelGroups(objectives: Objectives) {
   const groups = new Map<string | undefined, { level?: Objectives[number]['level']; label: string; objectives: Objectives }>();
   const hasTasks = objectives.some((item) => item.level);

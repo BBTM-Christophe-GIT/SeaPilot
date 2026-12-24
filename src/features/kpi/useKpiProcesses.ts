@@ -9,8 +9,9 @@ import type { AppShellOutletContext } from '../shell/AppShell';
 import { defaultKpiOrganization, type KpiOrganization } from './kpiOrganization';
 import { fetchKpiOrganization, saveKpiOrganization, type KpiOrganizationSnapshot } from './kpiOrganizationQueries';
 import { buildKpiIndicatorValues } from './kpiIndicatorValues';
-import { buildKpiProcessReport } from './kpiProcessReport';
+import { buildKpiProcessReport, filterCompletedTasks } from './kpiProcessReport';
 import { useKpiMaturity } from './useKpiMaturity';
+import { completeCurrentMaturity } from './kpiMaturity';
 import { QHSE_REPORT_CATALOG, type QhseReportId } from './qhseReportCatalog';
 import { fetchQhseReportSnapshot, type QhseReportSnapshot } from './qhseReportData';
 
@@ -22,7 +23,7 @@ interface ProcessSources {
 const hrChapters = new Set<QhseReportId>(['hr-brevets', 'training-plan', 'hr-management', 'hr-age-pyramid']);
 
 export function useKpiProcesses(client: SupabaseClient, snapshot: QhseReportSnapshot | null,
-  context: AppShellOutletContext | undefined, cutoff: string, revision: number, data: ActionPlanData | null, year: number) {
+  context: AppShellOutletContext | undefined, cutoff: string, revision: number, data: ActionPlanData | null, year: number, hideCompleted = false) {
   const roles = context?.roles;
   const personId = context?.currentPerson?.id ?? null;
   const modules = useMemo(() => context?.visibleModules?.map((module) => module.key), [context?.visibleModules]);
@@ -31,7 +32,7 @@ export function useKpiProcesses(client: SupabaseClient, snapshot: QhseReportSnap
   const canReadBrevets = Boolean(roles && canViewCompanyPerformance(roles) && modules?.includes('humanResources'));
   const canReadPolicy = Boolean(roles?.length && modules?.includes('qhsePolicy'));
   const organizationKey = JSON.stringify([identity, revision]);
-  const { maturity, saveMaturity } = useKpiMaturity(client, organizationKey, year);
+  const { maturity: storedMaturity, saveMaturity } = useKpiMaturity(client, organizationKey, year);
   const [organizationState, setOrganizationState] = useState<{
     client: SupabaseClient; key: string; snapshot: KpiOrganizationSnapshot | null;
   } | null>(null);
@@ -55,6 +56,11 @@ export function useKpiProcesses(client: SupabaseClient, snapshot: QhseReportSnap
   const policyKey = JSON.stringify([identity, revision, policyRevision]);
   const [policyState, setPolicyState] = useState<{ client: SupabaseClient; key: string; data: QhsePolicySnapshot | null } | null>(null);
   const policy = policyState?.client === client && policyState.key === policyKey ? policyState.data : undefined;
+  const maturity = useMemo(() => {
+    if (!storedMaturity || !policy || year !== Number(cutoff.slice(0, 4))) return storedMaturity;
+    const config = completeCurrentMaturity(storedMaturity.config, policy);
+    return config === storedMaturity.config ? storedMaturity : { ...storedMaturity, config };
+  }, [storedMaturity, policy, year, cutoff]);
   useEffect(() => {
     if (!canReadPolicy) return;
     let active = true;
@@ -142,20 +148,24 @@ export function useKpiProcesses(client: SupabaseClient, snapshot: QhseReportSnap
         .catch((error) => { pending = undefined; throw error; });
     };
   }, [enriched, cutoff]);
+  // Organization, indicators and maturity scores always use the complete campaign.
+  const display = useMemo(() => enriched && hideCompleted
+    ? { ...enriched, kpiProcesses: filterCompletedTasks(enriched.kpiProcesses, hideCompleted) }
+    : enriched, [enriched, hideCompleted]);
   const getSnapshot = useCallback(async (ids: QhseReportId[]) => {
-    if (!enriched || !loaders) throw new Error('Données du périmètre non disponibles.');
-    if (ids.some((id) => hrChapters.has(id)) && !enriched.brevet) throw new Error('Accès aux indicateurs RH indisponible.');
-    if (ids.includes('training-plan') && !enriched.brevet?.hrDocuments) throw new Error('Documents RH indisponibles.');
+    if (!display || !loaders) throw new Error('Données du périmètre non disponibles.');
+    if (ids.some((id) => hrChapters.has(id)) && !display.brevet) throw new Error('Accès aux indicateurs RH indisponible.');
+    if (ids.includes('training-plan') && !display.brevet?.hrDocuments) throw new Error('Documents RH indisponibles.');
     const withProcesses = ids.includes('kpi-processes');
     const radar = ids.includes('home-radar') || withProcesses ? await loaders.history() : undefined;
-    if (!withProcesses) return { ...enriched, radar };
+    if (!withProcesses) return { ...display, radar };
     const history = await getProcessHistory(radar);
-    const kpiProcesses = { ...enriched.kpiProcesses, processes: enriched.kpiProcesses.processes.map((process) => ({
+    const kpiProcesses = { ...display.kpiProcesses, processes: display.kpiProcesses.processes.map((process) => ({
       ...process, indicators: process.indicators.map((item) => ({ ...item, history: history[item.id] })),
     })) };
-    return { ...enriched, kpiProcesses, radar };
-  }, [enriched, loaders, getProcessHistory]);
-  return { enriched, catalog, getSnapshot, policy, identity, organization, canOrganize: Boolean(settings?.canEdit),
+    return { ...display, kpiProcesses, radar };
+  }, [display, loaders, getProcessHistory]);
+  return { enriched, display, catalog, getSnapshot, policy, identity, organization, canOrganize: Boolean(settings?.canEdit),
     maturity: settings && maturity, saveMaturity, saveOrganization, policyKey: JSON.stringify([policyKey, settings?.revision, maturity?.revision]),
     refreshPolicy: () => setPolicyRevision((value) => value + 1) };
 }

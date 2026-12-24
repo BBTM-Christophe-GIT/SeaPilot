@@ -25,7 +25,8 @@ export function RowActions({ label, onUp, onDown, onRemove, onEdit }: {
   </div>;
 }
 
-export function LevelChecks({ item, level, canEdit, onChange, inline = false }: {
+export function LevelChecks({ item, level, canEdit, onChange, inline = false, autoDone = false }: {
+  autoDone?: boolean;
   inline?: boolean;
   item: KpiMaturityTask; level: KpiMaturityLevel; canEdit: boolean; onChange: (patch: Partial<KpiMaturityTask>) => void;
 }) {
@@ -35,19 +36,23 @@ export function LevelChecks({ item, level, canEdit, onChange, inline = false }: 
     <div className="kpi-maturity-pair">
       {(['goals', 'done'] as const).map((field) => {
         const label = field === 'goals' ? 'Objectif' : 'Réalisé';
-        const checked = item[field].includes(level.id);
+        const automatic = autoDone && field === 'done' && item.goals.includes(level.id);
+        const checked = automatic || item[field].includes(level.id);
         return <label key={field}>
           <span>{label}</span>
-          <input type="checkbox" checked={checked} disabled={!canEdit || (!inline && !item.task.trim() && !checked)}
+          <input type="checkbox" checked={checked} disabled={!canEdit || automatic || (!inline && !item.task.trim() && !checked)}
+            title={automatic ? 'Niveau validé automatiquement à 100 %' : undefined}
             aria-label={[label, level.label, item.task || item.category || 'Nouvelle tâche'].join(' · ')}
             onChange={(event) => {
               const input = event.currentTarget;
               const rowId = input.closest('tr')?.id;
+              const filter = input.closest('fieldset')?.querySelector<HTMLInputElement>('.kpi-task-filter input');
               onChange({ [field]: checked ? item[field].filter((id) => id !== level.id) : [...item[field], level.id] });
-              // Moving a row into another tbody remounts its controls.
-              if (field === 'goals' && rowId) requestAnimationFrame(() => {
+              // A row can move to another level, or disappear when its last target is completed.
+              if (rowId) requestAnimationFrame(() => {
                 if (input.isConnected) return;
                 const cell = document.getElementById(rowId)?.querySelector<HTMLInputElement>('[data-goal="' + level.id + '"]');
+                if (!cell && document.activeElement === document.body) filter?.focus();
                 cell?.focus({ preventScroll: true });
                 cell?.scrollIntoView?.({ block: 'nearest' });
               });
@@ -68,6 +73,7 @@ interface TableProps {
   progressByTask: Map<string, number | null>;
   axes: Map<string, string>;
   canEdit: boolean;
+  currentCampaign: boolean;
   editing: string;
   onPilotFocus: (id: string) => void;
   onUpdate: (item: KpiMaturityTask, patch: Partial<KpiMaturityTask>) => void;
@@ -89,7 +95,7 @@ type RowProps = Omit<TableProps, 'processNames' | 'objectives' | 'progressByTask
 
 // The full matrix can have hundreds of rows. Typing in one pilot field only updates that row and its neighbours.
 const TaskRow = memo(function TaskRow({ item, baseId, levels, canEdit, processName, isEditing, previous, next, objective, axis, progress,
-  onUpdate, onEdit, onMove, onRemove, onPilotFocus }: RowProps) {
+  onUpdate, onEdit, onMove, onRemove, onPilotFocus, currentCampaign }: RowProps) {
   const label = objective?.title || item.task || (item.category ? 'Catégorie à compléter · ' + item.category : 'Nouvelle tâche');
   return <tr id={baseId + '-row-' + item.id} className={isEditing ? 'is-editing' : ''}>
     <th scope="row">
@@ -108,7 +114,8 @@ const TaskRow = memo(function TaskRow({ item, baseId, levels, canEdit, processNa
         onFocus={() => onPilotFocus(item.id)} onBlur={() => onPilotFocus('')}
         placeholder="À préciser" onChange={(event) => onUpdate(item, { pilot: event.target.value })} />
       : (objective ? qhsePolicyOwnerLabel(objective) : item.pilot) || 'Non attribué'}</td>
-    {levels.map((level) => <LevelChecks key={level.id} item={item} level={level} canEdit={canEdit} onChange={(patch) => onUpdate(item, patch)} />)}
+    {levels.map((level) => <LevelChecks key={level.id} item={item} level={level} canEdit={canEdit}
+      autoDone={currentCampaign && !!objective && progress === 100} onChange={(patch) => onUpdate(item, patch)} />)}
     {canEdit && <td><RowActions label={label} onEdit={() => onEdit(item.id)}
       onUp={previous && (() => onMove(item, previous))}
       onDown={next && (() => onMove(item, next))}

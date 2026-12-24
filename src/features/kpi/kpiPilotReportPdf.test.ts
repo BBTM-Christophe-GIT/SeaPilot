@@ -37,6 +37,18 @@ async function pages(input: PilotReport) {
 describe('PDF des tâches de maturité par pilote ou processus', () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it('signale le filtre des tâches réalisées sur chaque fiche pilote et processus', async () => {
+    const label = 'Tâches à 100 % masquées';
+    for (const groupBy of ['pilot', 'process'] as const) {
+      const sheets = await pages({ ...report, groupBy, hideCompleted: true, search: 'exercice' });
+      for (const page of sheets) {
+        expect(page).toContain(label);
+        expect(page).toContain('Recherche « exercice »');
+      }
+    }
+    expect((await pages(report)).join('')).not.toContain(label);
+  });
+
   it('sépare les pilotes, conserve les coaffectations et différencie les deux sources de progression', async () => {
     expect(pilotReportFileName(report)).toBe('maturite-2026-tous-les-pilotes.pdf');
     const pdf = await pages(report);

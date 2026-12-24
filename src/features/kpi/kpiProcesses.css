@@ -20,10 +20,33 @@
 .kpi-processes { container-type: inline-size; }
 .kpi-processes > header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--sp-space-2);
   justify-content: space-between;
+}
+.kpi-processes > header h2 { margin-right: auto; }
+.kpi-processes > header .kpi-task-filter, .kpi-maturity-filters .kpi-task-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-space-2);
+  min-height: var(--sp-control-height);
+  font-size: .8125rem;
+  font-weight: 600;
+  color: var(--sp-heading);
+  cursor: pointer;
+}
+.kpi-task-filter input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--sp-primary);
+  cursor: pointer;
+}
+.kpi-processes > header .kpi-task-filter { margin-right: var(--sp-space-3); }
+.kpi-maturity-filters .kpi-task-filter { grid-column: 1 / -1; justify-self: start; }
+@container (max-width: 580px) {
+  .kpi-processes > header .kpi-task-filter { order: 1; flex-basis: 100%; margin: 0; }
 }
 .kpi-processes > header > a { color: var(--sp-primary); font-weight: 600; text-decoration: none; }
 .kpi-processes > header > a:hover { text-decoration: underline; }

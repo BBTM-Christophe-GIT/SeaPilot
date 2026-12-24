@@ -4,6 +4,26 @@ import { KpiPrintDialog } from './KpiPrintDialog';
 import type { KpiProcessReport } from './kpiProcessReport';
 
 describe('Préparation du PDF des processus', () => {
+  it('distingue les tâches masquées des objectifs absents et conserve les commentaires des tâches masquées', () => {
+    const report: KpiProcessReport = {
+      year: 2026, asOf: '2026-04-15', scope: 'GOURY', warnings: [],
+      processes: [
+        { id: 'rh', label: 'Ressources humaines', score: null, scoreLabel: '', indicators: [], objectives: [], hiddenTaskCount: 1 },
+        { id: 'safety', label: 'Sécurité', score: null, scoreLabel: '', indicators: [], objectives: [] },
+      ],
+    };
+    const onApply = vi.fn();
+    const options = { kpiObjectiveComments: { done: 'Fait' } };
+    render(<KpiPrintDialog report={report} options={options} onApply={onApply} onClose={vi.fn()} />);
+    expect(screen.getByText('1 tâche à 100 % masquée')).toBeVisible();
+    expect(screen.queryByText('Aucun objectif pour ce processus.')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Processus' }), { target: { value: 'safety' } });
+    expect(screen.getByText('Aucun objectif pour ce processus.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Appliquer au PDF' }));
+    expect(onApply).toHaveBeenCalledWith({ kpiIndicatorIds: [], kpiObjectiveComments: { done: 'Fait' } });
+  });
+
   it('regroupe les commentaires par niveau et conserve les saisies lors du changement de processus', () => {
     const base = { progress: 10, indicatorLabel: null, indicatorValue: null };
     const first = { id: 'init', label: 'Initialisation', index: 0 };

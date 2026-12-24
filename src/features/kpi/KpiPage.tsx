@@ -80,6 +80,8 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
   const [dialog, setDialog] = useState<'definitions' | 'quality' | 'organization' | 'targets' | 'maturity' | null>(null);
   const [selectedTask, setSelectedTask] = useState('');
   const [selectedProcess, setSelectedProcess] = useState('');
+  const [hideCompleted, setHideCompleted] = useState(false);
+  const taskFilter = { hideCompleted, setHideCompleted };
   const roles = context?.roles;
   const includeHr = Boolean(roles && canViewCompanyPerformance(roles)
     && context?.visibleModules?.some((module) => module.key === 'humanResources'));
@@ -124,7 +126,7 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
   const error = baseError || (invalidVessel ? 'Navire inaccessible. Sélectionnez un autre périmètre.' : '') || (snapshotError?.key === scopeKey ? snapshotError.text : '');
   const loading = !error && (baseLoading || !snapshot);
   const options = useMemo(() => ({ asOfDate: cutoff }), [cutoff]);
-  const processes = useKpiProcesses(effectiveClient, snapshot, context, cutoff, revision, data, scope.year);
+  const processes = useKpiProcesses(effectiveClient, snapshot, context, cutoff, revision, data, scope.year, hideCompleted);
   const overview = useMemo(() => processes.enriched ? buildKpiOverview(processes.enriched, options) : null, [processes.enriched, options]);
   const yearOptions = useMemo(() => [...new Set([
     ...Array.from({ length: 6 }, (_, index) => currentYear - index),
@@ -155,7 +157,8 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
       <span className="kpi-freshness"><strong>{context?.previewMode ? 'Préversion · démonstration' : 'Source : Supabase'}</strong>{snapshot && snapshotState ? `Actualisé à ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).format(new Date(snapshotState.loadedAt))} · arrêté au ${cutoff.split('-').reverse().join('/')}` : loading ? 'Lecture des données…' : 'Données non disponibles'}</span>
     </section>
     {(error || projectError) && <div className="kpi-error" role="alert">{error || projectError}<button className="kpi-button" onClick={() => setRevision((r) => r + 1)}>Réessayer</button></div>}
-    {!error && <KpiProcessCards key={`cards:${processes.identity}`} client={effectiveClient} report={processes.enriched?.kpiProcesses}
+    {!error && <KpiProcessCards key={`cards:${processes.identity}`} client={effectiveClient} report={processes.display?.kpiProcesses}
+      taskFilter={processes.maturity && processes.policy ? taskFilter : undefined}
       organization={processes.organization} saveOrganization={processes.canOrganize ? processes.saveOrganization : undefined}
       onOpenTask={(id) => { setSelectedTask(id); setDialog('maturity'); }}
       onOpenProcess={processes.maturity ? (id) => { setSelectedProcess(id); setDialog('maturity'); } : undefined}
@@ -179,15 +182,15 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
           {vessels.length > 1 && <option disabled value="multi">{vessels.length} navires sélectionnés</option>}
           {vesselOptions.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}
         </select></label>
-        <span>Filtres partagés avec les cartes{scope.projectNames?.length ? ' · ' + scope.projectNames.join(', ') : ''}</span>
+        <span>Filtres partagés avec les cartes{scope.projectNames?.length ? ' · ' + scope.projectNames.join(', ') : ''}{hideCompleted && ' · Tâches à 100 % masquées'}</span>
       </section>
       <QhseReportComposer key={processes.identity} reports={processes.catalog} options={options}
         scopeKey={JSON.stringify([scope, processes.policyKey])} disabled={!processes.enriched || loading || Boolean(error)}
-        getSnapshot={processes.getSnapshot} snapshot={processes.enriched} />
+        getSnapshot={processes.getSnapshot} snapshot={processes.display} />
     </div>
     {dialog === 'maturity' && processes.maturity && <KpiMaturityDialog key={JSON.stringify([processes.identity, scope.year])}
       client={effectiveClient} vessels={data?.vessels ?? []}
-      initialTask={selectedTask} initialProcess={selectedProcess} policy={processes.policy} onPolicySaved={processes.refreshPolicy}
+      initialTask={selectedTask} initialProcess={selectedProcess} taskFilter={taskFilter} policy={processes.policy} onPolicySaved={processes.refreshPolicy}
       year={scope.year} cutoff={cutoff} config={processes.maturity.config} canEdit={processes.maturity.canEdit} organization={processes.organization}
       onClose={() => { setSelectedTask(''); setSelectedProcess(''); setDialog(null); }} onSave={processes.saveMaturity} />}
     {(dialog === 'organization' || dialog === 'targets') && processes.canOrganize && <KpiOrganizationDialog key={`dialog:${processes.identity}`}

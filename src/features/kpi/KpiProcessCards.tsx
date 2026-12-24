@@ -8,8 +8,9 @@ import { qhsePolicyDate, qhsePolicyError, qhsePolicyPercent } from '../qhsePolic
 import { saveQhsePolicyObjective } from '../qhsePolicy/qhsePolicyQueries';
 import { formatKpiTarget, kpiAttainment } from './kpiProcessScores';
 import type { KpiOrganization } from './kpiOrganization';
-import { kpiObjectiveIndicatorLines, kpiObjectiveLevelGroups, type KpiProcess, type KpiProcessReport } from './kpiProcessReport';
+import { hiddenTasksLabel, kpiObjectiveIndicatorLines, kpiObjectiveLevelGroups, type KpiProcess, type KpiProcessReport } from './kpiProcessReport';
 import { KpiMaturityGauge } from './KpiMaturityGauge';
+import { KpiTaskFilter, type TaskFilter } from './KpiTaskFilter';
 
 const count = (n: number, label: string) => `${n} ${label}${n > 1 ? 's' : ''}`;
 
@@ -37,7 +38,10 @@ function ProcessCard({ process, canEdit, onEdit, expanded, onToggle, policy, onO
 }) {
   const panelId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
-  const { label, score, indicators, objectives, maturity } = process;
+  const { label, score, indicators, objectives, maturity, hiddenTaskCount = 0 } = process;
+  const objectiveCount = hiddenTaskCount
+    ? count(objectives.length, 'objectif') + ' sur ' + (objectives.length + hiddenTaskCount)
+    : count(objectives.length, 'objectif');
   const total = indicators.length;
   const groups = new Map<string, typeof indicators>();
   for (const item of indicators) {
@@ -87,13 +91,13 @@ function ProcessCard({ process, canEdit, onEdit, expanded, onToggle, policy, onO
     <h3>
       <button type="button" className="kpi-process-toggle" ref={toggle} aria-expanded={expanded} aria-controls={panelId} onClick={toggleDetails}
         aria-label={[label, score !== null && qhsePolicyPercent(score), process.scoreLabel,
-          count(objectives.length, 'objectif'), count(total, 'indicateur'), 'Maturité ' + (maturity?.current?.label ?? maturity?.label ?? 'indisponible'),
+          objectiveCount, count(total, 'indicateur'), 'Maturité ' + (maturity?.current?.label ?? maturity?.label ?? 'indisponible'),
           maturity?.current && qhsePolicyPercent(maturity.current.percent),
           maturity?.current && `${maturity.current.done} sur ${maturity.current.total}`].filter(Boolean).join(' · ')}>
         <KpiMaturityGauge maturity={maturity} />
         <span className="kpi-process-summary">
           <span className="kpi-process-name"><strong>{label}</strong>
-            <small>{policy && count(objectives.length, 'objectif') + ' · '}{count(total, 'indicateur')}</small>
+            <small>{policy && objectiveCount + ' · '}{count(total, 'indicateur')}</small>
           </span>
           <span className="kpi-process-score"><b>{score === null ? '—' : qhsePolicyPercent(score)}</b><small>{process.scoreLabel}</small></span>
           <ChevronDown className="kpi-process-chevron" size={18} aria-hidden="true" />
@@ -103,7 +107,7 @@ function ProcessCard({ process, canEdit, onEdit, expanded, onToggle, policy, onO
           {policy && !expanded && <span className="kpi-process-objective-title">
             {objectives.length ? <>
               <span>{objectives[0].title}{objectives.length > 1 && ` (+${objectives.length - 1})`}</span>
-            </> : 'Aucun objectif défini'}
+            </> : hiddenTaskCount ? hiddenTasksLabel(hiddenTaskCount) : 'Aucun objectif défini'}
           </span>}
         </span>
       </button>
@@ -113,12 +117,13 @@ function ProcessCard({ process, canEdit, onEdit, expanded, onToggle, policy, onO
         <section>
           <div className="kpi-objective-header">
             <h4>Objectifs de la politique</h4>
-            {onOpenProcess && objectives.some((item) => item.taskId) && <button type="button"
+            {onOpenProcess && (hiddenTaskCount > 0 || objectives.some((item) => item.taskId)) && <button type="button"
               className="sp-button sp-button--secondary" aria-label={'Suivi et PDF · ' + label} onClick={() => onOpenProcess(process.id)}>
               <FileDown size={16} aria-hidden="true" />Suivi et PDF
             </button>}
           </div>
-          {!objectives.length && <p>{policy ? 'Aucun objectif affecté à cette date.' : 'Objectifs indisponibles pour ce périmètre.'}</p>}
+          {hiddenTaskCount > 0 && <p>{hiddenTasksLabel(hiddenTaskCount)}</p>}
+          {!objectives.length && !hiddenTaskCount && <p>{policy ? 'Aucun objectif affecté à cette date.' : 'Objectifs indisponibles pour ce périmètre.'}</p>}
           {kpiObjectiveLevelGroups(objectives).map(({ level, label: heading, objectives: items }) => {
             // Map the midpoint of each configured level to one of the gauge's three sectors.
             const band = level && level.index >= 0 && maturity
@@ -156,7 +161,8 @@ function ProcessCard({ process, canEdit, onEdit, expanded, onToggle, policy, onO
   </article>;
 }
 
-export function KpiProcessCards({ client, report, policy, onSaved, currentYear, organization, saveOrganization, onOpenTask, onOpenProcess }: {
+export function KpiProcessCards({ client, report, policy, onSaved, currentYear, organization, saveOrganization, onOpenTask, onOpenProcess, taskFilter }: {
+  taskFilter?: TaskFilter;
   organization: KpiOrganization; saveOrganization?: (config: KpiOrganization) => Promise<void>;
   client: SupabaseClient; report?: KpiProcessReport; policy?: QhsePolicySnapshot | null;
   onSaved: () => void; currentYear: number;
@@ -225,6 +231,7 @@ export function KpiProcessCards({ client, report, policy, onSaved, currentYear, 
   return <section className="kpi-processes" aria-label="Scores des processus">
     <header>
       <h2>Processus · {report.year}</h2>
+      {taskFilter && <KpiTaskFilter {...taskFilter} />}
       {policy && <Link to={params.get('preview') === '1' ? '/modules/qhsePolicy?preview=1' : '/modules/qhsePolicy'}>Voir la politique</Link>}
     </header>
     {saved && <p role="status">{saved}</p>}

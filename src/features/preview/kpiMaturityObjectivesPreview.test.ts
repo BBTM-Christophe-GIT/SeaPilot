@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchKpiMaturity, saveMaturityObjective } from '../kpi/kpiMaturity';
+import { fetchKpiMaturity, saveKpiMaturity, saveMaturityObjective } from '../kpi/kpiMaturity';
 import { withQhsePolicyUploads } from '../qhsePolicy/qhsePolicyAttachments';
 import { fetchQhsePolicyOwnerOptions, fetchQhsePolicySnapshot, saveQhsePolicyObjective, setQhsePolicyObjectiveArchived } from '../qhsePolicy/qhsePolicyQueries';
 
@@ -30,6 +30,63 @@ async function editFixture() {
 }
 
 describe('Liaison des tâches de maturité à la politique en préversion', () => {
+  it.each(['qhse_policy_add_objective_update', 'qhse_policy_add_objective_update_with_attachments'])(
+    'valide les niveaux manquants de la campagne courante une seule fois depuis %s', async (rpc) => {
+      const { before, config, objective } = await editFixture();
+      await saveKpiMaturity(client, 2025, config, 0);
+      const history = await fetchKpiMaturity(client, 2025);
+      const update = (progress: number, revision: number) => client.rpc(rpc, {
+        p_objective_id: objective.id, p_progress: progress, p_occurred_on: '2026-12-24', p_note: 'Suivi annuel',
+        p_expected_revision: revision, ...(rpc.endsWith('_with_attachments') && { p_upload_ids: [] }),
+      });
+      expect((await update(99.99, objective.revision)).error).toBeNull();
+      expect(await fetchKpiMaturity(client, 2026)).toEqual(before);
+      expect((await update(100, objective.revision)).error?.code).toBe('40001');
+      expect(await fetchKpiMaturity(client, 2026)).toEqual(before);
+      expect((await update(100, objective.revision + 1)).error).toBeNull();
+      const completed = await fetchKpiMaturity(client, 2026);
+      expect(completed.revision).toBe(before.revision + 1);
+      expect(completed.config!.tasks[0]).toEqual({ ...config.tasks[0], done: ['level1', 'level2'] });
+      expect(completed.config!.tasks.slice(1)).toEqual(config.tasks.slice(1));
+      expect((await update(100, objective.revision + 2)).error).toBeNull();
+      expect((await update(60, objective.revision + 3)).error).toBeNull();
+      expect(await fetchKpiMaturity(client, 2026)).toEqual(completed);
+      expect(await fetchKpiMaturity(client, 2025)).toEqual(history);
+    });
+
+  it('ne publie les cases réalisées et la révision qu’une fois après validation du lot entier', async () => {
+    const { policy, before, config, draft, save } = await editFixture();
+    config.tasks[0].done.push('level3');
+    const change = { ...draft, followup: { progress: 100, occurredOn: '2026-12-24', note: 'Fini', uploadIds: [] } };
+    const creation = { taskId: config.tasks[2].id, title: 'Vérifier le matériel', processId: draft.processId,
+      ownerKind: 'office', ownerLabel: 'Atelier', initialProgress: 100 };
+    expect((await save(change, { ...creation, taskId: 'absente' })).error?.code).toBe('22023');
+    expect(await fetchKpiMaturity(client, 2026)).toEqual(before);
+    expect(await fetchQhsePolicySnapshot(client)).toEqual(policy);
+    const saved = await save(change, creation);
+    expect(saved.error).toBeNull();
+    expect(saved.data.revision).toBe(before.revision + 1);
+    expect(saved.data.config.tasks[0].done).toEqual(['level1', 'level3', 'level2']);
+    expect(saved.data.config.tasks[2].done).toEqual(['level1']);
+    expect(await fetchKpiMaturity(client, 2026)).toMatchObject(saved.data);
+  });
+
+  it('applique la règle lors d’une liaison manuelle dans l’année de Paris, jamais à la campagne passée', async () => {
+    const { policy, before, config } = await editFixture();
+    const objective = policy.objectives.find((item) => item.progress === 100)!;
+    config.tasks[2].objectiveId = objective.id;
+    vi.setSystemTime(new Date('2026-12-31T23:15:00Z'));
+    await saveKpiMaturity(client, 2026, config, before.revision);
+    expect((await fetchKpiMaturity(client, 2026)).config).toEqual(config);
+    const revision = await saveKpiMaturity(client, 2027, config, 0);
+    expect((await fetchKpiMaturity(client, 2027)).config!.tasks[2].done).toEqual(['level1']);
+    await setQhsePolicyObjectiveArchived(client, objective.id, true, objective.revision);
+    config.tasks[2].goals.push('level2');
+    config.tasks[2].done.push('level1');
+    await saveKpiMaturity(client, 2027, config, revision);
+    expect((await fetchKpiMaturity(client, 2027)).config).toEqual(config);
+  });
+
   it('partage la liste ordonnée des indicateurs entre la fiche KPI et la politique, y compris les écrans historiques', async () => {
     const { before, config, objective } = await editFixture();
     const task = config.tasks[1];

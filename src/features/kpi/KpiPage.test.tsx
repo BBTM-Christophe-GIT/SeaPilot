@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { KpiPage } from './KpiPage';
+import * as maturity from './kpiMaturity';
+import * as organization from './kpiOrganizationQueries';
 import * as reportData from './qhseReportData';
 import * as actionData from '../actionPlan/actionPlanQueries';
 import * as policyData from '../qhsePolicy/qhsePolicyQueries';
@@ -79,6 +81,53 @@ describe('KPI executive workspace', () => {
     await waitFor(() => expect(reportData.fetchQhseReportSnapshot).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ years: expect.arrayContaining([2024, new Date().getFullYear()]) }), expect.anything(), { includeHr: false }));
     await user.click(screen.getByRole('button', { name: 'Définitions' }));
     expect(screen.getByRole('dialog', { name: 'Définitions et formules' })).toHaveTextContent('les taux annuels ne sont jamais moyennés');
+  });
+  it('partage le filtre entre les cartes, la matrice et les PDF sans recalculer la jauge sur les seules tâches visibles', async () => {
+    const user = userEvent.setup();
+    const context = { roles: ['direction'], client: {}, visibleModules: [{ key: 'kpi' }, { key: 'qhsePolicy' }] };
+    vi.spyOn(organization, 'fetchKpiOrganization').mockResolvedValue({ config: null, canEdit: false, revision: 0 });
+    const task = { processId: 'safety', category: '', section: '', goals: ['level1'], done: [], pilot: 'Aline' };
+    vi.spyOn(maturity, 'fetchKpiMaturity').mockResolvedValue({
+      config: { ...maturity.defaultKpiMaturity(), tasks: [
+        { ...task, id: 'a', task: 'Exercice terminé', objectiveId: 'done' },
+        { ...task, id: 'b', task: 'Exercice à préparer', objectiveId: 'partial' },
+      ] }, revision: 1, canEdit: false,
+    });
+    vi.spyOn(policyData, 'fetchQhsePolicySnapshot').mockResolvedValue({
+      settings: null, canEdit: false, updates: [], attachments: [],
+      processes: [{ id: '1', name: 'Sécurité', description: '', archived: false, position: 0, revision: 1, updatedAt: '' }],
+      objectives: ['done', 'partial'].map((id, i) => ({ id, progress: i ? 99.99 : 100, title: i ? 'Exercice à préparer' : 'Exercice terminé',
+        processId: '1', archived: false, description: '', revision: 1, createdAt: '', updatedAt: '',
+        ownerKind: null, ownerLabel: 'Aline', ownerPersonId: null, ownerVesselId: null, dueOn: null })),
+    });
+    render(<MemoryRouter><Routes><Route element={<Outlet context={context} />}><Route index element={<KpiPage />} /></Route></Routes></MemoryRouter>);
+    const pdf = screen.getByRole('button', { name: 'Atelier PDF' });
+    await waitFor(() => expect(pdf).toBeEnabled());
+    const filterName = 'Masquer les tâches à 100 %';
+    const checkbox = screen.getByRole('checkbox', { name: filterName });
+    const toggle = screen.getByRole('button', { name: /^Sécurité ·/ });
+    expect(checkbox).not.toBeChecked();
+    expect(toggle).toHaveAccessibleName(/1 sur 2/);
+    await user.click(toggle);
+    expect(screen.getByText('99,99 %')).toBeVisible();
+    expect(pdf.dataset.processes).toContain('Exercice terminé');
+    await user.click(checkbox);
+    expect(screen.queryByText('Exercice terminé')).toBeNull();
+    expect(screen.getByText('1 tâche à 100 % masquée')).toBeVisible();
+    expect(toggle).toHaveAccessibleName(/1 sur 2/);
+    expect(pdf.dataset.processes).not.toContain('Exercice terminé');
+    expect(pdf.dataset.processes).toContain('Exercice à préparer');
+    await user.click(screen.getByRole('button', { name: 'Suivi et PDF · Sécurité' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Maturité des processus' }));
+    const filter = dialog.getByRole('checkbox', { name: filterName });
+    expect(filter).toBeChecked();
+    expect(dialog.queryByText('Exercice terminé')).toBeNull();
+    await user.click(filter);
+    expect(dialog.getByLabelText('Réalisé · Niveau 1 · Exercice terminé')).toBeChecked();
+    await user.click(dialog.getByRole('button', { name: 'Terminer' }));
+    expect(checkbox).not.toBeChecked();
+    expect(pdf.dataset.processes).toContain('Exercice terminé');
+    expect(maturity.fetchKpiMaturity).toHaveBeenCalledOnce();
   });
   it('reflète dans les cartes le navire et l’année choisis pour le rapport', async () => {
     const user = userEvent.setup();

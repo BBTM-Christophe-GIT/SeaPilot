@@ -71,6 +71,36 @@ describe('Matrice de maturité des processus', () => {
     });
   });
 
+  it('prévisualise 100 % sans persister une saisie annulée et coche seulement les niveaux visés à l’enregistrement', async () => {
+    const { previewSupabaseClient: client } = await import('../preview/previewSupabaseClient');
+    const { fetchQhsePolicySnapshot } = await import('../qhsePolicy/qhsePolicyQueries');
+    const policy = await fetchQhsePolicySnapshot(client);
+    const objective = policy.objectives[0];
+    const config = fixture();
+    config.tasks[0] = { ...config.tasks[0], objectiveId: objective.id, task: objective.title, goals: ['level1', 'level2'] };
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<KpiMaturityDialog year={2026} cutoff="2026-12-24" client={client} vessels={[]} organization={defaultKpiOrganization()}
+      canEdit config={config} policy={policy} initialTask="a" onClose={vi.fn()} onSave={onSave} />);
+    const done = (i: number) => field('Réalisé · Niveau ' + i + ' · ' + objective.title);
+    click('Ajouter un suivi');
+    change('Progression (%)', '100');
+    expect(done(1)).toBeChecked();
+    expect(done(2)).toBeChecked();
+    expect(done(3)).not.toBeChecked();
+    click('Retirer le suivi');
+    expect(done(1)).not.toBeChecked();
+    click('Ajouter un suivi');
+    change('Progression (%)', '99.99');
+    expect(done(2)).not.toBeChecked();
+    change('Progression (%)', '100');
+    change('Note de suivi', 'Objectif atteint');
+    await waitFor(() => expect(button('Enregistrer')).toBeEnabled());
+    click('Enregistrer');
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    expect(onSave.mock.calls[0][0].tasks[0].done).toEqual(['level1', 'level2']);
+    expect(config.tasks[0].done).toEqual([]);
+  });
+
   it('revient à la matrice filtrée et abandonne les changements locaux quand on annule', async () => {
     const { previewSupabaseClient: client } = await import('../preview/previewSupabaseClient');
     const { fetchQhsePolicySnapshot } = await import('../qhsePolicy/qhsePolicyQueries');

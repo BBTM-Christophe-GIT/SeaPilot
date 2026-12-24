@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
 import { AppDialog } from '../../components/AppDialog';
-import { kpiObjectiveIndicatorLines, kpiObjectiveLevelGroups, kpiProcessIndicatorIds, type KpiProcessReport } from './kpiProcessReport';
+import { hiddenTasksLabel, kpiObjectiveIndicatorLines, kpiObjectiveLevelGroups, kpiProcessIndicatorIds, type KpiProcessReport } from './kpiProcessReport';
 import type { QhseReportOptions } from './qhseReportData';
 
 type PrintSettings = Pick<QhseReportOptions, 'kpiIndicatorIds' | 'kpiObjectiveComments'>;
@@ -44,7 +44,8 @@ export function KpiPrintDialog({ report, options, onClose, onApply }: {
       <div className="kpi-print-columns" key={process.id}>
         <section>
           <h3>Objectifs de la direction</h3>
-          {!process.objectives.length && <p>Aucun objectif pour ce processus.</p>}
+          {process.hiddenTaskCount ? <p>{hiddenTasksLabel(process.hiddenTaskCount)}</p>
+            : !process.objectives.length && <p>Aucun objectif pour ce processus.</p>}
           {kpiObjectiveLevelGroups(process.objectives).map(({ level, label, objectives }) => <Fragment key={level?.index ?? 'other'}>
             {label && <h4>{label}</h4>}
             {objectives.map((item) => <label key={item.id}>{item.title}
