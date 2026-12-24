@@ -68,7 +68,7 @@ describe('Shared PDF reader', () => {
     expect(pdf.destroy).toHaveBeenCalledTimes(1);
     expect(disconnect).toHaveBeenCalledTimes(1);
   });
-  it('never sends browser credentials or referrer and can retry a blocked PDF', async () => {
+  it('omits credentials and referrer for external hosts and can retry a blocked PDF', async () => {
     const url = 'https://example.invalid/expired.pdf';
     fetchPdf.mockResolvedValueOnce({ ok: false, status: 403 });
     render(<PdfReader url={url} title="Division 160" />);

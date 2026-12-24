@@ -152,7 +152,9 @@ describe('regulatory library page', () => {
     const row = within(rowFor(division160));
     await user.click(row.getByRole('button', { name: 'Lire le PDF dans SeaPilot' }));
     expect(await screen.findByText('Page 1 sur 12')).toBeVisible();
-    expect(download).toHaveBeenCalledWith('/api/regulatory-pdf?division=160', expect.anything());
+    expect(download).toHaveBeenCalledWith('/api/regulatory-pdf?division=160', expect.objectContaining({
+      credentials: 'same-origin', referrerPolicy: 'no-referrer',
+    }));
     expect(document.querySelector('iframe, object, embed')).toBeNull();
     await user.click(row.getByRole('button', { name: /Ajouter .* aux favoris/ }));
     expect(setRegulatoryFavorite).toHaveBeenCalledWith(client, division160.id, true);

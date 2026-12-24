@@ -35,7 +35,12 @@ export default function PdfReader({ url, title, compact = false, label = title }
     }
     // Custom links may never respond. Keep retry and external reading available.
     const deadline = window.setTimeout(() => controller.abort(), 45_000);
-    const bytes = fetch(url, { signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer' }).then((response) => {
+    const bytes = fetch(url, {
+      signal: controller.signal,
+      // Protected deployments need their own cookie on the local PDF endpoint.
+      credentials: url.startsWith('/') ? 'same-origin' : 'omit',
+      referrerPolicy: 'no-referrer',
+    }).then((response) => {
       if (!response.ok) throw new Error(`PDF HTTP ${response.status}`);
       return response.arrayBuffer();
     }).finally(() => window.clearTimeout(deadline));
