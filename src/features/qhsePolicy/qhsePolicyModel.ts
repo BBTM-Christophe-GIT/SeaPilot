@@ -6,7 +6,18 @@ export type { QhsePolicyAxisIconKey } from './qhsePolicyIcons';
 
 export interface QhsePolicySettings { publicationId: number | null; documentUrl: string; revision: number; updatedAt: string }
 export interface QhsePolicyProcess { id: string; name: string; description: string; position: number; archived: boolean; revision: number; updatedAt: string; iconKey?: QhsePolicyAxisIconKey }
+export type QhsePolicyAdditionalOwner = { kind: 'person' | 'vessel' | 'office'; id: number | null; label: string };
+export function qhsePolicyOwners(objective: QhsePolicyObjective): QhsePolicyAdditionalOwner[] {
+  const others = objective.additionalOwners ?? [];
+  if (!objective.ownerLabel) return others;
+  return [{ kind: objective.ownerKind ?? 'office', id: objective.ownerPersonId ?? objective.ownerVesselId, label: objective.ownerLabel }, ...others];
+}
+export function qhsePolicyOwnerLabel(objective: QhsePolicyObjective) {
+  return qhsePolicyOwners(objective).map((owner) => owner.label).join(' · ');
+}
+
 export interface QhsePolicyObjective {
+  additionalOwners?: QhsePolicyAdditionalOwner[];
   id: string; processId: string; title: string; description: string; ownerLabel: string; dueOn: string | null;
   indicatorId?: string | null;
   ownerKind: QhsePolicyOwnerKind; ownerPersonId: number | null; ownerVesselId: number | null;

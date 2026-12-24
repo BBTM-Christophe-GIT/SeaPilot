@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { isQhsePolicyId, validateQhsePolicyObjectiveDraft, type QhsePolicyObjectiveDraft } from '../qhsePolicy/qhsePolicyModel';
+import { withQhsePolicyUploads } from '../qhsePolicy/qhsePolicyAttachments';
+import { isQhsePolicyId, validateQhsePolicyObjectiveDraft, validateQhsePolicyObjectiveUpdateDraft,
+  type QhsePolicyAdditionalOwner, type QhsePolicyObjectiveDraft } from '../qhsePolicy/qhsePolicyModel';
 
 export type KpiMaturityLevel = { id: string; label: string; threshold: number };
 export type KpiMaturityTask = {
@@ -19,7 +21,12 @@ export type KpiMaturity = {
   pilots: string[];
 };
 export type KpiMaturitySnapshot = { config: KpiMaturity | null; revision: number; canEdit: boolean };
-export type NewMaturityObjective = { taskId: string; draft: QhsePolicyObjectiveDraft };
+export type MaturityObjectiveChange = {
+  taskId: string;
+  draft: QhsePolicyObjectiveDraft;
+  additionalOwners?: QhsePolicyAdditionalOwner[];
+  followup?: { progress: number; occurredOn: string; note: string; files: File[] };
+};
 
 export function defaultKpiMaturity(): KpiMaturity {
   return {
@@ -90,20 +97,23 @@ export function maturitySummary(config: KpiMaturity, processId: string) {
     }
   }
   let attained = 0;
+  // The gauge follows the first unfinished level, or the last targeted level if all passed.
+  let current: { level: number; label: string; done: number; total: number; percent: number } | null = null;
   for (const [index, level] of config.levels.entries()) {
     const count = counts.get(level.id)!;
     if (!count.total) continue;
-    if (100 * count.done / count.total < level.threshold) break;
-    attained = index + 1;
+    current = { level: index + 1, label: level.label, ...count, percent: 100 * count.done / count.total };
+    if (current.percent < level.threshold) break;
+    attained = current.level;
   }
   const label = attained ? config.levels[attained - 1].label : total ? 'Niveau non atteint' : 'Non évalué';
-  return { label, done, total, level: attained, levelCount: config.levels.length };
+  return { label, done, total, level: attained, levelCount: config.levels.length, current };
 }
 
 function failure(error: { code?: string }) {
   let message = 'Impossible d’accéder à la matrice de maturité. Réessayez.';
   if (error.code === '42501') message = 'Votre profil ne permet pas cette opération sur la matrice de maturité.';
-  if (error.code === '40001') message = 'La matrice de maturité a été modifiée entre-temps. Actualisez la page avant de réessayer.';
+  if (error.code === '40001') message = 'La matrice ou la fiche a été modifiée entre-temps. Actualisez la page avant de réessayer.';
   if (error.code === '22023') message = 'Vérifiez l’année, les niveaux, les seuils, les tâches et les pilotes.';
   if (error.code === 'PGRST202') message = 'La matrice de maturité nécessite une mise à jour de la base de données.';
   return new Error(message, { cause: error });
@@ -131,23 +141,33 @@ export async function saveKpiMaturity(client: SupabaseClient, year: number, conf
   return data;
 }
 
-/** Create the policy objective and the annual association together. A stale matrix must not leave an orphan. */
+/** Save both revisions in one transaction, including an optional progress entry. */
 export async function saveMaturityObjective(client: SupabaseClient, year: number, config: KpiMaturity,
-  expectedRevision: number, { taskId, draft }: NewMaturityObjective): Promise<{ config: KpiMaturity; revision: number }> {
+  expectedRevision: number, { taskId, draft, additionalOwners, followup }: MaturityObjectiveChange): Promise<{ config: KpiMaturity; revision: number }> {
   const task = config.tasks.find((item) => item.id === taskId);
-  if (!isKpiMaturityYear(year) || !isKpiMaturity(config) || !task?.task.trim() || task.objectiveId || draft.id
+  if (!isKpiMaturityYear(year) || !isKpiMaturity(config) || !task?.task.trim() || task.objectiveId !== (draft.id ?? undefined)
     || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw failure({ code: '22023' });
-  const { processId, title, description, ownerLabel, ownerKind, ownerPersonId, ownerVesselId, dueOn, initialProgress, indicatorId }
-    = validateQhsePolicyObjectiveDraft(draft);
-  const { data, error } = await client.rpc('kpi_save_maturity_objectives', {
-    p_year: year, p_config: config, p_expected_revision: expectedRevision,
-    p_objectives: [{ taskId, processId, title, description, ownerLabel, ownerKind, ownerPersonId, ownerVesselId,
-      dueOn, initialProgress, indicatorId: indicatorId ?? null }],
-  });
-  if (error) throw failure(error);
-  if (data?.revision !== expectedRevision + 1 || !isKpiMaturity(data.config)
-    || !data.config.tasks.some((row: KpiMaturityTask) => row.id === taskId && row.objectiveId)) {
-    throw new Error('Liaison de l’objectif à vérifier. Actualisez la page avant de continuer.');
+  const { id, expectedRevision: revision, ...fields } = validateQhsePolicyObjectiveDraft(draft);
+  const objective = {
+    taskId, ...fields, ...(id ? { id, expectedRevision: revision } : { indicatorId: fields.indicatorId ?? null }),
+    ...(additionalOwners ? { additionalOwners } : {}),
+  };
+  async function commit(update?: { progress: number; occurredOn: string; note: string; uploadIds: string[] }) {
+    const { data, error } = await client.rpc('kpi_save_maturity_objectives', {
+      p_year: year, p_config: config, p_expected_revision: expectedRevision,
+      p_objectives: [update ? { ...objective, followup: update } : objective],
+    });
+    if (error) throw failure(error);
+    if (data?.revision !== expectedRevision + 1 || !isKpiMaturity(data.config)
+      || !data.config.tasks.some((row: KpiMaturityTask) => row.id === taskId && row.objectiveId && (!id || row.objectiveId === id))) {
+      throw new Error('Liaison de l’objectif à vérifier. Actualisez la page avant de continuer.');
+    }
+    return { config: data.config as KpiMaturity, revision: data.revision as number };
   }
-  return { config: data.config, revision: data.revision };
+  if (!followup) return commit();
+  if (!id || revision == null) throw failure({ code: '22023' });
+  const { progress, occurredOn, note } = validateQhsePolicyObjectiveUpdateDraft({
+    ...followup, objectiveId: id, expectedRevision: revision,
+  });
+  return withQhsePolicyUploads(client, id, followup.files, (uploadIds) => commit({ progress, occurredOn, note, uploadIds }));
 }

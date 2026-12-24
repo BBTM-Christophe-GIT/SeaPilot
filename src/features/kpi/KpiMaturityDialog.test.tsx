@@ -37,26 +37,70 @@ describe('Matrice de maturité des processus', () => {
     vi.spyOn(directory, 'fetchKpiMaturityPeople').mockResolvedValue([]);
   });
 
-  it('rattache une fiche existante, réutilise le pilote et propose le suivi de ce seul objectif', async () => {
+  it('réunit les niveaux, le lien et le suivi dans une fiche avec un seul enregistrement', async () => {
     const { previewSupabaseClient: client } = await import('../preview/previewSupabaseClient');
     const { fetchQhsePolicySnapshot } = await import('../qhsePolicy/qhsePolicyQueries');
     const policy = await fetchQhsePolicySnapshot(client);
     const objective = policy.objectives[0];
     const onSave = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
     render(<KpiMaturityDialog year={2026} client={client} vessels={[]} organization={defaultKpiOrganization()}
-      canEdit config={fixture()} policy={policy} initialTask="a" onClose={vi.fn()} onSave={onSave} />);
+      canEdit config={fixture()} policy={policy} initialTask="a" onClose={onClose} onSave={onSave} />);
     change('Lier un objectif existant', objective.id);
-    expect(screen.getByRole('group', { name: 'Modifier la tâche' })).toHaveTextContent(objective.title);
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(field('Intitulé de la tâche')).toHaveValue(objective.title);
+    expect(screen.queryByRole('button', { name: 'Modifier l’objectif' })).toBeNull();
     click('Ajouter un suivi');
-    const followup = within(screen.getByRole('dialog', { name: 'Ajouter un suivi' }));
-    expect(followup.getByLabelText('Progression (%)')).toHaveValue(objective.progress);
-    fireEvent.click(followup.getByRole('button', { name: 'Annuler' }));
-    click('Terminer la saisie');
-    click('Modifier Planifier une réunion');
-    expect(within(field('Lier un objectif existant')).queryByText(new RegExp(objective.title))).toBeNull();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(field('Progression (%)')).toHaveValue(objective.progress);
+    change('Progression (%)', '85');
+    change('Note de suivi', 'Audit effectué');
+    change('Intitulé de la tâche', 'Inspection annuelle');
+    change('Indicateur lié (facultatif)', 'brevet.urgent');
+    fireEvent.click(field('Réalisé · Niveau 1 · ' + objective.title));
+    await waitFor(() => expect(button('Enregistrer')).toBeEnabled());
     click('Enregistrer');
     await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
-    expect(onSave.mock.calls[0][0].tasks[0]).toMatchObject({ objectiveId: objective.id, pilot: objective.ownerLabel });
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onSave.mock.calls[0][0].tasks[0]).toMatchObject({
+      task: 'Inspection annuelle', objectiveId: objective.id, pilot: objective.ownerLabel, done: ['level1'],
+    });
+    expect(onSave.mock.calls[0][1]).toMatchObject({
+      taskId: 'a', draft: { id: objective.id, expectedRevision: objective.revision, indicatorId: 'brevet.urgent' },
+      followup: { note: 'Audit effectué', progress: 85, files: [] },
+    });
+  });
+
+  it('revient à la matrice filtrée et abandonne les changements locaux quand on annule', async () => {
+    const { previewSupabaseClient: client } = await import('../preview/previewSupabaseClient');
+    const { fetchQhsePolicySnapshot } = await import('../qhsePolicy/qhsePolicyQueries');
+    const policy = await fetchQhsePolicySnapshot(client);
+    const objective = policy.objectives[0];
+    const config = fixture();
+    config.tasks[0].objectiveId = objective.id;
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    render(<KpiMaturityDialog year={2026} client={client} vessels={[]} organization={defaultKpiOrganization()}
+      canEdit config={config} policy={policy} onClose={onClose} onSave={onSave} />);
+    change('Processus', 'safety');
+    click('Modifier ' + objective.title);
+    change('Intitulé de la tâche', 'Changement annulé');
+    click('Annuler');
+    expect(field('Processus')).toHaveValue('safety');
+    expect(screen.getByText(objective.title)).toBeVisible();
+    expect(onSave).not.toHaveBeenCalled();
+    click('Ajouter une tâche');
+    click('Annuler');
+    expect(screen.queryByText('Nouvelle tâche')).toBeNull();
+    expect(button('Enregistrer')).toBeDisabled();
+    click('Modifier ' + objective.title);
+    await waitFor(() => expect(button('Enregistrer')).toBeEnabled());
+    click('Enregistrer');
+    await waitFor(() => expect(screen.getByRole('table')).toBeVisible());
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(field('Processus')).toHaveValue('safety');
+    expect(button('Enregistrer')).toBeDisabled();
   });
 
   it('affiche toutes les tâches une fois, par premier objectif dans l’ordre des niveaux, puis sans niveau', () => {

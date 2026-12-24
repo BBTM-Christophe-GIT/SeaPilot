@@ -84,6 +84,13 @@
   color: var(--sp-heading);
 }
 .kpi-process-maturity strong { color: var(--sp-heading); font-size: .8125rem; }
+.kpi-process-level-progress {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: var(--sp-space-1);
+}
+.kpi-process-level-progress b { color: var(--sp-heading); white-space: nowrap; }
 .kpi-process-name strong, .kpi-process-score b { display: block; color: var(--sp-heading); overflow-wrap: anywhere; }
 .kpi-process-name strong { font-size: 1rem; line-height: 1.35; }
 .kpi-process-toggle small, .kpi-indicator-group small {

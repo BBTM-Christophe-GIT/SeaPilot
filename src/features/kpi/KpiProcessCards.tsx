@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { ChevronDown, Link2, ListChecks, Pencil, Plus } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import type { QhsePolicyObjective, QhsePolicyObjectiveDraft, QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
+import { qhsePolicyOwnerLabel, type QhsePolicyObjective, type QhsePolicyObjectiveDraft, type QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
 import { ObjectiveEditor } from '../qhsePolicy/QhsePolicyPage';
 import { qhsePolicyDate, qhsePolicyError, qhsePolicyPercent } from '../qhsePolicy/qhsePolicyPresentation';
 import { saveQhsePolicyObjective } from '../qhsePolicy/qhsePolicyQueries';
@@ -60,8 +60,9 @@ function ProcessCard({ process, canEdit, onEdit, expanded, onToggle, policy, onO
     <h3>
       <button type="button" className="kpi-process-toggle" ref={toggle} aria-expanded={expanded} aria-controls={panelId} onClick={toggleDetails}
         aria-label={[label, score !== null && qhsePolicyPercent(score), process.scoreLabel,
-          count(objectives.length, 'objectif'), count(total, 'indicateur'), 'Maturité ' + (maturity?.label ?? 'indisponible'),
-          maturity?.total && `${maturity.done}/${maturity.total} réalisés`].filter(Boolean).join(' · ')}>
+          count(objectives.length, 'objectif'), count(total, 'indicateur'), 'Maturité ' + (maturity?.current?.label ?? maturity?.label ?? 'indisponible'),
+          maturity?.current && qhsePolicyPercent(maturity.current.percent),
+          maturity?.current && `${maturity.current.done} sur ${maturity.current.total}`].filter(Boolean).join(' · ')}>
         <KpiMaturityGauge maturity={maturity} />
         <span className="kpi-process-summary">
           <span className="kpi-process-name"><strong>{label}</strong>
@@ -89,7 +90,7 @@ function ProcessCard({ process, canEdit, onEdit, expanded, onToggle, policy, onO
             const objective = policy?.objectives.find(({ id }) => id === item.id);
             const { taskId } = item;
             const details = taskId && objective && [
-              objective.ownerLabel && 'Pilote · ' + objective.ownerLabel,
+              objective.ownerLabel && (objective.additionalOwners?.length ? 'Pilotes · ' : 'Pilote · ') + qhsePolicyOwnerLabel(objective),
               objective.dueOn && 'Échéance le ' + qhsePolicyDate(objective.dueOn),
             ].filter(Boolean).join(' · ');
             return <article key={item.id} className="kpi-objective">
@@ -97,10 +98,11 @@ function ProcessCard({ process, canEdit, onEdit, expanded, onToggle, policy, onO
               {details && <p>{details}</p>}
               <p>{item.indicatorLabel ? <><Link2 size={16} aria-hidden="true" /> {item.indicatorLabel} · {item.indicatorValue ?? '—'}</> : 'Aucun indicateur lié'}</p>
               {taskId && onOpenTask && <button className="sp-button sp-button--secondary" type="button"
-                aria-label={'Ouvrir dans la matrice · ' + item.title} onClick={() => onOpenTask(taskId)}>
-                <ListChecks size={16} aria-hidden="true" />Ouvrir dans la matrice
+                aria-label={(canEdit ? 'Modifier la tâche · ' : 'Ouvrir dans la matrice · ') + item.title} onClick={() => onOpenTask(taskId)}>
+                {canEdit ? <><Pencil size={16} aria-hidden="true" />Modifier la tâche</>
+                  : <><ListChecks size={16} aria-hidden="true" />Ouvrir dans la matrice</>}
               </button>}
-              {canEdit && objective && <button className="sp-button sp-button--secondary" type="button"
+              {canEdit && objective && !(taskId && onOpenTask) && <button className="sp-button sp-button--secondary" type="button"
                 aria-label={`Modifier l’objectif et son indicateur · ${item.title}`}
                 onClick={() => onEdit({ processId: process.id, objective, taskId })}>
                 <Pencil size={15} aria-hidden="true" />{item.indicatorLabel ? 'Modifier le lien' : 'Lier un indicateur'}

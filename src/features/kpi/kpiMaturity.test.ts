@@ -23,7 +23,7 @@ describe('Maturité par processus', () => {
     expect(config.pilots).toEqual([]);
     config.tasks.push({ ...row, task: '', done: [], goals: [] });
     expect(isKpiMaturity(config)).toBe(true);
-    expect(maturitySummary(config, row.processId)).toEqual({ label: 'Non évalué', done: 0, total: 0, level: 0, levelCount: 3 });
+    expect(maturitySummary(config, row.processId)).toEqual({ label: 'Non évalué', done: 0, total: 0, level: 0, levelCount: 3, current: null });
     expect(defaultKpiMaturity().tasks).toEqual([]);
     config.tasks[0].done = ['level1'];
     expect(isKpiMaturity(config)).toBe(false);
@@ -38,18 +38,33 @@ describe('Maturité par processus', () => {
       { ...row, id: 'item:3', processId: 'quality', goals: ['level2'], done: ['level2'] },
     ] };
     expect(isKpiMaturity(config)).toBe(true);
-    expect(maturitySummary(config, 'custom:1')).toEqual({ label: 'Niveau non atteint', done: 2, total: 3, level: 0, levelCount: 3 });
-    expect(maturitySummary(config, 'quality')).toEqual({ label: 'Niveau 2', done: 1, total: 1, level: 2, levelCount: 3 });
-    expect(maturitySummary(config, 'other')).toEqual({ label: 'Non évalué', done: 0, total: 0, level: 0, levelCount: 3 });
-    expect(maturitySummary(config, '')).toEqual({ label: 'Niveau non atteint', done: 3, total: 4, level: 0, levelCount: 3 });
+    const current = { label: 'Niveau 1', level: 1, done: 1, total: 2, percent: 50 };
+    expect(maturitySummary(config, 'custom:1')).toEqual({ label: 'Niveau non atteint', done: 2, total: 3, level: 0, levelCount: 3, current });
+    expect(maturitySummary(config, 'quality')).toEqual({ label: 'Niveau 2', done: 1, total: 1, level: 2, levelCount: 3,
+      current: { label: 'Niveau 2', level: 2, done: 1, total: 1, percent: 100 } });
+    expect(maturitySummary(config, 'other')).toEqual({ label: 'Non évalué', done: 0, total: 0, level: 0, levelCount: 3, current: null });
+    expect(maturitySummary(config, '')).toEqual({ label: 'Niveau non atteint', done: 3, total: 4, level: 0, levelCount: 3, current });
     config.levels[0].threshold = 50.01;
     expect(maturitySummary(config, 'custom:1').label).toBe('Niveau non atteint');
     config.levels[0].threshold = 50;
     config.levels[2].label = 'Confirmé';
-    expect(maturitySummary(config, 'custom:1')).toMatchObject({ label: 'Confirmé', level: 3, levelCount: 3 });
+    expect(maturitySummary(config, 'custom:1')).toMatchObject({ label: 'Confirmé', level: 3, levelCount: 3,
+      current: { label: 'Confirmé', level: 3, done: 1, total: 1, percent: 100 } });
     config.levels.reverse();
     config.levels[2].threshold = 100;
-    expect(maturitySummary(config, 'custom:1')).toMatchObject({ label: 'Confirmé', level: 1, levelCount: 3 });
+    expect(maturitySummary(config, 'custom:1')).toMatchObject({ label: 'Confirmé', level: 1, levelCount: 3,
+      current: { ...current, level: 3 } });
+  });
+
+  it('garde le taux réel du dernier niveau ciblé même si son seuil permet de le valider avant 100 %', () => {
+    const config = defaultKpiMaturity();
+    config.levels[1].threshold = 50;
+    config.tasks.push({ ...row, goals: ['level1', 'level2'], done: ['level1', 'level2'] },
+      { ...row, id: 'item:2', goals: ['level2'], done: [] });
+    expect(maturitySummary(config, row.processId)).toMatchObject({
+      label: 'Niveau 2', level: 2, done: 2, total: 3,
+      current: { label: 'Niveau 2', level: 2, done: 1, total: 2, percent: 50 },
+    });
   });
 
   it('accepte une liste de niveaux modifiable et rejette les références ou cellules invalides', () => {

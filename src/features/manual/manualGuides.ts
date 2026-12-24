@@ -207,8 +207,8 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
     steps: [
       { title: 'Choisir le périmètre', detail: 'Sélectionnez les années, les navires et les projets disponibles dans les filtres.' },
       { title: 'Lire les indicateurs', detail: 'Consultez les valeurs et les graphiques. Ouvrez les définitions proposées pour comprendre ce qui est mesuré.' },
-      { title: 'Vérifier la maturité', detail: 'La jauge à gauche du processus indique le niveau validé pour la campagne annuelle. Ouvrez Maturité pour afficher la matrice complète, classée par premier niveau visé. Les cases Objectif et Réalisé déterminent les niveaux validés.' },
-      { title: 'Piloter les objectifs', detail: 'Depuis une carte, choisissez Ouvrir dans la matrice. Avec les droits de modification, utilisez le crayon pour créer ou lier un objectif de la politique, choisir son axe, son indicateur, son pilote et son échéance. Ajouter un suivi enregistre une progression datée. L’onglet Pilotes présente les collaborateurs en poste et les trois groupes de chaque navire.' },
+      { title: 'Vérifier la maturité', detail: 'La jauge avance dans le niveau en cours. Trois objectifs réalisés sur cinq placent l’aiguille à 60 % du secteur. Ouvrez Maturité pour consulter les niveaux validés et la matrice complète, classée par premier niveau visé.' },
+      { title: 'Piloter les objectifs', detail: 'Choisissez Modifier la tâche sur une carte ou le crayon dans la matrice. Renseignez l’axe, l’indicateur, les niveaux et l’échéance. Dans Choisir les pilotes, cochez les collaborateurs, groupes ou bureaux. Le premier pilote est responsable principal. Ajouter un suivi permet de dater et commenter la progression. Enregistrer valide toute la fiche.' },
       { title: 'Consulter les rapports', detail: 'Ouvrez le rapport souhaité dans le catalogue, puis vérifiez son périmètre et sa période avant de l’utiliser.' },
     ],
     reminders: ['Un résultat vide peut provenir des filtres ou de l’absence de données accessibles.', 'Actualisez après une mise à jour des données sources.'],

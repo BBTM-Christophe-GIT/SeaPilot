@@ -1,14 +1,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { ListChecks, Plus } from 'lucide-react';
 import { useState } from 'react';
-import { ObjectiveEditor, UpdateEditor } from '../qhsePolicy/QhsePolicyPage';
-import { saveQhsePolicyObjectiveUpdateWithAttachments } from '../qhsePolicy/qhsePolicyAttachments';
-import { qhsePolicyIndicatorLabel, type QhsePolicyObjective, type QhsePolicyProcess, type QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
-import { orderQhsePolicyUpdates, qhsePolicyDate, qhsePolicyError, qhsePolicyPercent } from '../qhsePolicy/qhsePolicyPresentation';
-import { saveQhsePolicyObjective } from '../qhsePolicy/qhsePolicyQueries';
-import type { KpiMaturityTask, NewMaturityObjective } from './kpiMaturity';
+import { AppDialog } from '../../components/AppDialog';
+import { qhsePolicyIndicatorLabel, qhsePolicyOwnerLabel, qhsePolicyOwners, type QhsePolicyAdditionalOwner,
+  type QhsePolicyObjective, type QhsePolicyProcess, type QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
+import { orderQhsePolicyUpdates, qhsePolicyDate, qhsePolicyPercent } from '../qhsePolicy/qhsePolicyPresentation';
+import { useObjectiveForm, usePolicyUpdateForm } from '../qhsePolicy/usePolicyForms';
+import { LevelChecks } from './KpiMaturityTable';
+import { KpiTaskPilots } from './KpiTaskPilots';
+import type { KpiMaturityLevel, KpiMaturityTask, MaturityObjectiveChange } from './kpiMaturity';
 import type { KpiOrganization } from './kpiOrganization';
-
-export type TaskAction = 'objective' | 'update';
 
 function suggestedAxis(item: KpiMaturityTask, axes: QhsePolicyProcess[]) {
   const subject = [item.task, item.category].join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -24,65 +25,148 @@ function suggestedAxis(item: KpiMaturityTask, axes: QhsePolicyProcess[]) {
   return axes.find((axis) => key && axis.iconKey === key)?.id ?? (axes.length === 1 ? axes[0].id : '');
 }
 
-export function TaskObjectiveDetails({ objective, policy, onAction }: {
-  objective: QhsePolicyObjective; policy: QhsePolicySnapshot; onAction: (action: TaskAction) => void;
-}) {
-  const axis = policy.processes.find((item) => item.id === objective.processId);
+function TaskHistory({ objective, policy }: { objective: QhsePolicyObjective; policy: QhsePolicySnapshot }) {
   const updates = orderQhsePolicyUpdates(policy.updates.filter((item) => item.objectiveId === objective.id));
-  const active = axis && !axis.archived && !objective.archived;
+  return updates.length ? <details className="kpi-task-history">
+    <summary>Historique ({updates.length})</summary>
+    {updates.map((item) => <p key={item.id}>
+      <strong>{qhsePolicyDate(item.occurredOn)} · {qhsePolicyPercent(item.progress)}</strong> · {item.actorName} · {item.note}
+    </p>)}
+  </details> : null;
+}
+
+export function TaskObjectiveDetails({ objective, policy }: { objective: QhsePolicyObjective; policy: QhsePolicySnapshot }) {
+  const axis = policy.processes.find((item) => item.id === objective.processId);
   return <section className="kpi-task-objective">
     <strong>{objective.title} · {qhsePolicyPercent(objective.progress)}</strong>
-    <p>{[axis?.name, objective.ownerLabel || 'Pilote à préciser', qhsePolicyDate(objective.dueOn)].join(' · ')}</p>
+    <p>{[axis?.name, qhsePolicyOwnerLabel(objective) || 'Pilote à préciser', qhsePolicyDate(objective.dueOn)].join(' · ')}</p>
     <p>{objective.indicatorId ? qhsePolicyIndicatorLabel(objective.indicatorId) : 'Aucun indicateur lié'}</p>
     {objective.description && <p>{objective.description}</p>}
-    {updates.length > 0 && <details>
-      <summary>Historique ({updates.length})</summary>
-      {updates.map((item) => <p key={item.id}>
-        <strong>{qhsePolicyDate(item.occurredOn)} · {qhsePolicyPercent(item.progress)}</strong> · {item.actorName} · {item.note}
-      </p>)}
-    </details>}
-    {!active && <p>Objectif ou axe archivé dans la politique.</p>}
-    {active && policy.canEdit && <div>
-      <button type="button" className="sp-button sp-button--secondary" onClick={() => onAction('objective')}>Modifier l’objectif</button>
-      <button type="button" className="sp-button sp-button--secondary" onClick={() => onAction('update')}>Ajouter un suivi</button>
-    </div>}
+    <TaskHistory objective={objective} policy={policy} />
+    {(!axis || axis.archived || objective.archived) && <p>Objectif ou axe archivé dans la politique.</p>}
   </section>;
 }
 
-export function TaskObjectiveDialog({ client, task, action, policy, organization, pilots, error, busy,
-  onClose, onPolicySaved, onCreate }: {
-  client: SupabaseClient; task: KpiMaturityTask; action: TaskAction; policy: QhsePolicySnapshot;
+interface TaskProps {
+  client: SupabaseClient; task: KpiMaturityTask; policy: QhsePolicySnapshot;
+  available: QhsePolicyObjective[]; levels: KpiMaturityLevel[]; year: number; isNew: boolean;
   organization: KpiOrganization; pilots: string[]; busy: boolean; error: string;
-  onClose: () => void; onPolicySaved: () => void; onCreate: (value: NewMaturityObjective) => void;
+  onClose: () => void; onSave: (row: KpiMaturityTask, change?: MaturityObjectiveChange) => void;
+}
+
+export function TaskObjectiveDialog(props: TaskProps) {
+  const [row, setRow] = useState(props.task);
+  const objective = props.policy.objectives.find((item) => item.id === row.objectiveId);
+  return <TaskForm key={row.objectiveId ?? row.id} {...props} row={row} objective={objective}
+    change={(patch) => setRow((current) => {
+      const next = { ...current, ...patch };
+      if (!next.objectiveId) delete next.objectiveId;
+      return next;
+    })} />;
+}
+
+function TaskForm({ client, task, row, change, policy, available, levels, year, isNew, organization, pilots,
+  busy, error, onClose, onSave, objective }: TaskProps & {
+  row: KpiMaturityTask; change: (patch: Partial<KpiMaturityTask>) => void; objective?: QhsePolicyObjective;
 }) {
-  const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState('');
-  const objective = policy.objectives.find((item) => item.id === task.objectiveId);
+  const [owners, setOwners] = useState<QhsePolicyAdditionalOwner[]>(() => objective ? qhsePolicyOwners(objective)
+    : row.pilot.trim() ? [{ kind: 'office', id: null, label: row.pilot.trim() }] : []);
+  const [addingUpdate, setAddingUpdate] = useState(false);
+  const [categoryOnly, setCategoryOnly] = useState(false);
+  const [validation, setValidation] = useState('');
   const axes = policy.processes.filter((item) => !item.archived);
-  if (!policy.canEdit || (task.objectiveId && !objective)) return null;
-  const done = task.goals.filter((level) => task.done.includes(level)).length;
-  async function commit(write: () => Promise<unknown>) {
-    if (busy || saving) return;
-    setSaving(true);
-    setFeedback('');
-    try {
-      await write();
-      onClose();
-      onPolicySaved();
-    } catch (reason) {
-      setFeedback(qhsePolicyError(reason, 'Impossible d’enregistrer cet objectif.'));
-      setSaving(false);
+  const done = row.goals.filter((level) => row.done.includes(level)).length;
+  const form = useObjectiveForm({
+    client, objective, processes: axes, processId: suggestedAxis(row, axes), organization, saving: busy,
+    initialTitle: row.task, initialProgress: row.goals.length ? 100 * done / row.goals.length : 0,
+    renderPilots: (options) => <div className="kpi-task-owners"><KpiTaskPilots client={client} options={options}
+      suggestions={pilots} value={owners} onChange={(value) => { setOwners(value); setValidation(''); }} /></div>,
+  });
+  const update = usePolicyUpdateForm(objective?.progress ?? 0, busy);
+  const feedback = validation || (addingUpdate && update.fileError) || error;
+  const canSubmit = !busy && (categoryOnly || (form.ready && !(addingUpdate && update.fileError)));
+  function submit() {
+    if (!canSubmit) return;
+    if (categoryOnly) {
+      onSave(row);
+      return;
     }
+    const [first, ...additionalOwners] = owners;
+    const unassigned = !objective?.ownerLabel && objective?.ownerKind === null;
+    if (!first && !unassigned) {
+      setValidation('Sélectionnez un pilote ou ajoutez un bureau.');
+      return;
+    }
+    const draft = form.getDraft();
+    const ownerKind = first?.kind ?? null;
+    const pilot = owners.map((owner) => owner.label).join(' · ');
+    onSave({ ...row, pilot, task: row.task.length > 250 ? row.task : draft.title }, {
+      taskId: row.id, additionalOwners,
+      draft: { ...draft, ownerKind, ownerLabel: ownerKind === 'office' ? first.label : '',
+        ownerPersonId: ownerKind === 'person' ? first.id : null, ownerVesselId: ownerKind === 'vessel' ? first.id : null },
+      ...(addingUpdate && objective ? { followup: { ...update.draft, files: update.files } } : {}),
+    });
   }
-  if (action === 'update' && objective) {
-    return <UpdateEditor objective={objective} saving={saving} error={feedback} onClose={onClose}
-      onSave={(draft, files) => void commit(() => saveQhsePolicyObjectiveUpdateWithAttachments(client,
-        { ...draft, objectiveId: objective.id, expectedRevision: objective.revision }, files))} />;
-  }
-  return <ObjectiveEditor client={client} processes={axes} objective={objective}
-    processId={objective?.processId ?? suggestedAxis(task, axes)} organization={organization}
-    kpiProcessLabel={organization.processes.find(({ id }) => id === task.processId)?.label}
-    initialTitle={task.task} initialProgress={task.goals.length ? 100 * done / task.goals.length : 0}
-    initialOwnerLabel={task.pilot} pilotOptions={pilots} saving={saving || busy} error={feedback || error} onClose={onClose}
-    onSave={(draft) => objective ? void commit(() => saveQhsePolicyObjective(client, draft)) : onCreate({ taskId: task.id, draft })} />;
+  const linkOptions = available.filter((item) => item.id !== row.objectiveId);
+  const original = policy.objectives.find((item) => item.id === task.objectiveId);
+  if (original && original !== objective) linkOptions.unshift(original);
+  return <div className="kpi-maturity kpi-task-form">
+    <AppDialog title={isNew ? 'Ajouter une tâche' : 'Modifier la tâche'} eyebrow={'Maturité · ' + year}
+      icon={<ListChecks size={20} aria-hidden="true" />} size="lg" isBusy={busy} onClose={onClose}
+      onSubmit={(event) => { event.preventDefault(); submit(); }}
+      footer={<>
+        {feedback && <p role="alert">{feedback}</p>}
+        <div className="app-dialog__actions">
+          <button type="button" className="is-secondary" disabled={busy} onClick={onClose}>Annuler</button>
+          <button type="submit" className="is-primary" disabled={!canSubmit}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button>
+        </div>
+      </>}>
+      <fieldset disabled={busy} className="kpi-maturity-body">
+        {!categoryOnly && form.fields}
+        {owners.length > 1 && <p>Le premier pilote est le responsable principal dans la politique QHSE.</p>}
+        {!categoryOnly && <div className="kpi-task-levels" role="group" aria-label="Niveaux de maturité">
+          {levels.map((level) => <LevelChecks inline key={level.id} item={row} level={level} canEdit onChange={change} />)}
+        </div>}
+        {objective && <section className="kpi-task-tracking">
+          <div>
+            <strong>Progression · {qhsePolicyPercent(objective.progress)}</strong>
+            <button type="button" className="sp-button sp-button--secondary" aria-expanded={addingUpdate}
+              onClick={() => setAddingUpdate(!addingUpdate)}>
+              {!addingUpdate && <Plus size={16} aria-hidden="true" />}{addingUpdate ? 'Retirer le suivi' : 'Ajouter un suivi'}
+            </button>
+          </div>
+          {addingUpdate && update.fields}
+          <TaskHistory objective={objective} policy={policy} />
+        </section>}
+        <details className="kpi-task-classification" open={isNew || !objective || undefined}>
+          <summary>Classement · {organization.processes.find(({ id }) => id === row.processId)?.label}</summary>
+          <div>
+            <label>Processus de la tâche<select required value={row.processId} onChange={(event) => change({ processId: event.target.value })}>
+              {organization.processes.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            </select></label>
+            <label>Section (feuille source)<input value={row.section} onChange={(event) => change({ section: event.target.value })} /></label>
+            <label>Catégorie<input required={categoryOnly} value={row.category} onChange={(event) => change({ category: event.target.value })} /></label>
+            {!categoryOnly && (linkOptions.length > 0 || (!task.objectiveId && objective)) && <label>
+              {objective ? 'Changer l’objectif lié' : 'Lier un objectif existant'}
+              <select value="" onChange={(event) => {
+                const target = linkOptions.find((item) => item.id === event.target.value);
+                if (target) change({ objectiveId: target.id, task: target.title, pilot: qhsePolicyOwnerLabel(target) });
+                else if (event.target.value === 'new') change({ objectiveId: undefined, task: task.task, pilot: task.pilot });
+              }}>
+                <option value="">Choisir un objectif de la politique</option>
+                {objective && !task.objectiveId && <option value="new">Créer un nouvel objectif</option>}
+                {linkOptions.map((item) => <option value={item.id} key={item.id}>
+                  {axes.find((axis) => axis.id === item.processId)?.name} · {item.title}
+                </option>)}
+              </select>
+            </label>}
+            {!objective && !task.task && !row.goals.length && !row.done.length && <label className="kpi-task-empty">
+              <input type="checkbox" checked={categoryOnly} onChange={(event) => setCategoryOnly(event.target.checked)} />
+              Catégorie sans tâche
+            </label>}
+          </div>
+        </details>
+      </fieldset>
+    </AppDialog>
+  </div>;
 }
