@@ -502,7 +502,7 @@ function PlanningFleetTimelineRowContent({
         onDragLeave={canDropPerson ? () => setPersonDropOver(false) : undefined}
         onDragOver={canDropPerson ? (event) => { if (event.dataTransfer.types.includes('application/x-seapilot-planning')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } } : undefined}
         onDrop={dropPerson}
-        style={{ gridRow: hasExpandedNames ? backgroundGridRow : undefined }}
+        style={{ gridRow: backgroundGridRow }}
       >
         {projectsOnly || lane.vesselId === null && audits.length > 0 ? <span className="planning-project-vessel-name" title={lane.label}><strong>{lane.label}</strong><small>{lane.detail}</small></span> : <button aria-expanded={expanded} aria-label={`${expanded ? 'Replier' : 'Déplier'} ${lane.label}`} className="planning-tree-toggle" onClick={onToggle} type="button">
           <span><strong>{lane.label}</strong><small>{lane.detail}</small></span>
@@ -537,10 +537,7 @@ function PlanningFleetTimelineRowContent({
         };
         return <button {...shared} key={day.date} />;
       })}
-      {!projectsOnly && <PlanningOfficeHolidayCells
-        vesselId={lane.vesselId} vessel={lane.vessel} gridRow={hasExpandedNames ? backgroundGridRow : undefined}
-        periods={[projectItems, visitTimelineItems, auditTimelineItems, certificateTimelineItems]}
-      />}
+      {!projectsOnly && <PlanningOfficeHolidayCells vesselId={lane.vesselId} vessel={lane.vessel} gridRow={backgroundGridRow} />}
       {movePreview ? (() => {
         const placement = dateGridPlacement(movePreview.startsOn, movePreview.endsOn, days);
         return placement ? (
@@ -1093,7 +1090,7 @@ function PlanningCrewTimelineRowContent({
       })}
       <PlanningOfficeHolidayCells
         vesselId={lane.vesselId ?? null} vessel={lane.vessel} contexts={contextsByDate}
-        events={lane.trainingSourceEvents ?? lane.events} periods={[laneAbsences, lane.hrTrainings]}
+        events={lane.trainingSourceEvents ?? lane.events}
       />
       {movePreview ? (() => {
         const placement = dateGridPlacement(movePreview.startsOn, movePreview.endsOn, days);

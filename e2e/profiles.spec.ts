@@ -458,6 +458,7 @@ for (const profile of profiles) {
       await expect(page.getByRole('button', { name: 'Rapport de conformité', exact: true })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Exposition HSE / IMCA', exact: true })).toHaveCount(profile.role === 'capitaine' ? 1 : 0);
 
+      await expect(page.getByRole('link', { name: 'Administration', exact: true })).toHaveCount(0);
       const navigation = await openNavigation(page);
       await expect(navigation.getByRole('link', { name: 'Administration', exact: true })).toHaveCount(0);
       await expect(navigation.getByRole('link', { name: 'Projets', exact: true })).toHaveCount(0);

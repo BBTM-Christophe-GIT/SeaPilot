@@ -725,7 +725,7 @@ button:disabled {
   position: relative;
 }
 
-.topbar-manual-link {
+.topbar-shortcut-link {
   display: grid;
   flex-shrink: 0;
   place-items: center;
@@ -733,13 +733,13 @@ button:disabled {
   text-decoration: none;
 }
 
-.topbar-manual-link:hover,
-.topbar-manual-link[aria-current='page'] {
+.topbar-shortcut-link:hover,
+.topbar-shortcut-link[aria-current='page'] {
   color: #bfdbfe;
   background: #1e293b;
 }
 
-.topbar-manual-link:focus-visible {
+.topbar-shortcut-link:focus-visible {
   outline: 2px solid #93c5fd;
   outline-offset: 2px;
 }

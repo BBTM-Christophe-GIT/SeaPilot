@@ -2965,7 +2965,6 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
             data-planning-range-end={range.end}
             data-planning-range-start={range.start}
             data-planning-view-mode={PLANNING_VIEW_MODE}
-            data-planning-zoom={zoomLevel}
             onClickCapture={suppressCalendarClickAfterPan}
             onPointerDown={beginCalendarPan}
             ref={calendarScrollRef}

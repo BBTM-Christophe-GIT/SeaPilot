@@ -21,7 +21,7 @@ function SessionProbe() {
   return <div data-testid="session-user">{session?.user.id || 'signed-out'}</div>;
 }
 
-function renderQuoteRoute(role: RoleKey, projectsVisible: boolean, path = '/modules/projects/devis') {
+function renderProtectedRoute(role: RoleKey, projectsVisible: boolean, path = '/modules/projects/devis') {
   const user = { id: `${role}-quote-fixture`, email: `${role}.quote@example.test` };
   const permissionsForRole = vi.fn().mockResolvedValue({
     data: APP_MODULES.map((module) => ({
@@ -52,6 +52,7 @@ function renderQuoteRoute(role: RoleKey, projectsVisible: boolean, path = '/modu
     <Route element={<RequireAuth />}><Route element={<AppShell client={client as never} />}>
       <Route path="modules/projects/devis" element={<RoleProbe />} />
       <Route path="modules/planning" element={<div>Module Planning</div>} />
+      <Route path="modules/admin" element={<div>Module Administration</div>} />
     </Route></Route>
   </Routes></MemoryRouter></AuthProvider>);
   return permissionsForRole;
@@ -65,7 +66,7 @@ describe('AppShell', () => {
       return this.classList.contains('sidebar-collapse-button') ? [] as unknown as DOMRectList : visibleArea;
     });
     try {
-      renderQuoteRoute('admin', true);
+      renderProtectedRoute('admin', true);
       const opener = await screen.findByRole('button', { name: 'Ouvrir la navigation' });
       const close = screen.getByRole('button', { name: 'Fermer le menu' });
       const backdrop = screen.getByRole('button', { name: 'Fermer la navigation' });
@@ -112,7 +113,7 @@ describe('AppShell', () => {
   });
 
   it.each(['admin', 'direction'] as const)('shows Devis under Opérations for %s with access to Projets', async (role) => {
-    const permissionsForRole = renderQuoteRoute(role, true);
+    const permissionsForRole = renderProtectedRoute(role, true);
     expect(await screen.findByTestId('effective-roles')).toHaveTextContent(role);
     const navigation = within(screen.getByRole('navigation', { name: 'Navigation principale' }));
     const quote = navigation.getByRole('link', { name: 'Devis' });
@@ -129,16 +130,44 @@ describe('AppShell', () => {
     ['marin', true],
     ['capitaine', true],
   ] as const)('denies Devis to %s with Projets permission %s', async (role, projectsVisible) => {
-    renderQuoteRoute(role, projectsVisible);
+    renderProtectedRoute(role, projectsVisible);
     expect(await screen.findByText('Acces refuse pour ce module.')).toBeInTheDocument();
     expect(screen.queryByTestId('effective-roles')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Devis' })).not.toBeInTheDocument();
   });
 
   it('denies an encoded Devis URL to Armement even when Projets is visible', async () => {
-    renderQuoteRoute('armement', true, '/modules/projects/%64evis');
+    renderProtectedRoute('armement', true, '/modules/projects/%64evis');
     expect(await screen.findByText('Acces refuse pour ce module.')).toBeInTheDocument();
     expect(screen.queryByTestId('effective-roles')).not.toBeInTheDocument();
+  });
+
+  it('opens Administration from the gear immediately before the user menu, outside the sidebar', async () => {
+    const user = userEvent.setup();
+    renderProtectedRoute('admin', true, '/modules/planning');
+    const link = await screen.findByRole('link', { name: 'Administration' });
+    const navigation = screen.getByRole('navigation', { name: 'Navigation principale' });
+    expect(navigation).not.toContainElement(link);
+    expect(navigation).not.toHaveTextContent('Administration');
+    expect(link).toHaveAttribute('href', '/modules/admin');
+    expect(link).toHaveAttribute('title', 'Administration');
+    expect(link).not.toHaveTextContent('Administration');
+    expect(link.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(link.nextElementSibling).toHaveClass('user-menu');
+    const help = screen.getByRole('link', { name: 'Manuel d’utilisation' });
+    expect(help.nextElementSibling).toBe(link);
+    help.focus();
+    await user.tab();
+    expect(link).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('Module Administration')).toBeVisible();
+    expect(link).toHaveAttribute('aria-current', 'page');
+  });
+
+  it.each(['direction', 'armement', 'capitaine', 'marin'] as const)('keeps Administration inaccessible to %s', async role => {
+    renderProtectedRoute(role, true, '/modules/admin');
+    expect(await screen.findByText('Acces refuse pour ce module.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Administration' })).not.toBeInTheDocument();
   });
 
   it('renders the private application navigation', async () => {

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { PlanningOfficeHolidayContext } from './usePlanningOfficeHolidays';
 import { AppDialog } from '../../components/AppDialog';
 import type { PlanningCollectiveBand } from './planningCollectiveStatus';
 import { formatPlanningDate } from './planningDates';
@@ -27,6 +28,7 @@ export function PlanningColumnHighlights({ days, today, label, children, collect
   const [selectedDates, setSelectedDates] = useState<ReadonlySet<string>>(() => new Set());
   const drag = useRef<{ start: number; selected: boolean } | null>(null);
   const suppressClick = useRef(false);
+  const holidays = useContext(PlanningOfficeHolidayContext)?.dates ?? [];
 
   useEffect(() => {
     const finish = () => { drag.current = null; };
@@ -57,6 +59,23 @@ export function PlanningColumnHighlights({ days, today, label, children, collect
     const placement = dateGridPlacement(band.startsOn, band.endsOn, days);
     return placement ? [{ band, ...placement }] : [];
   }).sort((left, right) => left.start - right.start);
+  const hasLabels = bands.length > 0 || holidays.length > 0;
+  // Keep the title centred on its day. Reserve the same space on both sides
+  // and wrap before the next holiday, collective period or calendar edge.
+  const holidayLabels = holidays.map(holiday => {
+    const { column } = holiday;
+    let side = Math.min(2, column - 2, days.length + 1 - column);
+    let sharedBand: number | undefined;
+    for (const { band, start, span } of bands) {
+      if (column <= start) side = Math.min(side, start - column);
+      else if (column > start + span) side = Math.min(side, column - start - span - 1);
+      else sharedBand = band.id;
+    }
+    for (const other of holidays) {
+      if (other !== holiday) side = Math.min(side, Math.floor((Math.abs(other.column - column) - 1) / 2));
+    }
+    return { ...holiday, side, sharedBand };
+  });
   // One shared background across the rows, placed below the operational bars.
   const fills = bands.map(({ start, span }) => {
     const left = `calc(${start - 1} * var(--planning-day-width))`;
@@ -64,7 +83,7 @@ export function PlanningColumnHighlights({ days, today, label, children, collect
     return `linear-gradient(to right, transparent ${left}, var(--planning-band-color) ${left} ${right}, transparent ${right})`;
   });
 
-  return <div className={`planning-column-highlights${bands.length ? ' has-collective-bands' : ''}`} style={{
+  return <div className={`planning-column-highlights${hasLabels ? ' has-band-heading' : ''}${bands.length ? ' has-collective-bands' : ''}`} style={{
     '--planning-column-highlight': highlights.join(', ') || 'none',
     '--planning-band-fill': fills.join(', ') || 'none',
   } as CSSProperties}>
@@ -101,15 +120,24 @@ export function PlanningColumnHighlights({ days, today, label, children, collect
         title="Cliquer pour surligner ou retirer la surbrillance. Glisser pour sélectionner plusieurs jours."
         type="button"
       ><span>{WEEKDAY_LABELS[day.weekday]}</span><strong>{day.day}</strong></button>)}
-      {bands.length > 0 && <>
+      {hasLabels && <>
         <div className="planning-calendar-corner planning-band-heading" data-preview={bands.find(({ band }) => band.id === previewId)?.band.label}>Statut collectif</div>
+        {holidayLabels.map(({ date, title, column, side, sharedBand }) => {
+          const label = `Jour férié · ${title} · ${formatPlanningDate(date)}`;
+          return <span key={date} role="img" aria-label={label} title={label}
+            className={`planning-holiday-label${sharedBand !== undefined ? ' is-shared' : ''}`}
+            style={{ gridColumn: column, '--planning-label-days': 1 + side * 2 } as CSSProperties}
+          ><span>{title}</span></span>;
+        })}
         {bands.map(({ band, start, span }, index) => {
-          // A one-day label can borrow empty header space, never another date's band.
-          const labelDays = Math.min(5, (bands[index + 1]?.start ?? days.length + 1) - start);
+          const shared = holidayLabels.some(holiday => holiday.sharedBand === band.id);
+          const nextHoliday = holidayLabels.find(holiday => holiday.column > start + span);
+          const labelDays = Math.min(5, (bands[index + 1]?.start ?? days.length + 1) - start,
+            nextHoliday ? nextHoliday.column - nextHoliday.side - (start + 1) : 5);
           return <button
             aria-haspopup="dialog"
             aria-label={`${onEditCollectiveBand ? 'Modifier' : 'Consulter'} le statut collectif · ${band.label} · ${bandDates(band)}`}
-            className={`planning-band-label${span === 1 && labelDays > 1 ? ' is-single-day' : ''}`}
+            className={`planning-band-label${span === 1 && labelDays > 1 ? ' is-single-day' : ''}${shared ? ' has-holiday' : ''}`}
             key={band.id}
             onBlur={() => setPreviewId(null)}
             onFocus={() => setPreviewId(band.id)}

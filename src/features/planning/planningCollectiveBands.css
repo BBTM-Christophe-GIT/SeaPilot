@@ -2,11 +2,11 @@
   --planning-band-color: color-mix(in srgb, var(--sp-text) 60%, var(--sp-muted));
 }
 
-.has-collective-bands .planning-calendar-days {
+.has-band-heading .planning-calendar-days {
   grid-template-rows: minmax(51px, auto) auto;
 }
 
-.has-collective-bands .planning-calendar-days :is(.planning-band-heading, .planning-band-label) {
+.has-band-heading .planning-calendar-days :is(.planning-band-heading, .planning-band-label, .planning-holiday-label) {
   grid-row: 2;
   min-height: 28px;
   min-width: 0;
@@ -14,7 +14,7 @@
   font-weight: 700;
 }
 
-.has-collective-bands .planning-band-heading {
+.has-band-heading .planning-band-heading {
   display: flex;
   align-items: center;
   padding-inline: var(--sp-space-3);
