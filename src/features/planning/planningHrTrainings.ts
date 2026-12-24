@@ -4,6 +4,8 @@ import type { PlanningDateRange, PlanningFilters } from './planningModel';
 
 export interface PlanningHrTraining {
   id: number;
+  // Only grouped cells have multiple sources. Private details stay out of the calendar.
+  sourceIds?: readonly number[];
   personId: number;
   title: string;
   startsOn: string;
@@ -51,6 +53,7 @@ export function planningTrainingsByPerson(
     for (const item of items) {
       const previous = latest.get(item.title);
       if (previous && daysBetween(previous.endsOn, item.startsOn) <= 1) {
+        previous.sourceIds = [...new Set([...(previous.sourceIds ?? [previous.id]), ...(item.sourceIds ?? [item.id])])];
         if (previous.endsOn < item.endsOn) previous.endsOn = item.endsOn;
       } else {
         const run = { ...item };

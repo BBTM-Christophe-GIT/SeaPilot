@@ -9,12 +9,36 @@ const input: HrActionInput = {
 };
 
 describe('RH shared action planning', () => {
-  it('requires a real booking date and place, keeping the deadline distinct', () => {
+  it('requires a real booking date and place for a medical visit, keeping the deadline distinct', () => {
     expect(hrActionIssues(input, '2026-11-01')).toEqual([]);
     expect(hrActionIssues({ ...input, scheduledOn: '', location: '' }, '2026-11-01')).toEqual([
       'Renseignez la date du rendez-vous.', 'Renseignez le lieu ou l’organisme.',
     ]);
     expect(hrActionIssues({ ...input, scheduledOn: '2026-02-30' }, '2026-11-01')).toContain('Saisissez une date valide.');
+  });
+
+  it.each(['training', 'certificate'] as const)('saves a dated %s without a location and counts it through its last day', async (kind) => {
+    const appointment = { ...input, kind, scheduledEndOn: '2026-11-18', location: '   ' };
+    expect(hrActionIssues(appointment)).toEqual([]);
+    expect(hrActionIssues({ ...appointment, scheduledOn: '', scheduledEndOn: '' })).toEqual(['Renseignez la date du rendez-vous.']);
+    expect(hrActionIssues({ ...appointment, location: 'x'.repeat(501) })).toContain('Limitez le lieu ou l’organisme à 500 caractères.');
+    const insert = vi.fn((row: Record<string, unknown>) => ({
+      select: () => ({ single: async () => ({ data: { id: 8, ...row }, error: null }) }),
+    }));
+    const saved = await saveHrAction({ from: () => ({ insert }) } as unknown as SupabaseClient, appointment);
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ kind, location: '', scheduled_on: '2026-11-16' }));
+    expect(saved.location).toBe('');
+    expect(hrActionIsBooked(saved, '2026-11-18')).toBe(true);
+    expect(hrActionIsBooked(saved, '2026-11-19')).toBe(false);
+    expect(hrActionIsBooked({ ...saved, status: 'cancelled' }, '2026-11-16')).toBe(false);
+  });
+
+  it('keeps the location requirement for planned medical visits and annual reviews', () => {
+    for (const kind of ['medical_visit', 'annual_review'] as const) {
+      const appointment = { ...input, id: 7, kind, location: '  ' };
+      expect(hrActionIssues(appointment)).toEqual(['Renseignez le lieu ou l’organisme.']);
+      expect(hrActionIsBooked(appointment, '2026-11-01')).toBe(false);
+    }
   });
 
   it('accepts single-day and inclusive multi-day bookings, rejecting invalid ranges', () => {

@@ -82,6 +82,39 @@ describe('RH action planning panel', () => {
     expect(onChange).toHaveBeenCalledOnce();
   });
 
+  it('accepts a booking without a venue and lets the manager add or clear it later', async () => {
+    vi.mocked(saveHrAction).mockImplementation(async (_client, input) => ({ ...input, id: 9 }));
+    render(<HrActionPlanningPanel client={client} personId={2} personName="Pierre" canEdit />);
+    await screen.findByText('Aucun rendez-vous renseigné');
+    fireEvent.click(screen.getByRole('button', { name: 'Planifier une action' }));
+    const kind = screen.getByLabelText('Type d’action');
+    const location = screen.getByLabelText('Lieu / organisme');
+    expect(kind).toHaveValue('certificate');
+    expect(location).not.toBeRequired();
+    fireEvent.change(kind, { target: { value: 'medical_visit' } });
+    expect(location).toBeRequired();
+    fireEvent.change(kind, { target: { value: 'training' } });
+    expect(location).not.toBeRequired();
+    expect(location).toHaveAttribute('placeholder', expect.stringContaining('Facultatif'));
+    fireEvent.change(screen.getByLabelText('Intitulé'), { target: { value: 'Stage radar' } });
+    fireEvent.change(screen.getByLabelText('Date de début du rendez-vous'), { target: { value: '2027-01-04' } });
+    const save = () => fireEvent.click(screen.getByRole('button', { name: 'Enregistrer et partager' }));
+    const edit = () => fireEvent.click(screen.getByRole('button', { name: 'Modifier l’action Stage radar' }));
+    save();
+    expect(await screen.findByText('Lieu à préciser')).toBeVisible();
+    expect(saveHrAction).toHaveBeenLastCalledWith(client, expect.objectContaining({ kind: 'training', location: '' }), undefined);
+    edit();
+    fireEvent.change(screen.getByLabelText('Lieu / organisme'), { target: { value: 'Cherbourg' } });
+    save();
+    expect(await screen.findByText('Cherbourg')).toBeVisible();
+    edit();
+    expect(screen.getByLabelText('Lieu / organisme')).toHaveValue('Cherbourg');
+    fireEvent.change(screen.getByLabelText('Lieu / organisme'), { target: { value: '' } });
+    save();
+    expect(await screen.findByText('Lieu à préciser')).toBeVisible();
+    expect(saveHrAction).toHaveBeenLastCalledWith(client, expect.objectContaining({ location: '' }), 9);
+  });
+
   it('edits a saved period into a single day while retaining the actual completion date', async () => {
     vi.mocked(fetchHrActions).mockResolvedValue([{ id: 8, personId: 2, documentId: null, kind: 'training', title: 'Stage',
       status: 'completed', dueOn: '', scheduledOn: '2024-12-28', scheduledEndOn: '2025-01-02', completedOn: '2025-01-03',

@@ -9,6 +9,9 @@ import { buildPlanningCrewBalanceDays, type PlanningCrewBalanceCheckpoint } from
 import { fetchPlanningCrewBalances, savePlanningCrewBalance } from './planningCrewBalanceQueries';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { PlanningColumnHighlights } from './PlanningColumnHighlights';
+import { PlanningTrainingDialog, type TrainingSelection } from './PlanningTrainingCells';
+import { planningTrainingLayout, type TrainingConflict } from './planningTrainingLayout';
+import { removePlanningTrainingSeaDays } from './planningTrainingRemoval';
 import { PlanningGenericCrewTimelineRow } from './PlanningGenericCrewTimelineRow';
 import { resolveGenericCrewRow, saveGenericCrewRow, type GenericCrewRow } from './planningGenericCrew';
 import './planningProjectView.css';
@@ -84,6 +87,7 @@ import {
   isPlanningPersonEmployedDuring,
   isSedentaryPlanningFunction,
   normalizePlanningText,
+  planningPersonLookup,
   planningEmploymentPeriodsDuring,
   planningReferenceMonthLabel,
   planningReferenceMonthRange,
@@ -92,6 +96,7 @@ import {
   timelineRange,
   type PlanningCrewEvent,
   type PlanningControlResult,
+  type PlanningTrainingAlert,
   type PlanningFilters,
 } from './planningModel';
 import { addPlanningDays, daysBetween, formatPlanningDate, formatPlanningDateTime, planningLocalDateTimeToUtc, startOfPlanningWeek, todayPlanningDate, utcToPlanningLocalDateTime } from './planningDates';
@@ -682,6 +687,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
   const [isCalendarPanning, setIsCalendarPanning] = useState(false);
   const [gridClipboard, setGridClipboard] = useState<PlanningGridClipboard | null>(null);
   const [gridConflictForm, setGridConflictForm] = useState<PlanningGridConflictForm | null>(null);
+  const [selectedTraining, setSelectedTraining] = useState<TrainingSelection | null>(null);
   const [absences, setAbsences] = useState<PlanningAbsenceRecord[]>(() => previewMode ? previewAbsences : []);
   const [serviceProviders, setServiceProviders] = useState<PlanningServiceProvider[]>(() => previewMode ? previewVisitData.providers : []);
   const [vesselVisits, setVesselVisits] = useState<PlanningVesselVisit[]>(() => previewMode ? previewVisitData.visits : []);
@@ -1577,6 +1583,31 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
       setStatusMessage(`${targets.length} case${targets.length > 1 ? 's' : ''} ${gridClipboard.mode === 'cut' ? 'déplacée' : 'copiée'}${targets.length > 1 ? 's' : ''}.`);
     } catch (error) {
       setErrorMessage(planningErrorMessage(error, `Impossible de ${gridClipboard.mode === 'cut' ? 'déplacer' : 'copier'} les cases.`));
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  function showTrainingAlert({ training, person, vessel }: PlanningTrainingAlert) {
+    const { resolvePersonId } = planningPersonLookup(planningData.people);
+    const events = allPlanningCrewEvents.filter(event => resolvePersonId(event) === training.personId && event.vessel === vessel);
+    const [cell] = planningTrainingLayout(timelineDays, events, [training], [], false).cells;
+    if (cell) setSelectedTraining({ training, person, conflicts: cell.conflicts });
+  }
+
+  async function removeTrainingConflicts(conflicts: TrainingConflict[]) {
+    if (!selectedTraining || !canEditPlanning || isSaving || previewMode) throw new Error('Action indisponible.');
+    setIsSaving(true);
+    setErrorMessage(null);
+    try {
+      await removePlanningTrainingSeaDays(effectiveClient, selectedTraining.training, conflicts);
+      setSelectedGridCells(new Map());
+      setGridClipboard(null);
+      setBalanceRevision(value => value + 1);
+      // A split may change assignments, imported periods and the IDs on daily notes.
+      const refreshed = await loadPlanning();
+      setStatusMessage(refreshed ? 'Affectation « En Mer » supprimée sur les jours en conflit. Formation conservée.'
+        : 'Suppression enregistrée. Actualisez le planning pour voir les changements.');
     } finally {
       setIsSaving(false);
     }
@@ -2668,6 +2699,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
 
   useEffect(() => {
     const handleGridShortcut = (event: KeyboardEvent) => {
+      if (selectedTraining) return;
       const target = event.target;
       if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
       const key = event.key.toLowerCase();
@@ -3009,6 +3041,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
                     onOpen={openEvent}
                     onResize={(event, edge, delta) => void resizeEvent(event, edge, delta)}
                     onEditDayState={openDayState}
+                    onShowTraining={setSelectedTraining}
                     onConflictCellClick={!isSaving ? openPlanningGridConflict : undefined}
                     onGridCellClick={selectPlanningGridCell}
                     onEmptyGridCellDoubleClick={(cell) => void colorPlanningGridCell(cell)}
@@ -3033,6 +3066,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
                   onEmptyGridCellDoubleClick={(cell) => void colorPlanningGridCell(cell)}
                   onInitializeBalance={canEditPlanning && (balancesLoaded || previewMode) && lane.personId !== null ? () => setBalancePerson({ id: lane.personId!, name: lane.label }) : undefined}
                   onEditDayState={openDayState}
+                  onShowTraining={setSelectedTraining}
                   onConflictCellClick={!isSaving ? openPlanningGridConflict : undefined}
                   onGridCellClick={selectPlanningGridCell}
                   selectedGridCells={selectedGridCells}
@@ -3067,7 +3101,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
           {isOperationalPanelOpen ? (
             <>
               <header className="planning-side-heading"><div><Wrench aria-hidden="true" size={19} /><span><small>Suivi opérationnel</small><strong>{SIDE_TABS.find((tab) => tab.key === sideTab)?.label}</strong></span></div><button aria-label="Fermer le suivi opérationnel" onClick={() => setIsOperationalPanelOpen(false)} type="button"><X aria-hidden="true" size={18} /></button></header>
-              <PlanningSideContent historyLoading={isHistoryLoading} billableProjects={billableProjects} certificateAlerts={certificateAlerts} editable={canEditPlanning} hrAlerts={hrAlerts} onChangeProjectStatus={changeProjectStatus} onOpenHandover={(handover) => openHandover(handover)} onOpenConflictCenter={() => openP12()} onOpenPendingAbsence={(absence) => openP12({ tab: 'absences', absenceId: absence.id, requestedOnly: true })} overview={overview} pendingAbsences={pendingAbsences} pendingMutationId={pendingMutationId} planningControls={planningControls} sideTab={sideTab} unassignedPeople={unassignedPeople} />
+              <PlanningSideContent onTrainingAlert={showTrainingAlert} historyLoading={isHistoryLoading} billableProjects={billableProjects} certificateAlerts={certificateAlerts} editable={canEditPlanning} hrAlerts={hrAlerts} onChangeProjectStatus={changeProjectStatus} onOpenHandover={(handover) => openHandover(handover)} onOpenConflictCenter={() => openP12()} onOpenPendingAbsence={(absence) => openP12({ tab: 'absences', absenceId: absence.id, requestedOnly: true })} overview={overview} pendingAbsences={pendingAbsences} pendingMutationId={pendingMutationId} planningControls={planningControls} sideTab={sideTab} unassignedPeople={unassignedPeople} />
             </>
           ) : (
             <>
@@ -3089,6 +3123,11 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
           setStatusMessage('Solde enregistré en fin de journée. Le calcul commence le lendemain.');
         }} /> : null}
       {gridConflictForm ? <PlanningGridConflictDialog form={gridConflictForm} isSaving={isSaving} onClose={() => setGridConflictForm(null)} onResolve={(event) => void resolvePlanningGridConflict(event)} /> : null}
+      {selectedTraining && <PlanningTrainingDialog selected={selectedTraining} isSaving={isSaving}
+        client={!previewMode && outletContext?.visibleModules?.some(module => module.key === 'humanResources') ? effectiveClient : null}
+        onClose={() => setSelectedTraining(null)}
+        onOpen={canEditPlanning ? openEvent : undefined} onEditDay={canEditPlanning ? openDayState : undefined}
+        onRemove={canEditPlanning && !previewMode ? removeTrainingConflicts : undefined} />}
       {eligiblePeopleDialog ? <PlanningEligiblePeopleDialog error={errorMessage} isSaving={isSaving} onAdd={(person) => void addEligiblePersonToBoard(person)} onAddGeneric={(label) => void addGenericPersonToBoard(label)} onClose={() => setEligiblePeopleDialog(null)} pendingId={pendingMutationId} people={eligibleBoardPeople} referenceMonthLabel={referenceMonthLabel} state={eligiblePeopleDialog} /> : null}
       {touchPersonDrag ? <div aria-hidden="true" className="planning-touch-drag-ghost" style={{ left: touchPersonDrag.x + 14, top: touchPersonDrag.y + 14 }}><GripVertical size={16} /><span>{formatPlanningPerson(touchPersonDrag.person)}</span></div> : null}
 
@@ -3517,7 +3556,8 @@ function PlanningUnassignedPeopleList({ people, editable, pendingId, onPointerDo
   );
 }
 
-function PlanningSideContent({ sideTab, historyLoading, certificateAlerts, hrAlerts, overview, planningControls, unassignedPeople, billableProjects, pendingAbsences, editable, pendingMutationId, onChangeProjectStatus, onOpenPendingAbsence, onOpenHandover, onOpenConflictCenter }: {
+function PlanningSideContent({ onTrainingAlert, sideTab, historyLoading, certificateAlerts, hrAlerts, overview, planningControls, unassignedPeople, billableProjects, pendingAbsences, editable, pendingMutationId, onChangeProjectStatus, onOpenPendingAbsence, onOpenHandover, onOpenConflictCenter }: {
+  onTrainingAlert: (alert: PlanningTrainingAlert) => void;
   sideTab: SideTab;
   historyLoading: boolean;
   certificateAlerts: ReturnType<typeof buildPlanningCertificateAlerts>;
@@ -3600,7 +3640,18 @@ function PlanningSideContent({ sideTab, historyLoading, certificateAlerts, hrAle
     return <PlanningHistoryList overview={overview} />;
   }
   const alerts = sideTab === 'alerts' ? hrAlerts : certificateAlerts;
-  return <div className="planning-side-list">{alerts.length ? alerts.map((alert) => <article className="planning-side-item" key={alert.id}><div><strong>{alert.title}</strong><span className={`planning-side-badge is-${alert.tone}`}>{alert.statusLabel}</span></div><p>{alert.subtitle} · {formatPlanningDate(alert.date)}</p>{alert.vesselName ? <p>Navire · {alert.vesselName}</p> : null}</article>) : <PlanningEmptySide text={sideTab === 'alerts' ? 'Aucune échéance RH proche.' : 'Aucune alarme certificat.'} />}</div>;
+  return <div className="planning-side-list">{alerts.length ? alerts.map((alert) => {
+    const { trainingConflict } = alert;
+    const content = <>
+      <div><strong>{alert.title}</strong><span className={`planning-side-badge is-${alert.tone}`}>{alert.statusLabel}</span></div>
+      <p>{alert.subtitle} · {formatPlanningDate(alert.date)}</p>
+      {alert.vesselName ? <p>Navire · {alert.vesselName}</p> : null}
+    </>;
+    return trainingConflict
+      ? <button className="planning-side-item is-training-alert" key={alert.id} type="button" aria-haspopup="dialog"
+          onClick={() => onTrainingAlert(trainingConflict)}>{content}</button>
+      : <article className="planning-side-item" key={alert.id}>{content}</article>;
+  }) : <PlanningEmptySide text={sideTab === 'alerts' ? 'Aucune échéance RH proche.' : 'Aucune alarme certificat.'} />}</div>;
 }
 
 function PlanningEmptySide({ text }: { text: string }) {

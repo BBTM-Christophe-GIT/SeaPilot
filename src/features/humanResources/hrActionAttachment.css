@@ -1,0 +1,8 @@
+.hr-actions__attachment > button {
+  max-width: 100%;
+  font-size: var(--sp-subtitle-size);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.hr-actions__attachment > button svg { flex: none; }

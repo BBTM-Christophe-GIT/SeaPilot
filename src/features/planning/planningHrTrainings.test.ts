@@ -42,9 +42,12 @@ describe('HR training appointments', () => {
     const other = { ...next, id: 6, title: 'Stage radio' };
     const colleague = { ...next, id: 7, personId: 10 };
     const grouped = planningTrainingsByPerson([overlap, later, other, colleague, next, first], range, filters);
-    expect(grouped.get(9)).toEqual([{ ...first, endsOn: '2026-08-04' }, other, later]);
+    expect(grouped.get(9)).toEqual([{ ...first, endsOn: '2026-08-04', sourceIds: [2, 3, 4] }, other, later]);
     expect(grouped.get(10)).toEqual([colleague]);
     expect(first.endsOn).toBe('2026-07-31');
+    expect(first).not.toHaveProperty('sourceIds');
+    const regrouped = planningTrainingsByPerson([...(grouped.get(9) ?? []), next], range, filters);
+    expect(regrouped.get(9)).toEqual(grouped.get(9));
     expect(planningTrainingsByPerson([first, later], range, filters).get(9)).toEqual([later]);
   });
 });

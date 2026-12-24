@@ -109,6 +109,14 @@ begin
     foreign_vessel::text, '{"humanResources":{"score":null,"people":0}}'::jsonb
   ), format('Unexpected HR aggregates for the two watches, empty dossiers or other tenant: %s', result);
 
+  update public.hr_action_plans set location='' where person_id=south_crew and kind='training';
+  assert private.radar_hr_scores(company, array[crew_vessel], today)->crew_vessel::text = result->crew_vessel::text,
+    'A booked training still counts when the location is unknown';
+  update public.hr_action_plans set kind='certificate' where person_id=south_crew and kind='training';
+  assert private.radar_hr_scores(company, array[crew_vessel], today)->crew_vessel::text = result->crew_vessel::text,
+    'A booked certificate still counts when the location is unknown';
+  update public.hr_action_plans set kind='training' where person_id=south_crew and kind='certificate';
+
   -- The start, not the end, must meet the deadline. The booking stays active
   -- through the last day, including when it has already been in progress.
   update public.hr_action_plans set scheduled_on=today-2, scheduled_end_on=today, due_on=today-2

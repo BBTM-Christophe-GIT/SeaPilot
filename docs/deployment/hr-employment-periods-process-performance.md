@@ -49,7 +49,7 @@ L’évolution des effectifs conserve le choix de l’année, le détail du turn
 
 **À revalider** conserve la même définition : documents échus ou à renouveler. Le total est désormais explicitement égal à **Certificats + Visites médicales + Autres documents**. Ce dernier sous-total, affiché lorsqu’il est non nul, comprend les documents administratifs ; ils ne sont pas reclassés artificiellement en certificats. Les documents échus restent également présents dans l’indicateur Urgent.
 
-Le suivi partagé des rendez-vous et actions RH s’affiche sous la fiche sélectionnée. Une planification porte sa date et son lieu et reste distincte de la conformité d’un document ou de la réalisation effective d’une action. Les entretiens s’appuient sur le module Entretiens et son état réel, et non sur une échéance documentaire utilisée comme preuve de réalisation.
+Le suivi partagé des rendez-vous et actions RH s’affiche dans la fiche sélectionnée. Une planification porte sa date et reste distincte de la conformité d’un document ou de la réalisation effective d’une action. Le lieu est facultatif pour les formations et les brevets ou certificats. Les entretiens s’appuient sur le module Entretiens et son état réel.
 
 Les liens du radar peuvent cibler `/modules/humanResources?person=ID&document=ID&actions=1`. La personne est recherchée dans les données autorisées, le document est mis en évidence et le suivi des actions est amené à l’écran. Les règles de visibilité continuent de s’appliquer.
 

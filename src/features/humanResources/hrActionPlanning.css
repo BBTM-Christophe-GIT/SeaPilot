@@ -147,14 +147,6 @@
 .hr-actions__wide { grid-column: 1 / -1; }
 .hr-actions__form-buttons { justify-content: flex-end; }
 
-.hr-actions__attachment > button {
-  max-width: 100%;
-  font-size: var(--sp-subtitle-size);
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.hr-actions__attachment > button svg { flex: none; }
 .hr-actions__error {
   padding: var(--sp-space-3);
   color: var(--sp-danger);

@@ -130,3 +130,23 @@
   background: var(--sp-surface);
   color: var(--sp-text);
 }
+
+.planning-training-warning > button,
+.planning-training-confirm > div {
+  margin-top: var(--sp-space-3);
+}
+.planning-training-confirm > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-2);
+}
+.planning-training-confirm > p { color: var(--sp-text); }
+.planning-training-warning .form-error { color: var(--sp-danger); }
+button.planning-side-item.is-training-alert {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+button.planning-side-item.is-training-alert:hover { border-color: var(--sp-primary); }
+button.planning-side-item.is-training-alert:focus-visible { outline: 2px solid var(--sp-primary); outline-offset: -2px; }

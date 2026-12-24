@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { addPlanningDays, formatPlanningDate, todayPlanningDate } from './planningDates';
 import { buildPlanningTimeline, type PlanningCrewEvent } from './planningModel';
 import { PlanningCrewTimelineRow } from './PlanningTimeline';
+import { PlanningTrainingDialog, type TrainingSelection } from './PlanningTrainingCells';
 import { planningTrainingLayout, trainingConflictPeriods } from './planningTrainingLayout';
 import type { PlanningHrDocumentRecord } from './planningQueries';
 
@@ -95,6 +96,7 @@ describe('crew daily status rendering', () => {
     render(<PlanningCrewTimelineRow
       lane={{ key: 'person-15', label: event.person, detail: '', personId: 15, vesselId: 13,
         vessel: event.vessel, watchGroup: '', events: [event], hrTrainings: [course] }}
+      onShowTraining={vi.fn()}
       days={days} dayWidth={52} editable pendingId={null} selectedId={null}
       conflictDatesByEvent={new Map()} onCreate={vi.fn()} onMove={vi.fn()} onOpen={vi.fn()} onResize={vi.fn()} onSelect={vi.fn()} />);
     const target = screen.getByRole('button', { name: /Formation · CFBS/ });
@@ -106,12 +108,14 @@ describe('crew daily status rendering', () => {
 
   it('marks only the effective sea days and keeps the intervening rest day for a read-only user', async () => {
     const user = userEvent.setup();
+    const show = vi.fn<(selected: TrainingSelection) => void>();
     const assignment = { ...event, vessel: 'COTENTIN', status: 'En Mer', startsOn: '2026-09-04', endsOn: '2026-09-06',
       dailyStatuses: { '2026-09-05': 'Repos' } };
     const course = { id: 8, personId: 15, title: 'CFBS', startsOn: '2026-09-03', endsOn: '2026-09-07', status: 'Formation' } as const;
     const { container } = render(<PlanningCrewTimelineRow
       lane={{ key: 'person-15', label: event.person, detail: '', personId: 15, vesselId: 13,
         vessel: assignment.vessel, watchGroup: '', events: [assignment], hrTrainings: [course] }}
+      onShowTraining={show}
       days={days} dayWidth={52} editable={false} pendingId={null} selectedId={null}
       conflictDatesByEvent={new Map()} onCreate={vi.fn()} onMove={vi.fn()} onOpen={vi.fn()} onResize={vi.fn()} onSelect={vi.fn()} />);
     const button = screen.getByRole('button', { name: /Formation · CFBS.*Conflit/ });
@@ -123,6 +127,8 @@ describe('crew daily status rendering', () => {
     expect(container.querySelectorAll('.planning-crew-bar')).toHaveLength(1);
     expect(container.querySelector('.planning-crew-bar')).toHaveAccessibleName(/Repos/);
     await user.click(button);
+    render(<PlanningTrainingDialog selected={show.mock.calls[0][0]} onClose={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: /Supprimer « En Mer »/ })).toBeNull();
     expect(screen.getByText('En Mer · COTENTIN le 04/09/2026')).toBeVisible();
     expect(screen.getByText('En Mer · COTENTIN le 06/09/2026')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Ouvrir l’affectation' })).toBeNull();
@@ -136,6 +142,7 @@ describe('crew daily status rendering', () => {
     const { container } = render(<PlanningCrewTimelineRow
       lane={{ key: 'person-15', label: event.person, detail: '', personId: 15, vesselId: 13,
         vessel: event.vessel, watchGroup: '', events: [], hrTrainings }}
+      onShowTraining={vi.fn()}
       days={visibleDays} dayWidth={52} editable pendingId={null} selectedId={null}
       conflictDatesByEvent={new Map()} onCreate={vi.fn()} onMove={vi.fn()} onOpen={vi.fn()} onResize={vi.fn()} onSelect={vi.fn()} />);
     expect(screen.getByText('Stage radar').closest('button')).toHaveStyle({ gridRow: '1', gridColumn: '2 / span 2' });

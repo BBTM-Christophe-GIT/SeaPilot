@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { CalendarClock, CheckCircle2, MapPin, Paperclip, Pencil, Plus, X } from 'lucide-react';
+import { CalendarClock, CheckCircle2, MapPin, Pencil, Plus, X } from 'lucide-react';
 import { AttachmentField } from '../../components/AttachmentField';
+import { HrActionAttachment } from './HrActionAttachment';
 import type { HrDocumentRecord } from './peopleQueries';
 import {
-  downloadHrActionAttachment, fetchHrActions, fetchHrReviewAppointments, saveHrAction, hrActionIssues, hrActionIsOverdue, hrActionToday,
-  HR_ACTION_KIND_LABELS, HR_ACTION_STATUS_LABELS,
+  fetchHrActions, fetchHrReviewAppointments, saveHrAction, hrActionIssues, hrActionIsOverdue, hrActionToday,
+  hrActionRequiresLocation, HR_ACTION_KIND_LABELS, HR_ACTION_STATUS_LABELS,
 } from './hrActionPlanning';
 import type { HrActionInput, HrActionRecord, HrActionKind, HrActionStatus, HrReviewAppointment } from './hrActionPlanning';
 import './hrActionPlanning.css';
@@ -39,29 +40,6 @@ function appointmentLabel({ scheduledOn, scheduledEndOn }: HrActionRecord) {
   return `Rendez-vous le ${formatDate(scheduledOn)}`;
 }
 
-function ActionAttachment({ client, path, name }: { client: SupabaseClient; path: string; name: string }) {
-  const [state, setState] = useState<'idle' | 'downloading' | 'failed'>('idle');
-
-  async function download() {
-    if (state === 'downloading') return;
-    setState('downloading');
-    try {
-      await downloadHrActionAttachment(client, path, name);
-      setState('idle');
-    } catch {
-      setState('failed');
-    }
-  }
-
-  return <div className="hr-actions__attachment">
-    <button className="sp-button sp-button--secondary" type="button" onClick={download}
-      aria-disabled={state === 'downloading'} aria-busy={state === 'downloading'} aria-label={`Télécharger ${name}`}>
-      <Paperclip aria-hidden="true" size={16} /><span>{state === 'downloading' ? 'Téléchargement…' : name}</span>
-    </button>
-    {state === 'failed' && <p className="hr-actions__error" role="alert">Impossible de télécharger la pièce jointe. Réessayez.</p>}
-  </div>;
-}
-
 export function HrActionPlanningPanel({ client, personId, personName, documents = [], canEdit, onChange }: Props) {
   const [actions, setActions] = useState<HrActionRecord[]>([]);
   const [reviews, setReviews] = useState<HrReviewAppointment[]>([]);
@@ -76,6 +54,7 @@ export function HrActionPlanningPanel({ client, personId, personName, documents 
   const formTrigger = useRef<HTMLButtonElement>(null);
   const firstField = useRef<HTMLSelectElement>(null);
   const formOpen = Boolean(form && canEdit);
+  const locationRequired = form && hrActionRequiresLocation(form);
 
   useEffect(() => {
     let active = true;
@@ -179,7 +158,7 @@ export function HrActionPlanningPanel({ client, personId, personName, documents 
           {action.dueOn ? <small>Échéance : {formatDate(action.dueOn)}</small> : null}
           {action.notes ? <p className="hr-actions__notes">{action.notes}</p> : null}
           {client && action.attachmentPath && action.attachmentName && (
-            <ActionAttachment key={action.attachmentPath} client={client} path={action.attachmentPath} name={action.attachmentName} />
+            <HrActionAttachment key={action.attachmentPath} client={client} path={action.attachmentPath} name={action.attachmentName} />
           )}
         </div>
         {canEdit && action.kind !== 'annual_review' ? <button className="hr-actions__edit" aria-label={`Modifier l’action ${action.title}`} type="button"
@@ -203,7 +182,11 @@ export function HrActionPlanningPanel({ client, personId, personName, documents 
             value={form.scheduledEndOn ?? ''} onChange={(event) => update('scheduledEndOn', event.target.value)} />
         </label>
         <span className="hr-actions__hint hr-actions__wide" id="hr-action-end-hint">Pour un rendez-vous d’une seule journée, laissez la date de fin vide.</span>
-        <label>Lieu / organisme<input value={form.location} required={form.status === 'planned'} maxLength={500} onChange={(event) => update('location', event.target.value)} placeholder="Centre de formation, port, visioconférence…" /></label>
+        <label>Lieu / organisme
+          <input value={form.location} required={Boolean(locationRequired)} maxLength={500}
+            onChange={(event) => update('location', event.target.value)}
+            placeholder={locationRequired ? 'Centre, port, visioconférence…' : 'Facultatif · Centre de formation, port…'} />
+        </label>
         {form.status === 'completed' ? <label>Date de réalisation<input type="date" required max={hrActionToday()} value={form.completedOn} onChange={(event) => update('completedOn', event.target.value)} /></label> : null}
         <label>Responsable du suivi<input value={form.ownerName} maxLength={200} onChange={(event) => update('ownerName', event.target.value)} /></label>
         <label className="hr-actions__wide">Informations pour l’équipe<textarea value={form.notes} rows={3} maxLength={10000} onChange={(event) => update('notes', event.target.value)} placeholder="Inscription confirmée, convocation attendue, contact…" /></label>
