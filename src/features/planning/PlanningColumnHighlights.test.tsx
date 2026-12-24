@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { PlanningColumnHighlights } from './PlanningColumnHighlights';
+import { PlanningOfficeHolidayContext } from './usePlanningOfficeHolidays';
 import { buildPlanningTimeline } from './planningModel';
 import { addPlanningDays, formatPlanningDate } from './planningDates';
 
@@ -10,6 +11,37 @@ const props = { days, today: '2026-09-26', label: 'Marins' };
 const band = { id: 8, label: 'Fermeture de la société', startsOn: days[1].date, endsOn: days[4].date, revision: 1 };
 
 describe('Planning column highlights', () => {
+  it('shares the collective header with a holiday without hiding or changing a collective action', async () => {
+    const user = userEvent.setup();
+    const holiday = { date: days[2].date, column: 4, title: 'Fête nationale' };
+    const edit = vi.fn();
+    const oneDay = { ...band, endsOn: band.startsOn };
+    const renderHeader = (bands: typeof band[]) => (
+      <PlanningOfficeHolidayContext.Provider value={{ dates: [holiday], isOffice: () => true }}>
+        <PlanningColumnHighlights {...props} collectiveBands={bands} onEditCollectiveBand={edit}>
+          Planning
+        </PlanningColumnHighlights>
+      </PlanningOfficeHolidayContext.Provider>
+    );
+    const { container, rerender } = render(renderHeader([]));
+    const heading = screen.getByText('Statut collectif');
+    const title = screen.getByText(holiday.title).closest<HTMLElement>('.planning-holiday-label')!;
+    expect(title).toHaveStyle({ gridColumn: '4' });
+    expect(title.style.getPropertyValue('--planning-label-days')).toBe('5');
+    expect(heading.parentElement).toContainElement(screen.getByText(holiday.title));
+    expect(container.querySelector('.planning-column-highlights')).not.toHaveClass('has-collective-bands');
+    rerender(renderHeader([oneDay]));
+    expect(title.style.getPropertyValue('--planning-label-days')).toBe('1');
+    const action = screen.getByRole('button', { name: /Modifier le statut collectif/ });
+    expect(action).not.toHaveClass('is-single-day');
+    rerender(renderHeader([band]));
+    expect(action).toHaveClass('has-holiday');
+    expect(action).toHaveStyle({ gridColumn: '3 / span 4' });
+    expect(screen.getByText(holiday.title).parentElement).toHaveClass('is-shared');
+    await user.click(action);
+    expect(edit).toHaveBeenCalledWith(band);
+  });
+
   it('clips collective bands to the visible days and hides the header for out-of-range bands', () => {
     const before = { ...band, startsOn: addPlanningDays(days[0].date, -12), endsOn: days[1].date };
     const after = { ...band, id: 9, startsOn: days[5].date, endsOn: addPlanningDays(days[6].date, 3) };

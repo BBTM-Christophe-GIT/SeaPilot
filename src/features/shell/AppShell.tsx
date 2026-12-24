@@ -98,7 +98,9 @@ export interface AppShellOutletContext {
   setLiftingVesselId?: (id: number) => void;
 }
 
-const NAVIGATION_FAMILIES: AppModule['family'][] = [
+type SidebarFamily = Exclude<AppModule['family'], 'Administration'>;
+
+const NAVIGATION_FAMILIES: SidebarFamily[] = [
   'Accueil',
   'QHSE',
   'Registres',
@@ -110,10 +112,9 @@ const NAVIGATION_FAMILIES: AppModule['family'][] = [
   'Ressources Humaines',
   'Maintenance',
   'Bibliothèque Réglementaire',
-  'Administration',
 ];
 
-const FAMILY_ICONS: Record<AppModule['family'], LucideIcon> = {
+const FAMILY_ICONS: Record<SidebarFamily, LucideIcon> = {
   Accueil: Home,
   QHSE: ShieldCheck,
   Registres: BookOpenCheck,
@@ -125,10 +126,9 @@ const FAMILY_ICONS: Record<AppModule['family'], LucideIcon> = {
   'Ressources Humaines': Users,
   Maintenance: Wrench,
   'Bibliothèque Réglementaire': BookOpen,
-  Administration: Settings,
 };
 
-const FAMILY_THEME_KEYS: Record<AppModule['family'], string> = {
+const FAMILY_THEME_KEYS: Record<SidebarFamily, string> = {
   Accueil: 'home',
   QHSE: 'qhse',
   Registres: 'registers',
@@ -140,7 +140,6 @@ const FAMILY_THEME_KEYS: Record<AppModule['family'], string> = {
   'Ressources Humaines': 'human-resources',
   Maintenance: 'maintenance',
   'Bibliothèque Réglementaire': 'regulatory',
-  Administration: 'administration',
 };
 
 const MODULE_ICONS: Record<ModuleKey, LucideIcon> = {
@@ -493,6 +492,7 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
   const liftingSection = requestedModule?.key === 'lifting' ? LIFTING_SECTIONS.find((section) => location.pathname.replace(/\/+$/, '').endsWith(`/${section.path}`)) : undefined;
   const isManualPage = location.pathname === '/manual' || location.pathname.startsWith('/manual/');
   const activeVisibleModules = useMemo(() => fleetWorkspaceNavigation(visibleModules), [visibleModules]);
+  const adminModule = activeVisibleModules.find(module => module.key === 'admin' && module.navigationKind !== 'hidden');
   const canOpenRegulatoryLibrary = activeVisibleModules.some((module) => module.key === 'regulatoryLibrary');
   const canCreateQuotes = roles.some((role) => role === 'admin' || role === 'direction');
   const canOpenTowingPlan = !previewMode && !rolesOverride && Boolean(sessionUserId)
@@ -862,13 +862,24 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
             <Link
               aria-label="Manuel d’utilisation"
               aria-current={isManualPage ? 'page' : undefined}
-              className="topbar-icon-button topbar-manual-link"
+              className="topbar-icon-button topbar-shortcut-link"
               onClick={() => { setIsNotificationsOpen(false); setIsUserMenuOpen(false); }}
               title="Manuel d’utilisation"
               to="/manual"
             >
               <CircleHelp aria-hidden="true" size={19} />
             </Link>
+            {adminModule && (
+              <NavLink
+                aria-label={adminModule.label}
+                className="topbar-icon-button topbar-shortcut-link topbar-admin-link"
+                onClick={() => { setIsNotificationsOpen(false); setIsUserMenuOpen(false); }}
+                title={adminModule.label}
+                to={`/modules/${adminModule.key}`}
+              >
+                <Settings aria-hidden="true" size={20} />
+              </NavLink>
+            )}
             <div className="user-menu">
               <button
                 aria-expanded={isUserMenuOpen}

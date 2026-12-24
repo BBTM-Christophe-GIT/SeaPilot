@@ -347,6 +347,12 @@ html:root .app-shell .content-area {
   }
 }
 
+@media (max-width: 359px) {
+  html:root .topbar:has(.topbar-admin-link) .topbar-context > strong {
+    display: none;
+  }
+}
+
 @media (prefers-contrast: more) {
   html:root .sidebar-navigation a[aria-current="page"] {
     outline: 1px solid var(--sp-shell-accent);
