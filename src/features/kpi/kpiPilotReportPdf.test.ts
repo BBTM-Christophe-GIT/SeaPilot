@@ -7,7 +7,7 @@ const task: PilotReportTask = {
   id: 'hidden-task-identifier', title: 'Préparer un exercice', process: 'Sécurité', category: 'Prévention',
   progress: 62.5, source: 'policy', dueOn: '2026-03-16', sharedWith: ['Équipages GOURY'],
   indicators: ['Sécurité · Actions ouvertes', 'RH · Brevets'],
-  levels: [{ label: 'Niveau 1', done: true }, { label: 'Niveau 2', done: false }],
+  levelId: 'n1', levels: [{ label: 'Niveau 1', done: true }, { label: 'Niveau 2', done: false }],
 };
 const report: PilotReport = {
   year: 2026, asOf: '2026-03-04', process: 'Tous les processus', search: '', draft: false,
@@ -34,7 +34,7 @@ async function pages(input: PilotReport) {
   });
 }
 
-describe('PDF des tâches de maturité par pilote', () => {
+describe('PDF des tâches de maturité par pilote ou processus', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('sépare les pilotes, conserve les coaffectations et différencie les deux sources de progression', async () => {
@@ -63,11 +63,51 @@ describe('PDF des tâches de maturité par pilote', () => {
     const pdf = await pages(filtered);
     expect(pdf.length).toBeGreaterThan(2);
     for (const [i, page] of pdf.entries()) {
-      for (const text of ['Élodie MARTIN', 'BROUILLON', 'Avancement', 'Recherche « matériel »',
+      for (const text of ['Élodie MARTIN', 'BROUILLON', 'Avancement', 'Niveau 1 · 60 tâches', 'Recherche « matériel »',
         'Page ' + (i + 1) + ' / ' + pdf.length]) expect(page).toContain(text);
     }
     const ids = pdf.join('').match(/Tâche-\d{3}/g);
     expect(ids).toEqual(tasks.map(({ title }) => title.split(' ')[0]));
+  });
+
+  it('classe chaque fiche processus par niveau, en affichant tous les pilotes sur la même ligne', async () => {
+    const tasks = [
+      { ...task, pilots: ['Élodie MARTIN', 'Équipages GOURY'] },
+      { ...task, id: 'suivi', title: 'Effectuer le bilan', levelId: 'n2', levels: [task.levels[1]], pilots: ['Élodie MARTIN'] },
+      { ...task, id: 'autre', title: 'Réunir les pièces', levelId: '', levels: [], pilots: [] },
+    ];
+    const input: PilotReport = { ...report, groupBy: 'process', pilot: 'Élodie MARTIN',
+      groups: [{ key: 'safety', label: 'Sécurité', tasks }] };
+    expect(pilotReportFileName(input)).toBe('maturite-2026-processus-securite.pdf');
+    const pdf = await pages(input);
+    expect(pdf).toHaveLength(1);
+    const [page] = pdf;
+    expect(page).toMatch(/\(Sécurité\).*\(Élodie MARTIN\).*\(Pilotes\)/s);
+    expect(page).toContain('(Pilotes)');
+    expect(page).not.toContain('(Processus)');
+    expect(page).not.toContain('Avec Équipages GOURY');
+    expect(page.match(/\(Sécurité\)/g)).toHaveLength(1);
+    expect(page.match(/Préparer un exercice/g)).toHaveLength(1);
+    expect(page.match(/MATURITÉ DES PROCESSUS/g)).toHaveLength(1);
+    expect(page).toMatch(/Niveau 1 · 1 tâche.*Élodie MARTIN.*Équipages GOURY.*Préparer un exercice.*Catégorie · Prévention.*62,5 %/s);
+    expect(page).toMatch(/Préparer un exercice.*Niveau 2 · 1 tâche.*Effectuer le bilan.*Sans niveau · 1 tâche.*Sans pilote.*Réunir les pièces/s);
+    const multiple = { ...input, groups: [...input.groups, { key: 'q', label: 'Qualité', tasks: [tasks[1]] }] };
+    expect(pilotReportFileName(multiple)).toBe('maturite-2026-tous-les-processus.pdf');
+    const sheets = await pages(multiple);
+    expect(sheets).toHaveLength(2);
+    expect(sheets[1]).toContain('(Qualité)');
+    expect(sheets[1]).not.toContain('Préparer un exercice');
+  });
+
+  it('garde le titre d’un niveau avec sa première tâche lorsque le bas de page est trop court', async () => {
+    const simple = { ...task, indicators: [], dueOn: null, sharedWith: [], levels: [task.levels[0]] };
+    const tasks = Array.from({ length: 12 }, (_, i) => ({ ...simple, id: String(i) }));
+    tasks.push({ ...simple, id: 'suite', title: 'Revue finale', levelId: 'suivi', levels: [{ label: 'Suivi', done: false }] });
+    const pdf = await pages({ ...report, groups: [{ ...report.groups[0], tasks }] });
+    expect(pdf).toHaveLength(2);
+    expect(pdf[0]).not.toContain('Suivi · 1 tâche');
+    expect(pdf[1]).toMatch(/MATURITÉ DES PROCESSUS.*Suivi · 1 tâche.*Revue finale/s);
+    expect(pdf.join('').match(/Revue finale/g)).toHaveLength(1);
   });
 
   it('distingue les avancements inconnus de zéro et refuse un document vide', async () => {

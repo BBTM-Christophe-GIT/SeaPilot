@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, Pencil, Trash2 } from 'lucide-react';
 import { memo } from 'react';
 import { qhsePolicyOwnerLabel, qhsePolicyIndicatorIds, qhsePolicyIndicatorLabel, type QhsePolicyObjective } from '../qhsePolicy/qhsePolicyModel';
 import { qhsePolicyPercent } from '../qhsePolicy/qhsePolicyPresentation';
-import type { KpiMaturityLevel, KpiMaturityTask } from './kpiMaturity';
+import { maturityLevelIndex, type KpiMaturityLevel, type KpiMaturityTask } from './kpiMaturity';
 
 const secondary = 'sp-button sp-button--secondary';
 
@@ -121,7 +121,7 @@ export function KpiMaturityTable({ levels, tasks, processNames, editing, objecti
   groups.set('', []);
   for (const task of tasks) {
     // Each task appears once, at its first target in validation order. All cells remain editable.
-    const first = levels.find(({ id }) => task.goals.includes(id));
+    const first = levels[maturityLevelIndex(levels, task)];
     groups.get(first?.id ?? '')!.push(task);
   }
   return <div className={'kpi-maturity-table' + (levels.length > 3 ? ' is-wide' : '')}>

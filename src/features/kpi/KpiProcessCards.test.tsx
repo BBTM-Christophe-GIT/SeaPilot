@@ -25,21 +25,32 @@ function setup(canEdit = true, taskEditor = true, indicatorIds?: string[]) {
     .map((item) => ({ ...item, value: item.id === 'brevet.urgent' ? '0' : '5', detail: '' }));
   const report = buildKpiProcessReport({ year: 2026, vesselId: null, vesselName: '' }, '2026-03-10', policy, undefined, readings, [], organization,
     { ...defaultKpiMaturity(), tasks: [
-      { ...task, id: 'formation', objectiveId: objective, task: 'Former les équipages' },
+      { ...task, id: 'formation', objectiveId: objective, task: 'Former les équipages', goals: ['level3', 'level2'] },
       { ...task, id: 'exercice', task: 'Préparer un exercice' },
     ] });
   const rpc = vi.fn().mockResolvedValueOnce({ data: { vessels: [], people: [] }, error: null })
     .mockResolvedValueOnce({ data: objective, error: null });
   const onOpenTask = vi.fn();
+  const onOpenProcess = vi.fn();
   const onSaved = vi.fn();
   const saveOrganization = vi.fn();
   render(<MemoryRouter><KpiProcessCards client={{ rpc } as never} policy={policy} report={report} currentYear={2026}
-    organization={organization} onOpenTask={taskEditor ? onOpenTask : undefined} onSaved={onSaved} saveOrganization={saveOrganization} /></MemoryRouter>);
+    organization={organization} onOpenTask={taskEditor ? onOpenTask : undefined} onOpenProcess={onOpenProcess} onSaved={onSaved} saveOrganization={saveOrganization} /></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: /^Sécurité ·/ }));
-  return { onOpenTask, onSaved, saveOrganization, rpc };
+  return { onOpenTask, onOpenProcess, onSaved, saveOrganization, rpc };
 }
 
 describe('Objectifs des cartes de processus', () => {
+  it('regroupe les tâches par secteur de la jauge et ouvre le suivi du processus courant', () => {
+    const { onOpenProcess } = setup(false);
+    expect(screen.getAllByRole('heading', { level: 5, name: /^Niveau/ }).map((node) => node.textContent))
+      .toEqual(['Niveau 1', 'Niveau 2']);
+    expect(screen.getByText('Former les équipages').closest('[data-maturity-band]')).toHaveAttribute('data-maturity-band', '2');
+    expect(screen.getByText('Préparer un exercice').closest('[data-maturity-band]')).toHaveAttribute('data-maturity-band', '1');
+    fireEvent.click(screen.getByRole('button', { name: 'Suivi et PDF · Sécurité' }));
+    expect(onOpenProcess).toHaveBeenCalledWith('safety');
+  });
+
   it('donne accès aux deux tâches en lecture seule et affiche le pilote et l’échéance de l’objectif lié', () => {
     const { onOpenTask } = setup(false);
     expect(screen.getByText(/Capitaines GOURY/)).toHaveTextContent('Échéance le 12/07/2026');

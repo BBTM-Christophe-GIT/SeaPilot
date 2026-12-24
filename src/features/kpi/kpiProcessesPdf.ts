@@ -1,5 +1,5 @@
 import type { jsPDF } from 'jspdf';
-import { kpiObjectiveIndicatorLines, kpiProcessIndicatorIds, type KpiProcess } from './kpiProcessReport';
+import { kpiObjectiveIndicatorLines, kpiObjectiveLevelGroups, kpiProcessIndicatorIds, type KpiProcess } from './kpiProcessReport';
 import { kpiUnit } from './kpiProcessScores';
 import { qhsePageTitle } from './qhsePageTitle';
 import type { QhseReportDefinition } from './qhseReportCatalog';
@@ -158,38 +158,54 @@ export function drawKpiProcessesPdf(
       font(doc, 7.5).text('Aucun objectif de direction renseigné.', 14, y + 4);
       y += 8;
     }
-    for (const [index, objective] of process.objectives.entries()) {
-      const links = kpiObjectiveIndicatorLines(objective, included);
-      const text = wrap(objective.title, 74, 7.8, true);
-      const linked = links.length ? links.flatMap((link) => wrap(link.text, 78, 7.5, true)) : ['Non lié'];
-      const comment = options.kpiObjectiveComments?.[objective.id]?.trim();
-      const notes = comment ? wrap('Commentaire · ' + comment, 176, 7.3) : [];
-      const maxLines = Math.max(1, Math.floor((bottom - headerEnd - 14) / 3.3));
-      const count = Math.max(text.length, linked.length);
-      for (let start = 0; start < count; start += maxLines) {
-        const height = 3.3 * Math.min(count - start, maxLines) + 3.7;
-        const total = height + notes.length * 3.1;
-        const firstPart = total + 5.8 <= bottom - headerEnd ? total : height + 3.1;
-        const continued = start > 0 || y + firstPart + (index ? 0 : 5.8) > bottom;
-        if (continued && y > headerEnd) page();
-        if (continued || !index) objectiveHeading();
-        doc.setFillColor('#f2f7fc').roundedRect(14, y, 182, height, 1, 1, 'F');
-        if (start < text.length) font(doc, 7.8, true, ink).text(text.slice(start, start + maxLines), 16, y + 4.5);
-        else font(doc, 7.5, true, ink).text(`Objectif ${index + 1} · suite`, 16, y + 4.5);
-        if (!start) centered(doc, number(objective.progress) + ' %', 102, y + 4.5, 20, 7.5, ink, true);
-        if (start < linked.length) font(doc, 7.5, true, blue).text(linked.slice(start, start + maxLines), 115, y + 4.5);
-        y += height;
+    let objectiveNumber = 0;
+    for (const { label, objectives } of kpiObjectiveLevelGroups(process.objectives)) {
+      const levelLines = label ? wrap(label, 177, 7.8, true) : [];
+      const levelHeight = levelLines.length ? 6 + (levelLines.length - 1) * 3.2 : 0;
+      function levelHeading() {
+        if (!levelHeight) return;
+        doc.setFillColor('#e4eff8').rect(14, y, 182, levelHeight, 'F');
+        font(doc, 7.8, true, blue).text(levelLines, 16, y + 4);
+        y += levelHeight;
       }
-      for (const line of notes) {
-        if (y + 3.5 > bottom) {
-          page();
-          font(doc, 7.5, true, blue).text(`Objectif ${index + 1} · suite du commentaire`, 16, y + 3);
-          y += 5;
+      const maxLines = Math.max(1, Math.floor((bottom - headerEnd - levelHeight - 14) / 3.3));
+      for (const [index, objective] of objectives.entries()) {
+        objectiveNumber++;
+        const links = kpiObjectiveIndicatorLines(objective, included);
+        const text = wrap(objective.title, 74, 7.8, true);
+        const linked = links.length ? links.flatMap((link) => wrap(link.text, 78, 7.5, true)) : ['Non lié'];
+        const comment = options.kpiObjectiveComments?.[objective.id]?.trim();
+        const notes = comment ? wrap('Commentaire · ' + comment, 176, 7.3) : [];
+        const count = Math.max(text.length, linked.length);
+        for (let start = 0; start < count; start += maxLines) {
+          const height = 3.3 * Math.min(count - start, maxLines) + 3.7;
+          const total = height + notes.length * 3.1;
+          const firstPart = total + 5.8 + levelHeight <= bottom - headerEnd ? total : height + 3.5;
+          // Reserve the first task before drawing a level, then repeat both headings on continuation pages.
+          const headings = (objectiveNumber === 1 ? 5.8 : 0) + (index ? 0 : levelHeight);
+          const continued = start > 0 || y + firstPart + headings > bottom;
+          if (continued && y > headerEnd) page();
+          if (continued || objectiveNumber === 1) objectiveHeading();
+          if (continued || !index) levelHeading();
+          doc.setFillColor('#f2f7fc').roundedRect(14, y, 182, height, 1, 1, 'F');
+          if (start < text.length) font(doc, 7.8, true, ink).text(text.slice(start, start + maxLines), 16, y + 4.5);
+          else font(doc, 7.5, true, ink).text(`Objectif ${objectiveNumber} · suite`, 16, y + 4.5);
+          if (!start) centered(doc, number(objective.progress) + ' %', 102, y + 4.5, 20, 7.5, ink, true);
+          if (start < linked.length) font(doc, 7.5, true, blue).text(linked.slice(start, start + maxLines), 115, y + 4.5);
+          y += height;
         }
-        font(doc, 7.3).text(line, 16, y + 2.5);
-        y += 3.1;
+        for (const line of notes) {
+          if (y + 3.5 > bottom) {
+            page();
+            levelHeading();
+            font(doc, 7.5, true, blue).text(`Objectif ${objectiveNumber} · suite du commentaire`, 16, y + 3);
+            y += 5;
+          }
+          font(doc, 7.3).text(line, 16, y + 2.5);
+          y += 3.1;
+        }
+        y += 1;
       }
-      y += 1;
     }
     y += 2;
 

@@ -71,8 +71,9 @@
 }
 .kpi-maturity-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr) auto; }
 .kpi-maturity-tools { display: flex; flex-wrap: wrap; gap: var(--sp-space-2); }
-@media (max-width: 1030px) {
-  .kpi-maturity-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 1210px) {
+  .kpi-maturity-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kpi-maturity-tools { grid-column: 1 / -1; }
   .kpi-maturity-tools > button { flex: 1 1 auto; }
 }
 .kpi-maturity-editor {

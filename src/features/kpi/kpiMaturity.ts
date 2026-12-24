@@ -21,6 +21,12 @@ export type KpiMaturity = {
   pilots: string[];
 };
 export type KpiMaturitySnapshot = { config: KpiMaturity | null; revision: number; canEdit: boolean };
+/** One placement per task, in the configured order, independent of completed levels. */
+export function maturityLevelIndex(levels: readonly KpiMaturityLevel[], task: KpiMaturityTask) {
+  const first = levels.findIndex(({ id }) => task.goals.includes(id));
+  return first === -1 ? levels.length : first;
+}
+
 export type MaturityObjectiveChange = {
   taskId: string;
   draft: QhsePolicyObjectiveDraft;

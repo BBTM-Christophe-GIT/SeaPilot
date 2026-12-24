@@ -49,7 +49,7 @@ describe('Répartition des tâches par pilote', () => {
     expect(report.groups[1].tasks[0]).toEqual({
       id: 'a', title: 'Vérifier le matériel', process: 'Sécurité', category: 'Prévention · Départs',
       source: 'policy', progress: 87, dueOn: '2026-12-15', sharedWith: ['Équipages GOURY'], indicators: [],
-      levels: [{ label: 'Niveau 1', done: true }, { label: 'Niveau 3', done: false }],
+      levelId: 'level1', levels: [{ label: 'Niveau 1', done: true }, { label: 'Niveau 3', done: false }],
     });
     expect(report.groups[0].tasks[0]).toMatchObject({ source: 'levels', progress: 50, sharedWith: ['Équipages GOURY'] });
     expect(report.groups[3].tasks[0]).toMatchObject({ source: 'levels', progress: null, levels: [], sharedWith: [] });
@@ -61,18 +61,23 @@ describe('Répartition des tâches par pilote', () => {
     const input = fixture();
     const all = buildPilotReport(input);
     for (const search of ['surete', 'verifier', 'Elodie', 'depart', 'prevention', 'securite']) {
-      const { options, filtered, report } = buildPilotReport({ ...input, search, processId: 'safety', pilotKey: 'vessel:8', draft: true });
+      const { options, filtered, report, processReport } = buildPilotReport({ ...input, search, processId: 'safety', pilotKey: 'vessel:8', draft: true });
       expect(options).toEqual(all.options);
       expect(filtered).toEqual([input.config.tasks[0]]);
       expect(report).toMatchObject({ process: 'Sécurité', search, draft: true,
         groups: [{ key: 'vessel:8', tasks: [{ id: 'a', sharedWith: ['Élodie MARTIN'] }] }] });
+      expect(processReport).toMatchObject({ process: 'Sécurité', pilot: 'Équipages GOURY', search, draft: true,
+        groups: [{ key: 'safety', tasks: [{ id: 'a', levelId: 'level1', pilots: ['Élodie MARTIN', 'Équipages GOURY'] }] }] });
     }
     const unassigned = buildPilotReport({ ...input, pilotKey: 'unassigned' });
     expect(unassigned.filtered).toEqual([input.config.tasks[2]]);
     expect(unassigned.report.groups).toMatchObject([{ label: 'Sans pilote', tasks: [{ id: 'c' }] }]);
+    expect(unassigned.processReport).toMatchObject({ pilot: 'Sans pilote',
+      groups: [{ label: 'Sécurité', tasks: [{ id: 'c', levelId: '', pilots: [] }] }] });
     const stale = buildPilotReport({ ...input, pilotKey: 'person:42' });
     expect(stale.filtered).toEqual([]);
     expect(stale.report.groups).toEqual([]);
+    expect(stale.processReport.groups).toEqual([]);
     expect(buildPilotReport({ ...input, search: 'Ancien nom' }).filtered).toEqual([]);
   });
 
@@ -80,9 +85,10 @@ describe('Répartition des tâches par pilote', () => {
     const input = fixture();
     const ids = ['safety.open', 'brevet.urgent'];
     input.policy.objectives[0].indicatorIds = ids;
-    const { report, filtered } = buildPilotReport({ ...input, search: qhsePolicyIndicatorLabel(ids[1]) });
+    const { report, processReport, filtered } = buildPilotReport({ ...input, search: qhsePolicyIndicatorLabel(ids[1]) });
     expect(filtered).toEqual([input.config.tasks[0]]);
     expect(report.groups).toHaveLength(2);
+    expect(processReport.groups).toMatchObject([{ key: 'safety', tasks: [{ id: 'a', indicators: ids.map(qhsePolicyIndicatorLabel) }] }]);
     for (const group of report.groups) {
       expect(group.tasks).toHaveLength(1);
       expect(group.tasks[0].indicators).toEqual(ids.map(qhsePolicyIndicatorLabel));
@@ -118,9 +124,13 @@ describe('Répartition des tâches par pilote', () => {
     input.config.tasks = [
       row('sans', { goals: [] }), row('dernier', { goals: ['level1'] }), row('z'), row('b'), row('second', { goals: ['level2'] }),
     ];
-    const { report } = buildPilotReport(input);
+    const { report, processReport } = buildPilotReport(input);
     const { tasks } = report.groups[0];
     expect(tasks.map(({ id }) => id)).toEqual(['z', 'b', 'second', 'dernier', 'sans']);
+    expect(processReport.groups[0].tasks.map(({ id }) => id)).toEqual(['z', 'b', 'second', 'dernier', 'sans']);
+    for (const group of [report.groups[0], processReport.groups[0]]) {
+      expect(group.tasks.map(({ levelId }) => levelId)).toEqual(['level3', 'level3', 'level2', 'level1', '']);
+    }
     expect(tasks[0].levels.map(({ label }) => label)).toEqual(['Niveau 3', 'Niveau 1']);
     expect(tasks[0].progress).toBe(50);
     expect(tasks.at(-1)).toMatchObject({ source: 'levels', levels: [], progress: null });
@@ -135,11 +145,13 @@ describe('Répartition des tâches par pilote', () => {
       id: String(i), objectiveId: 'linked', kind: 'progress', progress: [47, 98, 0][i], occurredOn,
       note: 'Confidentiel', actorName: 'Responsable', ownerLabel: '', createdAt: occurredOn + 'T1' + i + ':00:00Z',
     }));
-    const { report, progressByTask } = buildPilotReport(past);
+    const { report, processReport, progressByTask } = buildPilotReport(past);
     expect(report.asOf).toBe('2025-12-31');
     expect(report.groups[0].tasks[0]).toMatchObject({ progress: 0, source: 'policy' });
+    expect(processReport).toMatchObject({ asOf: '2025-12-31', groups: [{ tasks: [{ progress: 0, source: 'policy' }] }] });
     expect(progressByTask.get('a')).toBe(0);
     expect(JSON.stringify(report)).not.toMatch(/Confidentiel|Responsable/);
+    expect(JSON.stringify(processReport)).not.toMatch(/Confidentiel|Responsable/);
   });
 
   it('ne substitue pas les niveaux à un objectif archivé, absent ou inaccessible', () => {
@@ -151,6 +163,9 @@ describe('Répartition des tâches par pilote', () => {
       title: 'Tâche a', progress: null, source: 'unavailable', dueOn: null, sharedWith: ['B'],
     });
     expect(restricted.progressByTask.get('a')).toBeNull();
+    expect(restricted.processReport.groups[0].tasks[0]).toMatchObject({
+      title: 'Tâche a', progress: null, source: 'unavailable', dueOn: null, pilots: ['A', 'B'], indicators: [],
+    });
     input.policy.objectives[0].archived = true;
     expect(buildPilotReport(input).report.groups[0].tasks[0]).toMatchObject({ progress: null, source: 'archived' });
     input.policy.objectives[0].archived = false;
@@ -159,5 +174,44 @@ describe('Répartition des tâches par pilote', () => {
     expect(buildPilotReport({ ...input, search: 'false' }).filtered).toEqual([]);
     input.policy.objectives = [];
     expect(buildPilotReport(input).report).toEqual(restricted.report);
+  });
+});
+
+describe('Répartition des tâches par processus', () => {
+  it('suit l’ordre des processus, regroupe les pilotes de chaque tâche et omet les catégories vides', () => {
+    const input = fixture();
+    input.config.tasks.unshift(row('orpheline', { processId: 'removed', pilot: 'Direction' }));
+    const { report, processReport } = buildPilotReport(input);
+    expect(report.groupBy).toBe('pilot');
+    expect(processReport).toMatchObject({
+      groupBy: 'process', pilot: 'Tous les pilotes', process: 'Tous les processus', year: 2026, asOf: input.cutoff,
+      groups: [
+        { key: 'quality', label: 'Qualité', tasks: [{ id: 'b', levelId: 'level1', pilots: ['Atelier', 'Équipages GOURY'] }] },
+        { key: 'safety', label: 'Sécurité', tasks: [
+          { id: 'a', pilots: ['Élodie MARTIN', 'Équipages GOURY'], progress: 87, dueOn: '2026-12-15' },
+          { id: 'c', pilots: [], progress: null },
+        ] },
+        { key: 'removed', label: 'Processus à réaffecter', tasks: [{ id: 'orpheline', pilots: ['Direction'] }] },
+      ],
+    });
+    expect(JSON.stringify(processReport)).not.toMatch(/Ancien nom|Catégorie vide|Suggestion inutilisée|Note interne|Autre personne/);
+    input.organization.processes.reverse();
+    expect(buildPilotReport(input).processReport.groups.map(({ key }) => key)).toEqual(['safety', 'quality', 'removed']);
+  });
+
+  it('conserve les niveaux et les pilotes en filtrant par processus ou co-pilote, même à intitulés de niveaux identiques', () => {
+    const input = fixture();
+    input.config.levels[0].label = input.config.levels[1].label = 'Essais';
+    input.config.tasks.unshift(row('second', { pilot: 'Equipages GOURY', goals: ['level2'] }));
+    const byProcess = buildPilotReport({ ...input, processId: 'safety' });
+    expect(byProcess.processReport.groups).toMatchObject([{ key: 'safety', tasks: [
+      { id: 'a', levelId: 'level1' }, { id: 'second', levelId: 'level2' }, { id: 'c', levelId: '' },
+    ] }]);
+    const byPilot = buildPilotReport({ ...input, pilotKey: 'vessel:8' });
+    expect(byPilot.processReport.groups).toMatchObject([
+      { key: 'quality', tasks: [{ id: 'b', levelId: 'level1' }] },
+      { key: 'safety', tasks: [{ id: 'a', levelId: 'level1' }, { id: 'second', levelId: 'level2' }] },
+    ]);
+    expect(byPilot.report.groups).toMatchObject([{ key: 'vessel:8', tasks: [{ id: 'a' }, { id: 'b' }, { id: 'second' }] }]);
   });
 });

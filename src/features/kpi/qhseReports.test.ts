@@ -105,6 +105,38 @@ describe('QHSE report catalog and calculations', () => {
     for (const label of ['Durée', '59 h', 'Retards', 'DPR']) expect(summary).not.toContain(label);
   });
 
+  it('keeps maturity headings with their first task and repeats the level on continuation pages', async () => {
+    const snapshot = emptySnapshot();
+    const report = QHSE_REPORT_CATALOG.find(({ id }) => id === 'kpi-processes')!;
+    const base = { progress: 50, indicatorLabel: null, indicatorValue: null };
+    const first = { id: 'a', label: 'Fondations', index: 0 };
+    const second = { id: 'b', label: 'Pilotage', index: 1 };
+    snapshot.kpiProcesses = {
+      year: 2026, asOf: '2026-04-30', scope: 'GOURY', warnings: [],
+      processes: [{ id: 'rh', label: 'Ressources humaines', score: 75, scoreLabel: '1 cible', indicators: [],
+        objectives: [
+          ...Array.from({ length: 28 }, (_, i) => ({ ...base, id: 'a' + i, title: 'Préparer ' + i, level: first })),
+          ...Array.from({ length: 32 }, (_, i) => ({ ...base, id: 'b' + i, title: 'Former ' + i, level: second })),
+          { ...base, id: 'c', title: 'Planifier', level: { id: '', label: 'Sans niveau', index: -1 } },
+          { ...base, id: 'd', title: 'Évaluer' },
+        ] }],
+    };
+    const blob = await buildQhseReportPdf(report, snapshot, { kpiObjectiveComments: { b0: 'Équipage formé' } });
+    const doc = await PDFDocument.load(await blob.arrayBuffer());
+    const pages = doc.getPages().map((page) => {
+      const stream = page.node.Contents();
+      if (!(stream instanceof PDFRawStream)) throw new Error('Données du PDF manquantes.');
+      return new TextDecoder('windows-1252').decode(decodePDFRawStream(stream).decode());
+    });
+    expect(pages).toHaveLength(3);
+    expect(pages[0]).toContain('(Fondations)');
+    expect(pages[0]).toContain('(Préparer 27)');
+    expect(pages[0]).not.toContain('(Pilotage)');
+    expect(pages[1]).toMatch(/\(Pilotage\).*\(Former 0\).*Commentaire · Équipage formé/s);
+    expect(pages[2]).toMatch(/\(Pilotage\).*\(Former 31\).*\(Sans niveau\).*\(Planifier\).*\(Autres objectifs\).*\(Évaluer\)/s);
+    expect(pages.join('\n').match(/\((?:Préparer|Former) \d+\)/g)).toHaveLength(60);
+  });
+
   it('prints all selected links across pages with a single objective, progress and comment', async () => {
     const snapshot = emptySnapshot();
     const report = QHSE_REPORT_CATALOG.find(({ id }) => id === 'kpi-processes')!;
@@ -114,6 +146,7 @@ describe('QHSE report catalog and calculations', () => {
       year: 2026, asOf: '2026-04-30', scope: 'GOURY', warnings: [],
       processes: [{ id: 'rh', label: 'Ressources humaines', score: 78, scoreLabel: '2 cibles',
         objectives: [{ id: 'o', title: 'Suivre les formations', progress: 32, indicatorId: primary.id,
+          level: { id: 'pilot', label: 'Pilotage', index: 1 },
           indicatorLabel: primary.label, indicatorValue: primary.value, additionalIndicators }],
         indicators: links.map((item) => ({ ...item, detail: '', reportId: 'hr-brevets' as const })) }],
     };
@@ -128,7 +161,8 @@ describe('QHSE report catalog and calculations', () => {
       return new TextDecoder('windows-1252').decode(decodePDFRawStream(stream).decode());
     });
     const text = pages.join('\n');
-    expect(pages[1]).toContain('Objectif 1 · suite');
+    expect(pages[0]).toContain('(Pilotage)');
+    expect(pages[1]).toMatch(/\(Pilotage\).*Objectif 1 · suite/s);
     expect(text.match(/Mesure \d+ · \d+/g)).toEqual(selected.map(({ label, value }) => label + ' · ' + value));
     for (const label of ['Suivre les formations', '32 %', 'Un seul commentaire']) expect(text.split(label)).toHaveLength(2);
     expect(text).not.toMatch(/Mesure (0|41)\b/);
