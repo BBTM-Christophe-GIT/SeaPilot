@@ -332,7 +332,7 @@ function hireRateLine(
   return `${label} : ${formatMoney(value, currency, unit)}.`;
 }
 
-function contractHireScheduleLabel(contract?: ProjectContractRecord): string {
+function contractHireScheduleLabel(contract: ProjectContractRecord | undefined, kind: 'offer' | 'bimco_supplytime'): string {
   if (!contract?.hirePeriods?.length) {
     return hireRateLine(
       'En Opération',
@@ -344,8 +344,8 @@ function contractHireScheduleLabel(contract?: ProjectContractRecord): string {
   const schedules = contract.hirePeriods.flatMap((period) => {
     const lines = [
       hireRateLine('En Opération', period.charterHire, period.hireCurrency, period.hireUnit),
-      hireRateLine('Weather Stand-by', period.weatherStandbyHire, period.hireCurrency, period.hireUnit),
-      hireRateLine('Stand-by', period.standbyHire, period.hireCurrency, period.hireUnit),
+      kind === 'bimco_supplytime' && hireRateLine('Weather Stand-by', period.weatherStandbyHire, period.hireCurrency, period.hireUnit),
+      kind === 'bimco_supplytime' && hireRateLine('Stand-by', period.standbyHire, period.hireCurrency, period.hireUnit),
     ].filter(Boolean);
     return lines.length > 0 ? [{ period, lines }] : [];
   });
@@ -383,7 +383,7 @@ export function buildProjectOfferRows({
     { label: 'Dur\u00e9e ferme affr\u00e8tement', value: present(supplytime.box09_period) },
     { label: 'Dur\u00e9es optionnelles', value: extensionLabel(contract) },
     { label: 'Rythme', value: present(contract?.hireUnit) },
-    { label: 'Day rate normal', value: contractHireScheduleLabel(contract) },
+    { label: 'Day rate normal', value: contractHireScheduleLabel(contract, 'offer') },
     { label: 'Charter hire included services', value: includedServices.charterHire },
     { label: 'Day rate extension', value: formatMoney(contract?.extensionHire, contract?.hireCurrency || '', contract?.hireUnit) },
     { label: 'Fuel', value: present(supplytime.box19_special_fuel || DEFAULT_PROJECT_FUEL_TERMS) },
@@ -441,7 +441,7 @@ export function buildProjectBimcoP144PdfFields({
     p144_box17_employment: saved.p144_box17_employment || projectDescriptionToPlainText(project.description),
     p144_box18_specialist_operations: saved.p144_box18_specialist_operations || specialistOperations,
     p144_box19_fuel: saved.p144_box19_fuel || saved.box19_special_fuel || DEFAULT_PROJECT_FUEL_TERMS,
-    p144_box20_charter_hire: saved.p144_box20_charter_hire || contractHireScheduleLabel(contract),
+    p144_box20_charter_hire: saved.p144_box20_charter_hire || contractHireScheduleLabel(contract, 'bimco_supplytime'),
     p144_box21_extension_hire: saved.p144_box21_extension_hire || formatMoney(contract?.extensionHire, contract?.hireCurrency || '', contract?.hireUnit || ''),
     p144_box22_invoicing: saved.p144_box22_invoicing || saved.box22_invoice_remittance || '',
     p144_box23_payments: saved.p144_box23_payments || saved.box23_payment || '',
@@ -702,11 +702,14 @@ async function generateProjectDocumentBase(
       detailRow(copy.mobilisation, formatMoney(contract?.mobilisationFee, contract?.feeCurrency || '', '', language) || '-', 112, 126, 78);
       detailRow(copy.demobilisation, formatMoney(contract?.demobilisationFee, contract?.feeCurrency || '', '', language) || '-', 112, 136, 78);
       detailRow(quote ? copy.charterHire : copy.operation, formatMoney(contract?.charterHire, contract?.hireCurrency || '', contract?.hireUnit || '', language) || '-', 112, 146, 78);
+      const showExtension = !quote && (!hasQuoteTerms || contract?.extensionHire != null);
+      if (showExtension) {
+        detailRow(copy.extension, formatMoney(contract?.extensionHire, contract?.hireCurrency || '', contract?.hireUnit || '', language) || '-', 112, 156, 78);
+      }
       if (quoteTotal !== null) {
-        detailRow(copy.quoteTotal, formatMoney(quoteTotal, contract?.hireCurrency || 'EUR', '', language), 112, quote ? 156 : 164, 78);
+        detailRow(copy.quoteTotal, formatMoney(quoteTotal, contract?.hireCurrency || 'EUR', '', language), 112, showExtension ? 164 : 156, 78);
       }
       if (!quote) {
-        detailRow(copy.extension, formatMoney(contract?.extensionHire, contract?.hireCurrency || '', contract?.hireUnit || '', language) || '-', 112, 156, 78);
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(6.2);
         pdf.setTextColor(113, 128, 150);

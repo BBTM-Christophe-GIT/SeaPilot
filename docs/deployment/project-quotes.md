@@ -15,6 +15,9 @@ L’identité de l’armateur reprend la valeur par défaut de Nouveau projet.
    **Conditions détaillées**, le PDF affiche le total HT si le loyer journalier
    et la durée sont renseignés. Ce total additionne les frais de mobilisation
    et de démobilisation et le loyer multiplié par le nombre de jours.
+   Le PDF du devis exclut les tarifs **Stand-by** et **Weather Stand-by**,
+   y compris lors d’une réédition depuis Projets. Ces tarifs restent disponibles
+   pour les contrats et la facturation.
 4. Dans **Émission du document**, sélectionner la carte et les brochures à
    joindre et, au besoin, un récapitulatif du parcours. **Sans récapitulatif**
    est le choix par défaut. Cliquer sur **Exporter l’offre commerciale**.
