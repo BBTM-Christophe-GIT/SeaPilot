@@ -38,6 +38,16 @@ Le radar d’accueil utilise cette formule pour l’année en cours. Les filtres
 
 ## Matrice de maturité
 
+La jauge à trois secteurs reprend le rang du dernier niveau validé dans la campagne. Sur une échelle personnalisée, la position de l’aiguille est répartie entre les deux extrémités de l’échelle. Une jauge grise sans aiguille distingue les processus non évalués ou indisponibles. L’aiguille reste au départ si aucun seuil n’est atteint.
+
+La fenêtre affiche toutes les lignes dans un seul tableau, sans pagination ni défilement interne. Chaque tâche apparaît une fois au premier niveau coché dans l’ordre défini. Les tâches sans objectif de niveau sont regroupées à la fin. Les flèches déplacent une tâche dans son groupe. Les filtres ne changent pas les calculs.
+
+Une tâche renseignée constitue un objectif. La grille, la carte, le rapport et la politique utilisent le même objectif lié par UUID, même si plusieurs intitulés sont identiques. L’affectation au processus KPI se modifie dans la matrice, l’axe stratégique dans la fiche d’objectif. Les catégories vides restent des emplacements à compléter. Le pilote et le libellé de la fiche priment sur les données initiales de la tâche. Les quatre textes de plus de 250 caractères sont conservés dans la description de l’objectif et dans la tâche d’origine.
+
+Avec les droits d’édition des deux modules, le crayon ouvre la fiche de la tâche. L’utilisateur peut choisir un objectif existant disponible ou créer un objectif avec les champs habituels. La création enregistre la matrice et la fiche ensemble. Modifier l’objectif et Ajouter un suivi enregistrent directement dans la politique. L’historique de progression est indépendant des cases de validation des niveaux. Retirer une ligne ou remplacer son lien conserve la fiche et ses suivis. Une ligne sans lien reste visible dans les KPI avec le taux de réalisation de ses cases visées.
+
+L’annuaire est réservé aux éditeurs. Il utilise les dates de présence RH du jour à Paris et propose les capitaines, chefs mécaniciens et équipages de tous les navires actifs, indépendamment du filtre du rapport. Les suggestions manuelles restent modifiables. Les noms du répertoire ne sont pas copiés en bloc dans la campagne.
+
 **Maturité** ouvre la campagne annuelle de la compagnie, commune à tous les navires. Les onglets **Matrice**, **Niveaux** et **Pilotes** permettent de créer, modifier, déplacer et retirer les lignes et les niveaux, de définir les seuils et d’éditer les propositions de pilotes. La section conserve le nom de la feuille d’origine indépendamment du processus KPI. Une catégorie peut attendre sa première tâche. Les pilotes multiples sont du texte libre.
 
 Chaque couple tâche et niveau avec une case **Objectif** cochée compte une fois. Le numérateur compte les mêmes cases avec **Réalisé** coché. Un niveau est atteint dès que son taux atteint le seuil, initialement 100 %. La progression suit l’ordre des niveaux, ignore les niveaux sans objectif et s’arrête au premier seuil manqué. Sans objectif le processus est « Non évalué ». La maturité apparaît sur la carte et dans la fiche PDF. Elle ne modifie ni le score pondéré ni l’avancement des objectifs de la direction.
@@ -55,6 +65,8 @@ Le classeur de départ et les données de campagne restent privés. Ils ne sont 
 | Marins | Sécurité pour les quatre tâches, les rubriques vides suivent leur objet |
 
 ## Accès et mise en service
+
+La version 3.169.2 ajoute la migration `20261224151426_kpi_maturity_objectives.sql` après les trois migrations ci-dessous. Elle valide les références par entreprise et campagne et ajoute la création transactionnelle `kpi_save_maturity_objectives`. Le jeu de données privé est repris séparément, sans identifiant ni donnée personnelle dans les migrations. Le classement initial des 141 tâches de 2026 utilise les sept axes existants en fonction du texte, de la catégorie et du service. L’avancement initial reflète les cases visées réalisées à la date de reprise.
 
 Appliquer, dans l’ordre, `20261224120000_qhse_policy_indicator.sql`, `20261224121000_kpi_organization.sql` puis `20261224134150_kpi_maturity.sql` avant mise en production. Voir [les droits et les migrations de la politique](qhse-policy.md). Aucun changement de variable d’environnement. Sans configuration enregistrée, le classement initial est utilisé. Une erreur de lecture de la configuration désactive l’édition avec un avertissement.
 

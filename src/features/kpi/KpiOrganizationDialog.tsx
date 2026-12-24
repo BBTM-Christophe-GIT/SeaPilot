@@ -52,6 +52,13 @@ export function KpiOrganizationDialog({ organization, policy, report, editTarget
   const { processes, categories, indicatorCategories, indicatorOrder, objectiveProcesses } = draft;
   const axes = new Map(policy?.processes.filter((axis) => !axis.archived).map((axis) => [axis.id, axis]));
   const objectives = policy?.objectives.filter((item) => !item.archived && axes.has(item.processId)) ?? [];
+  const taskProcesses = new Map(report?.processes.flatMap((process) => process.objectives
+    .filter((item) => item.taskId).map((item) => [item.id, { processId: process.id, title: item.title }] as const)));
+  const standaloneTasks = policy ? [...taskProcesses].filter(([id]) => id.startsWith('maturity:')) : [];
+  function matrixAssignment(processId: string) {
+    return <span>{processes.find(({ id }) => id === processId)?.label || 'Nouveau processus'}
+      <small>Affectation dans la matrice</small></span>;
+  }
   const processOptions = processes.map(({ id, label }) => <option key={id} value={id}>{label || 'Nouveau processus'}</option>);
   const grouped = processes.map((process) => ({ ...process, children: categories.filter((item) => item.processId === process.id) }));
   const shown = grouped.filter((process) => !filter || process.id === filter);
@@ -144,18 +151,24 @@ export function KpiOrganizationDialog({ organization, policy, report, editTarget
       </>}
       {tab === 'Objectifs' && <>
         <p>Affectez chaque objectif de la direction à un processus. Son axe stratégique et son historique restent inchangés.</p>
-        {!objectives.length && <p>{policy === undefined ? 'Chargement des objectifs…' : 'Aucun objectif actif accessible.'}</p>}
+        {!objectives.length && !standaloneTasks.length && <p>{policy === undefined ? 'Chargement des objectifs…' : 'Aucun objectif actif accessible.'}</p>}
         <div className="kpi-org-list">{objectives.map((item) => {
           const axis = axes.get(item.processId);
           const linked = item.indicatorId && catalog.get(item.indicatorId)?.label;
+          const task = taskProcesses.get(item.id);
           return <div className="kpi-org-row" key={item.id}>
             <span>{item.title}<small>{[axis?.name, linked].filter(Boolean).join(' · ')}</small></span>
-            <select aria-label={'Processus de ' + item.title} value={resolveObjectiveProcess(draft, item, axis)}
+            {task ? matrixAssignment(task.processId) : <select aria-label={'Processus de ' + item.title} value={resolveObjectiveProcess(draft, item, axis)}
               onChange={(event) => change({ objectiveProcesses: { ...objectiveProcesses, [item.id]: event.target.value } })}>
               {processOptions}
-            </select>
+            </select>}
           </div>;
-        })}</div>
+        })}
+          {standaloneTasks.map(([id, task]) => <div className="kpi-org-row" key={id}>
+            <span>{task.title}<small>Tâche de maturité</small></span>
+            {matrixAssignment(task.processId)}
+          </div>)}
+        </div>
       </>}
       {(tab === 'Catégories' || tab === 'Indicateurs' || tab === 'Cibles et poids') && <>
         <p>{tab === 'Catégories' ? 'Déplacer une catégorie transfère tous ses indicateurs. Les flèches changent son ordre dans le processus.'

@@ -1,0 +1,63 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { describe, expect, it, vi } from 'vitest';
+import type { QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
+import { defaultKpiMaturity } from './kpiMaturity';
+import { defaultKpiOrganization } from './kpiOrganization';
+import { KpiProcessCards } from './KpiProcessCards';
+import { buildKpiProcessReport } from './kpiProcessReport';
+
+const axis = '552e9bcc-589e-48da-b0b7-d15329df85e1';
+const objective = 'fe42b96e-a63c-4c50-a870-0e22c2c769d0';
+
+function setup(canEdit = true) {
+  const policy: QhsePolicySnapshot = {
+    settings: null, canEdit, updates: [], attachments: [],
+    processes: [{ id: axis, name: 'RH', position: 0, description: '', archived: false, revision: 1, updatedAt: '' }],
+    objectives: [{ id: objective, title: 'Former les équipages', processId: axis, progress: 10, revision: 4,
+      indicatorId: 'brevet.urgent', archived: false, description: '', createdAt: '', updatedAt: '', ownerKind: 'office',
+      ownerLabel: 'Capitaines GOURY', ownerPersonId: null, ownerVesselId: null, dueOn: '2026-07-12' }],
+  };
+  const organization = defaultKpiOrganization();
+  const task = { processId: 'safety', category: '', section: '', pilot: '', done: [], goals: ['level1'] };
+  const report = buildKpiProcessReport({ year: 2026, vesselId: null, vesselName: '' }, '2026-03-10', policy, undefined, [], [], organization,
+    { ...defaultKpiMaturity(), tasks: [
+      { ...task, id: 'formation', objectiveId: objective, task: 'Former les équipages' },
+      { ...task, id: 'exercice', task: 'Préparer un exercice' },
+    ] });
+  const rpc = vi.fn().mockResolvedValueOnce({ data: { vessels: [], people: [] }, error: null })
+    .mockResolvedValueOnce({ data: objective, error: null });
+  const onOpenTask = vi.fn();
+  const onSaved = vi.fn();
+  const saveOrganization = vi.fn();
+  render(<MemoryRouter><KpiProcessCards client={{ rpc } as never} policy={policy} report={report} currentYear={2026}
+    organization={organization} onOpenTask={onOpenTask} onSaved={onSaved} saveOrganization={saveOrganization} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: /^Sécurité ·/ }));
+  return { onOpenTask, onSaved, saveOrganization, rpc };
+}
+
+describe('Objectifs des cartes de processus', () => {
+  it('donne accès aux deux tâches en lecture seule et affiche le pilote et l’échéance de l’objectif lié', () => {
+    const { onOpenTask } = setup(false);
+    expect(screen.getByText(/Capitaines GOURY/)).toHaveTextContent('Échéance le 12/07/2026');
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir dans la matrice · Former les équipages' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir dans la matrice · Préparer un exercice' }));
+    expect(onOpenTask.mock.calls).toEqual([['formation'], ['exercice']]);
+    expect(screen.queryByRole('button', { name: /Modifier l’objectif/ })).not.toBeInTheDocument();
+  });
+
+  it('modifie l’indicateur de l’objectif existant sans réécrire son affectation à la matrice', async () => {
+    const { onSaved, saveOrganization, rpc } = setup();
+    fireEvent.click(screen.getByRole('button', { name: /Modifier l’objectif et son indicateur · Former/ }));
+    const save = screen.getByRole('button', { name: 'Enregistrer' });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.change(screen.getByRole('combobox', { name: /Indicateur lié/ }), { target: { value: 'brevet.revalidation' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenLastCalledWith('qhse_policy_save_objective_indicator', expect.objectContaining({
+      p_id: objective, p_process_id: axis, p_expected_revision: 4, p_indicator_id: 'brevet.revalidation',
+    }));
+    expect(saveOrganization).not.toHaveBeenCalled();
+  });
+});

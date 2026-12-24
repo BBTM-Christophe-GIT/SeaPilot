@@ -1,8 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isQhsePolicyId, validateQhsePolicyObjectiveDraft, type QhsePolicyObjectiveDraft } from '../qhsePolicy/qhsePolicyModel';
 
 export type KpiMaturityLevel = { id: string; label: string; threshold: number };
 export type KpiMaturityTask = {
   id: string;
+  objectiveId?: string;
   processId: string;
   section: string;
   category: string;
@@ -17,6 +19,7 @@ export type KpiMaturity = {
   pilots: string[];
 };
 export type KpiMaturitySnapshot = { config: KpiMaturity | null; revision: number; canEdit: boolean };
+export type NewMaturityObjective = { taskId: string; draft: QhsePolicyObjectiveDraft };
 
 export function defaultKpiMaturity(): KpiMaturity {
   return {
@@ -49,12 +52,20 @@ export function isKpiMaturity(input: unknown): input is KpiMaturity {
   const validCells = (cells: unknown): cells is string[] => Array.isArray(cells) && new Set(cells).size === cells.length
     && cells.every((cell) => levels.has(cell));
   const tasks = new Set<string>();
+  const objectives = new Set<string>();
   for (const row of input.tasks) {
-    if (!exactFields(row, ['id', 'processId', 'section', 'category', 'task', 'pilot', 'goals', 'done'])
+    const fields = ['id', 'processId', 'section', 'category', 'task', 'pilot', 'goals', 'done'];
+    if (row && Object.hasOwn(row, 'objectiveId')) fields.push('objectiveId');
+    if (!exactFields(row, fields)
       || !isId(row.id) || tasks.has(row.id) || !isId(row.processId) || typeof row.task !== 'string'
       || typeof row.section !== 'string' || typeof row.category !== 'string' || typeof row.pilot !== 'string'
       || !validCells(row.goals) || !validCells(row.done)) return false;
     if (!row.task.trim() && (!row.category.trim() || row.goals.length || row.done.length)) return false;
+    if ('objectiveId' in row) {
+      if (!row.task.trim() || !isQhsePolicyId(row.objectiveId) || row.objectiveId !== row.objectiveId.toLowerCase()
+        || objectives.has(row.objectiveId)) return false;
+      objectives.add(row.objectiveId);
+    }
     tasks.add(row.id);
   }
   return input.pilots.every(nonBlank) && new Set(input.pilots.map((name: string) => name.trim())).size === input.pilots.length;
@@ -78,14 +89,15 @@ export function maturitySummary(config: KpiMaturity, processId: string) {
       }
     }
   }
-  let label = total ? 'Niveau non atteint' : 'Non évalué';
-  for (const level of config.levels) {
+  let attained = 0;
+  for (const [index, level] of config.levels.entries()) {
     const count = counts.get(level.id)!;
     if (!count.total) continue;
     if (100 * count.done / count.total < level.threshold) break;
-    label = level.label;
+    attained = index + 1;
   }
-  return { label, done, total };
+  const label = attained ? config.levels[attained - 1].label : total ? 'Niveau non atteint' : 'Non évalué';
+  return { label, done, total, level: attained, levelCount: config.levels.length };
 }
 
 function failure(error: { code?: string }) {
@@ -117,4 +129,25 @@ export async function saveKpiMaturity(client: SupabaseClient, year: number, conf
   if (error) throw failure(error);
   if (data !== expectedRevision + 1) throw new Error('Révision de la matrice inattendue. Actualisez la page pour vérifier l’enregistrement.');
   return data;
+}
+
+/** Create the policy objective and the annual association together. A stale matrix must not leave an orphan. */
+export async function saveMaturityObjective(client: SupabaseClient, year: number, config: KpiMaturity,
+  expectedRevision: number, { taskId, draft }: NewMaturityObjective): Promise<{ config: KpiMaturity; revision: number }> {
+  const task = config.tasks.find((item) => item.id === taskId);
+  if (!isKpiMaturityYear(year) || !isKpiMaturity(config) || !task?.task.trim() || task.objectiveId || draft.id
+    || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw failure({ code: '22023' });
+  const { processId, title, description, ownerLabel, ownerKind, ownerPersonId, ownerVesselId, dueOn, initialProgress, indicatorId }
+    = validateQhsePolicyObjectiveDraft(draft);
+  const { data, error } = await client.rpc('kpi_save_maturity_objectives', {
+    p_year: year, p_config: config, p_expected_revision: expectedRevision,
+    p_objectives: [{ taskId, processId, title, description, ownerLabel, ownerKind, ownerPersonId, ownerVesselId,
+      dueOn, initialProgress, indicatorId: indicatorId ?? null }],
+  });
+  if (error) throw failure(error);
+  if (data?.revision !== expectedRevision + 1 || !isKpiMaturity(data.config)
+    || !data.config.tasks.some((row: KpiMaturityTask) => row.id === taskId && row.objectiveId)) {
+    throw new Error('Liaison de l’objectif à vérifier. Actualisez la page avant de continuer.');
+  }
+  return { config: data.config, revision: data.revision };
 }

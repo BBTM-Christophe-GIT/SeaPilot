@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useCallback, useEffect, useState } from 'react';
-import { defaultKpiMaturity, fetchKpiMaturity, saveKpiMaturity, type KpiMaturity } from './kpiMaturity';
+import { defaultKpiMaturity, fetchKpiMaturity, saveKpiMaturity, saveMaturityObjective, type KpiMaturity, type NewMaturityObjective } from './kpiMaturity';
 
 type Matrix = { config: KpiMaturity; revision: number; canEdit: boolean };
 
@@ -16,11 +16,12 @@ export function useKpiMaturity(client: SupabaseClient, identity: string, year: n
     return () => { active = false; };
   }, [client, key, year]);
 
-  const saveMaturity = useCallback(async (config: KpiMaturity) => {
+  const saveMaturity = useCallback(async (config: KpiMaturity, objective?: NewMaturityObjective) => {
     if (!maturity?.canEdit) throw new Error('Modification de la matrice indisponible.');
-    const revision = await saveKpiMaturity(client, year, config, maturity.revision);
+    const saved = objective ? await saveMaturityObjective(client, year, config, maturity.revision, objective)
+      : { config, revision: await saveKpiMaturity(client, year, config, maturity.revision) };
     setState((current) => current?.value === maturity
-      ? { ...current, value: { ...maturity, config, revision } } : current);
+      ? { ...current, value: { ...maturity, ...saved } } : current);
   }, [client, year, maturity]);
   return { maturity, saveMaturity };
 }

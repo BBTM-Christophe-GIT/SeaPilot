@@ -23,7 +23,7 @@ describe('Maturité par processus', () => {
     expect(config.pilots).toEqual([]);
     config.tasks.push({ ...row, task: '', done: [], goals: [] });
     expect(isKpiMaturity(config)).toBe(true);
-    expect(maturitySummary(config, row.processId)).toEqual({ label: 'Non évalué', done: 0, total: 0 });
+    expect(maturitySummary(config, row.processId)).toEqual({ label: 'Non évalué', done: 0, total: 0, level: 0, levelCount: 3 });
     expect(defaultKpiMaturity().tasks).toEqual([]);
     config.tasks[0].done = ['level1'];
     expect(isKpiMaturity(config)).toBe(false);
@@ -38,18 +38,18 @@ describe('Maturité par processus', () => {
       { ...row, id: 'item:3', processId: 'quality', goals: ['level2'], done: ['level2'] },
     ] };
     expect(isKpiMaturity(config)).toBe(true);
-    expect(maturitySummary(config, 'custom:1')).toEqual({ label: 'Niveau non atteint', done: 2, total: 3 });
-    expect(maturitySummary(config, 'quality')).toEqual({ label: 'Niveau 2', done: 1, total: 1 });
-    expect(maturitySummary(config, 'other')).toEqual({ label: 'Non évalué', done: 0, total: 0 });
-    expect(maturitySummary(config, '')).toEqual({ label: 'Niveau non atteint', done: 3, total: 4 });
+    expect(maturitySummary(config, 'custom:1')).toEqual({ label: 'Niveau non atteint', done: 2, total: 3, level: 0, levelCount: 3 });
+    expect(maturitySummary(config, 'quality')).toEqual({ label: 'Niveau 2', done: 1, total: 1, level: 2, levelCount: 3 });
+    expect(maturitySummary(config, 'other')).toEqual({ label: 'Non évalué', done: 0, total: 0, level: 0, levelCount: 3 });
+    expect(maturitySummary(config, '')).toEqual({ label: 'Niveau non atteint', done: 3, total: 4, level: 0, levelCount: 3 });
     config.levels[0].threshold = 50.01;
     expect(maturitySummary(config, 'custom:1').label).toBe('Niveau non atteint');
     config.levels[0].threshold = 50;
     config.levels[2].label = 'Confirmé';
-    expect(maturitySummary(config, 'custom:1').label).toBe('Confirmé');
+    expect(maturitySummary(config, 'custom:1')).toMatchObject({ label: 'Confirmé', level: 3, levelCount: 3 });
     config.levels.reverse();
     config.levels[2].threshold = 100;
-    expect(maturitySummary(config, 'custom:1').label).toBe('Confirmé');
+    expect(maturitySummary(config, 'custom:1')).toMatchObject({ label: 'Confirmé', level: 1, levelCount: 3 });
   });
 
   it('accepte une liste de niveaux modifiable et rejette les références ou cellules invalides', () => {
