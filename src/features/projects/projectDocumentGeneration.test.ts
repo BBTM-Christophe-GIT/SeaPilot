@@ -12,6 +12,7 @@ import { QUOTE_FUEL_INCLUDED } from './projectQuoteTerms';
 import {
   buildGeneratedDocumentFileName,
   buildBareboatTemplateFields,
+  buildProjectBimcoP144PdfFields,
   buildProjectOfferRows,
   buildProjectSupplytimePdfFields,
   buildTowageTemplateFields,
@@ -157,8 +158,8 @@ describe('projectDocumentGeneration', () => {
     });
   });
 
-  it('formats positive day rates in the requested order and omits zero values', () => {
-    const rows = buildProjectOfferRows({
+  it.each([0, 1700])('keeps positive standby rates only on the BIMCO contract (standby %s)', (standbyHire) => {
+    const input = {
       client,
       contract: {
         ...contract,
@@ -169,18 +170,21 @@ describe('projectDocumentGeneration', () => {
           startsOn: '2026-07-01',
           endsOn: '',
           charterHire: 2200,
-          standbyHire: 0,
+          standbyHire,
           weatherStandbyHire: 2500,
           hireCurrency: 'EUR',
           hireUnit: 'jour',
         }],
       },
       project,
-    });
+    };
+    const rows = buildProjectOfferRows(input);
     const dayRate = rows.find((row) => row.label === 'Day rate normal')?.value;
 
-    expect(dayRate).toBe('En Opération : 2 200 € HT / Jour.\nWeather Stand-by : 2 500 € HT / Jour.');
-    expect(dayRate).not.toContain('\nStand-by :');
+    expect(dayRate).toBe('En Opération : 2 200 € HT / Jour.');
+    const bimcoRate = buildProjectBimcoP144PdfFields(input).p144_box20_charter_hire;
+    expect(bimcoRate).toBe('En Opération : 2 200 € HT / Jour.\nWeather Stand-by : 2 500 € HT / Jour.'
+      + (standbyHire ? '\nStand-by : 1 700 € HT / Jour.' : ''));
     expect(rows.every((row) => row.value && !row.value.startsWith('Non renseign'))).toBe(true);
   });
 
@@ -304,6 +308,7 @@ describe('projectDocumentGeneration', () => {
         const copy = PROJECT_OFFER_TRANSLATIONS[language];
         expect(pageCommands).toContain(copy.operationalFramework);
         expect(pageCommands).toContain(copy.fuel.toLocaleUpperCase('fr-FR'));
+        expect(pageCommands).toContain(copy.extension.toLocaleUpperCase('fr-FR'));
         if (days === null) {
           expect(pageCommands).not.toContain(copy.firmDuration.toLocaleUpperCase('fr-FR'));
           expect(pageCommands).not.toContain(copy.calendarDays);
@@ -317,7 +322,7 @@ describe('projectDocumentGeneration', () => {
     });
   });
 
-  it('keeps a saved quote’s duration and total when the offer is regenerated from Projects', async () => {
+  it.each([null, 13000])('excludes standby rates when reissuing a quote from Projects (extension %s)', async (extensionHire) => {
     const logo = await readFile(resolve('public/bbtm-report-logo.png'));
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(logo));
 
@@ -326,6 +331,11 @@ describe('projectDocumentGeneration', () => {
         project,
         contract: {
           ...contract,
+          extensionHire,
+          hirePeriods: [{
+            id: 1, projectId: project.id, contractId: contract.id, startsOn: '2026-07-01', endsOn: '',
+            charterHire: 12000, standbyHire: 9000, weatherStandbyHire: 6000, hireCurrency: 'EUR', hireUnit: 'jour',
+          }],
           supplytimeData: { [COMMERCIAL_QUOTE_DURATION_DAYS_KEY]: '4', box19_special_fuel: QUOTE_FUEL_INCLUDED },
         },
       });
@@ -334,6 +344,14 @@ describe('projectDocumentGeneration', () => {
       if (!(content instanceof PDFRawStream)) throw new Error('Expected a PDF content stream');
       const pageCommands = Buffer.from(decodePDFRawStream(content).decode()).toString('latin1');
       expect(pageCommands).toContain('4 jours');
+      expect(pageCommands).toContain('12 000');
+      expect(pageCommands).not.toMatch(/stand[ -]?by|9 000|6 000/i);
+      if (extensionHire === null) {
+        expect(pageCommands).not.toContain('EXTENSION');
+      } else {
+        expect(pageCommands).toContain('EXTENSION');
+        expect(pageCommands).toContain('13 000');
+      }
       expect(pageCommands).toContain('TOTAL HT DU DEVIS');
       expect(pageCommands).toContain('51 000');
     } finally {

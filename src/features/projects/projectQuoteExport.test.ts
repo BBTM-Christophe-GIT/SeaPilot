@@ -56,7 +56,11 @@ describe('projectQuoteExport', () => {
           contract: {
             charterHire: 2000, demobilisationFee: 1000, extensionHire: null, feeCurrency: 'EUR',
             hireCurrency: 'EUR', hireUnit: 'jour', mobilisationFee: 1500,
-            supplytimeData: { [COMMERCIAL_QUOTE_DURATION_DAYS_KEY]: '4', box19_special_fuel: fuel },
+            supplytimeData: {
+              [COMMERCIAL_QUOTE_DURATION_DAYS_KEY]: '4',
+              box19_special_fuel: fuel,
+              box20_charter_hire: 'Stand-by : 1 800 € HT / Jour.\nWeather Stand-by : 1 200 € HT / Jour.',
+            },
           },
         },
         annexDocuments: [], annexFiles: [], brochureVessels: [],
@@ -72,6 +76,8 @@ describe('projectQuoteExport', () => {
       expect(cover).toContain('Brest');
       expect(cover).toContain('Cherbourg');
       expect(cover).toContain('4 jours');
+      expect(cover).toContain('2 000');
+      expect(cover + terms).not.toMatch(/stand[ -]?by|1 800|1 200/i);
       expect(cover).toContain('TOTAL HT DU DEVIS');
       expect(cover).toContain('10 500');
       expect(terms).toContain('Préambule');
