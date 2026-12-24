@@ -8,7 +8,7 @@ import { qhsePolicyDate, qhsePolicyError, qhsePolicyPercent } from '../qhsePolic
 import { saveQhsePolicyObjective } from '../qhsePolicy/qhsePolicyQueries';
 import { formatKpiTarget, kpiAttainment } from './kpiProcessScores';
 import type { KpiOrganization } from './kpiOrganization';
-import type { KpiProcess, KpiProcessReport } from './kpiProcessReport';
+import { kpiObjectiveIndicatorLines, type KpiProcess, type KpiProcessReport } from './kpiProcessReport';
 import { KpiMaturityGauge } from './KpiMaturityGauge';
 
 const count = (n: number, label: string) => `${n} ${label}${n > 1 ? 's' : ''}`;
@@ -88,6 +88,7 @@ function ProcessCard({ process, canEdit, onEdit, expanded, onToggle, policy, onO
           {!objectives.length && <p>{policy ? 'Aucun objectif affecté à cette date.' : 'Objectifs indisponibles pour ce périmètre.'}</p>}
           {objectives.map((item) => {
             const objective = policy?.objectives.find(({ id }) => id === item.id);
+            const links = kpiObjectiveIndicatorLines(item);
             const { taskId } = item;
             const details = taskId && objective && [
               objective.ownerLabel && (objective.additionalOwners?.length ? 'Pilotes · ' : 'Pilote · ') + qhsePolicyOwnerLabel(objective),
@@ -96,16 +97,18 @@ function ProcessCard({ process, canEdit, onEdit, expanded, onToggle, policy, onO
             return <article key={item.id} className="kpi-objective">
               <div><strong>{item.title}</strong><b>{qhsePolicyPercent(item.progress)}</b></div>
               {details && <p>{details}</p>}
-              <p>{item.indicatorLabel ? <><Link2 size={16} aria-hidden="true" /> {item.indicatorLabel} · {item.indicatorValue ?? '—'}</> : 'Aucun indicateur lié'}</p>
+              {links.length ? <ul className="kpi-objective-links" aria-label="Indicateurs liés">
+                {links.map(({ id, text }) => <li key={id}><Link2 size={16} aria-hidden="true" /> {text}</li>)}
+              </ul> : <p>Aucun indicateur lié</p>}
               {taskId && onOpenTask && <button className="sp-button sp-button--secondary" type="button"
                 aria-label={(canEdit ? 'Modifier la tâche · ' : 'Ouvrir dans la matrice · ') + item.title} onClick={() => onOpenTask(taskId)}>
                 {canEdit ? <><Pencil size={16} aria-hidden="true" />Modifier la tâche</>
                   : <><ListChecks size={16} aria-hidden="true" />Ouvrir dans la matrice</>}
               </button>}
               {canEdit && objective && !(taskId && onOpenTask) && <button className="sp-button sp-button--secondary" type="button"
-                aria-label={`Modifier l’objectif et son indicateur · ${item.title}`}
+                aria-label={`Modifier l’objectif et ${links.length > 1 ? 'ses indicateurs' : 'son indicateur'} · ${item.title}`}
                 onClick={() => onEdit({ processId: process.id, objective, taskId })}>
-                <Pencil size={15} aria-hidden="true" />{item.indicatorLabel ? 'Modifier le lien' : 'Lier un indicateur'}
+                <Pencil size={15} aria-hidden="true" />{links.length > 1 ? 'Modifier les liens' : links.length ? 'Modifier le lien' : 'Lier un indicateur'}
               </button>}
             </article>;
           })}

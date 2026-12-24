@@ -30,6 +30,58 @@ async function editFixture() {
 }
 
 describe('Liaison des tâches de maturité à la politique en préversion', () => {
+  it('partage la liste ordonnée des indicateurs entre la fiche KPI et la politique, y compris les écrans historiques', async () => {
+    const { before, config, objective } = await editFixture();
+    const task = config.tasks[1];
+    const draft = { processId: objective.processId, title: task.task, ownerKind: 'office' as const, ownerLabel: 'Direction' };
+    const ids = ['safety.tg', 'brevet.urgent', 'safety.tf'];
+    const saved = await saveMaturityObjective(client, 2026, config, before.revision, {
+      taskId: task.id, draft: { ...draft, indicatorIds: [...ids], initialProgress: 20 },
+    });
+    const id = saved.config.tasks[1].objectiveId!;
+    const read = async () => (await fetchQhsePolicySnapshot(client)).objectives.find((row) => row.id === id);
+    expect(await read()).toMatchObject({ indicatorIds: ids, indicatorId: ids[0], revision: 1 });
+    await saveQhsePolicyObjective(client, { ...draft, id, expectedRevision: 1 });
+    expect(await read()).toMatchObject({ indicatorIds: ids, indicatorId: ids[0], revision: 2 });
+    const reverse = [...ids].reverse();
+    await saveQhsePolicyObjective(client, { ...draft, id, expectedRevision: 2, indicatorIds: reverse });
+    reverse.pop();
+    expect(await read()).toMatchObject({ indicatorIds: [...ids].reverse(), indicatorId: ids[2], revision: 3 });
+    const revised = await saveMaturityObjective(client, 2026, saved.config, saved.revision, {
+      taskId: task.id, draft: { ...draft, id, expectedRevision: 3 },
+    });
+    expect(await read()).toMatchObject({ indicatorIds: [...ids].reverse(), indicatorId: ids[2], revision: 4 });
+    await saveMaturityObjective(client, 2026, revised.config, revised.revision, {
+      taskId: task.id, draft: { ...draft, id, expectedRevision: 4, indicatorIds: [] },
+    });
+    expect(await read()).toMatchObject({ indicatorIds: [], indicatorId: null, progress: 20, revision: 5 });
+    await saveQhsePolicyObjective(client, { ...draft, id, expectedRevision: 5, indicatorId: 'safety.tf' });
+    expect(await read()).toMatchObject({ indicatorIds: ['safety.tf'], indicatorId: 'safety.tf' });
+    await saveQhsePolicyObjective(client, { ...draft, id, expectedRevision: 6, indicatorId: null });
+    expect(await read()).toMatchObject({ indicatorIds: [], indicatorId: null });
+    expect((await fetchQhsePolicySnapshot(client)).updates.filter((update) => update.objectiveId === id)).toHaveLength(1);
+  });
+
+  it('refuse les listes incohérentes, la mauvaise révision et les axes inaccessibles sans écriture partielle', async () => {
+    const { before, policy, config, draft, save } = await editFixture();
+    const valid = { ...draft, indicatorIds: ['safety.tf', 'safety.tg'] };
+    const another = { taskId: config.tasks[1].id, title: 'Revue', processId: draft.processId,
+      ownerKind: 'office', ownerLabel: 'Atelier', initialProgress: 20 };
+    const single = { p_id: draft.id, p_process_id: draft.processId, p_expected_revision: draft.expectedRevision,
+      p_title: draft.title, p_owner_kind: 'office', p_owner_label: 'Direction', p_initial_progress: null };
+    const plural = 'qhse_policy_save_objective_indicators';
+    for (const indicatorIds of [null, 'safety.tf', ['safety.tf', null], ['safety.tf', 'safety.tf'], ['hors.catalogue']]) {
+      expect((await save(valid, { ...another, indicatorIds })).error?.code).toBe('22023');
+      expect((await client.rpc(plural, { ...single, p_indicator_ids: indicatorIds })).error?.code).toBe('22023');
+    }
+    expect((await save({ ...valid, indicatorId: null })).error?.code).toBe('22023');
+    expect((await client.rpc(plural, { ...single, p_indicator_ids: valid.indicatorIds, p_expected_revision: 1 })).error?.code).toBe('40001');
+    expect((await client.rpc(plural, { ...single, p_indicator_ids: valid.indicatorIds, p_process_id: crypto.randomUUID() })).error?.code).toBe('42501');
+    expect((await client.rpc('qhse_policy_save_objective_indicator', { ...single, p_indicator_id: 'hors.catalogue' })).error?.code).toBe('23514');
+    expect(await fetchQhsePolicySnapshot(client)).toEqual(policy);
+    expect(await fetchKpiMaturity(client, 2026)).toEqual(before);
+  });
+
   it('soumet la fiche complète via l’API sans perdre le lien ni masquer une erreur de concurrence', async () => {
     const { before, config, objective, draft } = await editFixture();
     const file = new File(['Preuve'], 'rapport.pdf', { type: 'application/pdf' });

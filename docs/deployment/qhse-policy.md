@@ -16,9 +16,9 @@ Les catégories sont nommées **Axes stratégiques**. Leur nom, leur descriptif 
 
 Un suivi peut inclure jusqu’à **10 pièces jointes de 25 Mio chacune** : PDF, images, documents bureautiques et fichiers texte courants. Le responsable est également figé dans les nouveaux suivis ; les historiques antérieurs ne reçoivent pas de responsable inventé rétroactivement. Le transfert utilise des jetons temporaires propres à l’utilisateur, puis enregistre atomiquement progression, historique et références des fichiers. Un échec ne crée pas de suivi partiel. Les pièces finalisées ne peuvent être remplacées ni supprimées par les comptes de l’application.
 
-## Lier un indicateur à un objectif
+## Lier des indicateurs à un objectif
 
-Dans **Ajouter un objectif** ou **Modifier l’objectif**, le champ **Indicateur lié** propose le catalogue KPI classé par processus. Chaque objectif peut suivre un indicateur. Plusieurs objectifs peuvent partager le même indicateur. Choisir **Aucun indicateur** retire le lien. Le choix reste visible dans **Détails et suivi** et dans le dossier PDF de la politique. Les valeurs mesurées restent dans le module KPI. L’avancement de l’objectif continue à être renseigné par les suivis et conserve son historique.
+Dans **Ajouter un objectif** ou **Modifier l’objectif**, le champ **Indicateur lié** propose le catalogue KPI classé par processus. **Ajouter un indicateur** propose une nouvelle ligne après la première sélection. Les choix déjà retenus sont grisés sur les autres lignes. Un indicateur peut être partagé par plusieurs objectifs. La croix retire une liaison, et **Aucun indicateur** retire le dernier lien. La liste reste visible dans **Détails et suivi** et dans le dossier PDF de la politique. Les valeurs mesurées restent dans le module KPI. L’avancement de l’objectif continue à être renseigné par les suivis et conserve son historique.
 
 La préversion de démonstration inclut des liens fictifs, dont un exemple RH sur la revalidation des brevets. Elle conserve les modifications en mémoire jusqu’au rechargement de la page.
 
@@ -26,7 +26,7 @@ La préversion de démonstration inclut des liens fictifs, dont un exemple RH su
 
 Le [guide du pilotage des processus](kpi-processus.md) décrit le calcul pondéré et la matrice annuelle. La migration `20261224134150_kpi_maturity.sql` ajoute les RPC `kpi_maturity_snapshot` et `kpi_save_maturity`. Chaque campagne a sa révision par société et par année. Les modifications concurrentes exigent une relecture. La matrice est indépendante des suivis de la politique.
 
-L’affectation à un processus KPI classe l’objectif dans le tableau de bord et son rapport sans déplacer l’objectif dans la politique. Elle conserve l’axe stratégique, l’indicateur lié, les suivis et les preuves. Une affectation déjà enregistrée subsiste en cas d’archivage. Seuls les objectifs actifs d’un axe actif de la société peuvent recevoir une nouvelle affectation.
+L’affectation à un processus KPI classe l’objectif dans le tableau de bord et son rapport sans déplacer l’objectif dans la politique. Elle conserve l’axe stratégique, les indicateurs liés, les suivis et les preuves. Une affectation déjà enregistrée subsiste en cas d’archivage. Seuls les objectifs actifs d’un axe actif de la société peuvent recevoir une nouvelle affectation.
 
 Après `20261224120000_qhse_policy_indicator.sql`, appliquer `20261224121000_kpi_organization.sql`. Les RPC `kpi_organization_snapshot` et `kpi_save_organization` lisent et enregistrent une configuration par société. Les accès directs à la table privée sont interdits. Le module KPI doit être visible pour la lecture et seuls Admin et Direction peuvent enregistrer des modifications. Si la politique est masquée, les affectations d’objectifs sont masquées à la lecture et préservées à l’enregistrement.
 
@@ -60,6 +60,8 @@ La migration `20261002195040_qhse_policy_strategic_axes.sql` ajoute la clé d’
 
 La migration `20261007102949_qhse_policy_technical_icon.sql` autorise l’icône `technical` dans la contrainte et le RPC existants. Les axes nommés **Technique** qui avaient la cible générique reçoivent la clé plate ; leurs révisions sont incrémentées pour prévenir une écriture depuis un ancien formulaire. Les autres choix explicites, identifiants, objectifs et permissions sont conservés. L’icône `customer` garde sa clé et utilise désormais la poignée de main sans changement de données.
 
+Depuis la version 3.169.4, `20261224162834_kpi_objective_indicators.sql` étend `qhse_policy_snapshot` avec `indicator_ids` et ajoute `qhse_policy_save_objective_indicators`. La première clé reste dans `indicator_id` et les suivantes dans `additional_indicator_ids`. Les deux chemins d’écriture (politique et matrice) refusent toute clé inconnue ou dupliquée. Une liste vide supprime tous les liens. Une mise à jour sans champ indicateur conserve tous les liens. Un choix unique explicite via l’ancienne RPC remplace la liste.
+
 La migration `20261224120000_qhse_policy_indicator.sql` ajoute la clé facultative `indicator_id` aux objectifs et à la réponse de `qhse_policy_snapshot`. Les objectifs existants restent sans lien. La RPC `qhse_policy_save_objective_indicator` enregistre en une transaction l’objectif et la clé choisie, ou la valeur nulle pour retirer le lien. Elle conserve les permissions et la vérification de révision de la RPC existante. Les anciens clients préservent les liens. Avant migration, consulter et modifier les autres champs reste possible et une tentative de liaison affiche une erreur sans enregistrement partiel.
 
 Les clés persistées sont indépendantes des libellés de `src/features/kpi/kpiIndicatorCatalog.ts`. Un ajout au catalogue doit étendre la liste `qhse_policy_private.kpi_indicator_ids()` par une migration et actualiser le test de concordance. Une modification de libellé conserve la clé existante.
@@ -70,7 +72,7 @@ Appliquer la migration avant le frontend. Aucune variable d’environnement supp
 
 ## Vérification
 
-`supabase/tests/qhse_policy_indicator_test.sql` couvre les cinq profils, le refus des écritures directes, les limites de société et de module, le rattachement, le remplacement et le retrait d’un indicateur, les anciens clients, les conflits de révision et le rejet d’une clé inconnue sans modification partielle.
+`supabase/tests/qhse_policy_indicator_test.sql` couvre les cinq profils, le refus des écritures directes, les limites de société et de module, le rattachement, le remplacement et le retrait de plusieurs indicateurs, les doublons, les anciens clients, les conflits de révision et le rejet d’une clé inconnue sans modification partielle.
 
 `supabase/tests/qhse_policy_access_test.sql` est une fixture transactionnelle à annuler : identités Auth réelles indépendantes pour les cinq profils, société étrangère, accès directs et RPC, immutabilité de l’historique, conflits de révision, dates/pourcentages invalides et archives. Les vues simulées Marin et Capitaine d’une session Admin ne servent pas de preuve de permissions.
 

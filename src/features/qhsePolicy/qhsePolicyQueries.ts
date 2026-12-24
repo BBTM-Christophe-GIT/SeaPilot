@@ -43,6 +43,7 @@ export async function fetchQhsePolicySnapshot(client: SupabaseClient): Promise<Q
       return {
         id: id(row.id), processId: id(row.process_id), title: text(row.title), description: text(row.description),
         indicatorId: row.indicator_id == null ? null : text(row.indicator_id),
+        ...(row.indicator_ids == null ? {} : { indicatorIds: rows(row.indicator_ids).map(text) }),
         ...(row.additional_owners == null ? {} : { additionalOwners: rows(row.additional_owners).map(additionalOwner) }),
         ownerLabel: text(row.owner_label), ownerKind: (row.owner_kind ?? null) as QhsePolicyOwnerKind,
         ownerPersonId: row.owner_person_id == null ? null : number(row.owner_person_id),
@@ -84,6 +85,9 @@ export async function saveQhsePolicyObjective(client: SupabaseClient, draft: Qhs
     p_owner_label: value.ownerLabel, p_owner_kind: value.ownerKind, p_owner_person_id: value.ownerPersonId, p_owner_vessel_id: value.ownerVesselId,
     p_due_on: value.dueOn, p_initial_progress: value.initialProgress, p_expected_revision: value.expectedRevision,
   };
+  if (value.indicatorIds !== undefined) {
+    return id(await write(client, 'qhse_policy_save_objective_indicators', { ...parameters, p_indicator_ids: value.indicatorIds }));
+  }
   if (value.indicatorId === undefined) return id(await write(client, 'qhse_policy_save_objective', parameters));
   return id(await write(client, 'qhse_policy_save_objective_indicator', { ...parameters, p_indicator_id: value.indicatorId }));
 }

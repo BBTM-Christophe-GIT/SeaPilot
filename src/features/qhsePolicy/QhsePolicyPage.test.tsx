@@ -214,6 +214,32 @@ describe('Politique QHSE objectives', () => {
     });
   });
 
+  it('ajoute plusieurs indicateurs sans doublon et permet de les retirer indépendamment', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const linked = { ...objective, indicatorId: 'safety.open', indicatorIds: ['safety.open', 'brevet.urgent'] };
+    render(<ObjectiveEditor client={client} processes={snapshot().processes} processId={PROCESS_QUALITY}
+      objective={linked} onSave={onSave} onClose={vi.fn()} error="" saving={false} />);
+    const save = screen.getByRole('button', { name: 'Enregistrer' });
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    expect(onSave.mock.calls[0][0]).not.toHaveProperty('indicatorIds');
+    await user.click(screen.getByRole('button', { name: 'Ajouter un indicateur' }));
+    const third = screen.getByLabelText('Indicateur lié 3') as HTMLSelectElement;
+    expect(Array.from(third.options).filter((option) => option.disabled).map((option) => option.value).sort())
+      .toEqual(['brevet.urgent', 'safety.open']);
+    await user.selectOptions(third, 'brevet.revalidation');
+    await user.click(save);
+    expect(onSave.mock.calls[1][0].indicatorIds).toEqual(['safety.open', 'brevet.urgent', 'brevet.revalidation']);
+    await user.selectOptions(screen.getByLabelText('Indicateur lié (facultatif)'), '');
+    await user.click(save);
+    expect(onSave.mock.calls[2][0].indicatorIds).toEqual(['brevet.urgent', 'brevet.revalidation']);
+    await user.selectOptions(screen.getByLabelText('Indicateur lié 2'), '');
+    await user.selectOptions(screen.getByLabelText('Indicateur lié (facultatif)'), '');
+    await user.click(save);
+    expect(onSave.mock.calls[3][0].indicatorIds).toEqual([]);
+  });
+
   it('selects a brevet indicator at creation and detaches it when the objective is edited', async () => {
     const user = userEvent.setup();
     const indicator = KPI_INDICATOR_OPTIONS.find(({ id }) => id === 'brevet.revalidation')!;

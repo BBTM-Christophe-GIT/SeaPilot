@@ -147,9 +147,10 @@ export async function saveMaturityObjective(client: SupabaseClient, year: number
   const task = config.tasks.find((item) => item.id === taskId);
   if (!isKpiMaturityYear(year) || !isKpiMaturity(config) || !task?.task.trim() || task.objectiveId !== (draft.id ?? undefined)
     || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw failure({ code: '22023' });
-  const { id, expectedRevision: revision, ...fields } = validateQhsePolicyObjectiveDraft(draft);
+  const { id, expectedRevision: revision, indicatorId, indicatorIds, ...fields } = validateQhsePolicyObjectiveDraft(draft);
   const objective = {
-    taskId, ...fields, ...(id ? { id, expectedRevision: revision } : { indicatorId: fields.indicatorId ?? null }),
+    taskId, ...fields, ...(id ? { id, expectedRevision: revision } : {}),
+    ...(indicatorIds ? { indicatorIds } : id && indicatorId === undefined ? {} : { indicatorId: indicatorId ?? null }),
     ...(additionalOwners ? { additionalOwners } : {}),
   };
   async function commit(update?: { progress: number; occurredOn: string; note: string; uploadIds: string[] }) {

@@ -150,6 +150,7 @@ const previewQhsePolicy = {
   })),
   objectives: QHSE_DEMO_OBJECTIVES.map((objective) => ({
     id: objective.objectiveId, process_id: objective.processId, indicator_id: objective.indicatorId as string | null,
+    indicator_ids: [objective.indicatorId],
     additional_owners: [] as QhsePolicyAdditionalOwner[],
     title: `${objective.title} — démonstration`, description: 'Objectif fictif réservé à la préversion interactive.',
     owner_label: 'Responsable Démonstration', owner_kind: null as QhsePolicyOwnerKind, owner_person_id: null as number | null, owner_vessel_id: null as number | null, due_on: '2026-12-31' as string | null,
@@ -2563,10 +2564,22 @@ function previewQhsePolicyRpc(functionName: string, args: Record<string, unknown
       Object.assign(existing, { archived, revision: existing.revision + 1, updated_at: now });
       return { data: null, error: null };
     }
-    if (functionName === 'qhse_policy_save_objective' || functionName === 'qhse_policy_save_objective_indicator') {
+    if (functionName === 'qhse_policy_save_objective' || functionName === 'qhse_policy_save_objective_indicator'
+      || functionName === 'qhse_policy_save_objective_indicators') {
       const existing = args.p_id == null ? null : objective(args.p_id);
-      const indicatorId = functionName === 'qhse_policy_save_objective_indicator' ? args.p_indicator_id : existing?.indicator_id ?? null;
-      if (indicatorId !== null && !isQhsePolicyIndicatorId(indicatorId)) qhsePreviewFailure('22023', 'Indicateur invalide.');
+      let indicatorIds = existing?.indicator_ids ?? [];
+      if (functionName === 'qhse_policy_save_objective_indicator') {
+        const id = args.p_indicator_id;
+        if (id !== null && !isQhsePolicyIndicatorId(id)) qhsePreviewFailure('23514', 'Indicateur invalide.');
+        indicatorIds = id === null ? [] : [id];
+      } else if (functionName === 'qhse_policy_save_objective_indicators') {
+        const ids = args.p_indicator_ids;
+        if (!Array.isArray(ids) || !ids.every(isQhsePolicyIndicatorId) || new Set(ids).size !== ids.length) {
+          qhsePreviewFailure('22023', 'Liste d’indicateurs invalide.');
+        }
+        indicatorIds = [...ids];
+      }
+      const links = { indicator_id: indicatorIds[0] ?? null, indicator_ids: indicatorIds };
       if (existing) expectedRevision(existing.revision);
       else if (args.p_expected_revision != null) qhsePreviewFailure('40001', 'Les données ont changé. Actualisez avant de réessayer.');
       const selectedProcess = process(args.p_process_id);
@@ -2594,12 +2607,12 @@ function previewQhsePolicyRpc(functionName: string, args: Record<string, unknown
       const dueOn = date(args.p_due_on, true);
       const initialProgress = existing ? existing.progress : progress(args.p_initial_progress);
       if (existing) {
-        Object.assign(existing, { process_id: selectedProcess.id, title, description, indicator_id: indicatorId, owner_label: ownerLabel, owner_kind: ownerKind, owner_person_id: ownerPersonId, owner_vessel_id: ownerVesselId, due_on: dueOn, revision: existing.revision + 1, updated_at: now });
+        Object.assign(existing, { process_id: selectedProcess.id, title, description, ...links, owner_label: ownerLabel, owner_kind: ownerKind, owner_person_id: ownerPersonId, owner_vessel_id: ownerVesselId, due_on: dueOn, revision: existing.revision + 1, updated_at: now });
         const [principal] = previewOwners(existing);
         existing.additional_owners = existing.additional_owners.filter((owner) => !samePilot(owner, principal));
       } else {
         const id = crypto.randomUUID();
-        previewQhsePolicy.objectives.push({ id, process_id: selectedProcess.id, title, description, indicator_id: indicatorId, owner_label: ownerLabel, owner_kind: ownerKind, owner_person_id: ownerPersonId, owner_vessel_id: ownerVesselId,
+        previewQhsePolicy.objectives.push({ id, process_id: selectedProcess.id, title, description, ...links, owner_label: ownerLabel, owner_kind: ownerKind, owner_person_id: ownerPersonId, owner_vessel_id: ownerVesselId,
           additional_owners: [], due_on: dueOn, progress: initialProgress, archived: false, revision: 1, created_at: now, updated_at: now });
         previewQhsePolicy.updates.push({ id: crypto.randomUUID(), objective_id: id, kind: 'initial', progress: initialProgress,
           occurred_on: todayPlanningDate(), note: 'État initial', actor_name: 'Administrateur Démonstration', owner_label: ownerLabel, created_at: now });
@@ -2676,13 +2689,14 @@ function previewMaturityObjectives(config: KpiMaturity, current: KpiMaturity | n
   }
   if (!drafts.length) return null;
   const fields = new Set(['taskId', 'processId', 'title', 'description', 'ownerLabel', 'ownerKind', 'ownerPersonId',
-    'ownerVesselId', 'dueOn', 'initialProgress', 'indicatorId', 'id', 'expectedRevision', 'followup', 'additionalOwners']);
+    'ownerVesselId', 'dueOn', 'initialProgress', 'indicatorId', 'indicatorIds', 'id', 'expectedRevision', 'followup', 'additionalOwners']);
   const seen = new Set<string>();
   const before = { objectives: structuredClone(objectives), updates: updates.length, attachments: attachments.length };
   try {
     for (const draft of drafts) {
       if (typeof draft?.taskId !== 'string' || seen.has(draft.taskId) || typeof draft.title !== 'string'
         || !isQhsePolicyId(draft.processId) || Object.keys(draft).some((key) => !fields.has(key))
+        || (draft.indicatorIds !== undefined && draft.indicatorId !== undefined)
         || ['ownerLabel', 'description', 'dueOn', 'indicatorId'].some((key) => draft[key] != null && typeof draft[key] !== 'string')
         || ['ownerPersonId', 'ownerVesselId'].some((key) => draft[key] != null && !Number.isSafeInteger(draft[key]))) {
         qhsePreviewFailure('22023', 'Objectif de maturité invalide.');
@@ -2704,14 +2718,16 @@ function previewMaturityObjectives(config: KpiMaturity, current: KpiMaturity | n
         || typeof draft.ownerKind !== 'string' || 'expectedRevision' in draft || 'followup' in draft) {
         qhsePreviewFailure('22023', 'Tâche déjà liée ou création invalide.');
       }
-      // JSON serialization drops undefined. Only explicit null clears the link.
-      const rpc = draft.indicatorId === undefined ? 'qhse_policy_save_objective' : 'qhse_policy_save_objective_indicator';
+      // JSON serialization drops undefined. Legacy null and an empty list both clear the links.
+      const ids = draft.indicatorIds !== undefined ? draft.indicatorIds
+        : draft.indicatorId === undefined ? undefined : draft.indicatorId === null ? [] : [draft.indicatorId];
+      const rpc = ids === undefined ? 'qhse_policy_save_objective' : 'qhse_policy_save_objective_indicators';
       const saved = previewQhsePolicyRpc(rpc, {
         p_id: editing ? draft.id.toLowerCase() : null, p_expected_revision: draft.expectedRevision,
         p_process_id: draft.processId.toLowerCase(), p_title: draft.title, p_description: draft.description,
         p_owner_label: draft.ownerLabel, p_owner_kind: draft.ownerKind, p_owner_person_id: draft.ownerPersonId,
         p_owner_vessel_id: draft.ownerVesselId, p_due_on: draft.dueOn, p_initial_progress: draft.initialProgress,
-        p_indicator_id: draft.indicatorId ?? null,
+        p_indicator_ids: ids,
       });
       if (saved?.error) throw saved.error;
       const objective = objectives.find((row) => row.id === saved?.data);

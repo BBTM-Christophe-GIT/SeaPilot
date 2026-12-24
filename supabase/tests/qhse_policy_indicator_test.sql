@@ -12,6 +12,8 @@ declare
   actor uuid;
   role_name text;
   snapshot jsonb;
+  invalid text[];
+  selection text[] := array['safety.tg','brevet.revalidation','safety.tf'];
 begin
   insert into public.companies(code,name) values('qhse-kpi-'||gen_random_uuid(),'QHSE KPI fixture') returning id into company;
   insert into public.companies(code,name) values('qhse-kpi-other-'||gen_random_uuid(),'Other company') returning id into other_company;
@@ -34,7 +36,8 @@ begin
     perform set_config('request.jwt.claims',jsonb_build_object('sub',actor,'role','authenticated','user_metadata',jsonb_build_object('role','admin'))::text,true);
     execute 'set local role authenticated';
     snapshot := public.qhse_policy_snapshot();
-    assert exists(select 1 from jsonb_array_elements(snapshot->'objectives') o where (o->>'id')::uuid=shared_objective and o->>'indicator_id'='safety.tf'), 'Missing indicator';
+    assert exists(select 1 from jsonb_array_elements(snapshot->'objectives') o where (o->>'id')::uuid=shared_objective
+      and o->>'indicator_id'='safety.tf' and o->'indicator_ids'='["safety.tf"]'), 'Missing indicator';
     assert not exists(select 1 from jsonb_array_elements(snapshot->'objectives') o where (o->>'id')::uuid=other_objective), 'Foreign indicator leaked';
     begin
       update public.qhse_policy_objectives set indicator_id=null where id=shared_objective;
@@ -63,10 +66,51 @@ begin
       perform public.qhse_policy_save_objective_indicator(target,axis,'Unlinked','','',null,null,3,null,null,null,null);
       assert (select indicator_id is null and revision=4 and progress=42 from public.qhse_policy_objectives where id=target);
       assert (select count(*)=1 from public.qhse_policy_objective_updates where objective_id=target), 'Metadata changed progression history';
+      -- The plural RPC accepts a complete ordered selection and rejects
+      -- duplicates, malformed arrays and keys outside the KPI catalogue.
+      for invalid in select ids from (values
+        (null::text[]), (array['safety.tf','safety.tf']), (array['safety.tf',null]),
+        (array['safety.tf','unknown.key']), (array[['safety.tf','safety.tg']]), ('[0:0]={safety.tf}'::text[])
+      ) bad(ids) loop
+        begin
+          perform public.qhse_policy_save_objective_indicators(target,axis,'Invalid','','',null,null,4,null,null,null,invalid);
+          raise exception 'Invalid list accepted: %', invalid;
+        exception when invalid_parameter_value then null; end;
+      end loop;
+      begin
+        perform public.qhse_policy_save_objective_indicators(other_objective,axis,'Foreign','','',null,null,1,null,null,null,selection);
+        raise exception 'Foreign objective relinked';
+      exception when insufficient_privilege then null; end;
+      begin
+        perform public.qhse_policy_save_objective_indicators(target,axis,'Stale','','',null,null,3,null,null,null,selection);
+        raise exception 'Stale selection accepted';
+      exception when serialization_failure then null; end;
+      assert (select title='Unlinked' and revision=4 from public.qhse_policy_objectives where id=target);
+      perform public.qhse_policy_save_objective_indicators(target,axis,'Linked','','',null,null,4,null,null,null,selection);
+      perform public.qhse_policy_save_objective(target,axis,'Legacy','','',null,null,5);
+      snapshot := public.qhse_policy_snapshot();
+      assert exists(select 1 from jsonb_array_elements(snapshot->'objectives') o where (o->>'id')::uuid=target
+        and o->>'indicator_id'=selection[1] and o->'indicator_ids'=to_jsonb(selection)), 'Selection lost or reordered';
+      perform public.qhse_policy_save_objective_indicator(target,axis,'Single','','',null,null,6,null,null,null,selection[2]);
+      assert (select indicator_id=selection[2] and additional_indicator_ids='{}' and revision=7
+        from public.qhse_policy_objectives where id=target), 'Single link left stale indicators';
+      perform public.qhse_policy_save_objective_indicators(target,axis,'Linked','','',null,null,7,null,null,null,selection);
+      perform public.qhse_policy_save_objective_indicators(target,axis,'Cleared','','',null,null,8,null,null,null,'{}');
+      snapshot := public.qhse_policy_snapshot();
+      assert exists(select 1 from jsonb_array_elements(snapshot->'objectives') o where (o->>'id')::uuid=target
+        and o->'indicator_id'='null' and o->'indicator_ids'='[]' and o->>'revision'='9'), 'List not cleared';
+      assert (select count(*)=1 from public.qhse_policy_objective_updates where objective_id=target), 'Links wrote history';
+      target := public.qhse_policy_save_objective_indicators(null,axis,'New','','Office',null,10,null,'office',null,null,selection);
+      assert (select indicator_id=selection[1] and additional_indicator_ids=selection[2:] and revision=1 and progress=10
+        from public.qhse_policy_objectives where id=target), 'Create lost links';
     else
       begin
         perform public.qhse_policy_save_objective_indicator(shared_objective,axis,'Reader','','',null,null,1,null,null,null,null);
         raise exception 'Reader changed KPI';
+      exception when insufficient_privilege then null; end;
+      begin
+        perform public.qhse_policy_save_objective_indicators(shared_objective,axis,'Reader','','',null,null,1,null,null,null,selection);
+        raise exception 'Reader changed indicators';
       exception when insufficient_privilege then null; end;
     end if;
     execute 'reset role';
@@ -76,9 +120,16 @@ begin
       perform public.qhse_policy_save_objective_indicator(shared_objective,axis,'Hidden','','',null,null,1,null,null,null,null);
       raise exception 'Hidden module allowed KPI change';
     exception when insufficient_privilege then null; end;
+    begin
+      perform public.qhse_policy_save_objective_indicators(shared_objective,axis,'Hidden','','',null,null,1,null,null,null,selection);
+      raise exception 'Hidden module allowed list change';
+    exception when insufficient_privilege then null; end;
     execute 'reset role';
   end loop;
   assert not has_function_privilege('anon','public.qhse_policy_save_objective_indicator(uuid,uuid,text,text,text,date,numeric,integer,text,bigint,bigint,text)','EXECUTE');
+  assert not has_function_privilege('anon','public.qhse_policy_save_objective_indicators(uuid,uuid,text,text,text,date,numeric,integer,text,bigint,bigint,text[])','EXECUTE');
+  assert not has_function_privilege('anon','qhse_policy_private.save_objective_indicators(uuid,uuid,text,text,text,date,numeric,integer,text,bigint,bigint,text[])','EXECUTE');
+  assert not has_function_privilege('authenticated','qhse_policy_private.valid_indicator_ids(text[])','EXECUTE');
 end $test$;
 rollback;
 select 'QHSE_POLICY_INDICATOR_TEST_PASS' as result;

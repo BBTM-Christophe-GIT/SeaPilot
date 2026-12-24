@@ -105,6 +105,36 @@ describe('QHSE report catalog and calculations', () => {
     for (const label of ['Durée', '59 h', 'Retards', 'DPR']) expect(summary).not.toContain(label);
   });
 
+  it('prints all selected links across pages with a single objective, progress and comment', async () => {
+    const snapshot = emptySnapshot();
+    const report = QHSE_REPORT_CATALOG.find(({ id }) => id === 'kpi-processes')!;
+    const links = Array.from({ length: 83 }, (_, i) => ({ id: 'rh' + i, label: 'Mesure ' + i, value: String(82 - i) }));
+    const [primary, ...additionalIndicators] = links;
+    snapshot.kpiProcesses = {
+      year: 2026, asOf: '2026-04-30', scope: 'GOURY', warnings: [],
+      processes: [{ id: 'rh', label: 'Ressources humaines', score: 78, scoreLabel: '2 cibles',
+        objectives: [{ id: 'o', title: 'Suivre les formations', progress: 32, indicatorId: primary.id,
+          indicatorLabel: primary.label, indicatorValue: primary.value, additionalIndicators }],
+        indicators: links.map((item) => ({ ...item, detail: '', reportId: 'hr-brevets' as const })) }],
+    };
+    const selected = links.filter(({ id }) => id !== primary.id && id !== 'rh41');
+    const blob = await buildQhseReportPdf(report, snapshot, {
+      kpiIndicatorIds: selected.map(({ id }) => id), kpiObjectiveComments: { o: 'Un seul commentaire' },
+    });
+    const doc = await PDFDocument.load(await blob.arrayBuffer());
+    const pages = doc.getPages().map((page) => {
+      const stream = page.node.Contents();
+      if (!(stream instanceof PDFRawStream)) throw new Error('Données du PDF manquantes.');
+      return new TextDecoder('windows-1252').decode(decodePDFRawStream(stream).decode());
+    });
+    const text = pages.join('\n');
+    expect(pages[1]).toContain('Objectif 1 · suite');
+    expect(text.match(/Mesure \d+ · \d+/g)).toEqual(selected.map(({ label, value }) => label + ' · ' + value));
+    for (const label of ['Suivre les formations', '32 %', 'Un seul commentaire']) expect(text.split(label)).toHaveLength(2);
+    expect(text).not.toMatch(/Mesure (0|41)\b/);
+    expect(text.match(/78 %/g)).toHaveLength(doc.getPageCount());
+  });
+
   it('paginates the selected processes with the authorised objectives, values, scores and page titles', async () => {
     const snapshot = emptySnapshot();
     snapshot.scope.years = [2025, 2026];

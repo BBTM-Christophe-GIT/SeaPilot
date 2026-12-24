@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AppDialog } from '../../components/AppDialog';
-import type { KpiProcessReport } from './kpiProcessReport';
+import { kpiObjectiveIndicatorLines, kpiProcessIndicatorIds, type KpiProcessReport } from './kpiProcessReport';
 import type { QhseReportOptions } from './qhseReportData';
 
 type PrintSettings = Pick<QhseReportOptions, 'kpiIndicatorIds' | 'kpiObjectiveComments'>;
@@ -11,9 +11,10 @@ export function KpiPrintDialog({ report, options, onClose, onApply }: {
   const processes = report.processes.filter((process) => !options.kpiProcessIds || options.kpiProcessIds.includes(process.id));
   const [id, setId] = useState(processes[0]?.id);
   const process = processes.find((p) => p.id === id) ?? processes[0];
-  const [selected, setSelected] = useState(() => new Set(options.kpiIndicatorIds ?? report.processes.flatMap((p) => p.indicators.map((i) => i.id))));
+  const [selected, setSelected] = useState(() => options.kpiIndicatorIds ? new Set(options.kpiIndicatorIds) : kpiProcessIndicatorIds(report.processes));
   const [comments, setComments] = useState(options.kpiObjectiveComments ?? {});
   if (!process) return null;
+  const included = kpiProcessIndicatorIds(processes, selected);
   const count = process.indicators.filter((item) => selected.has(item.id)).length;
   function select(ids: string[], checked: boolean) {
     setSelected((previous) => {
@@ -45,7 +46,7 @@ export function KpiPrintDialog({ report, options, onClose, onApply }: {
           <h3>Objectifs de la direction</h3>
           {!process.objectives.length && <p>Aucun objectif pour ce processus.</p>}
           {process.objectives.map((item) => <label key={item.id}>{item.title}
-            {item.indicatorLabel && <small>{item.indicatorLabel} · {item.indicatorValue ?? '—'}</small>}
+            {kpiObjectiveIndicatorLines(item, included).map(({ id, text }) => <small key={id}>{text}</small>)}
             <textarea rows={3} placeholder="Commentaire facultatif" aria-label={'Commentaire · ' + item.title}
               value={comments[item.id] ?? ''} onChange={(e) => setComments({ ...comments, [item.id]: e.target.value })} />
           </label>)}
