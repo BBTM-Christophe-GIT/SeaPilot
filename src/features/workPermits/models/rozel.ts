@@ -192,13 +192,18 @@ function mainDeck({ select, box, bar, cylinder, plate, bollards, hatch, stairs, 
   select('main', 'Porte du magasin', 'Accès');
   box(p.steel, [12.13, 2.82, -1.699], [0.67, 1.13, 0.049], -0.075);
   // Three lifebuoy callouts on drawing 6103-1600 F.
-  for (const [x, s] of [[13.1, 1], [13.2, -1], [14.1, -1]]) {
-    select('main', s > 0 ? 'Bouée à lampe tribord' : 'Bouées à ligne de vie bâbord', 'Sauvetage');
-    const z = s * (1.73 - (x - 13) * 0.075);
-    ring(0xed5627, [x, 3.52, z], 0.293, 0.068, s * 0.075);
+  for (const [x, s, name] of [
+    [13.1, 1, 'Bouée à lampe tribord'],
+    [13.2, -1, 'Bouée à ligne de vie bâbord (arrière du magasin)'],
+    [14.1, -1, 'Bouée à ligne de vie bâbord (avant du magasin)'],
+  ] as const) {
+    select('main', name, 'Sauvetage');
+    const z = s * (1.75 - (x - 13) * 0.075);
+    const y = 3.47;
+    ring(0xed5627, [x, y, z], 0.293, 0.068, s * 0.075);
     for (const d of sides) {
-      bar(p.white, [x + 0.293 * d, 3.47, z], [x + 0.293 * d, 3.57, z], 0.07);
-      bar(p.white, [x - 0.052, 3.52 + d * 0.293, z], [x + 0.052, 3.52 + d * 0.293, z], 0.07);
+      bar(p.white, [x + 0.293 * d, y - 0.05, z], [x + 0.293 * d, y + 0.05, z], 0.07);
+      bar(p.white, [x - 0.052, y + d * 0.293, z], [x + 0.052, y + d * 0.293, z], 0.07);
     }
   }
   select('main', 'Accès à la timonerie', 'Accès');
@@ -229,6 +234,9 @@ function bridge({ select, plate, wall, windows, box, cylinder, bar, ring }: Buil
   for (const s of sides) {
     bar(p.steel, [10.67, 4.23, s * 1.82], [14.19, 4.23, s * 1.55], 0.03);
   }
+  select('bridge', 'Couverture incendie (timonerie tribord)', 'Sécurité incendie');
+  box(p.red, [11.42, 4.84, 1.62], [0.29, 0.38, 0.06], 0.08);
+  box(p.white, [11.42, 5.04, 1.58], [0.17, 0.08, 0.01], 0.08);
   select('bridge', 'Cuisine', 'Emménagements');
   box(p.steel, [10.99, 4, 0], [0.64, 0.81, 1.45]);
   box(p.silver, [10.99, 4.81, 0], [0.66, 0.051, 1.49]);

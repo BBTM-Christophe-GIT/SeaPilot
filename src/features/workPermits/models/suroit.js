@@ -422,13 +422,14 @@ function buildSafety(M, g) {
   const closer = (name, deck, x, y, z, face, lab) => { const f = FACE[face], col = lab === 'ER' ? ['#1e9a55', '#ffffff'] : BL; PART(name, 'Sécurité & secours', deck); box(M, f[0] ? 0.14 : 0.5, 0.34, f[0] ? 0.5 : 0.14, x, y, z, g, M.exit); sign(x + f[0] * 0.075, y + 0.17, z + f[1] * 0.075, lab, col, 0.22, f[2]); };
   const B0 = Y_BR, Y = Y_MAIN, YW = Y_MAIN + 0.045, S = 'Sauvetage', I = 'Sécurité incendie', E = 'Sécurité & secours';
   /* ═══ PONT PRINCIPAL ═══ */
-  [[4.4, -3.1, 'bâbord'], [2.8, 3.2, 'tribord']].forEach(([x, z, nm]) => { PART('Radeau de sauvetage 6 personnes (' + nm + ')', S, 'main'); [-0.4, 0.4].forEach(d => box(M, 0.1, 0.28, 0.62, x + d, Y, z, g, M.steel)); const cn = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 1.2, 24), M.orange); cn.rotation.z = Math.PI / 2; cn.position.set(x, Y + 0.28 + 0.27, z); cn.castShadow = true; g.add(cn);
-    [-0.3, 0.3].forEach(d => { const b = new THREE.Mesh(new THREE.TorusGeometry(0.295, 0.015, 6, 24), M.black); b.rotation.y = Math.PI / 2; b.position.set(x + d, Y + 0.55, z); g.add(b); }); post(x + 0.95, Y, z + (z < 0 ? 0.25 : -0.25), '6\nPERS', GR, 0.8); });
+  // Damen 518503-570-001 B et plan général 518503. Dégager le caisson bâbord et le coffre tribord.
+  [[4.2, -3.05, 'bâbord'], [2.8, 3.1, 'tribord']].forEach(([x, z, nm]) => { PART('Radeau de sauvetage 6 personnes (' + nm + ')', S, 'main'); [-0.4, 0.4].forEach(d => box(M, 0.1, 0.28, 0.62, x + d, Y, z, g, M.steel)); const cn = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 1.2, 24), M.orange); cn.rotation.z = Math.PI / 2; cn.position.set(x, Y + 0.28 + 0.27, z); cn.castShadow = true; g.add(cn);
+    [-0.3, 0.3].forEach(d => { const b = new THREE.Mesh(new THREE.TorusGeometry(0.295, 0.015, 6, 24), M.black); b.rotation.y = Math.PI / 2; b.position.set(x + d, Y + 0.55, z); g.add(b); }); post(x - 0.84, Y, z + (z < 0 ? 0.25 : -0.25), '6\nPERS', GR, 0.8); });
   U('Filet d’embarquement (rangé)', S, 'main', 2.35, Y + 0.3, -3.58, 1.0, 0.55, 0.12, M.item, 'FILET', GR, '+z'); [-0.4, 0.4].forEach(d => cyl(M, 0.02, 0.35, 2.35 + d, Y, -3.58, g, M.steel, 8));
   U('Gilets de sauvetage ×4', S, 'main', 7.9, Y + 0.55, HZ1 + 0.02 + 0.16, 0.9, 0.5, 0.3, M.orange, 'GILET\n×4', GR, '+z'); U('Combinaisons d’immersion ×4', S, 'main', 6.95, Y + 0.55, HZ1 + 0.02 + 0.16, 0.9, 0.5, 0.3, M.orange, 'SUIT\n×4', GR, '+z');
-  { ring('Bouée de sauvetage avec ligne (bloc emménagements)', S, 'main', 6.5, Y + 1.6, -0.3, 'z'); box(M, 0.12, 0.1, 0.12, 6.5, Y + 1.93, -0.34, g, M.steel); }
-  { ring('Bouée avec feu et fumigène (arrière de la timonerie)', S, 'bridge', HX0 - 0.11, B0 + 1.0, -1.2, 'x'); box(M, 0.08, 0.12, 0.12, HX0 - 0.07, B0 + 1.33, -1.2, g, M.steel); }
-  { const x = 16.8, z = 3.62; ring('Bouée avec feu et fumigène (étrave tribord)', S, 'main', x, Y + 0.62, z, 'z'); }
+  { ring('Bouée de sauvetage avec ligne (bloc emménagements)', S, 'main', 6.75, Y + 1.5, -0.28, 'z'); box(M, 0.12, 0.1, 0.12, 6.75, Y + 1.83, -0.34, g, M.steel); }
+  { ring('Bouée avec feu et fumigène (palier arrière de la timonerie)', S, 'bridge', 5.2, B0 + 1.0, -1.55, 'x'); box(M, 0.08, 0.12, 0.12, 5.2, B0 + 1.33, -1.55, g, M.steel); }
+  { const x = 17.2, z = 3.15; ring('Bouée avec feu et fumigène (étrave tribord)', S, 'main', x, Y + 0.62, z, 'z'); }
   U('Trousse de secours type A', E, 'main', 8.0, Y + 1.3, HZ0 - 0.02 - 0.1, 0.45, 0.32, 0.2, M.white, '+', GR, '-z');
   U('Armoire à pharmacie (cuisine)', E, 'main', 8.1, Y + 1.2, HZ1 - 0.15, 0.5, 0.55, 0.25, M.white, '+', GR, '+z');
   U('Bouton d’alarme manuel (extérieur bâbord)', I, 'main', 7.45, Y + 1.25, HZ0 - 0.02 - 0.05, 0.16, 0.2, 0.08, M.red, 'MCP', RD, '-z');

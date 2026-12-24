@@ -74,6 +74,20 @@ describe('registre opérationnel des permis de travaux', () => {
     vi.unstubAllGlobals();
   });
 
+  it('signale les appareils sans position précise uniquement sur la maquette du SUROIT', async () => {
+    queries.loadWorkPermits.mockResolvedValue({
+      locations: [location, { ...location, id: 12, name: 'Suroît' }], permits: [], events: [],
+    });
+    setup('marin');
+    await loadPlan();
+    expect(screen.queryByText(/recense 8 extincteurs/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /suro[iî]t/i }));
+    expect(await screen.findByText(/recense 8 extincteurs.*6 sont localisés.*atelier.*reste à confirmer/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'GOURY' }));
+    await loadPlan();
+    expect(screen.queryByText(/recense 8 extincteurs/)).not.toBeInTheDocument();
+  });
+
   it.each([
     ['Accident', 'accident'], ['Presque accident', 'near_miss'], ['Situation dangereuse', 'hazard'],
   ])('déclare un évènement %s sans déclencher le circuit des permis', async (label, kind) => {

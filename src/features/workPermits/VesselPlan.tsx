@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Crosshair, Minus, Plus, RotateCcw } from 'lucide-react';
+import { fleetCatalogName } from '../fleet/fleetDisplay';
 import type { ExclusionZone, PlanPoint } from './workPermitQueries';
 import { isValidPolygon, MAX_POLYGON_VERTICES } from './workPermitGeometry';
 import { shipLoader, type ShipHit, type PlanSelection, type ShipPin, type Deck } from './vesselPlans';
@@ -175,6 +176,15 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
         {' '}Faites glisser pour pivoter. Utilisez la molette ou pincez pour zoomer.
       </>}
     </div>
+    {scene && <p className="work-permits-map-legend">
+      {levels.length === 1 ? 'Quai schématique. Vérifiez les emplacements sur site.'
+        : 'Repères indicatifs. Le plan de sécurité en vigueur à bord fait foi.'}
+      {fleetCatalogName(name) === 'SUROIT' && <>
+        {' '}La visite du 23/09/2026 recense 8 extincteurs. Seuls 6 sont localisés sur le plan.
+        Dans l’atelier, la position d’un appareil à poudre de 6 kg et d’un CO₂ de 2 kg reste à confirmer.
+        Le manuel et les plans divergent sur le pont des radeaux et de la bouée arrière.
+      </>}
+    </p>}
     {visible.some((pin) => pin.approximate) && <p className="work-permits-map-legend">
       Les positions reprises des anciens plans du Goury sont approximatives.
     </p>}
