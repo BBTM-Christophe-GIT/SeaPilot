@@ -1,5 +1,6 @@
 import { formatPlanningCrewBalance, type PlanningCrewBalanceDays } from './planningCrewBalance';
 import { PlanningTrainingCells } from './PlanningTrainingCells';
+import { planningTrainingLayout } from './planningTrainingLayout';
 import { AlertTriangle, CalendarCheck2, CalendarOff, ChevronDown, ChevronRight, FileText, FileWarning, Flag, Plus, Trash2, UserRoundPlus } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import billedIcon from './assets/icone_a_facturer.svg';
@@ -975,6 +976,11 @@ function PlanningCrewTimelineRowContent({
     .filter((segment) => segment.startsOn <= days[days.length - 1].date && segment.endsOn >= days[0].date);
   const temporaryFunctions = [...new Set(temporarySegments.map((segment) => segment.functionLabel))];
   const departurePlacement = contractDeparture ? dateGridPlacement(today, contractDeparture, days) : null;
+  const hasDeparture = Boolean(departurePlacement);
+  const { cells: trainingCells, segments, absenceRows } = useMemo(
+    () => planningTrainingLayout(days, lane.events, lane.hrTrainings, laneAbsences, hasDeparture, lane.trainingSourceEvents),
+    [days, lane.events, lane.hrTrainings, laneAbsences, hasDeparture, lane.trainingSourceEvents],
+  );
   const departureColumn = departurePlacement && contractDeparture <= days[days.length - 1].date
     ? departurePlacement.start + departurePlacement.span : null;
   const departureLabel = departureColumn ? `Fin de contrat de ${lane.label} le ${formatPlanningDate(contractDeparture)}` : '';
@@ -1089,10 +1095,12 @@ function PlanningCrewTimelineRowContent({
           {balanceLoading ? '…' : balance?.value == null ? '—' : formatPlanningCrewBalance(balance.value)}
         </span>;
       }) : null}
-      {lane.events.map((event) => {
+      {segments.map(({ event, startsOn: segmentStartDate, endsOn: segmentEndDate, gridRow }) => {
         const preview = resizePreview?.id === event.id ? resizePreview : null;
-        const startsOn = preview?.startsOn || event.startsOn;
-        const endsOn = preview?.endsOn || event.endsOn;
+        const first = segmentStartDate === event.startsOn;
+        const last = segmentEndDate === event.endsOn;
+        const startsOn = preview && first ? preview.startsOn : segmentStartDate;
+        const endsOn = preview && last ? preview.endsOn : segmentEndDate;
         const placement = dateGridPlacement(startsOn, endsOn, days);
         if (!placement) return null;
         const conflictDates = conflictDatesByEvent.get(event.id) || EMPTY_CONFLICT_DATES;
@@ -1102,7 +1110,7 @@ function PlanningCrewTimelineRowContent({
         const hasDailyGrid = Boolean(event.assignmentId);
         const visibleDailyStates = hasDailyGrid
           ? days.flatMap((day) => {
-              if (day.date < event.startsOn || day.date > event.endsOn) return [];
+              if (day.date < segmentStartDate || day.date > segmentEndDate) return [];
               const selectedCell = selectedGridCells.get(planningGridCellKey(lane.key, day.date));
               return [{
                 note: selectedCell?.note ?? event.dailyNotes?.[day.date] ?? '',
@@ -1123,7 +1131,7 @@ function PlanningCrewTimelineRowContent({
           ? `linear-gradient(to right, var(--crew-state-${planningStatusTone(visibleDailyStates[0]?.status || event.status)}) 50%, var(--crew-state-${planningStatusTone(visibleDailyStates.at(-1)?.status || event.status)}) 50%)`
           : undefined;
         return (
-          <Fragment key={event.id}>
+          <Fragment key={`${event.id}-${segmentStartDate}`}>
           <button
             aria-busy={isPending}
             aria-label={`${event.person}, ${planningStatusDisplayLabel(displayStatus)}, ${planningConfirmationLabel(event.confirmationStatus)}, du ${formatPlanningDate(startsOn)} au ${formatPlanningDate(endsOn)}`}
@@ -1164,18 +1172,18 @@ function PlanningCrewTimelineRowContent({
               dragEvent.dataTransfer.effectAllowed = 'move';
               dragEvent.dataTransfer.setData('application/x-seapilot-event', event.id);
             }}
-            style={{ gridColumn: `${placement.start + 1} / span ${placement.span}`, gridRow: 1, backgroundImage: dailyEdgeBackground }}
+            style={{ gridColumn: `${placement.start + 1} / span ${placement.span}`, gridRow, backgroundImage: dailyEdgeBackground }}
             title={`${event.person}\n${event.vessel} · ${planningStatusDisplayLabel(displayStatus)} · ${planningConfirmationLabel(event.confirmationStatus)}\n${formatPlanningDate(startsOn)} → ${formatPlanningDate(endsOn)}`}
             type="button"
           >
-            {eventEditable && event.kind !== 'day' ? <span aria-hidden="true" className="planning-resize-handle is-start" onPointerDown={(pointerEvent) => beginResize(pointerEvent, event, 'start')} /> : null}
+            {first && eventEditable && event.kind !== 'day' ? <span aria-hidden="true" className="planning-resize-handle is-start" onPointerDown={(pointerEvent) => beginResize(pointerEvent, event, 'start')} /> : null}
             {placement.span >= 2 && !hierarchy && !hasDailyGrid ? <span>{event.status === 'En Mer' ? event.vessel : planningStatusDisplayLabel(event.status)}</span> : null}
             {event.confirmationStatus === 'provisional' ? <span className="planning-provisional-mark">P</span> : null}
             {event.comments ? <span aria-label="Cette période contient une annotation" className="planning-annotation-dot" /> : null}
-            {eventEditable && event.kind !== 'day' ? <span aria-hidden="true" className="planning-resize-handle is-end" onPointerDown={(pointerEvent) => beginResize(pointerEvent, event, 'end')} /> : null}
+            {last && eventEditable && event.kind !== 'day' ? <span aria-hidden="true" className="planning-resize-handle is-end" onPointerDown={(pointerEvent) => beginResize(pointerEvent, event, 'end')} /> : null}
           </button>
           {hasDailyGrid ? days.map((day, dayIndex) => {
-            if (day.date < event.startsOn || day.date > event.endsOn) return null;
+            if (day.date < segmentStartDate || day.date > segmentEndDate) return null;
             if (event.personId === null || event.vesselId === null) return null;
             const cellKey = planningGridCellKey(lane.key, day.date);
             const storedCell: PlanningGridCell = {
@@ -1196,7 +1204,7 @@ function PlanningCrewTimelineRowContent({
             };
             const cell = selectedGridCells.get(cellKey) || storedCell;
             const adjacentCell = (date: string): PlanningGridCell | null => {
-              if (date < event.startsOn || date > event.endsOn) return null;
+              if (date < segmentStartDate || date > segmentEndDate) return null;
               const adjacentKey = planningGridCellKey(lane.key, date);
               return selectedGridCells.get(adjacentKey) || {
                 ...storedCell,
@@ -1251,7 +1259,7 @@ function PlanningCrewTimelineRowContent({
                   doubleClickEvent.stopPropagation();
                   onOpen(event);
                 }}
-                style={{ gridColumn: dayIndex + 2, gridRow: 1 }}
+                style={{ gridColumn: dayIndex + 2, gridRow }}
                 title={[cell.functionLabel, hasStaffingAlert ? 'Écart vis-à-vis de la Décision d’effectif — confirmation administrateur requise' : '', documentAlert, cell.isConflict ? `Conflit d'affectation — ${cell.note || 'aucun commentaire'}` : cell.note || 'Case sans commentaire'].filter(Boolean).join('\n')}
                 type="button"
               >{cell.note}{documentAlert ? <FileWarning aria-hidden="true" className="planning-expired-document-icon" size={13} /> : null}{hasStaffingAlert ? <AlertTriangle aria-hidden="true" className="planning-staffing-alert-icon" size={13} /> : null}{cell.isConflict ? <AlertTriangle aria-hidden="true" className="planning-grid-conflict-icon" size={13} /> : null}</button>
@@ -1261,7 +1269,7 @@ function PlanningCrewTimelineRowContent({
             <span
               aria-hidden="true"
               className="planning-fleet-assignment-label"
-              style={{ gridColumn: `${placement.start + 1} / span ${placement.span}`, gridRow: 1 }}
+              style={{ gridColumn: `${placement.start + 1} / span ${placement.span}`, gridRow }}
             >
               {continuousDailyStatus === 'En Mer' ? event.vessel : planningStatusDisplayLabel(continuousDailyStatus)}
             </span>
@@ -1278,9 +1286,9 @@ function PlanningCrewTimelineRowContent({
           {placement.span * dayWidth >= segment.functionLabel.length * 6 + 12 ? segment.functionLabel : planningShortFunctionLabel(segment.functionLabel)}
         </span>;
       })}
-      {lane.hrTrainings?.length ? <PlanningTrainingCells days={days} trainings={lane.hrTrainings} person={lane.label}
-        occupied={[...lane.events, ...laneAbsences]} hasDeparture={Boolean(departurePlacement)} /> : null}
-      {laneAbsences.map((absence) => {
+      {trainingCells.length ? <PlanningTrainingCells cells={trainingCells} person={lane.label}
+        onOpen={editable ? onOpen : undefined} onEditDay={editable ? onEditDayState : undefined} /> : null}
+      {laneAbsences.map((absence, index) => {
         const placement = dateGridPlacement(absence.startsOn, absence.endsOn, days);
         if (!placement) return null;
         const pluralLabel = planningAbsenceUsesPluralLabel(absence.absenceType);
@@ -1318,7 +1326,7 @@ function PlanningCrewTimelineRowContent({
               dragEvent.dataTransfer.effectAllowed = 'move';
               dragEvent.dataTransfer.setData('application/x-seapilot-approved-absence', String(absence.id));
             }}
-            style={{ gridColumn: `${placement.start + 1} / span ${placement.span}`, gridRow: 1 }}
+            style={{ gridColumn: `${placement.start + 1} / span ${placement.span}`, gridRow: absenceRows[index] }}
             title={`${planningAbsenceTypeLabel(absence.absenceType)} · ${statusLabel}\n${formatPlanningDate(absence.startsOn)} → ${formatPlanningDate(absence.endsOn)}${absence.reason ? `\n${absence.reason}` : ''}${movable ? `\nGlissez pour déplacer ces ${planningAbsenceTypeLabel(absence.absenceType).toLocaleLowerCase('fr-FR')} validés.` : ''}`}
             type="button"
           >

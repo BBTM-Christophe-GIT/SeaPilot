@@ -11,7 +11,7 @@ import {
   removePlanningEvent,
   replacePlanningProject,
 } from './planningViews';
-import { buildPlanningCrewRows, buildPlanningTimeline, getAllPlanningCrewEvents } from './planningModel';
+import { buildPlanningControlCenter, buildPlanningCrewRows, buildPlanningTimeline, getAllPlanningCrewEvents } from './planningModel';
 
 const overview: PlanningOverview = {
   vessels: [
@@ -62,6 +62,56 @@ describe('planning rows with training appointments', () => {
     expect(buildPlanningCrewLanes(data, range, { ...filters, vesselName: 'SUROIT' }, 'people')).toEqual([]);
     expect(buildPlanningCrewRows(data, days, emptyFilters).filter(item => item.hrTrainings))
       .toMatchObject([{ personId: 10, vesselId: 1, hrTrainings: [training] }]);
+  });
+
+  const imported = { ...overview.periods[0], crewName: 'PAUL  Durand', vesselId: null,
+    sailorStatus: 'En Mer', startsOn: training.startsOn, endsOn: training.endsOn };
+  const trainingFilters = { ...emptyFilters, vesselName: 'COTENTIN', personName: 'Paul DURAND', status: 'Formation' };
+
+  it('keeps uniquely matched imported sources in a filtered ship context without rewriting them', () => {
+    const data = { ...overview, assignments: [], hrTrainings: [training], periods: [
+      imported, { ...imported, id: 201, vesselId: 2, vesselName: 'SUROIT' },
+      { ...imported, id: 202, startsOn: '2026-06-01', endsOn: '2026-06-02' },
+    ] };
+    const events = getAllPlanningCrewEvents(data);
+    const before = structuredClone(events);
+    const filtered = buildPlanningCrewLanes(data, range, trainingFilters, 'teams', events);
+    expect(filtered).toMatchObject([{ personId: 10, vesselId: 1, watchGroup: 'Bordée 1', events: [], hrTrainings: [training],
+      trainingSourceEvents: [{ id: 'period-200', personId: null, vesselId: 1 }] }]);
+    const unfiltered = { ...trainingFilters, status: '' };
+    expect(buildPlanningFleetLanes({ ...data, projects: [] }, range, trainingFilters, events))
+      .toMatchObject([{ vesselId: 1, assignments: [] }]);
+    expect(buildPlanningCrewLanes(data, range, unfiltered, 'people', events))
+      .toMatchObject([{ personId: 10, events: [{ id: 'period-200' }], hrTrainings: [training] }]);
+    expect(buildPlanningCrewRows(data, days, unfiltered, events).filter(row => row.hrTrainings))
+      .toMatchObject([{ personId: 10, events: [{ id: 'period-200' }] }]);
+    expect(events).toEqual(before);
+  });
+
+  it('never assigns a namesake’s unlinked sea duty to an employee with a training appointment', () => {
+    const people = [overview.people[0], { ...overview.people[0], id: 11 }];
+    const periods = [{ ...imported, crewName: 'Paul DURAND', vesselId: 1 }];
+    const data = { ...overview, people, periods, assignments: [], hrTrainings: [training] };
+    expect(buildPlanningCrewLanes(data, range, trainingFilters, 'people')).toEqual([]);
+    expect(buildPlanningCrewLanes(data, range, emptyFilters, 'people').find(lane => lane.hrTrainings))
+      .toMatchObject({ personId: 10, events: [] });
+    expect(buildPlanningCrewRows(data, days, emptyFilters).find(row => row.hrTrainings))
+      .toMatchObject({ personId: 10, events: [], vesselId: null });
+    expect(buildPlanningControlCenter(data).some(control => control.code === 'training_overlap')).toBe(false);
+  });
+
+  it('keeps homonyms with explicit IDs and ambiguous imports separate on the same watch', () => {
+    const people = [overview.people[0], { ...overview.people[0], id: 11 }];
+    const periods = [{ ...imported, crewName: 'Paul DURAND', vesselId: 1 }];
+    const assignments = [{ ...overview.assignments[0], statusLabel: 'Repos' },
+      { ...overview.assignments[0], id: 101, crewPersonId: 11 }];
+    const data = { ...overview, people, periods, assignments, hrTrainings: [training] };
+    expect(buildPlanningCrewLanes(data, range, trainingFilters, 'people'))
+      .toMatchObject([{ personId: 10, events: [], trainingSourceEvents: [{ id: 'assignment-100', status: 'Repos' }] }]);
+    const rows = buildPlanningCrewRows(data, days, emptyFilters).filter(row => row.type === 'person');
+    expect(new Set(rows.map(row => row.key)).size).toBe(3);
+    expect(rows.find(row => row.hrTrainings)).toMatchObject({ personId: 10, events: [{ id: 'assignment-100' }] });
+    expect(buildPlanningControlCenter(data).some(control => control.code === 'training_overlap')).toBe(false);
   });
 });
 

@@ -1,8 +1,10 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { addPlanningDays, formatPlanningDate, todayPlanningDate } from './planningDates';
 import { buildPlanningTimeline, type PlanningCrewEvent } from './planningModel';
 import { PlanningCrewTimelineRow } from './PlanningTimeline';
+import { planningTrainingLayout, trainingConflictPeriods } from './planningTrainingLayout';
 import type { PlanningHrDocumentRecord } from './planningQueries';
 
 const days = buildPlanningTimeline('2026-09-01', 'month');
@@ -61,6 +63,32 @@ describe('contract departure marker', () => {
   });
 });
 
+describe('training layout', () => {
+  const assignment = { ...event, vessel: 'COTENTIN', status: 'En Mer', dailyStatuses: {} };
+  const course = { id: 8, personId: 15, title: 'CFBS', startsOn: '2026-09-03', endsOn: '2026-09-07', status: 'Formation' } as const;
+
+  it('reserves departure and absence space, including when a second training extends past the first', () => {
+    const radar = { ...course, id: 9, title: 'Radar', startsOn: '2026-09-07', endsOn: '2026-09-11' };
+    const layout = planningTrainingLayout(days, [assignment], [course, radar], [course], true);
+    expect(layout.segments).toEqual([]);
+    expect(layout.cells.map(cell => cell.gridRow)).toEqual([1, 3]);
+    expect(layout.absenceRows).toEqual([4]);
+    expect(planningTrainingLayout(days, [assignment], [], [], false).segments).toEqual([{
+      event: assignment, startsOn: assignment.startsOn, endsOn: assignment.endsOn, gridRow: 1,
+    }]);
+  });
+
+  it('keeps only visible conflict dates even when the Formation filter hides the assignment', () => {
+    const visibleDays = days.filter(day => day.date >= '2026-09-05' && day.date <= '2026-09-06');
+    const { cells, segments } = planningTrainingLayout(visibleDays, [], [course], [], false, [assignment]);
+    expect(cells).toMatchObject([{ start: 1, span: 2, gridRow: 1, stripes: [{ start: 0, span: 2 }] }]);
+    expect(trainingConflictPeriods(cells[0].conflicts)).toEqual([{
+      event: assignment, startsOn: '2026-09-05', endsOn: '2026-09-06',
+    }]);
+    expect(segments).toEqual([]);
+  });
+});
+
 describe('crew daily status rendering', () => {
   it('centres one short title over all twelve days with a single keyboard target', () => {
     const course = { id: 8, personId: 15, title: 'CFBS', startsOn: '2026-09-10', endsOn: '2026-09-21', status: 'Formation' } as const;
@@ -71,7 +99,34 @@ describe('crew daily status rendering', () => {
       conflictDatesByEvent={new Map()} onCreate={vi.fn()} onMove={vi.fn()} onOpen={vi.fn()} onResize={vi.fn()} onSelect={vi.fn()} />);
     const target = screen.getByRole('button', { name: /Formation · CFBS/ });
     expect(target.style.gridColumn).toContain('span 12');
+    expect(target).not.toHaveClass('has-conflict');
+    expect(target.querySelector('.planning-grid-conflict-icon')).toBeNull();
     expect(screen.getAllByText('CFBS')).toHaveLength(1);
+  });
+
+  it('marks only the effective sea days and keeps the intervening rest day for a read-only user', async () => {
+    const user = userEvent.setup();
+    const assignment = { ...event, vessel: 'COTENTIN', status: 'En Mer', startsOn: '2026-09-04', endsOn: '2026-09-06',
+      dailyStatuses: { '2026-09-05': 'Repos' } };
+    const course = { id: 8, personId: 15, title: 'CFBS', startsOn: '2026-09-03', endsOn: '2026-09-07', status: 'Formation' } as const;
+    const { container } = render(<PlanningCrewTimelineRow
+      lane={{ key: 'person-15', label: event.person, detail: '', personId: 15, vesselId: 13,
+        vessel: assignment.vessel, watchGroup: '', events: [assignment], hrTrainings: [course] }}
+      days={days} dayWidth={52} editable={false} pendingId={null} selectedId={null}
+      conflictDatesByEvent={new Map()} onCreate={vi.fn()} onMove={vi.fn()} onOpen={vi.fn()} onResize={vi.fn()} onSelect={vi.fn()} />);
+    const button = screen.getByRole('button', { name: /Formation · CFBS.*Conflit/ });
+    expect(button).toHaveStyle({ gridRow: '1' });
+    const stripes = button.querySelectorAll('.planning-training-conflict');
+    expect(stripes).toHaveLength(2);
+    expect(stripes[0]).toHaveStyle({ left: '20%', width: '20%' });
+    expect(stripes[1]).toHaveStyle({ left: '60%', width: '20%' });
+    expect(container.querySelectorAll('.planning-crew-bar')).toHaveLength(1);
+    expect(container.querySelector('.planning-crew-bar')).toHaveAccessibleName(/Repos/);
+    await user.click(button);
+    expect(screen.getByText('En Mer · COTENTIN le 04/09/2026')).toBeVisible();
+    expect(screen.getByText('En Mer · COTENTIN le 06/09/2026')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Ouvrir l’affectation' })).toBeNull();
+    expect(screen.queryByRole('combobox')).toBeNull();
   });
 
   it('clips a training period, stacking double bookings without offering to edit the occupied days', () => {

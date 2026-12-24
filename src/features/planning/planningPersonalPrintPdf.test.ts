@@ -7,13 +7,14 @@ import { generatePlanningPersonalPrintPdf } from './planningPersonalPrintPdf';
 import { createPlanningPreviewOverview } from './planningPreviewData';
 
 describe('generatePlanningPersonalPrintPdf', () => {
-  it('shows the shared preview training and its legend alongside the vessel in the sailor’s PDF', async () => {
+  it('shows the training in place of the vessel on the covered days in the sailor’s PDF', async () => {
     const overview = createPlanningPreviewOverview('2027-01-10');
     const range = { start: '2027-01-01', end: '2027-01-31' };
     const months = buildPlanningPersonalPrintMonths({ overview, personId: 102, absences: [], range });
     expect(months[0].groups).toContainEqual({
-      label: 'CFBS', tone: 'training', startDay: 10, endDay: 14, track: 1,
+      label: 'CFBS', tone: 'training', startDay: 10, endDay: 14, track: 0,
     });
+    expect(months[0].groups.some(group => group.tone === 'sea' && group.startDay <= 14 && group.endDay >= 10)).toBe(false);
     const blob = await generatePlanningPersonalPrintPdf({
       personName: 'Pierre HARACHE', startsOn: range.start, endsOn: range.end, months,
     });

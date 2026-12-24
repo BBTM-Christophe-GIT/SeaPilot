@@ -17051,7 +17051,8 @@ button.planning-p12-conflict-card {
   outline-offset: -3px;
 }
 
-.planning-assignment-note-cell.has-conflict {
+.planning-assignment-note-cell.has-conflict,
+.planning-training-conflict {
   z-index: 15;
   border-top: 2px solid var(--planning-event-conflict-strong);
   border-right: 1px solid rgba(255, 255, 255, .5);
