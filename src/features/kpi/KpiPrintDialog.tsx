@@ -44,7 +44,7 @@ export function KpiPrintDialog({ report, options, onClose, onApply }: {
       <div className="kpi-print-columns" key={process.id}>
         <section>
           <h3>Objectifs de la direction</h3>
-          {process.hiddenTaskCount ? <p>{hiddenTasksLabel(process.hiddenTaskCount)}</p>
+          {process.hiddenTaskCount ? <p>{hiddenTasksLabel(process.hiddenTaskCount, process.pilotFiltered)}</p>
             : !process.objectives.length && <p>Aucun objectif pour ce processus.</p>}
           {kpiObjectiveLevelGroups(process.objectives).map(({ level, label, objectives }) => <Fragment key={level?.index ?? 'other'}>
             {label && <h4>{label}</h4>}

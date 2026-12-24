@@ -63,11 +63,12 @@ export interface ObjectiveFormProps {
   client: SupabaseClient; objective?: QhsePolicyObjective; processId: string; processes: QhsePolicyProcess[]; saving: boolean;
   initialIndicatorId?: string; kpiProcessLabel?: string; organization?: KpiOrganization;
   initialTitle?: string; initialOwnerLabel?: string; initialProgress?: number; pilotOptions?: string[];
+  completedByLevels?: boolean;
   renderPilots?: (options: QhsePolicyOwnerOptions | null) => ReactNode;
 }
 
 export function useObjectiveForm({ client, objective, processId, processes, initialIndicatorId, kpiProcessLabel, organization,
-  initialTitle = '', initialOwnerLabel = '', initialProgress = 0, pilotOptions, saving, renderPilots }: ObjectiveFormProps) {
+  initialTitle = '', initialOwnerLabel = '', initialProgress = 0, pilotOptions, saving, renderPilots, completedByLevels = false }: ObjectiveFormProps) {
   const pilotsId = useId();
   const originalIds = objective ? qhsePolicyIndicatorIds(objective) : [];
   const [indicatorIds, setIndicatorIds] = useState(() => !objective && initialIndicatorId ? [initialIndicatorId] : originalIds);
@@ -105,6 +106,7 @@ export function useObjectiveForm({ client, objective, processId, processes, init
     return () => { active = false; };
   }, [client, optionsRevision]);
   const change = (key: keyof typeof draft, value: string) => setDraft((current) => ({ ...current, [key]: value }));
+  const progress = completedByLevels ? '100' : draft.initialProgress;
   function getDraft(): QhsePolicyObjectiveDraft {
     const ownerKind = draft.ownerKind === 'legacy' ? null : draft.ownerKind as 'person' | 'vessel' | 'office';
     const unchanged = originalIds.length === indicatorIds.length && indicatorIds.every((id, i) => originalIds[i] === id);
@@ -112,11 +114,15 @@ export function useObjectiveForm({ client, objective, processId, processes, init
       processId: draft.processId, title: draft.title, description: draft.description, dueOn: draft.dueOn || null,
       ownerKind, ownerPersonId: ownerKind === 'person' ? Number(draft.ownerPersonId) : null, ownerVesselId: ownerKind === 'vessel' ? Number(draft.ownerVesselId) : null,
       ownerLabel: ownerKind === 'office' || !ownerKind ? draft.ownerLabel : '',
-      ...(objective ? { id: objective.id, expectedRevision: objective.revision } : { initialProgress: Number(draft.initialProgress) }),
+      ...(objective ? { id: objective.id, expectedRevision: objective.revision } : { initialProgress: Number(progress) }),
       ...(unchanged ? {} : originalIds.length > 1 || indicatorIds.length > 1 ? { indicatorIds } : { indicatorId: indicatorIds[0] ?? null }),
     };
   }
-  const dates = <div className="qhse-policy-fields__pair"><label>Échéance (facultatif)<input type="date" min="1900-01-01" max="2100-12-31" value={draft.dueOn} onChange={(event) => change('dueOn', event.target.value)} /></label>{!objective ? <label>Progression initiale (%)<input required type="number" min={0} max={100} step="0.01" value={draft.initialProgress} onChange={(event) => change('initialProgress', event.target.value)} /></label> : null}</div>;
+  const dates = <div className="qhse-policy-fields__pair">
+    <label>Échéance (facultatif)<input type="date" min="1900-01-01" max="2100-12-31" value={draft.dueOn} onChange={(event) => change('dueOn', event.target.value)} /></label>
+    {!objective && <label>Progression initiale (%)<input required type="number" min={0} max={100} step="0.01"
+      readOnly={completedByLevels} value={progress} onChange={(event) => change('initialProgress', event.target.value)} /></label>}
+  </div>;
   const fields = <>
     {optionsError ? <p className="qhse-policy-feedback is-error" role="alert">{optionsError} <button type="button" onClick={() => { setOptionsError(''); setOptionsRevision((value) => value + 1); }}>Réessayer</button></p> : !options ? <p role="status" className="qhse-policy-muted">Chargement des responsables…</p> : null}
     <fieldset disabled={saving} className={'qhse-policy-fields' + (objective && renderPilots ? ' is-linked-task' : '')}>
@@ -149,8 +155,9 @@ export function useObjectiveForm({ client, objective, processId, processes, init
   return { fields, getDraft, ready: Boolean(options) };
 }
 
-export function usePolicyUpdateForm(initialProgress: number, saving: boolean) {
-  const [progress, setProgress] = useState(String(initialProgress));
+export function usePolicyUpdateForm(initialProgress: number, saving: boolean, completedByLevels = false) {
+  const [enteredProgress, setProgress] = useState(String(initialProgress));
+  const progress = completedByLevels ? '100' : enteredProgress;
   const [occurredOn, setOccurredOn] = useState(qhsePolicyToday);
   const [note, setNote] = useState('');
   const [files, setFiles] = useState<File[]>([]);
@@ -160,7 +167,7 @@ export function usePolicyUpdateForm(initialProgress: number, saving: boolean) {
       <label>Date du suivi<input required type="date" min="1900-01-01" max={qhsePolicyToday()}
         value={occurredOn} onChange={(event) => setOccurredOn(event.target.value)} /></label>
       <label>Progression (%)<input required type="number" min={0} max={100} step="0.01"
-        value={progress} onChange={(event) => setProgress(event.target.value)} /></label>
+        readOnly={completedByLevels} value={progress} onChange={(event) => setProgress(event.target.value)} /></label>
     </div>
     <label>Note de suivi<textarea required rows={3} maxLength={10000} value={note} onChange={(event) => setNote(event.target.value)} /></label>
     <QhsePolicyFilePicker files={files} onChange={setFiles} onError={setFileError} busy={saving} />

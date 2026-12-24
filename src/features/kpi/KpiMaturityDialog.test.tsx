@@ -44,7 +44,7 @@ describe('Matrice de maturité des processus', () => {
     const objective = policy.objectives[0];
     const onSave = vi.fn().mockResolvedValue(undefined);
     const onClose = vi.fn();
-    render(<KpiMaturityDialog year={2026} client={client} vessels={[]} organization={defaultKpiOrganization()}
+    render(<KpiMaturityDialog year={2026} cutoff="2026-12-24" client={client} vessels={[]} organization={defaultKpiOrganization()}
       canEdit config={fixture()} policy={policy} initialTask="a" onClose={onClose} onSave={onSave} />);
     change('Lier un objectif existant', objective.id);
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
@@ -58,6 +58,10 @@ describe('Matrice de maturité des processus', () => {
     change('Intitulé de la tâche', 'Inspection annuelle');
     change('Indicateur lié (facultatif)', 'brevet.urgent');
     fireEvent.click(field('Réalisé · Niveau 1 · ' + objective.title));
+    expect(field('Progression (%)')).toHaveValue(100);
+    fireEvent.click(field('Réalisé · Niveau 1 · ' + objective.title));
+    expect(field('Progression (%)')).toHaveValue(85);
+    fireEvent.click(field('Réalisé · Niveau 1 · ' + objective.title));
     await waitFor(() => expect(button('Enregistrer')).toBeEnabled());
     click('Enregistrer');
     await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
@@ -67,8 +71,39 @@ describe('Matrice de maturité des processus', () => {
     });
     expect(onSave.mock.calls[0][1]).toMatchObject({
       taskId: 'a', draft: { id: objective.id, expectedRevision: objective.revision, indicatorId: 'brevet.urgent' },
-      followup: { note: 'Audit effectué', progress: 85, files: [] },
+      followup: { note: 'Audit effectué', progress: 100, files: [] },
     });
+  });
+
+  it('prévisualise la dernière case visée dans la matrice puis actualise la politique à la sauvegarde simple', async () => {
+    const { previewSupabaseClient: client } = await import('../preview/previewSupabaseClient');
+    const { fetchQhsePolicySnapshot } = await import('../qhsePolicy/qhsePolicyQueries');
+    const policy = await fetchQhsePolicySnapshot(client);
+    const objective = policy.objectives.find(({ progress }) => progress < 100)!;
+    const config = fixture();
+    config.tasks[0] = { ...config.tasks[0], objectiveId: objective.id, goals: ['level1', 'level3'] };
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const refresh = vi.fn();
+    render(<KpiMaturityDialog year={2026} cutoff="2026-12-24" client={client} vessels={[]} organization={defaultKpiOrganization()}
+      canEdit config={config} policy={policy} onPolicySaved={refresh} onClose={vi.fn()} onSave={onSave} />);
+    const check = (n: number) => fireEvent.click(field('Réalisé · Niveau ' + n + ' · Préparer le scénario'));
+    const row = screen.getByText(objective.title).closest('tr')!;
+    check(1);
+    expect(row).not.toHaveTextContent('100 %');
+    check(3);
+    expect(row).toHaveTextContent('100 %');
+    expect(onSave).not.toHaveBeenCalled();
+    click('Modifier ' + objective.title);
+    expect(screen.getByText('Progression · 100 %')).toBeVisible();
+    click('Annuler');
+    check(3);
+    expect(screen.getByText(objective.title).closest('tr')).not.toHaveTextContent('100 %');
+    check(3);
+    click('Enregistrer');
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(onSave.mock.calls[0]).toHaveLength(1);
+    expect(onSave.mock.calls[0][0].tasks[0].done).toEqual(['level1', 'level3']);
+    expect(config.tasks[0].done).toEqual([]);
   });
 
   it('prévisualise 100 % sans persister une saisie annulée et coche seulement les niveaux visés à l’enregistrement', async () => {
@@ -187,7 +222,7 @@ describe('Matrice de maturité des processus', () => {
     expect(screen.getByText('Campagne 2026')).toBeVisible();
     expect(screen.getByText('Niveau non atteint')).toBeVisible();
     expect(screen.getByText('1 / 2 objectifs réalisés')).toBeVisible();
-    expect(screen.getAllByRole('checkbox')).toHaveLength(18);
+    expect(within(screen.getByRole('table', { name: 'Matrice de maturité' })).getAllByRole('checkbox')).toHaveLength(18);
     expect(field('Objectif · Niveau 1 · Accueil')).toBeDisabled();
     fireEvent.click(field('Réalisé · Niveau 2 · Préparer le scénario'));
     expect(field('Objectif · Niveau 2 · Préparer le scénario')).not.toBeChecked();

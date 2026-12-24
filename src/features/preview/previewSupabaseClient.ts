@@ -12,7 +12,7 @@ import { PLANNING_OUT_OF_PROJECT_SOURCE, planningOutOfProjectTitle } from '../pl
 import { calculatePlanningSedentaryLeaveAccrued, getPlanningLeaveRightsRange, validatePlanningLeaveCounterPeriod, validatePlanningLeaveRightsPeriod, validatePlanningSedentaryLeavePeriod } from '../planning/planningAbsenceBalance';
 import { QHSE_POLICY_ATTACHMENT_MIME_TYPES } from '../qhsePolicy/qhsePolicyAttachments';
 import { isKpiOrganization, type KpiOrganization } from '../kpi/kpiOrganization';
-import { completeMaturityTask, defaultKpiMaturity, isKpiMaturity, isKpiMaturityYear, type KpiMaturity } from '../kpi/kpiMaturity';
+import { completeMaturityTask, defaultKpiMaturity, isKpiMaturity, isKpiMaturityYear, newlyCompletedTask, type KpiMaturity } from '../kpi/kpiMaturity';
 import { isQhsePolicyId, isQhsePolicyIndicatorId, todayQhsePolicyDate, type QhsePolicyAdditionalOwner, type QhsePolicyOwnerKind } from '../qhsePolicy/qhsePolicyModel';
 import { normalizeQhsePolicyAxisIconKey, resolveQhsePolicyAxisIcon } from '../qhsePolicy/qhsePolicyIcons';
 import { DEFAULT_PROCEDURE_TAGS } from '../procedures/procedureTagCatalogue';
@@ -2448,7 +2448,7 @@ function previewAdditionalOwners(value: unknown, objective: PreviewObjective, ol
   return owners;
 }
 
-function previewQhsePolicyRpc(functionName: string, args: Record<string, unknown>): PreviewResult | null {
+function previewQhsePolicyRpc(functionName: string, args: Record<string, unknown>, completeTask = false): PreviewResult | null {
   if (!functionName.startsWith('qhse_policy_')) return null;
   const text = (value: unknown, limit: number, required = false): string => {
     const result = String(value ?? '').trim();
@@ -2459,7 +2459,8 @@ function previewQhsePolicyRpc(functionName: string, args: Record<string, unknown
     const result = value === null || value === undefined || value === '' ? NaN : Number(value);
     if (!Number.isFinite(result) || result < 0 || result > 100
       || Math.abs(result * 100 - Math.round(result * 100)) > 1e-6) qhsePreviewFailure('22023', 'La progression doit être comprise entre 0 et 100, avec deux décimales au maximum.');
-    return result;
+    // Validate the supplied value even when the last check completes this entry.
+    return completeTask ? 100 : result;
   };
   const date = (value: unknown, optional = false): string | null => {
     if (optional && value == null) return null;
@@ -2682,22 +2683,26 @@ function completePreviewMaturity(config: KpiMaturity, objectiveId?: string): Kpi
   return tasks.some((task, i) => task !== config.tasks[i]) ? { ...config, tasks } : config;
 }
 
-function previewMaturityObjectives(config: KpiMaturity, current: KpiMaturity | null, drafts: unknown): PreviewResult['error'] {
+function previewMaturityObjectives(config: KpiMaturity, current: KpiMaturity | null, drafts: unknown, campaignDate: string | null): PreviewResult['error'] {
   if (!Array.isArray(drafts)) return { code: '22023', message: 'Liste d’objectifs invalide.' };
   const tasks = new Map(config.tasks.map((task) => [task.id, task]));
   const previous = new Map(current?.tasks.map((task) => [task.id, task]));
   const { objectives, updates, processes, attachments } = previewQhsePolicy;
+  const completed = new Set<string>();
+  const pending: PreviewObjective[] = [];
   for (const task of config.tasks) {
+    const old = previous.get(task.id);
+    if (campaignDate && newlyCompletedTask(task, old)) completed.add(task.id);
     if (!task.objectiveId) continue;
     const objective = objectives.find((row) => row.id === task.objectiveId?.toLowerCase());
     const axis = processes.find((row) => row.id === objective?.process_id);
-    const old = previous.get(task.id);
     if (!objective || !axis || ((objective.archived || axis.archived)
       && (old?.objectiveId !== task.objectiveId || old.processId !== task.processId))) {
       return { code: '22023', message: 'Objectif inconnu ou archivé.' };
     }
+    if (completed.has(task.id) && !objective.archived && !axis.archived) pending.push(objective);
   }
-  if (!drafts.length) return null;
+  if (!drafts.length && !pending.length) return null;
   const fields = new Set(['taskId', 'processId', 'title', 'description', 'ownerLabel', 'ownerKind', 'ownerPersonId',
     'ownerVesselId', 'dueOn', 'initialProgress', 'indicatorId', 'indicatorIds', 'id', 'expectedRevision', 'followup', 'additionalOwners']);
   const seen = new Set<string>();
@@ -2738,7 +2743,7 @@ function previewMaturityObjectives(config: KpiMaturity, current: KpiMaturity | n
         p_owner_label: draft.ownerLabel, p_owner_kind: draft.ownerKind, p_owner_person_id: draft.ownerPersonId,
         p_owner_vessel_id: draft.ownerVesselId, p_due_on: draft.dueOn, p_initial_progress: draft.initialProgress,
         p_indicator_ids: ids,
-      });
+      }, completed.has(task.id));
       if (saved?.error) throw saved.error;
       const objective = objectives.find((row) => row.id === saved?.data);
       if (!objective) qhsePreviewFailure('22023', 'Enregistrement de l’objectif impossible.');
@@ -2754,13 +2759,22 @@ function previewMaturityObjectives(config: KpiMaturity, current: KpiMaturity | n
         const update = previewQhsePolicyRpc('qhse_policy_add_objective_update_with_attachments', {
           p_objective_id: objective.id, p_expected_revision: objective.revision, p_progress: followup.progress,
           p_occurred_on: followup.occurredOn, p_note: followup.note, p_upload_ids: followup.uploadIds,
-        });
+        }, completed.has(task.id));
         if (update?.error) throw update.error;
       }
       const original = old && Array.from(old.task).length > 250 ? old.task : task.task;
       task.task = Array.from(original).length > 250 ? original : objective.title;
       task.objectiveId = objective.id;
       task.pilot = previewPilotLabel(objective);
+    }
+    // Explicit follow-ups above have already updated the objective and its history.
+    for (const objective of pending) {
+      if (objective.progress === 100) continue;
+      const update = previewQhsePolicyRpc('qhse_policy_add_objective_update', {
+        p_objective_id: objective.id, p_expected_revision: objective.revision, p_progress: 100,
+        p_occurred_on: campaignDate, p_note: 'Tous les niveaux visés de la tâche sont réalisés.',
+      });
+      if (update?.error) throw update.error;
     }
     return null;
   } catch (reason) {
@@ -3056,10 +3070,12 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     if (!isKpiMaturity(args.p_config)) return createPreviewQuery({ data: null, error: { code: '22023', message: 'Matrice invalide.' } });
     const config = structuredClone(args.p_config);
     const withObjectives = functionName === 'kpi_save_maturity_objectives';
-    const error = previewMaturityObjectives(config, current.config, withObjectives ? args.p_objectives : []);
+    const today = todayQhsePolicyDate();
+    const campaignDate = year === Number(today.slice(0, 4)) ? today : null;
+    const error = previewMaturityObjectives(config, current.config, withObjectives ? args.p_objectives : [], campaignDate);
     if (error) return createPreviewQuery({ data: null, error });
     const snapshot = {
-      config: year === Number(todayQhsePolicyDate().slice(0, 4)) ? completePreviewMaturity(config) : config,
+      config: campaignDate ? completePreviewMaturity(config) : config,
       revision: current.revision + 1,
     };
     previewMaturity.set(year, snapshot);

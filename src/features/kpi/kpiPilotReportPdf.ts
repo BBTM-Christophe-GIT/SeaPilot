@@ -13,9 +13,10 @@ const clean = (text: string) => sanitizeQhsePdfText(text).replace(/\s+/g, ' ').t
 
 export function pilotReportFileName(report: PilotReport) {
   const byProcess = report.groupBy === 'process';
+  const groupedPilots = report.pilotCount ? report.groups.length + '-pilotes' : 'tous-les-pilotes';
   const name = report.groups.length === 1
     ? (byProcess ? 'processus-' : '') + report.groups[0].label
-    : byProcess ? 'tous-les-processus' : 'tous-les-pilotes';
+    : byProcess ? 'tous-les-processus' : groupedPilots;
   const suffix = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, '-').slice(0, 80).replace(/^-|-$/g, '');
   return 'maturite-' + report.year + '-' + (suffix || 'pilote') + (report.draft ? '-brouillon' : '') + '.pdf';
@@ -28,12 +29,20 @@ function font(doc: jsPDF, size: number, bold = false, color = ink) {
 function heading(doc: jsPDF, report: PilotReport, group: PilotGroup, logo: string) {
   const start = logo ? 36 : 13;
   const name = font(doc, 15, true).splitTextToSize(clean(group.label), 150 - start) as string[];
-  const scopeFilter = report.groupBy === 'process' ? report.pilot || 'Tous les pilotes' : report.process;
-  const filters = [report.hideCompleted ? 'Tâches à 100 % masquées' : '', scopeFilter, report.search && 'Recherche « ' + report.search + ' »']
+  const wrap = (text: string) => font(doc, 8.5).splitTextToSize(text, 196 - start) as string[];
+  const count = report.pilotCount ? report.pilotCount + ' pilotes sélectionnés' : '';
+  const byProcess = report.groupBy === 'process';
+  const pilots = clean(report.pilot || 'Tous les pilotes');
+  // For very large selections keep a compact header. Every task still lists its pilots.
+  const pilotScope = count && wrap(pilots).length > 6 ? count : pilots;
+  const filters = [report.hideCompleted ? 'Tâches à 100 % masquées' : '', byProcess ? pilotScope : report.process, byProcess ? '' : count]
     .filter(Boolean).map(clean).join('   /   ');
-  const scope = font(doc, 8.5).splitTextToSize(filters, 196 - start) as string[];
-  // Keep the content area available even for a pasted, multi-paragraph search.
-  if (scope.length > 3) scope.splice(2, scope.length - 2, 'Suite du filtre de recherche abrégée.');
+  const scope = wrap(filters + (report.search ? '   /   Recherche « ' + clean(report.search) + ' »' : ''));
+  // Shorten only the search, never part of a pilot name.
+  if (report.search && scope.length > 3) {
+    const limit = wrap(filters).length + 1;
+    if (scope.length > limit + 1) scope.splice(limit, scope.length - limit, 'Suite du filtre de recherche abrégée.');
+  }
   const scopeTop = 26 + (name.length - 1) * 6.2;
   const strip = scopeTop + (scope.length - 1) * 3.6 + 4;
   const completed = group.tasks.filter(({ progress }) => progress === 100).length;

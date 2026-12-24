@@ -37,6 +37,23 @@ async function pages(input: PilotReport) {
 describe('PDF des tâches de maturité par pilote ou processus', () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it('identifie une sélection multiple sans couper de nom quand la recherche est longue', async () => {
+    const names = Array.from({ length: 20 }, (_, i) => 'Prénom NOMDUPILOTE-' + String(i).padStart(2, '0'));
+    const selected = { ...report, pilotCount: names.length, pilot: names.join(' · '), search: 'exercice '.repeat(200) };
+    const [page] = await pages({ ...selected, groupBy: 'process', groups: [{ key: 'q', label: 'Qualité', tasks: [task] }] });
+    expect(page.match(/NOMDUPILOTE-\d\d/g)).toEqual(names.map((name) => name.split(' ')[1]));
+    expect(page).toContain('Recherche « exercice');
+    expect(page).toContain('Suite du filtre de recherche abrégée.');
+    expect(page.match(/Préparer un exercice/g)).toHaveLength(1);
+    const many = { ...selected, pilotCount: 100, pilot: names.join(' · ').repeat(5), search: '' };
+    const [compact] = await pages({ ...many, groupBy: 'process' });
+    expect(compact).toContain('100 pilotes sélectionnés');
+    expect(compact).not.toContain('Suite du filtre de recherche abrégée.');
+    const byPilot = { ...report, pilotCount: 2, pilot: 'Élodie MARTIN · Équipages GOURY' };
+    expect(pilotReportFileName(byPilot)).toBe('maturite-2026-2-pilotes.pdf');
+    for (const sheet of await pages(byPilot)) expect(sheet).toContain('2 pilotes sélectionnés');
+  });
+
   it('signale le filtre des tâches réalisées sur chaque fiche pilote et processus', async () => {
     const label = 'Tâches à 100 % masquées';
     for (const groupBy of ['pilot', 'process'] as const) {

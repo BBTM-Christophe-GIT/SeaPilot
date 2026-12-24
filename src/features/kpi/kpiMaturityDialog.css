@@ -70,6 +70,17 @@
   align-items: end;
 }
 .kpi-maturity-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr) auto; }
+.kpi-maturity-filters .kpi-scope-filter { min-width: 0; }
+.kpi-maturity-filters .kpi-scope-filter summary {
+  min-height: var(--sp-control-height);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-control-radius);
+  background-color: var(--sp-surface);
+  font-size: .8125rem;
+}
+.kpi-maturity-filters .kpi-scope-filter summary strong { font-size: inherit; }
+.kpi-maturity-filters .kpi-scope-filter label { display: flex; gap: var(--sp-space-2); font-weight: 400; }
+.kpi-maturity-filters .kpi-scope-filter fieldset { border: 1px solid var(--sp-border); background-color: var(--sp-surface); }
 .kpi-maturity-tools { display: flex; flex-wrap: wrap; gap: var(--sp-space-2); }
 @media (max-width: 1210px) {
   .kpi-maturity-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }

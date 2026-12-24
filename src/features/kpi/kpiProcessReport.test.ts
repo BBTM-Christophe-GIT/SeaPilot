@@ -4,7 +4,7 @@ import { KPI_INDICATOR_OPTIONS } from './kpiIndicatorCatalog';
 import { defaultKpiMaturity, type KpiMaturityTask } from './kpiMaturity';
 import { defaultKpiOrganization } from './kpiOrganization';
 import { kpiProcessScores } from './kpiProcessScores';
-import { buildKpiProcessReport, filterCompletedTasks, kpiObjectiveIndicatorLines, kpiObjectiveLevelGroups } from './kpiProcessReport';
+import { buildKpiProcessReport, filterProcessTasks, kpiObjectiveIndicatorLines, kpiObjectiveLevelGroups } from './kpiProcessReport';
 import type { RadarReport } from './qhseRadarReport';
 
 const cutoff = '2026-03-10';
@@ -55,14 +55,19 @@ describe('Synthèse annuelle des processus', () => {
     ];
     const report = buildKpiProcessReport(scope, cutoff, data, radar, indicators, [], undefined, config);
     const before = structuredClone(report);
-    expect(filterCompletedTasks(report, false)).toBe(report);
-    const filtered = filterCompletedTasks(report, true);
+    expect(filterProcessTasks(report, false)).toBe(report);
+    const filtered = filterProcessTasks(report, true);
     const safety = filtered.processes.find(({ id }) => id === 'safety')!;
     const original = before.processes.find(({ id }) => id === 'safety')!;
     expect(safety).toEqual({ ...original, hiddenTaskCount: 2, objectives: [original.objectives[1], original.objectives[3]] });
     expect(safety.objectives.map(({ taskId }) => taskId)).toEqual(['presque', 'sans-cible']);
     expect(filtered.processes.filter(({ id }) => id !== 'safety')).toEqual(before.processes.filter(({ id }) => id !== 'safety'));
     expect(filtered.processes.flatMap(({ objectives }) => objectives)).toContainEqual(expect.objectContaining({ id: 'RH100' }));
+    const pilots = filterProcessTasks(report, true, new Set(['presque', 'validee']));
+    expect(pilots.processes.flatMap(({ objectives }) => objectives)).toEqual([original.objectives[1]]);
+    expect(pilots.processes.find(({ id }) => id === 'safety')).toMatchObject({
+      pilotFiltered: true, hiddenTaskCount: 3, score: original.score, maturity: original.maturity,
+    });
     expect(report).toEqual(before);
   });
 

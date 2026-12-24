@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  defaultKpiMaturity, fetchKpiMaturity, isKpiMaturity, maturitySummary, saveKpiMaturity,
+  defaultKpiMaturity, fetchKpiMaturity, isKpiMaturity, maturitySummary, newlyCompletedTask, saveKpiMaturity,
   type KpiMaturityTask,
 } from './kpiMaturity';
 
@@ -16,6 +16,16 @@ function fake(data: unknown, code?: string) {
 }
 
 describe('Maturité par processus', () => {
+  it('ne termine une tâche que sur une nouvelle coche qui valide toutes les cibles', () => {
+    const completed = { ...row, done: ['level1', 'level3'] };
+    expect(newlyCompletedTask(completed, row)).toBe(true);
+    expect(newlyCompletedTask(completed)).toBe(true);
+    expect(newlyCompletedTask(row)).toBe(false);
+    expect(newlyCompletedTask({ ...row, goals: [] })).toBe(false);
+    expect(newlyCompletedTask({ ...row, goals: ['level3'] }, row)).toBe(false);
+    expect(newlyCompletedTask({ ...completed, done: [...completed.done, 'level2'] }, completed)).toBe(false);
+  });
+
   it('initialise trois niveaux indépendants à 100 % et conserve les catégories sans tâche', () => {
     const config = defaultKpiMaturity();
     expect(config.levels).toEqual([1, 2, 3].map((n) => ({ id: 'level' + n, label: 'Niveau ' + n, threshold: 100 })));

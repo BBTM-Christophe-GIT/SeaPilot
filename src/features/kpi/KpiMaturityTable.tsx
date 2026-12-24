@@ -115,7 +115,7 @@ const TaskRow = memo(function TaskRow({ item, baseId, levels, canEdit, processNa
         placeholder="À préciser" onChange={(event) => onUpdate(item, { pilot: event.target.value })} />
       : (objective ? qhsePolicyOwnerLabel(objective) : item.pilot) || 'Non attribué'}</td>
     {levels.map((level) => <LevelChecks key={level.id} item={item} level={level} canEdit={canEdit}
-      autoDone={currentCampaign && !!objective && progress === 100} onChange={(patch) => onUpdate(item, patch)} />)}
+      autoDone={currentCampaign && objective?.progress === 100 && progress === 100} onChange={(patch) => onUpdate(item, patch)} />)}
     {canEdit && <td><RowActions label={label} onEdit={() => onEdit(item.id)}
       onUp={previous && (() => onMove(item, previous))}
       onDown={next && (() => onMove(item, next))}
