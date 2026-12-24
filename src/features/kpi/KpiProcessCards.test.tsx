@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
+import { KPI_INDICATOR_OPTIONS } from './kpiIndicatorCatalog';
 import { defaultKpiMaturity } from './kpiMaturity';
 import { defaultKpiOrganization } from './kpiOrganization';
 import { KpiProcessCards } from './KpiProcessCards';
@@ -10,17 +11,19 @@ import { buildKpiProcessReport } from './kpiProcessReport';
 const axis = '552e9bcc-589e-48da-b0b7-d15329df85e1';
 const objective = 'fe42b96e-a63c-4c50-a870-0e22c2c769d0';
 
-function setup(canEdit = true, taskEditor = true) {
+function setup(canEdit = true, taskEditor = true, indicatorIds?: string[]) {
   const policy: QhsePolicySnapshot = {
     settings: null, canEdit, updates: [], attachments: [],
     processes: [{ id: axis, name: 'RH', position: 0, description: '', archived: false, revision: 1, updatedAt: '' }],
     objectives: [{ id: objective, title: 'Former les équipages', processId: axis, progress: 10, revision: 4,
-      indicatorId: 'brevet.urgent', archived: false, description: '', createdAt: '', updatedAt: '', ownerKind: 'office',
+      indicatorId: 'brevet.urgent', indicatorIds, archived: false, description: '', createdAt: '', updatedAt: '', ownerKind: 'office',
       ownerLabel: 'Capitaines GOURY', ownerPersonId: null, ownerVesselId: null, dueOn: '2026-07-12' }],
   };
   const organization = defaultKpiOrganization();
   const task = { processId: 'safety', category: '', section: '', pilot: '', done: [], goals: ['level1'] };
-  const report = buildKpiProcessReport({ year: 2026, vesselId: null, vesselName: '' }, '2026-03-10', policy, undefined, [], [], organization,
+  const readings = KPI_INDICATOR_OPTIONS.filter(({ id }) => indicatorIds?.includes(id))
+    .map((item) => ({ ...item, value: item.id === 'brevet.urgent' ? '0' : '5', detail: '' }));
+  const report = buildKpiProcessReport({ year: 2026, vesselId: null, vesselName: '' }, '2026-03-10', policy, undefined, readings, [], organization,
     { ...defaultKpiMaturity(), tasks: [
       { ...task, id: 'formation', objectiveId: objective, task: 'Former les équipages' },
       { ...task, id: 'exercice', task: 'Préparer un exercice' },
@@ -44,6 +47,15 @@ describe('Objectifs des cartes de processus', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ouvrir dans la matrice · Préparer un exercice' }));
     expect(onOpenTask.mock.calls).toEqual([['formation'], ['exercice']]);
     expect(screen.queryByRole('button', { name: /Modifier l’objectif/ })).not.toBeInTheDocument();
+  });
+
+  it('affiche toutes les valeurs liées dans une même fiche de tâche', () => {
+    const { onOpenTask } = setup(true, true, ['brevet.urgent', 'brevet.revalidation']);
+    const list = within(screen.getByRole('list', { name: 'Indicateurs liés' }));
+    expect(list.getAllByRole('listitem').map((item) => item.textContent?.trim())).toEqual(['Urgent · 0', 'À revalider · 5']);
+    expect(screen.getByRole('button', { name: /^Sécurité ·/ })).toHaveAccessibleName(/2 objectifs/);
+    fireEvent.click(screen.getByRole('button', { name: 'Modifier la tâche · Former les équipages' }));
+    expect(onOpenTask.mock.calls).toEqual([['formation']]);
   });
 
   it('ouvre directement la fiche unique qui regroupe la tâche et son indicateur', () => {

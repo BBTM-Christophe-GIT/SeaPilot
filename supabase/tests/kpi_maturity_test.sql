@@ -172,6 +172,7 @@ begin
       foreach invalid in array array[
         payload, payload||'{"taskId":"t2","followup":{"progress":14,"occurredOn":"2026-01-01","note":"Test","uploadIds":[]}}',
         payload||'{"taskId":"absent"}', payload||'{"taskId":"t2","indicatorId":"private.metric"}',
+        (payload-'indicatorId')||'{"taskId":"t2","indicatorIds":["safety.tf","unknown"]}',
         payload||'{"taskId":"t2","initialProgress":101}', payload||'{"taskId":"t2","processId":"invalid"}'
       ] loop
         begin
@@ -336,6 +337,47 @@ begin
       perform public.qhse_policy_add_objective_update(edited_id,70,current_date-1,'New follow-up',5);
       assert exists(select 1 from public.qhse_policy_objective_updates u where u.objective_id=edited_id
         and u.progress=70 and u.owner_label='Marie Test · Équipages Test vessel · Control office');
+
+      -- Ordered links belong to the policy objective. A second draft that
+      -- omits the field must never inherit the first task's selection.
+      snapshot := public.kpi_save_maturity_objectives(2034,multi,0,jsonb_build_array(
+        (payload-'indicatorId')||'{"indicatorIds":["safety.tg","brevet.urgent","safety.tf"]}',
+        (payload-'indicatorId')||'{"taskId":"t2"}'));
+      linked := snapshot->'config';
+      edited_id := (linked#>>'{tasks,0,objectiveId}')::uuid;
+      assert (select o.indicator_id='safety.tg' and o.additional_indicator_ids=array['brevet.urgent','safety.tf']
+        from public.qhse_policy_objectives o where o.id=edited_id);
+      assert (select o.indicator_id is null and o.additional_indicator_ids='{}'
+        from public.qhse_policy_objectives o where o.id=(linked#>>'{tasks,1,objectiveId}')::uuid);
+      edit := (payload-'indicatorId')||jsonb_build_object('id',edited_id,'expectedRevision',1,'initialProgress',null);
+      foreach invalid in array array[
+        '{"indicatorIds":null}'::jsonb, '{"indicatorIds":"safety.tf"}', '{"indicatorIds":[null]}',
+        '{"indicatorIds":[1]}', '{"indicatorIds":["safety.tf","safety.tf"]}', '{"indicatorIds":["unknown"]}',
+        '{"indicatorId":null,"indicatorIds":[]}', '{"indicatorId":"safety.tf","indicatorIds":["safety.tg"]}'
+      ] loop
+        begin
+          perform public.kpi_save_maturity_objectives(2034,linked,1,jsonb_build_array(edit||invalid));
+          raise exception 'Invalid indicator selection accepted: %', invalid;
+        exception when invalid_parameter_value then null; end;
+      end loop;
+      assert public.kpi_maturity_snapshot(2034)->>'revision'='1';
+      snapshot := public.kpi_save_maturity_objectives(2034,linked,1,jsonb_build_array(edit));
+      assert exists(select 1 from jsonb_array_elements(public.qhse_policy_snapshot()->'objectives') o
+        where o->>'id'=edited_id::text and o->'indicator_ids'='["safety.tg","brevet.urgent","safety.tf"]');
+      snapshot := public.kpi_save_maturity_objectives(2034,linked,2,jsonb_build_array(
+        edit||'{"expectedRevision":2,"indicatorId":"safety.tf"}'));
+      assert (select o.indicator_id='safety.tf' and o.additional_indicator_ids='{}'
+        from public.qhse_policy_objectives o where o.id=edited_id);
+      snapshot := public.kpi_save_maturity_objectives(2034,linked,3,jsonb_build_array(
+        edit||jsonb_build_object('expectedRevision',3,'indicatorIds',array['brevet.urgent','safety.tf'],
+          'followup',followup||'{"uploadIds":[]}')));
+      assert (select o.indicator_id='brevet.urgent' and o.additional_indicator_ids=array['safety.tf']
+        and o.revision=5 and o.progress=52.25 from public.qhse_policy_objectives o where o.id=edited_id);
+      snapshot := public.kpi_save_maturity_objectives(2034,linked,4,jsonb_build_array(
+        edit||'{"expectedRevision":5,"indicatorIds":[]}'));
+      assert (select o.indicator_id is null and o.additional_indicator_ids='{}' and o.revision=6 and o.progress=52.25
+        from public.qhse_policy_objectives o where o.id=edited_id);
+      assert snapshot->>'revision'='5';
 
       -- New assignments need active people and vessels. Existing co-pilots
       -- can be kept after departure, implicitly or explicitly, or removed.

@@ -4,7 +4,7 @@ import { KPI_INDICATOR_OPTIONS } from './kpiIndicatorCatalog';
 import { defaultKpiMaturity, type KpiMaturityTask } from './kpiMaturity';
 import { defaultKpiOrganization } from './kpiOrganization';
 import { kpiProcessScores } from './kpiProcessScores';
-import { buildKpiProcessReport } from './kpiProcessReport';
+import { buildKpiProcessReport, kpiObjectiveIndicatorLines } from './kpiProcessReport';
 import type { RadarReport } from './qhseRadarReport';
 
 const cutoff = '2026-03-10';
@@ -108,6 +108,25 @@ describe('Synthèse annuelle des processus', () => {
     expect(report.processes.filter((process) => process !== safety).flatMap((process) => process.objectives))
       .toEqual(original.processes.flatMap((process) => process.objectives).filter(({ id }) => id !== uuid));
     expect(JSON.stringify(report)).not.toMatch(/Confidentiel|Pilote privé|Objectif 100/);
+  });
+  it('conserve les indicateurs liés dans l’ordre sans doubler une tâche, sa maturité ou les scores', () => {
+    const data = policy();
+    const config = { ...defaultKpiMaturity(), tasks: [{ ...task, objectiveId: 'RH32' }] };
+    const readings = indicators.filter(({ id }) => id !== 'brevet.revalidation');
+    const build = () => buildKpiProcessReport(scope, cutoff, data, radar, readings, [], undefined, config).processes;
+    const original = build();
+    data.objectives[3].indicatorIds = ['brevet.urgent', 'radar.fleet.documents', 'brevet.urgent', 'brevet.revalidation', 'retired'];
+    const processes = build();
+    const safety = processes.find(({ id }) => id === 'safety')!;
+    expect(safety.objectives).toHaveLength(1);
+    expect(safety.objectives[0]).toMatchObject({ taskId: task.id, progress: 32, indicatorId: 'brevet.urgent' });
+    expect(kpiObjectiveIndicatorLines(safety.objectives[0]).map(({ text }) => text)).toEqual([
+      'Urgent · 3', 'Validité et anticipation · 3', 'À revalider · —', 'Indicateur hors catalogue · —',
+    ]);
+    expect(processes.map(({ score, maturity, indicators }) => ({ score, maturity, indicators })))
+      .toEqual(original.map(({ score, maturity, indicators }) => ({ score, maturity, indicators })));
+    data.objectives[3].indicatorIds = [];
+    expect(kpiObjectiveIndicatorLines(build().find(({ id }) => id === 'safety')!.objectives[0])).toEqual([]);
   });
   it('isole les résultats à fin décembre et ignore les suivis ultérieurs', () => {
     const data = policy();

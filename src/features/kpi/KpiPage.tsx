@@ -186,7 +186,7 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
     {dialog === 'maturity' && processes.maturity && <KpiMaturityDialog key={JSON.stringify([processes.identity, scope.year])}
       client={effectiveClient} vessels={data?.vessels ?? []}
       initialTask={selectedTask} policy={processes.policy} onPolicySaved={processes.refreshPolicy}
-      year={scope.year} config={processes.maturity.config} canEdit={processes.maturity.canEdit} organization={processes.organization}
+      year={scope.year} cutoff={cutoff} config={processes.maturity.config} canEdit={processes.maturity.canEdit} organization={processes.organization}
       onClose={() => { setSelectedTask(''); setDialog(null); }} onSave={processes.saveMaturity} />}
     {(dialog === 'organization' || dialog === 'targets') && processes.canOrganize && <KpiOrganizationDialog key={`dialog:${processes.identity}`}
       editTargets={dialog === 'targets'} report={processes.enriched?.kpiProcesses}

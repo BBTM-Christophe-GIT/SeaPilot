@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, Pencil, Trash2 } from 'lucide-react';
 import { memo } from 'react';
-import { qhsePolicyOwnerLabel, qhsePolicyIndicatorLabel, type QhsePolicyObjective } from '../qhsePolicy/qhsePolicyModel';
+import { qhsePolicyOwnerLabel, qhsePolicyIndicatorIds, qhsePolicyIndicatorLabel, type QhsePolicyObjective } from '../qhsePolicy/qhsePolicyModel';
 import { qhsePolicyPercent } from '../qhsePolicy/qhsePolicyPresentation';
 import type { KpiMaturityLevel, KpiMaturityTask } from './kpiMaturity';
 
@@ -65,17 +65,20 @@ interface TableProps {
   tasks: KpiMaturityTask[];
   processNames: Map<string, string>;
   objectives: Map<string, QhsePolicyObjective>;
+  progressByTask: Map<string, number | null>;
   axes: Map<string, string>;
   canEdit: boolean;
   editing: string;
+  onPilotFocus: (id: string) => void;
   onUpdate: (item: KpiMaturityTask, patch: Partial<KpiMaturityTask>) => void;
   onEdit: (id: string) => void;
   onMove: (item: KpiMaturityTask, other: KpiMaturityTask) => void;
   onRemove: (item: KpiMaturityTask, label: string) => void;
 }
 
-type RowProps = Omit<TableProps, 'processNames' | 'objectives' | 'axes' | 'tasks' | 'editing'> & {
+type RowProps = Omit<TableProps, 'processNames' | 'objectives' | 'progressByTask' | 'axes' | 'tasks' | 'editing'> & {
   item: KpiMaturityTask;
+  progress: number | null;
   objective?: QhsePolicyObjective;
   axis?: string;
   processName: string;
@@ -85,20 +88,24 @@ type RowProps = Omit<TableProps, 'processNames' | 'objectives' | 'axes' | 'tasks
 };
 
 // The full matrix can have hundreds of rows. Typing in one pilot field only updates that row and its neighbours.
-const TaskRow = memo(function TaskRow({ item, baseId, levels, canEdit, processName, isEditing, previous, next, objective, axis,
-  onUpdate, onEdit, onMove, onRemove }: RowProps) {
+const TaskRow = memo(function TaskRow({ item, baseId, levels, canEdit, processName, isEditing, previous, next, objective, axis, progress,
+  onUpdate, onEdit, onMove, onRemove, onPilotFocus }: RowProps) {
   const label = objective?.title || item.task || (item.category ? 'Catégorie à compléter · ' + item.category : 'Nouvelle tâche');
   return <tr id={baseId + '-row-' + item.id} className={isEditing ? 'is-editing' : ''}>
     <th scope="row">
       <small>{[processName, item.section, item.category].filter(Boolean).join(' · ')}</small>
       <strong>{label}</strong>
       {objective && <small className="kpi-maturity-status">
-        {objective.archived || !axis ? 'Objectif archivé' : [axis, qhsePolicyPercent(objective.progress),
-          objective.indicatorId && qhsePolicyIndicatorLabel(objective.indicatorId)].filter(Boolean).join(' · ')}
+        {objective.archived || !axis ? 'Objectif archivé' : <>
+          {axis} · {progress === null ? 'Progression indisponible' : qhsePolicyPercent(progress)}
+          {qhsePolicyIndicatorIds(objective).map((id) => <span key={id}><br />{qhsePolicyIndicatorLabel(id)}</span>)}
+        </>}
       </small>}
+      {!objective && progress !== null && <small className="kpi-maturity-status">Niveaux réalisés · {qhsePolicyPercent(progress)}</small>}
     </th>
     <td className="kpi-maturity-pilot"><span>Pilote</span>{canEdit && !item.objectiveId
       ? <input aria-label={'Pilote de ' + label} value={item.pilot} list={baseId + '-pilots'}
+        onFocus={() => onPilotFocus(item.id)} onBlur={() => onPilotFocus('')}
         placeholder="À préciser" onChange={(event) => onUpdate(item, { pilot: event.target.value })} />
       : (objective ? qhsePolicyOwnerLabel(objective) : item.pilot) || 'Non attribué'}</td>
     {levels.map((level) => <LevelChecks key={level.id} item={item} level={level} canEdit={canEdit} onChange={(patch) => onUpdate(item, patch)} />)}
@@ -109,7 +116,7 @@ const TaskRow = memo(function TaskRow({ item, baseId, levels, canEdit, processNa
   </tr>;
 });
 
-export function KpiMaturityTable({ levels, tasks, processNames, editing, objectives, axes, ...props }: TableProps) {
+export function KpiMaturityTable({ levels, tasks, processNames, editing, objectives, axes, progressByTask, ...props }: TableProps) {
   const groups = new Map<string, KpiMaturityTask[]>(levels.map(({ id }) => [id, []]));
   groups.set('', []);
   for (const task of tasks) {
@@ -138,7 +145,7 @@ export function KpiMaturityTable({ levels, tasks, processNames, editing, objecti
           {rows.map((item, index) => {
             const objective = item.objectiveId ? objectives.get(item.objectiveId) : undefined;
             return <TaskRow key={item.id} {...props} levels={levels} item={item}
-            objective={objective} axis={objective && axes.get(objective.processId)}
+            objective={objective} axis={objective && axes.get(objective.processId)} progress={progressByTask.get(item.id) ?? null}
             processName={processNames.get(item.processId) ?? 'Processus à réaffecter'}
             previous={rows[index - 1]} next={rows[index + 1]} isEditing={editing === item.id} />;
           })}

@@ -1,5 +1,5 @@
 import type { jsPDF } from 'jspdf';
-import type { KpiProcess } from './kpiProcessReport';
+import { kpiObjectiveIndicatorLines, kpiProcessIndicatorIds, type KpiProcess } from './kpiProcessReport';
 import { kpiUnit } from './kpiProcessScores';
 import { qhsePageTitle } from './qhsePageTitle';
 import type { QhseReportDefinition } from './qhseReportCatalog';
@@ -87,8 +87,7 @@ export function drawKpiProcessesPdf(
 ): Blob {
   const processes = data?.processes.filter(({ id }) => !options.kpiProcessIds || options.kpiProcessIds.includes(id));
   if (!data || !processes?.length) throw new Error('Aucun processus disponible pour cette sélection.');
-  const included = new Set(processes.flatMap((process) => process.indicators.map(({ id }) => id))
-    .filter((id) => !options.kpiIndicatorIds || options.kpiIndicatorIds.includes(id)));
+  const included = kpiProcessIndicatorIds(processes, options.kpiIndicatorIds && new Set(options.kpiIndicatorIds));
   const { year, scope, asOf } = data;
   const lastMonth = Number(asOf.slice(5, 7)) - 1;
   const date = asOf.split('-').reverse().join('/');
@@ -147,10 +146,11 @@ export function drawKpiProcessesPdf(
       }
     }
 
+    const multiple = process.objectives.some(({ additionalIndicators }) => additionalIndicators?.length);
     function objectiveHeading() {
       font(doc, 8, true, blue).text('Objectifs de la direction', 16, y + 4);
       centered(doc, 'Avancement', 102, y + 4, 20, 7, muted, true);
-      font(doc, 7, true).text('Indicateur associé · valeur', 115, y + 4);
+      font(doc, 7, true).text(multiple ? 'Indicateurs associés · valeurs' : 'Indicateur associé · valeur', 115, y + 4);
       y += 5.8;
     }
     if (!process.objectives.length) {
@@ -159,11 +159,9 @@ export function drawKpiProcessesPdf(
       y += 8;
     }
     for (const [index, objective] of process.objectives.entries()) {
-      const link = !objective.indicatorId ? 'Non lié'
-        : !included.has(objective.indicatorId) ? 'Hors sélection'
-        : `${objective.indicatorLabel} · ${objective.indicatorValue ?? '—'}`;
+      const links = kpiObjectiveIndicatorLines(objective, included);
       const text = wrap(objective.title, 74, 7.8, true);
-      const linked = wrap(link, 78, 7.5, true);
+      const linked = links.length ? links.flatMap((link) => wrap(link.text, 78, 7.5, true)) : ['Non lié'];
       const comment = options.kpiObjectiveComments?.[objective.id]?.trim();
       const notes = comment ? wrap('Commentaire · ' + comment, 176, 7.3) : [];
       const maxLines = Math.max(1, Math.floor((bottom - headerEnd - 14) / 3.3));
@@ -177,6 +175,7 @@ export function drawKpiProcessesPdf(
         if (continued || !index) objectiveHeading();
         doc.setFillColor('#f2f7fc').roundedRect(14, y, 182, height, 1, 1, 'F');
         if (start < text.length) font(doc, 7.8, true, ink).text(text.slice(start, start + maxLines), 16, y + 4.5);
+        else font(doc, 7.5, true, ink).text(`Objectif ${index + 1} · suite`, 16, y + 4.5);
         if (!start) centered(doc, number(objective.progress) + ' %', 102, y + 4.5, 20, 7.5, ink, true);
         if (start < linked.length) font(doc, 7.5, true, blue).text(linked.slice(start, start + maxLines), 115, y + 4.5);
         y += height;

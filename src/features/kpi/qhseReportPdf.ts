@@ -31,7 +31,7 @@ async function loadPublicImage(path: string): Promise<string> {
   return imagePromises.get(path)!;
 }
 
-async function loadLogo(): Promise<string> {
+export async function loadLogo(): Promise<string> {
   if (!logoPromise) {
     logoPromise = loadPublicImage('/bbtm-report-logo.png');
   }
@@ -44,7 +44,7 @@ export function fitImageWithinBox(imageWidth: number, imageHeight: number, boxWi
   return { width: imageWidth * scale, height: imageHeight * scale };
 }
 
-function drawReportLogo(doc: JsPdfType, logo: string, x: number, y: number, boxWidth: number, boxHeight: number): void {
+export function drawReportLogo(doc: JsPdfType, logo: string, x: number, y: number, boxWidth: number, boxHeight: number): void {
   if (!logo) return;
   const properties = doc.getImageProperties(logo);
   const size = fitImageWithinBox(properties.width, properties.height, boxWidth, boxHeight);

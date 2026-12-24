@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { ListChecks, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { AppDialog } from '../../components/AppDialog';
-import { qhsePolicyIndicatorLabel, qhsePolicyOwnerLabel, qhsePolicyOwners, type QhsePolicyAdditionalOwner,
+import { qhsePolicyIndicatorIds, qhsePolicyIndicatorLabel, qhsePolicyOwnerLabel, qhsePolicyOwners, type QhsePolicyAdditionalOwner,
   type QhsePolicyObjective, type QhsePolicyProcess, type QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
 import { orderQhsePolicyUpdates, qhsePolicyDate, qhsePolicyPercent } from '../qhsePolicy/qhsePolicyPresentation';
 import { useObjectiveForm, usePolicyUpdateForm } from '../qhsePolicy/usePolicyForms';
@@ -40,7 +40,7 @@ export function TaskObjectiveDetails({ objective, policy }: { objective: QhsePol
   return <section className="kpi-task-objective">
     <strong>{objective.title} · {qhsePolicyPercent(objective.progress)}</strong>
     <p>{[axis?.name, qhsePolicyOwnerLabel(objective) || 'Pilote à préciser', qhsePolicyDate(objective.dueOn)].join(' · ')}</p>
-    <p>{objective.indicatorId ? qhsePolicyIndicatorLabel(objective.indicatorId) : 'Aucun indicateur lié'}</p>
+    <p>{qhsePolicyIndicatorIds(objective).map(qhsePolicyIndicatorLabel).join('\n') || 'Aucun indicateur lié'}</p>
     {objective.description && <p>{objective.description}</p>}
     <TaskHistory objective={objective} policy={policy} />
     {(!axis || axis.archived || objective.archived) && <p>Objectif ou axe archivé dans la politique.</p>}

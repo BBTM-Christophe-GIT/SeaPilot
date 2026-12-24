@@ -1,11 +1,15 @@
-import { ListChecks, Plus, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { FileDown, ListChecks, Plus, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ActionPlanData } from '../actionPlan/actionPlanQueries';
 import { KpiPilotList } from './KpiPilotList';
 import { KpiMaturityTable, RowActions } from './KpiMaturityTable';
 import { TaskObjectiveDetails, TaskObjectiveDialog } from './KpiTaskObjective';
 import { qhsePolicyOwnerLabel, type QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
+import { qhsePolicyToday } from '../qhsePolicy/qhsePolicyPresentation';
+import { buildPilotReport } from './kpiPilotReport';
+import { buildPilotReportPdf, pilotReportFileName } from './kpiPilotReportPdf';
+import { downloadQhseBlob } from './qhseReportPdf';
 import { fetchKpiMaturityPeople, kpiMaturityGroups } from './kpiMaturityPilots';
 import { AppConfirmDialog, AppDialog } from '../../components/AppDialog';
 import { isKpiMaturity, maturitySummary, type KpiMaturity, type KpiMaturityLevel, type KpiMaturityTask, type MaturityObjectiveChange } from './kpiMaturity';
@@ -16,6 +20,7 @@ interface Props {
   client: SupabaseClient;
   vessels: ActionPlanData['vessels'];
   year: number;
+  cutoff?: string;
   organization: KpiOrganization;
   config: KpiMaturity;
   canEdit: boolean;
@@ -65,12 +70,31 @@ function PilotList({ title, names }: { title: string; names: string[] }) {
   </section>;
 }
 
-export function KpiMaturityDialog({ client, vessels, year, organization, config, canEdit, policy, onPolicySaved, initialTask = '', onClose, onSave }: Props) {
+export function KpiMaturityDialog({ client, vessels, year, cutoff = qhsePolicyToday(), organization, config, canEdit, policy, onPolicySaved, initialTask = '', onClose, onSave }: Props) {
   const [draft, setDraft] = useState(config);
   const [savedConfig, setSavedConfig] = useState(config);
   const [beforeAdd, setBeforeAdd] = useState<KpiMaturity>();
   const [view, setView] = useState<typeof views[number]>('Matrice');
   const [processId, setProcessId] = useState('');
+  const [pilotKey, setPilotKey] = useState('');
+  const [pilotInput, setPilotInput] = useState('');
+  const pilotFilter = useRef<HTMLSelectElement>(null);
+  const onPilotFocus = useCallback((id: string) => {
+    setPilotInput(id);
+    if (!id) requestAnimationFrame(() => {
+      // Tab can land in a row that disappears as soon as the pilot changes.
+      if (document.activeElement === document.body) pilotFilter.current?.focus();
+    });
+  }, []);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const exportTrigger = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!exporting && exportTrigger.current) {
+      exportTrigger.current.focus({ preventScroll: true });
+      exportTrigger.current = null;
+    }
+  }, [exporting]);
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(initialTask);
   const [newId, setNewId] = useState('');
@@ -94,14 +118,27 @@ export function KpiMaturityDialog({ client, vessels, year, organization, config,
   const canLink = canEdit && policy?.canEdit && axes.size > 0;
   const processNames = new Map(organization.processes.map(({ id, label }) => [id, label]));
   const processOptions = organization.processes.map(({ id, label }) => <option key={id} value={id}>{label}</option>);
-  const query = normalize(search);
-  const filtered = tasks.filter((item) => {
-    if (processId && item.processId !== processId) return false;
-    if (!query) return true;
-    const linked = item.objectiveId && objectives.get(item.objectiveId);
-    return normalize([item.section, item.category, item.task, item.pilot, processNames.get(item.processId),
-      linked && linked.title, linked && qhsePolicyOwnerLabel(linked), linked && axes.get(linked.processId)].join(' ')).includes(query);
-  });
+  const { options, filtered: matches, report, progressByTask } = useMemo(() => buildPilotReport({
+    config: draft, policy, organization, year, cutoff, processId, search, pilotKey, draft: draft !== savedConfig,
+  }), [draft, policy, organization, year, cutoff, processId, search, pilotKey, savedConfig]);
+  // Keep the focused input mounted when typing changes the pilot used by the filter.
+  const filtered = pilotInput && (pilotKey || search.trim())
+    ? tasks.filter((task) => task.id === pilotInput || matches.includes(task)) : matches;
+  const locked = busy || exporting;
+  async function exportTasks(button: HTMLButtonElement) {
+    if (locked || !report.groups.length) return;
+    exportTrigger.current = button;
+    setExportError('');
+    setExporting(true);
+    try {
+      const blob = await buildPilotReportPdf(report);
+      if (button.isConnected) downloadQhseBlob(blob, pilotReportFileName(report));
+    } catch {
+      setExportError('Impossible de générer le PDF des tâches. Réessayez.');
+    } finally {
+      setExporting(false);
+    }
+  }
   const groups = useMemo(() => canEdit ? kpiMaturityGroups(vessels) : [], [canEdit, vessels]);
   const pilotOptions = useMemo(() => [...new Set([...(people ?? []), ...groups, ...pilots.map((name) => name.trim()).filter(Boolean)])],
     [people, groups, pilots]);
@@ -169,6 +206,7 @@ export function KpiMaturityDialog({ client, vessels, year, organization, config,
     const row = { id, processId: processId || organization.processes[0].id, section: '', category: '', task: '', pilot: '', goals: [], done: [] };
     change({ tasks: [...tasks, row] });
     setSearch('');
+    setPilotKey('');
     openEditor(id);
   }
   function updateLevel(item: KpiMaturityLevel, patch: Partial<KpiMaturityLevel>) {
@@ -256,17 +294,17 @@ export function KpiMaturityDialog({ client, vessels, year, organization, config,
   return <div className="kpi-maturity">
     <div inert={!!removal}>
     <AppDialog title="Maturité des processus" eyebrow={`Campagne ${year}${canEdit ? '' : ' · Lecture seule'}`}
-      size="xl" isBusy={busy} onClose={onClose} icon={<ListChecks size={20} aria-hidden="true" />}
+      size="xl" isBusy={locked} onClose={onClose} icon={<ListChecks size={20} aria-hidden="true" />}
       footer={<>
         {error && <p role="alert">{error}</p>}
         <div className="app-dialog__actions">
-          <button type="button" className="is-secondary" disabled={busy} onClick={onClose}>{canEdit ? 'Annuler' : 'Terminer'}</button>
-          {canEdit && <button type="button" className="is-primary" disabled={busy || draft === savedConfig} onClick={() => void save()}>
+          <button type="button" className="is-secondary" disabled={locked} onClick={onClose}>{canEdit ? 'Annuler' : 'Terminer'}</button>
+          {canEdit && <button type="button" className="is-primary" disabled={locked || draft === savedConfig} onClick={() => void save()}>
             {busy ? 'Enregistrement…' : 'Enregistrer'}
           </button>}
         </div>
       </>}>
-      <fieldset disabled={busy} className="kpi-maturity-body">
+      <fieldset disabled={locked} className="kpi-maturity-body">
         {canEdit && <div className="kpi-maturity-tabs" role="group" aria-label="Gestion de la maturité">
           {views.map((name) => <button key={name} type="button" aria-pressed={view === name} onClick={(event) => {
             setView(name);
@@ -274,14 +312,27 @@ export function KpiMaturityDialog({ client, vessels, year, organization, config,
           }}>{name}</button>)}
         </div>}
         {(view === 'Matrice' || !canEdit) && <>
-          <div className="kpi-maturity-filters">
+          <div className="kpi-maturity-filters" onChange={() => setExportError('')}>
             <label>Processus<select value={processId} onChange={(event) => { setProcessId(event.target.value); setEditing(''); }}>
               <option value="">Tous les processus</option>{processOptions}
             </select></label>
-            <label>Rechercher<input type="search" value={search} placeholder="Tâche, section, catégorie ou pilote"
+            <label>Filtrer par pilote<select ref={pilotFilter} value={pilotKey} onChange={(event) => { setPilotKey(event.target.value); setEditing(''); }}>
+              <option value="">Tous les pilotes</option>
+              {pilotKey && !options.some((pilot) => pilot.key === pilotKey) && <option value={pilotKey}>Pilote sans tâche</option>}
+              {options.map((pilot) => <option key={pilot.key} value={pilot.key}>{pilot.label}</option>)}
+            </select></label>
+            <label>Rechercher<input type="search" value={search} placeholder="Tâche, indicateur, catégorie ou pilote"
               onChange={(event) => { setSearch(event.target.value); setEditing(''); }} /></label>
-            {canEdit && <button className={secondary} type="button" onClick={addTask}><Plus size={16} aria-hidden="true" />Ajouter une tâche</button>}
+            <div className="kpi-maturity-tools">
+              <button className={secondary} type="button" disabled={!report.groups.length} aria-busy={exporting} aria-label="PDF par pilote"
+                onClick={(event) => void exportTasks(event.currentTarget)}
+                title={pilotKey ? 'Télécharger les tâches du pilote sélectionné' : 'Télécharger les tâches filtrées, regroupées par pilote'}>
+                <FileDown size={16} aria-hidden="true" />{exporting ? 'Génération…' : 'PDF par pilote'}
+              </button>
+              {canEdit && <button className={secondary} type="button" onClick={addTask}><Plus size={16} aria-hidden="true" />Ajouter une tâche</button>}
+            </div>
           </div>
+          {exportError && <p role="alert">{exportError}</p>}
           <Progress config={draft} processId={processId} />
           <p>Chaque tâche figure au premier niveau visé. Seules les cases « Objectif » comptent pour valider les niveaux dans l’ordre.</p>
           {editor && <div id={baseId + '-editor'} className="kpi-maturity-editor" role="group" aria-label="Modifier la tâche">
@@ -313,10 +364,11 @@ export function KpiMaturityDialog({ client, vessels, year, organization, config,
           {canEdit && <datalist id={baseId + '-pilots'}>{Array.from(pilotOptions, (pilot) => <option value={pilot} key={pilot} />)}</datalist>}
           {filtered.length ? <>
             <div className="kpi-maturity-count">
-              <span>{filtered.length} ligne{filtered.length > 1 ? 's' : ''}{query ? ' · La recherche ne modifie pas les scores.' : ''}</span>
+              <span>{filtered.length} ligne{filtered.length > 1 ? 's' : ''}{(search.trim() || pilotKey) && ' · Les filtres de pilote et de recherche ne modifient pas les scores.'}</span>
+              {report.groups.length > 0 && <span>{report.draft ? 'PDF en brouillon' : 'PDF'} · {report.groups.length} fiche{report.groups.length > 1 ? 's' : ''}</span>}
             </div>
-            <KpiMaturityTable baseId={baseId} levels={levels} tasks={filtered} processNames={processNames} objectives={objectives} axes={axes}
-              canEdit={canEdit} editing={editing} onUpdate={updateTask} onEdit={openEditor} onMove={moveTask} onRemove={removeTask} />
+            <KpiMaturityTable baseId={baseId} levels={levels} tasks={filtered} processNames={processNames} objectives={objectives} axes={axes} progressByTask={progressByTask}
+              canEdit={canEdit} editing={editing} onPilotFocus={onPilotFocus} onUpdate={updateTask} onEdit={openEditor} onMove={moveTask} onRemove={removeTask} />
           </> : <p role="status">{tasks.length ? 'Aucune tâche ne correspond aux filtres.' : 'Aucune tâche renseignée pour cette campagne.'}</p>}
         </>}
         {canEdit && view === 'Niveaux' && <>

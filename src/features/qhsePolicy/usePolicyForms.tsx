@@ -1,11 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { Plus, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { defaultKpiOrganization, type KpiOrganization } from '../kpi/kpiOrganization';
 import { fetchKpiOrganization } from '../kpi/kpiOrganizationQueries';
 import { KPI_INDICATOR_OPTIONS } from '../kpi/kpiIndicatorCatalog';
 import { kpiMaturityGroups } from '../kpi/kpiMaturityPilots';
 
-import { isQhsePolicyIndicatorId, type QhsePolicyObjective, type QhsePolicyObjectiveDraft, type QhsePolicyOwnerOptions, type QhsePolicyProcess } from './qhsePolicyModel';
+import { isQhsePolicyIndicatorId, qhsePolicyIndicatorIds, type QhsePolicyObjective, type QhsePolicyObjectiveDraft, type QhsePolicyOwnerOptions, type QhsePolicyProcess } from './qhsePolicyModel';
 import { fetchQhsePolicyOwnerOptions } from './qhsePolicyQueries';
 import { QhsePolicyFilePicker } from './QhsePolicyAttachmentControls';
 import { qhsePolicyError, qhsePolicyToday } from './qhsePolicyPresentation';
@@ -21,6 +22,43 @@ function indicatorGroupsFor(config: KpiOrganization) {
   }));
 }
 
+function IndicatorFields({ groups, ids, onChange }: {
+  groups: ReturnType<typeof indicatorGroupsFor>; ids: string[]; onChange: (ids: string[]) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const fieldId = useId();
+  const choices = !ids.length || adding ? [...ids, ''] : ids;
+  function choose(index: number, value: string) {
+    const next = ids.slice();
+    if (value) next[index] = value;
+    else next.splice(index, 1);
+    onChange(next);
+    setAdding(false);
+    requestAnimationFrame(() => document.getElementById(fieldId + Math.min(index, Math.max(0, next.length - 1)))?.focus());
+  }
+  return <div className="qhse-indicator-fields" role="group" aria-label="Indicateurs liés">
+    {choices.map((selected, index) => <div key={index}>
+      <label>{index === 0 ? 'Indicateur lié (facultatif)' : 'Indicateur lié ' + (index + 1)}
+        <select id={fieldId + index} value={selected} onChange={(event) => choose(index, event.target.value)}>
+          <option value="">{!selected && index ? 'Choisir un indicateur' : choices.length > 1 ? 'Retirer cet indicateur' : 'Aucun indicateur'}</option>
+          {selected && !isQhsePolicyIndicatorId(selected) && <option value={selected}>Indicateur actuel hors catalogue</option>}
+          {groups.map(({ id, group, items }) => <optgroup key={id} label={group}>
+            {items.map(({ id, label }) => <option key={id} value={id} disabled={selected !== id && ids.includes(id)}>{label}</option>)}
+          </optgroup>)}
+        </select>
+      </label>
+      {choices.length > 1 && <button className="sp-button sp-button--secondary" type="button"
+        aria-label={selected ? 'Retirer ' + (indicatorOptions.get(selected)?.label ?? 'cet indicateur') : 'Annuler l’ajout de l’indicateur'}
+        onClick={() => choose(index, '')}><X size={15} aria-hidden="true" /></button>}
+    </div>)}
+    {!!ids.length && !adding && ids.length < indicatorOptions.size && <button className="sp-button sp-button--secondary"
+      type="button" onClick={() => {
+        setAdding(true);
+        requestAnimationFrame(() => document.getElementById(fieldId + ids.length)?.focus());
+      }}><Plus size={15} aria-hidden="true" />Ajouter un indicateur</button>}
+  </div>;
+}
+
 export interface ObjectiveFormProps {
   client: SupabaseClient; objective?: QhsePolicyObjective; processId: string; processes: QhsePolicyProcess[]; saving: boolean;
   initialIndicatorId?: string; kpiProcessLabel?: string; organization?: KpiOrganization;
@@ -31,11 +69,12 @@ export interface ObjectiveFormProps {
 export function useObjectiveForm({ client, objective, processId, processes, initialIndicatorId, kpiProcessLabel, organization,
   initialTitle = '', initialOwnerLabel = '', initialProgress = 0, pilotOptions, saving, renderPilots }: ObjectiveFormProps) {
   const pilotsId = useId();
+  const originalIds = objective ? qhsePolicyIndicatorIds(objective) : [];
+  const [indicatorIds, setIndicatorIds] = useState(() => !objective && initialIndicatorId ? [initialIndicatorId] : originalIds);
   const [draft, setDraft] = useState(() => ({
     processId: objective?.processId ?? processId,
     title: objective?.title ?? (initialTitle.length > 250 ? initialTitle.slice(0, 249).trimEnd() + '…' : initialTitle),
     description: objective?.description ?? (initialTitle.length > 250 ? initialTitle : ''),
-    indicatorId: (objective ? objective.indicatorId : initialIndicatorId) ?? '',
     ownerKind: objective ? objective.ownerKind ?? 'legacy' : initialOwnerLabel.trim() ? 'office' : 'person',
     ownerLabel: objective?.ownerLabel ?? initialOwnerLabel.trim(),
     ownerPersonId: objective?.ownerPersonId ? String(objective.ownerPersonId) : '', ownerVesselId: objective?.ownerVesselId ? String(objective.ownerVesselId) : '',
@@ -68,12 +107,13 @@ export function useObjectiveForm({ client, objective, processId, processes, init
   const change = (key: keyof typeof draft, value: string) => setDraft((current) => ({ ...current, [key]: value }));
   function getDraft(): QhsePolicyObjectiveDraft {
     const ownerKind = draft.ownerKind === 'legacy' ? null : draft.ownerKind as 'person' | 'vessel' | 'office';
+    const unchanged = originalIds.length === indicatorIds.length && indicatorIds.every((id, i) => originalIds[i] === id);
     return {
       processId: draft.processId, title: draft.title, description: draft.description, dueOn: draft.dueOn || null,
       ownerKind, ownerPersonId: ownerKind === 'person' ? Number(draft.ownerPersonId) : null, ownerVesselId: ownerKind === 'vessel' ? Number(draft.ownerVesselId) : null,
       ownerLabel: ownerKind === 'office' || !ownerKind ? draft.ownerLabel : '',
       ...(objective ? { id: objective.id, expectedRevision: objective.revision } : { initialProgress: Number(draft.initialProgress) }),
-      ...(draft.indicatorId === (objective?.indicatorId ?? '') ? {} : { indicatorId: draft.indicatorId || null }),
+      ...(unchanged ? {} : originalIds.length > 1 || indicatorIds.length > 1 ? { indicatorIds } : { indicatorId: indicatorIds[0] ?? null }),
     };
   }
   const dates = <div className="qhse-policy-fields__pair"><label>Échéance (facultatif)<input type="date" min="1900-01-01" max="2100-12-31" value={draft.dueOn} onChange={(event) => change('dueOn', event.target.value)} /></label>{!objective ? <label>Progression initiale (%)<input required type="number" min={0} max={100} step="0.01" value={draft.initialProgress} onChange={(event) => change('initialProgress', event.target.value)} /></label> : null}</div>;
@@ -83,16 +123,7 @@ export function useObjectiveForm({ client, objective, processId, processes, init
       {kpiProcessLabel && <p>Processus KPI · <strong>{kpiProcessLabel}</strong></p>}
       <label className="qhse-policy-title">{renderPilots ? 'Intitulé de la tâche' : 'Intitulé de l’objectif'}<input required maxLength={250} value={draft.title} onChange={(event) => change('title', event.target.value)} /></label>
       <label>Axe stratégique<select required value={draft.processId} onChange={(event) => change('processId', event.target.value)}><option value="">Choisir un axe stratégique</option>{processes.filter((process) => !process.archived).map((process) => <option key={process.id} value={process.id}>{process.name}</option>)}</select></label>
-      <label>Indicateur lié (facultatif)
-        <select value={draft.indicatorId} onChange={(event) => change('indicatorId', event.target.value)}>
-          <option value="">Aucun indicateur</option>
-          {objective?.indicatorId && !isQhsePolicyIndicatorId(objective.indicatorId)
-            ? <option value={objective.indicatorId}>Indicateur actuel hors catalogue</option> : null}
-          {indicatorGroups.map(({ id, group, items }) => <optgroup key={id} label={group}>
-            {items.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-          </optgroup>)}
-        </select>
-      </label>
+      <IndicatorFields groups={indicatorGroups} ids={indicatorIds} onChange={setIndicatorIds} />
       {objective && renderPilots && dates}
       <label className="qhse-policy-description">Description (facultatif)<textarea rows={renderPilots ? 2 : 3} maxLength={10000} value={draft.description} onChange={(event) => change('description', event.target.value)} /></label>
       {renderPilots ? renderPilots(options) : <div className="qhse-policy-fields__pair">

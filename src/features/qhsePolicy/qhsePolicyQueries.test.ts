@@ -10,6 +10,25 @@ const raw = { can_edit: false, settings: null, processes: [{ id: processId, name
 const axis: QhsePolicyProcess = { id: processId, name: 'Sécurité', description: '', position: 9, archived: false, revision: 4, updatedAt: '' };
 
 describe('QHSE policy queries', () => {
+  it('conserve les indicateurs ordonnés et distingue liste vide, omission et valeurs invalides', async () => {
+    const ids = ['brevet.urgent', 'safety.open'];
+    const result = await fetchQhsePolicySnapshot(client({ ...raw,
+      objectives: [{ ...raw.objectives[0], indicator_id: ids[0], indicator_ids: ids }],
+    }).client);
+    expect(result.objectives[0]).toMatchObject({ indicatorId: ids[0], indicatorIds: ids });
+    const db = client(objectiveId);
+    const draft = { id: objectiveId, processId, expectedRevision: 3, title: 'Revue' };
+    for (const indicatorIds of [[...ids, ids[0]], ['inconnu']]) {
+      await expect(saveQhsePolicyObjective(db.client, { ...draft, indicatorIds })).rejects.toThrow('distincts');
+    }
+    expect(db.rpc).not.toHaveBeenCalled();
+    await saveQhsePolicyObjective(db.client, { ...draft, indicatorIds: ids });
+    await saveQhsePolicyObjective(db.client, { ...draft, indicatorIds: [] });
+    await saveQhsePolicyObjective(db.client, draft);
+    expect(db.rpc).toHaveBeenNthCalledWith(1, 'qhse_policy_save_objective_indicators', expect.objectContaining({ p_indicator_ids: ids }));
+    expect(db.rpc).toHaveBeenNthCalledWith(2, 'qhse_policy_save_objective_indicators', expect.objectContaining({ p_indicator_ids: [] }));
+    expect(db.rpc).toHaveBeenNthCalledWith(3, 'qhse_policy_save_objective', expect.objectContaining({ p_id: objectiveId }));
+  });
   it('maps server permissions, explicit zero and the actual empty document selection', async () => {
     const { client: db, rpc } = client(raw);
     const result = await fetchQhsePolicySnapshot(db);

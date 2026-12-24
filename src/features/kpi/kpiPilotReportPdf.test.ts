@@ -1,0 +1,82 @@
+import { decodePDFRawStream, PDFDocument, PDFRawStream } from 'pdf-lib';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { PilotReport, PilotReportTask } from './kpiPilotReport';
+import { buildPilotReportPdf, pilotReportFileName } from './kpiPilotReportPdf';
+
+const task: PilotReportTask = {
+  id: 'hidden-task-identifier', title: 'Préparer un exercice', process: 'Sécurité', category: 'Prévention',
+  progress: 62.5, source: 'policy', dueOn: '2026-03-16', sharedWith: ['Équipages GOURY'],
+  indicators: ['Sécurité · Actions ouvertes', 'RH · Brevets'],
+  levels: [{ label: 'Niveau 1', done: true }, { label: 'Niveau 2', done: false }],
+};
+const report: PilotReport = {
+  year: 2026, asOf: '2026-03-04', process: 'Tous les processus', search: '', draft: false,
+  groups: [
+    { key: 'person:100', label: 'Élodie MARTIN', tasks: [task] },
+    { key: 'vessel:300', label: 'Équipages GOURY', tasks: [
+      { ...task, sharedWith: ['Élodie MARTIN'] },
+      { ...task, id: 'test', title: 'Préparer le quai', sharedWith: [], source: 'levels', progress: 50, dueOn: null },
+    ] },
+  ],
+};
+
+async function pages(input: PilotReport) {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
+  const blob = await buildPilotReportPdf(input);
+  expect(blob.type).toBe('application/pdf');
+  const doc = await PDFDocument.load(await blob.arrayBuffer());
+  return doc.getPages().map((page) => {
+    expect(page.getWidth()).toBeCloseTo(595.28, 1);
+    expect(page.getHeight()).toBeCloseTo(841.89, 1);
+    const stream = page.node.Contents();
+    if (!(stream instanceof PDFRawStream)) throw new Error('Données du PDF manquantes.');
+    return new TextDecoder('windows-1252').decode(decodePDFRawStream(stream).decode());
+  });
+}
+
+describe('PDF des tâches de maturité par pilote', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sépare les pilotes, conserve les coaffectations et différencie les deux sources de progression', async () => {
+    expect(pilotReportFileName(report)).toBe('maturite-2026-tous-les-pilotes.pdf');
+    const pdf = await pages(report);
+    expect(pdf).toHaveLength(2);
+    for (const [i, page] of pdf.entries()) {
+      for (const text of [report.groups[i].label, 'Campagne 2026', 'Suivi au 04/03/2026', 'Préparer un exercice',
+        'Échéance le 16/03/2026', 'Niveau 1 · Réalisé', 'Niveau 2 · À faire', '62,5 %', '(Objectif)',
+        'KPI · Sécurité · Actions ouvertes', 'KPI · RH · Brevets', 'Avec ' + report.groups[1 - i].label,
+        'Page ' + (i + 1) + ' / 2']) expect(page).toContain(text);
+      expect(page).not.toMatch(/hidden-task-identifier|person:100|vessel:300|BROUILLON/);
+    }
+    expect(pdf[0]).not.toContain('Préparer le quai');
+    expect(pdf[1]).toContain('Préparer le quai');
+    expect(pdf[1]).toContain('50 %');
+    expect(pdf[1]).toContain('(Niveaux)');
+  });
+
+  it('répète les titres, le périmètre et la pagination sur les suites et conserve toutes les tâches', async () => {
+    const tasks = Array.from({ length: 60 }, (_, i) => ({
+      ...task, id: 'row-' + i, title: 'Tâche-' + String(i).padStart(3, '0') + ' ' + 'Vérifier le matériel. '.repeat(7),
+    }));
+    const filtered = { ...report, draft: true, process: 'Sécurité', search: 'matériel', groups: [{ ...report.groups[0], tasks }] };
+    expect(pilotReportFileName(filtered)).toBe('maturite-2026-elodie-martin-brouillon.pdf');
+    const pdf = await pages(filtered);
+    expect(pdf.length).toBeGreaterThan(2);
+    for (const [i, page] of pdf.entries()) {
+      for (const text of ['Élodie MARTIN', 'BROUILLON', 'Avancement', 'Recherche « matériel »',
+        'Page ' + (i + 1) + ' / ' + pdf.length]) expect(page).toContain(text);
+    }
+    const ids = pdf.join('').match(/Tâche-\d{3}/g);
+    expect(ids).toEqual(tasks.map(({ title }) => title.split(' ')[0]));
+  });
+
+  it('distingue les avancements inconnus de zéro et refuse un document vide', async () => {
+    const tasks = (['archived', 'unavailable', 'levels'] as const).map((source) => ({
+      ...task, source, progress: null, levels: [],
+    }));
+    const [page] = await pages({ ...report, groups: [{ key: 'unassigned', label: 'Sans pilote', tasks }] });
+    for (const text of ['Sans pilote', 'Archivé', 'Indisponible', 'Sans niveau']) expect(page).toContain(text);
+    expect(page).not.toContain('(0 %)');
+    await expect(buildPilotReportPdf({ ...report, groups: [] })).rejects.toThrow('Aucune tâche');
+  });
+});

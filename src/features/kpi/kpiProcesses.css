@@ -150,7 +150,16 @@
 }
 .kpi-objective > div { display: flex; justify-content: space-between; gap: var(--sp-space-2); font-size: .875rem; }
 .kpi-objective b { color: var(--sp-primary); flex-shrink: 0; }
-.kpi-objective p svg { vertical-align: middle; }
+.kpi-objective-links {
+  display: grid;
+  gap: var(--sp-space-1);
+  margin: 0;
+  padding: 0;
+  color: var(--sp-muted);
+  list-style: none;
+}
+.kpi-objective-links li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-space-2); line-height: 1.55; }
+.kpi-objective-links svg { margin-block-start: .25em; }
 .kpi-process-detail .sp-button { justify-self: start; color: var(--sp-primary); font-weight: 600; }
 .kpi-indicator-group { width: 100%; }
 .kpi-indicator-group dl > div {

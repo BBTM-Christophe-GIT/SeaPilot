@@ -1,4 +1,4 @@
-import type { QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
+import { qhsePolicyIndicatorIds, type QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
 import { orderQhsePolicyUpdates } from '../qhsePolicy/qhsePolicyPresentation';
 import { kpiProcessScores, targetFor } from './kpiProcessScores';
 import { KPI_INDICATOR_OPTIONS } from './kpiIndicatorCatalog';
@@ -23,6 +23,7 @@ export interface KpiProcess {
     indicatorId?: string | null;
     indicatorLabel: string | null;
     indicatorValue: string | null;
+    additionalIndicators?: { id: string; label: string; value: string | null }[];
   }[];
   indicators: { numericValue?: number | null; history?: (number | null)[]; target?: number | null;
     direction?: 'min' | 'max'; weight?: number; id: string; category?: string; label: string; value: string | null; detail: string; reportId: QhseReportId }[];
@@ -34,6 +35,21 @@ export interface KpiProcessReport {
   scope: string;
   warnings: string[];
   processes: KpiProcess[];
+}
+
+export function kpiProcessIndicatorIds(processes: readonly KpiProcess[], selection?: ReadonlySet<string>) {
+  return new Set(processes.flatMap((process) => process.indicators.map(({ id }) => id))
+    .filter((id) => !selection || selection.has(id)));
+}
+
+/** Reuse the same linked readings on cards and in the print preview and document. */
+export function kpiObjectiveIndicatorLines(objective: KpiProcess['objectives'][number], included?: ReadonlySet<string>) {
+  const { indicatorId, indicatorLabel, indicatorValue, additionalIndicators = [] } = objective;
+  if (!indicatorId) return [];
+  const links = [{ id: indicatorId, label: indicatorLabel, value: indicatorValue }, ...additionalIndicators];
+  const lines = links.filter(({ id }) => !included || included.has(id))
+    .map(({ id, label, value }) => ({ id, text: `${label ?? 'Indicateur hors catalogue'} · ${value ?? '—'}` }));
+  return lines.length ? lines : [{ id: indicatorId, text: 'Hors sélection' }];
 }
 
 function activeObjectives(policy: QhsePolicySnapshot | null, asOf: string, historical: boolean) {
@@ -90,13 +106,19 @@ export function buildKpiProcessReport(
   const tasks = policy && config ? config.tasks.filter((task) => task.task.trim()) : [];
   const links = new Map(tasks.flatMap((task) => task.objectiveId ? [[task.objectiveId.toLowerCase(), task] as const] : []));
   for (const item of active) {
-    const { id, title, progress, indicatorId } = item;
+    const { id, title, progress } = item;
     const task = links.get(id.toLowerCase());
-    const processId = task && byProcess.has(task.processId) ? task.processId : resolveObjectiveProcess(organization, item, axes.get(item.processId));
-    const current = indicatorId ? byId.get(indicatorId) : undefined;
-    const label = indicatorId ? current?.label ?? KPI_INDICATOR_OPTIONS.find((option) => option.id === indicatorId)?.label ?? 'Indicateur hors catalogue' : null;
+    const [primary, ...additionalIndicators] = [...new Set(qhsePolicyIndicatorIds(item))].map((id) => {
+      const current = byId.get(id);
+      const label = current?.label ?? KPI_INDICATOR_OPTIONS.find((option) => option.id === id)?.label ?? 'Indicateur hors catalogue';
+      return { id, label, value: current?.value ?? null };
+    });
+    const indicatorId = primary?.id ?? null;
+    const processId = task && byProcess.has(task.processId) ? task.processId
+      : resolveObjectiveProcess(organization, { ...item, indicatorId }, axes.get(item.processId));
     byProcess.get(processId)?.objectives.push({
-      id, title, progress, indicatorId, indicatorLabel: label, indicatorValue: current?.value ?? null,
+      id, title, progress, indicatorId, indicatorLabel: primary?.label ?? null, indicatorValue: primary?.value ?? null,
+      ...(additionalIndicators.length && { additionalIndicators }),
       ...(task && { taskId: task.id }),
     });
   }
