@@ -1,11 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, CalendarDays, ChevronDown, Download, History, Pencil, Plus, RefreshCw, Target, Trash2, UserRound } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { AppDialog } from '../../components/AppDialog';
 import { defaultKpiOrganization, type KpiOrganization } from '../kpi/kpiOrganization';
 import { fetchKpiOrganization } from '../kpi/kpiOrganizationQueries';
 import { KPI_INDICATOR_OPTIONS } from '../kpi/kpiIndicatorCatalog';
+import { kpiMaturityGroups } from '../kpi/kpiMaturityPilots';
 import type { AppShellOutletContext } from '../shell/AppShell';
 import { QhsePolicyDocument } from './QhsePolicyDocument';
 import { isQhsePolicyIndicatorId, qhsePolicyIndicatorLabel, type QhsePolicyAttachment, type QhsePolicyObjective, type QhsePolicyObjectiveDraft, type QhsePolicyObjectiveUpdate, type QhsePolicyProcess, type QhsePolicySnapshot } from './qhsePolicyModel';
@@ -84,17 +85,23 @@ function ProcessDeleteDialog({ process, processes, objectiveCount, saving, error
   </AppDialog></div>;
 }
 
-export function ObjectiveEditor({ client, objective, processId, processes, initialIndicatorId, kpiProcessLabel, organization, saving, error, onClose, onSave }: {
+export function ObjectiveEditor({ client, objective, processId, processes, initialIndicatorId, kpiProcessLabel, organization,
+  initialTitle = '', initialOwnerLabel = '', initialProgress = 0, pilotOptions, saving, error, onClose, onSave }: {
   client: SupabaseClient; objective?: QhsePolicyObjective; processId: string; processes: QhsePolicyProcess[]; saving: boolean; error: string; onClose: () => void;
   initialIndicatorId?: string; kpiProcessLabel?: string; organization?: KpiOrganization;
+  initialTitle?: string; initialOwnerLabel?: string; initialProgress?: number; pilotOptions?: string[];
   onSave: (draft: QhsePolicyObjectiveDraft) => void;
 }) {
+  const pilotsId = useId();
   const [draft, setDraft] = useState(() => ({
-    processId: objective?.processId ?? processId, title: objective?.title ?? '', description: objective?.description ?? '',
-    indicatorId: objective?.indicatorId ?? initialIndicatorId ?? '',
-    ownerKind: objective ? objective.ownerKind ?? 'legacy' : 'person', ownerLabel: objective?.ownerLabel ?? '',
+    processId: objective?.processId ?? processId,
+    title: objective?.title ?? (initialTitle.length > 250 ? initialTitle.slice(0, 249).trimEnd() + '…' : initialTitle),
+    description: objective?.description ?? (initialTitle.length > 250 ? initialTitle : ''),
+    indicatorId: (objective ? objective.indicatorId : initialIndicatorId) ?? '',
+    ownerKind: objective ? objective.ownerKind ?? 'legacy' : initialOwnerLabel.trim() ? 'office' : 'person',
+    ownerLabel: objective?.ownerLabel ?? initialOwnerLabel.trim(),
     ownerPersonId: objective?.ownerPersonId ? String(objective.ownerPersonId) : '', ownerVesselId: objective?.ownerVesselId ? String(objective.ownerVesselId) : '',
-    dueOn: objective?.dueOn ?? '', initialProgress: '0',
+    dueOn: objective?.dueOn ?? '', initialProgress: String(Math.round(initialProgress * 100) / 100),
   }));
   const [settings, setSettings] = useState<KpiOrganization>(defaultOrganization);
   useEffect(() => {
@@ -107,6 +114,11 @@ export function ObjectiveEditor({ client, objective, processId, processes, initi
   }, [client, organization]);
   const indicatorGroups = useMemo(() => indicatorGroupsFor(organization ?? settings), [organization, settings]);
   const [options, setOptions] = useState<Awaited<ReturnType<typeof fetchQhsePolicyOwnerOptions>> | null>(null);
+  const pilots = useMemo(() => {
+    const groups = kpiMaturityGroups((options?.vessels ?? []).map(({ id, label, lengthOverall }) =>
+      ({ id, name: label, lengthOverall: lengthOverall?.toString() })));
+    return [...new Set([...groups, ...(pilotOptions ?? []).map((name) => name.trim()).filter(Boolean)])];
+  }, [options, pilotOptions]);
   const [optionsError, setOptionsError] = useState('');
   const [optionsRevision, setOptionsRevision] = useState(0);
   useEffect(() => {
@@ -147,10 +159,19 @@ export function ObjectiveEditor({ client, objective, processId, processes, initi
       </label>
       <label>Description (facultatif)<textarea rows={3} maxLength={10000} value={draft.description} onChange={(event) => change('description', event.target.value)} /></label>
       <div className="qhse-policy-fields__pair">
-        <label>Type de responsable<select value={draft.ownerKind} onChange={(event) => change('ownerKind', event.target.value)}>{objective && !objective.ownerKind ? <option value="legacy">Responsable actuel</option> : null}<option value="person">Personnel en poste</option><option value="vessel">Équipage d’un navire</option><option value="office">Bureau</option></select></label>
+        <label>Type de responsable<select value={draft.ownerKind} onChange={(event) => change('ownerKind', event.target.value)}>
+          {objective && !objective.ownerKind ? <option value="legacy">Responsable actuel</option> : null}
+          <option value="person">Personnel en poste</option>
+          <option value="vessel">Équipage d’un navire</option>
+          <option value="office">{pilotOptions ? 'Bureau ou groupe' : 'Bureau'}</option>
+        </select></label>
         {draft.ownerKind === 'person' ? <label>Collaborateur responsable<select required disabled={!options} value={draft.ownerPersonId} onChange={(event) => change('ownerPersonId', event.target.value)}><option value="">Choisir un collaborateur</option>{objective?.ownerKind === 'person' && objective.ownerPersonId && !options?.people.some((person) => person.id === objective.ownerPersonId) ? <option value={objective.ownerPersonId}>{objective.ownerLabel} (responsable actuel)</option> : null}{options?.people.map((person) => <option key={person.id} value={person.id}>{person.label}</option>)}</select></label>
           : draft.ownerKind === 'vessel' ? <label>Navire responsable<select required disabled={!options} value={draft.ownerVesselId} onChange={(event) => change('ownerVesselId', event.target.value)}><option value="">Choisir un navire</option>{objective?.ownerKind === 'vessel' && objective.ownerVesselId && !options?.vessels.some((vessel) => vessel.id === objective.ownerVesselId) ? <option value={objective.ownerVesselId}>{objective.ownerLabel} (responsable actuel)</option> : null}{options?.vessels.map((vessel) => <option key={vessel.id} value={vessel.id}>{vessel.label}</option>)}</select></label>
-            : draft.ownerKind === 'office' ? <label>Bureau responsable<input required maxLength={200} placeholder="Armement - Cherbourg" value={draft.ownerLabel} onChange={(event) => change('ownerLabel', event.target.value)} /></label>
+            : draft.ownerKind === 'office' ? <label>{pilotOptions ? 'Pilote ou bureau' : 'Bureau responsable'}
+              <input required list={pilotsId} maxLength={200} placeholder="Armement - Cherbourg" value={draft.ownerLabel}
+                onChange={(event) => change('ownerLabel', event.target.value)} />
+              <datalist id={pilotsId}>{pilots.map((name) => <option key={name} value={name} />)}</datalist>
+            </label>
               : <div className="qhse-policy-owner-current"><strong>Responsable actuel</strong><span>{draft.ownerLabel || 'Responsable à préciser'}</span></div>}
       </div>
       <div className="qhse-policy-fields__pair"><label>Échéance (facultatif)<input type="date" min="1900-01-01" max="2100-12-31" value={draft.dueOn} onChange={(event) => change('dueOn', event.target.value)} /></label>{!objective ? <label>Progression initiale (%)<input required type="number" min={0} max={100} step="0.01" value={draft.initialProgress} onChange={(event) => change('initialProgress', event.target.value)} /></label> : null}</div>
@@ -159,7 +180,7 @@ export function ObjectiveEditor({ client, objective, processId, processes, initi
   </AppDialog></div>;
 }
 
-function UpdateEditor({ objective, saving, error, onClose, onSave }: {
+export function UpdateEditor({ objective, saving, error, onClose, onSave }: {
   objective: QhsePolicyObjective; saving: boolean; error: string; onClose: () => void;
   onSave: (draft: { progress: number; occurredOn: string; note: string }, files: File[]) => void;
 }) {

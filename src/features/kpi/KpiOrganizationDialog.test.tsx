@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
 import { KpiOrganizationDialog } from './KpiOrganizationDialog';
+import { defaultKpiMaturity } from './kpiMaturity';
+import { buildKpiProcessReport } from './kpiProcessReport';
 import { defaultKpiOrganization, isKpiOrganization, type KpiOrganization } from './kpiOrganization';
 
 const objectiveId = 'c03a1810-a958-4942-9f2d-c0c685213233';
@@ -24,6 +26,23 @@ const click = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe('Fenêtre Organiser les processus', () => {
+  it('indique le processus de la matrice pour les tâches seules et liées sans proposer de réaffectation concurrente', () => {
+    const organization = defaultKpiOrganization();
+    const task = { section: '', category: '', pilot: '', goals: [], done: [] };
+    const report = buildKpiProcessReport({ year: 2026, vesselId: null, vesselName: '' }, '2026-05-01', policy, undefined, [], [], organization,
+      { ...defaultKpiMaturity(), tasks: [
+        { ...task, id: 'formation', task: 'Former les équipages', processId: 'safety', objectiveId },
+        { ...task, id: 'audit', task: 'Auditer les procédures', processId: 'quality' },
+      ] });
+    render(<KpiOrganizationDialog organization={organization} policy={policy} report={report} onSave={vi.fn()} onClose={vi.fn()} />);
+    change('Nom du processus 3', 'Prévention');
+    click('Objectifs');
+    expect(screen.getByText('Former les équipages').parentElement).toHaveTextContent('Prévention');
+    expect(screen.getByText('Auditer les procédures').parentElement).toHaveTextContent('Qualité');
+    expect(screen.getAllByText('Affectation dans la matrice')).toHaveLength(2);
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
   it('enregistre ensemble l’ordre, la répartition des objectifs et les transferts de catégories et indicateurs', async () => {
     const { organization, onSave, onClose } = setup();
     click('Ajouter un processus');

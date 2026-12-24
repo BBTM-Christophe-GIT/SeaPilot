@@ -9,7 +9,7 @@ import { RequireAuth } from '../auth/RequireAuth';
 import { KPI_INDICATOR_OPTIONS } from '../kpi/kpiIndicatorCatalog';
 import type { RoleKey } from '../permissions/roles';
 import { fetchCurrentUserRoles } from '../profiles/profileQueries';
-import { QhsePolicyPage } from './QhsePolicyPage';
+import { ObjectiveEditor, QhsePolicyPage } from './QhsePolicyPage';
 import type { QhsePolicyAttachment, QhsePolicyObjective, QhsePolicyObjectiveUpdate, QhsePolicySnapshot } from './qhsePolicyModel';
 import { deleteQhsePolicyProcess, fetchQhsePolicyOwnerOptions, fetchQhsePolicySnapshot, reorderQhsePolicyProcesses, saveQhsePolicyObjective, saveQhsePolicyProcess, setQhsePolicyObjectiveArchived, setQhsePolicyProcessArchived } from './qhsePolicyQueries';
 import { readQhsePolicyAttachment, saveQhsePolicyObjectiveUpdateWithAttachments } from './qhsePolicyAttachments';
@@ -168,6 +168,52 @@ describe('Politique QHSE objectives', () => {
     await waitFor(() => expect(saveQhsePolicyObjective).toHaveBeenNthCalledWith(2, client, { id: OBJECTIVE_ID, processId: PROCESS_QUALITY, title: objective.title, description: objective.description, ownerKind: null, ownerPersonId: null, ownerVesselId: null, ownerLabel: objective.ownerLabel, dueOn: objective.dueOn, expectedRevision: 4 }));
   });
 
+  it('préremplit une tâche de maturité sans perdre son texte complet et propose les pilotes et les groupes de chaque navire', async () => {
+    const user = userEvent.setup();
+    const save = vi.fn();
+    const task = 'Vérifier les documents et les procédures du bord. '.repeat(6).trim();
+    render(<ObjectiveEditor client={client} processes={snapshot().processes} processId={PROCESS_QUALITY}
+      initialTitle={task} initialOwnerLabel="Atelier" initialProgress={100 / 3} initialIndicatorId="brevet.revalidation"
+      pilotOptions={['Atelier', ' Capitaines ALIZÉ ', '']} onClose={vi.fn()} onSave={save} error="" saving={false} />);
+    const button = screen.getByRole('button', { name: 'Enregistrer' });
+    await waitFor(() => expect(button).toBeEnabled());
+    const title = screen.getByLabelText('Intitulé de l’objectif') as HTMLInputElement;
+    expect(title.value).toMatch(/…$/);
+    expect(title.value.length).toBeLessThanOrEqual(250);
+    expect(screen.getByLabelText('Description (facultatif)')).toHaveValue(task);
+    expect(screen.getByLabelText('Progression initiale (%)')).toHaveValue(33.33);
+    expect(screen.getByLabelText('Type de responsable')).toHaveDisplayValue('Bureau ou groupe');
+    const owner = screen.getByLabelText('Pilote ou bureau') as HTMLInputElement;
+    expect(owner).toHaveValue('Atelier');
+    expect(Array.from(owner.list!.options, (option) => option.value)).toEqual([
+      'Capitaines ALIZÉ', 'Chefs Mécaniciens ALIZÉ', 'Équipages ALIZÉ',
+      'Capitaines SIRIUS', 'Chefs Mécaniciens SIRIUS', 'Équipages SIRIUS', 'Atelier',
+    ]);
+    await user.clear(owner);
+    await user.type(owner, 'Chefs Mécaniciens ALIZÉ');
+    await user.click(button);
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      title: title.value, description: task, processId: PROCESS_QUALITY, initialProgress: 33.33, indicatorId: 'brevet.revalidation',
+      ownerKind: 'office', ownerLabel: 'Chefs Mécaniciens ALIZÉ', ownerPersonId: null, ownerVesselId: null, dueOn: null,
+    });
+  });
+
+  it('préserve les champs et la progression d’un objectif déjà lié à une tâche', async () => {
+    const save = vi.fn();
+    render(<ObjectiveEditor client={client} processes={snapshot().processes} processId={PROCESS_SAFETY} objective={objective}
+      initialTitle={'X'.repeat(260)} initialOwnerLabel="Atelier" initialProgress={100} initialIndicatorId="brevet.revalidation"
+      pilotOptions={[]} onClose={vi.fn()} onSave={save} error="" saving={false} />);
+    const button = screen.getByRole('button', { name: 'Enregistrer' });
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(screen.queryByLabelText('Progression initiale (%)')).not.toBeInTheDocument();
+    await userEvent.setup().click(button);
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      id: objective.id, expectedRevision: objective.revision, processId: PROCESS_QUALITY,
+      title: objective.title, description: objective.description, dueOn: objective.dueOn,
+      ownerKind: null, ownerLabel: objective.ownerLabel, ownerPersonId: null, ownerVesselId: null,
+    });
+  });
+
   it('selects a brevet indicator at creation and detaches it when the objective is edited', async () => {
     const user = userEvent.setup();
     const indicator = KPI_INDICATOR_OPTIONS.find(({ id }) => id === 'brevet.revalidation')!;
@@ -216,8 +262,11 @@ describe('Politique QHSE objectives', () => {
     await user.type(within(dialog).getByLabelText('Intitulé de l’objectif'), 'Revue QHSE');
     await user.selectOptions(within(dialog).getByLabelText('Collaborateur responsable'), '17');
     await user.selectOptions(within(dialog).getByLabelText('Type de responsable'), kind);
-    if (kind === 'office') await user.type(within(dialog).getByLabelText(label), value);
-    else await user.selectOptions(within(dialog).getByLabelText(label), value);
+    if (kind === 'office') {
+      const ownerField = within(dialog).getByLabelText(label) as HTMLInputElement;
+      expect(Array.from(ownerField.list!.options, (option) => option.value)).toContain('Capitaines ALIZÉ');
+      await user.type(ownerField, value);
+    } else await user.selectOptions(within(dialog).getByLabelText(label), value);
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
     await waitFor(() => expect(saveQhsePolicyObjective).toHaveBeenCalledExactlyOnceWith(client, { processId: PROCESS_QUALITY, title: 'Revue QHSE', description: '', ownerKind: kind, ...owner, dueOn: null, initialProgress: 0 }));
     expect(fetchQhsePolicyOwnerOptions).toHaveBeenCalledExactlyOnceWith(client);

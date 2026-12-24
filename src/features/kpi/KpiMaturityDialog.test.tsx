@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { KpiMaturityDialog } from './KpiMaturityDialog';
+import * as directory from './kpiMaturityPilots';
 import { defaultKpiMaturity, isKpiMaturity, type KpiMaturity } from './kpiMaturity';
 import { defaultKpiOrganization } from './kpiOrganization';
 
@@ -18,10 +19,10 @@ function fixture(): KpiMaturity {
     pilots: ['Aline', 'Jules'],
   };
 }
-function setup(config = fixture(), canEdit = true) {
+function setup(config = fixture(), canEdit = true, vessels: { id: number; name: string }[] = []) {
   const onSave = vi.fn<(draft: KpiMaturity) => Promise<void>>().mockResolvedValue(undefined);
   const onClose = vi.fn();
-  render(<KpiMaturityDialog year={2026} organization={defaultKpiOrganization()} config={config}
+  render(<KpiMaturityDialog year={2026} client={{} as never} vessels={vessels} organization={defaultKpiOrganization()} config={config}
     canEdit={canEdit} onSave={onSave} onClose={onClose} />);
   return { config, onSave, onClose };
 }
@@ -31,6 +32,81 @@ const field = (name: string) => screen.getByLabelText(name);
 const change = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
 
 describe('Matrice de maturité des processus', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(directory, 'fetchKpiMaturityPeople').mockResolvedValue([]);
+  });
+
+  it('rattache une fiche existante, réutilise le pilote et propose le suivi de ce seul objectif', async () => {
+    const { previewSupabaseClient: client } = await import('../preview/previewSupabaseClient');
+    const { fetchQhsePolicySnapshot } = await import('../qhsePolicy/qhsePolicyQueries');
+    const policy = await fetchQhsePolicySnapshot(client);
+    const objective = policy.objectives[0];
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<KpiMaturityDialog year={2026} client={client} vessels={[]} organization={defaultKpiOrganization()}
+      canEdit config={fixture()} policy={policy} initialTask="a" onClose={vi.fn()} onSave={onSave} />);
+    change('Lier un objectif existant', objective.id);
+    expect(screen.getByRole('group', { name: 'Modifier la tâche' })).toHaveTextContent(objective.title);
+    click('Ajouter un suivi');
+    const followup = within(screen.getByRole('dialog', { name: 'Ajouter un suivi' }));
+    expect(followup.getByLabelText('Progression (%)')).toHaveValue(objective.progress);
+    fireEvent.click(followup.getByRole('button', { name: 'Annuler' }));
+    click('Terminer la saisie');
+    click('Modifier Planifier une réunion');
+    expect(within(field('Lier un objectif existant')).queryByText(new RegExp(objective.title))).toBeNull();
+    click('Enregistrer');
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    expect(onSave.mock.calls[0][0].tasks[0]).toMatchObject({ objectiveId: objective.id, pilot: objective.ownerLabel });
+  });
+
+  it('affiche toutes les tâches une fois, par premier objectif dans l’ordre des niveaux, puis sans niveau', () => {
+    const config = fixture();
+    config.tasks[0].goals = ['level3', 'level1'];
+    config.tasks.push(...Array.from({ length: 22 }, (_, i) => ({
+      ...config.tasks[1], id: 'm' + i, task: 'Contrôle ' + i, goals: ['level2'], done: [],
+    })));
+    setup(config);
+    const table = screen.getByRole('table', { name: 'Matrice de maturité' });
+    const group = (name: string) => within(within(table).getByRole('rowgroup', { name }));
+    const groupNames = () => Array.from(table.querySelectorAll('tbody'), (body) => body.getAttribute('aria-label'));
+    expect(groupNames()).toEqual(['Niveau 1', 'Niveau 2', 'Niveau 3', 'Sans niveau']);
+    expect(table.querySelectorAll('th[scope="row"]')).toHaveLength(25);
+    expect(group('Niveau 1').getByText('Préparer le scénario')).toBeVisible();
+    expect(group('Niveau 2').getByText('Contrôle 21')).toBeVisible();
+    expect(group('Sans niveau').getByText(/Catégorie à compléter/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Suivant' })).toBeNull();
+    fireEvent.click(field('Objectif · Niveau 1 · Préparer le scénario'));
+    expect(groupNames()).toEqual(['Niveau 2', 'Niveau 3', 'Sans niveau']);
+    expect(group('Niveau 3').getByText('Préparer le scénario')).toBeVisible();
+    expect(field('Objectif · Niveau 3 · Préparer le scénario')).toBeChecked();
+  });
+
+  it('propose les personnes et les groupes dans les deux champs sans recopier l’annuaire dans la campagne', async () => {
+    vi.mocked(directory.fetchKpiMaturityPeople).mockResolvedValue(['Élodie MARTIN']);
+    const { config, onSave } = setup(fixture(), true, [{ id: 1, name: 'GOURY' }, { id: 2, name: 'LE ROZEL' }]);
+    click('Pilotes');
+    expect(await screen.findByText('Élodie MARTIN')).toBeVisible();
+    expect(screen.getByText('Chefs Mécaniciens LE ROZEL')).toBeVisible();
+    change('Rechercher un collaborateur ou un groupe', 'goury');
+    expect(screen.getByText('Équipages GOURY')).toBeVisible();
+    expect(screen.queryByText('Élodie MARTIN')).toBeNull();
+    click('Matrice');
+    click('Modifier Préparer le scénario');
+    for (const name of ['Pilote', 'Pilote de Préparer le scénario']) {
+      const input = field(name) as HTMLInputElement;
+      expect(Array.from(input.list!.options, (option) => option.value)).toEqual(expect.arrayContaining([
+        'Élodie MARTIN', 'Capitaines GOURY', 'Chefs Mécaniciens GOURY', 'Équipages GOURY', 'Équipages LE ROZEL', 'Jules',
+      ]));
+    }
+    change('Pilote', 'Capitaines GOURY');
+    change('Pilote de Planifier une réunion', 'Élodie MARTIN');
+    click('Enregistrer');
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    const saved = onSave.mock.calls[0][0];
+    expect(saved.pilots).toEqual(config.pilots);
+    expect(saved.tasks.map((task) => task.pilot)).toEqual(['Capitaines GOURY', 'Élodie MARTIN', '']);
+  });
+
   it('garde Objectif et Réalisé indépendants et valide les niveaux dans l’ordre sans compter les cases hors objectif', async () => {
     const { config, onSave, onClose } = setup();
     expect(screen.getByRole('dialog', { name: 'Maturité des processus' })).toBeVisible();
@@ -71,8 +147,9 @@ describe('Matrice de maturité des processus', () => {
     change('Libellé de la tâche', 'Mettre à jour le journal');
     change('Pilote', 'Autre pilote');
     click('Terminer la saisie');
-    fireEvent.click(field('Objectif · Niveau 2 · Mettre à jour le journal'));
     click('Monter Mettre à jour le journal');
+    fireEvent.click(field('Objectif · Niveau 2 · Mettre à jour le journal'));
+    expect(button('Monter Mettre à jour le journal')).toBeDisabled();
     click('Modifier Préparer le scénario');
     change('Processus de la tâche', 'quality');
     click('Terminer la saisie');
@@ -148,6 +225,7 @@ describe('Matrice de maturité des processus', () => {
     const { onSave, onClose } = setup(fixture(), false);
     const user = userEvent.setup();
     expect(screen.getByText(/Lecture seule/)).toBeVisible();
+    expect(directory.fetchKpiMaturityPeople).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Enregistrer' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Ajouter une tâche' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Niveaux' })).toBeNull();

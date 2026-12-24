@@ -174,7 +174,8 @@ const previewMaturity = new Map<number, { config: KpiMaturity; revision: number 
     pilots: ['Équipe Démo', 'Atelier Démo'],
     tasks: [
       { id: 'demo-1', processId: 'quality', section: 'Scénario fictif', category: 'Documentation',
-        task: 'Préparer un guide de démonstration', pilot: 'Équipe Démo', goals: ['level1', 'level2'], done: ['level1'] },
+        objectiveId: previewQhsePolicy.objectives[0].id, task: previewQhsePolicy.objectives[0].title,
+        pilot: previewQhsePolicy.objectives[0].owner_label, goals: ['level1', 'level2'], done: ['level1'] },
       { id: 'demo-2', processId: 'quality', section: 'Scénario fictif', category: 'Documentation',
         task: 'Organiser une relecture du guide fictif', pilot: 'Équipe Démo', goals: ['level1'], done: ['level1'] },
       { id: 'demo-3', processId: 'maintenance', section: 'Atelier fictif', category: 'Matériel',
@@ -2607,6 +2608,54 @@ function previewQhsePolicyRpc(functionName: string, args: Record<string, unknown
   }
 }
 
+function previewMaturityObjectives(config: KpiMaturity, current: KpiMaturity | null, drafts: unknown): PreviewResult['error'] {
+  if (!Array.isArray(drafts)) return { code: '22023', message: 'Liste d’objectifs invalide.' };
+  const tasks = new Map(config.tasks.map((task) => [task.id, task]));
+  const previous = new Map(current?.tasks.map((task) => [task.id, task]));
+  const { objectives, updates, processes } = previewQhsePolicy;
+  for (const task of config.tasks) {
+    if (!task.objectiveId) continue;
+    const objective = objectives.find((row) => row.id === task.objectiveId);
+    const axis = processes.find((row) => row.id === objective?.process_id);
+    const old = previous.get(task.id);
+    if (!objective || !axis || ((objective.archived || axis.archived)
+      && (old?.objectiveId !== task.objectiveId || old.processId !== task.processId))) {
+      return { code: '22023', message: 'Objectif inconnu ou archivé.' };
+    }
+  }
+  const before = { objectives: objectives.length, updates: updates.length };
+  try {
+    for (const draft of drafts) {
+      if (typeof draft?.taskId !== 'string' || typeof draft.title !== 'string' || typeof draft.initialProgress !== 'number'
+        || 'id' in draft || 'objectiveId' in draft || 'expectedRevision' in draft) {
+        qhsePreviewFailure('22023', 'Objectif de maturité invalide.');
+      }
+      const task = tasks.get(draft.taskId);
+      if (!task?.task.trim() || task.objectiveId || previous.get(task.id)?.objectiveId) {
+        qhsePreviewFailure('22023', 'Tâche absente ou déjà liée.');
+      }
+      const saved = previewQhsePolicyRpc('qhse_policy_save_objective_indicator', {
+        p_process_id: draft.processId, p_title: draft.title, p_description: draft.description,
+        p_owner_label: draft.ownerLabel, p_owner_kind: draft.ownerKind, p_owner_person_id: draft.ownerPersonId,
+        p_owner_vessel_id: draft.ownerVesselId, p_due_on: draft.dueOn, p_initial_progress: draft.initialProgress,
+        p_indicator_id: draft.indicatorId ?? null,
+      });
+      if (saved?.error) throw saved.error;
+      const objective = objectives.at(-1);
+      if (!objective || objective.id !== saved?.data) qhsePreviewFailure('22023', 'Création de l’objectif impossible.');
+      task.objectiveId = objective.id;
+      task.pilot = objective.owner_label;
+    }
+    return null;
+  } catch (reason) {
+    // This synchronous, creation-only RPC appends one objective and its initial history entry.
+    objectives.length = before.objectives;
+    updates.length = before.updates;
+    const error = reason as Error & { code?: string };
+    return { code: error.code ?? '22023', message: error.message };
+  }
+}
+
 function previewRpc(functionName: string, args: Record<string, unknown> = {}): object {
   if (['get_vessel_gear', 'save_vessel_gear', 'read_vessel_gear_file'].includes(functionName)) {
     const id = Number(args.p_vessel_id);
@@ -2872,7 +2921,7 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
       return createPreviewQuery({ data: null, error: { code: '22023', message: error instanceof Error ? error.message : 'Droits invalides.' } });
     }
   }
-  if (functionName === 'kpi_maturity_snapshot' || functionName === 'kpi_save_maturity') {
+  if (functionName === 'kpi_maturity_snapshot' || functionName === 'kpi_save_maturity' || functionName === 'kpi_save_maturity_objectives') {
     const year = args.p_year;
     if (!isKpiMaturityYear(year)) return createPreviewQuery({ data: null, error: { code: '22023', message: 'Année invalide.' } });
     const current = previewMaturity.get(year) ?? { config: null, revision: 0 };
@@ -2883,9 +2932,13 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
       return createPreviewQuery({ data: null, error: { code: '40001', message: 'Révision obsolète.' } });
     }
     if (!isKpiMaturity(args.p_config)) return createPreviewQuery({ data: null, error: { code: '22023', message: 'Matrice invalide.' } });
-    const revision = current.revision + 1;
-    previewMaturity.set(year, { config: structuredClone(args.p_config), revision });
-    return createPreviewQuery({ data: revision, error: null });
+    const config = structuredClone(args.p_config);
+    const withObjectives = functionName === 'kpi_save_maturity_objectives';
+    const error = previewMaturityObjectives(config, current.config, withObjectives ? args.p_objectives : []);
+    if (error) return createPreviewQuery({ data: null, error });
+    const snapshot = { config, revision: current.revision + 1 };
+    previewMaturity.set(year, snapshot);
+    return createPreviewQuery({ data: withObjectives ? structuredClone(snapshot) : snapshot.revision, error: null });
   }
   if (functionName === 'kpi_organization_snapshot') {
     return createPreviewQuery({ data: { ...structuredClone(previewKpiOrganization), can_edit: true }, error: null });

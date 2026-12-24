@@ -7,6 +7,16 @@ declare
   other_company bigint;
   actor uuid;
   role_name text;
+  axis uuid;
+  other_axis uuid;
+  person bigint;
+  vessel bigint;
+  objective uuid;
+  existing uuid;
+  foreign_objective uuid;
+  payload jsonb;
+  linked jsonb;
+  multi jsonb;
   rev integer := 0;
   snapshot jsonb;
   invalid jsonb;
@@ -23,6 +33,19 @@ begin
   insert into public.companies(code,name) values('matrix-a-'||gen_random_uuid(),'Test A') returning id into company;
   insert into public.companies(code,name) values('matrix-b-'||gen_random_uuid(),'Test B') returning id into other_company;
   insert into qhse_policy_private.kpi_maturity(company_id, year, config, revision) values(other_company,2026,other_year,91);
+  insert into public.qhse_policy_processes(company_id,name) values(company,'Safety') returning id into axis;
+  insert into public.qhse_policy_processes(company_id,name) values(other_company,'Foreign') returning id into other_axis;
+  insert into public.qhse_policy_objectives(company_id,process_id,title)
+    values(company,axis,'Existing') returning id into existing;
+  insert into public.qhse_policy_objectives(company_id,process_id,title)
+    values(other_company,other_axis,'Foreign') returning id into foreign_objective;
+  insert into public.people(company_id,first_name,last_name,hired_on,active)
+    values(company,'Marie','Test',current_date-10,true) returning id into person;
+  insert into public.vessels(company_id,name) values(company,'Test vessel') returning id into vessel;
+  payload := jsonb_build_object('taskId','t1','processId',axis,'title','Short title','description','Details',
+    'ownerKind','office','ownerLabel','Capitaines GOURY','ownerPersonId',null,'ownerVesselId',null,
+    'dueOn','2026-12-31','initialProgress',37.5,'indicatorId','safety.tf');
+  multi := jsonb_set(jsonb_set(config,'{tasks,0,task}',to_jsonb(repeat('Long task ',35))),'{tasks,1,task}','"Second"');
   update public.role_module_permissions set is_visible=(module_key='kpi') where module_key in ('qhsePolicy','kpi');
 
   foreach role_name in array array['admin','direction','armement','capitaine','marin'] loop
@@ -95,10 +118,125 @@ begin
         raise exception 'Reader changed matrix';
       exception when insufficient_privilege then null; end;
     end if;
+    -- Restricted policy access: a permissible matrix write cannot create or
+    -- replace references to objectives in the hidden module.
+    begin
+      perform public.kpi_save_maturity_objectives(2029,multi,0,jsonb_build_array(payload));
+      raise exception 'Missing policy right allowed objective creation';
+    exception when insufficient_privilege then null; end;
+    begin
+      perform public.kpi_save_maturity(2029,jsonb_set(multi,'{tasks,0,objectiveId}',to_jsonb(existing)),
+        (public.kpi_maturity_snapshot(2029)->>'revision')::integer);
+      raise exception 'Missing policy right allowed existing link';
+    exception when insufficient_privilege then null; end;
+    if role_name <> 'admin' then
+      snapshot := public.kpi_maturity_snapshot(2029);
+      assert not (snapshot#>'{config,tasks,0}' ? 'objectiveId'), 'Restricted snapshot leaked link';
+      if role_name = 'direction' then
+        begin
+          perform public.kpi_save_maturity(2029, (snapshot->'config') #- '{tasks,0}', 1);
+          raise exception 'Missing policy right allowed deletion of hidden link';
+        exception when insufficient_privilege then null; end;
+        assert public.kpi_save_maturity(2029, snapshot->'config', 1) = 2;
+      end if;
+    end if;
+    execute 'reset role';
+    update public.role_module_permissions set is_visible=true where role_key=role_name and module_key='qhsePolicy';
+    execute 'set local role authenticated';
+    if role_name='admin' then
+      foreach invalid in array array[
+        jsonb_set(multi,'{tasks,0,objectiveId}','null'),
+        jsonb_set(multi,'{tasks,0,objectiveId}','"not-a-uuid"'),
+        jsonb_set(multi,'{tasks,0,objectiveId}','"AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA"'),
+        jsonb_set(config,'{tasks,1,objectiveId}',to_jsonb(existing)),
+        jsonb_set(multi,'{tasks,0,objectiveId}',to_jsonb(foreign_objective)),
+        jsonb_set(jsonb_set(multi,'{tasks,0,objectiveId}',to_jsonb(existing)),'{tasks,1,objectiveId}',to_jsonb(existing))
+      ] loop
+        begin
+          perform public.kpi_save_maturity(2029,invalid,0);
+          raise exception 'Invalid link accepted: %', invalid;
+        exception when invalid_parameter_value then null; end;
+      end loop;
+      -- A failure on the second creation must undo the first one too.
+      foreach invalid in array array[
+        payload, payload||'{"taskId":"absent"}', payload||'{"taskId":"t2","indicatorId":"private.metric"}',
+        payload||'{"taskId":"t2","initialProgress":101}', payload||'{"taskId":"t2","processId":"invalid"}'
+      ] loop
+        begin
+          perform public.kpi_save_maturity_objectives(2029,multi,0,jsonb_build_array(payload,invalid));
+          raise exception 'Invalid objective batch accepted';
+        exception when invalid_parameter_value then null; end;
+      end loop;
+      assert public.kpi_maturity_snapshot(2029)->>'revision' = '0';
+      execute 'reset role';
+      assert (select count(*)=1 from public.qhse_policy_objectives where company_id=company);
+      assert not exists(select 1 from public.qhse_policy_objective_updates where company_id=company);
+      execute 'set local role authenticated';
+      -- Link one existing objective and create another under the same revision.
+      snapshot := public.kpi_save_maturity_objectives(2029,
+        jsonb_set(multi,'{tasks,1,objectiveId}',to_jsonb(existing)),0,jsonb_build_array(payload));
+      linked := snapshot->'config';
+      objective := (linked#>>'{tasks,0,objectiveId}')::uuid;
+      assert objective is not null and objective <> existing;
+      assert linked#>>'{tasks,0,pilot}' = 'Capitaines GOURY';
+      assert linked#>>'{tasks,0,task}' = multi#>>'{tasks,0,task}';
+      assert snapshot->>'revision' = '1' and public.kpi_maturity_snapshot(2029)->'config'=linked;
+      begin
+        perform public.kpi_save_maturity_objectives(2029,multi,0,jsonb_build_array(payload));
+        raise exception 'Duplicate from stale writer';
+      exception when serialization_failure then null; end;
+      begin
+        perform public.kpi_save_maturity_objectives(2029,multi,1,jsonb_build_array(payload));
+        raise exception 'Replaced existing objective while creating draft';
+      exception when invalid_parameter_value then null; end;
+      execute 'reset role';
+      assert (select count(*)=2 from public.qhse_policy_objectives where company_id=company);
+      assert exists(select 1 from public.qhse_policy_objectives o where o.id=objective and o.process_id=axis
+        and o.title='Short title' and o.progress=37.5 and o.indicator_id='safety.tf' and o.due_on='2026-12-31');
+      assert exists(select 1 from public.qhse_policy_objective_updates u where u.objective_id=objective
+        and u.kind='initial' and u.progress=37.5 and u.owner_label='Capitaines GOURY');
+      execute 'set local role authenticated';
+      perform public.qhse_policy_archive_objective(objective,true,1);
+      begin
+        perform public.kpi_save_maturity(2030,linked,0);
+        raise exception 'New link to archived objective accepted';
+      exception when invalid_parameter_value then null; end;
+    elsif role_name='direction' then
+      assert public.kpi_maturity_snapshot(2029)->'config'=linked, 'Invisible links were lost';
+      assert public.kpi_save_maturity(2029,linked #- '{tasks,0}',2)=3;
+      execute 'reset role';
+      assert exists(select 1 from public.qhse_policy_objectives o where o.id=objective and o.archived);
+      assert exists(select 1 from public.qhse_policy_objective_updates u where u.objective_id=objective);
+      execute 'set local role authenticated';
+      -- Resolve structured owners on the server, ignore any stale label sent by the client.
+      snapshot := public.kpi_save_maturity_objectives(2031,multi,0,jsonb_build_array(
+        payload||jsonb_build_object('ownerKind','person','ownerPersonId',person),
+        payload||jsonb_build_object('taskId','t2','ownerKind','vessel','ownerVesselId',vessel)
+      ));
+      assert snapshot#>>'{config,tasks,0,pilot}' = 'Marie Test';
+      assert snapshot#>>'{config,tasks,1,pilot}' = 'Équipages Test vessel';
+      assert snapshot#>>'{config,tasks,0,objectiveId}' <> snapshot#>>'{config,tasks,1,objectiveId}';
+      execute 'reset role';
+      update public.qhse_policy_processes set archived=true where id=axis;
+      execute 'set local role authenticated';
+      begin
+        perform public.kpi_save_maturity(2030,jsonb_set(multi,'{tasks,0,objectiveId}',to_jsonb(existing)),0);
+        raise exception 'New link to archived policy axis accepted';
+      exception when invalid_parameter_value then null; end;
+    else
+      begin
+        perform public.kpi_save_maturity_objectives(2030,multi,0,jsonb_build_array(payload));
+        raise exception 'Read-only profile wrote policy objectives';
+      exception when insufficient_privilege then null; end;
+    end if;
     assert public.kpi_maturity_snapshot(2027)->'config'=other_year;
     execute 'reset role';
     update public.role_module_permissions set is_visible=false where role_key=role_name and module_key='kpi';
     execute 'set local role authenticated';
+    begin
+      perform public.kpi_save_maturity_objectives(2030,multi,0,jsonb_build_array(payload));
+      raise exception 'Hidden KPI policy write';
+    exception when insufficient_privilege then null; end;
     begin perform public.kpi_maturity_snapshot(2026); raise exception 'Hidden KPI read'; exception when insufficient_privilege then null; end;
     begin perform public.kpi_save_maturity(2026,config,rev); raise exception 'Hidden KPI write'; exception when insufficient_privilege then null; end;
     execute 'reset role';
@@ -107,6 +245,8 @@ begin
   assert (select revision=91 and m.config=other_year from qhse_policy_private.kpi_maturity m where company_id=other_company and year=2026);
   assert not has_function_privilege('anon','public.kpi_save_maturity(integer,jsonb,integer)','EXECUTE');
   assert not has_function_privilege('anon','public.kpi_maturity_snapshot(integer)','EXECUTE');
+  assert not has_function_privilege('anon','public.kpi_save_maturity_objectives(integer,jsonb,integer,jsonb)','EXECUTE');
+  assert not has_function_privilege('anon','qhse_policy_private.save_kpi_maturity_objectives(integer,jsonb,integer,jsonb)','EXECUTE');
   assert not has_table_privilege('authenticated','qhse_policy_private.kpi_maturity','SELECT,INSERT,UPDATE,DELETE');
 end $test$;
 rollback;

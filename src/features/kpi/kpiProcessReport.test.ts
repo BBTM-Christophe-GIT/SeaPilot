@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { QhsePolicyObjective, QhsePolicyProcess, QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
 import { KPI_INDICATOR_OPTIONS } from './kpiIndicatorCatalog';
+import { defaultKpiMaturity, type KpiMaturityTask } from './kpiMaturity';
 import { defaultKpiOrganization } from './kpiOrganization';
 import { kpiProcessScores } from './kpiProcessScores';
 import { buildKpiProcessReport } from './kpiProcessReport';
@@ -34,6 +35,10 @@ const radar: RadarReport = { scope: 'Flotte', years: [{ year: 2026, asOf: cutoff
 ] }] };
 const indicators = KPI_INDICATOR_OPTIONS.map((item) => ({ ...item, value: '3', detail: 'Détail',
   numericValue: item.id === 'radar.humanResources.certificates' ? 0 : item.id === 'radar.fleet.documents' ? 80 : null }));
+const task: KpiMaturityTask = {
+  id: 'formation', processId: 'safety', category: 'Équipages', section: 'Prévention', task: 'Former les équipages',
+  pilot: 'Pilote privé', goals: ['level1', 'level3'], done: ['level1', 'level2'],
+};
 
 describe('Synthèse annuelle des processus', () => {
   it('conserve les axes actifs dans l’ordre de l’accueil et répartit chaque indicateur une seule fois', () => {
@@ -67,22 +72,64 @@ describe('Synthèse annuelle des processus', () => {
     expect(split.find(({ id }) => id === 'health')?.score).toBe(0);
     expect(split.find(({ id }) => id === 'humanResources')?.score).toBe(82);
   });
+  it('présente les tâches de la campagne comme objectifs, sans compter les cases non ciblées ni les catégories vides', () => {
+    const config = defaultKpiMaturity();
+    config.tasks = [task,
+      { ...task, id: 'sans-cible', task: 'Préparer un exercice', goals: [] },
+      { ...task, id: 'categorie', task: '  ', goals: [], done: [] },
+    ];
+    const report = buildKpiProcessReport(scope, cutoff, policy(), radar, indicators, [], undefined, config);
+    const safety = report.processes.find(({ id }) => id === 'safety')!;
+    expect(safety.objectives).toEqual([
+      { id: 'maturity:formation', taskId: task.id, title: task.task, progress: 50, indicatorId: null, indicatorLabel: null, indicatorValue: null },
+      { id: 'maturity:sans-cible', taskId: 'sans-cible', title: 'Préparer un exercice', progress: 0, indicatorId: null, indicatorLabel: null, indicatorValue: null },
+    ]);
+    expect(safety.maturity).toMatchObject({ level: 1, total: 2, done: 1 });
+    expect(JSON.stringify(report)).not.toContain(task.pilot);
+  });
+  it('rattache une seule fois l’objectif lié au processus de la tâche en conservant le suivi et les objectifs indépendants', () => {
+    const data = policy();
+    const uuid = 'ac721645-fef2-4ed8-bdcb-32eff22cdb62';
+    data.objectives[3].id = uuid;
+    const organization = defaultKpiOrganization();
+    organization.objectiveProcesses[uuid] = 'maintenance';
+    const original = buildKpiProcessReport(scope, cutoff, data, radar, indicators, [], organization);
+    const config = defaultKpiMaturity();
+    config.tasks = [
+      { ...task, objectiveId: uuid.toUpperCase() },
+      { ...task, id: 'archive', objectiveId: data.objectives[2].id },
+      { ...task, id: 'axe-archive', objectiveId: data.objectives[4].id },
+    ];
+    const report = buildKpiProcessReport(scope, cutoff, data, radar, indicators, [], organization, config);
+    const safety = report.processes.find(({ id }) => id === 'safety')!;
+    expect(safety.objectives).toEqual([{
+      id: uuid, taskId: task.id, title: 'Objectif 32', progress: 32, indicatorId: 'brevet.urgent', indicatorLabel: 'Urgent', indicatorValue: '3',
+    }]);
+    expect(report.processes.filter((process) => process !== safety).flatMap((process) => process.objectives))
+      .toEqual(original.processes.flatMap((process) => process.objectives).filter(({ id }) => id !== uuid));
+    expect(JSON.stringify(report)).not.toMatch(/Confidentiel|Pilote privé|Objectif 100/);
+  });
   it('isole les résultats à fin décembre et ignore les suivis ultérieurs', () => {
     const data = policy();
     data.updates = ['2025-11-02', '2026-01-02', '2025-12-31'].map((occurredOn, i) => ({
       occurredOn, id: String(i), objectiveId: 'RH32', createdAt: occurredOn, actorName: 'Secret',
       ownerLabel: '', kind: 'progress', note: 'Privé', progress: [10, 87, 30][i],
     }));
-    const report = buildKpiProcessReport({ ...scope, year: 2025, years: [2025] }, cutoff, data, radar, []);
+    const config = defaultKpiMaturity();
+    config.tasks = [{ ...task, objectiveId: 'RH32' }, { ...task, id: 'sans-historique', objectiveId: 'Cap 203051' }];
+    const report = buildKpiProcessReport({ ...scope, year: 2025, years: [2025] }, cutoff, data, radar, [], [], undefined, config);
     expect(report.asOf).toBe('2025-12-31');
     expect(report.processes[0].score).toBeNull();
-    expect(report.processes[0].objectives[0].progress).toBe(30);
-    expect(report.processes[0].objectives[0].indicatorValue).toBeNull();
-    expect(report.processes[2].objectives).toEqual([]);
+    expect(report.processes[0].objectives).toEqual([]);
+    expect(report.processes[2].objectives).toMatchObject([{ id: 'RH32', taskId: task.id, progress: 30, indicatorValue: null }]);
     expect(JSON.stringify(report)).not.toMatch(/Secret|Privé/);
   });
   it('garde le radar autorisé et les mesures disponibles si la politique ne peut pas être lue', () => {
-    const report = buildKpiProcessReport({ ...scope, projectId: 5 }, cutoff, null, radar, indicators, ['Source indisponible']);
+    const config = { ...defaultKpiMaturity(), tasks: [task] };
+    const report = buildKpiProcessReport({ ...scope, projectId: 5 }, cutoff, null, radar, indicators, ['Source indisponible'], undefined, config);
+    expect(report.processes.flatMap((process) => process.objectives)).toEqual([]);
+    expect(report.processes[2].maturity).toMatchObject({ level: 1, total: 2, done: 1 });
+    expect(JSON.stringify(report)).not.toContain(task.task);
     expect(report.processes.map((item) => item.score)).toEqual([0, null, null, null, null, 80, null]);
     expect(report.warnings.join(' ')).toContain('tous projets confondus');
     expect(report.warnings).toContain('Source indisponible');

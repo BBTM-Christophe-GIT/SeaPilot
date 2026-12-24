@@ -4,6 +4,7 @@ import { kpiProcessScores, targetFor } from './kpiProcessScores';
 import { KPI_INDICATOR_OPTIONS } from './kpiIndicatorCatalog';
 import { defaultKpiOrganization, resolveObjectiveProcess, type KpiOrganization } from './kpiOrganization';
 import type { KpiIndicatorValue } from './kpiIndicatorValues';
+import { maturitySummary, type KpiMaturity } from './kpiMaturity';
 import type { RadarReport } from './qhseRadarReport';
 import type { QhseReportScope } from './qhseReportData';
 import type { QhseReportId } from './qhseReportCatalog';
@@ -13,9 +14,10 @@ export interface KpiProcess {
   label: string;
   score: number | null;
   scoreLabel: string;
-  maturity?: { label: string; done: number; total: number };
+  maturity?: ReturnType<typeof maturitySummary>;
   objectives: {
     id: string;
+    taskId?: string;
     title: string;
     progress: number;
     indicatorId?: string | null;
@@ -51,7 +53,7 @@ function activeObjectives(policy: QhsePolicySnapshot | null, asOf: string, histo
 export function buildKpiProcessReport(
   scope: QhseReportScope, cutoff: string, policy: QhsePolicySnapshot | null, radar: RadarReport | undefined,
   indicators: readonly KpiIndicatorValue[], sourceWarnings: string[] = [],
-  organization: KpiOrganization = defaultKpiOrganization(),
+  organization: KpiOrganization = defaultKpiOrganization(), config?: KpiMaturity,
 ): KpiProcessReport {
   const year = scope.year;
   const historical = year < Number(cutoff.slice(0, 4));
@@ -63,7 +65,10 @@ export function buildKpiProcessReport(
   const active = activeObjectives(policy, asOf, historical).filter((objective) => axes.has(objective.processId));
   const byId = new Map(indicators.map((item) => [item.id, item]));
   const processes: KpiProcess[] = kpiProcessScores(organization, indicators)
-    .map((item) => ({ ...item, objectives: [], indicators: [] }));
+    .map((item) => ({
+      ...item, objectives: [], indicators: [],
+      ...(config && { maturity: maturitySummary(config, item.id) }),
+    }));
   const byProcess = new Map(processes.map((item) => [item.id, item]));
   const grouped = new Map<string, KpiIndicatorValue[]>();
   for (const id of organization.indicatorOrder) {
@@ -80,12 +85,29 @@ export function buildKpiProcessReport(
       process?.indicators.push({ ...item, ...targetFor(organization, item.id), category: category.label });
     }
   }
+  // Only surface task titles when the policy is accessible. A linked task must
+  // pass the same archive and year-end checks as its original objective.
+  const tasks = policy && config ? config.tasks.filter((task) => task.task.trim()) : [];
+  const links = new Map(tasks.flatMap((task) => task.objectiveId ? [[task.objectiveId.toLowerCase(), task] as const] : []));
   for (const item of active) {
     const { id, title, progress, indicatorId } = item;
-    const processId = resolveObjectiveProcess(organization, item, axes.get(item.processId));
+    const task = links.get(id.toLowerCase());
+    const processId = task && byProcess.has(task.processId) ? task.processId : resolveObjectiveProcess(organization, item, axes.get(item.processId));
     const current = indicatorId ? byId.get(indicatorId) : undefined;
     const label = indicatorId ? current?.label ?? KPI_INDICATOR_OPTIONS.find((option) => option.id === indicatorId)?.label ?? 'Indicateur hors catalogue' : null;
-    byProcess.get(processId)?.objectives.push({ id, title, progress, indicatorId, indicatorLabel: label, indicatorValue: current?.value ?? null });
+    byProcess.get(processId)?.objectives.push({
+      id, title, progress, indicatorId, indicatorLabel: label, indicatorValue: current?.value ?? null,
+      ...(task && { taskId: task.id }),
+    });
+  }
+  for (const task of tasks) {
+    if (task.objectiveId) continue;
+    const done = task.goals.filter((level) => task.done.includes(level)).length;
+    byProcess.get(task.processId)?.objectives.push({
+      id: 'maturity:' + task.id, taskId: task.id, title: task.task.trim(),
+      progress: task.goals.length ? 100 * done / task.goals.length : 0,
+      indicatorId: null, indicatorLabel: null, indicatorValue: null,
+    });
   }
   const scopeLabel = [scope.vesselNames?.join(', ') || scope.vesselName || radar?.scope || 'Périmètre autorisé',
     scope.projectNames?.join(', ') || scope.projectName || 'Tous les projets'].join(' · ');

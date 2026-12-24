@@ -78,6 +78,7 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
   const [snapshotState, setSnapshotState] = useState<{ key: string; client: SupabaseClient; snapshot: QhseReportSnapshot; loadedAt: string } | null>(null);
   const [snapshotError, setSnapshotError] = useState<{ key: string; text: string } | null>(null);
   const [dialog, setDialog] = useState<'definitions' | 'quality' | 'organization' | 'targets' | 'maturity' | null>(null);
+  const [selectedTask, setSelectedTask] = useState('');
   const roles = context?.roles;
   const includeHr = Boolean(roles && canViewCompanyPerformance(roles)
     && context?.visibleModules?.some((module) => module.key === 'humanResources'));
@@ -155,6 +156,7 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
     {(error || projectError) && <div className="kpi-error" role="alert">{error || projectError}<button className="kpi-button" onClick={() => setRevision((r) => r + 1)}>Réessayer</button></div>}
     {!error && <KpiProcessCards key={`cards:${processes.identity}`} client={effectiveClient} report={processes.enriched?.kpiProcesses}
       organization={processes.organization} saveOrganization={processes.canOrganize ? processes.saveOrganization : undefined}
+      onOpenTask={(id) => { setSelectedTask(id); setDialog('maturity'); }}
       policy={processes.policy} onSaved={processes.refreshPolicy} currentYear={currentYear} />}
     <div className="kpi-section" tabIndex={-1} ref={analysis}>
       <h2>Analyses et tendances</h2>
@@ -182,8 +184,10 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
         getSnapshot={processes.getSnapshot} snapshot={processes.enriched} />
     </div>
     {dialog === 'maturity' && processes.maturity && <KpiMaturityDialog key={JSON.stringify([processes.identity, scope.year])}
+      client={effectiveClient} vessels={data?.vessels ?? []}
+      initialTask={selectedTask} policy={processes.policy} onPolicySaved={processes.refreshPolicy}
       year={scope.year} config={processes.maturity.config} canEdit={processes.maturity.canEdit} organization={processes.organization}
-      onClose={() => setDialog(null)} onSave={processes.saveMaturity} />}
+      onClose={() => { setSelectedTask(''); setDialog(null); }} onSave={processes.saveMaturity} />}
     {(dialog === 'organization' || dialog === 'targets') && processes.canOrganize && <KpiOrganizationDialog key={`dialog:${processes.identity}`}
       editTargets={dialog === 'targets'} report={processes.enriched?.kpiProcesses}
       organization={processes.organization} policy={processes.policy} onClose={() => setDialog(null)} onSave={processes.saveOrganization} />}

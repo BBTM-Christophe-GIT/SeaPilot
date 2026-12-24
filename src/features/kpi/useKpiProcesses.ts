@@ -10,7 +10,6 @@ import { defaultKpiOrganization, type KpiOrganization } from './kpiOrganization'
 import { fetchKpiOrganization, saveKpiOrganization, type KpiOrganizationSnapshot } from './kpiOrganizationQueries';
 import { buildKpiIndicatorValues } from './kpiIndicatorValues';
 import { buildKpiProcessReport } from './kpiProcessReport';
-import { maturitySummary } from './kpiMaturity';
 import { useKpiMaturity } from './useKpiMaturity';
 import { QHSE_REPORT_CATALOG, type QhseReportId } from './qhseReportCatalog';
 import { fetchQhseReportSnapshot, type QhseReportSnapshot } from './qhseReportData';
@@ -121,10 +120,7 @@ export function useKpiProcesses(client: SupabaseClient, snapshot: QhseReportSnap
     if (!settings) warnings.push('Organisation indisponible. Le classement par défaut est affiché en lecture seule.');
     if (canReadPolicy && !policy) warnings.push('Les objectifs de la politique sont indisponibles.');
     if (!maturity) warnings.push('La matrice de maturité est indisponible pour ce périmètre.');
-    const kpiProcesses = buildKpiProcessReport(snapshot.scope, cutoff, policy ?? null, sources.radar, indicators, warnings, organization);
-    if (maturity) {
-      for (const process of kpiProcesses.processes) process.maturity = maturitySummary(maturity.config, process.id);
-    }
+    const kpiProcesses = buildKpiProcessReport(snapshot.scope, cutoff, policy ?? null, sources.radar, indicators, warnings, organization, maturity?.config);
     // Historical chapters, cards and the Brevets export must use the same permitted roster.
     return {
       ...snapshot, kpiProcesses, brevet: sources.brevet, people: sources.brevet?.people ?? [],
