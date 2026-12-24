@@ -8,7 +8,7 @@ import { readQhsePolicyAttachment } from './qhsePolicyAttachments';
 import type { QhsePolicyAttachment } from './qhsePolicyModel';
 
 vi.mock('./qhsePolicyAttachments', async (importOriginal) => ({ ...await importOriginal<typeof import('./qhsePolicyAttachments')>(), readQhsePolicyAttachment: vi.fn() }));
-vi.mock('./QhsePolicyPdfReader', () => ({ default: ({ url, title, label }: { url: string; title: string; label: string }) => <section aria-label={`Lecteur ${label} · ${title}`} data-url={url}>PDF chargé</section> }));
+vi.mock('../../components/PdfReader', () => ({ default: ({ url, title, label }: { url: string; title: string; label: string }) => <section aria-label={`Lecteur ${label} · ${title}`} data-url={url}>PDF chargé</section> }));
 
 const client = {} as SupabaseClient;
 function attachment(overrides: Partial<QhsePolicyAttachment> = {}): QhsePolicyAttachment {

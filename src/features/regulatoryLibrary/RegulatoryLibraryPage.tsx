@@ -3,6 +3,7 @@ import { AlertCircle, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ClipboardCh
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { AppDialog } from '../../components/AppDialog';
+import PdfReader from '../../components/PdfReader';
 import { downloadBlob } from '../../lib/elementPng';
 import { supabase } from '../../lib/supabaseClient';
 import type { AppShellOutletContext } from '../shell/AppShell';
@@ -13,6 +14,7 @@ import {
   type RegulatoryCategory, type RegulatoryReview, type RegulatoryText, type RegulatoryTextDraft,
 } from './regulatoryModel';
 import { RegulatoryEditor } from './RegulatoryEditor';
+import { regulatoryPdfSource } from './regulatoryPdf';
 import { fetchPrivateAttachment, validateAttachmentName } from '../../lib/privateAttachments';
 import { previewRegulatoryAttachments, readRegulatoryPreview, savePreviewReference, writeRegulatoryPreview } from './regulatoryPreview';
 import { fetchRegulatoryLibrary, recordRegulatoryReview, saveRegulatoryText, type RegulatoryLibraryData } from './regulatoryQueries';
@@ -178,7 +180,17 @@ function RegulatoryLibrary({ category, client, context }: RegulatoryLibraryProps
       {category ? <section className="reg-library__sources" aria-label="Sources réglementaires">
         <RegulatoryFavorites category={category} texts={texts} favorites={favorites} selectedId={selectedDocumentId} openPdf={openPdf} download={download} />
         {primarySource ? <div className={`reg-library__official reg-library__official--${category}`}><span className="reg-library__category-icon">{category === 'safety' ? <Ship size={30} aria-hidden="true" /> : <Scale size={30} aria-hidden="true" />}</span><div><h2>{primarySource.title}</h2><p>Consultez le texte sur le site officiel. Ce site autorise la consultation dans un nouvel onglet.</p><a href={primarySource.url} target="_blank" rel="noopener noreferrer" className="reg-button">Ouvrir le site officiel <ExternalLink size={16} aria-hidden="true" /></a></div></div> : null}
-        {selectedDocument ? <div ref={reader} tabIndex={-1} className="reg-library__reader"><div><h3>{selectedDocument.title}</h3><a href={selectedDocument.url} target="_blank" rel="noopener noreferrer">Ouvrir le PDF <ExternalLink size={14} aria-hidden="true" /></a></div><iframe key={selectedDocument.id} src={selectedDocument.url} title={`Lecture : ${selectedDocument.title}`} loading="lazy" referrerPolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-downloads" /><p>Si le lecteur reste vide, ouvrez le PDF dans un nouvel onglet.</p></div> : null}
+        {selectedDocument && (
+          <div ref={reader} tabIndex={-1} className="reg-library__reader">
+            <div>
+              <h3>{selectedDocument.title}</h3>
+              <a href={selectedDocument.url} target="_blank" rel="noopener noreferrer">
+                Ouvrir le PDF <ExternalLink size={14} aria-hidden="true" />
+              </a>
+            </div>
+            <PdfReader key={selectedDocument.id} title={selectedDocument.title} url={regulatoryPdfSource(selectedDocument.url)} />
+          </div>
+        )}
       </section> : null}
       <section className="reg-library__watch" aria-labelledby="reg-watch-title">
         <div className="reg-library__watch-header"><div><div className="reg-library__watch-title"><h2 id="reg-watch-title">Carnet de veille</h2><span className={alertCount ? 'reg-library__alert-count' : 'reg-library__current-count'} role="status">{alertCount ? <AlertCircle size={19} aria-hidden="true" /> : <CheckCircle2 size={19} aria-hidden="true" />}{alertCount ? `${alertCount} revue${alertCount > 1 ? 's' : ''} à réaliser` : 'Les revues sont à jour'}</span></div><p>Une alerte apparaît après un mois sans revue.</p></div><div className="reg-library__filters"><label className="reg-library__search"><Search size={18} aria-hidden="true" /><input aria-label="Rechercher un texte" placeholder="Rechercher un texte…" value={query} onChange={(event) => setQuery(event.target.value)} /></label><select aria-label="Filtrer les revues" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">Tous les textes</option><option value="due">Revues à réaliser</option></select></div></div>

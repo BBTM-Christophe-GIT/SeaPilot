@@ -10,7 +10,7 @@ import { readQhsePolicyPublication } from './qhsePolicyFiles';
 import { policyDriveUrls, policyPublications, policyPublicationLabel, resolvePolicyPublication, QHSE_POLICY_DOCUMENT_TITLE } from './qhsePolicyDocumentModel';
 import './qhsePolicyDocument.css';
 
-const QhsePolicyPdfReader = lazy(() => import('./QhsePolicyPdfReader'));
+const PdfReader = lazy(() => import('../../components/PdfReader'));
 interface Props { client: SupabaseClient; canEdit: boolean; settings: QhsePolicySnapshot['settings']; onSaved: () => void | Promise<void> }
 interface DocumentSource { client: SupabaseClient; key: string; url: string; external: boolean; title: string; error: string }
 function errorMessage(error: unknown) { return error instanceof Error ? error.message : 'Le document ne peut pas être chargé. Réessayez.'; }
@@ -80,7 +80,7 @@ export function QhsePolicyDocument({ client, canEdit, settings, onSaved }: Props
 
   return <section className="qhse-policy-document" aria-label="Politique de sécurité et de protection de l’environnement">
     {publication || externalUrl ? <button type="button" className="qhse-policy-document__preview" onClick={open} disabled={!document?.url || Boolean(document.error)} aria-label="Agrandir l’aperçu de la politique">
-      {document?.url ? document.external ? <span><FileText size={42} aria-hidden="true" />PDF de référence</span> : <Suspense fallback={<span>Chargement de l’aperçu…</span>}><QhsePolicyPdfReader url={document.url} title={document.title} compact /></Suspense> : <span>{document?.error ? 'Aperçu indisponible' : 'Chargement de l’aperçu…'}</span>}
+      {document?.url ? document.external ? <span><FileText size={42} aria-hidden="true" />PDF de référence</span> : <Suspense fallback={<span>Chargement de l’aperçu…</span>}><PdfReader label="Politique QHSE" url={document.url} title={document.title} compact /></Suspense> : <span>{document?.error ? 'Aperçu indisponible' : 'Chargement de l’aperçu…'}</span>}
       <span className="qhse-policy-document__zoom"><Maximize2 size={13} aria-hidden="true" />Agrandir</span>
     </button> : null}
     <div className="qhse-policy-document__identity"><div><h2>{QHSE_POLICY_DOCUMENT_TITLE}</h2>
@@ -104,7 +104,7 @@ export function QhsePolicyDocument({ client, canEdit, settings, onSaved }: Props
     </AppDialog> : null}
     {reader?.client === client && reader.key === sourceKey ? <AppDialog title="Politique QHSE" description={reader.title} size="fullscreen" variant="preview" onClose={() => setReader(null)}
       footer={<><a className="qhse-policy-button" href={reader.external ? settings?.documentUrl : reader.url} rel="noopener noreferrer" target="_blank">Ouvrir le PDF dans un onglet</a><button className="qhse-policy-button" onClick={() => setReader(null)} type="button">Fermer</button></>}>
-      {reader.external ? <iframe className="qhse-policy-document__reader" title={QHSE_POLICY_DOCUMENT_TITLE} src={reader.url} referrerPolicy="no-referrer" /> : <Suspense fallback={<p role="status">Chargement du lecteur PDF…</p>}><QhsePolicyPdfReader url={reader.url} title={reader.title} /></Suspense>}
+      {reader.external ? <iframe className="qhse-policy-document__reader" title={QHSE_POLICY_DOCUMENT_TITLE} src={reader.url} referrerPolicy="no-referrer" /> : <Suspense fallback={<p role="status">Chargement du lecteur PDF…</p>}><PdfReader label="Politique QHSE" url={reader.url} title={reader.title} /></Suspense>}
     </AppDialog> : null}
   </section>;
 }

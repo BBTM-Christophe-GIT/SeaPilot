@@ -6,7 +6,7 @@ import { QHSE_POLICY_ATTACHMENT_ACCEPT, readQhsePolicyAttachment, validateQhsePo
 import type { QhsePolicyAttachment } from './qhsePolicyModel';
 import { qhsePolicyError } from './qhsePolicyPresentation';
 
-const PdfReader = lazy(() => import('./QhsePolicyPdfReader'));
+const PdfReader = lazy(() => import('../../components/PdfReader'));
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
 function fileSize(size: number) {

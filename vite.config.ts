@@ -1,9 +1,30 @@
 import { configDefaults, defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
+import type { Connect } from "vite";
+import regulatoryPdf from "./api/regulatory-pdf";
+
+// Use the same public PDF endpoint when Vercel functions are absent locally.
+function serveRegulatoryPdf({ middlewares }: { middlewares: Connect.Server }) {
+  middlewares.use("/api/regulatory-pdf", async (req, res, next) => {
+    try {
+      const request = new Request(new URL(req.url || "/", "http://localhost"), { method: req.method });
+      const response = await regulatoryPdf.fetch(request);
+      const bytes = await response.bytes();
+      res.writeHead(response.status, Object.fromEntries(response.headers));
+      res.end(bytes);
+    } catch (error) {
+      next(error);
+    }
+  });
+}
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), {
+    name: "regulatory-pdf",
+    configureServer: serveRegulatoryPdf,
+    configurePreviewServer: serveRegulatoryPdf,
+  }],
   build: {
     rollupOptions: {
       input: {

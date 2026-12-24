@@ -4,6 +4,14 @@ The `regulatoryLibrary` navigation module has two category modules: `regulatoryS
 
 Admin, Direction and Armement can add or edit references and record manual reviews. Capitaine and Marin read references and review history. These rights are enforced in RLS for actual authenticated accounts, independently of the application's profile preview.
 
+## PDF reading in SeaPilot 3.168.3
+
+**Lire le PDF** in a favorite and **Lire le PDF dans SeaPilot** in the watch list use the same PDF.js reader as QHSE. SeaPilot renders one page at a time without an iframe or the browser’s built-in PDF viewer. **Ouvrir le PDF** always points to the original source. **Télécharger** still retrieves the separate private attachment, which can differ from the linked document.
+
+Deploy the client and `api/regulatory-pdf.ts` together. The public GET endpoint streams the four ministry PDFs listed in `MARITIME_PDFS` because the ministry does not provide cross-origin read access. Only the division number is sent. The endpoint rejects redirects, unknown divisions and non-PDF responses. No user credentials, stored copies, migration or new environment variables are required. Vite serves the same handler for local development and preview.
+
+Routing uses the exact URL (ignoring fragments). If a ministry document moves, verify its new public PDF URL and update the allowlist alongside the reference. Other links load directly when their host permits cross-origin reading. If loading fails, use **Réessayer** or **Ouvrir le PDF**. Test both entry points and page navigation in Edge, including the larger Divisions 213 and 222. Run `pnpm test src/components/PdfReader src/features/qhsePolicy src/features/regulatoryLibrary server/regulatoryPdf.test.ts` before deployment.
+
 ## Optional files and links in SeaPilot 3.165.0
 
 Apply the `regulatory_attachments` migration after personal favorites and before deploying the client. A reference can contain a title, an HTTPS link, an attachment, any combination of these or none. The page selects the category. A missing title falls back to the file name, the domain or **Référence sans titre**. The official reference keeps its existing title and URL while allowing a file to be attached.
@@ -48,7 +56,7 @@ Imported references have **no pre-filled review** or fabricated update history. 
 
 The alert starts at one calendar month after the latest review, using Europe/Paris calendar time and the last valid day for shorter months (31 January → 28/29 February). Missing reviews remain visibly unreviewed. Invalid or future review dates never appear as up to date. This is an in-app alert, evaluated when the library is viewed; no email reminder or background schedule is created.
 
-The ministry landing page and Légifrance send `X-Frame-Options: SAMEORIGIN` and open through official-source links. Légifrance may also display an access challenge. The four supplied PDF URLs returned PDF content without a framing prohibition on 1 October 2026. The watch list and selected favorites offer an embedded reader and external fallback. Supplied PDF links are not mirrored or replaced by generated documents.
+The ministry landing page and Légifrance open in a separate tab through official-source links. Légifrance may also display an access challenge.
 
 The preview begins with six supplied references and an empty history. Additions, edits, reviews and removals share in-memory data between the library and Administration until the browser tab reloads. Production load failures are surfaced and are not replaced with fabricated reviews.
 

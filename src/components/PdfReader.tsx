@@ -1,15 +1,17 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
+import './PdfReader.css';
 
-export interface QhsePolicyPdfReaderProps { url: string; title: string; compact?: boolean; label?: string }
+export interface PdfReaderProps { url: string; title: string; compact?: boolean; label?: string }
 interface LoadedSource { url: string; document: PDFDocumentProxy | null; error: string }
 interface RenderedPage { key: string; ready: boolean; error: string; text: string }
 
 /** Read real PDF bytes without depending on the browser's native PDF viewer. */
-export default function QhsePolicyPdfReader({ url, title, compact = false, label = 'Politique QHSE' }: QhsePolicyPdfReaderProps) {
+export default function PdfReader({ url, title, compact = false, label = title }: PdfReaderProps) {
   const container = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const textId = useId();
+  const [attempt, setAttempt] = useState(0);
   const [source, setSource] = useState<LoadedSource>({ url: '', document: null, error: '' });
   const [page, setPage] = useState(1);
   const [width, setWidth] = useState(0);
@@ -31,10 +33,17 @@ export default function QhsePolicyPdfReader({ url, title, compact = false, label
       loadingTask = undefined;
       void task?.destroy().catch(() => undefined);
     }
-    const bytes = fetch(url, { signal: controller.signal }).then((response) => {
+    // Custom links may never respond. Keep retry and external reading available.
+    const deadline = window.setTimeout(() => controller.abort(), 45_000);
+    const bytes = fetch(url, {
+      signal: controller.signal,
+      // Protected deployments need their own cookie on the local PDF endpoint.
+      credentials: url.startsWith('/') ? 'same-origin' : 'omit',
+      referrerPolicy: 'no-referrer',
+    }).then((response) => {
       if (!response.ok) throw new Error(`PDF HTTP ${response.status}`);
       return response.arrayBuffer();
-    });
+    }).finally(() => window.clearTimeout(deadline));
     void Promise.all([import('pdfjs-dist'), bytes]).then(async ([pdfjs, buffer]) => {
       if (!active) return;
       pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
@@ -45,8 +54,8 @@ export default function QhsePolicyPdfReader({ url, title, compact = false, label
       destroy();
       if (active) setSource({ url, document: null, error: 'Le PDF ne peut pas être chargé. Utilisez « Ouvrir le PDF » pour le consulter.' });
     });
-    return () => { active = false; controller.abort(); destroy(); };
-  }, [url]);
+    return () => { active = false; window.clearTimeout(deadline); controller.abort(); destroy(); };
+  }, [url, attempt]);
 
   useEffect(() => {
     const target = container.current;
@@ -96,14 +105,17 @@ export default function QhsePolicyPdfReader({ url, title, compact = false, label
     return () => { active = false; task?.cancel(); };
   }, [document, width, currentPage, renderKey]);
 
-  return <section className={`qhse-policy-pdf-reader${compact ? ' is-compact' : ''}`} aria-label={`Lecteur PDF · ${title}`}>
-    {!compact ? <div className="qhse-policy-pdf-pagination">
-      <button type="button" disabled={!document || currentPage <= 1} onClick={() => setPage((value) => value - 1)}>Précédente</button>
+  return <section className={`sp-pdf-reader${compact ? ' is-compact' : ''}`} aria-label={`Lecteur PDF · ${title}`}>
+    {!compact ? <div className="sp-pdf-reader__pagination">
+      <button type="button" className="sp-button sp-button--secondary" disabled={!document || currentPage <= 1} onClick={() => setPage((value) => value - 1)}>Précédente</button>
       <span aria-live="polite">Page {currentPage} sur {document?.numPages || '…'}</span>
-      <button type="button" disabled={!document || currentPage >= document.numPages} onClick={() => setPage((value) => value + 1)}>Suivante</button>
+      <button type="button" className="sp-button sp-button--secondary" disabled={!document || currentPage >= document.numPages} onClick={() => setPage((value) => value + 1)}>Suivante</button>
     </div> : null}
-    <div className="qhse-policy-pdf-canvas" ref={container} aria-busy={!ready && !error}>
+    <div className="sp-pdf-reader__canvas" ref={container} aria-busy={!ready && !error}>
       {error ? <p role="alert">{error}</p> : !ready && <p role="status">Chargement du PDF…</p>}
+      {error && !document && !compact && (
+        <button type="button" className="sp-button sp-button--secondary" onClick={() => setAttempt((value) => value + 1)}>Réessayer</button>
+      )}
       <canvas ref={canvas} role="img" aria-label={`${label} · page ${currentPage}`} aria-describedby={ready && rendered.text && !compact ? textId : undefined}
         style={{ visibility: ready ? 'visible' : 'hidden', display: error ? 'none' : 'block', maxWidth: '100%' }} />
       {ready && rendered.text && !compact && <div id={textId} className="sr-only">{rendered.text}</div>}
