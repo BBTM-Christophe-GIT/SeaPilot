@@ -15,6 +15,11 @@ import { REGULATORY_REFERENCE_TEXTS, RegulatoryDeletionConflictError, Regulatory
 import { deleteRegulatoryPreviewText, previewRegulatoryFavorites, readRegulatoryPreview, writeRegulatoryPreview } from './regulatoryPreview';
 import { fetchRegulatoryFavorites, fetchRegulatoryLibrary, recordRegulatoryReview, saveRegulatoryText, setRegulatoryFavorite } from './regulatoryQueries';
 
+vi.mock('pdfjs-dist', () => ({
+  GlobalWorkerOptions: {},
+  getDocument: () => ({ promise: Promise.resolve({ numPages: 12 }), destroy: async () => {} }),
+}));
+
 vi.mock('./regulatoryQueries', () => ({
   fetchRegulatoryFavorites: vi.fn(),
   setRegulatoryFavorite: vi.fn(),
@@ -77,7 +82,13 @@ beforeEach(() => {
   vi.setSystemTime(new Date(NOW));
   vi.mocked(fetchRegulatoryLibrary).mockResolvedValue({ texts: REGULATORY_REFERENCE_TEXTS, reviews: [] });
 });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+function mockPdfDownload() {
+  const download = vi.fn().mockImplementation(async () => new Response('%PDF-1.7'));
+  vi.stubGlobal('fetch', download);
+  return download;
+}
 
 describe('regulatory library page', () => {
   it('opens the two categories from the overview and shows the review date, updates and monthly alarm', async () => {
@@ -98,6 +109,7 @@ describe('regulatory library page', () => {
   });
 
   it('keeps the selected maritime sources and opens the Division 214 PDF reader', async () => {
+    const download = mockPdfDownload();
     vi.mocked(fetchRegulatoryFavorites).mockResolvedValue(new Set(REGULATORY_REFERENCE_TEXTS.map((text) => text.id)));
     renderProfile('armement', 'safety');
     await watchTable();
@@ -113,7 +125,10 @@ describe('regulatory library page', () => {
     const division214 = REGULATORY_REFERENCE_TEXTS.find((text) => text.sort_order === 214)!;
     const directLink = sources.getByRole('link', { name: `${division214.title} (nouvel onglet)` });
     await userEvent.setup().click(within(directLink.closest('article')!).getByRole('button', { name: 'Lire le PDF dans SeaPilot' }));
-    expect(screen.getByTitle(`Lecture : ${division214.title}`)).toHaveAttribute('src', division214.url);
+    const reader = sources.getByRole('region', { name: `Lecteur PDF · ${division214.title}` });
+    expect(await within(reader).findByText('Page 1 sur 12')).toBeVisible();
+    expect(download).toHaveBeenCalledWith('/api/regulatory-pdf?division=214', expect.anything());
+    expect(document.querySelector('iframe, object, embed')).toBeNull();
     expect(sources.getByRole('link', { name: 'Ouvrir le PDF' })).toHaveAttribute('href', division214.url);
     expect(screen.queryByRole('link', { name: /^Code des Transports \(nouvel onglet\)$/ })).not.toBeInTheDocument();
   });
@@ -127,6 +142,7 @@ describe('regulatory library page', () => {
   });
 
   it.each(['marin', 'capitaine'] as const)('lets an authenticated %s star a PDF without modifying shared references', async (role) => {
+    const download = mockPdfDownload();
     const user = userEvent.setup();
     const client = renderProfile(role, 'safety');
     await watchTable();
@@ -135,7 +151,9 @@ describe('regulatory library page', () => {
     expect(screen.queryByText('Liens directs')).not.toBeInTheDocument();
     const row = within(rowFor(division160));
     await user.click(row.getByRole('button', { name: 'Lire le PDF dans SeaPilot' }));
-    expect(screen.getByTitle(`Lecture : ${division160.title}`)).toHaveAttribute('src', division160.url);
+    expect(await screen.findByText('Page 1 sur 12')).toBeVisible();
+    expect(download).toHaveBeenCalledWith('/api/regulatory-pdf?division=160', expect.anything());
+    expect(document.querySelector('iframe, object, embed')).toBeNull();
     await user.click(row.getByRole('button', { name: /Ajouter .* aux favoris/ }));
     expect(setRegulatoryFavorite).toHaveBeenCalledWith(client, division160.id, true);
     expect(favorites.getByRole('link')).toHaveAttribute('href', division160.url);
@@ -148,6 +166,26 @@ describe('regulatory library page', () => {
     expect(screen.queryByRole('button', { name: 'Ajouter un lien' })).not.toBeInTheDocument();
     expect(saveRegulatoryText).not.toHaveBeenCalled();
     expect(recordRegulatoryReview).not.toHaveBeenCalled();
+  });
+
+  it('keeps the updated PDF link distinct from the private attachment if the external host denies reading', async () => {
+    const download = mockPdfDownload().mockRejectedValueOnce(new TypeError('Fetch failed'));
+    const text = { ...division160, url: 'https://example.org/new.PDF?v=2', attachment_path: 'private/file.pdf', attachment_name: 'Copie.pdf' };
+    vi.mocked(fetchRegulatoryLibrary).mockResolvedValue({ texts: [text], reviews: [] });
+    vi.mocked(fetchRegulatoryFavorites).mockResolvedValue(new Set([text.id]));
+    renderProfile('armement', 'safety');
+    const card = within(await screen.findByRole('article', { name: text.title }));
+    await userEvent.setup().click(card.getByRole('button', { name: 'Lire le PDF dans SeaPilot' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ouvrir le PDF');
+    expect(download).toHaveBeenCalledWith(text.url, expect.objectContaining({ credentials: 'omit', referrerPolicy: 'no-referrer' }));
+    expect(card.getByRole('button', { name: 'Télécharger Copie.pdf' })).toBeVisible();
+    const link = screen.getByRole('link', { name: 'Ouvrir le PDF' });
+    expect(link).toHaveAttribute('href', text.url);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(document.querySelector('iframe, object, embed')).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(await screen.findByText('Page 1 sur 12')).toBeVisible();
   });
 
   it('chooses a saved transport link independently of the watch search and preserves other categories', async () => {

@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import QhsePolicyPdfReader from './QhsePolicyPdfReader';
+import PdfReader from './PdfReader';
 
 const pdfjs = vi.hoisted(() => ({ getDocument: vi.fn(), GlobalWorkerOptions: { workerSrc: '' } }));
 vi.mock('pdfjs-dist', () => pdfjs);
@@ -36,10 +36,10 @@ afterEach(() => {
   if (originalRatio) Object.defineProperty(window, 'devicePixelRatio', originalRatio);
 });
 
-describe('QHSE policy PDF reader', () => {
+describe('Shared PDF reader', () => {
   it('renders a compact first-page preview without pagination or nested buttons', async () => {
     const pdf = fakeDocument(); pdfjs.getDocument.mockReturnValue(pdf.loading);
-    render(<QhsePolicyPdfReader url="https://example.invalid/preview.pdf" title="Politique" compact label="Aperçu" />);
+    render(<PdfReader url="https://example.invalid/preview.pdf" title="Politique" compact label="Aperçu" />);
     await waitFor(() => expect(screen.getByRole('img', { name: 'Aperçu · page 1' })).toBeVisible());
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(pdf.getPage).toHaveBeenCalledWith(1);
@@ -47,7 +47,7 @@ describe('QHSE policy PDF reader', () => {
   it('renders actual bytes responsively, exposes accessible text and changes pages', async () => {
     const pdf = fakeDocument();
     pdfjs.getDocument.mockReturnValue(pdf.loading);
-    const view = render(<QhsePolicyPdfReader url="https://example.invalid/policy.pdf" title="Politique QHSE" />);
+    const view = render(<PdfReader url="https://example.invalid/policy.pdf" title="Politique QHSE" />);
     const canvas = await screen.findByRole('img', { name: 'Politique QHSE · page 1' });
     await waitFor(() => expect(canvas).toBeVisible());
     expect(pdfjs.getDocument).toHaveBeenCalledWith({ data: expect.any(Uint8Array) });
@@ -68,18 +68,45 @@ describe('QHSE policy PDF reader', () => {
     expect(pdf.destroy).toHaveBeenCalledTimes(1);
     expect(disconnect).toHaveBeenCalledTimes(1);
   });
-  it('shows a readable loading failure and leaves pagination disabled', async () => {
-    fetchPdf.mockResolvedValue({ ok: false, status: 403 });
-    render(<QhsePolicyPdfReader url="https://example.invalid/expired.pdf" title="Politique QHSE" />);
+  it('never sends browser credentials or referrer and can retry a blocked PDF', async () => {
+    const url = 'https://example.invalid/expired.pdf';
+    fetchPdf.mockResolvedValueOnce({ ok: false, status: 403 });
+    render(<PdfReader url={url} title="Division 160" />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Le PDF ne peut pas être chargé');
+    expect(fetchPdf).toHaveBeenCalledWith(url, expect.objectContaining({ credentials: 'omit', referrerPolicy: 'no-referrer' }));
     expect(screen.getByRole('button', { name: 'Suivante' })).toBeDisabled();
     expect(pdfjs.getDocument).not.toHaveBeenCalled();
+    pdfjs.getDocument.mockReturnValue(fakeDocument().loading);
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(await screen.findByRole('img', { name: 'Division 160 · page 1' })).toBeVisible();
+    expect(fetchPdf).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+  it('avoids nesting a retry button in compact QHSE preview cards', async () => {
+    fetchPdf.mockRejectedValueOnce(new TypeError('Network failure'));
+    render(<PdfReader url="blob:preview" title="Politique" compact />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Le PDF ne peut pas être chargé');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+  it('lets the user retry a stalled host after the download deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      fetchPdf.mockImplementationOnce((_, { signal }: RequestInit) => new Promise((_, reject) => {
+        signal?.addEventListener('abort', () => reject(new Error('Timed out')));
+      }));
+      render(<PdfReader url="https://example.invalid/slow.pdf" title="Source externe" />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(45_000); });
+      expect(screen.getByRole('alert')).toHaveTextContent('Ouvrir le PDF');
+      expect(screen.getByRole('button', { name: 'Réessayer' })).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it('reports page rendering failures without a native PDF viewer', async () => {
     const pdf = fakeDocument();
     pdf.renderPage.mockImplementation(() => ({ promise: Promise.reject(new Error('Canvas failed')), cancel: pdf.cancel }));
     pdfjs.getDocument.mockReturnValue(pdf.loading);
-    render(<QhsePolicyPdfReader url="https://example.invalid/policy.pdf" title="Politique QHSE" />);
+    render(<PdfReader url="https://example.invalid/policy.pdf" title="Politique QHSE" />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Cette page ne peut pas être affichée');
   });
   it('destroys the previous worker and ignores a document finishing after its URL changes', async () => {
@@ -87,9 +114,9 @@ describe('QHSE policy PDF reader', () => {
     const next = fakeDocument(2);
     const oldLoaded = deferred<typeof old.document>();
     pdfjs.getDocument.mockReturnValueOnce({ promise: oldLoaded.promise, destroy: old.destroy }).mockReturnValueOnce(next.loading);
-    const view = render(<QhsePolicyPdfReader url="https://example.invalid/old.pdf" title="Ancienne politique" />);
+    const view = render(<PdfReader url="https://example.invalid/old.pdf" title="Ancienne politique" />);
     await waitFor(() => expect(pdfjs.getDocument).toHaveBeenCalledTimes(1));
-    view.rerender(<QhsePolicyPdfReader url="https://example.invalid/new.pdf" title="Nouvelle politique" />);
+    view.rerender(<PdfReader url="https://example.invalid/new.pdf" title="Nouvelle politique" />);
     await screen.findByText('Page 1 sur 2');
     expect(old.destroy).toHaveBeenCalledTimes(1);
     expect(fetchPdf.mock.calls[0][1].signal.aborted).toBe(true);
@@ -102,7 +129,7 @@ describe('QHSE policy PDF reader', () => {
     const oldRender = deferred<void>();
     pdf.renderPage.mockReturnValueOnce({ promise: oldRender.promise, cancel: pdf.cancel });
     pdfjs.getDocument.mockReturnValue(pdf.loading);
-    render(<QhsePolicyPdfReader url="https://example.invalid/policy.pdf" title="Politique QHSE" />);
+    render(<PdfReader url="https://example.invalid/policy.pdf" title="Politique QHSE" />);
     await waitFor(() => expect(pdf.renderPage).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: 'Suivante' }));
     await waitFor(() => expect(screen.getByRole('img', { name: 'Politique QHSE · page 2' })).toBeVisible());

@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({ fetch: vi.fn(), url: vi.fn(), read: vi.fn(), s
 vi.mock('../procedures/procedureQueries', () => ({ fetchPublishedProcedures: mocks.fetch, getProcedureFileUrl: mocks.url }));
 vi.mock('./qhsePolicyQueries', () => ({ saveQhsePolicySettings: mocks.save }));
 vi.mock('./qhsePolicyFiles', () => ({ readQhsePolicyPublication: mocks.read }));
-vi.mock('./QhsePolicyPdfReader', () => ({ default: ({ url, title }: { url: string; title: string }) => <div role="img" aria-label={title} data-url={url} /> }));
+vi.mock('../../components/PdfReader', () => ({ default: ({ url, title }: { url: string; title: string }) => <div role="img" aria-label={title} data-url={url} /> }));
 const client = {} as SupabaseClient;
 const publication = {
   id: 46, title: 'Politique Santé Sécurité Environnement', procedureCode: 'POL 01-B',

@@ -151,7 +151,7 @@ describe('Manuel d’utilisation', () => {
 
   it.each((['marin', 'capitaine'] as const).flatMap((role) => [
     { role, moduleKey: 'regulatoryLibrary', label: 'Bibliothèque Réglementaire', details: ['un mois calendaire', 'Historique', 'changer son adresse impose une nouvelle revue', 'elles ne sont pas détectées automatiquement'] },
-    { role, moduleKey: 'regulatorySafety', label: 'Sécurité Maritime', details: ['Division 160', 'Division 213', 'Division 214', 'Division 222', 'Lire le PDF dans SeaPilot, même si le texte ne figure pas dans vos favoris', 'le site du ministère bloque son affichage intégré'] },
+    { role, moduleKey: 'regulatorySafety', label: 'Sécurité Maritime', details: ['Division 160', 'Division 213', 'Division 214', 'Division 222', 'Lire le PDF dans SeaPilot, même si le texte ne figure pas dans vos favoris', 'Précédente et Suivante', 'Réessayer ou sur Ouvrir le PDF'] },
     { role, moduleKey: 'regulatoryTransport', label: 'Code des Transports', details: ['Légifrance bloque son affichage intégré', 'un nouvel onglet', 'Valider la revue', 'suivi mensuel'] },
   ]))('documents $moduleKey and the real $role read-only access', async ({ role, moduleKey, label, details }) => {
     renderManual({ role, route: `/manual/${moduleKey}` });

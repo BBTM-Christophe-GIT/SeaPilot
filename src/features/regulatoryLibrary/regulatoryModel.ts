@@ -1,5 +1,6 @@
 import type { RoleKey } from '../permissions/roles';
 import { validateAttachment } from '../../lib/privateAttachments';
+import { MARITIME_PDFS } from './regulatoryPdf';
 
 export type RegulatoryCategory = 'safety' | 'transport';
 
@@ -61,10 +62,10 @@ export class RegulatorySourceChangedError extends Error {
 
 export const REGULATORY_REFERENCE_TEXTS: RegulatoryText[] = [
   { id: 'd1600000-0000-4000-8000-000000000001', category: 'safety', title: 'Pôle réglementation de la sécurité maritime', url: 'https://www.mer.gouv.fr/pole-reglementation-de-la-securite-maritime', is_primary: true, sort_order: 0 },
-  { id: 'd1600000-0000-4000-8000-000000000002', category: 'safety', title: 'Division 160 - Gestion de la Sécurité', url: 'https://www.mer.gouv.fr/sites/default/files/2026-08/d160-20-06-26.pdf', is_primary: false, sort_order: 160 },
-  { id: 'd1600000-0000-4000-8000-000000000003', category: 'safety', title: 'Division 213 - Prévention de la Pollution', url: 'https://www.mer.gouv.fr/sites/default/files/2023-04/d213%20%2828.03.2023%29.pdf', is_primary: false, sort_order: 213 },
-  { id: 'd1600000-0000-4000-8000-000000000004', category: 'safety', title: 'Division 214 - Protection des travailleurs et appareils de levage', url: 'https://www.mer.gouv.fr/sites/default/files/2025-07/d214-09-07-24.pdf', is_primary: false, sort_order: 214 },
-  { id: 'd1600000-0000-4000-8000-000000000005', category: 'safety', title: 'Division 222 - Conception et Exploitation des navires de charge de jauge brute inférieure à 500', url: 'https://www.mer.gouv.fr/sites/default/files/2025-05/d222-11-04-25.pdf', is_primary: false, sort_order: 222 },
+  { id: 'd1600000-0000-4000-8000-000000000002', category: 'safety', title: 'Division 160 - Gestion de la Sécurité', url: MARITIME_PDFS[160], is_primary: false, sort_order: 160 },
+  { id: 'd1600000-0000-4000-8000-000000000003', category: 'safety', title: 'Division 213 - Prévention de la Pollution', url: MARITIME_PDFS[213], is_primary: false, sort_order: 213 },
+  { id: 'd1600000-0000-4000-8000-000000000004', category: 'safety', title: 'Division 214 - Protection des travailleurs et appareils de levage', url: MARITIME_PDFS[214], is_primary: false, sort_order: 214 },
+  { id: 'd1600000-0000-4000-8000-000000000005', category: 'safety', title: 'Division 222 - Conception et Exploitation des navires de charge de jauge brute inférieure à 500', url: MARITIME_PDFS[222], is_primary: false, sort_order: 222 },
   { id: 'd1600000-0000-4000-8000-000000000006', category: 'transport', title: 'Code des Transports', url: 'https://www.legifrance.gouv.fr/loda/id/LEGISCTA000043341020', is_primary: true, sort_order: 0 },
 ];
 
