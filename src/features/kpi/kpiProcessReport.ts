@@ -4,7 +4,7 @@ import { kpiProcessScores, targetFor } from './kpiProcessScores';
 import { KPI_INDICATOR_OPTIONS } from './kpiIndicatorCatalog';
 import { defaultKpiOrganization, resolveObjectiveProcess, type KpiOrganization } from './kpiOrganization';
 import type { KpiIndicatorValue } from './kpiIndicatorValues';
-import { maturitySummary, type KpiMaturity } from './kpiMaturity';
+import { maturityLevelIndex, maturitySummary, type KpiMaturity } from './kpiMaturity';
 import type { RadarReport } from './qhseRadarReport';
 import type { QhseReportScope } from './qhseReportData';
 import type { QhseReportId } from './qhseReportCatalog';
@@ -18,6 +18,7 @@ export interface KpiProcess {
   objectives: {
     id: string;
     taskId?: string;
+    level?: { id: string; label: string; index: number };
     title: string;
     progress: number;
     indicatorId?: string | null;
@@ -35,6 +36,21 @@ export interface KpiProcessReport {
   scope: string;
   warnings: string[];
   processes: KpiProcess[];
+}
+
+type Objectives = KpiProcess['objectives'];
+export function kpiObjectiveLevelGroups(objectives: Objectives) {
+  const groups = new Map<string | undefined, { level?: Objectives[number]['level']; label: string; objectives: Objectives }>();
+  const hasTasks = objectives.some((item) => item.level);
+  for (const item of objectives) {
+    const { level } = item;
+    const group = groups.get(level?.id) ?? {
+      level, label: level?.label ?? (hasTasks ? 'Autres objectifs' : ''), objectives: [] as Objectives,
+    };
+    group.objectives.push(item);
+    groups.set(level?.id, group);
+  }
+  return [...groups.values()];
 }
 
 export function kpiProcessIndicatorIds(processes: readonly KpiProcess[], selection?: ReadonlySet<string>) {
@@ -104,6 +120,13 @@ export function buildKpiProcessReport(
   // Only surface task titles when the policy is accessible. A linked task must
   // pass the same archive and year-end checks as its original objective.
   const tasks = policy && config ? config.tasks.filter((task) => task.task.trim()) : [];
+  const levels = config?.levels ?? [];
+  const placement = new Map(tasks.map((task, position) => {
+    const index = maturityLevelIndex(levels, task);
+    const target = levels[index];
+    const level = target ? { id: target.id, label: target.label, index } : { id: '', label: 'Sans niveau', index: -1 };
+    return [task.id, { level, index, position }];
+  }));
   const links = new Map(tasks.flatMap((task) => task.objectiveId ? [[task.objectiveId.toLowerCase(), task] as const] : []));
   for (const item of active) {
     const { id, title, progress } = item;
@@ -119,16 +142,25 @@ export function buildKpiProcessReport(
     byProcess.get(processId)?.objectives.push({
       id, title, progress, indicatorId, indicatorLabel: primary?.label ?? null, indicatorValue: primary?.value ?? null,
       ...(additionalIndicators.length && { additionalIndicators }),
-      ...(task && { taskId: task.id }),
+      ...(task && { taskId: task.id, level: placement.get(task.id)?.level }),
     });
   }
   for (const task of tasks) {
     if (task.objectiveId) continue;
     const done = task.goals.filter((level) => task.done.includes(level)).length;
     byProcess.get(task.processId)?.objectives.push({
-      id: 'maturity:' + task.id, taskId: task.id, title: task.task.trim(),
+      id: 'maturity:' + task.id, taskId: task.id, level: placement.get(task.id)?.level, title: task.task.trim(),
       progress: task.goals.length ? 100 * done / task.goals.length : 0,
       indicatorId: null, indicatorLabel: null, indicatorValue: null,
+    });
+  }
+  // Keep the manual order within each level, then the original policy order for independent objectives.
+  for (const process of processes) {
+    process.objectives.sort((a, b) => {
+      const left = a.taskId && placement.get(a.taskId);
+      const right = b.taskId && placement.get(b.taskId);
+      if (!left || !right) return Number(!!right) - Number(!!left);
+      return left.index - right.index || left.position - right.position;
     });
   }
   const scopeLabel = [scope.vesselNames?.join(', ') || scope.vesselName || radar?.scope || 'Périmètre autorisé',

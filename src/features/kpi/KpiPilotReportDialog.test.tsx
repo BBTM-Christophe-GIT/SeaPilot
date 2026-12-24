@@ -19,7 +19,7 @@ const primary = 'Élodie MARTIN';
 const crew = 'Équipages GOURY';
 const axis = '10000000-0000-4000-8000-000000000001';
 
-function setup(canEdit = false) {
+function setup(canEdit = false, initialProcess = '') {
   const objectives: QhsePolicyObjective[] = ['Vérifier le cahier', 'Vérifier la grue', 'Former les équipages'].map((title, i) => ({
     id: '20000000-0000-4000-8000-00000000000' + (i + 1), processId: axis, title, description: '',
     ownerLabel: i ? crew : primary, ownerKind: i ? 'vessel' : 'person', ownerPersonId: i ? null : 17, ownerVesselId: i ? 1 : null,
@@ -50,7 +50,7 @@ function setup(canEdit = false) {
   const onClose = vi.fn();
   render(<KpiMaturityDialog client={client as unknown as SupabaseClient} vessels={[{ id: 1, name: 'GOURY' }]}
     year={2026} cutoff="2026-04-15" organization={defaultKpiOrganization()} config={config}
-    canEdit={canEdit} policy={policy} onSave={onSave} onClose={onClose} />);
+    canEdit={canEdit} initialProcess={initialProcess} policy={policy} onSave={onSave} onClose={onClose} />);
   const user = userEvent.setup();
   const filter = screen.getByRole('combobox', { name: 'Filtrer par pilote' });
   const button = screen.getByRole('button', { name: 'PDF par pilote' });
@@ -105,6 +105,22 @@ describe('Rapport par pilote depuis la matrice de maturité', () => {
     expect(client.from).not.toHaveBeenCalled();
     expect(onSave).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('ouvre le suivi depuis une carte et exporte une fois par processus les tâches du pilote secondaire', async () => {
+    const { user, select } = setup(false, 'quality');
+    expect(screen.getByLabelText('Processus')).toHaveValue('quality');
+    expect(screen.queryByText('Vérifier la grue')).toBeNull();
+    const button = screen.getByRole('button', { name: 'PDF par processus' });
+    await select(crew);
+    await user.click(button);
+    await waitFor(() => expect(downloadQhseBlob).toHaveBeenCalledOnce());
+    expect(vi.mocked(buildPilotReportPdf).mock.calls[0][0]).toMatchObject({
+      groupBy: 'process', process: 'Qualité', pilot: crew,
+      groups: [{ key: 'quality', tasks: [{ id: 'shared', pilots: [primary, crew], levelId: 'level1' }, { id: 'training' }] }],
+    });
+    await user.type(screen.getByLabelText('Rechercher'), 'introuvable');
+    expect(button).toBeDisabled();
   });
 
   it('croise processus, pilote secondaire et recherche sans changer les scores du processus', async () => {

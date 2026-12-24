@@ -4,6 +4,40 @@ import { KpiPrintDialog } from './KpiPrintDialog';
 import type { KpiProcessReport } from './kpiProcessReport';
 
 describe('Préparation du PDF des processus', () => {
+  it('regroupe les commentaires par niveau et conserve les saisies lors du changement de processus', () => {
+    const base = { progress: 10, indicatorLabel: null, indicatorValue: null };
+    const first = { id: 'init', label: 'Initialisation', index: 0 };
+    const report: KpiProcessReport = {
+      year: 2026, asOf: '2026-04-15', scope: 'GOURY', warnings: [],
+      processes: [
+        { id: 'rh', label: 'Ressources humaines', score: null, scoreLabel: '', indicators: [], objectives: [
+          { ...base, id: 'a', title: 'Recenser', level: first },
+          { ...base, id: 'b', title: 'Vérifier', level: first },
+          { ...base, id: 'c', title: 'Former', level: { id: 'pilot', label: 'Pilotage', index: 1 } },
+          { ...base, id: 'd', title: 'Planifier', level: { id: '', label: 'Sans niveau', index: -1 } },
+          { ...base, id: 'e', title: 'Évaluer' },
+        ] },
+        { id: 'safety', label: 'Sécurité', score: null, scoreLabel: '', indicators: [],
+          objectives: [{ ...base, id: 'f', title: 'Contrôler' }] },
+      ],
+    };
+    const onApply = vi.fn();
+    render(<KpiPrintDialog report={report} options={{}} onApply={onApply} onClose={vi.fn()} />);
+    expect(screen.getAllByRole('heading', { level: 4 }).map((node) => node.textContent))
+      .toEqual(['Initialisation', 'Pilotage', 'Sans niveau', 'Autres objectifs']);
+    expect(screen.getAllByRole('textbox').map((field) => field.getAttribute('aria-label')))
+      .toEqual(['Recenser', 'Vérifier', 'Former', 'Planifier', 'Évaluer'].map((name) => 'Commentaire · ' + name));
+    const select = screen.getByRole('combobox', { name: 'Processus' });
+    const comment = () => screen.getByRole('textbox', { name: 'Commentaire · Former' });
+    fireEvent.change(comment(), { target: { value: 'Équipage formé' } });
+    fireEvent.change(select, { target: { value: 'safety' } });
+    expect(screen.queryByRole('heading', { level: 4 })).not.toBeInTheDocument();
+    fireEvent.change(select, { target: { value: 'rh' } });
+    expect(comment()).toHaveValue('Équipage formé');
+    fireEvent.click(screen.getByRole('button', { name: 'Appliquer au PDF' }));
+    expect(onApply).toHaveBeenCalledWith({ kpiIndicatorIds: [], kpiObjectiveComments: { c: 'Équipage formé' } });
+  });
+
   it('actualise les indicateurs liés selon les processus et les cases cochées, avec un commentaire par objectif', () => {
     const urgent = { id: 'brevet.urgent', label: 'Urgent', value: '0' };
     const renewal = { id: 'brevet.revalidation', label: 'À revalider', value: '8' };

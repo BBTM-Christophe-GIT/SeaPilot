@@ -1,6 +1,6 @@
 import { qhsePolicyIndicatorIds, qhsePolicyIndicatorLabel, qhsePolicyOwners, type QhsePolicyAdditionalOwner as Pilot, type QhsePolicyObjective, type QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
 import { orderQhsePolicyUpdates } from '../qhsePolicy/qhsePolicyPresentation';
-import type { KpiMaturity, KpiMaturityTask } from './kpiMaturity';
+import { maturityLevelIndex, type KpiMaturity, type KpiMaturityTask } from './kpiMaturity';
 import type { KpiOrganization } from './kpiOrganization';
 import { pilotKey, pilotSearch } from './kpiPilotDirectory';
 
@@ -12,18 +12,23 @@ export type PilotReportTask = {
   progress: number | null;
   source: 'policy' | 'levels' | 'unavailable' | 'archived';
   dueOn: string | null;
+  levelId?: string;
   levels: { label: string; done: boolean }[];
   sharedWith: string[];
+  pilots?: string[];
   indicators?: string[];
 };
 type PilotOption = { key: string; label: string };
+type ReportGroup = PilotOption & { tasks: PilotReportTask[] };
 export type PilotReport = {
+  groupBy?: 'pilot' | 'process';
+  pilot?: string;
   year: number;
   asOf: string;
   process: string;
   search: string;
   draft: boolean;
-  groups: (PilotOption & { tasks: PilotReportTask[] })[];
+  groups: ReportGroup[];
 };
 type Input = {
   config: KpiMaturity;
@@ -102,7 +107,7 @@ export function buildPilotReport({ config, policy, organization, year, cutoff, p
       if (update.occurredOn <= asOf && !closing.has(update.objectiveId)) closing.set(update.objectiveId, update.progress);
     }
   }
-  const processes = new Map(organization.processes.map(({ id, label }) => [id, label]));
+  const processes = new Map<string, ReportGroup>(organization.processes.map(({ id, label }) => [id, { key: id, label, tasks: [] }]));
   const axes = new Map(policy?.processes.map((item) => [item.id, item]));
   const objectives = new Map(policy?.objectives.map((item) => [item.id, item]));
   const rows = config.tasks.map((item) => {
@@ -111,14 +116,14 @@ export function buildPilotReport({ config, policy, organization, year, cutoff, p
   });
   const { keys, options } = assignments(rows.map(({ owners }) => owners));
   if (rows.some(({ item, owners }) => item.task.trim() && !owners.length)) options.push(unassigned);
-  const groups = new Map(options.map((option) => [option.key, { ...option, tasks: [] as PilotReportTask[] }]));
+  const groups = new Map<string, ReportGroup>(options.map((option) => [option.key, { ...option, tasks: [] }]));
   const filtered: KpiMaturityTask[] = [];
   const progressByTask = new Map<string, number | null>();
   const query = pilotSearch(search);
   const order = new Map<string, number>();
   for (const [index, { item, objective, owners }] of rows.entries()) {
     const axis = objective && axes.get(objective.processId);
-    const process = processes.get(item.processId) ?? 'Processus à réaffecter';
+    const process = processes.get(item.processId)?.label ?? 'Processus à réaffecter';
     const targets = config.levels.filter(({ id }) => item.goals.includes(id));
     const levels = targets.map(({ id, label }) => ({ label, done: item.done.includes(id) }));
     let source: PilotReportTask['source'];
@@ -141,23 +146,34 @@ export function buildPilotReport({ config, policy, organization, year, cutoff, p
       owners.map(({ label }) => label).join(' · '), axis?.archived ? '' : axis?.name].join(' ')).includes(query)) continue;
     filtered.push(item);
     if (!item.task.trim()) continue;
-    order.set(item.id, targets.length ? config.levels.indexOf(targets[0]) : config.levels.length);
+    const first = maturityLevelIndex(config.levels, item);
+    order.set(item.id, first);
+    const task = {
+      id: item.id, title: reportTitle(item.task, objective?.title), process,
+      category: [item.section, item.category].filter(Boolean).join(' · '),
+      progress, source, dueOn: objective?.dueOn ?? null, levelId: config.levels[first]?.id ?? '', levels, indicators,
+    };
+    // Keep one task per process, with all its pilots even when filtering by a co-pilot.
+    const pilots = keys[index].filter((key) => key !== unassigned.key).map((key) => groups.get(key)!.label);
+    if (!processes.has(item.processId)) processes.set(item.processId, { key: item.processId, label: process, tasks: [] });
+    processes.get(item.processId)!.tasks.push({ ...task, pilots, sharedWith: [] });
     for (const key of keys[index]) {
       if (selected && key !== selected) continue;
       const sharedWith = keys[index].filter((other) => other !== key).map((other) => groups.get(other)!.label);
-      groups.get(key)!.tasks.push({
-        id: item.id, title: reportTitle(item.task, objective?.title), process,
-        category: [item.section, item.category].filter(Boolean).join(' · '),
-        progress, source, dueOn: objective?.dueOn ?? null, levels, sharedWith, indicators,
-      });
+      groups.get(key)!.tasks.push({ ...task, sharedWith });
     }
   }
   // Match the matrix: the first target determines the section, then keep the manual row order.
-  const populated = [...groups.values()].filter((group) => group.tasks.length);
-  for (const group of populated) group.tasks.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+  function orderedGroups(byKey: Map<string, ReportGroup>) {
+    const populated = [...byKey.values()].filter((group) => group.tasks.length);
+    for (const group of populated) group.tasks.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+    return populated;
+  }
   const report: PilotReport = {
-    year, asOf, draft, search: search.trim(), groups: populated,
-    process: processId ? processes.get(processId) ?? 'Processus à réaffecter' : 'Tous les processus',
+    year, asOf, draft, search: search.trim(), groupBy: 'pilot', groups: orderedGroups(groups),
+    process: processId ? processes.get(processId)?.label ?? 'Processus à réaffecter' : 'Tous les processus',
+    pilot: selected ? groups.get(selected)?.label ?? 'Pilote sans tâche' : 'Tous les pilotes',
   };
-  return { options, filtered, report, progressByTask };
+  const processReport: PilotReport = { ...report, groupBy: 'process', groups: orderedGroups(processes) };
+  return { options, filtered, report, processReport, progressByTask };
 }

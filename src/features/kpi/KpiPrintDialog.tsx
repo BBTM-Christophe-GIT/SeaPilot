@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { AppDialog } from '../../components/AppDialog';
-import { kpiObjectiveIndicatorLines, kpiProcessIndicatorIds, type KpiProcessReport } from './kpiProcessReport';
+import { kpiObjectiveIndicatorLines, kpiObjectiveLevelGroups, kpiProcessIndicatorIds, type KpiProcessReport } from './kpiProcessReport';
 import type { QhseReportOptions } from './qhseReportData';
 
 type PrintSettings = Pick<QhseReportOptions, 'kpiIndicatorIds' | 'kpiObjectiveComments'>;
@@ -45,11 +45,14 @@ export function KpiPrintDialog({ report, options, onClose, onApply }: {
         <section>
           <h3>Objectifs de la direction</h3>
           {!process.objectives.length && <p>Aucun objectif pour ce processus.</p>}
-          {process.objectives.map((item) => <label key={item.id}>{item.title}
-            {kpiObjectiveIndicatorLines(item, included).map(({ id, text }) => <small key={id}>{text}</small>)}
-            <textarea rows={3} placeholder="Commentaire facultatif" aria-label={'Commentaire · ' + item.title}
-              value={comments[item.id] ?? ''} onChange={(e) => setComments({ ...comments, [item.id]: e.target.value })} />
-          </label>)}
+          {kpiObjectiveLevelGroups(process.objectives).map(({ level, label, objectives }) => <Fragment key={level?.index ?? 'other'}>
+            {label && <h4>{label}</h4>}
+            {objectives.map((item) => <label key={item.id}>{item.title}
+              {kpiObjectiveIndicatorLines(item, included).map(({ id, text }) => <small key={id}>{text}</small>)}
+              <textarea rows={3} placeholder="Commentaire facultatif" aria-label={'Commentaire · ' + item.title}
+                value={comments[item.id] ?? ''} onChange={(e) => setComments({ ...comments, [item.id]: e.target.value })} />
+            </label>)}
+          </Fragment>)}
         </section>
         <section>
           <h3>Indicateurs · {count}/{process.indicators.length}</h3>

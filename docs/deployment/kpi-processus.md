@@ -42,11 +42,20 @@ La jauge affiche le premier niveau visé dont le seuil reste à atteindre. L’a
 
 La fenêtre affiche toutes les lignes dans un seul tableau, sans pagination ni défilement interne. Chaque tâche apparaît une fois au premier niveau coché dans l’ordre défini. Les tâches sans objectif de niveau sont regroupées à la fin. Les flèches déplacent une tâche dans son groupe. Les filtres ne changent pas les calculs.
 
-### Tâches par pilote
+### Suivi par niveau, processus et pilote
+
+Sur une carte dépliée, **Objectifs de la politique** regroupe les tâches par premier niveau visé dans l’ordre de la matrice, même si ce niveau est déjà réalisé. Les tâches d’un même niveau gardent leur ordre manuel. Les tâches sans cible viennent ensuite sous **Sans niveau**. Les objectifs indépendants de la matrice restent visibles sous **Autres objectifs**. Les rubriques vides sont masquées.
+
+Le fond de chaque tâche reprend en teinte légère la couleur du secteur de la jauge. Le libellé et le nombre de tâches restent visibles dans chaque en-tête. Pour une échelle personnalisée, la position centrale du niveau détermine le secteur. La teinte décrit le niveau visé, le pourcentage indique l’avancement. La validation des niveaux et le score du processus gardent leurs propres règles de calcul.
+
+**Suivi et PDF** ouvre la matrice sur le processus de la carte. Depuis la commande **Maturité**, tous les processus sont sélectionnés au départ.
 
 Dans **Maturité → Matrice**, **Filtrer par pilote** propose les personnes, bureaux et groupes affectés aux tâches de la campagne, ainsi que **Sans pilote** si nécessaire. Le filtre inclut les pilotes principaux et les autres pilotes. Il se combine avec le processus et la recherche sans modifier les scores. La recherche inclut les noms des indicateurs liés. La matrice reste commune à tous les navires de la compagnie.
 
-**PDF par pilote** télécharge les tâches correspondant aux filtres de la matrice. Avec **Tous les pilotes**, chaque fiche commence sur une nouvelle page du même fichier. Une tâche partagée apparaît sur la fiche de chaque pilote concerné, avec les noms des autres pilotes. En sélectionnant un seul pilote, on obtient uniquement sa fiche. Les catégories vides sont exclues. Si la matrice contient des changements non enregistrés, le PDF porte la mention **Brouillon**. L’export ne sauvegarde aucune modification.
+- **PDF par processus** crée une fiche par processus dans l’ordre des cartes. Chaque tâche apparaît une seule fois avec tous ses pilotes, même si l’on a filtré la liste par l’un d’eux.
+- **PDF par pilote** crée une fiche par pilote. Une tâche partagée apparaît sur la fiche de chaque pilote concerné, avec les noms des autres pilotes. En sélectionnant un seul pilote, on obtient uniquement sa fiche.
+
+Les deux exports appliquent les filtres de la matrice. Chaque fiche commence sur une nouvelle page du même fichier et reprend les rubriques par niveau, y compris en cas de changement de page. Les catégories vides sont exclues. Si la matrice contient des changements non enregistrés, le PDF porte la mention **Brouillon**. L’export ne sauvegarde aucune modification. Le rapport général par processus et la fenêtre de commentaires suivent aussi le classement des cartes.
 
 Chaque fiche distingue les tâches terminées, en cours, à démarrer et sans mesure. Elle indique les niveaux visés et réalisés, l’échéance éventuelle et la source du pourcentage. Pour les objectifs liés, le rapport utilise le suivi de la politique QHSE ou le dernier suivi disponible au 31 décembre pour une campagne passée. Les intitulés et les affectations sont ceux de la fiche actuelle. Pour les tâches sans lien, la progression est la part de niveaux visés réalisés. Une progression indisponible ne compte pas comme un zéro.
 
@@ -77,6 +86,8 @@ Le classeur de départ et les données de campagne restent privés. Ils ne sont 
 | Marins | Sécurité pour les quatre tâches, les rubriques vides suivent leur objet |
 
 ## Accès et mise en service
+
+La version 3.169.5 réutilise la configuration enregistrée de la campagne et les droits de lecture existants. Aucune migration ou variable d’environnement supplémentaire n’est requise.
 
 Pour la version 3.169.4, appliquer `20261224162834_kpi_objective_indicators.sql` après la migration 3.169.3 et avant de mettre à jour le client. Les liens multiples sont enregistrés avec l’objectif et sa révision. La première clé reste compatible avec `indicator_id`. La création du PDF par pilote est locale au navigateur et utilise les droits de lecture de la matrice et de la politique.
 

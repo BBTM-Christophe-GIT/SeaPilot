@@ -4,7 +4,7 @@ import { KPI_INDICATOR_OPTIONS } from './kpiIndicatorCatalog';
 import { defaultKpiMaturity, type KpiMaturityTask } from './kpiMaturity';
 import { defaultKpiOrganization } from './kpiOrganization';
 import { kpiProcessScores } from './kpiProcessScores';
-import { buildKpiProcessReport, kpiObjectiveIndicatorLines } from './kpiProcessReport';
+import { buildKpiProcessReport, kpiObjectiveIndicatorLines, kpiObjectiveLevelGroups } from './kpiProcessReport';
 import type { RadarReport } from './qhseRadarReport';
 
 const cutoff = '2026-03-10';
@@ -81,11 +81,35 @@ describe('Synthèse annuelle des processus', () => {
     const report = buildKpiProcessReport(scope, cutoff, policy(), radar, indicators, [], undefined, config);
     const safety = report.processes.find(({ id }) => id === 'safety')!;
     expect(safety.objectives).toEqual([
-      { id: 'maturity:formation', taskId: task.id, title: task.task, progress: 50, indicatorId: null, indicatorLabel: null, indicatorValue: null },
-      { id: 'maturity:sans-cible', taskId: 'sans-cible', title: 'Préparer un exercice', progress: 0, indicatorId: null, indicatorLabel: null, indicatorValue: null },
+      { id: 'maturity:formation', taskId: task.id, title: task.task, progress: 50, indicatorId: null, indicatorLabel: null, indicatorValue: null,
+        level: { id: 'level1', index: 0, label: 'Niveau 1' } },
+      { id: 'maturity:sans-cible', taskId: 'sans-cible', title: 'Préparer un exercice', progress: 0, indicatorId: null, indicatorLabel: null, indicatorValue: null,
+        level: { id: '', index: -1, label: 'Sans niveau' } },
     ]);
     expect(safety.maturity).toMatchObject({ level: 1, total: 2, done: 1 });
     expect(JSON.stringify(report)).not.toContain(task.pilot);
+  });
+  it('respecte le premier niveau configuré, puis la position dans la matrice, même si les objectifs arrivent dans un autre ordre', () => {
+    const config = defaultKpiMaturity();
+    config.levels = [config.levels[2], config.levels[0], config.levels[1]];
+    config.levels[0].label = 'Préparation';
+    const organization = defaultKpiOrganization();
+    organization.objectiveProcesses['Cap 203051'] = 'safety';
+    config.tasks = [
+      { ...task, id: 'hors-niveau', goals: [] },
+      { ...task, id: 'audit', goals: ['level1'], objectiveId: 'Cap 20300' },
+      { ...task, id: 'exercice', goals: ['level3'] },
+      { ...task, id: 'formation', goals: ['level1', 'level3'], objectiveId: 'RH32' },
+      { ...task, id: 'autre-processus', processId: 'maintenance' },
+    ];
+    const report = buildKpiProcessReport(scope, cutoff, policy(), radar, indicators, [], organization, config);
+    const safety = report.processes.find(({ id }) => id === 'safety')!;
+    expect(safety.objectives.map(({ id }) => id)).toEqual([
+      'maturity:exercice', 'RH32', 'Cap 20300', 'maturity:hors-niveau', 'Cap 203051',
+    ]);
+    expect(kpiObjectiveLevelGroups(safety.objectives).map(({ label, objectives }) => [label, objectives.length]))
+      .toEqual([['Préparation', 2], ['Niveau 1', 1], ['Sans niveau', 1], ['Autres objectifs', 1]]);
+    expect(report.processes.find(({ id }) => id === 'maintenance')!.objectives[0].level?.label).toBe('Préparation');
   });
   it('rattache une seule fois l’objectif lié au processus de la tâche en conservant le suivi et les objectifs indépendants', () => {
     const data = policy();
@@ -104,6 +128,7 @@ describe('Synthèse annuelle des processus', () => {
     const safety = report.processes.find(({ id }) => id === 'safety')!;
     expect(safety.objectives).toEqual([{
       id: uuid, taskId: task.id, title: 'Objectif 32', progress: 32, indicatorId: 'brevet.urgent', indicatorLabel: 'Urgent', indicatorValue: '3',
+      level: { id: 'level1', index: 0, label: 'Niveau 1' },
     }]);
     expect(report.processes.filter((process) => process !== safety).flatMap((process) => process.objectives))
       .toEqual(original.processes.flatMap((process) => process.objectives).filter(({ id }) => id !== uuid));
