@@ -24,11 +24,13 @@ La préversion de démonstration inclut des liens fictifs, dont un exemple RH su
 
 ## Classement des objectifs dans les KPI
 
+Le [guide du pilotage des processus](kpi-processus.md) décrit le calcul pondéré et la matrice annuelle. La migration `20261224134150_kpi_maturity.sql` ajoute les RPC `kpi_maturity_snapshot` et `kpi_save_maturity`. Chaque campagne a sa révision par société et par année. Les modifications concurrentes exigent une relecture. La matrice est indépendante des suivis de la politique.
+
 L’affectation à un processus KPI classe l’objectif dans le tableau de bord et son rapport sans déplacer l’objectif dans la politique. Elle conserve l’axe stratégique, l’indicateur lié, les suivis et les preuves. Une affectation déjà enregistrée subsiste en cas d’archivage. Seuls les objectifs actifs d’un axe actif de la société peuvent recevoir une nouvelle affectation.
 
 Après `20261224120000_qhse_policy_indicator.sql`, appliquer `20261224121000_kpi_organization.sql`. Les RPC `kpi_organization_snapshot` et `kpi_save_organization` lisent et enregistrent une configuration par société. Les accès directs à la table privée sont interdits. Le module KPI doit être visible pour la lecture et seuls Admin et Direction peuvent enregistrer des modifications. Si la politique est masquée, les affectations d’objectifs sont masquées à la lecture et préservées à l’enregistrement.
 
-Les processus, catégories, affectations et l’ordre de tous les indicateurs sont enregistrés ensemble avec un numéro de révision. La première lecture renvoie une configuration nulle et la révision zéro. La première sauvegarde crée la version partagée. Une révision obsolète exige d’actualiser avant de réessayer. Les tests de `supabase/tests/kpi_organization_test.sql` couvrent ces règles avec cinq identités indépendantes et deux sociétés.
+Les processus, catégories, affectations, cibles, poids et l’ordre des indicateurs sont enregistrés ensemble avec un numéro de révision. La première lecture renvoie une configuration nulle et la révision zéro. La première sauvegarde crée la version partagée. Une révision obsolète exige d’actualiser avant de réessayer. Les tests de `supabase/tests/kpi_organization_test.sql` couvrent ces règles avec cinq identités indépendantes et deux sociétés.
 
 ## Ordre, suppression et icônes
 

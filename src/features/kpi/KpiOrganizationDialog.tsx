@@ -3,9 +3,11 @@ import { useState } from 'react';
 import { AppDialog } from '../../components/AppDialog';
 import type { QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
 import { KPI_INDICATOR_OPTIONS } from './kpiIndicatorCatalog';
-import { resolveObjectiveProcess, type KpiOrganization } from './kpiOrganization';
+import type { KpiProcessReport } from './kpiProcessReport';
+import { kpiAttainment, kpiUnit, targetFor } from './kpiProcessScores';
+import { isKpiTarget, resolveObjectiveProcess, type KpiOrganization, type KpiTarget } from './kpiOrganization';
 
-const tabs = ['Processus', 'Objectifs', 'Catégories', 'Indicateurs'] as const;
+const tabs = ['Processus', 'Objectifs', 'Catégories', 'Indicateurs', 'Cibles et poids'] as const;
 type Tab = typeof tabs[number];
 const catalog = new Map(KPI_INDICATOR_OPTIONS.map((item) => [item.id, item]));
 const normalized = (label: string) => label.trim().toLocaleLowerCase('fr-FR').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -30,12 +32,19 @@ function Move<T>({ label, item, siblings, onMove }: {
   </div>;
 }
 
-export function KpiOrganizationDialog({ organization, policy, onClose, onSave }: {
+const displayNumber = (value: number | null) => value === null ? '' : String(value).replace('.', ',');
+const parseNumber = (raw: string) => /^(?:\d+(?:[,.]\d*)?|[,.]\d+)$/.test(raw.trim())
+  ? Number(raw.trim().replace(',', '.')) : NaN;
+
+export function KpiOrganizationDialog({ organization, policy, report, editTargets, onClose, onSave }: {
+  report?: KpiProcessReport; editTargets?: boolean;
   organization: KpiOrganization; policy?: QhsePolicySnapshot | null;
   onClose: () => void; onSave: (organization: KpiOrganization) => Promise<void>;
 }) {
   const [draft, setDraft] = useState(organization);
-  const [tab, setTab] = useState<Tab>('Processus');
+  const [tab, setTab] = useState<Tab>(editTargets ? 'Cibles et poids' : 'Processus');
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const measures = new Map(report?.processes.flatMap((process) => process.indicators.map((item) => [item.id, item] as const)));
   const [filter, setFilter] = useState('');
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
@@ -56,6 +65,13 @@ export function KpiOrganizationDialog({ organization, policy, onClose, onSave }:
     setError('');
     setDraft({ ...draft, ...patch });
   }
+  function updateTarget(id: string, patch: Partial<KpiTarget>) {
+    change({ targets: { ...draft.targets, [id]: { ...targetFor(draft, id), ...patch } } });
+  }
+  function updateNumber(id: string, field: 'weight' | 'target', raw: string) {
+    setFields({ ...fields, [id + field]: raw });
+    updateTarget(id, { [field]: field === 'target' && !raw.trim() ? null : parseNumber(raw) });
+  }
   async function save() {
     if (busy) return;
     if ([...processes, ...categories].some((item) => !item.label.trim())) {
@@ -64,6 +80,14 @@ export function KpiOrganizationDialog({ organization, policy, onClose, onSave }:
     }
     if (conflict(processes) || grouped.some(({ children }) => conflict(children))) {
       setError('Les noms des processus et ceux des catégories d’un même processus doivent être uniques.');
+      return;
+    }
+    const invalid = indicatorOrder.find((id) => !isKpiTarget(targetFor(draft, id)));
+    if (invalid) {
+      setTab('Cibles et poids');
+      setFilter('');
+      setSearch(catalog.get(invalid)?.label ?? '');
+      setError('Saisissez une cible entre 0 et 1 000 milliards ou laissez-la vide. Le poids doit être compris entre 0 et 1 000.');
       return;
     }
     setBusy(true);
@@ -133,17 +157,18 @@ export function KpiOrganizationDialog({ organization, policy, onClose, onSave }:
           </div>;
         })}</div>
       </>}
-      {(tab === 'Catégories' || tab === 'Indicateurs') && <>
+      {(tab === 'Catégories' || tab === 'Indicateurs' || tab === 'Cibles et poids') && <>
         <p>{tab === 'Catégories' ? 'Déplacer une catégorie transfère tous ses indicateurs. Les flèches changent son ordre dans le processus.'
+          : tab === 'Cibles et poids' ? 'Un minimum récompense les valeurs élevées, un maximum les valeurs basses. Un poids de 2 compte deux fois plus qu’un poids de 1. Une cible vide ou un poids nul exclut la mesure du score. Les réglages s’appliquent à toute la compagnie.'
           : 'Choisissez la catégorie de destination. Les flèches changent l’ordre dans la catégorie.'}</p>
         <div className="kpi-org-filter">
           <select aria-label="Filtrer par processus" value={filter} onChange={(event) => setFilter(event.target.value)}>
             <option value="">Tous les processus</option>{processOptions}
           </select>
-          {tab === 'Indicateurs' && <input type="search" aria-label="Rechercher un indicateur" placeholder="Rechercher un indicateur"
+          {tab !== 'Catégories' && <input type="search" aria-label="Rechercher un indicateur" placeholder="Rechercher un indicateur"
             value={search} onChange={(event) => setSearch(event.target.value)} />}
         </div>
-        {tab === 'Indicateurs' && !shown.some(({ children }) => children.some((category) => perCategory.get(category.id)?.some(matches))) &&
+        {tab !== 'Catégories' && !shown.some(({ children }) => children.some((category) => perCategory.get(category.id)?.some(matches))) &&
           <p>Aucun indicateur pour cette sélection.</p>}
         {shown.map((process) => tab === 'Catégories' ? <section key={process.id}>
           <h3>{process.label}</h3>
@@ -169,6 +194,25 @@ export function KpiOrganizationDialog({ organization, policy, onClose, onSave }:
             <h3>{process.label} · {category.label}</h3>
             <div className="kpi-org-list">{visible.map((id) => {
               const label = catalog.get(id)?.label ?? id;
+              if (tab === 'Cibles et poids') {
+                const rule = targetFor(draft, id);
+                const measure = measures.get(id);
+                const score = kpiAttainment(measure?.numericValue, rule);
+                const unit = kpiUnit(id);
+                return <div className="kpi-target-row" key={id}>
+                  <span>{label}<small>Mesure {measure?.value ?? '—'}{score != null && ' · Atteinte ' + score.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' %'}</small></span>
+                  <label>Sens<select aria-label={'Sens · ' + label} value={rule.direction}
+                    onChange={(event) => updateTarget(id, { direction: event.target.value === 'max' ? 'max' : 'min' })}>
+                    <option value="min">≥ Minimum</option><option value="max">≤ Maximum</option>
+                  </select></label>
+                  <label>Cible {unit}<input aria-label={'Cible · ' + label} inputMode="decimal" placeholder="Sans cible"
+                    value={fields[id + 'target'] ?? displayNumber(rule.target)}
+                    onChange={(event) => updateNumber(id, 'target', event.target.value)} /></label>
+                  <label>Poids<input aria-label={'Poids · ' + label} inputMode="decimal"
+                    value={fields[id + 'weight'] ?? displayNumber(rule.weight)}
+                    onChange={(event) => updateNumber(id, 'weight', event.target.value)} /></label>
+                </div>;
+              }
               return <div className="kpi-org-row" key={id}>
                 <span>{label}</span>
                 <select aria-label={'Catégorie de ' + label} value={category.id}

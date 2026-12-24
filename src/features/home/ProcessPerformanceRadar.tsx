@@ -13,7 +13,7 @@ import { ProcessCriterionBars } from './ProcessCriterionBars';
 import { ExerciseCrewPresence } from './ExerciseCrewPresence';
 import { summarizeProcessPerformance } from './processPerformanceSummary';
 import { useHomeMaintenance } from './homeMaintenance';
-import { homeKpiDetail, useHomeKpi, type HomeKpi } from './homeKpi';
+import { homeKpiDetail, technicalMeasurements, useHomeKpi, useHomeMeasurements, type HomeKpi } from './homeKpi';
 import './processPerformance.css';
 
 interface ProcessPerformanceRadarProps {
@@ -78,8 +78,9 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
   const processes = scopedProcesses.filter((process) => process.key !== 'medicalLogbook');
   if (maradClient) processes.push(maintenance.process);
   const ranked = prioritizeProcesses(processes);
+  const extra = useHomeMeasurements(kpi, entity?.id ?? null);
   const cards = kpi && !comparing && !technicalMode
-    ? kpiProcessScores(kpi.organization, kpi.policy.objectives, kpi.policy.processes, processes) : null;
+    ? kpiProcessScores(kpi.organization, extra ? [...technicalMeasurements(processes), ...extra.values] : []) : null;
   // Keep the configured order, including unrated and newly created processes.
   // Namespace their IDs separately from the dashboard's fixed technical keys.
   const rows = cards?.map((card) => ({
@@ -93,7 +94,7 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
   const selected = focusedProcess || ranked[0];
   const entityPending = entity?.processesLoaded === false;
   const unitsPending = comparing && entities.some((unit) => unit.processesLoaded === false);
-  const loading = !entitiesError && Boolean(entityPending || unitsPending || entitiesLoading);
+  const loading = !entitiesError && Boolean(entityPending || unitsPending || entitiesLoading || (cards && !extra));
   const axes: RadarAxis[] = comparing
     ? units.map((unit) => ({ key: String(unit.id), label: unit.name, score: unit.processesLoaded === false ? null : unit.performance.score }))
     : cards ? rows.map(({ key, label, score }) => ({ key, label, score }))
@@ -156,6 +157,7 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
       </div></div>
       <div className="process-performance-header-actions"><span>Campagne {today.slice(0, 4)}</span>{onRefresh ? <button aria-label="Actualiser la performance des processus" disabled={refreshing || loading} onClick={onRefresh} type="button"><RefreshCw className={refreshing ? 'is-spinning' : ''} size={16} /></button> : null}</div>
     </header>
+    {cards && extra?.failed && <p className="process-unavailable" role="status">Mesures complémentaires indisponibles. Le score utilise les critères techniques accessibles.</p>}
     {cards && kpi?.warnings.length ? <p className="process-unavailable" role="status">{kpi.warnings.join(' ')}</p> : null}
     <div className="process-performance-overview"><div className="process-performance-map" ref={graphicRef}>
       <div className="process-radar-view-heading"><div><strong>{comparing ? 'Performance globale des unités' : focusedProcess ? `Composantes · ${focusedProcess.label}` : cards ? 'Processus KPI' : technicalMode ? 'Détails techniques' : 'Vue globale des processus'}</strong>
@@ -187,11 +189,11 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
     </div></div>
     {selectedCard && kpiDetail && !entityPending && !entitiesError ? <div className={`process-performance-detail is-${tone(selectedCard.score)}`} id={detailId} ref={kpiDetailRef}>
       <header>
-        <div><span className="process-performance-eyebrow">{selectedCard.scoreLabel} · {kpiDetail.objectives.length ? 'Politique de la compagnie' : activeScopeLabel}</span>
+        <div><span className="process-performance-eyebrow">{selectedCard.scoreLabel} · {activeScopeLabel}</span>
           <h3>{selectedCard.label} <span>{scoreLabel(selectedCard.score)}</span></h3>
-          {selectedCard.score === null ? <p>Aucun objectif actif ou critère technique noté sur ce périmètre.</p> : null}
+          {selectedCard.score === null ? <p>Aucune cible mesurable sur ce périmètre.</p> : null}
         </div>
-        <Link className="process-open-module" to={`/modules/kpi?process=${encodeURIComponent(selectedCard.id)}${search.get('preview') === '1' ? '&preview=1' : ''}`}>Voir les indicateurs KPI <ArrowUpRight size={16} /></Link>
+        <Link className="process-open-module" to={`/modules/kpi?process=${encodeURIComponent(selectedCard.id)}${entity ? '&vessel=' + entity.id : ''}${search.get('preview') === '1' ? '&preview=1' : ''}`}>Voir les indicateurs KPI <ArrowUpRight size={16} /></Link>
       </header>
       {kpiDetail.objectives.length ? <div className="process-score-breakdown" aria-label="Objectifs de la politique">
         {kpiDetail.objectives.map((objective) => <div className="process-score-criterion" key={objective.id}>
@@ -260,7 +262,8 @@ export function ProcessPerformanceRadar({ client, roles, personId = null, module
   const contextKey = JSON.stringify([rolesKey, personId, modulesKey, today]);
   const requestKey = requested.contextKey === contextKey ? requested.value : '';
   const allowed = roles.length > 0;
-  const kpi = useHomeKpi(client, contextKey, refreshToken, allowed && !!moduleKeys?.includes('kpi'), !!moduleKeys?.includes('qhsePolicy'));
+  const kpi = useHomeKpi(client, contextKey, refreshToken, allowed && !!moduleKeys?.includes('kpi'), !!moduleKeys?.includes('qhsePolicy'),
+    rolesKey, !!moduleKeys?.includes('humanResources'), today);
 
   useEffect(() => {
     if (!allowed) return;

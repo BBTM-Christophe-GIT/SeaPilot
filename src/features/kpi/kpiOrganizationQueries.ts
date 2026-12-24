@@ -11,7 +11,7 @@ function failure(error: { code?: string }): Error {
   let message = 'Impossible d’accéder à l’organisation des KPI. Réessayez.';
   if (error.code === '42501') message = 'Votre profil ne permet pas cette opération sur les KPI ou les objectifs de la politique.';
   if (error.code === '40001') message = 'L’organisation des KPI a été modifiée entre-temps. Actualisez la page avant de réessayer.';
-  if (error.code === '22023') message = 'Vérifiez les processus, les catégories et les affectations des indicateurs et des objectifs actifs.';
+  if (error.code === '22023') message = 'Vérifiez les processus, les catégories, les cibles, les poids et les affectations des indicateurs et des objectifs actifs.';
   if (error.code === 'PGRST202') message = 'Le paramétrage des KPI nécessite une mise à jour de la base de données.';
   return new Error(message, { cause: error });
 }

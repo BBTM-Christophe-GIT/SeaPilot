@@ -1,49 +1,63 @@
-import type { QhsePolicyObjective, QhsePolicyProcess } from '../qhsePolicy/qhsePolicyModel';
-import { resolveObjectiveProcess, type KpiOrganization } from './kpiOrganization';
+import { defaultKpiTarget, type KpiOrganization, type KpiTarget } from './kpiOrganization';
 
-interface Reading {
-  key: string;
-  score: number | null;
-  criteria: readonly { id: string; score: number | null }[];
+export interface KpiMeasurement {
+  id: string;
+  numericValue?: number | null;
 }
 
-const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+export function targetFor(organization: KpiOrganization, id: string): KpiTarget {
+  return organization.targets?.[id] ?? defaultKpiTarget(id);
+}
 
-/** Shared by the home polygon, annual cards and export. Only normalized scores are comparable. */
-export function kpiProcessScores(organization: KpiOrganization, objectives: readonly QhsePolicyObjective[],
-  axes: readonly QhsePolicyProcess[], readings: readonly Reading[]) {
-  const activeAxes = new Map(axes.filter((item) => !item.archived).map((item) => [item.id, item]));
-  const progress = new Map<string, number[]>();
-  for (const objective of objectives) {
-    const axis = activeAxes.get(objective.processId);
-    if (!axis || objective.archived) continue;
-    const id = resolveObjectiveProcess(organization, objective, axis);
-    const values = progress.get(id) ?? [];
-    values.push(objective.progress);
-    progress.set(id, values);
-  }
+/** Return a percentage, not a ratio. Missing data and disabled targets have no weight. */
+export function kpiAttainment(value: number | null | undefined, { weight, direction, target }: KpiTarget) {
+  if (value == null || !Number.isFinite(value) || target === null || !Number.isFinite(target) || target < 0
+    || !Number.isFinite(weight) || weight <= 0) return null;
+  if (direction === 'max') return value <= target ? 100 : 100 * target / value;
+  if (value >= target) return 100;
+  return target === 0 ? 0 : 100 * Math.max(0, value) / target;
+}
+
+/** One source of truth for the dashboard, process cards and PDF, independent of print selections. */
+export function kpiProcessScores(organization: KpiOrganization, indicators: readonly KpiMeasurement[]) {
+  const values = new Map(indicators.map((item) => [item.id, item.numericValue]));
   const owner = new Map(organization.categories.map((category) => [category.id, category.processId]));
+  const totals = new Map(organization.processes.map(({ id }) => [id, { sum: 0, weight: 0, count: 0, configured: 0 }]));
+  for (const id of organization.indicatorOrder) {
+    const rule = targetFor(organization, id);
+    if (rule.weight <= 0 || rule.target === null) continue;
+    const total = totals.get(owner.get(organization.indicatorCategories[id]) ?? '');
+    if (!total) continue;
+    total.configured++;
+    const score = kpiAttainment(values.get(id), rule);
+    if (score === null) continue;
+    total.sum += rule.weight * score;
+    total.weight += rule.weight;
+    total.count++;
+  }
   return organization.processes.map(({ id, label }) => {
-    const targets = progress.get(id) ?? [];
-    const technical: number[] = [];
-    if (!targets.length) {
-      for (const axis of readings) {
-        if (axis.key === 'medicalLogbook' || axis.score === null) continue;
-        // The register breakdowns are already reflected in their parent criterion.
-        const criteria = axis.criteria.filter((criterion) => !criterion.id.includes(':'));
-        const allocated = criteria.filter((criterion) =>
-          owner.get(organization.indicatorCategories[`radar.${axis.key}.${criterion.id}`]) === id);
-        if (!allocated.length) continue;
-        if (allocated.length === criteria.length) technical.push(axis.score);
-        else {
-          const scores = allocated.flatMap((criterion) => criterion.score ?? []);
-          if (scores.length) technical.push(mean(scores));
-        }
-      }
-    }
-    const values = targets.length ? targets : technical;
-    const score = values.length ? Math.round(mean(values) * 10) / 10 : null;
-    const scoreLabel = targets.length ? 'Avancement des objectifs' : technical.length ? 'Critères techniques' : 'Score indisponible';
+    const { sum, weight, count, configured } = totals.get(id)!;
+    const score = weight > 0 ? Math.round(sum / weight * 10) / 10 : null;
+    const scoreLabel = !configured ? 'Aucune cible active' : !count ? 'Mesures indisponibles'
+      : count + '/' + configured + (configured === 1 ? ' cible mesurée' : ' cibles mesurées');
     return { id, label, score, scoreLabel };
   });
+}
+
+export function kpiUnit(id: string) {
+  if (id.startsWith('radar.') || ['safety.tbt', 'brevet.conformite', 'brevet.turnover', 'brevet.sorties'].includes(id)) return '%';
+  if (/^governance\.(presence|missions|crew|position|recognition)$/.test(id)) return '/ 4';
+  if (/^operations\.(duration|average|call14|call24|standby)$/.test(id) || id === 'safety.hours') return 'h';
+  if (/^environment\.(emitted|baseline|avoided)$/.test(id)) return 'tCO₂e';
+  if (id === 'environment.water' || id === 'environment.fuel') return 'm³';
+  if (id === 'environment.solid') return 'kg';
+  if (id === 'environment.liquid') return 'L';
+  if (id === 'brevet.anciennete' || id === 'hr.averageAge') return 'ans';
+  return '';
+}
+
+export function formatKpiTarget(id: string, rule: KpiTarget) {
+  if (rule.target === null) return 'Sans cible';
+  const unit = kpiUnit(id);
+  return [rule.direction === 'max' ? '≤' : '≥', rule.target.toLocaleString('fr-FR', { maximumFractionDigits: 10 }), unit].filter(Boolean).join(' ');
 }

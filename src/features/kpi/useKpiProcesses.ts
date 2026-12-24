@@ -1,8 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ActionPlanData } from '../actionPlan/actionPlanQueries';
-import { canViewCompanyPerformance, performanceVisibilityAllowed } from '../home/processPerformanceScope';
-import { fetchHrVisibilityRules, getHrFunctionVisibilityKey, normalizeHrFunctionLabel } from '../humanResources/peopleQueries';
+import { canViewCompanyPerformance } from '../home/processPerformanceScope';
+import { authorizedBrevet } from './kpiMeasurements';
 import { fetchQhsePolicySnapshot } from '../qhsePolicy/qhsePolicyQueries';
 import type { QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
 import type { AppShellOutletContext } from '../shell/AppShell';
@@ -10,6 +10,8 @@ import { defaultKpiOrganization, type KpiOrganization } from './kpiOrganization'
 import { fetchKpiOrganization, saveKpiOrganization, type KpiOrganizationSnapshot } from './kpiOrganizationQueries';
 import { buildKpiIndicatorValues } from './kpiIndicatorValues';
 import { buildKpiProcessReport } from './kpiProcessReport';
+import { maturitySummary } from './kpiMaturity';
+import { useKpiMaturity } from './useKpiMaturity';
 import { QHSE_REPORT_CATALOG, type QhseReportId } from './qhseReportCatalog';
 import { fetchQhseReportSnapshot, type QhseReportSnapshot } from './qhseReportData';
 
@@ -21,7 +23,7 @@ interface ProcessSources {
 const hrChapters = new Set<QhseReportId>(['hr-brevets', 'training-plan', 'hr-management', 'hr-age-pyramid']);
 
 export function useKpiProcesses(client: SupabaseClient, snapshot: QhseReportSnapshot | null,
-  context: AppShellOutletContext | undefined, cutoff: string, revision: number, data: ActionPlanData | null) {
+  context: AppShellOutletContext | undefined, cutoff: string, revision: number, data: ActionPlanData | null, year: number) {
   const roles = context?.roles;
   const personId = context?.currentPerson?.id ?? null;
   const modules = useMemo(() => context?.visibleModules?.map((module) => module.key), [context?.visibleModules]);
@@ -30,6 +32,7 @@ export function useKpiProcesses(client: SupabaseClient, snapshot: QhseReportSnap
   const canReadBrevets = Boolean(roles && canViewCompanyPerformance(roles) && modules?.includes('humanResources'));
   const canReadPolicy = Boolean(roles?.length && modules?.includes('qhsePolicy'));
   const organizationKey = JSON.stringify([identity, revision]);
+  const { maturity, saveMaturity } = useKpiMaturity(client, organizationKey, year);
   const [organizationState, setOrganizationState] = useState<{
     client: SupabaseClient; key: string; snapshot: KpiOrganizationSnapshot | null;
   } | null>(null);
@@ -83,15 +86,7 @@ export function useKpiProcesses(client: SupabaseClient, snapshot: QhseReportSnap
     };
     const brevet = async () => {
       if (!canReadBrevets || !roles) return;
-      if (snapshot.hrVisibilityRules === null) throw new Error('Droits RH indisponibles.');
-      const rules = snapshot.hrVisibilityRules ?? await fetchHrVisibilityRules(client);
-      const people = snapshot.people.filter(({ functionLabel }) => normalizeHrFunctionLabel(functionLabel)
-        && performanceVisibilityAllowed(rules, roles, 'function', getHrFunctionVisibilityKey(functionLabel)));
-      const ids = new Set(people.map(({ id }) => id));
-      const canReadDocuments = performanceVisibilityAllowed(rules, roles, 'section', 'documents');
-      const canReadMedical = canReadDocuments && performanceVisibilityAllowed(rules, roles, 'document_type', 'medical_visit');
-      return { people, canReadMedical, hrDocuments: !canReadDocuments ? undefined : snapshot.hrDocuments?.filter(({ personId, categoryKey }) =>
-        (personId === null || ids.has(personId)) && performanceVisibilityAllowed(rules, roles, 'document_type', categoryKey)) };
+      return authorizedBrevet(client, snapshot, roles);
     };
     return {
       async cards(): Promise<ProcessSources> {
@@ -121,11 +116,15 @@ export function useKpiProcesses(client: SupabaseClient, snapshot: QhseReportSnap
     ? buildKpiIndicatorValues({ ...snapshot, radar: sources.radar, brevet: sources.brevet }, { asOfDate: cutoff })
     : null, [snapshot, sources, cutoff]);
   const enriched = useMemo(() => {
-    if (settings === undefined || !snapshot || !sources || !indicators || (canReadPolicy && policy === undefined)) return null;
+    if (settings === undefined || maturity === undefined || !snapshot || !sources || !indicators || (canReadPolicy && policy === undefined)) return null;
     const warnings = [...sources.warnings];
     if (!settings) warnings.push('Organisation indisponible. Le classement par défaut est affiché en lecture seule.');
     if (canReadPolicy && !policy) warnings.push('Les objectifs de la politique sont indisponibles.');
+    if (!maturity) warnings.push('La matrice de maturité est indisponible pour ce périmètre.');
     const kpiProcesses = buildKpiProcessReport(snapshot.scope, cutoff, policy ?? null, sources.radar, indicators, warnings, organization);
+    if (maturity) {
+      for (const process of kpiProcesses.processes) process.maturity = maturitySummary(maturity.config, process.id);
+    }
     // Historical chapters, cards and the Brevets export must use the same permitted roster.
     return {
       ...snapshot, kpiProcesses, brevet: sources.brevet, people: sources.brevet?.people ?? [],
@@ -133,17 +132,34 @@ export function useKpiProcesses(client: SupabaseClient, snapshot: QhseReportSnap
       warnings: !sources.brevet ? [...snapshot.warnings, 'Ressources humaines indisponibles pour ce périmètre.']
         : sources.brevet.hrDocuments ? snapshot.warnings : [...snapshot.warnings, 'Documents RH indisponibles pour ce périmètre.'],
     };
-  }, [snapshot, sources, indicators, policy, canReadPolicy, cutoff, organization, settings]);
+  }, [snapshot, sources, indicators, policy, canReadPolicy, cutoff, organization, settings, maturity]);
   const catalog = useMemo(() => QHSE_REPORT_CATALOG.filter((report) =>
     (!hrChapters.has(report.id) || (canReadBrevets && (!sources || sources.brevet)))
     && (report.id !== 'training-plan' || !sources || sources.brevet?.hrDocuments)
     && (report.id !== 'home-radar' || roles?.length)), [canReadBrevets, roles, sources]);
+  const getProcessHistory = useMemo(() => {
+    let pending: Promise<Record<string, (number | null)[]>> | undefined;
+    return (radar: QhseReportSnapshot['radar']) => {
+      if (!enriched) throw new Error('Aucun historique disponible.');
+      return pending ??= import('./kpiIndicatorHistory').then(({ buildKpiIndicatorHistory }) =>
+        buildKpiIndicatorHistory({ ...enriched, radar }, { asOfDate: cutoff }))
+        .catch((error) => { pending = undefined; throw error; });
+    };
+  }, [enriched, cutoff]);
   const getSnapshot = useCallback(async (ids: QhseReportId[]) => {
     if (!enriched || !loaders) throw new Error('Données du périmètre non disponibles.');
     if (ids.some((id) => hrChapters.has(id)) && !enriched.brevet) throw new Error('Accès aux indicateurs RH indisponible.');
     if (ids.includes('training-plan') && !enriched.brevet?.hrDocuments) throw new Error('Documents RH indisponibles.');
-    return { ...enriched, radar: ids.includes('home-radar') ? await loaders.history() : undefined };
-  }, [enriched, loaders]);
+    const withProcesses = ids.includes('kpi-processes');
+    const radar = ids.includes('home-radar') || withProcesses ? await loaders.history() : undefined;
+    if (!withProcesses) return { ...enriched, radar };
+    const history = await getProcessHistory(radar);
+    const kpiProcesses = { ...enriched.kpiProcesses, processes: enriched.kpiProcesses.processes.map((process) => ({
+      ...process, indicators: process.indicators.map((item) => ({ ...item, history: history[item.id] })),
+    })) };
+    return { ...enriched, kpiProcesses, radar };
+  }, [enriched, loaders, getProcessHistory]);
   return { enriched, catalog, getSnapshot, policy, identity, organization, canOrganize: Boolean(settings?.canEdit),
-    saveOrganization, policyKey: JSON.stringify([policyKey, settings?.revision]), refreshPolicy: () => setPolicyRevision((value) => value + 1) };
+    maturity: settings && maturity, saveMaturity, saveOrganization, policyKey: JSON.stringify([policyKey, settings?.revision, maturity?.revision]),
+    refreshPolicy: () => setPolicyRevision((value) => value + 1) };
 }

@@ -18,6 +18,9 @@ import { applyQhseChartOptions } from './qhseReportTrends';
 
 export interface QhseReportOptions {
   kpiProcessIds?: string[];
+  kpiIndicatorIds?: string[];
+  kpiObjectiveComments?: Record<string, string>;
+  onKpiPage?: (index: number, title: string) => void;
   brevetIds?: string[];
   brevetComment?: string;
   pageTitles?: Record<string, string>;
@@ -96,6 +99,7 @@ export interface QhseContractTarget {
 export interface QhseReportMetric {
   label: string;
   value: string;
+  numericValue?: number | null;
   detail?: string;
   tone?: 'blue' | 'green' | 'orange' | 'red';
 }
@@ -347,7 +351,7 @@ function scopeStart(scope: QhseReportScope): string { return `${scopeYears(scope
 function scopeEnd(scope: QhseReportScope): string { const end = `${scopeYears(scope).at(-1)}-12-31`; const cutoff = scope.cutoffDate || consumptionCutoff({}); return end < cutoff ? end : cutoff; }
 function scopeCalendarDays(scope: QhseReportScope): number { return scopeYears(scope).reduce((sum, year) => sum + daysInYear(year), 0); }
 function metric(label: string, value: string | number, detail = '', tone: QhseReportMetric['tone'] = 'blue'): QhseReportMetric {
-  return { label, value: typeof value === 'number' ? formatNumber(value) : value, detail, tone };
+  return typeof value === 'number' ? { label, value: formatNumber(value), numericValue: value, detail, tone } : { label, value, detail, tone };
 }
 function sourceNote(): string { return 'Données BBTM accessibles à l’utilisateur au moment de la génération.'; }
 function unavailable(title: string, textValue: string): QhseReportNote { return { title, text: textValue, tone: 'warning' }; }
@@ -1164,23 +1168,27 @@ function genderKey(value: string): 'Femmes' | 'Hommes' | 'Non renseigné' {
   if (['m', 'h', 'homme', 'masculin', 'male'].some((item) => normalized === item || normalized.startsWith(item))) return 'Hommes';
   return 'Non renseigné';
 }
+export function workforceAgeMetrics(people: PersonRecord[], at: string) {
+  const withAge = people.map((person) => ({ person, age: ageAt(person.birthDate, at), gender: genderKey(person.sex) }));
+  const known = withAge.filter((item): item is typeof item & { age: number } => item.age !== null);
+  const average = known.length ? known.reduce((sum, item) => sum + item.age, 0) / known.length : null;
+  return { known, average, missingGender: withAge.filter((item) => item.gender === 'Non renseigné').length };
+}
 function buildAgeContent(snapshot: QhseReportSnapshot): QhseReportContent {
   const at = scopeEnd(snapshot.scope);
   const people = snapshot.people.filter((person) => employedAt(person, at));
-  const withAge = people.map((person) => ({ person, age: ageAt(person.birthDate, at), gender: genderKey(person.sex) }));
-  const known = withAge.filter((item): item is typeof item & { age: number } => item.age !== null);
+  const { known, average, missingGender } = workforceAgeMetrics(people, at);
   const groups = [
     { label: '< 25', min: 0, max: 24 }, { label: '25–34', min: 25, max: 34 }, { label: '35–44', min: 35, max: 44 },
     { label: '45–54', min: 45, max: 54 }, { label: '55+', min: 55, max: 119 },
   ];
-  const average = known.length ? known.reduce((sum, item) => sum + item.age, 0) / known.length : 0;
   return {
     summary: `Structure d’âge de l’effectif présent au ${formatDate(scopeEnd(snapshot.scope))}.`,
     metrics: [
       metric('Effectif', people.length, 'Présents en fin de période', 'blue'),
       metric('Âge renseigné', known.length, people.length ? percent((known.length / people.length) * 100) : '—', 'green'),
-      metric('Âge moyen', known.length ? `${formatNumber(average, 1)} ans` : '—', 'Dates de naissance connues', 'blue'),
-      metric('Genre non renseigné', withAge.filter((item) => item.gender === 'Non renseigné').length, 'Aucune extrapolation', 'orange'),
+      { ...metric('Âge moyen', average === null ? '—' : `${formatNumber(average, 1)} ans`, 'Dates de naissance connues', 'blue'), numericValue: average },
+      metric('Genre non renseigné', missingGender, 'Aucune extrapolation', 'orange'),
     ],
     charts: [{
       title: 'Pyramide des âges', kind: 'bar', labels: groups.map((group) => group.label), series: [
@@ -1379,7 +1387,7 @@ export function buildQhseReportContent(report: QhseReportDefinition, input: Qhse
   content.charts = content.charts.map((chart) => applyQhseChartOptions(chart, options));
   if (['hr-management', 'hr-age-pyramid', 'training-plan'].includes(report.id) && (scopeVesselIds(snapshot.scope).length || scopeProjectIds(snapshot.scope).length)) {
     content.notes.push(unavailable('Périmètre RH documenté', 'Les personnes sont sélectionnées uniquement via leurs affectations dans le registre d’exposition HSE de la période. Les personnes sans affectation ne peuvent pas être ventilées par navire/projet ; sélectionner tous les navires et projets pour le bilan entreprise.'));
-    if (!snapshot.people.length) content.metrics = content.metrics.map((m) => ({ ...m, value: '—', detail: 'Aucune affectation RH documentée' }));
+    if (!snapshot.people.length) content.metrics = content.metrics.map((m) => ({ ...m, value: '—', numericValue: null, detail: 'Aucune affectation RH documentée' }));
   }
   if (report.id === 'social-governance' && (scopeVesselIds(snapshot.scope).length || scopeProjectIds(snapshot.scope).length)) {
     content.notes.push(unavailable('Périmètre entreprise', 'Les réponses d’entretien et signalements confidentiels sont agrégés au niveau de l’entreprise ; les filtres navire et projet ne sont pas appliqués à cet indicateur.'));

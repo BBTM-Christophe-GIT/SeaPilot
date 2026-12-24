@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { fetchAdditionalMeasurements } from '../kpi/kpiMeasurements';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +14,7 @@ import { fetchProcessPerformanceDashboard } from './processPerformanceQueries';
 
 vi.mock('./processPerformanceQueries', () => ({ fetchProcessPerformanceDashboard: vi.fn(), invalidateProcessPerformanceCache: vi.fn() }));
 vi.mock('../kpi/kpiOrganizationQueries', () => ({ fetchKpiOrganization: vi.fn() }));
+vi.mock('../kpi/kpiMeasurements', () => ({ fetchAdditionalMeasurements: vi.fn() }));
 vi.mock('../qhsePolicy/qhsePolicyQueries', () => ({ fetchQhsePolicySnapshot: vi.fn() }));
 
 const client = {} as SupabaseClient;
@@ -57,7 +59,7 @@ beforeEach(() => {
 });
 
 describe('home radar and annual KPI process cards', () => {
-  it('keeps new processes, manual order, titles and annual objective scores, even without technical sources', async () => {
+  it('keeps new processes, manual order, titles and annual objective progress, even without technical sources', async () => {
     const config = defaultKpiOrganization();
     config.processes.unshift({ id: 'custom:2026', label: 'Priorités 2026' });
     config.processes[1].label = 'Équipages';
@@ -68,12 +70,29 @@ describe('home radar and annual KPI process cards', () => {
     const axes = await screen.findAllByRole('button', { name: /^Détailler / });
     expect(axes.map((item) => item.getAttribute('aria-label'))).toEqual(config.processes.map(({ label }) => `Détailler ${label}`));
     expect(axes.map((item) => item.querySelector('strong')?.textContent)).toEqual(config.processes.map(({ label }) => label));
-    expect(axes[0]).toHaveTextContent('37,5 %');
+    expect(axes[0]).toHaveTextContent('Non noté');
     expect(axes[1]).toHaveTextContent('Non noté');
     expect(screen.getByRole('progressbar', { name: objective.title })).toHaveAttribute('value', '25');
     expect(screen.queryByText('Objectif archivé')).toBeNull();
     expect(screen.getByRole('link', { name: 'Voir les indicateurs KPI' })).toHaveAttribute('href', '/modules/kpi?process=custom%3A2026&preview=1');
     expect(screen.queryByRole('button', { name: 'Détails techniques' })).toBeNull();
+  });
+
+  it('charge les cibles supplémentaires pour le navire sélectionné et garde le lien vers ce périmètre', async () => {
+    const user = userEvent.setup();
+    const config = defaultKpiOrganization();
+    config.targets['environment.fuel'] = { target: 60, weight: 2, direction: 'max' };
+    vi.mocked(fetchKpiOrganization).mockResolvedValue({ config, revision: 1, canEdit: false });
+    vi.mocked(fetchAdditionalMeasurements).mockImplementation(async (_, ids, _roles, _hr, _today, vessel) =>
+      ids.map((id) => ({ id, numericValue: vessel === 8 ? 50 : 120 })));
+    render(<MemoryRouter><ProcessPerformanceRadar client={client} roles={['admin']} moduleKeys={['kpi']} /></MemoryRouter>);
+    const environment = () => screen.getByRole('button', { name: 'Détailler Environnement' });
+    await waitFor(() => expect(environment()).toHaveTextContent('50 %'));
+    await user.click(screen.getByRole('button', { name: 'Comparer les unités' }));
+    await user.click(within(screen.getByRole('group', { name: 'Sélectionner une unité' })).getByRole('button', { name: /GOURY/ }));
+    await waitFor(() => expect(environment()).toHaveTextContent('100 %'));
+    await user.click(environment());
+    expect(screen.getByRole('link', { name: 'Voir les indicateurs KPI' })).toHaveAttribute('href', '/modules/kpi?process=environment&vessel=8');
   });
 
   it('combines medical compliance and pharmacy once in Santé and keeps scoped technical drill-downs', async () => {
@@ -124,7 +143,7 @@ describe('home radar and annual KPI process cards', () => {
   it('drops all previous KPI data on profile change and uses only the technical radar without KPI access', async () => {
     const { rerender } = render(<MemoryRouter><ProcessPerformanceRadar client={client} roles={['admin']} personId={1}
       moduleKeys={['kpi', 'qhsePolicy']} /></MemoryRouter>);
-    expect(await screen.findByRole('button', { name: 'Détailler Qualité' })).toHaveTextContent('37,5 %');
+    expect(await screen.findByRole('button', { name: 'Détailler Qualité' })).toHaveTextContent('Non noté');
     vi.mocked(fetchProcessPerformanceDashboard).mockResolvedValue({ processes: [safety], entities: [], scopeLabel: 'Mon navire' });
     rerender(<MemoryRouter><ProcessPerformanceRadar client={client} roles={['marin']} personId={2}
       moduleKeys={['qhsePolicy', 'emergencyExercises']} /></MemoryRouter>);
@@ -142,8 +161,9 @@ describe('home radar and annual KPI process cards', () => {
     expect(await screen.findByRole('button', { name: 'Détailler Qualité' })).toHaveTextContent('Non noté');
     expect(screen.getByText(/Organisation indisponible/)).toHaveTextContent('Les objectifs de la politique sont indisponibles.');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Actualiser la performance des processus' }));
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Détailler Qualité' }));
     expect(await screen.findByRole('progressbar', { name: objective.title })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Détailler Qualité' })).toHaveTextContent('37,5 %');
+    expect(screen.getByRole('button', { name: 'Détailler Qualité' })).toHaveTextContent('Non noté');
     expect(screen.queryByText(/Organisation indisponible/)).toBeNull();
   });
 });

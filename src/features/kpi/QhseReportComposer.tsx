@@ -7,6 +7,7 @@ import { composeQhseReport, prepareQhseReport, type PreparedQhseReport } from '.
 import { buildQhseReportArchive, downloadQhseBlob, qhseReportArchiveFileName } from './qhseReportPdf';
 import { QhseGraphOptions } from './QhseGraphOptions';
 import { KpiDialog } from './KpiDialog';
+import { KpiPrintDialog } from './KpiPrintDialog';
 import KpiPdfPreview from './KpiPdfPreview';
 import { qhseGraphAvailability } from './qhseGraphAvailability';
 
@@ -18,7 +19,6 @@ interface Props {
   getSnapshot(ids: QhseReportDefinition['id'][]): Promise<QhseReportSnapshot>;
   snapshot?: QhseReportSnapshot | null;
 }
-const defaults = ['kpi-processes', 'social-safety-1', 'consumption', 'training-plan'];
 const shortTitle = (report: QhseReportDefinition) => report.title.replace(/^(RSE|RH|Opérations) — /, '').replace(/^./, (letter) => letter.toUpperCase());
 
 function reportGroups(reports: Props['reports'], data: QhseReportSnapshot['kpiProcesses']) {
@@ -48,10 +48,9 @@ function reportGroups(reports: Props['reports'], data: QhseReportSnapshot['kpiPr
 }
 
 export function QhseReportComposer({ reports, options: baseOptions, scopeKey, disabled, getSnapshot, snapshot }: Props) {
-  const [reportIds, setReportIds] = useState<string[]>(() => {
-    const initial = reports.filter((r) => defaults.includes(r.id)).map((r) => r.id);
-    return initial.length ? initial : reports.slice(0, 1).map((r) => r.id);
-  });
+  const [reportIds, setReportIds] = useState<string[] | null>(null);
+  const [printScope, setPrintScope] = useState<string | null>(null);
+  const includedIds = useMemo<string[]>(() => reportIds ?? reports.map((r) => r.id), [reportIds, reports]);
   const [activeReport, setActiveReport] = useState<string>(reports.find((r) => r.id === 'kpi-processes')?.id || reports.find((r) => r.id === 'consumption')?.id || reports[0]?.id || '');
   const processes = snapshot?.kpiProcesses;
   const groups = useMemo(() => reportGroups(reports, processes), [reports, processes]);
@@ -65,11 +64,13 @@ export function QhseReportComposer({ reports, options: baseOptions, scopeKey, di
       delete value.brevetComment;
       delete value.radarComments;
       delete value.kpiProcessIds;
+      delete value.kpiIndicatorIds;
+      delete value.kpiObjectiveComments;
     }
     return value;
   }, [settings, scopeKey, baseOptions]);
   const setGraphOptions = (value: QhseReportOptions) => setSettings({ scope: scopeKey, value });
-  const selectedReports = useMemo(() => groups.flatMap(([, items]) => items.filter((r) => reportIds.includes(r.id))), [groups, reportIds]);
+  const selectedReports = useMemo(() => groups.flatMap(([, items]) => items.filter((r) => includedIds.includes(r.id))), [groups, includedIds]);
   const [preparedState, setPreparedState] = useState<{ key: string; selection: string; value: PreparedQhseReport } | null>(null);
   // Exclusions, rather than inclusions, preserve deliberate page choices when graphs are regenerated.
   const [excluded, setExcluded] = useState<{ scope: string; ids: string[] }>({ scope: scopeKey, ids: [] });
@@ -83,7 +84,7 @@ export function QhseReportComposer({ reports, options: baseOptions, scopeKey, di
   const [zipBusy, setZipBusy] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<'selection' | 'preview'>('selection');
   const selectionKey = JSON.stringify([scopeKey, selectedReports.map((r) => r.id)]);
-  const includeProcesses = reportIds.includes('kpi-processes');
+  const includeProcesses = includedIds.includes('kpi-processes');
   const processIds = options.kpiProcessIds ?? processes?.processes.map(({ id }) => id) ?? [];
   const signature = JSON.stringify([selectionKey, options, revision]);
   const currentSignature = useRef(signature);
@@ -126,12 +127,12 @@ export function QhseReportComposer({ reports, options: baseOptions, scopeKey, di
   function togglePage(id: string, checked: boolean) {
     setExcluded((state) => ({ scope: scopeKey, ids: checked ? state.ids.filter((value) => value !== id) : [...(state.scope === scopeKey ? state.ids : []), id] }));
   }
-  function selectProcesses(ids: string[]) {
+  function selectProcesses(ids: string[], printOptions: QhseReportOptions = {}) {
     // The positions of the process pages change with the subset. Leave other chapters untouched.
     const keep = (id: string) => !id.startsWith('kpi-processes:');
     const pageTitles = Object.fromEntries(Object.entries(options.pageTitles ?? {}).filter(([id]) => keep(id)));
     setExcluded((state) => ({ ...state, ids: state.ids.filter(keep) }));
-    setGraphOptions({ ...options, kpiProcessIds: ids, pageTitles });
+    setGraphOptions({ ...options, ...printOptions, kpiProcessIds: ids, pageTitles });
     setPage(1);
   }
   function exportPdf() {
@@ -157,17 +158,24 @@ export function QhseReportComposer({ reports, options: baseOptions, scopeKey, di
   const previewFrame = readyPreview ? <KpiPdfPreview key={readyPreview.url} blob={readyPreview.blob} page={visiblePage} zoom={zoom} fitHeight={expanded ? 840 : 560} /> : <div className="kpi-preview-empty" role="status"><FileText size={32} /><strong>{disabled ? 'En attente des données du périmètre' : !selectedReports.length ? 'Choisissez un rapport' : prepared && !selectedPages.length ? 'Choisissez au moins une page' : error ? 'Aperçu indisponible' : 'Mise en page de votre rapport…'}</strong><span>{error || 'Le PDF affiché ici sera celui téléchargé à l’export.'}</span></div>;
 
   return <section className="qhse-composer" aria-label="Composition du rapport QHSE">
-    <header className="kpi-workshop-head"><div><h2>Composer le rapport</h2><p>Choisissez les rapports, ajustez les graphiques et vérifiez les pages avant export.</p></div><div className="kpi-head-actions"><button className="kpi-button" disabled={disabled || !selectedReports.length} onClick={() => setRevision((r) => r + 1)}><RefreshCw size={15} />Actualiser l’aperçu</button><button className="kpi-button is-primary" disabled={!readyPreview} onClick={exportPdf}><Download size={16} />Exporter {prepared ? selectedPages.length : ''} page{selectedPages.length > 1 ? 's' : ''} en PDF</button></div></header>
+    <header className="kpi-workshop-head"><div><h2>Composer le rapport</h2><p>Choisissez les rapports, ajustez les graphiques et vérifiez les pages avant export.</p></div><div className="kpi-head-actions">
+        {processes && <><button className="kpi-button" disabled={disabled} onClick={() => {
+          setReportIds(['kpi-processes']); setActiveReport('kpi-processes'); setTab('reports'); setPage(1);
+        }}>Processus seuls</button>
+          <button className="kpi-button" disabled={disabled || !includeProcesses} onClick={() => setPrintScope(scopeKey)}>
+            Indicateurs et commentaires
+          </button></>}
+        <button className="kpi-button" disabled={disabled || !selectedReports.length} onClick={() => setRevision((r) => r + 1)}><RefreshCw size={15} />Actualiser l’aperçu</button><button className="kpi-button is-primary" disabled={!readyPreview} onClick={exportPdf}><Download size={16} />Exporter {prepared ? selectedPages.length : ''} page{selectedPages.length > 1 ? 's' : ''} en PDF</button></div></header>
     <div className="kpi-mobile-workshop"><button aria-pressed={mobilePanel === 'selection'} onClick={() => setMobilePanel('selection')}>Sélection et réglages</button><button aria-pressed={mobilePanel === 'preview'} onClick={() => setMobilePanel('preview')}>Aperçu {readyPreview ? `· ${selectedPages.length} page${selectedPages.length > 1 ? 's' : ''}` : ''}</button></div>
     <div className={`kpi-workshop-grid show-${mobilePanel}`}>
       <section className="kpi-panel kpi-report-selection" aria-label="Sélection et réglages du rapport">
         <div className="kpi-tabs" role="tablist" aria-label="Préparation du rapport"><button role="tab" aria-selected={tab === 'reports'} onClick={() => setTab('reports')}>Rapports <span>{reports.length}</span></button><button role="tab" aria-selected={tab === 'pages'} onClick={() => setTab('pages')}>Pages à exporter <span>{prepared ? selectedPages.length : '—'}</span></button></div>
-        {tab === 'reports' ? <><div className="kpi-selection-actions"><span>{selectedReports.length} rapports sélectionnés</span><button onClick={() => setReportIds(reports.map((r) => r.id))}>Tout</button><button onClick={() => setReportIds([])}>Aucun</button></div>
+        {tab === 'reports' ? <><div className="kpi-selection-actions"><span>{selectedReports.length} rapports sélectionnés</span><button onClick={() => setReportIds(null)}>Tout</button><button onClick={() => setReportIds([])}>Aucun</button></div>
           <div className="kpi-report-list">{groups.map(([family, group]) => {
             return group.length ? <fieldset key={family}><legend>{family}</legend>{group.map((report) => <div className={`kpi-report-row${activeReport === report.id ? ' is-active' : ''}`} key={report.id}>
-              <input type="checkbox" aria-label={`Inclure ${report.title}`} checked={reportIds.includes(report.id)} onChange={(event) => {
+              <input type="checkbox" aria-label={`Inclure ${report.title}`} checked={includedIds.includes(report.id)} onChange={(event) => {
                 const checked = event.target.checked;
-                setReportIds((ids) => checked ? [...ids, report.id] : ids.filter((id) => id !== report.id));
+                setReportIds(checked ? [...includedIds, report.id] : includedIds.filter((id) => id !== report.id));
                 if (checked) setActiveReport(report.id);
               }} />
               <button aria-label={`Régler ${report.title}`} aria-pressed={activeReport === report.id} onClick={() => setActiveReport(report.id)} title={report.description}><span>{shortTitle(report)}</span><small>{prepared?.pages.filter((p) => p.reportId === report.id).length || '—'} p.</small><ChevronRight size={14} /></button>
@@ -190,12 +198,12 @@ export function QhseReportComposer({ reports, options: baseOptions, scopeKey, di
             </fieldset>
               : editedReport.id === 'hr-brevets' ? <BrevetOptions value={options} disabled={disabled} onChange={setGraphOptions} canReadMedical={snapshot?.brevet?.canReadMedical} />
               : editedReport.id === 'home-radar' ? <RadarOptions value={options} disabled={disabled} onChange={setGraphOptions}
-                included={reportIds.includes('home-radar')} radar={editing?.radar} />
+                included={includedIds.includes('home-radar')} radar={editing?.radar} />
               : <QhseGraphOptions reportId={editedReport.id} value={options} availability={availability} disabled={disabled} onChange={setGraphOptions} />}
           </div>}
         </> : <><div className="kpi-selection-actions"><span>{prepared ? `${selectedPages.length} / ${prepared.pages.length} pages` : 'Calcul des pages…'}</span><button disabled={!prepared} onClick={() => setExcluded({ scope: scopeKey, ids: [] })}>Toutes les pages</button><button disabled={!prepared} onClick={() => setExcluded({ scope: scopeKey, ids: prepared?.pages.map((p) => p.id) || [] })}>Aucune page</button></div>
           <div className="kpi-physical-pages">{editing ? editing.pages.map((p) => {
-            const original = reports.find((r) => r.id === p.reportId)?.title || p.reportTitle;
+            const original = p.processTitle || reports.find((r) => r.id === p.reportId)?.title || p.reportTitle;
             const checked = excluded.scope !== scopeKey || !excluded.ids.includes(p.id);
             return <div key={p.id} className="kpi-page-choice">
               <label><input type="checkbox" checked={checked} onChange={(e) => togglePage(p.id, e.target.checked)} />
@@ -216,6 +224,8 @@ export function QhseReportComposer({ reports, options: baseOptions, scopeKey, di
       </section>
     </div>
     <div className="kpi-workshop-foot"><span>Filtres communs à la synthèse et aux PDF · numérotation des pages automatique</span><button disabled={disabled || zipBusy || !selectedReports.length} onClick={() => void exportArchive()} title="Tous les rapports cochés, complets, dans des PDF séparés"><Archive size={14} />{zipBusy ? 'Préparation du ZIP…' : 'Rapports complets séparés (.zip)'}</button></div>
+    {printScope === scopeKey && !disabled && processes && <KpiPrintDialog report={processes} options={options}
+      onClose={() => setPrintScope(null)} onApply={(updates) => { selectProcesses(processIds, updates); setPrintScope(null); }} />}
     {expanded && <KpiDialog title="Aperçu du rapport QHSE — agrandi" onClose={() => setExpanded(false)}><div className="kpi-preview-expanded">{previewFrame}</div></KpiDialog>}
   </section>;
 }

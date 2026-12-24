@@ -1,9 +1,10 @@
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { BookOpen, ChartColumn, ChevronDown, Database, FileText, RefreshCw, Settings2 } from 'lucide-react';
+import { BookOpen, ChartColumn, ChevronDown, Database, FileText, ListChecks, RefreshCw, Settings2, Target } from 'lucide-react';
+import { KpiMaturityDialog } from './KpiMaturityDialog';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
 import { fetchActionPlanData, type ActionPlanData } from '../actionPlan/actionPlanQueries';
 import type { AppShellOutletContext } from '../shell/AppShell';
@@ -41,8 +42,11 @@ function ScopeFilter({ label, summary, items, selected, onChange, required = fal
   }}><summary><span>{label}</span><strong>{summary}</strong><ChevronDown size={14} /></summary>
     <fieldset aria-label={`${label} des indicateurs et rapports QHSE`} disabled={disabled}>
       {!required && <label><input type="checkbox" checked={!selected.length} onChange={() => onChange([])} />{label === 'Navires' ? 'Tous les navires' : 'Tous les projets'}</label>}
-      {items.map((item) => <label key={item.id}><input type="checkbox" checked={selected.includes(item.id)} disabled={required && selected.length === 1 && selected[0] === item.id}
-        onChange={(event) => onChange(event.target.checked ? [...selected, item.id] : selected.filter((id) => id !== item.id))} />{item.label}</label>)}
+      {items.map((item) => <div key={item.id} className="kpi-scope-choice"><label><input type="checkbox" checked={selected.includes(item.id)} disabled={required && selected.length === 1 && selected[0] === item.id}
+        onChange={(event) => onChange(event.target.checked ? [...selected, item.id] : selected.filter((id) => id !== item.id))} />{item.label}</label>
+        {required && <button type="button" className="kpi-only" aria-label={'Uniquement ' + item.label}
+          onClick={() => { onChange([item.id]); if (filter.current) filter.current.open = false; }}>Uniquement</button>}
+      </div>)}
       {!items.length && <p>Aucun choix accessible.</p>}
     </fieldset></details>;
 }
@@ -61,7 +65,11 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
   const [data, setData] = useState<ActionPlanData | null>(null);
   const [projects, setProjects] = useState<QhseReportProjectOption[]>([]);
   const [years, setYears] = useState<number[]>([currentYear]);
-  const [vessels, setVessels] = useState<number[]>([]);
+  const [search] = useSearchParams();
+  const [vessels, setVessels] = useState<number[]>(() => {
+    const id = Number(search.get('vessel'));
+    return Number.isSafeInteger(id) && id > 0 ? [id] : [];
+  });
   const [projectIds, setProjectIds] = useState<number[]>([]);
   const [revision, setRevision] = useState(0);
   const [baseLoading, setBaseLoading] = useState(true);
@@ -69,7 +77,7 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
   const [projectError, setProjectError] = useState('');
   const [snapshotState, setSnapshotState] = useState<{ key: string; client: SupabaseClient; snapshot: QhseReportSnapshot; loadedAt: string } | null>(null);
   const [snapshotError, setSnapshotError] = useState<{ key: string; text: string } | null>(null);
-  const [dialog, setDialog] = useState<'definitions' | 'quality' | 'organization' | null>(null);
+  const [dialog, setDialog] = useState<'definitions' | 'quality' | 'organization' | 'targets' | 'maturity' | null>(null);
   const roles = context?.roles;
   const includeHr = Boolean(roles && canViewCompanyPerformance(roles)
     && context?.visibleModules?.some((module) => module.key === 'humanResources'));
@@ -87,6 +95,9 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
     return () => { active = false; };
   }, [effectiveClient, revision, access]);
 
+  const vesselOptions = useMemo(() => [...(data?.vessels ?? [])].sort(compareFleetAssets)
+    .map((v) => ({ id: v.id, label: v.name })), [data]);
+  const invalidVessel = Boolean(data && vessels.some((id) => !vesselOptions.some((v) => v.id === id)));
   const scope = useMemo<QhseReportScope>(() => {
     const period = [...years].sort((a, b) => a - b);
     const vesselNames = data?.vessels.filter((v) => vessels.includes(v.id)).map((v) => v.name) || [];
@@ -97,7 +108,7 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
   }, [years, vessels, projectIds, data, projects, currentYear, cutoff]);
   const scopeKey = `${access}:${revision}:${JSON.stringify(scope)}`;
   useEffect(() => {
-    if (!data || baseLoading) return;
+    if (!data || baseLoading || invalidVessel) return;
     let active = true;
     // Coalesce multi-select clicks; stale responses cannot publish into a new scope.
     const timer = window.setTimeout(() => {
@@ -106,12 +117,12 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
         .catch(() => { if (active) setSnapshotError({ key: scopeKey, text: 'Impossible de lire les données du périmètre. Actualisez pour réessayer.' }); });
     }, 180);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [effectiveClient, data, baseLoading, scope, scopeKey, includeHr, roles]);
+  }, [effectiveClient, data, baseLoading, scope, scopeKey, includeHr, roles, invalidVessel]);
   const snapshot = !baseLoading && snapshotState?.client === effectiveClient && snapshotState.key === scopeKey ? snapshotState.snapshot : null;
-  const error = baseError || (snapshotError?.key === scopeKey ? snapshotError.text : '');
+  const error = baseError || (invalidVessel ? 'Navire inaccessible. Sélectionnez un autre périmètre.' : '') || (snapshotError?.key === scopeKey ? snapshotError.text : '');
   const loading = !error && (baseLoading || !snapshot);
   const options = useMemo(() => ({ asOfDate: cutoff }), [cutoff]);
-  const processes = useKpiProcesses(effectiveClient, snapshot, context, cutoff, revision, data);
+  const processes = useKpiProcesses(effectiveClient, snapshot, context, cutoff, revision, data, scope.year);
   const overview = useMemo(() => processes.enriched ? buildKpiOverview(processes.enriched, options) : null, [processes.enriched, options]);
   const yearOptions = useMemo(() => [...new Set([
     ...Array.from({ length: 6 }, (_, index) => currentYear - index),
@@ -125,6 +136,8 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
       <ModuleRibbonGroup label="Pilotage">
         <ModuleRibbonCommand icon={<RefreshCw />} label="Actualiser" disabled={baseLoading} onClick={() => setRevision((r) => r + 1)} />
         {processes.canOrganize && <ModuleRibbonCommand icon={<Settings2 />} label="Organiser" onClick={() => setDialog('organization')} />}
+        {processes.canOrganize && <ModuleRibbonCommand icon={<Target />} label="Cibles et poids" onClick={() => setDialog('targets')} />}
+        <ModuleRibbonCommand icon={<ListChecks />} label="Maturité" disabled={!processes.maturity} onClick={() => setDialog('maturity')} />
         <ModuleRibbonCommand icon={<ChartColumn />} label="Analyses" onClick={() => jump(analysis.current)} />
         <ModuleRibbonCommand icon={<FileText />} label="Rapport PDF" onClick={() => jump(composer.current)} />
       </ModuleRibbonGroup>
@@ -135,7 +148,7 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
     </ModuleRibbon>
     <section className="sp-filters kpi-filters" aria-label="Périmètre partagé de la synthèse et des rapports">
       <ScopeFilter label="Années" summary={[...years].sort().join(', ')} items={yearOptions} selected={years} onChange={setYears} required />
-      <ScopeFilter label="Navires" summary={vessels.length ? `${vessels.length} sélectionné(s)` : 'Tous les navires'} items={[...(data?.vessels || [])].sort(compareFleetAssets).map((v) => ({ id: v.id, label: v.name }))} selected={vessels} onChange={setVessels} disabled={baseLoading} />
+      <ScopeFilter label="Navires" summary={scope.vesselName || (vessels.length ? `${vessels.length} sélectionné(s)` : 'Tous les navires')} items={vesselOptions} selected={vessels} onChange={setVessels} disabled={baseLoading} />
       <ScopeFilter label="Projets" summary={projectIds.length ? `${projectIds.length} sélectionné(s)` : 'Tous les projets'} items={projects} selected={projectIds} onChange={setProjectIds} disabled={baseLoading || Boolean(projectError)} />
       <span className="kpi-freshness"><strong>{context?.previewMode ? 'Préversion · démonstration' : 'Source : Supabase'}</strong>{snapshot && snapshotState ? `Actualisé à ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).format(new Date(snapshotState.loadedAt))} · arrêté au ${cutoff.split('-').reverse().join('/')}` : loading ? 'Lecture des données…' : 'Données non disponibles'}</span>
     </section>
@@ -149,15 +162,34 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
       <SocialGovernancePanel client={effectiveClient} loading={loading} onSaved={() => setRevision((value) => value + 1)} snapshot={snapshot} year={scope.year} />
     </div>
     <div className="kpi-section" tabIndex={-1} ref={composer}>
+      <section className="sp-filters kpi-filters kpi-export-scope" aria-label="Périmètre du rapport PDF">
+        <strong>Rapport PDF</strong>
+        <label>Année <select aria-label="Année du rapport" value={years.length === 1 ? years[0] : ''}
+          onChange={(event) => setYears([Number(event.target.value)])}>
+          {years.length > 1 && <option value="" disabled>{[...years].sort().join(', ')}</option>}
+          {yearOptions.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}
+        </select></label>
+        <label>Navire <select aria-label="Navire du rapport" value={vessels.length > 1 ? 'multi' : vessels[0] ?? ''}
+          disabled={baseLoading} onChange={(event) => setVessels(event.target.value ? [Number(event.target.value)] : [])}>
+          <option value="">Tous les navires</option>
+          {vessels.length > 1 && <option disabled value="multi">{vessels.length} navires sélectionnés</option>}
+          {vesselOptions.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}
+        </select></label>
+        <span>Filtres partagés avec les cartes{scope.projectNames?.length ? ' · ' + scope.projectNames.join(', ') : ''}</span>
+      </section>
       <QhseReportComposer key={processes.identity} reports={processes.catalog} options={options}
         scopeKey={JSON.stringify([scope, processes.policyKey])} disabled={!processes.enriched || loading || Boolean(error)}
         getSnapshot={processes.getSnapshot} snapshot={processes.enriched} />
     </div>
-    {dialog === 'organization' && processes.canOrganize && <KpiOrganizationDialog key={`dialog:${processes.identity}`}
+    {dialog === 'maturity' && processes.maturity && <KpiMaturityDialog key={JSON.stringify([processes.identity, scope.year])}
+      year={scope.year} config={processes.maturity.config} canEdit={processes.maturity.canEdit} organization={processes.organization}
+      onClose={() => setDialog(null)} onSave={processes.saveMaturity} />}
+    {(dialog === 'organization' || dialog === 'targets') && processes.canOrganize && <KpiOrganizationDialog key={`dialog:${processes.identity}`}
+      editTargets={dialog === 'targets'} report={processes.enriched?.kpiProcesses}
       organization={processes.organization} policy={processes.policy} onClose={() => setDialog(null)} onSave={processes.saveOrganization} />}
-    {dialog && dialog !== 'organization' && <KpiDialog title={dialog === 'definitions' ? 'Définitions et formules' : 'Qualité et couverture des données'} onClose={() => setDialog(null)}>
+    {(dialog === 'quality' || dialog === 'definitions') && <KpiDialog title={dialog === 'definitions' ? 'Définitions et formules' : 'Qualité et couverture des données'} onClose={() => setDialog(null)}>
       {dialog === 'definitions' ? <KpiDefinitions /> : <>
-        <p>Les indicateurs et les PDF partagent le même périmètre. Les actions ouvertes sont une situation à la date d’édition ; les renouvellements RH concernent le mois en cours, indépendamment de l’année analysée.</p>
+        <p>Les indicateurs et les PDF partagent les mêmes filtres. Pour les années passées, les cartes laissent vides les situations sans historique. Les échéances connues restent visibles dans les calendriers.</p>
         {processes.enriched?.kpiProcesses.warnings.map((warning) => <p key={warning}>{warning}</p>)}
         {overview?.warnings.length ? <ul>{overview.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul> : <p>{snapshot ? 'Aucune erreur de lecture signalée. Cela ne certifie pas l’exhaustivité des déclarations.' : 'Les données de ce périmètre ne sont pas encore disponibles.'}</p>}
         <p>Une donnée absente est affichée « — », jamais remplacée par zéro. Les filtres navire/projet ne ventilent pas les historiques entreprise. Les personnes du périmètre sont identifiées par les affectations du registre d’exposition.</p>

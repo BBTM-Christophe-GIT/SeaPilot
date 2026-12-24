@@ -81,5 +81,14 @@ export function buildBrevetReport(input: QhseReportSnapshot, options: QhseReport
       breakdown: buildWorkforceExitBreakdown(people, endsOn, startsOn),
     });
   }
-  return { asOf, sections, message };
+  const { metrics } = dashboard;
+  const numericValues: Record<string, number> = Object.fromEntries(Object.entries({
+    effectif: metrics.activePeople,
+    revalidation: metrics.renewalDue,
+    urgent: metrics.urgent,
+    conformite: metrics.medicalComplianceRate,
+    turnover: periodTurnover.rate,
+    anciennete: metrics.averageTenureYears,
+  }).filter(([id]) => available.includes(id)));
+  return { asOf, sections, message, numericValues };
 }

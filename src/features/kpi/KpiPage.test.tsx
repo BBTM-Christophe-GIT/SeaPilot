@@ -53,7 +53,7 @@ describe('KPI executive workspace', () => {
     expect(pdf.dataset.reports).not.toMatch(/hr-brevets|training-plan|hr-management|hr-age-pyramid/);
     expect(pdf.dataset.processes).not.toContain('Privé');
     expect(pdf.dataset.processes).toContain('"indicatorValue":null');
-    const card = screen.getByRole('button', { name: /^Ressources humaines · 10 %/ });
+    const card = screen.getByRole('button', { name: /^Ressources humaines · 73 %/ });
     card.focus();
     await user.keyboard('{Enter}');
     expect(card).toHaveAttribute('aria-expanded', 'true');
@@ -79,6 +79,21 @@ describe('KPI executive workspace', () => {
     await waitFor(() => expect(reportData.fetchQhseReportSnapshot).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ years: expect.arrayContaining([2024, new Date().getFullYear()]) }), expect.anything(), { includeHr: false }));
     await user.click(screen.getByRole('button', { name: 'Définitions' }));
     expect(screen.getByRole('dialog', { name: 'Définitions et formules' })).toHaveTextContent('les taux annuels ne sont jamais moyennés');
+  });
+  it('reflète dans les cartes le navire et l’année choisis pour le rapport', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><KpiPage client={{} as never} /></MemoryRouter>);
+    const pdf = screen.getByRole('button', { name: 'Atelier PDF' });
+    await waitFor(() => expect(pdf).toBeEnabled());
+    const year = new Date().getFullYear() - 1;
+    await user.selectOptions(screen.getByLabelText('Année du rapport'), String(year));
+    await user.selectOptions(screen.getByLabelText('Navire du rapport'), '1');
+    await waitFor(() => expect(pdf).toBeEnabled());
+    expect(screen.getByRole('heading', { name: 'Processus · ' + year })).toBeVisible();
+    expect(JSON.parse(pdf.dataset.processes!)).toMatchObject({ year, scope: expect.stringContaining('GOURY') });
+    expect(reportData.fetchQhseReportSnapshot).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+      year, years: [year], vesselId: 1, vesselIds: [1],
+    }), expect.anything(), { includeHr: false });
   });
   it('allows retry on connection failure and never leaves export enabled', async () => {
     const user = userEvent.setup(); vi.mocked(actionData.fetchActionPlanData).mockRejectedValueOnce(new Error('offline'));

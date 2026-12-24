@@ -69,6 +69,15 @@ describe('Catalogue des indicateurs par processus', () => {
     expect(readings['operations.call14'].value).toBe('1,5 h');
     expect(readings['operations.incomplete'].value).toBe('1');
     expect(readings['operations.standby'].value).toBeNull();
+    expect(readings['safety.tf'].numericValue).toBe(500);
+    expect(readings['safety.hours'].numericValue).toBe(2_000);
+    expect(readings['environment.fuel'].numericValue).toBe(.5);
+    expect(readings['environment.water'].numericValue).toBe(0);
+    expect(readings['environment.emitted'].numericValue).toBeCloseTo(1.2);
+    expect(readings['operations.standby'].numericValue).toBeNull();
+    expect(readings['operations.call14'].numericValue).toBe(1.5);
+    expect(Object.values(readings).every((item) => item.value === null
+      ? item.numericValue === null : Number.isFinite(item.numericValue))).toBe(true);
   });
 
   it('ne remplace ni les sources manquantes ni les mois absents par un zéro ou un mois précédent', () => {
@@ -81,6 +90,8 @@ describe('Catalogue des indicateurs par processus', () => {
     const readings = byId(data);
     expect(readings['radar.procedures.reviews'].value).toBeNull();
     expect(readings['radar.purchases.workflow'].value).toBe('0 %');
+    expect(readings['radar.purchases.workflow'].numericValue).toBe(0);
+    expect(readings['radar.procedures.reviews'].numericValue).toBeNull();
     expect(readings['radar.medicalLogbook.private']).toBeUndefined();
     expect(readings['radar.maintenance.parts']).toBeUndefined();
     for (const id of ['safety.tf', 'safety.exercises', 'environment.emitted', 'operations.calls', 'governance.discrimination']) {
@@ -112,6 +123,11 @@ describe('Catalogue des indicateurs par processus', () => {
     expect(readings['hr.headcount'].value).toBe('1');
     expect(readings['hr.averageAge'].value).toBe('45 ans');
     expect(readings['training.month'].value).toBe('1');
+    expect(readings['brevet.effectif'].numericValue).toBe(1);
+    expect(readings['brevet.urgent'].numericValue).toBe(0);
+    expect(readings['brevet.revalidation'].numericValue).toBe(1);
+    expect(readings['hr.averageAge'].numericValue).toBe(45);
+    expect(readings['training.month'].numericValue).toBe(1);
     expect(JSON.stringify(readings)).not.toMatch(/Interdit|Confidentiel|Direction/);
     const limited = buildKpiIndicatorValues(data, { brevetIds: ['urgent'] });
     expect(limited.filter(({ reportId }) => reportId === 'hr-brevets').map(({ id }) => id)).toEqual(['brevet.urgent']);
@@ -144,9 +160,44 @@ describe('Catalogue des indicateurs par processus', () => {
     const readings = byId(data);
     expect(readings['governance.reviews'].value).toBe('2');
     expect(readings['governance.crew'].value).toBe('3,5 / 4');
+    expect(readings['governance.crew'].numericValue).toBe(3.5);
+    expect(readings['governance.missions'].numericValue).toBeNull();
     expect(readings['governance.missions'].value).toBeNull();
     expect(readings['governance.proposals'].value).toBe('1');
     expect(JSON.stringify(readings)).not.toContain('Confidentiel');
+  });
+
+  it('garde la précision des quantités et pourcentages avant formatage, sans lire les unités', () => {
+    const data = snapshot();
+    data.reports = [1, 2, 3].map((id) => ({
+      id, reportDate: '2026-03-01', projectId: null, vesselId: 1, projectLabel: '', vesselName: 'Navire',
+    }));
+    data.hseActions = data.reports.map(({ id }) => ({
+      dprId: id, tbtPerformed: id === 1, hseVisitPerformed: false, hseAuditPerformed: false,
+      goodPractices: 0, dangerousSituations: 0, stopWork: 0,
+    }));
+    data.metrics = [{ dprId: 1, fuelConsumedLiters: 1, fuelOnBoardLiters: 0 }];
+    data.portCalls = [{ id: 1, dprId: 1, portName: 'A', arrivalAt: '2026-03-01T04:30:00Z', departureAt: '2026-03-01T04:31:00Z', reasons: [] }];
+    const readings = byId(data);
+    expect(readings['environment.fuel']).toMatchObject({ value: '0 m³', numericValue: .001 });
+    expect(readings['environment.emitted'].numericValue).toBeNull();
+    expect(readings['operations.average'].numericValue).toBeCloseTo(1 / 60, 10);
+    expect(readings['safety.tbt'].numericValue).toBeCloseTo(100 / 3, 10);
+  });
+
+  it('retient le dernier effectif pour une évolution et la moyenne d’âge non arrondie', () => {
+    const data = snapshot();
+    const people = mapPersonRows([1986, 1986, 1985].map((year, id) => ({
+      id: id + 1, hired_on: id ? '2026-03-01' : '2026-01-02', birth_date: year + '-01-01', function_label: 'Matelot',
+    })) as Parameters<typeof mapPersonRows>[0]);
+    data.brevet = { people, hrDocuments: [] };
+    const readings = byId(data);
+    expect(readings['brevet.evolution']).toMatchObject({ value: '1 à 3', numericValue: 3 });
+    expect(readings['brevet.evolution'].detail).toContain('Dernier effectif 3');
+    expect(readings['hr.averageAge'].numericValue).toBeCloseTo(121 / 3, 10);
+    for (const { id, value, numericValue } of Object.values(readings)) {
+      if (value !== null) expect(Number.isFinite(numericValue), id).toBe(true);
+    }
   });
 
   it('ne convertit pas une restriction sur les visites médicales en non-conformité dans les cartes ou le plan de formation', () => {

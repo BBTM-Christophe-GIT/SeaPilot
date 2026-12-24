@@ -4,12 +4,20 @@ import { KPI_INDICATOR_OPTIONS } from './kpiIndicatorCatalog';
 type Process = { id: string; label: string };
 type Category = Process & { processId: string };
 
+export type KpiTarget = {
+  /** null explicitly disables the target, including the default for a radar criterion. */
+  target: number | null;
+  weight: number;
+  direction: 'min' | 'max';
+};
+
 export type KpiOrganization = {
   processes: Process[];
   categories: Category[];
   indicatorCategories: Record<string, string>;
   indicatorOrder: string[];
   objectiveProcesses: Record<string, string>;
+  targets?: Record<string, KpiTarget>;
 };
 
 // The data source stays the same when a user moves a KPI. Only the initial grouping lives here.
@@ -62,7 +70,12 @@ const groups: Array<Process & { categories: Array<[id: string, label: string, in
   ] },
 ];
 
-export function defaultKpiOrganization(): KpiOrganization {
+export function defaultKpiTarget(id: string): KpiTarget {
+  // Radar components already contribute to their parent criterion.
+  return { target: id.startsWith('radar.') && !id.includes(':') ? 100 : null, weight: 1, direction: 'min' };
+}
+
+export function defaultKpiOrganization(): Required<KpiOrganization> {
   const processes = groups.map(({ id, label }) => ({ id, label }));
   const categories: Category[] = [];
   const indicatorCategories: Record<string, string> = {};
@@ -74,12 +87,24 @@ export function defaultKpiOrganization(): KpiOrganization {
       for (const key of indicators) indicatorCategories[key] = id;
     }
   }
-  return { processes, categories, indicatorCategories, indicatorOrder, objectiveProcesses: {} };
+  const targets = Object.fromEntries(indicatorOrder.map((id) => [id, defaultKpiTarget(id)]));
+  return { processes, categories, indicatorCategories, indicatorOrder, objectiveProcesses: {}, targets };
 }
 
 const indicatorIds = new Set(KPI_INDICATOR_OPTIONS.map(({ id }) => id));
 const record = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
+  value !== null && typeof value === 'object' && Object.prototype.toString.call(value) === '[object Object]';
+const withinLimit = (value: unknown, limit: number) =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= limit;
+
+export function isKpiTarget(value: unknown): value is KpiTarget {
+  return record(value) && Object.keys(value).length === 3
+    && Object.hasOwn(value, 'target') && Object.hasOwn(value, 'weight') && Object.hasOwn(value, 'direction')
+    && (value.target === null || withinLimit(value.target, 1e12))
+    && withinLimit(value.weight, 1000)
+    && (value.direction === 'min' || value.direction === 'max');
+}
+
 const labeled = (row: unknown): row is Process => record(row)
   && typeof row.id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(row.id)
   && typeof row.label === 'string' && row.label.trim().length > 0 && row.label.length <= 200;
@@ -97,6 +122,8 @@ export function isKpiOrganizationStructure(value: unknown): value is Pick<KpiOrg
 export function isKpiOrganization(input: unknown): input is KpiOrganization {
   if (!isKpiOrganizationStructure(input) || !record(input.indicatorCategories) || !record(input.objectiveProcesses)
     || !Array.isArray(input.indicatorOrder)) return false;
+  if (input.targets !== undefined && (!record(input.targets)
+    || !Object.entries(input.targets).every(([id, value]) => indicatorIds.has(id) && isKpiTarget(value)))) return false;
   const categories = new Set(input.categories.map(({ id }) => id));
   const processes = new Set(input.processes.map(({ id }) => id));
   return input.indicatorOrder.length === indicatorIds.size && new Set(input.indicatorOrder).size === indicatorIds.size
@@ -109,7 +136,7 @@ export function isKpiOrganization(input: unknown): input is KpiOrganization {
 }
 
 /** On read, preserve the saved order and place KPIs introduced since the last edit. */
-export function normalizeKpiOrganization(input: unknown): KpiOrganization {
+export function normalizeKpiOrganization(input: unknown): Required<KpiOrganization> {
   const defaults = defaultKpiOrganization();
   if (!isKpiOrganizationStructure(input)) return defaults;
   const processes = input.processes.map(({ id, label }) => ({ id, label: label.trim() }));
@@ -137,7 +164,16 @@ export function normalizeKpiOrganization(input: unknown): KpiOrganization {
       if (isQhsePolicyId(id) && typeof processId === 'string' && processIds.has(processId)) objectiveProcesses[id] = processId;
     }
   }
-  return { processes, categories, indicatorCategories, indicatorOrder, objectiveProcesses };
+  const { targets } = defaults;
+  if (record(input.targets)) {
+    for (const [id, value] of Object.entries(input.targets)) {
+      if (!indicatorIds.has(id)) continue;
+      // An absent entry uses the initial default. Never reactivate an explicitly
+      // disabled or damaged entry by falling back to a radar target of 100.
+      targets[id] = isKpiTarget(value) ? { ...value } : { target: null, weight: 1, direction: 'min' };
+    }
+  }
+  return { processes, categories, indicatorCategories, indicatorOrder, objectiveProcesses, targets };
 }
 
 const normalizedName = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '')

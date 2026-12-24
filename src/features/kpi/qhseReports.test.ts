@@ -7,6 +7,8 @@ import {
 import { buildQhseReportPdf, fitImageWithinBox, sanitizeQhsePdfText } from './qhseReportPdf';
 import { maritimeYearSnapshot } from './qhseMaritimeReports';
 import { composeQhseReport, prepareQhseReport } from './qhseReportAssembly';
+import { KPI_INDICATOR_OPTIONS } from './kpiIndicatorCatalog';
+import { buildKpiProcessReport } from './kpiProcessReport';
 
 function emptySnapshot(): QhseReportSnapshot {
   return {
@@ -34,6 +36,74 @@ describe('QHSE report catalog and calculations', () => {
     expect(names[10]).toBe('10-rse-consommations-par-projet-2026-goury.pdf');
   });
 
+  it('fits the complete catalog, direction objectives and comments on seven A4 process pages', async () => {
+    const snapshot = emptySnapshot();
+    const report = QHSE_REPORT_CATALOG.find(({ id }) => id === 'kpi-processes')!;
+    const values = KPI_INDICATOR_OPTIONS.map((item, index) => ({
+      ...item, value: '81 %', detail: 'Source n° ' + (index + 1), numericValue: 81,
+      history: Array.from({ length: 12 }, (_, i) => 70 + i),
+    }));
+    const data = buildKpiProcessReport(snapshot.scope, '2026-12-24', null, undefined, values);
+    snapshot.kpiProcesses = data;
+    expect(data.processes.flatMap((p) => p.indicators)).toHaveLength(KPI_INDICATOR_OPTIONS.length);
+    expect(data.processes.find((p) => p.id === 'safety')?.indicators).toHaveLength(28);
+    for (const process of data.processes) {
+      const { id, label, value } = process.indicators[0];
+      process.objectives.push({ id: process.id, title: 'Suivre les actions de formation', progress: 35,
+        indicatorId: id, indicatorLabel: label, indicatorValue: value });
+    }
+    const onKpiPage = vi.fn();
+    const blob = await buildQhseReportPdf(report, snapshot, { onKpiPage, kpiObjectiveComments:
+      Object.fromEntries(data.processes.map(({ id }) => [id, 'Examiner les écarts chaque trimestre.'])) });
+    const doc = await PDFDocument.load(await blob.arrayBuffer());
+    expect(doc.getPageCount()).toBe(7);
+    expect(onKpiPage.mock.calls).toEqual(data.processes.map(({ label }, i) => [i, label]));
+    for (const [index, page] of doc.getPages().entries()) {
+      const stream = page.node.Contents();
+      if (!(stream instanceof PDFRawStream)) throw new Error('Données du PDF manquantes.');
+      const text = new TextDecoder('windows-1252').decode(decodePDFRawStream(stream).decode());
+      const process = data.processes[index];
+      expect(page.getWidth()).toBeCloseTo(595.28, 1);
+      expect(page.getHeight()).toBeCloseTo(841.89, 1);
+      for (const label of [process.label, 'GOURY', 'Exercice 2026', 'Avancement', '35 %', 'Indicateur associé',
+        'Commentaire · Examiner les écarts', '(Jan)', '(Déc)', '(70)', '(81)', '(Poids)', '(Cible)']) {
+        expect(text).toContain(label);
+      }
+      for (const item of process.indicators) expect(text).toContain('(' + item.detail + ')');
+      expect(text).toContain(process.score === null ? 'Non noté' : 'min. 100 %');
+    }
+  });
+
+  it('keeps global scores but hides excluded values and respects gaps, zeroes and the cut-off date', async () => {
+    const snapshot = emptySnapshot();
+    const report = QHSE_REPORT_CATALOG.find(({ id }) => id === 'kpi-processes')!;
+    snapshot.kpiProcesses = {
+      year: 2026, asOf: '2026-04-30', scope: 'GOURY', warnings: [],
+      processes: [{ id: 'ops', label: 'Escales', score: 76.8, scoreLabel: '2/2 cibles mesurées',
+        maturity: { label: 'Niveau 1', done: 8, total: 14 },
+        objectives: [{ id: 'o', title: 'Réduire les délais', progress: 44, indicatorId: 'duration',
+          indicatorLabel: 'Durée', indicatorValue: '59 h' }],
+        indicators: [
+          { id: 'duration', label: 'Durée', value: '59 h', numericValue: 59, history: [59],
+            detail: 'Accostage', reportId: 'port-call-tracking-v2' },
+          { id: 'count', label: 'Retards', value: '37', numericValue: 37, history: [0, null, 37, null, 493],
+            detail: 'Retards déclarés', target: 9, direction: 'max', weight: 2.5, reportId: 'port-call-tracking-v2' },
+          { id: 'dpr', label: 'DPR', value: '11', numericValue: 11, history: [null, 11],
+            detail: '', reportId: 'port-call-tracking-v2' },
+        ] }],
+    };
+    const blob = await buildQhseReportPdf(report, snapshot, { kpiIndicatorIds: ['count', 'dpr'] });
+    const text = new TextDecoder('windows-1252').decode(await blob.arrayBuffer());
+    for (const label of ['76,8 %', 'Maturité · Niveau 1 · 8/14', 'Hors sélection', 'max. 9', '(2,5)', '(37)']) expect(text).toContain(label);
+    for (const label of ['Durée', '59 h', '(59)', '(493)', 'Accostage', 'Commentaire']) expect(text).not.toContain(label);
+    expect(text.match(/\(0\)/g)).toHaveLength(1);
+    expect(text.match(/\(11\)/g)).toHaveLength(2); // Current reading and a single monthly observation.
+    const objectivesOnly = await buildQhseReportPdf(report, snapshot, { kpiIndicatorIds: [] });
+    const summary = new TextDecoder('windows-1252').decode(await objectivesOnly.arrayBuffer());
+    for (const label of ['Réduire les délais', '76,8 %', 'Aucun indicateur à afficher']) expect(summary).toContain(label);
+    for (const label of ['Durée', '59 h', 'Retards', 'DPR']) expect(summary).not.toContain(label);
+  });
+
   it('paginates the selected processes with the authorised objectives, values, scores and page titles', async () => {
     const snapshot = emptySnapshot();
     snapshot.scope.years = [2025, 2026];
@@ -57,8 +127,11 @@ describe('QHSE report catalog and calculations', () => {
     const report = QHSE_REPORT_CATALOG.find(({ id }) => id === 'kpi-processes')!;
     const prepared = await prepareQhseReport([report], snapshot, {
       kpiProcessIds: ['rh'], pageTitles: { 'kpi-processes:1': 'Tableau des brevets' },
+      kpiObjectiveComments: { o: 'Vérifier la date des formations. '.repeat(450) + 'Fin du commentaire.' },
     });
     expect(prepared.pages.length).toBeGreaterThan(1);
+    expect(prepared.pages[0]).toMatchObject({ processTitle: 'Ressources humaines', reportTitle: 'Ressources humaines' });
+    expect(prepared.pages[1]).toMatchObject({ processTitle: 'Ressources humaines · suite 2', reportTitle: 'Tableau des brevets' });
     const blob = await composeQhseReport(prepared, prepared.pages.map(({ id }) => id));
     const doc = await PDFDocument.load(await blob.arrayBuffer());
     const text = doc.context.enumerateIndirectObjects().flatMap(([, stream]) => stream instanceof PDFRawStream
@@ -66,6 +139,9 @@ describe('QHSE report catalog and calculations', () => {
     expect(text).not.toContain('Escales exclues');
     expect(text).not.toContain('59 h');
     expect(text).toContain('Hors sélection');
+    expect(text).toContain('suite du commentaire');
+    expect(text).toContain('Fin du commentaire.');
+    expect(text.match(/GOURY/g)).toHaveLength(doc.getPageCount());
     expect(text).not.toContain('Exercice 2025');
     for (const value of ['Exercice 2026', '10/09/2026', 'Radar incomplet', '82,5 %', '0 %', 'Anticiper les formations',
       'Brevets urgents · 17', 'Timonier', 'Indicateur RH numéro 59', 'Tableau des brevets']) expect(text).toContain(value);
@@ -76,6 +152,62 @@ describe('QHSE report catalog and calculations', () => {
     const complete = await buildQhseReportPdf(report, snapshot);
     expect(new TextDecoder('windows-1252').decode(await complete.arrayBuffer())).toContain('Durée · 59 h');
     await expect(buildQhseReportPdf(report, snapshot, { kpiProcessIds: ['non autorisé'] })).rejects.toThrow('Aucun processus');
+  });
+
+  it('indexes retained process sheets, custom titles and continuations with their final page numbers', async () => {
+    const snapshot = emptySnapshot();
+    snapshot.kpiProcesses = {
+      year: 2026, asOf: '2026-09-10', scope: 'GOURY', warnings: [],
+      processes: ['Qualité', 'Mobilités', 'Sécurité'].map((label, index) => ({
+        id: String(index), label, score: null, scoreLabel: 'Aucune cible active',
+        objectives: [{ id: String(index), title: 'Revoir le bilan', progress: 5, indicatorLabel: null, indicatorValue: null }],
+        indicators: [],
+      })),
+    };
+    const menu = QHSE_REPORT_CATALOG.find(({ id }) => id === 'menu')!;
+    const report = QHSE_REPORT_CATALOG.find(({ id }) => id === 'kpi-processes')!;
+    const onKpiPage = vi.fn();
+    const prepared = await prepareQhseReport([menu, report], snapshot, {
+      onKpiPage, kpiObjectiveComments: { '0': 'Examiner les textes et procédures. '.repeat(450) },
+      pageTitles: { 'kpi-processes:0': 'Bilan annuel' },
+    });
+    expect(prepared.pages[0].reportId).toBe('menu');
+    expect(onKpiPage).toHaveBeenNthCalledWith(2, 1, 'Qualité');
+    const selected = prepared.pages.filter((p) => p.processTitle !== 'Mobilités');
+    const blob = await composeQhseReport(prepared, selected.map((p) => p.id));
+    const doc = await PDFDocument.load(await blob.arrayBuffer());
+    expect(doc.getPageCount()).toBe(selected.length);
+    const streams = doc.context.enumerateIndirectObjects().flatMap(([, stream]) => stream instanceof PDFRawStream
+      ? [new TextDecoder('windows-1252').decode(decodePDFRawStream(stream).decode())] : []);
+    const index = streams.find((s) => s.includes('Rapports sélectionnés'))!;
+    expect(index).not.toContain('Mobilités');
+    expect(index).toContain('Qualité · suite 2');
+    expect(index).toContain('Bilan annuel');
+    for (const [i, page] of selected.entries()) {
+      if (page.reportId !== 'menu') expect(index).toContain('(' + page.reportTitle + ')');
+      if (i) expect(index).toContain('(' + (i + 1) + ')');
+    }
+  });
+
+  it('retains every process entry in a multi-page index and preserves the selected page count after filtering', async () => {
+    const snapshot = emptySnapshot();
+    snapshot.kpiProcesses = {
+      year: 2026, asOf: '2026-09-10', scope: 'GOURY', warnings: [],
+      processes: Array.from({ length: 46 }, (_, i) => ({
+        id: String(i), label: 'Processus ' + i, score: null, scoreLabel: 'Aucune cible active', objectives: [], indicators: [],
+      })),
+    };
+    const prepared = await prepareQhseReport(QHSE_REPORT_CATALOG.slice(0, 2), snapshot, {});
+    expect(prepared.pages.filter((p) => p.reportId === 'menu').length).toBeGreaterThan(1);
+    for (const pages of [prepared.pages, prepared.pages.filter((p) => p.reportId === 'menu' || p.sourceIndex < 7)]) {
+      const blob = await composeQhseReport(prepared, pages.map((p) => p.id));
+      const doc = await PDFDocument.load(await blob.arrayBuffer());
+      expect(doc.getPageCount()).toBe(pages.length);
+      const index = doc.context.enumerateIndirectObjects().flatMap(([, stream]) => stream instanceof PDFRawStream
+        ? [new TextDecoder('windows-1252').decode(decodePDFRawStream(stream).decode())] : [])
+        .filter((s) => s.includes('(Rapport)')).join('\n');
+      for (const page of pages.filter((p) => p.reportId !== 'menu')) expect(index).toContain('(' + page.reportTitle + ')');
+    }
   });
 
   it('keeps the report logo proportions and removes the product name from PDF copy', () => {

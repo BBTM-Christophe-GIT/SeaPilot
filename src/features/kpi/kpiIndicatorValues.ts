@@ -9,14 +9,22 @@ import {
 import { QHSE_REPORT_CATALOG, type QhseReportId } from './qhseReportCatalog';
 import { buildQhseReportContent, type QhseReportMetric, type QhseReportOptions, type QhseReportSnapshot } from './qhseReportData';
 
-interface Reading { value: string | null; detail: string }
+interface Reading {
+  value: string | null;
+  detail: string;
+  /** Unrounded in the displayed unit. Percentages use 0–100, survey scores use 0–4. */
+  numericValue?: number | null;
+}
 export interface KpiIndicatorValue extends KpiIndicatorOption, Reading {}
 
 const date = (day: string) => day.split('-').reverse().join('/');
-const read = (value: string | null, detail = ''): Reading => ({ value: value === '—' ? null : value, detail });
+const read = (value: string | null, detail = '', numericValue: number | null = null): Reading => ({
+  value: value === '—' ? null : value, detail,
+  numericValue: value !== null && value !== '—' && Number.isFinite(numericValue) ? numericValue : null,
+});
 const number = (value: number | null, detail = '', unit = '', digits = 2) =>
-  read(value === null ? null : formatHrMetric(value, digits) + unit, detail);
-const metric = (item: QhseReportMetric, detail = item.detail) => read(item.value, detail);
+  read(value === null ? null : formatHrMetric(value, digits) + unit, detail, value);
+const metric = (item: QhseReportMetric, detail = item.detail) => read(item.value, detail, item.numericValue);
 type Readings = Record<string, Reading>;
 
 function brevetReadings(snapshot: QhseReportSnapshot, options: QhseReportOptions): Readings {
@@ -24,7 +32,7 @@ function brevetReadings(snapshot: QhseReportSnapshot, options: QhseReportOptions
   if (!snapshot.brevet) return {};
   const selected = BREVET_REPORT_CHOICES.filter(({ id }) => !options.brevetIds || options.brevetIds.includes(id));
   if (!selected.length) return {};
-  const { sections, asOf, message } = buildBrevetReport(snapshot, options);
+  const { sections, asOf, message, numericValues } = buildBrevetReport(snapshot, options);
   const readings: Readings = {};
   const current = 'Au ' + date(asOf);
   for (const { id, label } of selected) {
@@ -39,10 +47,10 @@ function brevetReadings(snapshot: QhseReportSnapshot, options: QhseReportOptions
         const [first, ...others] = section.items;
         if (id === 'turnover') {
           const period = others[0] ?? first;
-          readings[key] = read(period.value, [period.detail, '12 derniers mois · ' + first.value].join(' · '));
+          readings[key] = read(period.value, [period.detail, '12 derniers mois · ' + first.value].join(' · '), numericValues?.[id]);
         } else {
           const detail = others.map(({ label, value }) => label + ' ' + value);
-          readings[key] = read(first.value, [current, first.detail, ...detail].filter(Boolean).join(' · '));
+          readings[key] = read(first.value, [current, first.detail, ...detail].filter(Boolean).join(' · '), numericValues?.[id]);
         }
         break;
       }
@@ -51,7 +59,7 @@ function brevetReadings(snapshot: QhseReportSnapshot, options: QhseReportOptions
         const last = section.points.at(-1);
         const months = section.points.map(({ label, count }) => label + ' ' + count);
         readings[key] = first && last
-          ? read(first.count + ' à ' + last.count, [section.periodLabel, ...months].join(' · '))
+          ? read(first.count + ' à ' + last.count, [section.periodLabel, 'Dernier effectif ' + last.count, ...months].join(' · '), last.count)
           : read(null);
         break;
       }
@@ -66,39 +74,27 @@ function brevetReadings(snapshot: QhseReportSnapshot, options: QhseReportOptions
         break;
       }
       case 'exits':
-        readings[key] = read(formatHrMetric(section.rate.rate) + ' %',
-          [section.rate.departures + ' départ(s)', ...section.breakdown.byContract.map((g) => g.label + ' ' + g.count)].join(' · '));
+        readings[key] = number(section.rate.rate,
+          [section.rate.departures + ' départ(s)', ...section.breakdown.byContract.map((g) => g.label + ' ' + g.count)].join(' · '), ' %', 1);
         break;
     }
   }
   return readings;
 }
 
-/** One year per view. No average of annual rates, carry-forward of missing months or export of individual records. */
-export function buildKpiIndicatorValues(input: QhseReportSnapshot, options: QhseReportOptions = {}): KpiIndicatorValue[] {
+/** Scope the authorized roster before deriving either annual figures or monthly history. */
+export function indicatorScope(input: QhseReportSnapshot, options: QhseReportOptions) {
   const year = input.scope.year;
-  const asOfDate = options.asOfDate || input.scope.cutoffDate || consumptionCutoff();
-  const period = { asOfDate };
-  const snapshot = maritimeYearSnapshot({ ...input, people: input.brevet?.people ?? [], hrDocuments: input.brevet?.hrDocuments }, year, period);
-  const { annual: [annual], renewals, open, overdue } = buildKpiOverview(snapshot, period);
-  const content = (id: QhseReportId) =>
-    buildQhseReportContent(QHSE_REPORT_CATALOG.find((report) => report.id === id)!, snapshot, period);
-  const stock = 'Stock au ' + date(asOfDate);
-  const readings: Readings = {
-    'safety.tf': number(annual.tf, 'Accidents avec arrêt par million d’heures'),
-    'safety.tg': number(annual.tg, 'Jours perdus pour 1 000 h', '', 3),
-    'safety.trir': number(annual.trir, 'Accidents enregistrables par million d’heures'),
-    'safety.far': number(annual.far, 'Décès pour 100 millions d’heures'),
-    'safety.hours': number(annual.hours, annual.reference ? 'Historique annuel officiel' : 'Registre d’exposition', ' h'),
-    'safety.personDays': number(annual.personDays, 'Journées-personnes'),
-    'safety.open': number(open, stock),
-    'safety.overdue': number(overdue, stock),
-    ...brevetReadings(snapshot, { ...options, asOfDate }),
-  };
-  for (const key of ['lostDays', 'tri', 'lti', 'fat', 'lwdc', 'rwc', 'mtc', 'fac', 'nearMiss', 'observations', 'commuting'] as const) {
-    readings['safety.' + key] = number(annual.available ? annual[key] : null, 'Registre HSE');
-  }
+  const cutoff = options.asOfDate || input.scope.cutoffDate || consumptionCutoff();
+  const asOfDate = cutoff < `${year}-12-31` ? cutoff : `${year}-12-31`;
+  const observed = cutoff.startsWith(`${year}-`);
+  const snapshot = maritimeYearSnapshot({ ...input, people: input.brevet?.people ?? [], hrDocuments: input.brevet?.hrDocuments }, year, { asOfDate });
+  return { snapshot, asOfDate, cutoff, observed };
+}
 
+/** DPR measures use exactly the same raw amounts and units for a single month and for the year. */
+export function dprIndicatorReadings(snapshot: QhseReportSnapshot, period: QhseReportOptions): Readings {
+  const readings: Readings = {};
   // Distinguish an empty declaration from a missing register. Keep incompatible waste units separate.
   if (snapshot.reports.length) {
     const { exercises, tbt } = preventionIndicators(snapshot);
@@ -114,6 +110,8 @@ export function buildKpiIndicatorValues(input: QhseReportSnapshot, options: Qhse
       readings['environment.' + key] = number(waste.length ? waste.reduce((sum, row) => sum + row.quantity, 0) : null,
         'Quantités déclarées', ' ' + unit);
     }
+  }
+  if (snapshot.reports.length || snapshot.portCalls.length) {
     const { count, duration, average, incomplete, categories } = portCallIndicators(snapshot, period);
     readings['operations.calls'] = metric(count);
     readings['operations.duration'] = metric(duration, 'Escales complètes');
@@ -123,6 +121,33 @@ export function buildKpiIndicatorValues(input: QhseReportSnapshot, options: Qhse
       const row = categories.find((item) => item.key === category);
       if (row) readings['operations.' + key] = number(row.average, row.timed + ' durée(s) complète(s)', ' h');
     }
+  }
+  return readings;
+}
+
+/** One year per view. No average of annual rates, carry-forward of missing months or export of individual records. */
+export function buildKpiIndicatorValues(input: QhseReportSnapshot, options: QhseReportOptions = {}): KpiIndicatorValue[] {
+  const year = input.scope.year;
+  const { snapshot, asOfDate, cutoff, observed } = indicatorScope(input, options);
+  const period = { asOfDate };
+  const { annual: [annual], renewals, open, overdue } = buildKpiOverview(snapshot, { asOfDate: cutoff });
+  const content = (id: QhseReportId) =>
+    buildQhseReportContent(QHSE_REPORT_CATALOG.find((report) => report.id === id)!, snapshot, period);
+  const stock = 'Stock au ' + date(asOfDate);
+  const readings: Readings = {
+    'safety.tf': number(annual.tf, 'Accidents avec arrêt par million d’heures'),
+    'safety.tg': number(annual.tg, 'Jours perdus pour 1 000 h', '', 3),
+    'safety.trir': number(annual.trir, 'Accidents enregistrables par million d’heures'),
+    'safety.far': number(annual.far, 'Décès pour 100 millions d’heures'),
+    'safety.hours': number(annual.hours, annual.reference ? 'Historique annuel officiel' : 'Registre d’exposition', ' h'),
+    'safety.personDays': number(annual.personDays, 'Journées-personnes'),
+    'safety.open': number(open, stock),
+    'safety.overdue': number(overdue, stock),
+    ...brevetReadings(snapshot, { ...options, asOfDate }),
+    ...dprIndicatorReadings(snapshot, period),
+  };
+  for (const key of ['lostDays', 'tri', 'lti', 'fat', 'lwdc', 'rwc', 'mtc', 'fac', 'nearMiss', 'observations', 'commuting'] as const) {
+    readings['safety.' + key] = number(annual.available ? annual[key] : null, 'Registre HSE');
   }
 
   if (snapshot.brevet && snapshot.people.length && !snapshot.warnings.some((warning) => warning.startsWith('Ressources humaines'))) {
@@ -165,6 +190,12 @@ export function buildKpiIndicatorValues(input: QhseReportSnapshot, options: Qhse
       }
     }
   }
+  // The current state of a dossier or action has no historical archive.
+  if (!observed) {
+    for (const id of ['safety.open', 'safety.overdue', 'brevet.revalidation', 'brevet.urgent', 'brevet.conformite', 'training.undated', 'training.month']) {
+      if (readings[id]) readings[id] = read(null, 'État non archivé pour cette année');
+    }
+  }
   return KPI_INDICATOR_OPTIONS.flatMap((indicator) => {
     if (indicator.processKey === 'humanResources' && indicator.reportId !== 'home-radar' && !snapshot.brevet) return [];
     if (snapshot.brevet?.canReadMedical === false
@@ -172,6 +203,6 @@ export function buildKpiIndicatorValues(input: QhseReportSnapshot, options: Qhse
     const reading = readings[indicator.id];
     // Optional chapters only expose the selected, authorized indicators.
     if (!reading && (indicator.reportId === 'hr-brevets' || indicator.reportId === 'home-radar')) return [];
-    return [{ ...indicator, ...(reading ?? read(null, 'Données indisponibles')) }];
+    return [{ ...indicator, ...(asOfDate < `${year}-01-01` ? read(null, 'Année à venir') : reading ?? read(null, 'Données indisponibles')) }];
   });
 }

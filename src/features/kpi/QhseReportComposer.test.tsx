@@ -70,12 +70,37 @@ describe('QHSE report workshop', () => {
     const rh = settings.getByRole('checkbox', { name: 'Ressources humaines' });
     expect(rh).toBeChecked();
     expect(settings.getByText('Compétences')).toBeVisible();
-    expect(within(screen.getByRole('group', { name: 'Ressources humaines' })).getByRole('checkbox', { name: /Inclure RH/ })).not.toBeChecked();
+    expect(within(screen.getByRole('group', { name: 'Ressources humaines' })).getByRole('checkbox', { name: /Inclure RH/ })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Processus seuls' }));
     await user.click(settings.getByRole('checkbox', { name: 'Opérations' }));
     expect(rh).toBeDisabled();
     await waitFor(() => expect(assembly.prepareQhseReport).toHaveBeenLastCalledWith([parameters.reports[0]], {},
       expect.objectContaining({ kpiProcessIds: ['rh'] }), expect.any(Function)));
     expect(parameters.getSnapshot).toHaveBeenLastCalledWith(['kpi-processes']);
+  });
+  it('choisit les indicateurs et les commentaires du PDF sans les reporter sur un autre navire', async () => {
+    const user = userEvent.setup();
+    const parameters = props('kpi-processes');
+    const snapshot = emptySnapshot();
+    snapshot.kpiProcesses = {
+      year: 2026, asOf: '2026-09-10', scope: 'Flotte', warnings: [], processes: [
+        { id: 'ops', label: 'Opérations', score: 50, scoreLabel: '1/1 cible mesurée',
+          objectives: [{ id: 'obj', title: 'Suivre les achats', progress: 5, indicatorLabel: null, indicatorValue: null }],
+          indicators: [{ id: 'fuel', label: 'Consommation', value: '12', detail: '', reportId: 'consumption' }] },
+      ],
+    };
+    vi.mocked(assembly.prepareQhseReport).mockResolvedValue(preparedPages('kpi-processes', 1));
+    const { rerender } = render(<QhseReportComposer {...parameters} snapshot={snapshot} />);
+    await user.click(screen.getByRole('button', { name: 'Indicateurs et commentaires' }));
+    await user.click(screen.getByRole('checkbox', { name: /Consommation/ }));
+    await user.type(screen.getByLabelText('Commentaire · Suivre les achats'), 'À revoir');
+    await user.click(screen.getByRole('button', { name: 'Appliquer au PDF' }));
+    await waitFor(() => expect(assembly.prepareQhseReport).toHaveBeenLastCalledWith(parameters.reports, {},
+      expect.objectContaining({ kpiIndicatorIds: [], kpiObjectiveComments: { obj: 'À revoir' } }), expect.any(Function)));
+    rerender(<QhseReportComposer {...parameters} snapshot={snapshot} scopeKey="GOURY" />);
+    await user.click(screen.getByRole('button', { name: 'Indicateurs et commentaires' }));
+    expect(screen.getByRole('checkbox', { name: /Consommation/ })).toBeChecked();
+    expect(screen.getByLabelText('Commentaire · Suivre les achats')).toHaveValue('');
   });
   it('follows the configured order of processes and categories and offers a shared chapter only once', async () => {
     const snapshot = emptySnapshot();
@@ -102,7 +127,7 @@ describe('QHSE report workshop', () => {
     expect(screen.getAllByRole('checkbox', { name: /Inclure RH — brevets/ })).toHaveLength(1);
     expect(within(screen.getByRole('group', { name: 'Rapports transversaux' })).getByRole('checkbox', { name: /Inclure RH — brevets/ })).toBeVisible();
     await waitFor(() => expect(parameters.getSnapshot).toHaveBeenLastCalledWith([
-      'kpi-processes', 'consumption', 'social-safety-1', 'training-plan',
+      'kpi-processes', 'consumption', 'social-safety-1', 'training-plan', 'hr-brevets',
     ]));
   });
   it('does not offer the medical diagram to a user lacking that permission', () => {

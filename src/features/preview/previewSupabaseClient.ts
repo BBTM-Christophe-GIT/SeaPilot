@@ -12,6 +12,7 @@ import { PLANNING_OUT_OF_PROJECT_SOURCE, planningOutOfProjectTitle } from '../pl
 import { calculatePlanningSedentaryLeaveAccrued, getPlanningLeaveRightsRange, validatePlanningLeaveCounterPeriod, validatePlanningLeaveRightsPeriod, validatePlanningSedentaryLeavePeriod } from '../planning/planningAbsenceBalance';
 import { QHSE_POLICY_ATTACHMENT_MIME_TYPES } from '../qhsePolicy/qhsePolicyAttachments';
 import { isKpiOrganization, type KpiOrganization } from '../kpi/kpiOrganization';
+import { defaultKpiMaturity, isKpiMaturity, isKpiMaturityYear, type KpiMaturity } from '../kpi/kpiMaturity';
 import { isQhsePolicyId, isQhsePolicyIndicatorId, type QhsePolicyOwnerKind } from '../qhsePolicy/qhsePolicyModel';
 import { normalizeQhsePolicyAxisIconKey, resolveQhsePolicyAxisIcon } from '../qhsePolicy/qhsePolicyIcons';
 import { DEFAULT_PROCEDURE_TAGS } from '../procedures/procedureTagCatalogue';
@@ -167,6 +168,20 @@ const previewQhsePolicy = {
 };
 const previewQhseUploads = new Map<string, { id: string; objectiveId: string; path: string; fileName: string; mimeType: string; sizeBytes: number; createdAt: number; finalized: boolean; blob?: Blob; url?: string }>();
 const previewKpiOrganization: { config: KpiOrganization | null; revision: number } = { config: null, revision: 0 };
+const previewMaturity = new Map<number, { config: KpiMaturity; revision: number }>([
+  [2026, { revision: 1, config: {
+    ...defaultKpiMaturity(),
+    pilots: ['Équipe Démo', 'Atelier Démo'],
+    tasks: [
+      { id: 'demo-1', processId: 'quality', section: 'Scénario fictif', category: 'Documentation',
+        task: 'Préparer un guide de démonstration', pilot: 'Équipe Démo', goals: ['level1', 'level2'], done: ['level1'] },
+      { id: 'demo-2', processId: 'quality', section: 'Scénario fictif', category: 'Documentation',
+        task: 'Organiser une relecture du guide fictif', pilot: 'Équipe Démo', goals: ['level1'], done: ['level1'] },
+      { id: 'demo-3', processId: 'maintenance', section: 'Atelier fictif', category: 'Matériel',
+        task: 'Étiqueter le matériel de démonstration', pilot: 'Atelier Démo', goals: ['level1'], done: [] },
+    ],
+  } }],
+]);
 
 const PREVIEW_STCW_SHORT_FILE_NAMES: Partial<Record<number, string>> = {
   15: 'CRO',
@@ -2856,6 +2871,21 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     } catch (error) {
       return createPreviewQuery({ data: null, error: { code: '22023', message: error instanceof Error ? error.message : 'Droits invalides.' } });
     }
+  }
+  if (functionName === 'kpi_maturity_snapshot' || functionName === 'kpi_save_maturity') {
+    const year = args.p_year;
+    if (!isKpiMaturityYear(year)) return createPreviewQuery({ data: null, error: { code: '22023', message: 'Année invalide.' } });
+    const current = previewMaturity.get(year) ?? { config: null, revision: 0 };
+    if (functionName === 'kpi_maturity_snapshot') {
+      return createPreviewQuery({ data: { ...structuredClone(current), can_edit: true }, error: null });
+    }
+    if (args.p_expected_revision !== current.revision) {
+      return createPreviewQuery({ data: null, error: { code: '40001', message: 'Révision obsolète.' } });
+    }
+    if (!isKpiMaturity(args.p_config)) return createPreviewQuery({ data: null, error: { code: '22023', message: 'Matrice invalide.' } });
+    const revision = current.revision + 1;
+    previewMaturity.set(year, { config: structuredClone(args.p_config), revision });
+    return createPreviewQuery({ data: revision, error: null });
   }
   if (functionName === 'kpi_organization_snapshot') {
     return createPreviewQuery({ data: { ...structuredClone(previewKpiOrganization), can_edit: true }, error: null });

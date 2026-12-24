@@ -63,7 +63,8 @@ begin
     raise exception 'KPI_REVISION_CHANGED' using errcode = '40001';
   end if;
   if jsonb_typeof(p_config) is distinct from 'object'
-    or p_config - array['processes','categories','indicatorCategories','indicatorOrder','objectiveProcesses'] <> '{}'
+    or p_config - array['processes','categories','indicatorCategories','indicatorOrder','objectiveProcesses','targets'] <> '{}'
+    or (p_config ? 'targets' and jsonb_typeof(p_config->'targets') is distinct from 'object')
     or jsonb_typeof(p_config->'processes') is distinct from 'array'
     or jsonb_typeof(p_config->'categories') is distinct from 'array'
     or jsonb_typeof(p_config->'indicatorOrder') is distinct from 'array'
@@ -71,6 +72,28 @@ begin
     or jsonb_typeof(p_config->'objectiveProcesses') is distinct from 'object' then
     raise exception 'KPI_INVALID_CONFIG' using errcode = '22023';
   end if;
+
+  -- Clients predating targets must not reset saved thresholds, weights or exclusions.
+  if not (p_config ? 'targets') and current_row.config ? 'targets' then
+    p_config := jsonb_set(p_config, '{targets}', current_row.config->'targets');
+  end if;
+  for assignment in select key, value from jsonb_each(p_config->'targets') loop
+    item := assignment.value;
+    if not (assignment.key = any(indicator_ids)) or jsonb_typeof(item) <> 'object'
+      or not (item ?& array['target','weight','direction'])
+      or item - array['target','weight','direction'] <> '{}'
+      or jsonb_typeof(item->'target') not in ('number','null')
+      or jsonb_typeof(item->'weight') <> 'number'
+      or jsonb_typeof(item->'direction') <> 'string'
+      or item->>'direction' not in ('min','max') then
+      raise exception 'KPI_INVALID_TARGET' using errcode = '22023';
+    end if;
+    -- Null disables the target. Zero remains a valid threshold or weight.
+    if (item->>'target')::numeric not between 0 and 1000000000000
+      or (item->>'weight')::numeric not between 0 and 1000 then
+      raise exception 'KPI_INVALID_TARGET' using errcode = '22023';
+    end if;
+  end loop;
 
   for item in select value from jsonb_array_elements(p_config->'processes') loop
     if jsonb_typeof(item) <> 'object' or item - array['id','label'] <> '{}'

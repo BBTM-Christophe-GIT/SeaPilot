@@ -12,6 +12,9 @@ export const REPORT_MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'ju
 const n = (value: number | null, digits = 2) => value === null ? '—' : new Intl.NumberFormat('fr-FR', { maximumFractionDigits: digits }).format(value);
 const normalized = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const metric = (label: string, value: string, detail = '') => ({ label, value, detail });
+const quantity = (label: string, numericValue: number | null, unit = '', detail = '', digits = 2) => ({
+  ...metric(label, numericValue === null ? '—' : n(numericValue, digits) + unit, detail), numericValue,
+});
 const note = (title: string, text: string) => ({ title, text, tone: 'warning' as const });
 const base = (summary: string, sources: string[]): QhseReportContent => ({ summary, metrics: [], charts: [], tables: [], notes: [], sources });
 const ids = (multiple: number[] | undefined, single: number | null | undefined) => multiple?.length ? multiple : single ? [single] : [];
@@ -169,8 +172,8 @@ export function preventionIndicators(snapshot: QhseReportSnapshot) {
   const talks = snapshot.hseActions.filter((h) => h.tbtPerformed).length;
   return {
     hseIds,
-    exercises: metric('Exercices déclarés', n(snapshot.exercises.length)),
-    tbt: metric('TBT / DPR renseignés', hseIds.size ? `${n(talks / hseIds.size * 100, 1)} %` : '—', `${talks} / ${hseIds.size} DPR avec rubrique HSE`),
+    exercises: quantity('Exercices déclarés', snapshot.exercises.length),
+    tbt: quantity('TBT / DPR renseignés', hseIds.size ? talks / hseIds.size * 100 : null, ' %', `${talks} / ${hseIds.size} DPR avec rubrique HSE`, 1),
   };
 }
 
@@ -202,10 +205,10 @@ export function environmentIndicators(snapshot: QhseReportSnapshot) {
   return {
     solids, liquids, waterRows, fuelRows, missingFactor: !carbon,
     baseline: carbon && fuelRows.length ? carbon.baseline : null,
-    water: metric('Eau avitaillée', waterRows.length ? `${n(water)} m³` : '—'),
-    fuel: metric('Fuel consommé', fuelRows.length ? `${n(fuel)} m³` : '—', 'DPR : litres / 1 000'),
-    emitted: metric('GES avec XBEE · estimés', carbon && fuelRows.length ? `${n(carbon.emitted)} tCO₂e` : '—'),
-    avoided: metric('Réduction estimée', carbon && fuelRows.length ? `${n(carbon.baseline - carbon.emitted)} tCO₂e` : '—'),
+    water: quantity('Eau avitaillée', waterRows.length ? water : null, ' m³'),
+    fuel: quantity('Fuel consommé', fuelRows.length ? fuel : null, ' m³', 'DPR : litres / 1 000'),
+    emitted: quantity('GES avec XBEE · estimés', carbon && fuelRows.length ? carbon.emitted : null, ' tCO₂e'),
+    avoided: quantity('Réduction estimée', carbon && fuelRows.length ? carbon.baseline - carbon.emitted : null, ' tCO₂e'),
   };
 }
 
@@ -235,10 +238,10 @@ export function trainingIndicators(snapshot: QhseReportSnapshot, options: QhseRe
     d.personId !== null && personIds.has(d.personId) && d.categoryKey === 'medical_visit' && d.expiresOn.startsWith(String(year)));
   return {
     cutoff, people, due, medical,
-    renewals: metric('Renouvellements à anticiper', n(due.length), `Échéances ${year} · documents connus`),
-    affected: metric('Collaborateurs concernés', n(new Set(due.map((d) => d.personId)).size)),
-    visits: medical && metric('Visites médicales à échéance', n(medical.length), 'Dénombrement uniquement'),
-    undated: metric('Sans date d’échéance', n(documents.filter((d) => !d.expiresOn).length), 'Pas forcément soumis à renouvellement'),
+    renewals: quantity('Renouvellements à anticiper', due.length, '', `Échéances ${year} · documents connus`),
+    affected: quantity('Collaborateurs concernés', new Set(due.map((d) => d.personId)).size),
+    visits: medical && quantity('Visites médicales à échéance', medical.length, '', 'Dénombrement uniquement'),
+    undated: quantity('Sans date d’échéance', documents.filter((d) => !d.expiresOn).length, '', 'Pas forcément soumis à renouvellement'),
   };
 }
 
@@ -279,10 +282,10 @@ export function portCallIndicators(snapshot: QhseReportSnapshot, options: QhseRe
   });
   return {
     cutoff, calls, completed, categories,
-    count: metric('Escales renseignées', n(calls.length), `${completed.length} durées complètes`),
-    duration: metric('Durée cumulée', completed.length ? `${n(total)} h` : '—'),
-    average: metric('Durée moyenne', completed.length ? `${n(total / completed.length)} h` : '—'),
-    incomplete: metric('Escales incomplètes', n(calls.length - completed.length)),
+    count: quantity('Escales renseignées', calls.length, '', `${completed.length} durées complètes`),
+    duration: quantity('Durée cumulée', completed.length ? total : null, ' h'),
+    average: quantity('Durée moyenne', completed.length ? total / completed.length : null, ' h'),
+    incomplete: quantity('Escales incomplètes', calls.length - completed.length),
   };
 }
 

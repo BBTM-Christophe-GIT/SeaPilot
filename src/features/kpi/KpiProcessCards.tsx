@@ -6,6 +6,7 @@ import type { QhsePolicyObjective, QhsePolicyObjectiveDraft, QhsePolicySnapshot 
 import { ObjectiveEditor } from '../qhsePolicy/QhsePolicyPage';
 import { qhsePolicyError, qhsePolicyPercent } from '../qhsePolicy/qhsePolicyPresentation';
 import { saveQhsePolicyObjective } from '../qhsePolicy/qhsePolicyQueries';
+import { formatKpiTarget, kpiAttainment } from './kpiProcessScores';
 import type { KpiOrganization } from './kpiOrganization';
 import type { KpiProcess, KpiProcessReport } from './kpiProcessReport';
 const icons = new Map([
@@ -18,6 +19,15 @@ interface Editor {
   processId: string;
   objective?: QhsePolicyObjective;
   initialIndicatorId?: string;
+}
+
+function TargetDetail({ item }: { item: KpiProcess['indicators'][number] }) {
+  if (item.target == null || item.weight == null || !item.direction) return <small>Sans cible</small>;
+  const rule = { target: item.target, direction: item.direction, weight: item.weight };
+  const achievement = kpiAttainment(item.numericValue, rule);
+  return <small className="kpi-target-detail">Cible {formatKpiTarget(item.id, rule)} · Poids {item.weight.toLocaleString('fr-FR')}
+    {achievement !== null && ' · Atteinte ' + qhsePolicyPercent(achievement)}
+  </small>;
 }
 
 function ProcessCard({ process, canEdit, onEdit, expanded, onToggle, policy }: {
@@ -50,7 +60,7 @@ function ProcessCard({ process, canEdit, onEdit, expanded, onToggle, policy }: {
   return <article className={`sp-panel kpi-process-card${expanded ? ' is-expanded' : ''}`}>
     <h3>
       <button type="button" className="kpi-process-toggle" ref={toggle} aria-expanded={expanded} aria-controls={panelId} onClick={toggleDetails}
-        aria-label={`${label} · ${score === null ? '' : qhsePolicyPercent(score) + ' · '}${process.scoreLabel} · ${count(objectives.length, 'objectif')} · ${count(total, 'indicateur')}`}>
+        aria-label={`${label} · ${score === null ? '' : qhsePolicyPercent(score) + ' · '}${process.scoreLabel} · ${count(objectives.length, 'objectif')} · ${count(total, 'indicateur')}${process.maturity ? ' · Maturité ' + process.maturity.label : ''}`}>
         <span className="kpi-process-icon"><Icon size={23} aria-hidden="true" /></span>
         <span className="kpi-process-name"><strong>{label}</strong>
           <small>{policy && count(objectives.length, 'objectif') + ' · '}{count(total, 'indicateur')}</small>
@@ -60,6 +70,10 @@ function ProcessCard({ process, canEdit, onEdit, expanded, onToggle, policy }: {
         <span className={`kpi-process-meter${score === 100 ? ' is-complete' : ''}`} aria-hidden="true">
           {score !== null && <span style={{ width: score + '%' }} />}
         </span>
+        {process.maturity && <span className="kpi-process-maturity" title="Niveau de maturation du processus pour l’entreprise sur l’année sélectionnée">
+          Maturité <strong>{process.maturity.label}</strong>
+          {process.maturity.total > 0 && <span>{process.maturity.done}/{process.maturity.total} réalisés</span>}
+        </span>}
         {policy && !expanded && <span className="kpi-process-objective-title">
           {objectives.length ? <>
             <span>{objectives[0].title}{objectives.length > 1 && ` (+${objectives.length - 1})`}</span>
@@ -95,7 +109,7 @@ function ProcessCard({ process, canEdit, onEdit, expanded, onToggle, policy }: {
           {Array.from(groups, ([id, list]) => <div className="kpi-indicator-group" key={id}>
             <h5>{id}</h5>
             <dl>{list.map((item) => <div key={item.id}>
-              <dt>{item.label}{item.detail && <small>{item.detail}</small>}</dt>
+              <dt>{item.label}<TargetDetail item={item} />{item.detail && <small>{item.detail}</small>}</dt>
               <dd>{item.value ?? '—'}</dd>
               {canEdit && <button className="sp-button sp-button--secondary" type="button"
                 aria-label={`Créer un objectif lié à ${item.label}`} title="Créer un objectif lié à cet indicateur"

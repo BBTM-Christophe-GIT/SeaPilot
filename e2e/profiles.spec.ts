@@ -398,7 +398,14 @@ for (const profile of profiles) {
     });
 
     test('radar : filtre limité aux unités autorisées et retour au périmètre global du profil', async ({ page }) => {
-      await signIn(page, profile, '/');
+      const [permissions] = await Promise.all([
+        page.waitForResponse((response) => new URL(response.url()).pathname === '/rest/v1/role_module_permissions'
+          && response.request().method() === 'GET'),
+        signIn(page, profile, '/'),
+      ]);
+      expect(permissions.ok()).toBe(true);
+      const modules: { module_key: string; role_key: string; is_visible: boolean }[] = await permissions.json();
+      const canReadKpi = modules.some((item) => item.role_key === profile.role && item.module_key === 'kpi' && item.is_visible);
       const radar = page.getByRole('region', { name: 'Où agir en priorité ?', exact: true });
       await expect(radar).toBeVisible();
       const scope = radar.getByRole('button', { name: /^Périmètre du radar/ });
@@ -412,6 +419,21 @@ for (const profile of profiles) {
       await menu.getByRole('menuitem', { name: 'CI VESSEL ASSIGNED', exact: true }).click();
       await expect(scope).toContainText('CI VESSEL ASSIGNED');
       const rh = radar.getByRole('group', { name: 'Sélectionner un processus', exact: true }).getByRole('button', { name: /Ressources humaines/ });
+      const kpiLink = radar.getByRole('link', { name: 'Voir les indicateurs KPI', exact: true });
+      const technical = radar.getByRole('button', { name: 'Détails techniques', exact: true });
+      if (canReadKpi) {
+        await expect(radar.getByText('Processus KPI', { exact: true })).toBeVisible();
+        await expect(radar.getByRole('button', { name: 'Détailler Santé', exact: true })).toBeVisible();
+        await rh.click();
+        await expect(rh).toHaveAttribute('aria-pressed', 'true');
+        await expect(kpiLink).toHaveAttribute('href', /^\/modules\/kpi\?process=humanResources&vessel=[1-9]\d*$/);
+        await technical.click();
+        await expect(radar.getByRole('button', { name: 'Retour aux processus KPI', exact: true })).toBeVisible();
+      } else {
+        await expect(kpiLink).toHaveCount(0);
+        await expect(technical).toHaveCount(0);
+      }
+      const overview = canReadKpi ? 'Détails techniques' : 'Vue globale des processus';
       await expect(rh).toContainText('Toutes les bordées');
       await rh.click();
       await expect(rh).toHaveAttribute('aria-pressed', 'true');
@@ -420,7 +442,7 @@ for (const profile of profiles) {
       await expect(radar.locator('.performance-radar-canvas')).toHaveCount(0);
       await rh.click();
       await expect(rh).toHaveAttribute('aria-pressed', 'false');
-      await expect(radar.getByText('Vue globale des processus', { exact: true })).toBeVisible();
+      await expect(radar.getByText(overview, { exact: true })).toBeVisible();
       const safety = radar.getByRole('group', { name: 'Sélectionner un processus', exact: true }).getByRole('button', { name: /Sécurité/ });
       await expect(safety).toContainText('Toutes les bordées');
       await safety.click();
@@ -436,10 +458,11 @@ for (const profile of profiles) {
       await expect(presence).not.toContainText('CI VESSEL FOREIGN');
       await expect(presence).toContainText('hors score obligatoire');
       await safety.click();
-      await expect(radar.getByText('Vue globale des processus', { exact: true })).toBeVisible();
+      await expect(radar.getByText(overview, { exact: true })).toBeVisible();
       await scope.click();
       await menu.getByRole('menuitem', { name: /^Votre périmètre/ }).click();
       await expect(scope).toContainText('Votre périmètre');
+      if (canReadKpi) await expect(radar.getByText('Processus KPI', { exact: true })).toBeVisible();
       await expect.poll(() => radar.getByRole('group', { name: 'Sélectionner un processus', exact: true })
         .evaluate((node) => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
       await expect(radar.getByRole('button', { name: /Registre médical/ })).toHaveCount(0);

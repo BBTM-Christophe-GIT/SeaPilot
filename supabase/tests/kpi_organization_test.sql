@@ -11,6 +11,12 @@ declare
   actor uuid;
   role_name text;
   indicators text[] := qhse_policy_private.kpi_indicator_ids();
+  targets jsonb := '{
+    "radar.humanResources.medical":{"target":null,"weight":1,"direction":"min"},
+    "radar.emergencyExercises.pharmacy:stock":{"target":99.75,"weight":0.5,"direction":"min"},
+    "safety.tf":{"target":0,"weight":0,"direction":"max"},
+    "environment.water":{"target":1000000000000,"weight":1000,"direction":"max"}
+  }';
   config jsonb;
   invalid jsonb;
   snapshot jsonb;
@@ -63,6 +69,23 @@ begin
         jsonb_set(config,'{indicatorCategories,unknown}','"training"'),
         config #- '{indicatorCategories,safety.tf}',
         jsonb_set(config,'{indicatorCategories,safety.tf}','"missing"'),
+        jsonb_set(config,'{targets}','null'),
+        jsonb_set(config,'{targets}','[]'),
+        jsonb_set(config,'{targets}','{"unknown":{"target":1,"weight":1,"direction":"min"}}'),
+        jsonb_set(config,'{targets}','{"safety.tf":null}'),
+        jsonb_set(config,'{targets}','{"safety.tf":{"weight":1,"direction":"min"}}'),
+        jsonb_set(config,'{targets}','{"safety.tf":{"target":null,"direction":"max"}}'),
+        jsonb_set(config,'{targets}','{"safety.tf":{"target":0,"weight":1}}'),
+        jsonb_set(config,'{targets}','{"safety.tf":{"target":1,"weight":1,"direction":"max","extra":true}}'),
+        jsonb_set(config,'{targets}','{"safety.tf":{"target":"1","weight":1,"direction":"min"}}'),
+        jsonb_set(config,'{targets}','{"safety.tf":{"target":-0.1,"weight":1,"direction":"min"}}'),
+        jsonb_set(config,'{targets}','{"safety.tf":{"target":1000000000000.1,"weight":1,"direction":"min"}}'),
+        jsonb_set(config,'{targets}','{"safety.tf":{"target":1,"weight":1000.1,"direction":"min"}}'),
+        jsonb_set(config,'{targets}','{"safety.tf":{"target":null,"weight":-1,"direction":"min"}}'),
+        jsonb_set(config,'{targets}','{"safety.tf":{"target":0,"weight":"1","direction":"min"}}'),
+        jsonb_set(config,'{targets}','{"safety.tf":{"target":1,"weight":null,"direction":"max"}}'),
+        jsonb_set(config,'{targets}','{"safety.tf":{"target":1,"weight":1,"direction":"MAX"}}'),
+        jsonb_set(config,'{targets}','{"safety.tf":{"target":1,"weight":1,"direction":null}}'),
         jsonb_set(config,'{objectiveProcesses}',jsonb_build_object(other_objective,'custom-01')),
         jsonb_set(config,'{objectiveProcesses}',jsonb_build_object(objective,'missing'))
       ] loop
@@ -72,6 +95,9 @@ begin
         exception when invalid_parameter_value then null; end;
       end loop;
       config := jsonb_set(config, '{processes,1,label}', to_jsonb('Formation '||role_name));
+      -- The first writer has a legacy payload. The second explicitly disables
+      -- the medical target and customises only part of the current catalogue.
+      if role_name='direction' then config := jsonb_set(config, '{targets}', targets); end if;
       rev := public.kpi_save_organization(config,rev);
       assert public.kpi_organization_snapshot()->'config'=config;
       begin
@@ -96,7 +122,8 @@ begin
     execute 'set local role authenticated';
     assert public.kpi_organization_snapshot()->'config'->'objectiveProcesses'='{}'::jsonb, 'Hidden policy IDs leaked';
     if role_name='direction' then
-      rev := public.kpi_save_organization(jsonb_set(config,'{objectiveProcesses}','{}'),rev);
+      rev := public.kpi_save_organization(jsonb_set(config-'targets','{objectiveProcesses}','{}'),rev);
+      assert public.kpi_organization_snapshot()->'config'->'targets'=targets, 'Legacy write reset KPI targets';
     end if;
     execute 'reset role';
     update public.role_module_permissions set is_visible=false where role_key=role_name and module_key='kpi';

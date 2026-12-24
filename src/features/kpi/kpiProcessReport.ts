@@ -1,6 +1,6 @@
 import type { QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
 import { orderQhsePolicyUpdates } from '../qhsePolicy/qhsePolicyPresentation';
-import { kpiProcessScores } from './kpiProcessScores';
+import { kpiProcessScores, targetFor } from './kpiProcessScores';
 import { KPI_INDICATOR_OPTIONS } from './kpiIndicatorCatalog';
 import { defaultKpiOrganization, resolveObjectiveProcess, type KpiOrganization } from './kpiOrganization';
 import type { KpiIndicatorValue } from './kpiIndicatorValues';
@@ -13,6 +13,7 @@ export interface KpiProcess {
   label: string;
   score: number | null;
   scoreLabel: string;
+  maturity?: { label: string; done: number; total: number };
   objectives: {
     id: string;
     title: string;
@@ -21,7 +22,8 @@ export interface KpiProcess {
     indicatorLabel: string | null;
     indicatorValue: string | null;
   }[];
-  indicators: { id: string; category?: string; label: string; value: string | null; detail: string; reportId: QhseReportId }[];
+  indicators: { numericValue?: number | null; history?: (number | null)[]; target?: number | null;
+    direction?: 'min' | 'max'; weight?: number; id: string; category?: string; label: string; value: string | null; detail: string; reportId: QhseReportId }[];
 }
 
 export interface KpiProcessReport {
@@ -52,7 +54,6 @@ export function buildKpiProcessReport(
   organization: KpiOrganization = defaultKpiOrganization(),
 ): KpiProcessReport {
   const year = scope.year;
-  const annual = radar?.years.find((row) => row.year === year);
   const historical = year < Number(cutoff.slice(0, 4));
   const asOf = historical ? `${year}-12-31` : cutoff;
   const warnings = [...sourceWarnings];
@@ -61,11 +62,7 @@ export function buildKpiProcessReport(
   const axes = new Map(policy?.processes.filter((axis) => !axis.archived).map((axis) => [axis.id, axis]));
   const active = activeObjectives(policy, asOf, historical).filter((objective) => axes.has(objective.processId));
   const byId = new Map(indicators.map((item) => [item.id, item]));
-  const month = Number(asOf.slice(5, 7)) - 1;
-  const readings = (annual?.axes ?? []).map(({ key, score, criteria }) => ({
-    key, score, criteria: criteria.map(({ id, values }) => ({ id, score: values[month] ?? null })),
-  }));
-  const processes: KpiProcess[] = kpiProcessScores(organization, active, policy?.processes ?? [], readings)
+  const processes: KpiProcess[] = kpiProcessScores(organization, indicators)
     .map((item) => ({ ...item, objectives: [], indicators: [] }));
   const byProcess = new Map(processes.map((item) => [item.id, item]));
   const grouped = new Map<string, KpiIndicatorValue[]>();
@@ -80,7 +77,7 @@ export function buildKpiProcessReport(
   for (const category of organization.categories) {
     const process = byProcess.get(category.processId);
     for (const item of grouped.get(category.id) ?? []) {
-      process?.indicators.push({ ...item, category: category.label });
+      process?.indicators.push({ ...item, ...targetFor(organization, item.id), category: category.label });
     }
   }
   for (const item of active) {
@@ -90,7 +87,7 @@ export function buildKpiProcessReport(
     const label = indicatorId ? current?.label ?? KPI_INDICATOR_OPTIONS.find((option) => option.id === indicatorId)?.label ?? 'Indicateur hors catalogue' : null;
     byProcess.get(processId)?.objectives.push({ id, title, progress, indicatorId, indicatorLabel: label, indicatorValue: current?.value ?? null });
   }
-  const scopeLabel = [radar?.scope || scope.vesselNames?.join(', ') || scope.vesselName || 'Périmètre autorisé',
+  const scopeLabel = [scope.vesselNames?.join(', ') || scope.vesselName || radar?.scope || 'Périmètre autorisé',
     scope.projectNames?.join(', ') || scope.projectName || 'Tous les projets'].join(' · ');
   return { year, asOf, scope: scopeLabel, processes, warnings };
 }

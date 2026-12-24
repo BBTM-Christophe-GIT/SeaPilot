@@ -58,6 +58,60 @@ describe('Organisation des KPI', () => {
     expect(resolveObjectiveProcess(loaded, objective, axis('Sécurité'))).toBe('custom:1');
   });
 
+  it('initialise uniquement les critères principaux du radar et accepte les anciens classements', () => {
+    const config = defaultKpiOrganization();
+    const { targets, ...legacy } = config;
+    expect(Object.keys(targets)).toEqual(config.indicatorOrder);
+    for (const { id, reportId } of KPI_INDICATOR_OPTIONS) {
+      expect(targets[id]).toEqual({
+        target: reportId === 'home-radar' && !id.includes(':') ? 100 : null, weight: 1, direction: 'min',
+      });
+    }
+    expect(targets['radar.humanResources.medical'].target).toBe(100);
+    expect(targets['radar.emergencyExercises.pharmacy:stock'].target).toBeNull();
+    expect(targets['safety.tf'].target).toBeNull();
+    expect(isKpiOrganization(legacy)).toBe(true);
+    expect(normalizeKpiOrganization(legacy)).toEqual(config);
+  });
+
+  it('conserve les cibles désactivées, les zéros, les limites et les valeurs décimales', () => {
+    const targets = {
+      'radar.humanResources.medical': { target: null, weight: 0.5, direction: 'min' },
+      'radar.emergencyExercises.pharmacy:stock': { target: 99.75, weight: 2.25, direction: 'min' },
+      'safety.tf': { target: 0, weight: 0, direction: 'max' },
+      'environment.water': { target: 1e12, weight: 1000, direction: 'max' },
+    };
+    const custom = { ...defaultKpiOrganization(), targets };
+    expect(isKpiOrganization(custom)).toBe(true);
+    const loaded = normalizeKpiOrganization(custom);
+    expect(loaded.targets).toMatchObject(targets);
+    expect(loaded.targets['radar.humanResources.reviews'].target).toBe(100);
+    expect(normalizeKpiOrganization(JSON.parse(JSON.stringify(loaded)))).toEqual(loaded);
+    loaded.targets['safety.tf'].target = 12;
+    expect(targets['safety.tf'].target).toBe(0);
+    expect(defaultKpiOrganization().targets['radar.humanResources.medical'].target).toBe(100);
+  });
+
+  it('rejette les cibles mal formées avant écriture et écarte les données invalides à la lecture', () => {
+    const config = defaultKpiOrganization();
+    const id = 'radar.humanResources.medical';
+    const valid = config.targets[id];
+    for (const targets of [null, [], new Map(), 10, { unknown: valid }]) {
+      expect(isKpiOrganization({ ...config, targets })).toBe(false);
+    }
+    for (const entry of [
+      null, [], {}, { weight: 1, direction: 'min' }, { target: 0, direction: 'min' }, { target: null, weight: 1 },
+      { ...valid, direction: 'MAX' }, { ...valid, direction: null }, { ...valid, extra: true },
+      ...[true, '0', NaN, Infinity, -1, 1e12 + 0.1].map((target) => ({ ...valid, target })),
+      ...[null, false, '1', NaN, Infinity, -0.5, 1000.1].map((weight) => ({ ...valid, weight })),
+    ]) {
+      const bad = { ...config, targets: { [id]: entry } };
+      expect(isKpiOrganization(bad)).toBe(false);
+      expect(normalizeKpiOrganization(bad).targets[id]).toEqual({ target: null, weight: 1, direction: 'min' });
+    }
+    expect(normalizeKpiOrganization({ ...config, targets: { unknown: valid } }).targets).toEqual(config.targets);
+  });
+
   it('restaure les sélections incomplètes ou dépassées à la lecture et les refuse avant enregistrement', () => {
     const original = defaultKpiOrganization();
     const legacy = {

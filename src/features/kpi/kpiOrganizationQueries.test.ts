@@ -32,6 +32,9 @@ describe('shared KPI organization', () => {
     const config = defaultKpiOrganization();
     await expect(saveKpiOrganization(db.client, config, -1)).rejects.toThrow('Actualisez');
     await expect(saveKpiOrganization(db.client, { ...config, indicatorOrder: [] }, 0)).rejects.toThrow('Vérifiez');
+    await expect(saveKpiOrganization(db.client, {
+      ...config, targets: { 'safety.tf': { target: 7, weight: -1, direction: 'max' } },
+    }, 0)).rejects.toThrow('cibles');
     expect(db.rpc).not.toHaveBeenCalled();
     await expect(saveKpiOrganization(db.client, config, 2)).rejects.toThrow('Révision');
     expect(db.rpc).toHaveBeenCalledExactlyOnceWith('kpi_save_organization', { p_config: config, p_expected_revision: 2 });
@@ -47,12 +50,15 @@ describe('shared KPI organization', () => {
     config.indicatorCategories['brevet.revalidation'] = 'custom-02';
     config.indicatorOrder.reverse();
     config.objectiveProcesses[objective.id] = 'custom-01';
+    config.targets['radar.humanResources.medical'].target = null;
+    config.targets['brevet.revalidation'] = { target: 4.25, weight: 0.5, direction: 'max' };
     expect(await saveKpiOrganization(client, config, 0)).toBe(1);
     config.processes[0].label = 'Modification locale';
     const saved = await fetchKpiOrganization(client);
     expect(saved.config?.processes[0].label).toBe('Formation');
     expect(saved.config?.indicatorOrder).toEqual(config.indicatorOrder);
     expect(saved.config?.indicatorCategories['brevet.revalidation']).toBe('custom-02');
+    expect(saved.config?.targets).toEqual(config.targets);
     await expect(saveKpiOrganization(client, config, 0)).rejects.toThrow('modifiée entre-temps');
     await setQhsePolicyObjectiveArchived(client, objective.id, true, objective.revision);
     expect(await saveKpiOrganization(client, config, 1)).toBe(2);

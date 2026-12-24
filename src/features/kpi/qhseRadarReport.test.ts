@@ -100,8 +100,8 @@ describe('Chapitres du radar', () => {
     expect(current).toContain('65,5 %');
     expect(current).toContain('(0 %)');
     expect(current).not.toContain('80 %');
-    expect(current).toContain('moyenne des avancements des objectifs actifs');
-    expect(current).toContain('radar technique');
+    expect(current).toContain('moyenne pondérée des taux');
+    expect(current).toContain('plafonné à 100 %');
     expect(current).toContain('Évolution mensuelle des critères techniques');
     expect(current).toContain('Registre LSA');
     expect(current).toContain('Suivi du registre');
