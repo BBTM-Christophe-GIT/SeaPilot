@@ -23,6 +23,7 @@ type ReportGroup = PilotOption & { tasks: PilotReportTask[] };
 export type PilotReport = {
   groupBy?: 'pilot' | 'process';
   pilot?: string;
+  hideCompleted?: boolean;
   year: number;
   asOf: string;
   process: string;
@@ -39,6 +40,7 @@ type Input = {
   processId: string;
   search: string;
   pilotKey: string;
+  hideCompleted?: boolean;
   draft: boolean;
 };
 const unassigned = { key: 'unassigned', label: 'Sans pilote' };
@@ -98,7 +100,7 @@ function assignments(owners: Pilot[][]) {
   return { keys, options };
 }
 
-export function buildPilotReport({ config, policy, organization, year, cutoff, processId, search, pilotKey: selected, draft }: Input) {
+export function buildPilotReport({ config, policy, organization, year, cutoff, processId, search, pilotKey: selected, hideCompleted, draft }: Input) {
   const historical = year < Number(cutoff.slice(0, 4));
   const asOf = historical ? `${year}-12-31` : cutoff;
   const closing = new Map<string, number>();
@@ -138,6 +140,7 @@ export function buildPilotReport({ config, policy, organization, year, cutoff, p
       source = progress === null ? 'unavailable' : 'policy';
     }
     progressByTask.set(item.id, progress);
+    if (hideCompleted && progress === 100) continue;
     if (processId && item.processId !== processId) continue;
     if (selected && (!item.task.trim() || !keys[index].includes(selected))) continue;
     const indicators = objective && !objective.archived && axis && !axis.archived
@@ -171,6 +174,7 @@ export function buildPilotReport({ config, policy, organization, year, cutoff, p
   }
   const report: PilotReport = {
     year, asOf, draft, search: search.trim(), groupBy: 'pilot', groups: orderedGroups(groups),
+    ...(hideCompleted && { hideCompleted }),
     process: processId ? processes.get(processId)?.label ?? 'Processus à réaffecter' : 'Tous les processus',
     pilot: selected ? groups.get(selected)?.label ?? 'Pilote sans tâche' : 'Tous les pilotes',
   };

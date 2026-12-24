@@ -1,5 +1,5 @@
 import type { jsPDF } from 'jspdf';
-import { kpiObjectiveIndicatorLines, kpiObjectiveLevelGroups, kpiProcessIndicatorIds, type KpiProcess } from './kpiProcessReport';
+import { hiddenTasksLabel, kpiObjectiveIndicatorLines, kpiObjectiveLevelGroups, kpiProcessIndicatorIds, type KpiProcess } from './kpiProcessReport';
 import { kpiUnit } from './kpiProcessScores';
 import { qhsePageTitle } from './qhsePageTitle';
 import type { QhseReportDefinition } from './qhseReportCatalog';
@@ -115,7 +115,9 @@ export function drawKpiProcessesPdf(
         centered(doc, assets.clean(`Maturité · ${maturity.label} · ${maturity.done}/${maturity.total}`), 129, 9.5, 51, 8, '#007772', true);
       }
       font(doc, 15, true, ink).text(title, 42, 17.5);
-      font(doc, 8.5, true, blue).text(`Exercice ${year}   ·   Situation au ${date}`, 42, 23 + (title.length - 1) * 6.2);
+      const dateY = 23 + (title.length - 1) * 6.2;
+      font(doc, 8.5, true, blue).text(`Exercice ${year}   ·   Situation au ${date}`, 42, dateY);
+      if (process.hiddenTaskCount) centered(doc, hiddenTasksLabel(process.hiddenTaskCount), 131, dateY, 46, 7.5, muted);
       font(doc, 7.5).text(summary, 14, 30 + (title.length - 1) * 6.2);
       doc.setFillColor('#edf5fc').roundedRect(158, 6, 38, 19, 2, 2, 'F');
       centered(doc, 'SCORE GLOBAL', 177, 9.7, 33, 6.6, muted, true);
@@ -153,7 +155,7 @@ export function drawKpiProcessesPdf(
       font(doc, 7, true).text(multiple ? 'Indicateurs associés · valeurs' : 'Indicateur associé · valeur', 115, y + 4);
       y += 5.8;
     }
-    if (!process.objectives.length) {
+    if (!process.objectives.length && !process.hiddenTaskCount) {
       if (y + 10 > bottom) page();
       font(doc, 7.5).text('Aucun objectif de direction renseigné.', 14, y + 4);
       y += 8;

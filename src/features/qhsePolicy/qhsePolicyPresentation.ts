@@ -11,7 +11,9 @@ export function summarizeQhsePolicyObjectives(objectives: QhsePolicyObjective[],
 }
 
 export function qhsePolicyPercent(value: number) {
-  return `${value.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
+  // An incomplete task at 99.99% must still look incomplete when completed tasks are hidden.
+  const maximumFractionDigits = value > 99.9 && value < 100 ? 2 : 1;
+  return `${value.toLocaleString('fr-FR', { maximumFractionDigits })} %`;
 }
 
 export function qhsePolicyDate(value: string | null) {

@@ -12,8 +12,8 @@ import { PLANNING_OUT_OF_PROJECT_SOURCE, planningOutOfProjectTitle } from '../pl
 import { calculatePlanningSedentaryLeaveAccrued, getPlanningLeaveRightsRange, validatePlanningLeaveCounterPeriod, validatePlanningLeaveRightsPeriod, validatePlanningSedentaryLeavePeriod } from '../planning/planningAbsenceBalance';
 import { QHSE_POLICY_ATTACHMENT_MIME_TYPES } from '../qhsePolicy/qhsePolicyAttachments';
 import { isKpiOrganization, type KpiOrganization } from '../kpi/kpiOrganization';
-import { defaultKpiMaturity, isKpiMaturity, isKpiMaturityYear, type KpiMaturity } from '../kpi/kpiMaturity';
-import { isQhsePolicyId, isQhsePolicyIndicatorId, type QhsePolicyAdditionalOwner, type QhsePolicyOwnerKind } from '../qhsePolicy/qhsePolicyModel';
+import { completeMaturityTask, defaultKpiMaturity, isKpiMaturity, isKpiMaturityYear, type KpiMaturity } from '../kpi/kpiMaturity';
+import { isQhsePolicyId, isQhsePolicyIndicatorId, todayQhsePolicyDate, type QhsePolicyAdditionalOwner, type QhsePolicyOwnerKind } from '../qhsePolicy/qhsePolicyModel';
 import { normalizeQhsePolicyAxisIconKey, resolveQhsePolicyAxisIcon } from '../qhsePolicy/qhsePolicyIcons';
 import { DEFAULT_PROCEDURE_TAGS } from '../procedures/procedureTagCatalogue';
 import { isSeaOperationPreviewProject, seaOperationPreviewDocumentLocationVisible, seaOperationPreviewRpc } from '../seaOperations/seaOperationPreview';
@@ -2615,7 +2615,7 @@ function previewQhsePolicyRpc(functionName: string, args: Record<string, unknown
         previewQhsePolicy.objectives.push({ id, process_id: selectedProcess.id, title, description, ...links, owner_label: ownerLabel, owner_kind: ownerKind, owner_person_id: ownerPersonId, owner_vessel_id: ownerVesselId,
           additional_owners: [], due_on: dueOn, progress: initialProgress, archived: false, revision: 1, created_at: now, updated_at: now });
         previewQhsePolicy.updates.push({ id: crypto.randomUUID(), objective_id: id, kind: 'initial', progress: initialProgress,
-          occurred_on: todayPlanningDate(), note: 'État initial', actor_name: 'Administrateur Démonstration', owner_label: ownerLabel, created_at: now });
+          occurred_on: todayQhsePolicyDate(), note: 'État initial', actor_name: 'Administrateur Démonstration', owner_label: ownerLabel, created_at: now });
       }
       return { data: existing?.id ?? previewQhsePolicy.objectives.at(-1)!.id, error: null };
     }
@@ -2633,7 +2633,7 @@ function previewQhsePolicyRpc(functionName: string, args: Record<string, unknown
       const currentProgress = progress(args.p_progress);
       const occurredOn = date(args.p_occurred_on)!;
       const note = text(args.p_note, 10000, true);
-      if (occurredOn > todayPlanningDate()) qhsePreviewFailure('22023', 'La date de suivi ne peut pas être future.');
+      if (occurredOn > todayQhsePolicyDate()) qhsePreviewFailure('22023', 'La date de suivi ne peut pas être future.');
       const uploadIds = functionName.endsWith('_with_attachments') ? args.p_upload_ids : [];
       if (!Array.isArray(uploadIds) || uploadIds.length > 10 || new Set(uploadIds).size !== uploadIds.length) qhsePreviewFailure('22023', 'Pièces jointes invalides.');
       const uploads = uploadIds.map((id) => {
@@ -2670,6 +2670,16 @@ function previewQhsePolicyRpc(functionName: string, args: Record<string, unknown
     const failure = error as Error & { code?: string };
     return { data: null, error: { code: failure.code ?? '22023', message: failure.message } };
   }
+}
+
+function completePreviewMaturity(config: KpiMaturity, objectiveId?: string): KpiMaturity {
+  const activeAxes = new Set(previewQhsePolicy.processes.filter((axis) => !axis.archived).map((axis) => axis.id));
+  const objectives = new Map(previewQhsePolicy.objectives
+    .filter((row) => !row.archived && activeAxes.has(row.process_id) && (!objectiveId || row.id === objectiveId))
+    .map((row) => [row.id, row.progress]));
+  const tasks = config.tasks.map((task) => task.objectiveId
+    ? completeMaturityTask(task, objectives.get(task.objectiveId.toLowerCase())) : task);
+  return tasks.some((task, i) => task !== config.tasks[i]) ? { ...config, tasks } : config;
 }
 
 function previewMaturityObjectives(config: KpiMaturity, current: KpiMaturity | null, drafts: unknown): PreviewResult['error'] {
@@ -3048,7 +3058,10 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     const withObjectives = functionName === 'kpi_save_maturity_objectives';
     const error = previewMaturityObjectives(config, current.config, withObjectives ? args.p_objectives : []);
     if (error) return createPreviewQuery({ data: null, error });
-    const snapshot = { config, revision: current.revision + 1 };
+    const snapshot = {
+      config: year === Number(todayQhsePolicyDate().slice(0, 4)) ? completePreviewMaturity(config) : config,
+      revision: current.revision + 1,
+    };
     previewMaturity.set(year, snapshot);
     return createPreviewQuery({ data: withObjectives ? structuredClone(snapshot) : snapshot.revision, error: null });
   }
@@ -3072,6 +3085,16 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     return createPreviewQuery({ data: previewKpiOrganization.revision, error: null });
   }
   const qhsePolicyResult = previewQhsePolicyRpc(functionName, args);
+  // Only standalone follow-ups publish here. A combined save commits after all drafts pass.
+  if (qhsePolicyResult && !qhsePolicyResult.error && (functionName === 'qhse_policy_add_objective_update'
+    || functionName === 'qhse_policy_add_objective_update_with_attachments') && Number(args.p_progress) === 100) {
+    const year = Number(todayQhsePolicyDate().slice(0, 4));
+    const current = previewMaturity.get(year);
+    if (current) {
+      const config = completePreviewMaturity(current.config, String(args.p_objective_id));
+      if (config !== current.config) previewMaturity.set(year, { config, revision: current.revision + 1 });
+    }
+  }
   if (qhsePolicyResult) return createPreviewQuery(qhsePolicyResult);
   if (functionName === 'get_planning_absence_balance_context') {
     const today = todayPlanningDate();

@@ -8,7 +8,7 @@ import { orderQhsePolicyUpdates, qhsePolicyDate, qhsePolicyPercent } from '../qh
 import { useObjectiveForm, usePolicyUpdateForm } from '../qhsePolicy/usePolicyForms';
 import { LevelChecks } from './KpiMaturityTable';
 import { KpiTaskPilots } from './KpiTaskPilots';
-import type { KpiMaturityLevel, KpiMaturityTask, MaturityObjectiveChange } from './kpiMaturity';
+import { completeMaturityTask, type KpiMaturityLevel, type KpiMaturityTask, type MaturityObjectiveChange } from './kpiMaturity';
 import type { KpiOrganization } from './kpiOrganization';
 
 function suggestedAxis(item: KpiMaturityTask, axes: QhsePolicyProcess[]) {
@@ -50,6 +50,7 @@ export function TaskObjectiveDetails({ objective, policy }: { objective: QhsePol
 interface TaskProps {
   client: SupabaseClient; task: KpiMaturityTask; policy: QhsePolicySnapshot;
   available: QhsePolicyObjective[]; levels: KpiMaturityLevel[]; year: number; isNew: boolean;
+  currentCampaign: boolean;
   organization: KpiOrganization; pilots: string[]; busy: boolean; error: string;
   onClose: () => void; onSave: (row: KpiMaturityTask, change?: MaturityObjectiveChange) => void;
 }
@@ -65,7 +66,7 @@ export function TaskObjectiveDialog(props: TaskProps) {
     })} />;
 }
 
-function TaskForm({ client, task, row, change, policy, available, levels, year, isNew, organization, pilots,
+function TaskForm({ client, task, row, change, policy, available, levels, year, currentCampaign, isNew, organization, pilots,
   busy, error, onClose, onSave, objective }: TaskProps & {
   row: KpiMaturityTask; change: (patch: Partial<KpiMaturityTask>) => void; objective?: QhsePolicyObjective;
 }) {
@@ -83,6 +84,8 @@ function TaskForm({ client, task, row, change, policy, available, levels, year, 
       suggestions={pilots} value={owners} onChange={(value) => { setOwners(value); setValidation(''); }} /></div>,
   });
   const update = usePolicyUpdateForm(objective?.progress ?? 0, busy);
+  const progress = objective ? (addingUpdate ? update.draft.progress : objective.progress) : form.getDraft().initialProgress;
+  const autoDone = currentCampaign && progress === 100;
   const feedback = validation || (addingUpdate && update.fileError) || error;
   const canSubmit = !busy && (categoryOnly || (form.ready && !(addingUpdate && update.fileError)));
   function submit() {
@@ -100,7 +103,8 @@ function TaskForm({ client, task, row, change, policy, available, levels, year, 
     const draft = form.getDraft();
     const ownerKind = first?.kind ?? null;
     const pilot = owners.map((owner) => owner.label).join(' · ');
-    onSave({ ...row, pilot, task: row.task.length > 250 ? row.task : draft.title }, {
+    const savedRow = autoDone ? completeMaturityTask(row, progress) : row;
+    onSave({ ...savedRow, pilot, task: row.task.length > 250 ? row.task : draft.title }, {
       taskId: row.id, additionalOwners,
       draft: { ...draft, ownerKind, ownerLabel: ownerKind === 'office' ? first.label : '',
         ownerPersonId: ownerKind === 'person' ? first.id : null, ownerVesselId: ownerKind === 'vessel' ? first.id : null },
@@ -125,11 +129,12 @@ function TaskForm({ client, task, row, change, policy, available, levels, year, 
         {!categoryOnly && form.fields}
         {owners.length > 1 && <p>Le premier pilote est le responsable principal dans la politique QHSE.</p>}
         {!categoryOnly && <div className="kpi-task-levels" role="group" aria-label="Niveaux de maturité">
-          {levels.map((level) => <LevelChecks inline key={level.id} item={row} level={level} canEdit onChange={change} />)}
+          {levels.map((level) => <LevelChecks inline key={level.id} item={row} level={level} autoDone={autoDone} canEdit onChange={change} />)}
         </div>}
+        {!categoryOnly && autoDone && <p>À 100 %, les niveaux visés sont automatiquement cochés « Réalisé ».</p>}
         {objective && <section className="kpi-task-tracking">
           <div>
-            <strong>Progression · {qhsePolicyPercent(objective.progress)}</strong>
+            <strong>{addingUpdate ? 'Avant ce suivi' : 'Progression'} · {qhsePolicyPercent(objective.progress)}</strong>
             <button type="button" className="sp-button sp-button--secondary" aria-expanded={addingUpdate}
               onClick={() => setAddingUpdate(!addingUpdate)}>
               {!addingUpdate && <Plus size={16} aria-hidden="true" />}{addingUpdate ? 'Retirer le suivi' : 'Ajouter un suivi'}

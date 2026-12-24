@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { withQhsePolicyUploads } from '../qhsePolicy/qhsePolicyAttachments';
 import { isQhsePolicyId, validateQhsePolicyObjectiveDraft, validateQhsePolicyObjectiveUpdateDraft,
-  type QhsePolicyAdditionalOwner, type QhsePolicyObjectiveDraft } from '../qhsePolicy/qhsePolicyModel';
+  type QhsePolicyAdditionalOwner, type QhsePolicyObjectiveDraft, type QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
 
 export type KpiMaturityLevel = { id: string; label: string; threshold: number };
 export type KpiMaturityTask = {
@@ -25,6 +25,23 @@ export type KpiMaturitySnapshot = { config: KpiMaturity | null; revision: number
 export function maturityLevelIndex(levels: readonly KpiMaturityLevel[], task: KpiMaturityTask) {
   const first = levels.findIndex(({ id }) => task.goals.includes(id));
   return first === -1 ? levels.length : first;
+}
+
+/** Only complete targeted levels. A later progress change must not erase a saved validation. */
+export function completeMaturityTask(task: KpiMaturityTask, progress: number | null | undefined): KpiMaturityTask {
+  if (progress !== 100) return task;
+  const missing = task.goals.filter((id) => !task.done.includes(id));
+  return missing.length ? { ...task, done: [...task.done, ...missing] } : task;
+}
+
+export function completeCurrentMaturity(config: KpiMaturity, policy: QhsePolicySnapshot): KpiMaturity {
+  const activeAxes = new Set(policy.processes.filter((axis) => !axis.archived).map(({ id }) => id));
+  const completed = new Set(policy.objectives
+    .filter((item) => item.progress === 100 && !item.archived && activeAxes.has(item.processId))
+    .map(({ id }) => id.toLowerCase()));
+  const tasks = config.tasks.map((task) => task.objectiveId && completed.has(task.objectiveId.toLowerCase())
+    ? completeMaturityTask(task, 100) : task);
+  return tasks.some((task, index) => task !== config.tasks[index]) ? { ...config, tasks } : config;
 }
 
 export type MaturityObjectiveChange = {

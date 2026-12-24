@@ -29,7 +29,8 @@ function heading(doc: jsPDF, report: PilotReport, group: PilotGroup, logo: strin
   const start = logo ? 36 : 13;
   const name = font(doc, 15, true).splitTextToSize(clean(group.label), 150 - start) as string[];
   const scopeFilter = report.groupBy === 'process' ? report.pilot || 'Tous les pilotes' : report.process;
-  const filters = [scopeFilter, report.search && 'Recherche « ' + report.search + ' »'].filter(Boolean).map(clean).join('   /   ');
+  const filters = [report.hideCompleted ? 'Tâches à 100 % masquées' : '', scopeFilter, report.search && 'Recherche « ' + report.search + ' »']
+    .filter(Boolean).map(clean).join('   /   ');
   const scope = font(doc, 8.5).splitTextToSize(filters, 196 - start) as string[];
   // Keep the content area available even for a pasted, multi-paragraph search.
   if (scope.length > 3) scope.splice(2, scope.length - 2, 'Suite du filtre de recherche abrégée.');

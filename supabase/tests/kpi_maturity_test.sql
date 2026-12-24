@@ -433,5 +433,117 @@ begin
   assert not has_function_privilege('anon','qhse_policy_private.save_kpi_maturity_objectives(integer,jsonb,integer,jsonb)','EXECUTE');
   assert not has_table_privilege('authenticated','qhse_policy_private.kpi_maturity','SELECT,INSERT,UPDATE,DELETE');
 end $test$;
+
+-- A policy follow-up and a combined matrix edit must each commit at most one
+-- revision of the current campaign, independent of the year of this test run.
+do $completion$
+declare
+  company bigint;
+  actor uuid := gen_random_uuid();
+  axis uuid;
+  target uuid;
+  second uuid;
+  today date := (now() at time zone 'Europe/Paris')::date;
+  campaign integer := extract(year from today)::integer;
+  saved jsonb;
+  config jsonb := '{
+    "levels":[{"id":"a","label":"A","threshold":100},{"id":"b","label":"B","threshold":100},
+              {"id":"c","label":"C","threshold":100}],
+    "tasks":[
+      {"id":"t1","processId":"quality","section":"","category":"","task":"First","pilot":"","goals":["b","a"],"done":["c","b"]},
+      {"id":"t2","processId":"quality","section":"","category":"","task":"Second","pilot":"","goals":["a","b"],"done":[]},
+      {"id":"t3","processId":"quality","section":"","category":"","task":"Third","pilot":"","goals":["b"],"done":[]}
+    ], "pilots":[]
+  }';
+  draft jsonb;
+  historical jsonb;
+begin
+  insert into public.companies(code,name) values('complete-'||gen_random_uuid(),'Test completion') returning id into company;
+  insert into public.qhse_policy_processes(company_id,name) values(company,'Quality') returning id into axis;
+  insert into auth.users(id,email) values(actor,actor||'@example.invalid');
+  insert into public.profiles(id,email,display_name,active_company_id) values(actor,actor||'@example.invalid','Completion',company);
+  insert into public.company_memberships(company_id,user_id,active) values(company,actor,true)
+    on conflict (company_id,user_id) do update set active=true;
+  insert into public.user_roles(user_id,company_id,role_key) values(actor,company,'admin');
+  update public.role_module_permissions set is_visible=true where role_key='admin' and module_key in ('qhsePolicy','kpi');
+  perform set_config('request.jwt.claim.sub',actor::text,true);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',actor,'role','authenticated')::text,true);
+  execute 'set local role authenticated';
+  draft := jsonb_build_object('taskId','t1','processId',axis,'title','First','ownerKind','office',
+    'ownerLabel','Office','initialProgress',99.99,'indicatorId',null);
+  saved := public.kpi_save_maturity_objectives(campaign,config,0,jsonb_build_array(
+    draft, draft||'{"taskId":"t2","title":"Second","initialProgress":20}',
+    draft||'{"taskId":"t3","title":"Third","initialProgress":100}'));
+  config := saved->'config';
+  target := (config#>>'{tasks,0,objectiveId}')::uuid;
+  second := (config#>>'{tasks,1,objectiveId}')::uuid;
+  assert saved->>'revision'='1' and config#>'{tasks,0,done}'='["c","b"]' and config#>'{tasks,2,done}'='["b"]';
+  historical := jsonb_set(config,'{tasks,2,done}','[]');
+  assert public.kpi_save_maturity(campaign-1,historical,0)=1;
+  assert public.kpi_maturity_snapshot(campaign-1)->'config'=historical;
+
+  -- The nested policy writer must not invalidate its enclosing matrix write.
+  saved := public.kpi_save_maturity_objectives(campaign,config,1,jsonb_build_array(
+    draft||jsonb_build_object('id',target,'expectedRevision',1,'initialProgress',null,
+      'followup',jsonb_build_object('progress',100,'occurredOn',today,'note','Done','uploadIds','[]'::jsonb))));
+  config := saved->'config';
+  assert saved->>'revision'='2' and config#>'{tasks,0,done}'='["c","b","a"]';
+  assert public.kpi_maturity_snapshot(campaign)->'config'=config;
+  assert config#>'{tasks,1,done}'='[]';
+  assert public.kpi_save_maturity(campaign,jsonb_set(config,'{tasks,0,done}','["c"]'),2)=3;
+  assert public.kpi_maturity_snapshot(campaign)->'config'=config;
+
+  perform public.qhse_policy_add_objective_update(second,100,today,'Policy progress',1);
+  saved := public.kpi_maturity_snapshot(campaign);
+  assert saved->>'revision'='4' and saved#>'{config,tasks,1,done}'='["a","b"]';
+  begin
+    perform public.kpi_save_maturity(campaign,config,3);
+    raise exception 'Stale matrix accepted after progress changed';
+  exception when serialization_failure then null; end;
+  perform public.qhse_policy_add_objective_update(second,100,today,'Already done',2);
+  perform public.qhse_policy_add_objective_update(second,75,today,'Reassessment',3);
+  assert public.kpi_maturity_snapshot(campaign)=saved, 'Repeated 100 or lower progress altered existing checks';
+  assert public.kpi_save_maturity(campaign,config,4)=5;
+  perform public.qhse_policy_add_objective_update_with_attachments(second,100,today,'Policy with uploads',4,'{}');
+  saved := public.kpi_maturity_snapshot(campaign);
+  assert saved->>'revision'='6' and saved#>'{config,tasks,1,done}'='["a","b"]';
+  assert public.kpi_maturity_snapshot(campaign-1)->'config'=historical;
+  assert public.kpi_maturity_snapshot(campaign-1)->>'revision'='1';
+
+  -- A writer with only one of the modules cannot infer or update hidden data.
+  execute 'reset role';
+  update public.role_module_permissions set is_visible=false where role_key='admin' and module_key='qhsePolicy';
+  execute 'set local role authenticated';
+  config := public.kpi_maturity_snapshot(campaign)->'config';
+  assert not (config#>'{tasks,1}' ? 'objectiveId');
+  config := jsonb_set(config,'{tasks,1,done}','[]');
+  assert public.kpi_save_maturity(campaign,config,6)=7;
+  assert public.kpi_maturity_snapshot(campaign)->'config'=config;
+  execute 'reset role';
+  update public.role_module_permissions set is_visible=module_key='qhsePolicy'
+    where role_key='admin' and module_key in ('qhsePolicy','kpi');
+  execute 'set local role authenticated';
+  perform public.qhse_policy_add_objective_update(second,100,today,'Policy only',5);
+  execute 'reset role';
+  assert (select m.revision=7 and m.config#>'{tasks,1,done}'='[]' from qhse_policy_private.kpi_maturity m
+    where m.company_id=company and m.year=campaign);
+  update public.role_module_permissions set is_visible=true where role_key='admin' and module_key='kpi';
+  update public.qhse_policy_objectives set archived=true where id=second;
+  update public.qhse_policy_processes set archived=true where id=axis;
+  execute 'set local role authenticated';
+  config := jsonb_set(public.kpi_maturity_snapshot(campaign)->'config','{tasks,0,done}','[]');
+  assert public.kpi_save_maturity(campaign,config,7)=8;
+  assert public.kpi_maturity_snapshot(campaign)->'config'=config, 'Archived axis affected completion';
+  execute 'reset role';
+  update public.qhse_policy_processes set archived=false where id=axis;
+  execute 'set local role authenticated';
+  assert public.kpi_save_maturity(campaign,config,8)=9;
+  saved := public.kpi_maturity_snapshot(campaign);
+  assert saved#>'{config,tasks,0,done}'='["b","a"]' and saved#>'{config,tasks,1,done}'='[]',
+    'Only the active objective of the restored axis should complete its targets';
+  execute 'reset role';
+  assert not has_function_privilege('authenticated','qhse_policy_private.complete_maturity_goals(bigint,jsonb,uuid)','EXECUTE');
+  assert not has_function_privilege('anon','qhse_policy_private.record_policy_progress(uuid,numeric,date,text,integer,uuid[])','EXECUTE');
+end $completion$;
 rollback;
 select 'KPI_MATURITY_TEST_PASS' as result;

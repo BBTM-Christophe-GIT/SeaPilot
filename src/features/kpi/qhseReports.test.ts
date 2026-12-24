@@ -8,7 +8,7 @@ import { buildQhseReportPdf, fitImageWithinBox, sanitizeQhsePdfText } from './qh
 import { maritimeYearSnapshot } from './qhseMaritimeReports';
 import { composeQhseReport, prepareQhseReport } from './qhseReportAssembly';
 import { KPI_INDICATOR_OPTIONS } from './kpiIndicatorCatalog';
-import { buildKpiProcessReport } from './kpiProcessReport';
+import { buildKpiProcessReport, filterCompletedTasks } from './kpiProcessReport';
 
 function emptySnapshot(): QhseReportSnapshot {
   return {
@@ -103,6 +103,30 @@ describe('QHSE report catalog and calculations', () => {
     const summary = new TextDecoder('windows-1252').decode(await objectivesOnly.arrayBuffer());
     for (const label of ['Réduire les délais', '76,8 %', 'Aucun indicateur à afficher']) expect(summary).toContain(label);
     for (const label of ['Durée', '59 h', 'Retards', 'DPR']) expect(summary).not.toContain(label);
+  });
+
+  it('indique les tâches à 100 % masquées dans le PDF et exclut leurs commentaires', async () => {
+    const snapshot = emptySnapshot();
+    const report = QHSE_REPORT_CATALOG.find(({ id }) => id === 'kpi-processes')!;
+    const done = { title: 'Tâche achevée', progress: 100, indicatorLabel: null, indicatorValue: null };
+    const process = { score: 76.8, scoreLabel: '1 cible', indicators: [] };
+    snapshot.kpiProcesses = filterCompletedTasks({
+      year: 2026, asOf: '2026-04-15', scope: 'GOURY', warnings: [],
+      processes: [
+        { ...process, id: 'rh', label: 'Ressources humaines', objectives: [
+          { ...done, id: 'a', taskId: 'aa' }, { ...done, id: 'b', taskId: 'bb' },
+        ] },
+        { ...process, id: 'safety', label: 'Sécurité', objectives: [
+          { ...done, id: 'c', taskId: 'cc' }, { ...done, id: 'd', title: 'Objectif indépendant' },
+        ] },
+      ],
+    }, true);
+    const blob = await buildQhseReportPdf(report, snapshot, { kpiObjectiveComments: { a: 'Note masquée', d: 'Note visible' } });
+    const text = new TextDecoder('windows-1252').decode(await blob.arrayBuffer());
+    for (const label of ['2 tâches à 100 % masquées', '1 tâche à 100 % masquée', 'Objectif indépendant', 'Note visible', '76,8 %']) {
+      expect(text).toContain(label);
+    }
+    for (const label of ['Tâche achevée', 'Note masquée', 'Aucun objectif de direction renseigné.']) expect(text).not.toContain(label);
   });
 
   it('keeps maturity headings with their first task and repeats the level on continuation pages', async () => {

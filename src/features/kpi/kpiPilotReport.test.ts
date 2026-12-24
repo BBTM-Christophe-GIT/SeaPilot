@@ -81,6 +81,45 @@ describe('Répartition des tâches par pilote', () => {
     expect(buildPilotReport({ ...input, search: 'Ancien nom' }).filtered).toEqual([]);
   });
 
+  it('masque uniquement les 100 % dans la grille et les deux exports sans modifier les pilotes ni les mesures', () => {
+    const input = fixture();
+    input.policy.objectives[0].progress = 100;
+    input.config.tasks[1].done = ['level1', 'level3'];
+    input.policy.objectives[1].progress = 99.99;
+    input.config.tasks.push(row('e', { objectiveId: 'unused', done: ['level1', 'level3'] }), row('f', { done: [] }));
+    const all = buildPilotReport(input);
+    const result = buildPilotReport({ ...input, hideCompleted: true });
+    expect(result.options).toEqual(all.options);
+    expect(result.progressByTask).toEqual(all.progressByTask);
+    expect(result.filtered.map(({ id }) => id)).toEqual(['c', 'd', 'e', 'f']);
+    expect(result.report.hideCompleted).toBe(true);
+    expect(result.processReport.hideCompleted).toBe(true);
+    expect(result.report.groups.map(({ tasks }) => tasks.map(({ id }) => id))).toEqual([['e'], ['e'], ['f', 'c']]);
+    expect(result.processReport.groups).toMatchObject([{ key: 'safety', tasks: [
+      { id: 'e', progress: 99.99 }, { id: 'f', progress: 0 }, { id: 'c', progress: null },
+    ] }]);
+    expect(buildPilotReport({ ...input, hideCompleted: false })).toEqual(all);
+    expect(all.report).not.toHaveProperty('hideCompleted');
+    expect(all.processReport).not.toHaveProperty('hideCompleted');
+  });
+
+  it('combine le filtre de réalisation avec la campagne, le processus, le co-pilote et la recherche', () => {
+    const input = { ...fixture(), year: 2025, hideCompleted: true, processId: 'safety', pilotKey: 'vessel:8', search: 'materiel' };
+    input.policy.objectives[0].progress = 100;
+    expect(buildPilotReport(input).report.groups[0].tasks[0].progress).toBeNull();
+    input.policy.updates.push({
+      id: 'update', objectiveId: 'linked', kind: 'progress', progress: 75, occurredOn: '2025-12-31',
+      note: '', actorName: '', ownerLabel: '', createdAt: '2025-12-31T12:00:00Z',
+    });
+    expect(buildPilotReport(input).processReport.groups[0].tasks[0].progress).toBe(75);
+    input.policy.updates[0].progress = 100;
+    input.policy.objectives[0].progress = 30;
+    const hidden = buildPilotReport(input);
+    expect(hidden.filtered).toEqual([]);
+    expect(hidden.report.groups).toEqual([]);
+    expect(hidden.processReport.groups).toEqual([]);
+  });
+
   it('retrouve tous les indicateurs sur la même tâche pour chacun de ses pilotes', () => {
     const input = fixture();
     const ids = ['safety.open', 'brevet.urgent'];

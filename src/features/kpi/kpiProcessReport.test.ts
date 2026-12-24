@@ -4,7 +4,7 @@ import { KPI_INDICATOR_OPTIONS } from './kpiIndicatorCatalog';
 import { defaultKpiMaturity, type KpiMaturityTask } from './kpiMaturity';
 import { defaultKpiOrganization } from './kpiOrganization';
 import { kpiProcessScores } from './kpiProcessScores';
-import { buildKpiProcessReport, kpiObjectiveIndicatorLines, kpiObjectiveLevelGroups } from './kpiProcessReport';
+import { buildKpiProcessReport, filterCompletedTasks, kpiObjectiveIndicatorLines, kpiObjectiveLevelGroups } from './kpiProcessReport';
 import type { RadarReport } from './qhseRadarReport';
 
 const cutoff = '2026-03-10';
@@ -41,6 +41,31 @@ const task: KpiMaturityTask = {
 };
 
 describe('Synthèse annuelle des processus', () => {
+  it('masque uniquement les tâches à 100 % sans affecter les scores, la maturité ou les objectifs indépendants', () => {
+    const data = policy();
+    data.objectives = [
+      objective('Sécurité', 100, null), objective('Sécurité', 99.99, null), objective('RH', 100, null),
+    ];
+    const config = defaultKpiMaturity();
+    config.tasks = [
+      { ...task, objectiveId: data.objectives[0].id, done: [] },
+      { ...task, id: 'presque', objectiveId: data.objectives[1].id, done: task.goals },
+      { ...task, id: 'validee', done: task.goals },
+      { ...task, id: 'sans-cible', goals: [], done: [] },
+    ];
+    const report = buildKpiProcessReport(scope, cutoff, data, radar, indicators, [], undefined, config);
+    const before = structuredClone(report);
+    expect(filterCompletedTasks(report, false)).toBe(report);
+    const filtered = filterCompletedTasks(report, true);
+    const safety = filtered.processes.find(({ id }) => id === 'safety')!;
+    const original = before.processes.find(({ id }) => id === 'safety')!;
+    expect(safety).toEqual({ ...original, hiddenTaskCount: 2, objectives: [original.objectives[1], original.objectives[3]] });
+    expect(safety.objectives.map(({ taskId }) => taskId)).toEqual(['presque', 'sans-cible']);
+    expect(filtered.processes.filter(({ id }) => id !== 'safety')).toEqual(before.processes.filter(({ id }) => id !== 'safety'));
+    expect(filtered.processes.flatMap(({ objectives }) => objectives)).toContainEqual(expect.objectContaining({ id: 'RH100' }));
+    expect(report).toEqual(before);
+  });
+
   it('conserve les axes actifs dans l’ordre de l’accueil et répartit chaque indicateur une seule fois', () => {
     const report = buildKpiProcessReport(scope, cutoff, policy(), radar, indicators);
     const { processes } = report;

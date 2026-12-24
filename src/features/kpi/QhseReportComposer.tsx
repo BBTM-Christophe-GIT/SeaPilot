@@ -86,7 +86,9 @@ export function QhseReportComposer({ reports, options: baseOptions, scopeKey, di
   const selectionKey = JSON.stringify([scopeKey, selectedReports.map((r) => r.id)]);
   const includeProcesses = includedIds.includes('kpi-processes');
   const processIds = options.kpiProcessIds ?? processes?.processes.map(({ id }) => id) ?? [];
-  const signature = JSON.stringify([selectionKey, options, revision]);
+  // Refresh generated pages without discarding comments or the selected indicators.
+  const tasksHidden = includeProcesses && processes?.processes.some((process) => process.hiddenTaskCount);
+  const signature = JSON.stringify([selectionKey, options, revision, tasksHidden]);
   const currentSignature = useRef(signature);
   currentSignature.current = disabled ? '' : signature;
   useEffect(() => () => { currentSignature.current = ''; }, []);
