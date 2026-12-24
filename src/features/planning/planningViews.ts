@@ -11,6 +11,7 @@ import {
   normalizePlanningText,
   hasPlanningPaternityFilter,
   planningPaternityEventMatchesFilters,
+  planningPersonLookup,
   planningVesselsByName,
   type PlanningCrewEvent,
   type PlanningDateRange,
@@ -69,6 +70,7 @@ export interface PlanningFleetLane {
 
 export interface PlanningCrewLane {
   hrTrainings?: PlanningHrTraining[];
+  trainingSourceEvents?: PlanningCrewEvent[];
   key: string;
   label: string;
   detail: string;
@@ -160,17 +162,11 @@ function projectMatchesFilters(project: PlanningProjectRecord, filters: Planning
   );
 }
 
-function crewEventMatchesFilters(event: PlanningCrewEvent, filters: PlanningFilters, range: PlanningDateRange): boolean {
-  const statusAndTypeMatch = hasPlanningPaternityFilter(filters)
+function crewEventMatchesStatusAndType(event: PlanningCrewEvent, filters: PlanningFilters, range: PlanningDateRange): boolean {
+  return hasPlanningPaternityFilter(filters)
     ? planningPaternityEventMatchesFilters(event, filters, range)
     : (!filters.eventType || planningCrewEventType(event) === filters.eventType)
       && (!filters.status || crewStatusEquals(event.status, filters.status) || event.confirmationStatus === filters.status);
-  return (
-    (!filters.vesselName || event.vessel === filters.vesselName)
-    && (!filters.personName || event.person === filters.personName)
-    && statusAndTypeMatch
-    && (!filters.responsible || event.responsible === filters.responsible)
-  );
 }
 
 function vesselDetail(vessel: PlanningVessel | undefined): string {
@@ -224,12 +220,13 @@ export function buildPlanningFleetLanes(
     && projectMatchesFilters(project, filters)
   ));
   const paternityFilter = hasPlanningPaternityFilter(filters);
+  const { matchesPerson } = planningPersonLookup(overview.people, filters.personName);
   const effectiveAssignments = new Map(eventPool.filter((event) => event.kind === 'assignment').map((event) => [event.assignmentId, event]));
   const assignments = overview.assignments.filter((assignment) => (
     assignment.confirmationStatus !== 'cancelled'
     && rangesOverlap(assignment.startsOn, assignment.endsOn, range.start, range.end)
     && (!filters.vesselName || assignment.vesselName === filters.vesselName)
-    && (!filters.personName || assignment.crewName === filters.personName)
+    && matchesPerson({ person: assignment.crewName, personId: assignment.crewPersonId })
     && (paternityFilter
       ? Boolean(effectiveAssignments.get(assignment.id) && planningPaternityEventMatchesFilters(effectiveAssignments.get(assignment.id)!, filters, range))
       : (!filters.eventType || filters.eventType === 'assignment')
@@ -263,7 +260,7 @@ export function buildPlanningFleetLanes(
         event.confirmationStatus !== 'cancelled'
         && rangesOverlap(event.startsOn, event.endsOn, range.start, range.end)
         && (!filters.vesselName || event.vessel === filters.vesselName)
-        && (!filters.personName || event.person === filters.personName)
+        && matchesPerson(event)
       ))
       .map((event) => event.vessel)
       .filter(Boolean),
@@ -302,20 +299,34 @@ export function buildPlanningCrewLanes(
   preferences: CrewDisplayPreferences = DEFAULT_CREW_PREFERENCES,
 ): PlanningCrewLane[] {
   const peopleById = new Map(overview.people.map((person) => [person.id, person]));
+  const { resolvePersonId, matchesPerson } = planningPersonLookup(overview.people, filters.personName);
+  const trainings = planningTrainingsByPerson(overview.hrTrainings, range, filters);
+  const trainingSources = new Map<number, PlanningCrewEvent[]>();
   const vesselsByName = planningVesselsByName(overview.vessels);
   const events = eventPool.filter((event) => event.confirmationStatus !== 'cancelled'
-    && rangesOverlap(event.startsOn, event.endsOn, range.start, range.end) && crewEventMatchesFilters(event, filters, range))
+    && rangesOverlap(event.startsOn, event.endsOn, range.start, range.end)
+    && (!filters.vesselName || event.vessel === filters.vesselName)
+    && matchesPerson(event)
+    && (!filters.responsible || event.responsible === filters.responsible))
     .map((event) => {
       const vessel = vesselsByName.get(event.vessel);
       return event.vesselId === null && vessel ? { ...event, vesselId: vessel.id } : event;
     });
-  const peopleByName = new Map(overview.people.map((person) => [normalizePlanningText(formatPlanningPerson(person)), person]));
   const groups = new Map<string, PlanningCrewLane>();
   events.forEach((event) => {
-    const person = peopleById.get(event.personId ?? -1) || peopleByName.get(normalizePlanningText(event.person));
-    const key = person ? `person-${person.id}` : `person-name-${normalizePlanningText(event.person)}`;
+    const personId = resolvePersonId(event);
+    // Keep the source before applying the Formation filter so a hidden duty
+    // can still report a conflict on the selected ship.
+    if ((filters.status || filters.eventType) && personId !== null && trainings.has(personId)) {
+      const sources = trainingSources.get(personId) ?? [];
+      sources.push(event);
+      trainingSources.set(personId, sources);
+    }
+    if (!crewEventMatchesStatusAndType(event, filters, range)) return;
+    const person = personId !== null ? peopleById.get(personId) : undefined;
+    const key = personId !== null ? `person-${personId}` : `person-name-${normalizePlanningText(event.person)}`;
     const lane = groups.get(key) || { key, label: person ? formatCrewName(person, preferences.nameFormat) : event.person,
-      detail: person?.functionLabel || event.functionLabel, personId: person?.id ?? event.personId,
+      detail: person?.functionLabel || event.functionLabel, personId,
       vesselId: event.vesselId, vessel: event.vessel, watchGroup: event.board,
       functionLabel: person?.functionLabel || event.functionLabel, events: [] };
     lane.events.push(event);
@@ -332,25 +343,24 @@ export function buildPlanningCrewLanes(
         personId: person.id, vesselId: null, vessel: '', watchGroup: '', functionLabel: person.functionLabel, events: [] });
     });
   }
-  const trainings = planningTrainingsByPerson(overview.hrTrainings, range, filters);
   for (const [personId, hrTrainings] of trainings) {
     const person = peopleById.get(personId);
     if (!person || (filters.personName && filters.personName !== formatPlanningPerson(person))) continue;
     const key = `person-${personId}`;
     const lane = groups.get(key);
+    const trainingSourceEvents = trainingSources.get(personId);
     if (lane) {
       lane.hrTrainings = hrTrainings;
+      lane.trainingSourceEvents = trainingSourceEvents;
       continue;
     }
     // Filtering by Formation can remove the assignment that links the person
     // to the chosen vessel. Preserve the link without displaying that event.
-    const context = filters.vesselName ? eventPool.find((event) => event.personId === personId
-      && event.vessel === filters.vesselName && event.confirmationStatus !== 'cancelled'
-      && rangesOverlap(event.startsOn, event.endsOn, range.start, range.end)) : undefined;
+    const context = filters.vesselName ? trainingSourceEvents?.[0] : undefined;
     if (filters.vesselName && !context) continue;
     groups.set(key, { key, label: formatCrewName(person, preferences.nameFormat), detail: person.functionLabel,
       personId, vesselId: context?.vesselId ?? null, vessel: context?.vessel || '', watchGroup: context?.board || '',
-      functionLabel: person.functionLabel, events: [], hrTrainings });
+      functionLabel: person.functionLabel, events: [], hrTrainings, trainingSourceEvents });
   }
   const periodsByLane = new Map([...groups.values()].map((lane) => [lane.key, planningCrewPeriod(lane.events, range)]));
   return [...groups.values()].map((lane) => ({ ...lane,

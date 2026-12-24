@@ -31,7 +31,8 @@ export async function fetchPlanningHrTrainings(client: SupabaseClient): Promise<
 }
 
 export function planningTrainingsByPerson(
-  trainings: readonly PlanningHrTraining[] | undefined, range: PlanningDateRange, filters: PlanningFilters,
+  trainings: readonly PlanningHrTraining[] | undefined, range?: PlanningDateRange,
+  filters: PlanningFilters = { personName: '', vesselName: '' },
 ) {
   const byPerson = new Map<number, PlanningHrTraining[]>();
   if ((filters.status && filters.status !== 'Formation') || (filters.eventType && filters.eventType !== 'training')
@@ -57,7 +58,7 @@ export function planningTrainingsByPerson(
         latest.set(item.title, run);
       }
     }
-    const visible = runs.filter(run => rangesOverlap(run.startsOn, run.endsOn, range.start, range.end));
+    const visible = range ? runs.filter(run => rangesOverlap(run.startsOn, run.endsOn, range.start, range.end)) : runs;
     if (visible.length) byPerson.set(personId, visible);
     else byPerson.delete(personId);
   }

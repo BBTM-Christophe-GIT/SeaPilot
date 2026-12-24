@@ -134,7 +134,7 @@ describe('personal planning print months', () => {
     ]);
   });
 
-  it('prints only the selected person’s training titles on separate tracks with inclusive dates and no duplicates', () => {
+  it('replaces only the selected person’s days at sea with training titles, retaining distinct notes and courses', () => {
     const training = {
       id: 21, personId: 10, title: 'Recyclage CFBS', status: 'Formation' as const,
       startsOn: '2027-01-31', endsOn: '2027-02-02',
@@ -151,10 +151,10 @@ describe('personal planning print months', () => {
       ],
     });
     expect(january.groups).toEqual([
-      { startDay: 30, endDay: 31, label: 'GOURY', tone: 'sea', track: 0 },
-      { startDay: 31, endDay: 31, label: 'Relève', tone: 'sea', track: 1 },
-      { startDay: 31, endDay: 31, label: 'Recyclage CFBS', tone: 'training', track: 2 },
-      { startDay: 31, endDay: 31, label: 'Radar', tone: 'training', track: 3 },
+      { startDay: 30, endDay: 30, label: 'GOURY', tone: 'sea', track: 0 },
+      { startDay: 31, endDay: 31, label: 'Recyclage CFBS', tone: 'training', track: 0 },
+      { startDay: 31, endDay: 31, label: 'Radar', tone: 'training', track: 1 },
+      { startDay: 31, endDay: 31, label: 'Relève', tone: 'neutral', track: 2 },
     ]);
     expect(february.groups).toEqual([
       { startDay: 1, endDay: 2, label: 'Recyclage CFBS', tone: 'training', track: 0 },
@@ -164,15 +164,41 @@ describe('personal planning print months', () => {
   it('prints one title for consecutive appointments with the same title and repeats it after a gap', () => {
     const training = { personId: 10, title: 'Recyclage CFBS', status: 'Formation' as const };
     const [january] = buildMonths({
+      assignments: [assignment(1, '2027-01-03', '2027-01-10')],
       hrTrainings: [
         { ...training, id: 11, startsOn: '2027-01-04', endsOn: '2027-01-05' },
         { ...training, id: 12, startsOn: '2027-01-06', endsOn: '2027-01-06' },
         { ...training, id: 13, startsOn: '2027-01-08', endsOn: '2027-01-09' },
+        { ...training, id: 14, personId: 11, startsOn: '2027-01-07', endsOn: '2027-01-07' },
       ],
     });
     expect(january.groups).toEqual([
+      { startDay: 3, endDay: 3, label: 'GOURY', tone: 'sea', track: 0 },
       { startDay: 4, endDay: 6, label: 'Recyclage CFBS', tone: 'training', track: 0 },
+      { startDay: 7, endDay: 7, label: 'GOURY', tone: 'sea', track: 0 },
       { startDay: 8, endDay: 9, label: 'Recyclage CFBS', tone: 'training', track: 0 },
+      { startDay: 10, endDay: 10, label: 'GOURY', tone: 'sea', track: 0 },
+    ]);
+  });
+
+  it('uses the effective day status and restores the original assignment when the appointment disappears', () => {
+    const data = {
+      assignments: [assignment(1, '2027-01-02', '2027-01-04', { statusLabel: 'A Terre' })],
+      days: [dayNote(1, '2027-01-03', 'En Mer', ''), dayNote(2, '2027-01-04', 'Repos', '')],
+    };
+    const [withTraining] = buildMonths({
+      ...data,
+      hrTrainings: [{ personId: 10, id: 21, title: 'Radar', status: 'Formation', startsOn: '2027-01-02', endsOn: '2027-01-04' }],
+    });
+    expect(withTraining.groups).toEqual([
+      { startDay: 2, endDay: 4, label: 'Radar', tone: 'training', track: 0 },
+      { startDay: 2, endDay: 2, label: 'À terre', tone: 'shore', track: 1 },
+      { startDay: 4, endDay: 4, label: 'Repos', tone: 'rest', track: 1 },
+    ]);
+    expect(buildMonths(data)[0].groups).toEqual([
+      { startDay: 2, endDay: 2, label: 'À terre', tone: 'shore', track: 0 },
+      { startDay: 3, endDay: 3, label: 'GOURY', tone: 'sea', track: 0 },
+      { startDay: 4, endDay: 4, label: 'Repos', tone: 'rest', track: 0 },
     ]);
   });
 

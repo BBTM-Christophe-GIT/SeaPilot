@@ -326,6 +326,22 @@ export function normalizePlanningText(value: string): string {
     .toUpperCase();
 }
 
+/** Historical imports may lack an ID. Only infer it when the whole directory
+ * has exactly one match. Never replace a saved ID with a namesake's ID. */
+export function planningPersonLookup(people: readonly PlanningPerson[], selectedName = '') {
+  const personIds = new Map<string, number | null>();
+  for (const person of people) {
+    const name = normalizePlanningText(formatPlanningPerson(person));
+    if (name) personIds.set(name, personIds.has(name) ? null : person.id);
+  }
+  const resolvePersonId = (event: Pick<PlanningCrewEvent, 'person' | 'personId'>) =>
+    event.personId ?? personIds.get(normalizePlanningText(event.person)) ?? null;
+  const selectedId = personIds.get(normalizePlanningText(selectedName)) ?? null;
+  const matchesPerson = (event: Pick<PlanningCrewEvent, 'person' | 'personId'>) =>
+    !selectedName || (selectedId === null ? event.person === selectedName : resolvePersonId(event) === selectedId);
+  return { resolvePersonId, matchesPerson };
+}
+
 export function normalizePlanningStatus(value: string): string {
   const key = normalizePlanningText(value);
   if (key.includes('EMBAR') || key === 'ENMER' || key === 'TRAVAILLE') return 'En Mer';
@@ -363,6 +379,23 @@ export function planningStatusTone(value: string): string {
 
 export function hasPlanningPaternityFilter(filters: PlanningFilters): boolean {
   return filters.eventType === 'paternity_leave' || normalizePlanningStatus(filters.status || '') === 'Congés Paternité';
+}
+
+/** Use the saved daily decision. A partial replacement only supersedes the
+ * previous assignment on the same vessel for the dates covered by the edit. */
+export function planningEventAtSeaOn(event: PlanningCrewEvent, date: string, events?: readonly PlanningCrewEvent[]): boolean {
+  if (event.kind === 'annualReview' || event.confirmationStatus === 'cancelled'
+    || date < event.startsOn || date > event.endsOn
+    || normalizePlanningStatus(event.dailyStatuses?.[date] || event.status) !== 'En Mer') return false;
+  return !events?.some(other => other !== event && other.kind === 'assignment'
+    && other.confirmationStatus !== 'cancelled' && other.startsOn <= date && other.endsOn >= date
+    && isSamePlanningPerson(event, other)
+    && (event.vesselId !== null && other.vesselId !== null
+      ? other.vesselId === event.vesselId : normalizePlanningText(other.vessel) === normalizePlanningText(event.vessel))
+    && (event.kind !== 'assignment' || comparePlanningRevision(
+      { updatedAt: other.updatedAt, sourceId: other.assignmentId },
+      { updatedAt: event.updatedAt, sourceId: event.assignmentId },
+    ) > 0));
 }
 
 /** Match the event's effective daily decision in its visible date range.
@@ -484,12 +517,16 @@ function crewEventFromDay(day: PlanningDayRecord, vesselName = day.vesselName): 
   };
 }
 
-function eventKey(event: PlanningCrewEvent): string {
-  if (event.kind === 'annualReview') return event.id;
-  return [normalizePlanningText(event.person), normalizePlanningText(event.vessel), normalizePlanningText(event.board), event.startsOn, event.endsOn].join('|');
-}
-
-export function getAllPlanningCrewEvents(overview: Pick<PlanningOverview, 'vessels' | 'periods' | 'annualReviews' | 'days' | 'assignments'>): PlanningCrewEvent[] {
+export function getAllPlanningCrewEvents(
+  overview: Pick<PlanningOverview, 'vessels' | 'periods' | 'annualReviews' | 'days' | 'assignments'> & Partial<Pick<PlanningOverview, 'people'>>,
+): PlanningCrewEvent[] {
+  const { resolvePersonId } = planningPersonLookup(overview.people ?? []);
+  const personKey = (event: PlanningCrewEvent) => {
+    const id = resolvePersonId(event);
+    return id === null ? `name:${normalizePlanningText(event.person)}` : `id:${id}`;
+  };
+  const eventKey = (event: PlanningCrewEvent) => event.kind === 'annualReview' ? event.id :
+    [personKey(event), normalizePlanningText(event.vessel), normalizePlanningText(event.board), event.startsOn, event.endsOn].join('|');
   const vesselNamesById = new Map(overview.vessels.map((vessel) => [vessel.id, vessel.name]));
   const canonicalVesselName = (vesselId: number | null, fallback: string) => (
     vesselId === null ? fallback : vesselNamesById.get(vesselId) || fallback
@@ -541,7 +578,7 @@ export function getAllPlanningCrewEvents(overview: Pick<PlanningOverview, 'vesse
   });
   const eventsByPersonVessel = new Map<string, PlanningCrewEvent[]>();
   const coverageKey = (event: PlanningCrewEvent) => (
-    `${normalizePlanningText(event.person)}|${normalizePlanningText(event.vessel)}`
+    `${personKey(event)}|${normalizePlanningText(event.vessel)}`
   );
   events.forEach((event) => {
     const key = coverageKey(event);
@@ -569,7 +606,7 @@ export function getAllPlanningCrewEvents(overview: Pick<PlanningOverview, 'vesse
   // A later saved assignment can supersede an old role on the same ship.
   // Preserve unresolved cross-ship conflicts and all successive date ranges.
   const assignmentsByPersonVessel = new Map<string, PlanningCrewEvent[]>();
-  const assignmentKey = (event: PlanningCrewEvent) => `${event.personId}:${event.vesselId}`;
+  const assignmentKey = (event: PlanningCrewEvent) => `${personKey(event)}:${event.vesselId}`;
   for (const event of events) {
     if (event.kind !== 'assignment') continue;
     const key = assignmentKey(event);
@@ -607,13 +644,14 @@ export function buildPlanningCrewRows(
   const functionOrder = options.functionOrder || [];
   const referenceDate = options.referenceDate || range.start;
   const allEvents = eventPool;
+  const { resolvePersonId, matchesPerson } = planningPersonLookup(overview.people, filters.personName);
   const paternityFilter = hasPlanningPaternityFilter(filters);
   const events = allEvents.filter(
     (event) =>
       event.confirmationStatus !== 'cancelled' &&
       rangesOverlap(event.startsOn, event.endsOn, range.start, range.end) &&
       (!filters.vesselName || event.vessel === filters.vesselName) &&
-      (!filters.personName || event.person === filters.personName) &&
+      matchesPerson(event) &&
       (!paternityFilter || planningPaternityEventMatchesFilters(event, filters, range)),
   );
   const projects = overview.projects.filter(
@@ -627,13 +665,12 @@ export function buildPlanningCrewRows(
   const visibleGenericRows = (overview.genericCrewRows || []).filter((row) => !paternityFilter
     || genericCrewEvents(row, vesselsById.get(row.vesselId)?.name || '').some((event) => planningPaternityEventMatchesFilters(event, filters, range)));
   const peopleById = new Map(overview.people.map((person) => [person.id, person]));
-  const peopleByName = new Map(overview.people.map((person) => [formatPlanningPerson(person), person]));
   const allEventRecordKeys = new Set<string>();
   allEvents.forEach((event) => {
     const board = event.board || (normalizePlanningText(event.vessel).includes('ARMEMENT') ? 'Armement' : 'Bordée');
     const prefix = `${event.vessel}|${board}|`;
-    allEventRecordKeys.add(`${prefix}name:${event.person}`);
-    if (event.personId !== null) allEventRecordKeys.add(`${prefix}id:${event.personId}`);
+    const personId = resolvePersonId(event);
+    allEventRecordKeys.add(personId === null ? `${prefix}name:${event.person}` : `${prefix}id:${personId}`);
   });
   const boardRows = (overview.boardRows || []).flatMap((boardRow) => {
     const vessel = vesselsById.get(boardRow.vesselId);
@@ -734,49 +771,38 @@ export function buildPlanningCrewRows(
               functionLabel: genericRow.functionLabel, boardRowId: null, hasAnyRecords: genericRow.periods.length > 0,
               vesselKey, boardKey, events: genericCrewEvents(genericRow, vessel), projects: [], genericRow,
             }));
-          const people = new Map<string, PlanningCrewEvent[]>();
-          boardEvents.forEach((event) => {
-            const personEvents = people.get(event.person);
-            if (personEvents) personEvents.push(event);
-            else people.set(event.person, [event]);
-          });
-          boardContent.rows.forEach((entry) => {
-            if (!people.has(entry.personName)) people.set(entry.personName, []);
-          });
-          const periodsByPerson = new Map([...people].map(([name, events]) => [name, planningCrewPeriod(events, range)]));
-          const functionsByPerson = new Map([...people].map(([name, personEvents]) => {
-            const personId = personEvents.find((event) => event.personId !== null)?.personId ?? null;
-            const person = (personId === null ? undefined : peopleById.get(personId)) || peopleByName.get(name);
-            const boardRow = boardContent.rows.find((entry) => entry.person.id === person?.id)?.boardRow;
-            const hrFunction = person?.functionLabel || boardRow?.functionLabel || '';
-            return [name, functionOrder.length ? planningFleetEffectiveFunction(personEvents, referenceDate, hrFunction)
-              : hrFunction || personEvents[0]?.functionLabel || ''];
-          }));
-          [...people.entries()]
-            .sort(([leftName, leftEvents], [rightName, rightEvents]) => {
-              const leftRole = functionOrder.length ? functionsByPerson.get(leftName) || ''
-                : peopleByName.get(leftName)?.functionLabel || leftEvents[0]?.functionLabel || '';
-              const rightRole = functionOrder.length ? functionsByPerson.get(rightName) || ''
-                : peopleByName.get(rightName)?.functionLabel || rightEvents[0]?.functionLabel || '';
-              return comparePlanningFleetFunctions(leftRole, rightRole, functionOrder)
-                || comparePlanningCrewPeriods(periodsByPerson.get(leftName) || null, periodsByPerson.get(rightName) || null)
-                || comparePlanningPersonnelFunctions(leftRole, rightRole) || leftName.localeCompare(rightName, 'fr');
+          // Keep an ambiguous name-only import separate from both namesakes.
+          const people = new Map<number | string, { person: string; personId: number | null; personEvents: PlanningCrewEvent[] }>();
+          const group = (person: string, personId: number | null) => {
+            const key = personId ?? person;
+            const entry = people.get(key) ?? { person, personId, personEvents: [] as PlanningCrewEvent[] };
+            people.set(key, entry);
+            return entry;
+          };
+          boardEvents.forEach(event => group(event.person, resolvePersonId(event)).personEvents.push(event));
+          boardContent.rows.forEach(entry => group(entry.personName, entry.person.id));
+          [...people.values()]
+            .map(entry => {
+              const { personId, personEvents } = entry;
+              const linkedPerson = personId === null ? undefined : peopleById.get(personId);
+              const boardRow = boardContent.rows.find(row => row.person.id === personId)?.boardRow;
+              const hrFunction = linkedPerson?.functionLabel || boardRow?.functionLabel || '';
+              const role = functionOrder.length ? planningFleetEffectiveFunction(personEvents, referenceDate, hrFunction)
+                : hrFunction || personEvents[0]?.functionLabel || '';
+              return { ...entry, linkedPerson, boardRow, role, period: planningCrewPeriod(personEvents, range) };
             })
-            .forEach(([person, personEvents]) => {
-              const eventPersonId = personEvents.find((event) => event.personId !== null)?.personId ?? null;
-              const linkedPerson = eventPersonId === null ? peopleByName.get(person) : peopleById.get(eventPersonId);
-              const boardRow = boardContent.rows.find((entry) => entry.person.id === linkedPerson?.id)?.boardRow;
-              const personId = eventPersonId || linkedPerson?.id || null;
+            .sort((left, right) => comparePlanningFleetFunctions(left.role, right.role, functionOrder)
+              || comparePlanningCrewPeriods(left.period, right.period)
+              || comparePlanningPersonnelFunctions(left.role, right.role) || left.person.localeCompare(right.person, 'fr'))
+            .forEach(({ person, personId, personEvents, linkedPerson, boardRow }) => {
               if (linkedPerson && !isPlanningPersonEmployedDuring(linkedPerson, employmentRange)) return;
               const isPendingBoardRow = Boolean(boardRow && options.pendingBoardRowIds?.has(boardRow.id));
               if (!personEvents.length && !isPendingBoardRow) return;
               const recordPrefix = `${vessel}|${board}|`;
-              const hasAnyRecords = (
-                (personId !== null && allEventRecordKeys.has(`${recordPrefix}id:${personId}`))
-                || allEventRecordKeys.has(`${recordPrefix}name:${person}`)
-              );
+              const hasAnyRecords = allEventRecordKeys.has(personId === null ? `${recordPrefix}name:${person}` : `${recordPrefix}id:${personId}`);
+              const suffix = personId !== null && resolvePersonId({ person, personId: null }) !== personId ? `-${personId}` : '';
               rows.push({
-                key: `${boardKey}-person-${safeKey(person)}`,
+                key: `${boardKey}-person-${safeKey(person)}${suffix}`,
                 type: 'person',
                 personId,
                 vesselId: activeVesselId ?? boardRow?.vesselId ?? personEvents[0]?.vesselId ?? vesselRecord?.id ?? null,
@@ -859,6 +885,7 @@ export type PlanningControlCode =
   | 'crew_unavailability'
   | 'crew_absence'
   | 'assignment_overlap'
+  | 'training_overlap'
   | 'function_mismatch'
   | 'missing_qualification'
   | 'medical_unfit'
@@ -895,6 +922,7 @@ const DEFAULT_PLANNING_CONTROL_LEVELS: Record<PlanningControlCode, PlanningContr
   crew_unavailability: 'blocking',
   crew_absence: 'blocking',
   assignment_overlap: 'warning',
+  training_overlap: 'warning',
   function_mismatch: 'information',
   missing_qualification: 'warning',
   medical_unfit: 'blocking',
@@ -1080,11 +1108,60 @@ export function evaluatePlanningAssignment(
   return results.sort((left, right) => levelRank[left.level] - levelRank[right.level] || left.date.localeCompare(right.date));
 }
 
+// Keep these read-only warnings out of the grid's assignment conflict resolver.
+// One warning per course and ship, even for adjacent imported daily records.
+function trainingOverlapControls(overview: PlanningOverview, eventPool: PlanningCrewEvent[]): PlanningControlResult[] {
+  if (!overview.hrTrainings?.length) return [];
+  const trainings = planningTrainingsByPerson(overview.hrTrainings);
+  const { resolvePersonId } = planningPersonLookup(overview.people);
+  const assignments = new Map<number, PlanningCrewEvent[]>();
+  for (const event of eventPool) {
+    if (event.kind === 'annualReview' || event.confirmationStatus === 'cancelled') continue;
+    const personId = resolvePersonId(event);
+    if (personId === null || !trainings.has(personId)) continue;
+    const events = assignments.get(personId) ?? [];
+    events.push(event);
+    assignments.set(personId, events);
+  }
+  const controls = new Map<string, PlanningControlResult>();
+  const vessels = planningVesselsByName(overview.vessels);
+  for (const [personId, courses] of trainings) {
+    const events = assignments.get(personId);
+    if (!events) continue;
+    for (const course of courses) {
+      for (const event of events) {
+        const start = course.startsOn > event.startsOn ? course.startsOn : event.startsOn;
+        const end = course.endsOn < event.endsOn ? course.endsOn : event.endsOn;
+        if (start > end) continue;
+        const vesselKey = event.vesselId ?? vessels.get(event.vessel)?.id ?? normalizePlanningText(event.vessel);
+        const id = `training-overlap-${course.id}-${vesselKey}`;
+        const previous = controls.get(id);
+        for (let date = start; date <= end && (!previous || date < previous.date); date = addPlanningDays(date, 1)) {
+          if (!planningEventAtSeaOn(event, date, events)) {
+            if (date === end) break;
+            continue;
+          }
+          const title = course.title === 'Formation' ? '' : ` « ${course.title} »`;
+          const vessel = event.vessel ? ` sur ${event.vessel}` : '';
+          controls.set(id, {
+            id, code: 'training_overlap', level: DEFAULT_PLANNING_CONTROL_LEVELS.training_overlap, eventId: event.id, personId, date,
+            title: 'Formation et affectation en mer',
+            detail: `${event.person} est en formation${title} pendant son affectation en mer${vessel} le ${formatPlanningDate(date)}.`,
+          });
+          break;
+        }
+      }
+    }
+  }
+  return [...controls.values()];
+}
+
 export function buildPlanningControlCenter(
   overview: PlanningOverview,
   eventPool: PlanningCrewEvent[] = getAllPlanningCrewEvents(overview),
 ): PlanningControlResult[] {
   const unique = new Map<string, PlanningControlResult>();
+  for (const control of trainingOverlapControls(overview, eventPool)) unique.set(control.id, control);
   const eventsByPerson = new Map<string, PlanningCrewEvent[]>();
   eventPool.forEach((event) => {
     const key = normalizePlanningText(event.person);

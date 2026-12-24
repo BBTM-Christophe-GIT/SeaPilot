@@ -8,6 +8,7 @@ import {
 import {
   getAllPlanningCrewEvents,
   normalizePlanningStatus,
+  planningEventAtSeaOn,
   planningReferenceMonthRange,
   planningStatusDisplayLabel,
   planningStatusTone,
@@ -101,6 +102,13 @@ export function buildPlanningPersonalPrintMonths({
     for (let date = start; date <= end; date = addPlanningDays(date, 1)) addNotation(date, notation);
   }
 
+  for (const training of overview.hrTrainings ?? []) {
+    if (training.personId !== personId) continue;
+    addPeriod(training.startsOn, training.endsOn, { label: training.title, tone: 'training' });
+  }
+  // Only the selected person's HR appointments can replace a day at sea.
+  const trainingDates = new Set(dailyNotations.keys());
+
   // Scope first: imported planning entries can contain identical crew names.
   const events = getAllPlanningCrewEvents({
     vessels: overview.vessels,
@@ -116,15 +124,13 @@ export function buildPlanningPersonalPrintMonths({
     const confirmation = event.kind === 'assignment' && event.confirmationStatus === 'provisional' ? { provisional: true } : {};
     for (let date = start; date <= end; date = addPlanningDays(date, 1)) {
       const notation = { ...crewNotation(event.dailyStatuses?.[date] || event.status, event.vessel), ...confirmation };
-      addNotation(date, notation);
+      const inTraining = trainingDates.has(date) && planningEventAtSeaOn(event, date);
+      if (!inTraining) addNotation(date, notation);
       const note = event.dailyNotes?.[date]?.trim();
-      if (note) addNotation(date, { ...notation, label: note });
+      if (note && note !== notation.label) {
+        addNotation(date, inTraining ? { label: note, tone: 'neutral' } : { ...notation, label: note });
+      }
     }
-  }
-
-  for (const training of overview.hrTrainings ?? []) {
-    if (training.personId !== personId) continue;
-    addPeriod(training.startsOn, training.endsOn, { label: training.title, tone: 'training' });
   }
 
   for (const absence of absences) {

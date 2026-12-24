@@ -15,6 +15,7 @@ import {
   isPlanningPersonEmployedDuring,
   isSedentaryPlanningFunction,
   normalizePlanningStatus,
+  planningEventAtSeaOn,
   planningExpiredDocumentsForDate,
   planningReferenceMonthLabel,
   planningReferenceMonthRange,
@@ -339,6 +340,74 @@ describe('planning timeline rules', () => {
     const rows = buildPlanningExportRows(overview, 'Anne CAPITAINE', { start: '2026-07-10', end: '2026-07-12' });
     expect(rows).toHaveLength(3);
     expect(rows[0]).toMatchObject({ date: '2026-07-10', worked: 'Oui', functionLabel: 'Capitaine', vessel: 'GOURY' });
+  });
+});
+
+describe('training and sea duty warnings', () => {
+  const course = {
+    id: 48, personId: 1, title: 'CFBS', startsOn: '2026-07-19', endsOn: '2026-07-20', status: 'Formation' as const,
+  };
+  const period = getAllPlanningCrewEvents(overview)[0];
+  const assignment = { ...period, kind: 'assignment' as const, id: 'assignment-7', assignmentId: 7 };
+  const withTraining = { ...overview, hrTrainings: [course] };
+  const warnings = (data: PlanningOverview, events = getAllPlanningCrewEvents(data)) =>
+    buildPlanningControlCenter(data, events).filter(control => control.code === 'training_overlap');
+
+  it('warns once for adjacent appointments on the first effective day at sea, including the final day', () => {
+    const data = { ...overview, hrTrainings: [
+      { ...course, id: 49, startsOn: '2026-07-20', endsOn: '2026-07-21' },
+      { ...course, endsOn: '2026-07-19' },
+    ] };
+    const event = { ...assignment, dailyStatuses: { '2026-07-19': 'Repos' } };
+    const results = warnings(data, [event]);
+    expect(results).toEqual([expect.objectContaining({
+      level: 'warning', date: '2026-07-20', personId: 1, eventId: event.id, detail: expect.stringContaining('CFBS'),
+    })]);
+    expect(hasBlockingPlanningControls(results)).toBe(false);
+    expect(warnings(data, [assignment])).toMatchObject([{ date: '2026-07-19' }]);
+    expect(getPlanningConflictEventIds(data)).toEqual(new Set());
+    expect(warnings(overview, [event])).toEqual([]);
+    expect(planningEventAtSeaOn(event, '2026-07-21')).toBe(false);
+  });
+
+  it('uses daily decisions and ignores cancelled duties, other people and non-sea days', () => {
+    const dayAtSea = { ...assignment, status: 'Repos', dailyStatuses: { '2026-07-19': 'En Mer' } };
+    expect(warnings(withTraining, [dayAtSea])).toMatchObject([{ date: '2026-07-19' }]);
+    expect(warnings(withTraining, [
+      { ...assignment, confirmationStatus: 'cancelled' },
+      { ...period, personId: 2 },
+      { ...period, kind: 'annualReview' },
+      { ...period, endsOn: '2026-07-18' },
+      { ...period, dailyStatuses: { '2026-07-19': 'Repos', '2026-07-20': 'RTT' } },
+    ])).toEqual([]);
+  });
+
+  it('keeps only the latest assignment for the covered days on the same ship', () => {
+    const rest = { ...assignment, id: 'assignment-8', assignmentId: 8, startsOn: '2026-07-19', status: 'Repos' };
+    const events = [rest, assignment, period];
+    expect(warnings(withTraining, events)).toEqual([]);
+    expect(warnings({ ...overview, hrTrainings: [{ ...course, startsOn: '2026-07-18' }] }, events))
+      .toMatchObject([{ date: '2026-07-18', eventId: assignment.id }]);
+    expect(warnings(withTraining, [{ ...rest, vesselId: 2, vessel: 'SUROIT' }, assignment, period]))
+      .toMatchObject([{ date: '2026-07-19', eventId: assignment.id }]);
+  });
+
+  it('includes imported periods and only infers missing person IDs for unambiguous names', () => {
+    expect(warnings(withTraining)).toMatchObject([{ eventId: period.id }]);
+    const imported = { ...period, personId: null };
+    expect(warnings(withTraining, [imported])).toMatchObject([{ personId: 1 }]);
+    const people = [overview.people[0], { ...overview.people[0], id: 2 }];
+    expect(warnings({ ...withTraining, people }, [imported])).toEqual([]);
+  });
+
+  it('groups successive daily records by ship and keeps separate ships distinct', () => {
+    const first = { ...period, vesselId: null, endsOn: '2026-07-19' };
+    const second = { ...assignment, startsOn: '2026-07-20' };
+    const otherShip = { ...second, vessel: 'SUROIT', vesselId: 2, id: 'assignment-9', assignmentId: 9 };
+    expect(warnings(withTraining, [second, first, otherShip])).toMatchObject([
+      { date: '2026-07-19', eventId: first.id },
+      { date: '2026-07-20', eventId: otherShip.id },
+    ]);
   });
 });
 
