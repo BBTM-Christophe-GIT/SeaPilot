@@ -163,12 +163,23 @@ function safetyAnalysis(snapshot: QhseReportSnapshot, options: QhseReportOptions
   return content;
 }
 
-function prevention(snapshot: QhseReportSnapshot, options: QhseReportOptions): QhseReportContent {
-  const cutoff = consumptionCutoff(options); const hseIds = new Set(snapshot.hseActions.map((h) => h.dprId));
+// Share the card calculations with the annual PDF without building its tables and monthly charts.
+export function preventionIndicators(snapshot: QhseReportSnapshot) {
+  const hseIds = new Set(snapshot.hseActions.map((h) => h.dprId));
   const talks = snapshot.hseActions.filter((h) => h.tbtPerformed).length;
+  return {
+    hseIds,
+    exercises: metric('Exercices déclarés', n(snapshot.exercises.length)),
+    tbt: metric('TBT / DPR renseignés', hseIds.size ? `${n(talks / hseIds.size * 100, 1)} %` : '—', `${talks} / ${hseIds.size} DPR avec rubrique HSE`),
+  };
+}
+
+function prevention(snapshot: QhseReportSnapshot, options: QhseReportOptions): QhseReportContent {
+  const cutoff = consumptionCutoff(options);
+  const { hseIds, ...indicators } = preventionIndicators(snapshot);
   const open = snapshot.actions.filter((a) => dateOf(a) <= cutoff && !actionClosedAt(a, cutoff));
   const content = base('Prévention opérationnelle · exercices, toolbox talks et suivi des actions.', ['Supabase · DPR soumis/validés, dpr_emergency_exercises, dpr_hse_actions', 'action_items · statut et échéance à la date d’édition']);
-  content.metrics = [metric('Exercices déclarés', n(snapshot.exercises.length)), metric('TBT / DPR renseignés', hseIds.size ? `${n(talks / hseIds.size * 100, 1)} %` : '—', `${talks} / ${hseIds.size} DPR avec rubrique HSE`), metric('Actions ouvertes', n(open.length)), metric('Actions en retard', n(open.filter((a) => a.dueOn && a.dueOn < cutoff).length), 'Échéance dépassée à la date d’édition')];
+  content.metrics = [indicators.exercises, indicators.tbt, metric('Actions ouvertes', n(open.length)), metric('Actions en retard', n(open.filter((a) => a.dueOn && a.dueOn < cutoff).length), 'Échéance dépassée à la date d’édition')];
   const exercises = sums(snapshot, snapshot.exercises, () => 1, options);
   const tbt = REPORT_MONTHS.map((_, index) => {
     const reportIds = new Set(snapshot.reports.filter((r) => Number(r.reportDate.slice(5, 7)) === index + 1).map((r) => r.id));
@@ -181,17 +192,28 @@ function prevention(snapshot: QhseReportSnapshot, options: QhseReportOptions): Q
   return content;
 }
 
-function environment(snapshot: QhseReportSnapshot, options: QhseReportOptions): QhseReportContent {
-  const content = base('Bilan environnemental · volumes déclarés et déchets collectés, sans confondre avitaillement et consommation.', ['Supabase · dpr_daily_metrics, dpr_supplies, dpr_waste_records', 'qhse_environment_parameters · facteur MDO et hypothèse XBEE']);
+export function environmentIndicators(snapshot: QhseReportSnapshot) {
   const carbon = dailyEmissions(snapshot);
-  const missingFactor = !carbon;
   const fuelRows = snapshot.metrics.filter((m) => m.fuelReported !== false);
   const waterRows = snapshot.supplies.filter((s) => s.waterReported !== false);
   const fuel = fuelRows.reduce((sum, m) => sum + m.fuelConsumedLiters, 0) / 1000;
   const water = waterRows.reduce((sum, s) => sum + s.waterM3, 0);
   const solids = snapshot.waste.filter((w) => w.unit.toLowerCase() === 'kg'); const liquids = snapshot.waste.filter((w) => w.unit.toLowerCase() === 'l');
+  return {
+    solids, liquids, waterRows, fuelRows, missingFactor: !carbon,
+    baseline: carbon && fuelRows.length ? carbon.baseline : null,
+    water: metric('Eau avitaillée', waterRows.length ? `${n(water)} m³` : '—'),
+    fuel: metric('Fuel consommé', fuelRows.length ? `${n(fuel)} m³` : '—', 'DPR : litres / 1 000'),
+    emitted: metric('GES avec XBEE · estimés', carbon && fuelRows.length ? `${n(carbon.emitted)} tCO₂e` : '—'),
+    avoided: metric('Réduction estimée', carbon && fuelRows.length ? `${n(carbon.baseline - carbon.emitted)} tCO₂e` : '—'),
+  };
+}
+
+function environment(snapshot: QhseReportSnapshot, options: QhseReportOptions): QhseReportContent {
+  const content = base('Bilan environnemental · volumes déclarés et déchets collectés, sans confondre avitaillement et consommation.', ['Supabase · dpr_daily_metrics, dpr_supplies, dpr_waste_records', 'qhse_environment_parameters · facteur MDO et hypothèse XBEE']);
+  const { solids, liquids, waterRows, fuelRows, missingFactor, water, fuel, emitted, avoided } = environmentIndicators(snapshot);
   const solidMap = new Map(solids.map((w) => [w, w.quantity])); const liquidMap = new Map(liquids.map((w) => [w, w.quantity]));
-  content.metrics = [metric('Eau avitaillée', waterRows.length ? `${n(water)} m³` : '—'), metric('Fuel consommé', fuelRows.length ? `${n(fuel)} m³` : '—', 'DPR : litres / 1 000'), metric('GES avec XBEE · estimés', missingFactor || !fuelRows.length ? '—' : `${n(carbon.emitted)} tCO₂e`), metric('Réduction estimée', missingFactor || !fuelRows.length ? '—' : `${n(carbon.baseline - carbon.emitted)} tCO₂e`)];
+  content.metrics = [water, fuel, emitted, avoided];
   content.charts = [monthly(snapshot, 'environment-solid', 'Déchets solides collectés par mois', sums(snapshot, solids, (w) => solidMap.get(w as typeof solids[number]) || 0, options), 'kg'), monthly(snapshot, 'environment-liquid', 'Déchets liquides collectés par mois', sums(snapshot, liquids, (w) => liquidMap.get(w as typeof liquids[number]) || 0, options), 'litres')];
   // Waste declarations are sporadic; no daily zero declaration proves monthly completeness.
   content.charts.forEach((c) => { c.eligibleIndices = []; });
@@ -203,16 +225,32 @@ function environment(snapshot: QhseReportSnapshot, options: QhseReportOptions): 
   return content;
 }
 
-function training(snapshot: QhseReportSnapshot, options: QhseReportOptions): QhseReportContent {
+export function trainingIndicators(snapshot: QhseReportSnapshot, options: QhseReportOptions) {
   const cutoff = consumptionCutoff(options); const year = snapshot.scope.year;
   const at = `${year}-12-31` < cutoff ? `${year}-12-31` : cutoff;
   const people = snapshot.people.filter((p) => isPersonEmployedOn(p, at)); const personIds = new Set(people.map((p) => p.id));
   const documents = (snapshot.hrDocuments || []).filter((d) => d.personId !== null && personIds.has(d.personId) && ['safety_training', 'deck', 'engine', 'lifting', 'safety_induction'].includes(d.categoryKey));
   const due = documents.filter((d) => d.expiresOn.startsWith(String(year)));
-  const medical = (snapshot.hrDocuments || []).filter((d) => d.personId !== null && personIds.has(d.personId) && d.categoryKey === 'medical_visit' && d.expiresOn.startsWith(String(year)));
+  const medical = snapshot.brevet?.canReadMedical === false ? null : (snapshot.hrDocuments || []).filter((d) =>
+    d.personId !== null && personIds.has(d.personId) && d.categoryKey === 'medical_visit' && d.expiresOn.startsWith(String(year)));
+  return {
+    cutoff, people, due, medical,
+    renewals: metric('Renouvellements à anticiper', n(due.length), `Échéances ${year} · documents connus`),
+    affected: metric('Collaborateurs concernés', n(new Set(due.map((d) => d.personId)).size)),
+    visits: medical && metric('Visites médicales à échéance', n(medical.length), 'Dénombrement uniquement'),
+    undated: metric('Sans date d’échéance', n(documents.filter((d) => !d.expiresOn).length), 'Pas forcément soumis à renouvellement'),
+  };
+}
+
+function training(snapshot: QhseReportSnapshot, options: QhseReportOptions): QhseReportContent {
+  const { cutoff, people, due, medical, renewals, affected, visits, undated } = trainingIndicators(snapshot, options);
   const content = base('Plan de formation · besoins de renouvellement issus des échéances RH. Il ne s’agit pas de formations réalisées.', ['Supabase · people et hr_documents · titres, catégories et dates d’échéance']);
-  content.metrics = [metric('Renouvellements à anticiper', n(due.length), `Échéances ${year} · documents connus`), metric('Collaborateurs concernés', n(new Set(due.map((d) => d.personId)).size)), metric('Visites médicales à échéance', n(medical.length), 'Dénombrement uniquement'), metric('Sans date d’échéance', n(documents.filter((d) => !d.expiresOn).length), 'Pas forcément soumis à renouvellement')];
-  content.charts = [{ id: 'training-expiries', title: 'Calendrier des échéances connues', kind: 'bar', labels: REPORT_MONTHS, unit: 'documents', subtitle: 'Dates enregistrées · y compris les échéances futures connues', series: [{ label: 'Formations / titres', color: BLUE, values: REPORT_MONTHS.map((_, i) => due.filter((d) => Number(d.expiresOn.slice(5, 7)) === i + 1).length) }, { label: 'Visites médicales', color: GREY, values: REPORT_MONTHS.map((_, i) => medical.filter((d) => Number(d.expiresOn.slice(5, 7)) === i + 1).length) }] }];
+  content.metrics = [renewals, affected, ...(visits ? [visits] : []), undated];
+  const expiries = (rows: typeof due) => REPORT_MONTHS.map((_, i) => rows.filter((d) => Number(d.expiresOn.slice(5, 7)) === i + 1).length);
+  content.charts = [{ id: 'training-expiries', title: 'Calendrier des échéances connues', kind: 'bar', labels: REPORT_MONTHS, unit: 'documents', subtitle: 'Dates enregistrées · y compris les échéances futures connues', series: [
+    { label: 'Formations / titres', color: BLUE, values: expiries(due) },
+    ...(medical ? [{ label: 'Visites médicales', color: GREY, values: expiries(medical) }] : []),
+  ] }];
   content.tables = [{ title: 'Plan de renouvellement · détail intégral', columns: ['Collaborateur', 'Formation / titre', 'Échéance', 'Situation à l’édition'], rows: due.sort((a, b) => a.expiresOn.localeCompare(b.expiresOn)).map((d) => {
     const p = people.find((person) => person.id === d.personId);
     return [[p?.firstName, p?.lastName].filter(Boolean).join(' ') || 'Non renseigné', d.title, d.expiresOn.split('-').reverse().join('/'), d.expiresOn < cutoff ? 'Échéance passée · vérifier' : 'À planifier'];
@@ -221,7 +259,7 @@ function training(snapshot: QhseReportSnapshot, options: QhseReportOptions): Qhs
   return content;
 }
 
-function portCalls(snapshot: QhseReportSnapshot, options: QhseReportOptions): QhseReportContent {
+export function portCallIndicators(snapshot: QhseReportSnapshot, options: QhseReportOptions) {
   const cutoff = consumptionCutoff(options);
   // DPR drafts create an empty port-call row even when no stop took place.
   const calls = snapshot.portCalls.filter((c) => c.arrivalAt || c.departureAt || c.portName || c.reasons.length).map((c) => {
@@ -233,8 +271,25 @@ function portCalls(snapshot: QhseReportSnapshot, options: QhseReportOptions): Qh
   });
   const completed = calls.filter((c) => c.duration !== null);
   const total = completed.reduce((sum, c) => sum + c.duration!, 0);
+  const categories = ['port-call-14h', 'port-call-24h', 'weather-standby'].map((key) => {
+    const declared = calls.filter((c) => c.reasons.includes(key));
+    const timed = declared.filter((c) => c.duration !== null);
+    return { key, count: declared.length, timed: timed.length,
+      average: timed.length ? timed.reduce((sum, c) => sum + c.duration!, 0) / timed.length : null };
+  });
+  return {
+    cutoff, calls, completed, categories,
+    count: metric('Escales renseignées', n(calls.length), `${completed.length} durées complètes`),
+    duration: metric('Durée cumulée', completed.length ? `${n(total)} h` : '—'),
+    average: metric('Durée moyenne', completed.length ? `${n(total / completed.length)} h` : '—'),
+    incomplete: metric('Escales incomplètes', n(calls.length - completed.length)),
+  };
+}
+
+function portCalls(snapshot: QhseReportSnapshot, options: QhseReportOptions): QhseReportContent {
+  const { cutoff, calls, completed, categories, count, duration, average, incomplete } = portCallIndicators(snapshot, options);
   const content = base('Escales opérationnelles · durée entre accostage et appareillage, sans majoration de 1 h 30.', ['Supabase · dpr_port_calls et dpr_port_call_reasons', 'qhse_contract_targets · objectifs par navire/projet/année']);
-  content.metrics = [metric('Escales renseignées', n(calls.length), `${completed.length} durées complètes`), metric('Durée cumulée', completed.length ? `${n(total)} h` : '—'), metric('Durée moyenne', completed.length ? `${n(total / completed.length)} h` : '—'), metric('Escales incomplètes', n(calls.length - completed.length))];
+  content.metrics = [count, duration, average, incomplete];
   const periods = REPORT_MONTHS.map((_, i) => `${snapshot.scope.year}-${String(i + 1).padStart(2, '0')}`);
   const chart = monthly(snapshot, 'port-hours', 'Durée totale des escales par mois', periods.map((period) => {
     const timed = completed.filter((c) => c.arrivalDay.startsWith(period));
@@ -253,10 +308,8 @@ function portCalls(snapshot: QhseReportSnapshot, options: QhseReportOptions): Qh
     const report = snapshot.reports.find((r) => reportIds.has(r.id));
     return [[report?.projectLabel, report?.vesselName].filter(Boolean).join(' / ') || `${target.projectId} / ${target.vesselId}`, n(scoped.filter((c) => c.reasons.includes('breakdown')).reduce((sum, c) => sum + c.duration!, 0) / 24), n(target.maintenanceDaysLimit), n(scoped.filter((c) => c.reasons.includes('port-call-24h')).length), n(target.portCall24hLimit)];
   }) });
-  content.tables.push({ title: 'Durées par catégorie opérationnelle', columns: ['Catégorie déclarée', 'Escales', 'Durées complètes', 'Moyenne (h)'], rows: ['port-call-14h', 'port-call-24h', 'weather-standby'].map((key) => {
-    const declared = calls.filter((c) => c.reasons.includes(key)); const timed = declared.filter((c) => c.duration !== null);
-    return [label(key), n(declared.length), n(timed.length), timed.length ? n(timed.reduce((sum, c) => sum + c.duration!, 0) / timed.length) : '—'];
-  }) });
+  content.tables.push({ title: 'Durées par catégorie opérationnelle', columns: ['Catégorie déclarée', 'Escales', 'Durées complètes', 'Moyenne (h)'],
+    rows: categories.map((item) => [label(item.key), n(item.count), n(item.timed), n(item.average)]) });
   content.tables.push({ title: 'Détail intégral des escales', columns: ['Accostage', 'Navire / port', 'Durée (h)', 'Motifs'], rows: calls.map((c) => [c.arrivalDay ? c.arrivalDay.split('-').reverse().join('/') : '—', [snapshot.reports.find((r) => r.id === c.dprId)?.vesselName, c.portName].filter(Boolean).join(' / '), n(c.duration), c.reasons.map(label).join(', ') || 'Non renseigné']) });
   content.notes = [{ title: 'Règles de lecture', text: 'Les rubriques escale entièrement vides sont exclues. Escales classées au mois de l’accostage ; seules les durées complètes sont totalisées. Les motifs peuvent se cumuler : leur somme n’est pas le nombre d’escales. Maintenance Avarie = heures complètes / 24 ; cette durée n’est pas un nombre de dates calendaires.' }];
   const deadlines = [...new Set(targets.map((target) => target.validUntil).filter(Boolean))];

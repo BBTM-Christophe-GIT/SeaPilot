@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PDFDocument } from 'pdf-lib';
+import { decodePDFRawStream, PDFDocument, PDFRawStream } from 'pdf-lib';
 import { historicalSources } from '../home/processPerformanceHistory';
 import { radarDates, radarRates, radarYear } from './qhseRadarReport';
 import { composeQhseReport, prepareQhseReport } from './qhseReportAssembly';
@@ -64,6 +64,47 @@ describe('Chapitres du radar', () => {
     expect(then.purchases).toHaveLength(1);
     expect(then.purchases?.[0]).toMatchObject({ ordered_on: '2024-01-10', received_on: null, status: '' });
     expect(then.findings?.[0].status).toBe('open');
+  });
+
+  it('trace les processus dans l’ordre des cartes pour leur année et garde les critères mensuels distincts', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
+    const data = snapshot();
+    data.scope.years = [2023, 2024];
+    data.radar = { scope: 'Flotte', years: data.scope.years.map((year) => radarYear(year, year + '-12-31', [[safety(80)]])) };
+    data.kpiProcesses = {
+      year: 2024, asOf: '2024-12-31', scope: 'Flotte', warnings: [],
+      processes: ['Qualité', 'Santé', 'Exploitation'].map((label, index) => ({
+        id: String(index), label, score: [65.5, 0, null][index], scoreLabel: 'Avancement des objectifs', objectives: [], indicators: [],
+      })),
+    };
+    const prepared = await prepareQhseReport([QHSE_REPORT_CATALOG.find(({ id }) => id === 'home-radar')!], data, {
+      radarComments: { '2024:emergencyExercises': 'Suivi du registre' },
+    });
+    const doc = await PDFDocument.load(prepared.documents[0]);
+    const [historical, current] = doc.getPages().map((page) => {
+      const stream = page.node.Contents();
+      if (!(stream instanceof PDFRawStream)) throw new Error('Données du PDF manquantes.');
+      return new TextDecoder('windows-1252').decode(decodePDFRawStream(stream).decode());
+    });
+    expect(historical).toContain('Performance des axes techniques');
+    expect(historical).toContain('80 %');
+    expect(historical).not.toContain('Qualité');
+    expect(current).toContain('Performance des processus KPI');
+    for (const [index, label] of ['Qualité', 'Santé', 'Exploitation'].entries()) {
+      // One marker on the radar and one in the corresponding legend entry.
+      expect(current.split(`(P${index + 1})`)).toHaveLength(3);
+      expect(current).toContain(label);
+    }
+    expect(current.indexOf('Qualité')).toBeLessThan(current.indexOf('Santé'));
+    expect(current.indexOf('Santé')).toBeLessThan(current.indexOf('Exploitation'));
+    expect(current).toContain('65,5 %');
+    expect(current).toContain('(0 %)');
+    expect(current).not.toContain('80 %');
+    expect(current).toContain('moyenne des avancements des objectifs actifs');
+    expect(current).toContain('radar technique');
+    expect(current).toContain('Évolution mensuelle des critères techniques');
+    expect(current).toContain('Registre LSA');
+    expect(current).toContain('Suivi du registre');
   });
 
   it('conserve une page par année avec titres et commentaires, même après sélection partielle', async () => {

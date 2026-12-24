@@ -89,9 +89,9 @@ function aggregateReading({ key, label, score, criteria, safetyRegisters }: Proc
 }
 
 export async function fetchRadarReport(client: SupabaseClient, snapshot: QhseReportSnapshot, roles: RoleKey[],
-  personId: number | null, moduleKeys?: ModuleKey[], allowMarad = true): Promise<RadarReport> {
+  personId: number | null, moduleKeys?: ModuleKey[], allowMarad = true, period: 'monthly' | 'closing' = 'monthly'): Promise<RadarReport> {
   const today = snapshot.scope.cutoffDate || performanceToday();
-  const years = consumptionYears(snapshot);
+  const years = period === 'closing' ? [snapshot.scope.year] : consumptionYears(snapshot);
   const vesselIds = snapshot.scope.vesselIds?.length ? snapshot.scope.vesselIds : snapshot.scope.vesselId ? [snapshot.scope.vesselId] : [];
   const history = await preparePerformanceHistory(client, roles, today, personId, moduleKeys, vesselIds, years[0] + '-01-01');
   const ids = history.vesselIds;
@@ -108,10 +108,12 @@ export async function fetchRadarReport(client: SupabaseClient, snapshot: QhseRep
     if (!dates.length) continue;
     const readings = marad ? await fetchMaradHistory(client, year, ids.length === 1 ? ids[0] : null, AbortSignal.timeout(15000))
       .catch(() => undefined) : undefined;
-    const rates = authorizedRates && history.moduleKeys.includes('emergencyExercises')
+    const rates = !(period === 'closing' && live) && authorizedRates && history.moduleKeys.includes('emergencyExercises')
       ? radarRates({ ...snapshot, scope: { ...snapshot.scope, years: [year], year, vesselIds: ids } }, today) : null;
     const months: Reading[][] = [];
     for (const day of dates) {
+      // Cards use only the last observation. Leave the other calendar slots empty.
+      if (period === 'closing' && day !== dates.at(-1)) { months.push([]); continue; }
       const processes = day === today && live ? live : withSafetyPerformance(await history.at(day), rates?.(day) ?? null);
       const values = processes.map(aggregateReading);
       if (marad) {

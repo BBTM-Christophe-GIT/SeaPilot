@@ -1,3 +1,4 @@
+import { KPI_INDICATOR_OPTIONS } from '../kpi/kpiIndicatorCatalog';
 import { isPlanningDate } from '../planning/planningDates';
 import { normalizeQhsePolicyAxisIconKey, type QhsePolicyAxisIconKey } from './qhsePolicyIcons';
 
@@ -7,6 +8,7 @@ export interface QhsePolicySettings { publicationId: number | null; documentUrl:
 export interface QhsePolicyProcess { id: string; name: string; description: string; position: number; archived: boolean; revision: number; updatedAt: string; iconKey?: QhsePolicyAxisIconKey }
 export interface QhsePolicyObjective {
   id: string; processId: string; title: string; description: string; ownerLabel: string; dueOn: string | null;
+  indicatorId?: string | null;
   ownerKind: QhsePolicyOwnerKind; ownerPersonId: number | null; ownerVesselId: number | null;
   progress: number; archived: boolean; revision: number; createdAt: string; updatedAt: string;
 }
@@ -25,6 +27,8 @@ export interface QhsePolicySnapshot {
 export interface QhsePolicyProcessDraft { id?: string | null; name: string; description?: string; position?: number; expectedRevision?: number | null; iconKey?: QhsePolicyAxisIconKey }
 export interface QhsePolicyObjectiveDraft {
   id?: string | null; processId: string; title: string; description?: string; ownerLabel?: string;
+  /** Omit to keep the current link, pass null to detach it. */
+  indicatorId?: string | null;
   ownerKind?: QhsePolicyOwnerKind; ownerPersonId?: number | null; ownerVesselId?: number | null;
   dueOn?: string | null; initialProgress?: number | null; expectedRevision?: number | null;
 }
@@ -33,6 +37,13 @@ export interface QhsePolicySettingsDraft { publicationId: number | null; documen
 
 export function isQhsePolicyId(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+export function isQhsePolicyIndicatorId(value: unknown): value is string {
+  return KPI_INDICATOR_OPTIONS.some(({ id }) => id === value);
+}
+export function qhsePolicyIndicatorLabel(indicatorId: string): string {
+  const indicator = KPI_INDICATOR_OPTIONS.find(({ id }) => id === indicatorId);
+  return indicator ? `${indicator.group} · ${indicator.label}` : 'Indicateur hors catalogue';
 }
 function revision(value: number | null | undefined, required: boolean) {
   if ((value == null && required) || (value != null && (!Number.isSafeInteger(value) || value < 1))) throw new Error('Actualisez cet élément avant de le modifier.');
@@ -82,6 +93,7 @@ export function validateQhsePolicyProcessDeletion(process: QhsePolicyProcess, tr
 export function validateQhsePolicyObjectiveDraft(draft: QhsePolicyObjectiveDraft) {
   const id = draft.id || null;
   if ((id && !isQhsePolicyId(id)) || !isQhsePolicyId(draft.processId)) throw new Error('Objectif ou axe stratégique invalide.');
+  if (draft.indicatorId != null && !isQhsePolicyIndicatorId(draft.indicatorId)) throw new Error('Indicateur invalide.');
   revision(draft.expectedRevision, !!id);
   const dueOn = draft.dueOn || null;
   if (dueOn && (!isPlanningDate(dueOn) || dueOn < '1900-01-01' || dueOn > '2100-12-31')) throw new Error('La date d’échéance est invalide.');
@@ -96,7 +108,7 @@ export function validateQhsePolicyObjectiveDraft(draft: QhsePolicyObjectiveDraft
     || (ownerKind === 'person' && (!positiveId(ownerPersonId) || ownerVesselId !== null))
     || (ownerKind === 'vessel' && (!positiveId(ownerVesselId) || ownerPersonId !== null))
     || ((ownerKind === null || ownerKind === 'office') && (ownerPersonId !== null || ownerVesselId !== null))) throw new Error('Choisissez un responsable parmi le personnel en poste, les navires ou un bureau.');
-  return { id, processId: draft.processId, title: field(draft.title, 250, true), description: field(draft.description, 10000), ownerLabel, ownerKind, ownerPersonId, ownerVesselId, dueOn, initialProgress, expectedRevision: draft.expectedRevision ?? null };
+  return { id, processId: draft.processId, indicatorId: draft.indicatorId, title: field(draft.title, 250, true), description: field(draft.description, 10000), ownerLabel, ownerKind, ownerPersonId, ownerVesselId, dueOn, initialProgress, expectedRevision: draft.expectedRevision ?? null };
 }
 export function validateQhsePolicyObjectiveUpdateDraft(draft: QhsePolicyObjectiveUpdateDraft, today = todayQhsePolicyDate()) {
   if (!isQhsePolicyId(draft.objectiveId)) throw new Error('Objectif invalide.');

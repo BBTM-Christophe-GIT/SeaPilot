@@ -10,7 +10,16 @@ vi.mock('./KpiPdfPreview', () => ({ default: () => <div title="Aperçu du rappor
 // Preparation is debounced. Allow a busy CI/Windows event loop to service that timer.
 const waitFor = (assertion: () => void) => waitForCondition(assertion, { timeout: 5000 });
 
-function preparedPages(id: 'consumption' | 'hr-brevets' | 'home-radar', count: number) {
+function emptySnapshot(): QhseReportSnapshot {
+  return {
+    scope: { year: 2026, vesselName: '', vesselId: null }, warnings: [],
+    actions: [], actionTypes: [], hseDashboard: null, reports: [], metrics: [], hseActions: [],
+    exercises: [], portCalls: [], supplies: [], waste: [], incidents: [], certificates: [],
+    visits: [], people: [], procedures: { procedures: [], publications: [] },
+  };
+}
+
+function preparedPages(id: 'consumption' | 'hr-brevets' | 'home-radar' | 'kpi-processes', count: number) {
   const report = QHSE_REPORT_CATALOG.find((r) => r.id === id)!;
   return { documents: [], pages: Array.from({ length: count }, (_, i) => ({
     id: `${id}:${i}`, reportId: id, reportTitle: report.title, sourceIndex: i, documentIndex: 0, number: i + 1,
@@ -42,6 +51,67 @@ describe('QHSE report workshop', () => {
     await user.click(screen.getByRole('button', { name: 'Exporter 1 page en PDF' }));
     expect(pdf.downloadQhseBlob).toHaveBeenCalledWith(blob, 'Rapport-QHSE-1-page.pdf');
     expect(assembly.composeQhseReport).toHaveBeenCalledTimes(count);
+  });
+  it('includes the latest annual process chapter by default and lets the editor limit it to selected processes', async () => {
+    const user = userEvent.setup();
+    const parameters = props('kpi-processes');
+    parameters.reports.push(...props('hr-brevets').reports);
+    const snapshot = emptySnapshot();
+    snapshot.kpiProcesses = {
+      year: 2026, asOf: '2026-09-10', scope: 'Flotte', warnings: [], processes: [
+        { id: 'ops', label: 'Opérations', score: null, scoreLabel: 'Indisponible', objectives: [], indicators: [] },
+        { id: 'rh', label: 'Ressources humaines', score: 82, scoreLabel: 'Radar RH', objectives: [],
+          indicators: [{ id: 'm', label: 'Brevets', value: '7', detail: 'Titres maritimes', category: 'Compétences', reportId: 'hr-brevets' }] },
+      ],
+    };
+    vi.mocked(assembly.prepareQhseReport).mockResolvedValue(preparedPages('kpi-processes', 1));
+    render(<QhseReportComposer {...parameters} snapshot={snapshot} />);
+    const settings = within(screen.getByRole('group', { name: 'Processus à inclure · 2026' }));
+    const rh = settings.getByRole('checkbox', { name: 'Ressources humaines' });
+    expect(rh).toBeChecked();
+    expect(settings.getByText('Compétences')).toBeVisible();
+    expect(within(screen.getByRole('group', { name: 'Ressources humaines' })).getByRole('checkbox', { name: /Inclure RH/ })).not.toBeChecked();
+    await user.click(settings.getByRole('checkbox', { name: 'Opérations' }));
+    expect(rh).toBeDisabled();
+    await waitFor(() => expect(assembly.prepareQhseReport).toHaveBeenLastCalledWith([parameters.reports[0]], {},
+      expect.objectContaining({ kpiProcessIds: ['rh'] }), expect.any(Function)));
+    expect(parameters.getSnapshot).toHaveBeenLastCalledWith(['kpi-processes']);
+  });
+  it('follows the configured order of processes and categories and offers a shared chapter only once', async () => {
+    const snapshot = emptySnapshot();
+    const base = { score: 50, scoreLabel: 'Avancement', objectives: [] };
+    const metric = { value: '1', detail: 'Titres', label: 'Suivi' };
+    snapshot.kpiProcesses = {
+      year: 2026, asOf: '2026-09-10', scope: 'Flotte', warnings: [], processes: [
+        { ...base, id: 'ops', label: 'Exploitation', indicators: [
+          { ...metric, id: 'a', category: 'Déplacements', reportId: 'consumption' },
+          { ...metric, id: 'b', category: 'Prévention', reportId: 'social-safety-1' },
+          { ...metric, id: 'c', category: 'Prévention', reportId: 'hr-brevets' },
+        ] },
+        { ...base, id: 'rh', label: 'Compétences', indicators: [
+          { ...metric, id: 'd', category: 'Formations', reportId: 'training-plan' },
+          { ...metric, id: 'e', category: 'Formations', reportId: 'hr-brevets' },
+        ] },
+      ],
+    };
+    const parameters = props('kpi-processes');
+    parameters.reports.push(...QHSE_REPORT_CATALOG.filter(({ id }) =>
+      ['training-plan', 'hr-brevets', 'social-safety-1', 'consumption'].includes(id)));
+    render(<QhseReportComposer {...parameters} snapshot={snapshot} />);
+    expect(screen.getByText('Déplacements · Prévention')).toBeVisible();
+    expect(screen.getAllByRole('checkbox', { name: /Inclure RH — brevets/ })).toHaveLength(1);
+    expect(within(screen.getByRole('group', { name: 'Rapports transversaux' })).getByRole('checkbox', { name: /Inclure RH — brevets/ })).toBeVisible();
+    await waitFor(() => expect(parameters.getSnapshot).toHaveBeenLastCalledWith([
+      'kpi-processes', 'consumption', 'social-safety-1', 'training-plan',
+    ]));
+  });
+  it('does not offer the medical diagram to a user lacking that permission', () => {
+    const snapshot = emptySnapshot();
+    snapshot.brevet = { people: [], canReadMedical: false };
+    render(<QhseReportComposer {...props('hr-brevets')} snapshot={snapshot} />);
+    const choices = within(screen.getByRole('group', { name: /Diagrammes à inclure/ }));
+    expect(choices.queryByRole('checkbox', { name: /Conformité médicale/ })).not.toBeInTheDocument();
+    expect(choices.getAllByRole('checkbox')).toHaveLength(9);
   });
   it('lets the editor select among ten RH diagrams and add or clear a general comment', async () => {
     const user = userEvent.setup();

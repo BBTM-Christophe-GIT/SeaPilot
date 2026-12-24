@@ -1,11 +1,19 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor as waitForCondition, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { KpiPage } from './KpiPage';
 import * as reportData from './qhseReportData';
 import * as actionData from '../actionPlan/actionPlanQueries';
-vi.mock('./QhseReportComposer', () => ({ QhseReportComposer: ({ disabled, scopeKey }: { disabled: boolean; scopeKey: string }) => <button disabled={disabled} data-scope={scopeKey}>Atelier PDF</button> }));
+import * as policyData from '../qhsePolicy/qhsePolicyQueries';
+import * as radarData from './qhseRadarReport';
+import * as hrData from '../humanResources/peopleQueries';
+import type { QhseReportDefinition } from './qhseReportCatalog';
+const waitFor = (assertion: () => void) => waitForCondition(assertion, { timeout: 5000 });
+vi.mock('./QhseReportComposer', () => ({ QhseReportComposer: ({ disabled, scopeKey, reports, snapshot }: {
+  disabled: boolean; scopeKey: string; reports: QhseReportDefinition[]; snapshot?: reportData.QhseReportSnapshot;
+}) => <button disabled={disabled} data-scope={scopeKey} data-reports={reports.map(({ id }) => id).join(',')}
+  data-roster={snapshot?.people.length} data-processes={JSON.stringify(snapshot?.kpiProcesses)}>Atelier PDF</button> }));
 function snapshot(scope: reportData.QhseReportScope): reportData.QhseReportSnapshot {
   return { scope, actions: [], actionTypes: [], hseDashboard: null, reports: [], metrics: [], hseActions: [], exercises: [], portCalls: [], supplies: [], waste: [], incidents: [], certificates: [], visits: [], people: [], hrDocuments: [], safetyEvents: [], exposureRecords: [], procedures: { procedures: [], publications: [] }, warnings: [] };
 }
@@ -17,6 +25,43 @@ describe('KPI executive workspace', () => {
     vi.spyOn(reportData, 'fetchQhseReportSnapshot').mockImplementation(async (_, scope) => snapshot(scope));
     HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) { this.open = true; }); HTMLDialogElement.prototype.close = vi.fn();
   });
+  it.each(['marin', 'capitaine'])('conserve les seuls agrégats autorisés du profil %s dans la carte et son PDF', async (role) => {
+    const user = userEvent.setup();
+    const year = new Date().getFullYear();
+    const client = {};
+    const context = { roles: [role], client, currentPerson: { id: 8 },
+      visibleModules: [{ key: 'kpi' }, { key: 'humanResources' }, { key: 'qhsePolicy' }] };
+    vi.spyOn(hrData, 'fetchHrVisibilityRules').mockResolvedValue([]);
+    vi.spyOn(reportData, 'fetchQhseReportSnapshot').mockImplementation(async (_, scope) => ({
+      ...snapshot(scope), people: hrData.mapPersonRows([{ id: 7, first_name: 'Privé', function_label: 'Direction', hired_on: '2021-01-01' }] as never),
+    }));
+    vi.spyOn(radarData, 'fetchRadarReport').mockResolvedValue({ scope: 'Navire affecté', years: [{ year, asOf: year + '-01-01', axes: [
+      { key: 'humanResources', label: 'Ressources humaines', score: 73, criteria: [{ id: 'certificates', label: 'Brevets', values: [73] }] },
+    ] }] });
+    vi.spyOn(policyData, 'fetchQhsePolicySnapshot').mockResolvedValue({
+      settings: null, canEdit: false, updates: [], attachments: [],
+      processes: [{ id: '1', name: 'RH', description: '', archived: false, position: 0, revision: 1, updatedAt: '' }],
+      objectives: [{ id: '2', progress: 10, title: 'Revalider les titres', processId: '1', indicatorId: 'brevet.urgent', archived: false,
+        description: '', revision: 1, createdAt: '', updatedAt: '', ownerKind: null, ownerLabel: '', ownerPersonId: null, ownerVesselId: null, dueOn: null }],
+    });
+    render(<MemoryRouter><Routes><Route element={<Outlet context={context} />}><Route index element={<KpiPage />} /></Route></Routes></MemoryRouter>);
+    const pdf = screen.getByRole('button', { name: 'Atelier PDF' });
+    await waitFor(() => expect(pdf).toBeEnabled());
+    expect(radarData.fetchRadarReport).toHaveBeenCalledWith(client, expect.anything(), [role], 8, ['kpi', 'humanResources', 'qhsePolicy'], true, 'closing');
+    expect(hrData.fetchHrVisibilityRules).not.toHaveBeenCalled();
+    expect(pdf.dataset.roster).toBe('0');
+    expect(pdf.dataset.reports).not.toMatch(/hr-brevets|training-plan|hr-management|hr-age-pyramid/);
+    expect(pdf.dataset.processes).not.toContain('Privé');
+    expect(pdf.dataset.processes).toContain('"indicatorValue":null');
+    const card = screen.getByRole('button', { name: /^Ressources humaines · 10 %/ });
+    card.focus();
+    await user.keyboard('{Enter}');
+    expect(card).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('heading', { name: 'Brevets et certificats' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Ajouter un objectif|Modifier l’objectif/ })).toBeNull();
+    await user.keyboard(' ');
+    expect(card).toHaveAttribute('aria-expanded', 'false');
+  });
   it('shares multi-select filters with the synthesis and PDF without substituting missing rates', async () => {
     const user = userEvent.setup(); render(<MemoryRouter><KpiPage client={{} as never} /></MemoryRouter>);
     expect(screen.getByRole('heading', { name: 'Pilotage QHSE' })).toBeInTheDocument();
@@ -25,13 +70,13 @@ describe('KPI executive workspace', () => {
     await user.click(screen.getByText('Projets', { exact: true }));
     await user.click(screen.getByLabelText('P144 · EMDT'));
     expect(screen.getByRole('button', { name: 'Atelier PDF' })).toBeDisabled();
-    await waitFor(() => expect(reportData.fetchQhseReportSnapshot).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ projectIds: [144] }), expect.anything()));
+    await waitFor(() => expect(reportData.fetchQhseReportSnapshot).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ projectIds: [144] }), expect.anything(), { includeHr: false }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Atelier PDF' })).toBeEnabled());
     expect(screen.getByRole('button', { name: 'Atelier PDF' }).getAttribute('data-scope')).toContain('144');
     await user.click(screen.getByText('Années', { exact: true }));
     const years = within(screen.getByRole('group', { name: 'Années des indicateurs et rapports QHSE' }));
     await user.click(years.getByLabelText('2024'));
-    await waitFor(() => expect(reportData.fetchQhseReportSnapshot).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ years: expect.arrayContaining([2024, new Date().getFullYear()]) }), expect.anything()));
+    await waitFor(() => expect(reportData.fetchQhseReportSnapshot).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ years: expect.arrayContaining([2024, new Date().getFullYear()]) }), expect.anything(), { includeHr: false }));
     await user.click(screen.getByRole('button', { name: 'Définitions' }));
     expect(screen.getByRole('dialog', { name: 'Définitions et formules' })).toHaveTextContent('les taux annuels ne sont jamais moyennés');
   });

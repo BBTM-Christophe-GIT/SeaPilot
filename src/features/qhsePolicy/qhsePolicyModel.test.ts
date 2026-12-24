@@ -1,10 +1,18 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { KPI_INDICATOR_OPTIONS } from '../kpi/kpiIndicatorCatalog';
 import { validateQhsePolicyObjectiveDraft, validateQhsePolicyObjectiveUpdateDraft, validateQhsePolicyProcessDraft, validateQhsePolicyProgress, validateQhsePolicySettingsDraft, validateQhsePolicyProcessOrder, validateQhsePolicyProcessDeletion, type QhsePolicyAxisIconKey, type QhsePolicyProcess } from './qhsePolicyModel';
 const processId = 'a02c0000-0000-4000-8000-000000000001';
 const objectiveId = 'a02c0000-0000-4000-8000-000000000002';
 const axis: QhsePolicyProcess = { id: processId, name: 'Sécurité', description: '', position: 0, archived: false, revision: 1, updatedAt: '' };
 
 describe('policy objectives validation', () => {
+  it('keeps stable indicator keys aligned with the policy database constraint', () => {
+    const sql = readFileSync('supabase/migrations/20261224120000_qhse_policy_indicator.sql', 'utf8');
+    const allowed = sql.match(/select array\[([\s\S]*?)\]::text\[\]/)?.[1];
+    const keys = Array.from((allowed ?? '').matchAll(/'([^']+)'/g), (match) => match[1]);
+    expect(keys.sort()).toEqual(KPI_INDICATOR_OPTIONS.map(({ id }) => id).sort());
+  });
   it('normalizes optional metadata without inventing policy text or rights', () => {
     expect(validateQhsePolicyProcessDraft({ name: '  Sécurité  ' })).toMatchObject({ id: null, name: 'Sécurité', description: '', position: 0, expectedRevision: null, iconKey: 'general' });
     expect(validateQhsePolicyObjectiveDraft({ processId, title: '  Réduire les accidents  ', ownerKind: 'office', ownerLabel: ' Armement - Cherbourg ' })).toMatchObject({ title: 'Réduire les accidents', ownerLabel: 'Armement - Cherbourg', dueOn: null, initialProgress: 0 });

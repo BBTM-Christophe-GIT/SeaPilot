@@ -14,8 +14,19 @@ describe('QHSE policy queries', () => {
     const { client: db, rpc } = client(raw);
     const result = await fetchQhsePolicySnapshot(db);
     expect(rpc).toHaveBeenCalledWith('qhse_policy_snapshot');
-    expect(result).toMatchObject({ canEdit: false, settings: null, objectives: [{ progress: 0, dueOn: null, ownerLabel: '' }] });
+    expect(result).toMatchObject({ canEdit: false, settings: null, objectives: [{ progress: 0, dueOn: null, ownerLabel: '', indicatorId: null }] });
     expect(result.processes[0].iconKey).toBeUndefined();
+  });
+  it('saves an explicit indicator in a single call, with no silent fallback to an unlinked objective', async () => {
+    const draft = { processId, title: 'Revue sécurité', ownerKind: 'office' as const, ownerLabel: 'Direction', indicatorId: 'safety.tf' };
+    const missing = client(null, { code: 'PGRST202' });
+    await expect(saveQhsePolicyObjective(missing.client, draft)).rejects.toThrow('mise à jour de la base');
+    expect(missing.rpc).toHaveBeenCalledExactlyOnceWith('qhse_policy_save_objective_indicator', expect.objectContaining({ p_indicator_id: 'safety.tf' }));
+    const objective = client(objectiveId);
+    await expect(saveQhsePolicyObjective(objective.client, { ...draft, indicatorId: 'safety/invalid' })).rejects.toThrow('Indicateur invalide');
+    expect(objective.rpc).not.toHaveBeenCalled();
+    await saveQhsePolicyObjective(objective.client, { ...draft, id: objectiveId, expectedRevision: 3, indicatorId: null });
+    expect(objective.rpc).toHaveBeenCalledExactlyOnceWith('qhse_policy_save_objective_indicator', expect.objectContaining({ p_indicator_id: null, p_expected_revision: 3 }));
   });
   it.each(['safety', 'ethics', 'health', 'environment', 'customer', 'cybersecurity', 'general'] as const)('maps the persisted %s icon without replacing explicit general by name inference', async (iconKey) => {
     const result = await fetchQhsePolicySnapshot(client({ ...raw, processes: [{ ...raw.processes[0], icon_key: iconKey }] }).client);

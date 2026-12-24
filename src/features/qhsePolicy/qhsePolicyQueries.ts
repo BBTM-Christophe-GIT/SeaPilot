@@ -29,13 +29,31 @@ export async function fetchQhsePolicySnapshot(client: SupabaseClient): Promise<Q
     canEdit: boolean(value.can_edit),
     settings: settings ? { publicationId: settings.publication_id == null ? null : number(settings.publication_id), documentUrl: text(settings.document_url), revision: revision(settings.revision), updatedAt: text(settings.updated_at) } : null,
     processes: rows(value.processes).map((item) => { const row = object(item); return { id: id(row.id), name: text(row.name), description: text(row.description), position: number(row.position), archived: boolean(row.archived), revision: revision(row.revision), updatedAt: text(row.updated_at), iconKey: row.icon_key === undefined ? undefined : normalizeQhsePolicyAxisIconKey(row.icon_key) }; }),
-    objectives: rows(value.objectives).map((item) => { const row = object(item); if (row.owner_kind != null && !['person', 'vessel', 'office'].includes(String(row.owner_kind))) throw new Error('Responsable QHSE invalide.'); return { id: id(row.id), processId: id(row.process_id), title: text(row.title), description: text(row.description), ownerLabel: text(row.owner_label), ownerKind: (row.owner_kind ?? null) as QhsePolicyOwnerKind, ownerPersonId: row.owner_person_id == null ? null : number(row.owner_person_id), ownerVesselId: row.owner_vessel_id == null ? null : number(row.owner_vessel_id), dueOn: row.due_on == null ? null : text(row.due_on), progress: validateQhsePolicyProgress(number(row.progress)), archived: boolean(row.archived), revision: revision(row.revision), createdAt: text(row.created_at), updatedAt: text(row.updated_at) }; }),
+    objectives: rows(value.objectives).map((item) => {
+      const row = object(item);
+      if (row.owner_kind != null && !['person', 'vessel', 'office'].includes(String(row.owner_kind))) throw new Error('Responsable QHSE invalide.');
+      return {
+        id: id(row.id), processId: id(row.process_id), title: text(row.title), description: text(row.description),
+        indicatorId: row.indicator_id == null ? null : text(row.indicator_id),
+        ownerLabel: text(row.owner_label), ownerKind: (row.owner_kind ?? null) as QhsePolicyOwnerKind,
+        ownerPersonId: row.owner_person_id == null ? null : number(row.owner_person_id),
+        ownerVesselId: row.owner_vessel_id == null ? null : number(row.owner_vessel_id),
+        dueOn: row.due_on == null ? null : text(row.due_on), progress: validateQhsePolicyProgress(number(row.progress)),
+        archived: boolean(row.archived), revision: revision(row.revision), createdAt: text(row.created_at), updatedAt: text(row.updated_at),
+      };
+    }),
     updates: rows(value.updates).map((item) => { const row = object(item); if (!['initial', 'progress'].includes(String(row.kind))) throw new Error('Historique QHSE invalide.'); return { id: id(row.id), objectiveId: id(row.objective_id), kind: row.kind as 'initial' | 'progress', progress: validateQhsePolicyProgress(number(row.progress)), occurredOn: text(row.occurred_on), note: text(row.note), actorName: text(row.actor_name), ownerLabel: row.owner_label == null ? '' : text(row.owner_label), createdAt: text(row.created_at) }; }),
     attachments: rows(value.attachments ?? []).map((item) => { const row = object(item); return { id: id(row.id), objectiveId: id(row.objective_id), updateId: id(row.update_id), fileName: text(row.file_name), mimeType: text(row.mime_type), sizeBytes: number(row.size_bytes), storageBucket: text(row.storage_bucket), storagePath: text(row.storage_path), createdAt: text(row.created_at) }; }),
   };
 }
 async function write(client: SupabaseClient, name: string, parameters: Record<string, unknown>): Promise<unknown> {
   const { data, error } = await client.rpc(name, parameters);
+  if (name === 'qhse_policy_save_objective_indicator' && error?.code === 'PGRST202') {
+    throw new Error('La liaison aux indicateurs nécessite une mise à jour de la base de données. Aucune modification enregistrée.', { cause: error });
+  }
+  if (name === 'qhse_policy_save_objective_indicator' && error?.code === '23514') {
+    throw new Error('Cet indicateur est indisponible. Actualisez le catalogue avant de réessayer.', { cause: error });
+  }
   if (error) throw new Error(errorMessage(error.code), { cause: error });
   return data;
 }
@@ -52,7 +70,13 @@ export async function deleteQhsePolicyProcess(client: SupabaseClient, process: Q
 }
 export async function saveQhsePolicyObjective(client: SupabaseClient, draft: QhsePolicyObjectiveDraft): Promise<string> {
   const value = validateQhsePolicyObjectiveDraft(draft);
-  return id(await write(client, 'qhse_policy_save_objective', { p_id: value.id, p_process_id: value.processId, p_title: value.title, p_description: value.description, p_owner_label: value.ownerLabel, p_owner_kind: value.ownerKind, p_owner_person_id: value.ownerPersonId, p_owner_vessel_id: value.ownerVesselId, p_due_on: value.dueOn, p_initial_progress: value.initialProgress, p_expected_revision: value.expectedRevision }));
+  const parameters = {
+    p_id: value.id, p_process_id: value.processId, p_title: value.title, p_description: value.description,
+    p_owner_label: value.ownerLabel, p_owner_kind: value.ownerKind, p_owner_person_id: value.ownerPersonId, p_owner_vessel_id: value.ownerVesselId,
+    p_due_on: value.dueOn, p_initial_progress: value.initialProgress, p_expected_revision: value.expectedRevision,
+  };
+  if (value.indicatorId === undefined) return id(await write(client, 'qhse_policy_save_objective', parameters));
+  return id(await write(client, 'qhse_policy_save_objective_indicator', { ...parameters, p_indicator_id: value.indicatorId }));
 }
 export async function fetchQhsePolicyOwnerOptions(client: SupabaseClient): Promise<QhsePolicyOwnerOptions> {
   const { data, error } = await client.rpc('qhse_policy_owner_options');

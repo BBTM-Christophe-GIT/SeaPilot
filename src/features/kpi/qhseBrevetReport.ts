@@ -27,7 +27,9 @@ export function buildBrevetReport(input: QhseReportSnapshot, options: QhseReport
   if (!BREVET_REPORT_CHOICES.some(({ id }) => selected.has(id))) {
     throw new Error('Sélectionnez au moins un indicateur RH.');
   }
-  const { people, scope, warnings } = scopeMaritimeSnapshot(input, options);
+  const roster = input.brevet ?? input;
+  const canReadMedical = input.brevet?.canReadMedical !== false;
+  const { people, scope, warnings } = scopeMaritimeSnapshot({ ...input, people: roster.people, hrDocuments: roster.hrDocuments }, options);
   const asOf = consumptionCutoff(options);
   const years = consumptionYears(input).filter((year) => year <= Number(asOf.slice(0, 4)));
   const assignedOnly = Boolean(scope.vesselId || scope.vesselIds?.length || scope.projectId || scope.projectIds?.length);
@@ -44,14 +46,17 @@ export function buildBrevetReport(input: QhseReportSnapshot, options: QhseReport
   // remain part of the workforce history and of the turnover denominator.
   const current = people.filter((person) => isPersonEmployedOn(person, asOf));
   const currentIds = new Set(current.map(({ id }) => id));
-  const documents = input.hrDocuments?.filter(({ personId }) =>
-    personId === null ? !assignedOnly : currentIds.has(personId)) ?? [];
+  const documents = roster.hrDocuments?.filter(({ personId, categoryKey }) =>
+    (canReadMedical || categoryKey !== 'medical_visit') && (personId === null ? !assignedOnly : currentIds.has(personId))) ?? [];
   const dashboard = buildHumanResourcesDashboard(current, documents, asOf);
-  const missingDocuments = !input.hrDocuments || warnings.some((warning) => warning.startsWith('Documents RH'));
+  const breakdowns = getHrCountBreakdowns(dashboard.metrics);
+  if (!canReadMedical) breakdowns.renewal = breakdowns.renewal.filter((item) => item.label !== 'Visites médicales');
+  const missingDocuments = !roster.hrDocuments || warnings.some((warning) => warning.startsWith('Documents RH'));
   const documentChoices = new Set(['revalidation', 'urgent', 'conformite']);
-  const available = [...selected].filter((id) => !missingDocuments || !documentChoices.has(id));
-  const message = available.length < selected.size
-    ? 'Documents RH indisponibles. Les indicateurs liés aux documents ne sont pas calculés.' : '';
+  const available = [...selected].filter((id) => (canReadMedical || id !== 'conformite') && (!missingDocuments || !documentChoices.has(id)));
+  const message = available.length === selected.size ? '' : missingDocuments
+    ? 'Documents RH indisponibles. Les indicateurs liés aux documents ne sont pas calculés.'
+    : 'Ce rapport se limite aux catégories de documents accessibles à votre profil.';
 
   const selectedYear = years.length === 1 ? years[0] : null;
   const evolution = selectedYear === null
@@ -65,7 +70,7 @@ export function buildBrevetReport(input: QhseReportSnapshot, options: QhseReport
   const trailingTurnover = buildPermanentWorkforceTurnover(people, asOf);
   const periodTurnover = selectedYear === null ? trailingTurnover : buildPermanentWorkforceTurnover(people, endsOn, startsOn);
   sections.push(...buildHrKpiReportSections({
-    selectedIds: available, metrics: dashboard.metrics, breakdowns: getHrCountBreakdowns(dashboard.metrics),
+    selectedIds: available, metrics: dashboard.metrics, breakdowns,
     asOf, agePeople: current, distribution: getHrFunctionDistribution(dashboard.activePeople),
     evolution, evolutionPeriod, selectedYear, trailingTurnover, periodTurnover,
   }));

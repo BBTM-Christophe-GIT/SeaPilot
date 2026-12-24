@@ -1,4 +1,4 @@
-import { PDFDocument } from 'pdf-lib';
+import { decodePDFRawStream, PDFDocument, PDFRawStream } from 'pdf-lib';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QHSE_REPORT_CATALOG, qhseReportFileName } from './qhseReportCatalog';
 import {
@@ -6,6 +6,7 @@ import {
 } from './qhseReportData';
 import { buildQhseReportPdf, fitImageWithinBox, sanitizeQhsePdfText } from './qhseReportPdf';
 import { maritimeYearSnapshot } from './qhseMaritimeReports';
+import { composeQhseReport, prepareQhseReport } from './qhseReportAssembly';
 
 function emptySnapshot(): QhseReportSnapshot {
   return {
@@ -22,14 +23,59 @@ describe('QHSE report catalog and calculations', () => {
   });
 
   it('maps every source page to a separate, stable PDF filename', () => {
-    expect(QHSE_REPORT_CATALOG.map((report) => report.sourcePage)).toEqual([1, 4, 5, 6, 7, 8, 12, 20, 21, 25, 0, 0, 0]);
-    expect(QHSE_REPORT_CATALOG.map((report) => report.pageNumber)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
-    expect(QHSE_REPORT_CATALOG).toHaveLength(13);
-    expect(new Set(QHSE_REPORT_CATALOG.map((report) => report.pageNumber)).size).toBe(13);
+    expect(QHSE_REPORT_CATALOG.map((report) => report.sourcePage)).toEqual([1, 0, 4, 5, 6, 7, 8, 12, 20, 21, 25, 0, 0, 0]);
+    expect(QHSE_REPORT_CATALOG.map((report) => report.pageNumber)).toEqual([1, 14, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    expect(QHSE_REPORT_CATALOG).toHaveLength(14);
+    expect(new Set(QHSE_REPORT_CATALOG.map((report) => report.pageNumber)).size).toBe(14);
     const names = QHSE_REPORT_CATALOG.map((report) => qhseReportFileName(report, 2026, 'GOURY'));
-    expect(new Set(names).size).toBe(13);
+    expect(new Set(names).size).toBe(14);
     expect(names[0]).toBe('01-sommaire-des-rapports-qhse-2026-goury.pdf');
-    expect(names[9]).toBe('10-rse-consommations-par-projet-2026-goury.pdf');
+    expect(names[1]).toBe('14-processus-et-objectifs-de-la-politique-2026-goury.pdf');
+    expect(names[10]).toBe('10-rse-consommations-par-projet-2026-goury.pdf');
+  });
+
+  it('paginates the selected processes with the authorised objectives, values, scores and page titles', async () => {
+    const snapshot = emptySnapshot();
+    snapshot.scope.years = [2025, 2026];
+    snapshot.kpiProcesses = {
+      year: 2026, asOf: '2026-09-10', scope: 'GOURY', warnings: ['Radar incomplet'],
+      processes: [
+        { id: 'ops', label: 'Escales exclues', score: null, scoreLabel: 'Indisponible', objectives: [],
+          indicators: [{ id: 'time', label: 'Durée', value: '59 h', detail: 'Opérations', reportId: 'port-call-tracking-v2' }] },
+        { id: 'rh', label: 'Ressources humaines', score: 82.5, scoreLabel: 'Radar RH',
+          objectives: [
+            { id: 'o', title: 'Anticiper les formations', progress: 0, indicatorId: 'm17', indicatorLabel: 'Brevets urgents', indicatorValue: '17' },
+            { id: 'o2', title: 'Raccourcir les délais', progress: 75, indicatorId: 'time', indicatorLabel: 'Durée', indicatorValue: '59 h' },
+          ],
+          indicators: Array.from({ length: 60 }, (_, i) => ({
+            id: 'm' + i, label: `Indicateur RH numéro ${i}`, value: i === 0 ? null : String(i), reportId: 'hr-brevets',
+            category: i < 30 ? 'Titres et brevets' : 'Qualifications',
+            detail: i === 30 ? 'Fonction sur le navire '.repeat(200) + 'Timonier' : 'Titres maritimes',
+          })) },
+      ],
+    };
+    const report = QHSE_REPORT_CATALOG.find(({ id }) => id === 'kpi-processes')!;
+    const prepared = await prepareQhseReport([report], snapshot, {
+      kpiProcessIds: ['rh'], pageTitles: { 'kpi-processes:1': 'Tableau des brevets' },
+    });
+    expect(prepared.pages.length).toBeGreaterThan(1);
+    const blob = await composeQhseReport(prepared, prepared.pages.map(({ id }) => id));
+    const doc = await PDFDocument.load(await blob.arrayBuffer());
+    const text = doc.context.enumerateIndirectObjects().flatMap(([, stream]) => stream instanceof PDFRawStream
+      ? [new TextDecoder('windows-1252').decode(decodePDFRawStream(stream).decode())] : []).join('\n');
+    expect(text).not.toContain('Escales exclues');
+    expect(text).not.toContain('59 h');
+    expect(text).toContain('Hors sélection');
+    expect(text).not.toContain('Exercice 2025');
+    for (const value of ['Exercice 2026', '10/09/2026', 'Radar incomplet', '82,5 %', '0 %', 'Anticiper les formations',
+      'Brevets urgents · 17', 'Timonier', 'Indicateur RH numéro 59', 'Tableau des brevets']) expect(text).toContain(value);
+    expect(text.match(/Ressources humaines/g)).toHaveLength(doc.getPageCount());
+    expect(text).toContain('Titres et brevets');
+    expect(text.indexOf('Titres et brevets')).toBeLessThan(text.indexOf('Qualifications'));
+    expect(text.match(/Qualifications/g)!.length).toBeGreaterThan(1);
+    const complete = await buildQhseReportPdf(report, snapshot);
+    expect(new TextDecoder('windows-1252').decode(await complete.arrayBuffer())).toContain('Durée · 59 h');
+    await expect(buildQhseReportPdf(report, snapshot, { kpiProcessIds: ['non autorisé'] })).rejects.toThrow('Aucun processus');
   });
 
   it('keeps the report logo proportions and removes the product name from PDF copy', () => {

@@ -1,4 +1,4 @@
-import type { QhsePolicyAttachment, QhsePolicySnapshot } from './qhsePolicyModel';
+import { qhsePolicyIndicatorLabel, type QhsePolicyAttachment, type QhsePolicySnapshot } from './qhsePolicyModel';
 import { orderQhsePolicyUpdates, qhsePolicyDate, qhsePolicyTimestamp, summarizeQhsePolicyObjectives } from './qhsePolicyPresentation';
 import { resolveQhsePolicyAxisIcon, type QhsePolicyAxisIconKey } from './qhsePolicyIcons';
 import { drawQhsePolicyAxisIcon } from './qhsePolicyPdfIcons';
@@ -179,6 +179,7 @@ export async function buildQhsePolicyExport(input: QhsePolicyExportInput): Promi
     for (const objective of processObjectives) {
       report.paragraph(`Objectif : ${objective.title}${objective.archived ? ' [ARCHIVÉ]' : ''}${process.archived ? ' [AXE STRATÉGIQUE ARCHIVÉ]' : ''}`, true);
       if (objective.description) report.paragraph(objective.description);
+      if (objective.indicatorId) report.paragraph(`Indicateur lié · ${qhsePolicyIndicatorLabel(objective.indicatorId)}`);
       report.paragraph(`Responsable actuel : ${objective.ownerLabel || 'Non renseigné'}\nÉchéance : ${qhsePolicyDate(objective.dueOn)} - progression courante : ${percent(objective.progress)}\nCréé le ${qhsePolicyTimestamp(objective.createdAt)} - modifié le ${qhsePolicyTimestamp(objective.updatedAt)}`);
       report.paragraph('Historique des suivis', true);
       const history = orderQhsePolicyUpdates(snapshot.updates.filter((row) => row.objectiveId === objective.id));

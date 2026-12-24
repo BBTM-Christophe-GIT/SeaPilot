@@ -11,7 +11,10 @@ export function KpiDialog({ title, children, onClose }: { title: string; childre
 export function KpiDefinitions() {
   const formulas = [['TF / LTIFR', '(FAT + LWDC) × 1 000 000 ÷ heures travaillées'], ['TG', 'Jours perdus × 1 000 ÷ heures travaillées'],
     ['TRIR', '(FAT + LWDC + RWC + MTC) × 1 000 000 ÷ heures travaillées'], ['FAR', 'FAT × 100 000 000 ÷ heures travaillées'], ['SOFR', 'Observations sécurité × 200 000 ÷ heures travaillées']];
-  return <><h3>Référentiel HSE</h3><p>FAT : décès lié au travail. LWDC : accident avec journée perdue. LTI = FAT + LWDC. RWC : travail adapté ou restreint. MTC : traitement médical. FAC : premiers soins. Near miss : presqu’accident sans blessure.</p>
+  return <><h3>Score du processus</h3>
+    <p>Les cartes et la synthèse PDF retiennent la dernière année sélectionnée. Comme sur le radar de l’accueil, le score est la moyenne des avancements des objectifs actifs affectés au processus. En l’absence d’objectif, il reprend la moyenne des scores techniques disponibles, tous projets confondus. Si les critères d’un axe technique sont répartis entre plusieurs processus, chacun ne retient que la moyenne de ses critères. Sans aucune mesure, la carte affiche « — ».</p>
+    <p>La politique s’applique à toute la compagnie. Lier un indicateur affiche sa valeur à côté de l’objectif. Seul un suivi saisi dans la politique modifie son avancement.</p>
+    <h3>Référentiel HSE</h3><p>FAT : décès lié au travail. LWDC : accident avec journée perdue. LTI = FAT + LWDC. RWC : travail adapté ou restreint. MTC : traitement médical. FAC : premiers soins. Near miss : presqu’accident sans blessure.</p>
     <dl>{formulas.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
     <p>Les taux sont calculés sur l’exposition du périmètre. Pour plusieurs années, les numérateurs et les heures sont additionnés avant calcul : les taux annuels ne sont jamais moyennés. Les historiques officiels entreprise ne sont pas affectés arbitrairement aux navires ou projets.</p>
     <p>Le tableau de bord montre le cumul annuel ; les graphiques PDF TF/TG montrent les taux de chaque mois. Les périodes sans ventilation fiable restent vides. Les données enregistrées ne sont pas certifiées exhaustives.</p>

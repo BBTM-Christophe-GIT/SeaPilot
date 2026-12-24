@@ -26,11 +26,12 @@ describe('ephemeral QHSE policy preview', () => {
     const storageWrite = vi.spyOn(Storage.prototype, 'setItem');
     const snapshot = await queries.fetchQhsePolicySnapshot(client);
     expect(snapshot.canEdit).toBe(true);
-    expect(snapshot.processes).toHaveLength(3);
-    expect(snapshot.objectives.map((objective) => objective.progress)).toEqual([26, 61, 100]);
+    expect(snapshot.processes).toHaveLength(4);
+    expect(snapshot.objectives.map((objective) => objective.progress)).toEqual([26, 61, 100, 75]);
+    expect(snapshot.objectives.at(-1)).toMatchObject({ processId: snapshot.processes.at(-1)?.id, indicatorId: 'brevet.revalidation' });
     expect(snapshot.objectives.every((objective) => objective.title.includes('démonstration'))).toBe(true);
     expect(snapshot.processes.every((process) => process.description.includes('démonstration'))).toBe(true);
-    expect(snapshot.updates).toHaveLength(6);
+    expect(snapshot.updates).toHaveLength(8);
     const publications = await client.from('published_procedures').select('*');
     expect(publications.data?.find((row) => row.id === snapshot.settings?.publicationId)).toMatchObject({ ism_chapter: '02', status: 'published' });
     const policyDocument = await client.storage.from('procedure-documents').createSignedUrl('published/8102/pol-01-b.pdf', 300);
@@ -70,7 +71,7 @@ describe('ephemeral QHSE policy preview', () => {
     await queries.reorderQhsePolicyProcesses(client, desired);
     const after = await queries.fetchQhsePolicySnapshot(client);
     expect(after.processes.map((axis) => axis.id)).toEqual(desired.map((axis) => axis.id));
-    expect(after.processes.map((axis) => axis.position)).toEqual([0, 1, 2, 3]);
+    expect(after.processes.map((axis) => axis.position)).toEqual([0, 1, 2, 3, 4]);
     expect(after.processes.map((axis) => axis.revision)).toEqual(desired.map((axis) => axis.revision + 1));
     await expect(queries.reorderQhsePolicyProcesses(client, desired)).rejects.toThrow('modifié entre-temps');
     await expect(queries.reorderQhsePolicyProcesses(client, after.processes.slice(1))).rejects.toThrow('liste complète');
@@ -105,6 +106,22 @@ describe('ephemeral QHSE policy preview', () => {
     await expect(queries.addQhsePolicyObjectiveUpdate(client, { objectiveId: activeId, progress: 99, occurredOn: '2026-10-02', note: 'Révision périmée après transfert', expectedRevision: 2 })).rejects.toThrow('modifié entre-temps');
     await queries.deleteQhsePolicyProcess(client, before.processes.find((axis) => axis.id === emptyId)!);
     expect((await queries.fetchQhsePolicySnapshot(client)).processes.some((axis) => axis.id === emptyId)).toBe(false);
+  });
+
+  it('links, changes and detaches an indicator atomically while older editors preserve it', async () => {
+    const processId = await createProcess();
+    const draft = { processId, title: 'Revue sécurité', ownerKind: 'office' as const, ownerLabel: 'Direction' };
+    const id = await queries.saveQhsePolicyObjective(client, { ...draft, indicatorId: 'safety.tf', initialProgress: 40 });
+    const read = async () => (await queries.fetchQhsePolicySnapshot(client)).objectives.find((row) => row.id === id);
+    expect(await read()).toMatchObject({ indicatorId: 'safety.tf', revision: 1, progress: 40 });
+    await queries.saveQhsePolicyObjective(client, { ...draft, id, expectedRevision: 1 });
+    expect(await read()).toMatchObject({ indicatorId: 'safety.tf', revision: 2 });
+    await queries.saveQhsePolicyObjective(client, { ...draft, id, expectedRevision: 2, indicatorId: 'safety.tg' });
+    await expect(queries.saveQhsePolicyObjective(client, { ...draft, id, expectedRevision: 2, indicatorId: null })).rejects.toThrow('modifié entre-temps');
+    expect(await read()).toMatchObject({ indicatorId: 'safety.tg', revision: 3 });
+    await queries.saveQhsePolicyObjective(client, { ...draft, id, expectedRevision: 3, indicatorId: null });
+    expect(await read()).toMatchObject({ indicatorId: null, revision: 4, progress: 40 });
+    expect((await queries.fetchQhsePolicySnapshot(client)).updates.filter((row) => row.objectiveId === id)).toHaveLength(1);
   });
 
   it('keeps progress updates in immutable history and edits objective metadata without rewriting progress', async () => {
@@ -186,11 +203,11 @@ describe('ephemeral QHSE policy preview', () => {
     const fetch = vi.spyOn(globalThis, 'fetch');
     const storageWrite = vi.spyOn(Storage.prototype, 'setItem');
     await createObjective(await createProcess());
-    expect((await queries.fetchQhsePolicySnapshot(client)).objectives).toHaveLength(4);
+    expect((await queries.fetchQhsePolicySnapshot(client)).objectives).toHaveLength(5);
     vi.resetModules();
     const freshClient = (await import('./previewSupabaseClient')).previewSupabaseClient;
     const freshQueries = await import('../qhsePolicy/qhsePolicyQueries');
-    expect((await freshQueries.fetchQhsePolicySnapshot(freshClient)).objectives).toHaveLength(3);
+    expect((await freshQueries.fetchQhsePolicySnapshot(freshClient)).objectives).toHaveLength(4);
     expect(storageWrite).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
   });

@@ -16,6 +16,20 @@ Les catégories sont nommées **Axes stratégiques**. Leur nom, leur descriptif 
 
 Un suivi peut inclure jusqu’à **10 pièces jointes de 25 Mio chacune** : PDF, images, documents bureautiques et fichiers texte courants. Le responsable est également figé dans les nouveaux suivis ; les historiques antérieurs ne reçoivent pas de responsable inventé rétroactivement. Le transfert utilise des jetons temporaires propres à l’utilisateur, puis enregistre atomiquement progression, historique et références des fichiers. Un échec ne crée pas de suivi partiel. Les pièces finalisées ne peuvent être remplacées ni supprimées par les comptes de l’application.
 
+## Lier un indicateur à un objectif
+
+Dans **Ajouter un objectif** ou **Modifier l’objectif**, le champ **Indicateur lié** propose le catalogue KPI classé par processus. Chaque objectif peut suivre un indicateur. Plusieurs objectifs peuvent partager le même indicateur. Choisir **Aucun indicateur** retire le lien. Le choix reste visible dans **Détails et suivi** et dans le dossier PDF de la politique. Les valeurs mesurées restent dans le module KPI. L’avancement de l’objectif continue à être renseigné par les suivis et conserve son historique.
+
+La préversion de démonstration inclut des liens fictifs, dont un exemple RH sur la revalidation des brevets. Elle conserve les modifications en mémoire jusqu’au rechargement de la page.
+
+## Classement des objectifs dans les KPI
+
+L’affectation à un processus KPI classe l’objectif dans le tableau de bord et son rapport sans déplacer l’objectif dans la politique. Elle conserve l’axe stratégique, l’indicateur lié, les suivis et les preuves. Une affectation déjà enregistrée subsiste en cas d’archivage. Seuls les objectifs actifs d’un axe actif de la société peuvent recevoir une nouvelle affectation.
+
+Après `20261224120000_qhse_policy_indicator.sql`, appliquer `20261224121000_kpi_organization.sql`. Les RPC `kpi_organization_snapshot` et `kpi_save_organization` lisent et enregistrent une configuration par société. Les accès directs à la table privée sont interdits. Le module KPI doit être visible pour la lecture et seuls Admin et Direction peuvent enregistrer des modifications. Si la politique est masquée, les affectations d’objectifs sont masquées à la lecture et préservées à l’enregistrement.
+
+Les processus, catégories, affectations et l’ordre de tous les indicateurs sont enregistrés ensemble avec un numéro de révision. La première lecture renvoie une configuration nulle et la révision zéro. La première sauvegarde crée la version partagée. Une révision obsolète exige d’actualiser avant de réessayer. Les tests de `supabase/tests/kpi_organization_test.sql` couvrent ces règles avec cinq identités indépendantes et deux sociétés.
+
 ## Ordre, suppression et icônes
 
 Les flèches **Monter / Descendre** de chaque axe enregistrent un ordre commun à tous les lecteurs et à l’export. Les axes archivés restent dans cet ordre ; cocher **Afficher les archives** permet aussi de les déplacer. Un filtre sur un seul axe ne change pas l’ordre global. Un changement concurrent demande une actualisation avant de recommencer.
@@ -44,11 +58,17 @@ La migration `20261002195040_qhse_policy_strategic_axes.sql` ajoute la clé d’
 
 La migration `20261007102949_qhse_policy_technical_icon.sql` autorise l’icône `technical` dans la contrainte et le RPC existants. Les axes nommés **Technique** qui avaient la cible générique reçoivent la clé plate ; leurs révisions sont incrémentées pour prévenir une écriture depuis un ancien formulaire. Les autres choix explicites, identifiants, objectifs et permissions sont conservés. L’icône `customer` garde sa clé et utilise désormais la poignée de main sans changement de données.
 
+La migration `20261224120000_qhse_policy_indicator.sql` ajoute la clé facultative `indicator_id` aux objectifs et à la réponse de `qhse_policy_snapshot`. Les objectifs existants restent sans lien. La RPC `qhse_policy_save_objective_indicator` enregistre en une transaction l’objectif et la clé choisie, ou la valeur nulle pour retirer le lien. Elle conserve les permissions et la vérification de révision de la RPC existante. Les anciens clients préservent les liens. Avant migration, consulter et modifier les autres champs reste possible et une tentative de liaison affiche une erreur sans enregistrement partiel.
+
+Les clés persistées sont indépendantes des libellés de `src/features/kpi/kpiIndicatorCatalog.ts`. Un ajout au catalogue doit étendre la liste `qhse_policy_private.kpi_indicator_ids()` par une migration et actualiser le test de concordance. Une modification de libellé conserve la clé existante.
+
 Créer un objectif et son état initial est atomique ; ajouter un suivi et modifier son pourcentage est également atomique. Une révision attendue et un verrou empêchent une ancienne saisie d’écraser une modification plus récente. Les conflits demandent une actualisation. Une erreur de lecture après une écriture acquittée ne renvoie pas l’écriture.
 
 Appliquer la migration avant le frontend. Aucune variable d’environnement supplémentaire, aucune politique inventée et aucun objectif initial fictif en production.
 
 ## Vérification
+
+`supabase/tests/qhse_policy_indicator_test.sql` couvre les cinq profils, le refus des écritures directes, les limites de société et de module, le rattachement, le remplacement et le retrait d’un indicateur, les anciens clients, les conflits de révision et le rejet d’une clé inconnue sans modification partielle.
 
 `supabase/tests/qhse_policy_access_test.sql` est une fixture transactionnelle à annuler : identités Auth réelles indépendantes pour les cinq profils, société étrangère, accès directs et RPC, immutabilité de l’historique, conflits de révision, dates/pourcentages invalides et archives. Les vues simulées Marin et Capitaine d’une session Admin ne servent pas de preuve de permissions.
 
