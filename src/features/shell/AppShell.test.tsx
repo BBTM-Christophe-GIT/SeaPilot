@@ -59,6 +59,31 @@ function renderProtectedRoute(role: RoleKey, projectsVisible: boolean, path = '/
 }
 
 describe('AppShell', () => {
+  it('lets the user review the opening layout with the keyboard and keeps each family accent separate', async () => {
+    const user = userEvent.setup();
+    renderProtectedRoute('admin', true);
+    const account = await screen.findByRole('button', { name: /admin\.quote/i });
+    const navigation = screen.getByRole('navigation', { name: 'Navigation principale' });
+    const themes = Array.from(navigation.querySelectorAll('.navigation-family'), (item) => item.getAttribute('data-family-theme'));
+    expect(themes).toEqual(expect.arrayContaining(['qhse', 'registers', 'audits', 'planning']));
+    expect(new Set(themes).size).toBe(themes.length);
+    expect(navigation.querySelector('.navigation-family-links [data-family-theme]')).toBeNull();
+    account.focus();
+    await user.keyboard('{Enter}');
+    const options = within(screen.getByRole('group', { name: 'Menu par défaut' }));
+    expect(options.getByRole('menuitemradio', { name: 'Tout déplier', checked: true })).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(options.getByRole('menuitemradio', { name: 'Rubriques seules', checked: false })).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(options.getByRole('menuitemradio', { name: 'Icônes seules sur ordinateur' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(account).toHaveFocus();
+    expect(account).toHaveAttribute('aria-expanded', 'false');
+    await user.click(account);
+    await user.click(within(navigation).getByRole('button', { name: 'QHSE' }));
+    expect(account).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('keeps focus in the mobile menu and lets release notes handle their own Escape', async () => {
     const user = userEvent.setup();
     const visibleArea = [new DOMRect(0, 0, 44, 44)] as unknown as DOMRectList;

@@ -13,6 +13,12 @@ L’interface SeaPilot applique par défaut la charte Apple sur ordinateur, tabl
 
 Ajouter toute règle commune au socle et limiter les feuilles d’un module à la composition ou aux besoins de ce module. Les feuilles `apple-*.css` s’appliquent à l’écran. Pour les adaptations des anciens sélecteurs, cibler les composants concernés avec une spécificité qui reste valable après un chargement différé. L’[audit historique](./module-design-audit.md) recense les surfaces, sélecteurs et cas de test existants.
 
+### Navigation latérale
+
+Chaque titre de rubrique et son icône partagent une couleur définie dans les tokens `--sp-shell-*`, sur le fond noir commun. Les chevrons, les liens enfants et leurs icônes gardent leurs propres styles de navigation. Un lien direct de premier niveau conserve la couleur de sa rubrique.
+
+Le menu du compte propose trois présentations de départ. Le champ `seapilot_menu_mode` des métadonnées utilisateur contient `expanded` pour tout déplier, `sections` pour afficher les rubriques seules ou `icons` pour les icônes seules sur ordinateur. Sur téléphone, ce dernier choix affiche les rubriques repliées à l’ouverture du tiroir. Sans valeur reconnue, tout reste déplié. Le choix n’intervient pas dans les permissions. En préversion, il reste en mémoire jusqu’au rechargement.
+
 ### Focus des champs de recherche
 
 Une recherche présente un seul contour de focus de 2 px avec `--sp-focus`. Quand la loupe et le champ sans bordure sont côte à côte, le cadre commun porte ce contour. Quand le champ possède sa propre bordure, il conserve son contour de focus et le libellé reste sans contour. Vérifier la navigation au clavier et la saisie dans la page et dans les dialogues.

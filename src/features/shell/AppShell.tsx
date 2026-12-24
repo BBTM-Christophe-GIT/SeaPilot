@@ -1,6 +1,7 @@
 import { SeaPilotLogo } from '../../components/SeaPilotLogo';
 import { UserAvatar } from '../../components/UserAvatar';
 import { PersonalPlanningCalendar } from '../planning/PersonalPlanningCalendar';
+import { useMenuPreference } from './useMenuPreference';
 import { MailShortcutHeader } from './MailShortcutHeader';
 import { useGmailUnreadCount } from '../mailbox/useGmailUnreadCount';
 import { fetchDisciplinaryNotifications, markDisciplinaryNotificationRead, DISCIPLINARY_NOTIFICATIONS_CHANGED, type DisciplinaryNotification } from '../disciplinary/disciplinaryWorkflow';
@@ -34,7 +35,10 @@ import {
   LayoutDashboard,
   Link2,
   LifeBuoy,
+  List,
+  ListTree,
   LogOut,
+  PanelLeftClose,
   Mail,
   Map,
   Menu,
@@ -132,7 +136,7 @@ const FAMILY_THEME_KEYS: Record<SidebarFamily, string> = {
   Accueil: 'home',
   QHSE: 'qhse',
   Registres: 'registers',
-  Audits: 'qhse',
+  Audits: 'audits',
   Opérations: 'operations',
   Achats: 'purchasing',
   Facturation: 'billing',
@@ -141,6 +145,12 @@ const FAMILY_THEME_KEYS: Record<SidebarFamily, string> = {
   Maintenance: 'maintenance',
   'Bibliothèque Réglementaire': 'regulatory',
 };
+
+const MENU_MODES = [
+  { mode: 'expanded', label: 'Tout déplier', Icon: ListTree },
+  { mode: 'sections', label: 'Rubriques seules', Icon: List },
+  { mode: 'icons', label: 'Icônes seules sur ordinateur', Icon: PanelLeftClose },
+] as const;
 
 const MODULE_ICONS: Record<ModuleKey, LucideIcon> = {
   home: LayoutDashboard,
@@ -236,7 +246,9 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
   const [personPhoto, setPersonPhoto] = useState<{ path: string; userId: string | undefined; url: string } | null>(null);
   const personPhotoPath = personPhotoSource?.userId === sessionUserId ? personPhotoSource?.path : undefined;
   const [isLoadingPerson, setIsLoadingPerson] = useState(!rolesOverride || previewMode);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const menu = useMenuPreference(client, session?.user, previewMode, NAVIGATION_FAMILIES);
+  const userMenu = useRef<HTMLDivElement>(null);
+  const userMenuTrigger = useRef<HTMLButtonElement>(null);
   const [isLiftingNavigationBlocked, setLiftingNavigationBlocked] = useState(false);
   const [liftingVesselId, setLiftingVesselId] = useState(0);
   const [isMobileNavigationOpen, setIsMobileNavigationOpen] = useState(false);
@@ -252,9 +264,7 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
   const [actionPlanNotifications, setActionPlanNotifications] = useState<ActionPlanNotification[]>([]);
   const [disciplinaryNotifications, setDisciplinaryNotifications] = useState<DisciplinaryNotification[]>([]);
   const [leaveNotifications, setLeaveNotifications] = useState<PlanningLeaveNotification[]>([]);
-  const [expandedFamilies, setExpandedFamilies] = useState<Set<AppModule['family']>>(
-    () => new Set(NAVIGATION_FAMILIES),
-  );
+  const isSidebarCollapsed = menu.compact && !isMobileNavigationOpen;
 
   useEffect(() => {
     setRolesUserId(undefined);
@@ -347,7 +357,21 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
     setIsMobileNavigationOpen(false);
     setIsUserMenuOpen(false);
     setIsNotificationsOpen(false);
-  }, [location.key, location.pathname]);
+  }, [location.key, location.pathname, sessionUserId]);
+
+  useEffect(() => {
+    if (!isUserMenuOpen) return;
+    userMenu.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"][aria-checked="true"]')?.focus();
+    function closeOutside(event: Event) {
+      if (event.target instanceof Node && !userMenu.current?.contains(event.target)) setIsUserMenuOpen(false);
+    }
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('focusin', closeOutside);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('focusin', closeOutside);
+    };
+  }, [isUserMenuOpen]);
 
   useEffect(() => {
     if (!isMobileNavigationOpen) return;
@@ -569,18 +593,20 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
     }
   }
 
-  function toggleFamily(family: AppModule['family']) {
-    setExpandedFamilies((currentFamilies) => {
-      const nextFamilies = new Set(currentFamilies);
-
-      if (nextFamilies.has(family)) {
-        nextFamilies.delete(family);
-      } else {
-        nextFamilies.add(family);
-      }
-
-      return nextFamilies;
-    });
+  function handleUserMenuKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setIsUserMenuOpen(false);
+      userMenuTrigger.current?.focus();
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+    const index = items.findIndex((item) => item === document.activeElement);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+      : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[next]?.focus();
   }
 
   function closeMobileNavigation() {
@@ -663,7 +689,7 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
         <nav aria-label="Navigation principale" className="sidebar-navigation">
           {groupedModules.map(({ family, modules }) => {
             const FamilyIcon = FAMILY_ICONS[family];
-            const isExpanded = expandedFamilies.has(family);
+            const isExpanded = !isSidebarCollapsed && menu.open.has(family);
             const directModule =
               modules.length === 1 && modules[0]?.navigationKind === 'direct' ? modules[0] : undefined;
             const isRegulatoryFamily = family === 'Bibliothèque Réglementaire';
@@ -707,7 +733,7 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
                         aria-expanded={isExpanded}
                         aria-label={`${isExpanded ? 'Replier' : 'Déplier'} ${family}`}
                         className="navigation-regulatory-toggle"
-                        onClick={() => toggleFamily(family)}
+                        onClick={() => menu.toggleFamily(family, isMobileNavigationOpen)}
                         title={`${isExpanded ? 'Replier' : 'Déplier'} ${family}`}
                         type="button"
                       >
@@ -718,8 +744,9 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
                 ) : (
                   <button
                     aria-expanded={isExpanded}
+                    aria-label={family}
                     className="navigation-family-button"
-                    onClick={() => toggleFamily(family)}
+                    onClick={() => menu.toggleFamily(family, isMobileNavigationOpen)}
                     title={family}
                     type="button"
                   >
@@ -787,7 +814,7 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
           <button
             aria-label={isSidebarCollapsed ? 'Agrandir le menu' : 'Réduire le menu'}
             className="sidebar-collapse-button"
-            onClick={() => setIsSidebarCollapsed((isCollapsed) => !isCollapsed)}
+            onClick={menu.toggleCompact}
             type="button"
           >
             {isSidebarCollapsed ? (
@@ -880,13 +907,14 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
                 <Settings aria-hidden="true" size={20} />
               </NavLink>
             )}
-            <div className="user-menu">
+            <div className="user-menu" ref={userMenu}>
               <button
                 aria-expanded={isUserMenuOpen}
                 aria-haspopup="menu"
                 aria-label={`${userDisplayName} ${primaryRoleLabel}`}
                 className="user-menu-trigger"
-                onClick={() => setIsUserMenuOpen((isOpen) => !isOpen)}
+                ref={userMenuTrigger}
+                onClick={() => { setIsNotificationsOpen(false); setIsUserMenuOpen((isOpen) => !isOpen); }}
                 type="button"
               >
                 <UserAvatar initials={getInitials(userDisplayName)} photoUrl={userPhotoUrl} />
@@ -897,8 +925,21 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
                 <ChevronDown aria-hidden="true" size={15} />
               </button>
               {isUserMenuOpen ? (
-                <div className="user-menu-popover" role="menu">
+                <div className="user-menu-popover" role="menu" aria-label="Mon compte" onKeyDown={handleUserMenuKey}>
                   <span>{userEmail}</span>
+                  <div className="user-menu-preference" role="group" aria-label="Menu par défaut" aria-busy={menu.saving}>
+                    <strong>Menu par défaut</strong>
+                    {MENU_MODES.map(({ mode, label, Icon }) => (
+                      <button key={mode} type="button" role="menuitemradio" aria-checked={menu.mode === mode}
+                        aria-disabled={menu.saving || undefined} onClick={() => void menu.choose(mode)}>
+                        <Icon aria-hidden="true" size={17} />
+                        {label}
+                        {menu.mode === mode && <Check className="user-menu-check" aria-hidden="true" size={17} />}
+                      </button>
+                    ))}
+                    {menu.saving && <small role="status">Enregistrement…</small>}
+                    {menu.error && <small role="alert">{menu.error}</small>}
+                  </div>
                   <button className="personal-calendar-menu-button" onClick={() => { setIsPersonalCalendarOpen(true); setIsUserMenuOpen(false); }} role="menuitem" type="button">
                     <CalendarDays aria-hidden="true" size={16} />
                     Ajouter mon planning (.ics)

@@ -38,7 +38,25 @@ html:root .sidebar-navigation :is(.navigation-family-button, .navigation-direct-
   font-weight: 600;
 }
 
-html:root .sidebar-navigation :is(.navigation-icon-tile, .navigation-chevron, .navigation-direct-chevron, .navigation-regulatory-toggle) {
+.navigation-family[data-family-theme="home"] { --family-color: var(--sp-shell-home); }
+.navigation-family[data-family-theme="qhse"] { --family-color: var(--sp-shell-qhse); }
+.navigation-family[data-family-theme="registers"] { --family-color: var(--sp-shell-registers); }
+.navigation-family[data-family-theme="audits"] { --family-color: var(--sp-shell-audits); }
+.navigation-family[data-family-theme="operations"] { --family-color: var(--sp-shell-operations); }
+.navigation-family[data-family-theme="purchasing"] { --family-color: var(--sp-shell-purchasing); }
+.navigation-family[data-family-theme="billing"] { --family-color: var(--sp-shell-billing); }
+.navigation-family[data-family-theme="planning"] { --family-color: var(--sp-shell-planning); }
+.navigation-family[data-family-theme="human-resources"] { --family-color: var(--sp-shell-human-resources); }
+.navigation-family[data-family-theme="maintenance"] { --family-color: var(--sp-shell-maintenance); }
+.navigation-family[data-family-theme="regulatory"] { --family-color: var(--sp-shell-regulatory); }
+
+/* Restrict each accent to the heading and its icon, including direct top-level links. */
+html:root .sidebar-navigation :is(.navigation-family-button, .navigation-direct-link)
+  > :is(.navigation-icon-tile, .navigation-label, .navigation-link-label) {
+  color: var(--family-color, var(--sp-shell-text));
+}
+
+html:root .sidebar-navigation :is(.navigation-chevron, .navigation-direct-chevron, .navigation-regulatory-toggle) {
   color: var(--sp-shell-muted);
 }
 
@@ -65,7 +83,6 @@ html:root .sidebar-navigation :is(.navigation-direct-link, .navigation-family-li
   font-weight: 650;
 }
 
-html:root .sidebar-navigation .navigation-family:has(a.active) .navigation-icon-tile,
 html:root .sidebar-navigation :is(.navigation-direct-link, .navigation-family-links a):is(.active, [aria-current="page"]) > svg {
   color: var(--sp-shell-accent);
 }
@@ -229,6 +246,44 @@ html:root .topbar .user-menu-popover button {
   color: var(--sp-text);
   background: var(--sp-surface-subtle);
 }
+
+html:root .topbar .user-menu-popover {
+  width: min(320px, calc(100vw - var(--sp-space-6)));
+  max-height: calc(100dvh - var(--sp-shell-bar-height) - var(--sp-space-6));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.user-menu-preference {
+  display: grid;
+  gap: var(--sp-space-1);
+  padding-bottom: var(--sp-space-2);
+  border-bottom: 1px solid var(--sp-border);
+}
+
+.user-menu-preference strong {
+  padding: var(--sp-space-1) var(--sp-space-2);
+  font-size: .8125rem;
+  color: var(--sp-heading);
+}
+
+html:root .topbar .user-menu-preference button {
+  gap: var(--sp-space-2);
+  text-align: left;
+  white-space: normal;
+  background: transparent;
+}
+
+html:root .topbar .user-menu-preference button[aria-checked="true"] {
+  font-weight: 600;
+  color: var(--sp-primary);
+  background: var(--sp-primary-soft);
+}
+
+.user-menu-preference svg { flex: none; }
+.user-menu-check { margin-left: auto; }
+.user-menu-preference small { padding-inline: var(--sp-space-2); color: var(--sp-muted); }
+.user-menu-preference [role="alert"] { color: var(--sp-danger); }
 
 html:root .app-shell .content-area {
   padding: var(--sp-shell-workspace-gutter);

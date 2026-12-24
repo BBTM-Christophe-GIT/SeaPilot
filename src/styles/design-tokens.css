@@ -49,6 +49,17 @@
   --sp-shell-hover: #202025;
   --sp-shell-selected: #132e50;
   --sp-shell-accent: #8dbdff;
+  --sp-shell-home: var(--sp-shell-accent);
+  --sp-shell-qhse: #65df96;
+  --sp-shell-registers: #f6cc61;
+  --sp-shell-audits: #bda6ff;
+  --sp-shell-operations: #62d9f7;
+  --sp-shell-purchasing: #ffa96a;
+  --sp-shell-billing: #b5e76e;
+  --sp-shell-planning: #fff296;
+  --sp-shell-human-resources: #99abff;
+  --sp-shell-maintenance: #5fdec9;
+  --sp-shell-regulatory: #c7d4e5;
   --sp-shell-bar-height: 60px;
   --sp-shell-rail-width: 264px;
   --sp-shell-rail-compact-width: 74px;
