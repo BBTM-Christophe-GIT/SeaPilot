@@ -194,6 +194,7 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
     access: 'Les informations affichées dépendent de votre profil et de votre périmètre personnel.',
     steps: [
       { title: 'Prendre connaissance de votre accueil', detail: 'Consultez les informations et les échéances proposées. Ouvrez les éléments disponibles pour accéder à leur module.' },
+      { title: 'Choisir le menu par défaut', detail: 'Cliquez sur votre nom ou votre avatar en haut à droite. Sous « Menu par défaut », choisissez « Tout déplier », « Rubriques seules » ou « Icônes seules sur ordinateur ». Votre compte conserve ce choix. Vous pouvez ensuite ouvrir une rubrique ou réduire la barre sans changer ce réglage. Sur téléphone, le menu reste fermé jusqu’à ce que vous ouvriez la navigation.' },
       { title: 'Consulter la cloche', detail: 'En haut à droite, la cloche regroupe notamment les notes de service à signer, les échéances de vos documents RH et les notifications qui vous concernent.' },
       { title: 'Ouvrir votre messagerie', detail: 'L’enveloppe à droite de la cloche ouvre Gmail pour votre adresse de connexion dans une nouvelle fenêtre. Google peut vous demander de connecter ce compte.' },
       { title: 'Ouvrir un module', detail: 'Utilisez le menu de gauche. Sur téléphone, ouvrez-le avec le bouton de navigation. En haut à droite, le point d’interrogation ouvre ce manuel. Seuls les administrateurs autorisés voient l’engrenage « Administration », juste à gauche de leur profil.' },

@@ -473,6 +473,51 @@ for (const profile of profiles) {
       await expect(page.locator('vite-error-overlay')).toHaveCount(0);
     });
 
+    test('menu du compte : conserver les rubriques repliées après rechargement', async ({ page, isMobile }) => {
+      await signIn(page, profile, '/');
+      const account = page.getByRole('button', { name: `${profile.name} ${profile.label}`, exact: true });
+      const drawer = page.getByRole('button', { name: 'Ouvrir la navigation', exact: true });
+      const sections = page.getByRole('menuitemradio', { name: 'Rubriques seules', exact: true });
+      const expanded = page.getByRole('menuitemradio', { name: 'Tout déplier', exact: true });
+
+      async function saveMode(option: Locator, mode: 'sections' | 'expanded') {
+        const [response] = await Promise.all([
+          page.waitForResponse((response) => new URL(response.url()).pathname === '/auth/v1/user'
+            && response.request().method() === 'PUT'),
+          option.click(),
+        ]);
+        expect(response.ok()).toBe(true);
+        expect(response.request().postDataJSON()).toMatchObject({ data: { seapilot_menu_mode: mode } });
+        await expect(option).toHaveAttribute('aria-checked', 'true');
+      }
+
+      await account.click();
+      await expect(expanded).toHaveAttribute('aria-checked', 'true');
+      try {
+        await saveMode(sections, 'sections');
+        await expect(expanded).toHaveAttribute('aria-checked', 'false');
+        await page.keyboard.press('Escape');
+        await expect(account).toHaveAttribute('aria-expanded', 'false');
+        await page.reload();
+        await expect(account).toBeVisible();
+        if (isMobile) await expect(drawer).toHaveAttribute('aria-expanded', 'false');
+        await account.click();
+        await expect(sections).toHaveAttribute('aria-checked', 'true');
+        await page.keyboard.press('Escape');
+        const navigation = await openNavigation(page);
+        await expect(navigation.getByRole('button', { name: 'Registres', exact: true })).toHaveAttribute('aria-expanded', 'false');
+        await expect(navigation.getByRole('button', { expanded: true })).toHaveCount(0);
+        await expect(navigation.getByRole('link', { name: 'Daily Progress Report', exact: true })).toHaveCount(0);
+      } finally {
+        // Desktop and mobile journeys sign in to the same disposable accounts.
+        if (isMobile && await drawer.getAttribute('aria-expanded') === 'true') {
+          await page.getByRole('button', { name: 'Fermer le menu', exact: true }).click();
+        }
+        if (await account.getAttribute('aria-expanded') !== 'true') await account.click();
+        if (await expanded.getAttribute('aria-checked') !== 'true') await saveMode(expanded, 'expanded');
+      }
+    });
+
     test('navigation autorisée, contrôle des outils et refus des routes administrateur', async ({ page }) => {
       await signIn(page, profile, '/modules/workingTime');
       await expect(page.getByRole('heading', { name: 'Suivi du Temps de Travail', exact: true })).toBeAttached();
