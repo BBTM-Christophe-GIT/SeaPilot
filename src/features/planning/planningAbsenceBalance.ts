@@ -1,4 +1,5 @@
 import { addPlanningDays, isPlanningDate, isPlanningLocalDateTime, parsePlanningDate, planningDateFromTimestamp, planningLocalDateTimeToUtc } from './planningDates';
+import { planningPublicHolidaysForYear } from './planningPublicHolidays';
 import { buildPlanningCrewBalanceDays, type PlanningCrewBalanceCheckpoint, type PlanningCrewBalanceDay } from './planningCrewBalance';
 import type { PlanningAbsenceRecord, PlanningAbsenceType, PlanningDateRange } from './planningP12';
 import type { PlanningOverview, PlanningPerson } from './planningQueries';
@@ -73,29 +74,8 @@ export interface PlanningLeaveCounterSummary {
   uncoveredRequestDays: number;
 }
 
-// National holidays (France, general case). Dates checked against Service Public
-// F2405 for 2026/2027. Moving holidays use the Gregorian Easter calculation.
 export function planningFrenchPublicHolidays(year: number): ReadonlySet<string> {
-  if (!Number.isInteger(year) || year < 1900 || year > 2100) throw new Error('Année de compteur invalide.');
-  const a = year % 19;
-  const b = Math.floor(year / 100);
-  const c = year % 100;
-  const d = Math.floor(b / 4);
-  const e = b % 4;
-  const f = Math.floor((b + 8) / 25);
-  const g = Math.floor((b - f + 1) / 3);
-  const h = (19 * a + b - d - g + 15) % 30;
-  const i = Math.floor(c / 4);
-  const k = c % 4;
-  const l = (32 + 2 * e + 2 * i - h - k) % 7;
-  const m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const month = Math.floor((h + l - 7 * m + 114) / 31);
-  const day = (h + l - 7 * m + 114) % 31 + 1;
-  const easter = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-  return new Set([
-    ...['01-01', '05-01', '05-08', '07-14', '08-15', '11-01', '11-11', '12-25'].map((suffix) => `${year}-${suffix}`),
-    addPlanningDays(easter, 1), addPlanningDays(easter, 39), addPlanningDays(easter, 50),
-  ]);
+  return new Set(planningPublicHolidaysForYear(year).keys());
 }
 
 export function planningWorkingAbsenceDates(startsAt: string, endsAt: string, range?: PlanningDateRange): Set<string> {

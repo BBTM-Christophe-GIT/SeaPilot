@@ -1,0 +1,15 @@
+.admin-holiday-profiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 184px), 1fr));
+  gap: var(--sp-space-3);
+}
+
+.admin-holiday-profiles .admin-setting-card {
+  min-height: 56px;
+  padding-block: 12px;
+  gap: var(--sp-space-2);
+  cursor: pointer;
+}
+
+.admin-holiday-profiles .admin-setting-card:has(input:disabled) { cursor: default; }
+.admin-holiday-profiles .admin-setting-card input:disabled { cursor: inherit; }

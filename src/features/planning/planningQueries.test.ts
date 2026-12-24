@@ -402,11 +402,17 @@ describe('planning reference loading', () => {
   });
 
   it('loads vessels with the centralized select and ordering', async () => {
-    const order = vi.fn().mockResolvedValue({ data: [vesselRow], error: null });
-    const from = vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ order }) });
-    await expect(fetchVessels({ from } as never)).resolves.toEqual(mapVesselRows([vesselRow]));
+    const office = { ...vesselRow, id: 2, name: 'Agence de Caen', asset_kind: 'office' };
+    const order = vi.fn().mockResolvedValue({ data: [office, vesselRow], error: null });
+    const select = vi.fn().mockReturnValue({ order });
+    const from = vi.fn().mockReturnValue({ select });
+    await expect(fetchVessels({ from } as never)).resolves.toMatchObject([
+      { id: 1, name: 'COTENTIN' },
+      { id: 2, name: office.name, assetKind: 'office' },
+    ]);
     expect(from).toHaveBeenCalledTimes(1);
     expect(from).toHaveBeenCalledWith('vessels');
+    expect(select).toHaveBeenCalledWith(expect.stringContaining('asset_kind'));
   });
 
   it('loads marins without filtering inactive historical relations', async () => {
@@ -435,6 +441,26 @@ describe('planning reference loading', () => {
 });
 
 describe('fetchPlanningOverview', () => {
+  it('uses the visible fleet types alongside the published snapshot without querying live assignments', async () => {
+    const from = vi.fn((table: string) => ({
+      select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(), maybeSingle: async () => ({ data: null }),
+      data: table === 'vessels' ? [{ ...vesselRow, name: 'Agence de Caen', asset_kind: 'office' }] : [],
+    }));
+    const rpc = vi.fn((name: string) => {
+      if (name === 'latest_planning_release') return { data: { snapshot: { assignments: [assignmentOverviewRow] } } };
+      if (name === 'planning_hr_trainings') return { order: () => ({ range: async () => ({ data: [] }) }) };
+      return { data: [] };
+    });
+    const overview = await fetchPlanningOverview({ from, rpc } as never, { publishedOnly: true });
+    expect(overview.vessels).toMatchObject([{ id: vesselRow.id, assetKind: 'office' }]);
+    expect(overview.assignments).toMatchObject([{ vesselId: vesselRow.id, id: assignmentOverviewRow.id }]);
+    expect(rpc).toHaveBeenCalledWith('latest_planning_release');
+    expect(rpc).not.toHaveBeenCalledWith('planning_assignment_overview_with_revisions');
+    expect(from).not.toHaveBeenCalledWith('planning_assignments');
+    expect(from).not.toHaveBeenCalledWith('planning_days');
+  });
+
   it('loads vessels, planning people and assignments', async () => {
     const vesselOrder = vi.fn().mockResolvedValue({ data: [vesselRow], error: null });
     const peopleOrderByFirstName = vi.fn().mockResolvedValue({ data: [captainRow, crewRow], error: null });

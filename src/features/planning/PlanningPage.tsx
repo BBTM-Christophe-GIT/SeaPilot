@@ -9,6 +9,7 @@ import { buildPlanningCrewBalanceDays, type PlanningCrewBalanceCheckpoint } from
 import { fetchPlanningCrewBalances, savePlanningCrewBalance } from './planningCrewBalanceQueries';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { PlanningColumnHighlights } from './PlanningColumnHighlights';
+import { PlanningOfficeHolidayContext, usePlanningOfficeHolidays } from './usePlanningOfficeHolidays';
 import { PlanningTrainingDialog, type TrainingSelection } from './PlanningTrainingCells';
 import { planningTrainingLayout, type TrainingConflict } from './planningTrainingLayout';
 import { removePlanningTrainingSeaDays } from './planningTrainingRemoval';
@@ -910,6 +911,10 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
   const latestRelease = overview.versions[0] || null;
   const todayDate = todayPlanningDate();
   const hasContractDepartureControl = permissions.canViewContractDepartures && perspective !== 'projects';
+  const officeHolidays = usePlanningOfficeHolidays(
+    readPermissions.canRead ? effectiveClient : null, effectiveRoles, previewMode, days, planningData.vessels,
+  );
+  const hasHolidayControl = officeHolidays.allowed && perspective !== 'projects';
   const contractDepartures = useMemo(() => showContractDepartures && permissions.canViewContractDepartures
     ? new Map(planningData.people.filter((person) => person.departedOn >= todayDate)
       .map((person) => [person.id, person.departedOn]))
@@ -2872,13 +2877,23 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
 
       <div className={`planning-layout${perspective === 'crew' && !isOperationalPanelOpen ? ' is-crew-board-only' : ''}`}>
         <section className="planning-board-card" aria-label={perspective === 'projects' ? 'Calendrier des projets' : 'Calendrier des affectations'}>
-          <div className={`planning-board-toolbar${perspective === 'crew' ? ' is-crew-toolbar' : ''}${hasContractDepartureControl ? ' has-contract-departure-control' : ''}`}>
+          <div className={`planning-board-toolbar${perspective === 'crew' ? ' is-crew-toolbar' : ''}${hasContractDepartureControl || hasHolidayControl ? ' has-display-controls' : ''}`}>
             <div className="planning-toolbar-main">
               <div className="planning-perspective-switch" aria-label="Vue du planning" role="tablist">
                 <button aria-selected={perspective === 'fleet'} className={perspective === 'fleet' ? 'is-active' : ''} onClick={() => changePerspective('fleet')} role="tab" type="button">Flotte</button>
                 <button aria-selected={perspective === 'projects'} className={perspective === 'projects' ? 'is-active' : ''} onClick={() => changePerspective('projects')} role="tab" type="button">Projet</button>
                 {readPermissions.canViewCrewPlanning ? <button aria-selected={perspective === 'crew'} className={perspective === 'crew' ? 'is-active' : ''} onClick={() => changePerspective('crew')} role="tab" type="button">Équipages</button> : null}
               </div>
+              {hasHolidayControl ? (
+                <button
+                  type="button" aria-pressed={officeHolidays.enabled}
+                  className={`planning-filter-toggle${officeHolidays.enabled ? ' is-active' : ''}`}
+                  title="Afficher ou masquer les jours fériés français dans les bureaux"
+                  onClick={() => officeHolidays.setEnabled(value => !value)}
+                >
+                  <CalendarDays aria-hidden="true" size={17} /> Jours fériés
+                </button>
+              ) : null}
               {hasContractDepartureControl ? (
                 <label className="planning-contract-departures-switch">
                   <input checked={showContractDepartures} onChange={(event) => setShowContractDepartures(event.target.checked)} role="switch" type="checkbox" />
@@ -2948,6 +2963,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
             data-planning-range-end={range.end}
             data-planning-range-start={range.start}
             data-planning-view-mode={PLANNING_VIEW_MODE}
+            data-planning-zoom={zoomLevel}
             onClickCapture={suppressCalendarClickAfterPan}
             onPointerDown={beginCalendarPan}
             ref={calendarScrollRef}
@@ -2970,6 +2986,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
                 return <div className="planning-week-segment" key={`${day.date}-${day.week}`} style={{ gridColumn: `${index + 2} / span ${span === -1 ? days.length - index : span}` }}>S{day.week}</div>;
               })}
             </div>
+            <PlanningOfficeHolidayContext.Provider value={hasHolidayControl ? officeHolidays.holidays : null}>
             <PlanningColumnHighlights
               collectiveBands={collective.bands}
               onEditCollectiveBand={canSetCollectiveStatus ? selected => setBandDialog({ selected }) : undefined}
@@ -3094,6 +3111,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
               {perspective === 'fleet' && !fleetRows.length ? <div className="planning-calendar-empty"><p>Aucune affectation ni aucun audit planifié ne correspond à cette période.</p></div> : null}
               {perspective === 'crew' && !crewLanes.length ? <div className="planning-calendar-empty"><p>Aucune affectation ne correspond à ces filtres.</p></div> : null}
             </PlanningColumnHighlights>
+            </PlanningOfficeHolidayContext.Provider>
           </div>
         </section>
 

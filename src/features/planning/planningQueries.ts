@@ -1,4 +1,4 @@
-import { compareFleetAssets } from '../fleet/fleetDisplay';
+import { compareFleetAssets, type FleetAssetKind } from '../fleet/fleetDisplay';
 import { fetchPlanningHrTrainings, type PlanningHrTraining } from './planningHrTrainings';
 import { fetchGenericCrewRows, type GenericCrewRow } from './planningGenericCrew';
 import { fetchPlanningFleetOrder } from './planningFleetOrder';
@@ -18,7 +18,7 @@ import {
 } from './planningValidation';
 import { PLANNING_OUT_OF_PROJECT_SOURCE, planningOutOfProjectTitle } from './planningOutOfProject';
 
-const VESSEL_SELECT = 'id, name, acronym, registration_number, active, length_overall';
+const VESSEL_SELECT = 'id, name, acronym, registration_number, active, length_overall, asset_kind';
 const PLANNING_READ_PAGE_SIZE = 1_000;
 const PLANNING_PERSON_SELECT =
   'id, first_name, last_name, function_label, grade_label, role_label, sailor_number, contract_type, hired_on, departed_on, employment_periods, birth_date, birth_place, identity_document_number, identity_document_type, deck_certificate_label, engine_certificate_label, active';
@@ -57,6 +57,7 @@ const PLANNING_BOARD_ROW_SELECT = 'id, vessel_id, person_id, watch_group, functi
 interface VesselRow {
   id: number;
   name: string;
+  asset_kind?: FleetAssetKind | null;
   acronym: string | null;
   registration_number?: string | null;
   active: boolean;
@@ -353,6 +354,7 @@ interface LatestPlanningReleaseRow {
 export interface PlanningVessel {
   id: number;
   name: string;
+  assetKind?: FleetAssetKind;
   acronym: string;
   registrationNumber?: string;
   active: boolean;
@@ -871,6 +873,7 @@ export function mapVesselRows(rows: VesselRow[]): PlanningVessel[] {
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
+    assetKind: row.asset_kind ?? undefined,
     acronym: row.acronym || '',
     registrationNumber: row.registration_number || '',
     active: row.active,

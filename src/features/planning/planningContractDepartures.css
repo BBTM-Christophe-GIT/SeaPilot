@@ -1,22 +1,22 @@
-.planning-board-toolbar.has-contract-departure-control,
-.has-contract-departure-control :is(.planning-toolbar-main, .planning-toolbar-navigation) {
+.planning-board-toolbar.has-display-controls,
+.has-display-controls :is(.planning-toolbar-main, .planning-toolbar-navigation) {
   flex-wrap: wrap;
 }
 
-.planning-board-toolbar.has-contract-departure-control {
+.planning-board-toolbar.has-display-controls {
   display: flex;
 }
 
-.has-contract-departure-control :is(.planning-toolbar-main, .planning-toolbar-navigation) {
+.has-display-controls :is(.planning-toolbar-main, .planning-toolbar-navigation) {
   max-width: 100%;
   overflow: visible;
 }
 
-.has-contract-departure-control .planning-toolbar-main {
+.has-display-controls .planning-toolbar-main {
   flex: 1 1 auto;
 }
 
-.has-contract-departure-control .planning-filter-strip {
+.has-display-controls .planning-filter-strip {
   flex: 1 1 100%;
 }
 

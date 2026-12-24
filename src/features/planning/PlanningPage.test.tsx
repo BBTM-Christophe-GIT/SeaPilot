@@ -302,6 +302,7 @@ function deferredAuxiliaryResponse() {
 }
 
 function createClient(options: {
+  holidayButton?: boolean;
   crewPreferences?: { name_format: string; sort_order: string };
   fleetFunctionOrder?: string[];
   vessels?: unknown[];
@@ -520,6 +521,12 @@ function createClient(options: {
     if (functionName === 'planning_audits_overview') {
       return nextAuxiliaryResponse('audits', options.planningAudits);
     }
+    if (functionName === 'planning_holiday_permissions') {
+      return Promise.resolve({ data: {
+        allowed: options.holidayButton ?? true,
+        admin: options.holidayButton ?? true, direction: true, armement: true, capitaine: true, marin: true,
+      }, error: null });
+    }
     if (functionName === 'planning_hr_trainings') {
       return { order: () => ({ range: async () => ({ data: options.hrTrainings ?? [] }) }) };
     }
@@ -627,6 +634,50 @@ function createClient(options: {
 }
 
 describe('PlanningPage cockpit', () => {
+  it('shows named holidays only for offices and keeps the assignment on a holiday', async () => {
+    const user = userEvent.setup();
+    const office = { ...vesselRow, name: 'Armement - Cherbourg', asset_kind: 'office' };
+    const { client } = createClient({
+      vessels: [office, secondVesselRow], people: [captainRow, crewRow],
+      assignments: [
+        { ...assignmentOverviewRow, vessel_name: office.name },
+        { ...assignmentOverviewRow, id: 101, vessel_name: secondVesselRow.name, vessel_id: secondVesselRow.id,
+          starts_on: '2026-05-01', ends_on: '2026-05-10' },
+      ],
+      days: [], periods: [], projects: [],
+    });
+    const { container } = render(<PlanningPage client={client as never} roles={['admin']} />);
+    const button = await screen.findByRole('button', { name: 'Jours fériés', pressed: false });
+    await screen.findByRole('button', { name: 'Replier Armement - Cherbourg' });
+    const july = '[data-holiday-date="2026-07-14"]';
+    const may = '[data-holiday-date="2026-05-08"]';
+    expect(container.querySelector(july)).toBeNull();
+    const getPaul = () => Array.from(container.querySelectorAll('.is-crew')).find(
+      row => row.querySelector('.planning-row-label')?.textContent?.includes('Paul DURAND') && row.querySelector(july),
+    )!;
+    await user.click(button);
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(container.querySelectorAll(`.is-fleet > ${july}`)).toHaveLength(1);
+    expect(container.querySelector(`.is-fleet > ${july}`)).toHaveTextContent('Fête nationale');
+    expect(getPaul().querySelector(july)).toHaveClass('is-caption');
+    expect(getPaul().querySelector('.planning-crew-bar')).toBeVisible();
+    await user.click(screen.getByRole('tab', { name: 'Équipages' }));
+    expect(getPaul().querySelector(may)).toBeNull();
+    expect(getPaul().querySelector(july)).toHaveAccessibleName('Jour férié · Fête nationale · 14/07/2026');
+    await user.click(screen.getByRole('button', { name: 'Jours fériés', pressed: true }));
+    expect(container.querySelector('[data-holiday-date]')).toBeNull();
+    await user.click(screen.getByRole('tab', { name: 'Projet' }));
+    expect(screen.queryByRole('button', { name: 'Jours fériés' })).toBeNull();
+  });
+
+  it('hides the holiday control for a disabled profile', async () => {
+    const { client, rpc } = createClient({ holidayButton: false });
+    render(<PlanningPage client={client as never} roles={['admin', 'marin']} />);
+    await screen.findByRole('button', { name: 'Replier COTENTIN' });
+    expect(rpc).toHaveBeenCalledWith('planning_holiday_permissions');
+    expect(screen.queryByRole('button', { name: 'Jours fériés' })).toBeNull();
+  });
+
   it.each(['admin', 'direction'] as const)('lets %s toggle contract departures in both personnel views', async (role) => {
     const user = userEvent.setup();
     const { client } = createClient({
