@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
 import {
   isQhsePolicyId, validateQhsePolicyObjectiveDraft, validateQhsePolicyObjectiveUpdateDraft, validateQhsePolicyProcessDraft, validateQhsePolicyProgress, validateQhsePolicySettingsDraft, validateQhsePolicyProcessOrder, validateQhsePolicyProcessDeletion,
-  type QhsePolicyObjectiveDraft, type QhsePolicyObjectiveUpdateDraft, type QhsePolicyProcessDraft, type QhsePolicySettingsDraft, type QhsePolicySnapshot, type QhsePolicyOwnerKind, type QhsePolicyOwnerOptions, type QhsePolicyProcess,
+  type QhsePolicyObjectiveDraft, type QhsePolicyObjectiveUpdateDraft, type QhsePolicyProcessDraft, type QhsePolicySettingsDraft, type QhsePolicySnapshot, type QhsePolicyOwnerKind, type QhsePolicyAdditionalOwner, type QhsePolicyOwnerOptions, type QhsePolicyProcess,
 } from './qhsePolicyModel';
 import { normalizeQhsePolicyAxisIconKey } from './qhsePolicyIcons';
 
@@ -20,6 +20,14 @@ function errorMessage(code: string | undefined, reading = false): string {
   if (code === '22023') return 'Vérifiez les champs, la liste complète des axes et que l’axe cible et l’objectif sont actifs.';
   return reading ? 'Impossible de charger la politique QHSE. Réessayez.' : 'La modification n’a pas été enregistrée. Réessayez.';
 }
+function additionalOwner(item: unknown): QhsePolicyAdditionalOwner {
+  const { kind, id, label } = object(item);
+  if ((kind !== 'person' && kind !== 'vessel' && kind !== 'office')
+    || (kind === 'office' ? id !== null : !Number.isSafeInteger(id) || number(id) <= 0)
+    || !text(label).trim()) throw new Error('Pilote QHSE invalide.');
+  return { kind, id: id === null ? null : number(id), label: text(label) };
+}
+
 export async function fetchQhsePolicySnapshot(client: SupabaseClient): Promise<QhsePolicySnapshot> {
   const { data, error } = await client.rpc('qhse_policy_snapshot');
   if (error) throw new Error(errorMessage(error.code, true), { cause: error });
@@ -35,6 +43,7 @@ export async function fetchQhsePolicySnapshot(client: SupabaseClient): Promise<Q
       return {
         id: id(row.id), processId: id(row.process_id), title: text(row.title), description: text(row.description),
         indicatorId: row.indicator_id == null ? null : text(row.indicator_id),
+        ...(row.additional_owners == null ? {} : { additionalOwners: rows(row.additional_owners).map(additionalOwner) }),
         ownerLabel: text(row.owner_label), ownerKind: (row.owner_kind ?? null) as QhsePolicyOwnerKind,
         ownerPersonId: row.owner_person_id == null ? null : number(row.owner_person_id),
         ownerVesselId: row.owner_vessel_id == null ? null : number(row.owner_vessel_id),

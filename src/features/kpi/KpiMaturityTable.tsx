@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, Pencil, Trash2 } from 'lucide-react';
 import { memo } from 'react';
-import { qhsePolicyIndicatorLabel, type QhsePolicyObjective } from '../qhsePolicy/qhsePolicyModel';
+import { qhsePolicyOwnerLabel, qhsePolicyIndicatorLabel, type QhsePolicyObjective } from '../qhsePolicy/qhsePolicyModel';
 import { qhsePolicyPercent } from '../qhsePolicy/qhsePolicyPresentation';
 import type { KpiMaturityLevel, KpiMaturityTask } from './kpiMaturity';
 
@@ -25,10 +25,12 @@ export function RowActions({ label, onUp, onDown, onRemove, onEdit }: {
   </div>;
 }
 
-function LevelChecks({ item, level, canEdit, onChange }: {
+export function LevelChecks({ item, level, canEdit, onChange, inline = false }: {
+  inline?: boolean;
   item: KpiMaturityTask; level: KpiMaturityLevel; canEdit: boolean; onChange: (patch: Partial<KpiMaturityTask>) => void;
 }) {
-  return <td className="kpi-maturity-level">
+  const Cell = inline ? 'div' : 'td';
+  return <Cell className="kpi-maturity-level">
     <strong>{level.label}</strong>
     <div className="kpi-maturity-pair">
       {(['goals', 'done'] as const).map((field) => {
@@ -36,7 +38,7 @@ function LevelChecks({ item, level, canEdit, onChange }: {
         const checked = item[field].includes(level.id);
         return <label key={field}>
           <span>{label}</span>
-          <input type="checkbox" checked={checked} disabled={!canEdit || (!item.task.trim() && !checked)}
+          <input type="checkbox" checked={checked} disabled={!canEdit || (!inline && !item.task.trim() && !checked)}
             aria-label={[label, level.label, item.task || item.category || 'Nouvelle tâche'].join(' · ')}
             onChange={(event) => {
               const input = event.currentTarget;
@@ -54,7 +56,7 @@ function LevelChecks({ item, level, canEdit, onChange }: {
         </label>;
       })}
     </div>
-  </td>;
+  </Cell>;
 }
 
 interface TableProps {
@@ -98,7 +100,7 @@ const TaskRow = memo(function TaskRow({ item, baseId, levels, canEdit, processNa
     <td className="kpi-maturity-pilot"><span>Pilote</span>{canEdit && !item.objectiveId
       ? <input aria-label={'Pilote de ' + label} value={item.pilot} list={baseId + '-pilots'}
         placeholder="À préciser" onChange={(event) => onUpdate(item, { pilot: event.target.value })} />
-      : (objective?.ownerLabel ?? item.pilot) || 'Non attribué'}</td>
+      : (objective ? qhsePolicyOwnerLabel(objective) : item.pilot) || 'Non attribué'}</td>
     {levels.map((level) => <LevelChecks key={level.id} item={item} level={level} canEdit={canEdit} onChange={(patch) => onUpdate(item, patch)} />)}
     {canEdit && <td><RowActions label={label} onEdit={() => onEdit(item.id)}
       onUp={previous && (() => onMove(item, previous))}

@@ -10,7 +10,7 @@ import { buildKpiProcessReport } from './kpiProcessReport';
 const axis = '552e9bcc-589e-48da-b0b7-d15329df85e1';
 const objective = 'fe42b96e-a63c-4c50-a870-0e22c2c769d0';
 
-function setup(canEdit = true) {
+function setup(canEdit = true, taskEditor = true) {
   const policy: QhsePolicySnapshot = {
     settings: null, canEdit, updates: [], attachments: [],
     processes: [{ id: axis, name: 'RH', position: 0, description: '', archived: false, revision: 1, updatedAt: '' }],
@@ -31,7 +31,7 @@ function setup(canEdit = true) {
   const onSaved = vi.fn();
   const saveOrganization = vi.fn();
   render(<MemoryRouter><KpiProcessCards client={{ rpc } as never} policy={policy} report={report} currentYear={2026}
-    organization={organization} onOpenTask={onOpenTask} onSaved={onSaved} saveOrganization={saveOrganization} /></MemoryRouter>);
+    organization={organization} onOpenTask={taskEditor ? onOpenTask : undefined} onSaved={onSaved} saveOrganization={saveOrganization} /></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: /^Sécurité ·/ }));
   return { onOpenTask, onSaved, saveOrganization, rpc };
 }
@@ -46,8 +46,15 @@ describe('Objectifs des cartes de processus', () => {
     expect(screen.queryByRole('button', { name: /Modifier l’objectif/ })).not.toBeInTheDocument();
   });
 
+  it('ouvre directement la fiche unique qui regroupe la tâche et son indicateur', () => {
+    const { onOpenTask } = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Modifier la tâche · Former les équipages' }));
+    expect(onOpenTask).toHaveBeenCalledWith('formation');
+    expect(screen.queryByRole('button', { name: /Modifier l’objectif et son indicateur/ })).not.toBeInTheDocument();
+  });
+
   it('modifie l’indicateur de l’objectif existant sans réécrire son affectation à la matrice', async () => {
-    const { onSaved, saveOrganization, rpc } = setup();
+    const { onSaved, saveOrganization, rpc } = setup(true, false);
     fireEvent.click(screen.getByRole('button', { name: /Modifier l’objectif et son indicateur · Former/ }));
     const save = screen.getByRole('button', { name: 'Enregistrer' });
     await waitFor(() => expect(save).toBeEnabled());

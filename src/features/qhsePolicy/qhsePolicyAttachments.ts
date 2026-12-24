@@ -36,13 +36,14 @@ function stagedUploads(value: unknown, expected: number): StagedUpload[] {
     return { id: row.id, storagePath: row.storage_path, fileName: row.file_name, mimeType: row.mime_type, sizeBytes: row.size_bytes as number };
   });
 }
-export async function saveQhsePolicyObjectiveUpdateWithAttachments(client: SupabaseClient, draft: QhsePolicyObjectiveUpdateDraft, files: readonly File[]): Promise<string> {
-  const value = validateQhsePolicyObjectiveUpdateDraft(draft);
+export async function withQhsePolicyUploads<T>(client: SupabaseClient, objectiveId: string, files: readonly File[],
+  commit: (uploadIds: string[]) => Promise<T>): Promise<T> {
+  if (!isQhsePolicyId(objectiveId)) throw new Error('Objectif invalide.');
   const metadata = validateQhsePolicyAttachmentFiles(files);
   let staged: StagedUpload[] = [];
   try {
     if (files.length) {
-      const { data, error } = await client.rpc('qhse_policy_prepare_attachments', { p_objective_id: value.objectiveId, p_files: metadata.map((file) => ({ file_name: file.fileName, mime_type: file.mimeType, size_bytes: file.sizeBytes })) });
+      const { data, error } = await client.rpc('qhse_policy_prepare_attachments', { p_objective_id: objectiveId, p_files: metadata.map((file) => ({ file_name: file.fileName, mime_type: file.mimeType, size_bytes: file.sizeBytes })) });
       if (error) throw new Error('Impossible de préparer les pièces jointes. Actualisez et réessayez.', { cause: error });
       staged = stagedUploads(data, files.length);
       for (let index = 0; index < files.length; index += 1) {
@@ -52,10 +53,7 @@ export async function saveQhsePolicyObjectiveUpdateWithAttachments(client: Supab
         if (error) throw new Error(`Le transfert de « ${upload.fileName} » a échoué. Le suivi n’a pas été enregistré.`, { cause: error });
       }
     }
-    const { data, error } = await client.rpc('qhse_policy_add_objective_update_with_attachments', { p_objective_id: value.objectiveId, p_progress: value.progress, p_occurred_on: value.occurredOn, p_note: value.note, p_expected_revision: value.expectedRevision, p_upload_ids: staged.map((file) => file.id) });
-    if (error) throw new Error(error.code === '40001' ? 'Cet objectif a été modifié entre-temps. Actualisez avant de réessayer.' : 'Le suivi et ses pièces jointes n’ont pas été enregistrés. Actualisez et réessayez.', { cause: error });
-    if (!isQhsePolicyId(data)) throw new Error('La confirmation du suivi est incomplète. Actualisez la page.');
-    return data;
+    return await commit(staged.map((file) => file.id));
   } catch (error) {
     // Finalized files cannot be removed by Storage RLS, including when the commit
     // succeeded but the network lost its response. Only this user's staging is removed.
@@ -64,6 +62,15 @@ export async function saveQhsePolicyObjectiveUpdateWithAttachments(client: Supab
     }
     throw error;
   }
+}
+export async function saveQhsePolicyObjectiveUpdateWithAttachments(client: SupabaseClient, draft: QhsePolicyObjectiveUpdateDraft, files: readonly File[]): Promise<string> {
+  const value = validateQhsePolicyObjectiveUpdateDraft(draft);
+  return withQhsePolicyUploads(client, value.objectiveId, files, async (uploadIds) => {
+    const { data, error } = await client.rpc('qhse_policy_add_objective_update_with_attachments', { p_objective_id: value.objectiveId, p_progress: value.progress, p_occurred_on: value.occurredOn, p_note: value.note, p_expected_revision: value.expectedRevision, p_upload_ids: uploadIds });
+    if (error) throw new Error(error.code === '40001' ? 'Cet objectif a été modifié entre-temps. Actualisez avant de réessayer.' : 'Le suivi et ses pièces jointes n’ont pas été enregistrés. Actualisez et réessayez.', { cause: error });
+    if (!isQhsePolicyId(data)) throw new Error('La confirmation du suivi est incomplète. Actualisez la page.');
+    return data;
+  });
 }
 function validateAttachment(attachment: QhsePolicyAttachment) {
   if (attachment.storageBucket !== QHSE_POLICY_ATTACHMENT_BUCKET || !isQhsePolicyId(attachment.id) || !isQhsePolicyId(attachment.objectiveId)

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
-import { getQhsePolicyAttachmentUrl, readQhsePolicyAttachment, saveQhsePolicyObjectiveUpdateWithAttachments, validateQhsePolicyAttachmentFiles } from './qhsePolicyAttachments';
+import { getQhsePolicyAttachmentUrl, readQhsePolicyAttachment, saveQhsePolicyObjectiveUpdateWithAttachments, validateQhsePolicyAttachmentFiles, withQhsePolicyUploads } from './qhsePolicyAttachments';
 const objectiveId = 'a02c0000-0000-4000-8000-000000000002';
 const updateId = 'a02c0000-0000-4000-8000-000000000003';
 const uploadId = 'a02c0000-0000-4000-8000-000000000004';
@@ -18,6 +18,26 @@ function mock() {
   return { client: { rpc, storage: { from } } as unknown as SupabaseClient, rpc, upload, remove, createSignedUrl, download };
 }
 describe('QHSE follow-up private attachments', () => {
+  it('valide l’objectif avant tout dépôt et restitue le résultat de la transaction appelante', async () => {
+    const value = mock();
+    const result = { revision: 3 };
+    const commit = vi.fn(async () => result);
+    await expect(withQhsePolicyUploads(value.client, 'invalide', [file], commit)).rejects.toThrow('Objectif invalide');
+    expect(value.rpc).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
+    expect(await withQhsePolicyUploads(value.client, objectiveId, [file], commit)).toBe(result);
+    expect(commit).toHaveBeenCalledExactlyOnceWith([uploadId]);
+    expect(value.remove).not.toHaveBeenCalled();
+  });
+
+  it('préserve l’erreur de la transaction même si le nettoyage des dépôts échoue', async () => {
+    const value = mock();
+    value.remove.mockRejectedValueOnce(new Error('Nettoyage indisponible'));
+    const conflict = new Error('Révision obsolète');
+    await expect(withQhsePolicyUploads(value.client, objectiveId, [file], async () => { throw conflict; })).rejects.toBe(conflict);
+    expect(value.remove).toHaveBeenCalledExactlyOnceWith([path]);
+  });
+
   it('reserves server paths, uploads without replacement then atomically commits history and all tokens', async () => {
     const value = mock();
     expect(await saveQhsePolicyObjectiveUpdateWithAttachments(value.client, draft, [file])).toBe(updateId);

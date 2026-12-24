@@ -2,12 +2,13 @@ import { ListChecks, Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ActionPlanData } from '../actionPlan/actionPlanQueries';
+import { KpiPilotList } from './KpiPilotList';
 import { KpiMaturityTable, RowActions } from './KpiMaturityTable';
-import { TaskObjectiveDetails, TaskObjectiveDialog, type TaskAction } from './KpiTaskObjective';
-import type { QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
+import { TaskObjectiveDetails, TaskObjectiveDialog } from './KpiTaskObjective';
+import { qhsePolicyOwnerLabel, type QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
 import { fetchKpiMaturityPeople, kpiMaturityGroups } from './kpiMaturityPilots';
 import { AppConfirmDialog, AppDialog } from '../../components/AppDialog';
-import { isKpiMaturity, maturitySummary, type KpiMaturity, type KpiMaturityLevel, type KpiMaturityTask, type NewMaturityObjective } from './kpiMaturity';
+import { isKpiMaturity, maturitySummary, type KpiMaturity, type KpiMaturityLevel, type KpiMaturityTask, type MaturityObjectiveChange } from './kpiMaturity';
 import type { KpiOrganization } from './kpiOrganization';
 import './kpiMaturityDialog.css';
 
@@ -22,7 +23,7 @@ interface Props {
   initialTask?: string;
   onPolicySaved?: () => void;
   onClose: () => void;
-  onSave: (config: KpiMaturity, objective?: NewMaturityObjective) => Promise<void>;
+  onSave: (config: KpiMaturity, objective?: MaturityObjectiveChange) => Promise<KpiMaturity | void>;
 }
 
 const views = ['Matrice', 'Niveaux', 'Pilotes'] as const;
@@ -66,11 +67,13 @@ function PilotList({ title, names }: { title: string; names: string[] }) {
 
 export function KpiMaturityDialog({ client, vessels, year, organization, config, canEdit, policy, onPolicySaved, initialTask = '', onClose, onSave }: Props) {
   const [draft, setDraft] = useState(config);
+  const [savedConfig, setSavedConfig] = useState(config);
+  const [beforeAdd, setBeforeAdd] = useState<KpiMaturity>();
   const [view, setView] = useState<typeof views[number]>('Matrice');
   const [processId, setProcessId] = useState('');
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(initialTask);
-  const [action, setAction] = useState<TaskAction>();
+  const [newId, setNewId] = useState('');
   const [people, setPeople] = useState<string[] | null>();
   const [pilotSearch, setPilotSearch] = useState('');
   useEffect(() => {
@@ -97,7 +100,7 @@ export function KpiMaturityDialog({ client, vessels, year, organization, config,
     if (!query) return true;
     const linked = item.objectiveId && objectives.get(item.objectiveId);
     return normalize([item.section, item.category, item.task, item.pilot, processNames.get(item.processId),
-      linked && linked.title, linked && linked.ownerLabel, linked && axes.get(linked.processId)].join(' ')).includes(query);
+      linked && linked.title, linked && qhsePolicyOwnerLabel(linked), linked && axes.get(linked.processId)].join(' ')).includes(query);
   });
   const groups = useMemo(() => canEdit ? kpiMaturityGroups(vessels) : [], [canEdit, vessels]);
   const pilotOptions = useMemo(() => [...new Set([...(people ?? []), ...groups, ...pilots.map((name) => name.trim()).filter(Boolean)])],
@@ -141,6 +144,7 @@ export function KpiMaturityDialog({ client, vessels, year, organization, config,
   }, [changeTasks]);
   const openEditor = useCallback((id: string) => {
     setEditing(id);
+    setError('');
     requestAnimationFrame(() => {
       const panel = document.getElementById(baseId + '-editor');
       (panel?.querySelector('textarea') ?? panel?.querySelector('select'))?.focus({ preventScroll: true });
@@ -149,21 +153,19 @@ export function KpiMaturityDialog({ client, vessels, year, organization, config,
   }, [baseId]);
   function finishEditing() {
     setEditing('');
+    setBeforeAdd(undefined);
+    setNewId('');
+    setError('');
     requestAnimationFrame(() => {
       const row = document.getElementById(baseId + '-row-' + editing);
       row?.querySelector('button')?.focus({ preventScroll: true });
-      row?.scrollIntoView?.({ block: 'nearest' });
+      row?.scrollIntoView?.({ block: 'center' });
     });
   }
   function addTask() {
-    const pending = canLink && tasks.find((row) => row.task.trim() && !row.objectiveId
-      && !config.tasks.some((item) => item.id === row.id && item.task.trim()));
-    if (pending) {
-      openEditor(pending.id);
-      setError('Créez ou liez l’objectif de cette tâche avant d’en ajouter une autre.');
-      return;
-    }
     const id = crypto.randomUUID();
+    setBeforeAdd(draft);
+    setNewId(id);
     const row = { id, processId: processId || organization.processes[0].id, section: '', category: '', task: '', pilot: '', goals: [], done: [] };
     change({ tasks: [...tasks, row] });
     setSearch('');
@@ -182,10 +184,9 @@ export function KpiMaturityDialog({ client, vessels, year, organization, config,
       }),
     });
   }
-  async function save(objective?: NewMaturityObjective) {
+  async function save(row?: KpiMaturityTask, objective?: MaturityObjectiveChange) {
     if (!canEdit || busy) return;
-    const rows = objective ? tasks.map((item) => item.id === objective.taskId
-      ? { ...item, task: item.task.length > 250 ? item.task : objective.draft.title } : item) : tasks;
+    const rows = row ? tasks.map((item) => item.id === row.id ? row : item) : tasks;
     const invalidTask = rows.find((item) => !processNames.has(item.processId)
       || (!item.task.trim() && (!item.category.trim() || item.goals.length || item.done.length)));
     if (invalidTask) {
@@ -197,7 +198,6 @@ export function KpiMaturityDialog({ client, vessels, year, organization, config,
     const unlinked = !objective && canLink && rows.find((row) => row.task.trim() && !row.objectiveId
       && !config.tasks.some((item) => item.id === row.id && item.task.trim()));
     if (unlinked) {
-      setAction(undefined);
       setView('Matrice');
       openEditor(unlinked.id);
       setError('Créez l’objectif de cette tâche ou choisissez un objectif existant.');
@@ -228,26 +228,40 @@ export function KpiMaturityDialog({ client, vessels, year, organization, config,
     setBusy(true);
     setError('');
     try {
-      if (objective) {
-        await onSave(next, objective);
-        onPolicySaved?.();
-      } else await onSave(next);
-      onClose();
+      const saved = objective ? await onSave(next, objective) : await onSave(next);
+      if (objective) onPolicySaved?.();
+      if (row && !initialTask) {
+        setDraft(saved ?? next);
+        setSavedConfig(saved ?? next);
+        setBusy(false);
+        finishEditing();
+      } else onClose();
     } catch (reason) {
       setBusy(false);
       setError(reason instanceof Error ? reason.message : 'Impossible d’enregistrer la maturité.');
     }
   }
 
+  if (editor && canLink && policy && (!editor.objectiveId || (linked && !linked.archived && axes.has(linked.processId)))) {
+    return <TaskObjectiveDialog key={editor.id} task={editor} policy={policy} client={client} year={year}
+      isNew={newId === editor.id} available={available} levels={levels} organization={organization}
+      pilots={pilots} busy={busy} error={error} onSave={(row, objective) => void save(row, objective)}
+      onClose={() => {
+        if (initialTask) return onClose();
+        if (newId === editor.id && beforeAdd) setDraft(beforeAdd);
+        finishEditing();
+      }} />;
+  }
+
   return <div className="kpi-maturity">
-    <div inert={!!(action && editor && policy) || !!removal}>
+    <div inert={!!removal}>
     <AppDialog title="Maturité des processus" eyebrow={`Campagne ${year}${canEdit ? '' : ' · Lecture seule'}`}
       size="xl" isBusy={busy} onClose={onClose} icon={<ListChecks size={20} aria-hidden="true" />}
       footer={<>
         {error && <p role="alert">{error}</p>}
         <div className="app-dialog__actions">
           <button type="button" className="is-secondary" disabled={busy} onClick={onClose}>{canEdit ? 'Annuler' : 'Terminer'}</button>
-          {canEdit && <button type="button" className="is-primary" disabled={busy || draft === config} onClick={() => void save()}>
+          {canEdit && <button type="button" className="is-primary" disabled={busy || draft === savedConfig} onClick={() => void save()}>
             {busy ? 'Enregistrement…' : 'Enregistrer'}
           </button>}
         </div>
@@ -277,25 +291,18 @@ export function KpiMaturityDialog({ client, vessels, year, organization, config,
             <label>Section (feuille source)<input value={editor.section} onChange={(event) => updateTask(editor, { section: event.target.value })} /></label>
             <label>Catégorie<input value={editor.category} onChange={(event) => updateTask(editor, { category: event.target.value })} /></label>
             {editor.objectiveId ? <>
-              {canLink && linked && !linked.archived && axes.has(linked.processId)
-                ? <label>Pilote<button type="button" className={secondary} onClick={() => setAction('objective')}>
-                  {linked.ownerLabel || 'Choisir un pilote'}</button></label>
-                : <label>Pilote<input readOnly value={linked?.ownerLabel ?? editor.pilot} placeholder="À préciser" /></label>}
-              {linked && policy ? <TaskObjectiveDetails objective={linked} policy={policy} onAction={setAction} />
+              <label>Pilotes<input readOnly value={linked ? qhsePolicyOwnerLabel(linked) : editor.pilot} placeholder="À préciser" /></label>
+              {linked && policy ? <TaskObjectiveDetails objective={linked} policy={policy} />
                 : <p className="kpi-task-objective">{editor.task}</p>}
             </> : <>
               <label>Pilote<input list={baseId + '-pilots'} value={editor.pilot} onChange={(event) => updateTask(editor, { pilot: event.target.value })} /></label>
               <label>Libellé de la tâche<textarea id={baseId + '-task'} rows={2} value={editor.task} onChange={(event) => updateTask(editor, { task: event.target.value })} /></label>
-              {canLink && <div className="kpi-task-objective">
-                <button type="button" className={secondary} onClick={() => { setError(''); setAction('objective'); }}>Créer un objectif</button>
-                <p>La création de l’objectif enregistre aussi la matrice.</p>
-              </div>}
             </>}
             {available.length > 0 && <label className="kpi-task-objective">
               {editor.objectiveId ? 'Changer l’objectif lié' : 'Lier un objectif existant'}
               <select value="" onChange={(event) => {
                 const target = objectives.get(event.target.value);
-                if (target) updateTask(editor, { objectiveId: target.id, task: editor.task.trim() || target.title, pilot: target.ownerLabel });
+                if (target) updateTask(editor, { objectiveId: target.id, task: target.title, pilot: qhsePolicyOwnerLabel(target) });
               }}>
                 <option value="">Choisir un objectif de la politique</option>
                 {available.map((item) => <option value={item.id} key={item.id}>{axes.get(item.processId)} · {item.title}</option>)}
@@ -333,10 +340,12 @@ export function KpiMaturityDialog({ client, vessels, year, organization, config,
         {canEdit && view === 'Pilotes' && <>
           <label>Rechercher un collaborateur ou un groupe<input type="search" value={pilotSearch}
             placeholder="Prénom, nom, fonction ou navire" onChange={(event) => setPilotSearch(event.target.value)} /></label>
+          {canLink ? <KpiPilotList client={client} search={pilotSearch} /> : <>
           {people === undefined && <p role="status">Chargement des collaborateurs en poste…</p>}
           {people === null && <p role="status">La liste des collaborateurs est indisponible. Vous pouvez saisir un pilote dans la matrice.</p>}
           {people && <PilotList title="Collaborateurs en poste" names={people.filter(matchesPilot)} />}
           <PilotList title="Groupes par navire" names={groups.filter(matchesPilot)} />
+          </>}
           <div className="kpi-maturity-directory">
             <h3>Suggestions personnalisées</h3>
             <p>Vous pouvez aussi saisir librement un pilote dans la matrice. Modifier ces suggestions conserve les affectations existantes.</p>
@@ -355,9 +364,6 @@ export function KpiMaturityDialog({ client, vessels, year, organization, config,
       </fieldset>
     </AppDialog>
     </div>
-    {action && editor && policy && <TaskObjectiveDialog client={client} task={editor} action={action} policy={policy}
-      organization={organization} pilots={pilotOptions} busy={busy} error={error} onClose={() => setAction(undefined)}
-      onPolicySaved={() => onPolicySaved?.()} onCreate={(objective) => void save(objective)} />}
     {removal && canEdit && <AppConfirmDialog title={removal.title} description={removal.description}
       tone="danger" confirmLabel="Supprimer" onCancel={() => setRemoval(undefined)}
       onConfirm={() => { removal.remove(); setRemoval(undefined); }} />}

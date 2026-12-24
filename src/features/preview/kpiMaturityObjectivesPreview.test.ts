@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchKpiMaturity, saveMaturityObjective } from '../kpi/kpiMaturity';
-import { fetchQhsePolicyOwnerOptions, fetchQhsePolicySnapshot, setQhsePolicyObjectiveArchived } from '../qhsePolicy/qhsePolicyQueries';
+import { withQhsePolicyUploads } from '../qhsePolicy/qhsePolicyAttachments';
+import { fetchQhsePolicyOwnerOptions, fetchQhsePolicySnapshot, saveQhsePolicyObjective, setQhsePolicyObjectiveArchived } from '../qhsePolicy/qhsePolicyQueries';
 
 let client: SupabaseClient;
 
@@ -13,7 +14,175 @@ beforeEach(async () => {
 });
 afterEach(() => { vi.useRealTimers(); });
 
+async function editFixture() {
+  const policy = await fetchQhsePolicySnapshot(client);
+  const before = await fetchKpiMaturity(client, 2026);
+  const config = structuredClone(before.config!);
+  const task = config.tasks[0];
+  const objective = policy.objectives.find(({ id }) => id === task.objectiveId)!;
+  const params = { p_year: 2026, p_config: config, p_expected_revision: before.revision };
+  const draft = { id: objective.id, taskId: task.id, expectedRevision: objective.revision, processId: objective.processId,
+    title: 'Revoir le guide de gestion documentaire', description: 'Mise à jour des instructions.',
+    ownerKind: 'office', ownerLabel: 'Capitaines GOURY', ownerPersonId: null, ownerVesselId: null,
+    dueOn: '2027-01-15', initialProgress: null };
+  const save = (...drafts: unknown[]) => client.rpc('kpi_save_maturity_objectives', { ...params, p_objectives: drafts });
+  return { policy, before, objective, config, params, draft, save };
+}
+
 describe('Liaison des tâches de maturité à la politique en préversion', () => {
+  it('soumet la fiche complète via l’API sans perdre le lien ni masquer une erreur de concurrence', async () => {
+    const { before, config, objective, draft } = await editFixture();
+    const file = new File(['Preuve'], 'rapport.pdf', { type: 'application/pdf' });
+    const change = {
+      taskId: draft.taskId, draft: { ...draft, ownerKind: 'office' as const },
+      additionalOwners: [{ kind: 'office' as const, id: null, label: 'Atelier' }],
+      followup: { progress: 45.5, note: 'Rapport déposé', occurredOn: '2026-12-24', files: [file] },
+    };
+    const saved = await saveMaturityObjective(client, 2026, config, before.revision, change);
+    expect(saved.config.tasks[0]).toMatchObject({ task: draft.title, pilot: draft.ownerLabel + ' · Atelier' });
+    const after = await fetchQhsePolicySnapshot(client);
+    expect(after.objectives[0]).toMatchObject({ indicatorId: objective.indicatorId, progress: 45.5, revision: objective.revision + 2 });
+    expect(after.attachments).toMatchObject([{ fileName: file.name, updateId: after.updates.at(-1)?.id }]);
+    await expect(saveMaturityObjective(client, 2026, saved.config, saved.revision, change))
+      .rejects.toMatchObject({ cause: { code: '40001' } });
+    expect(await fetchQhsePolicySnapshot(client)).toEqual(after);
+  });
+
+  it('résout le nom de chaque pilote, conserve leur ordre dans le suivi et permet d’effacer les pilotes supplémentaires', async () => {
+    const { objective, params, draft, save } = await editFixture();
+    const { people: [person], vessels: [vessel] } = await fetchQhsePolicyOwnerOptions(client);
+    const additionalOwners = [
+      { kind: 'person', id: person.id, label: 'Nom à vérifier' },
+      { kind: 'vessel', id: vessel.id, label: 'Navire à vérifier' },
+      { kind: 'office', id: null, label: 'Atelier' },
+    ];
+    const followup = { progress: 82, occurredOn: '2026-12-20', note: 'Bilan de la revue', uploadIds: [] };
+    const label = [draft.ownerLabel, person.label, 'Équipages ' + vessel.label, 'Atelier'].join(' · ');
+    const first = await save({ ...draft, additionalOwners, followup });
+    expect(first.error).toBeNull();
+    expect(first.data.config.tasks[0].pilot).toBe(label);
+    const after = await fetchQhsePolicySnapshot(client);
+    expect(after.objectives[0]).toMatchObject({ ownerLabel: draft.ownerLabel, additionalOwners: [
+      { kind: 'person', id: person.id, label: person.label },
+      { kind: 'vessel', id: vessel.id, label: 'Équipages ' + vessel.label },
+      { kind: 'office', id: null, label: 'Atelier' },
+    ] });
+    expect(after.updates.at(-1)).toMatchObject({ ownerLabel: label, note: followup.note });
+    params.p_expected_revision = first.data.revision;
+    const second = await save({ ...draft, expectedRevision: objective.revision + 2 });
+    expect(second.data.config.tasks[0].pilot).toBe(label);
+    params.p_expected_revision = second.data.revision;
+    const last = await save({ ...draft, expectedRevision: objective.revision + 3, additionalOwners: [] });
+    expect(last.data.config.tasks[0].pilot).toBe(draft.ownerLabel);
+    expect((await fetchQhsePolicySnapshot(client)).updates.at(-1)?.ownerLabel).toBe(label);
+  });
+
+  it('ne duplique pas le pilote supplémentaire devenu pilote principal dans la politique', async () => {
+    const { objective, draft, save } = await editFixture();
+    const { people: [person] } = await fetchQhsePolicyOwnerOptions(client);
+    const initial = await save({ ...draft, additionalOwners: [
+      { kind: 'person', id: person.id, label: person.label }, { kind: 'office', id: null, label: 'Atelier' },
+    ] });
+    expect(initial.error).toBeNull();
+    await saveQhsePolicyObjective(client, { id: objective.id, processId: draft.processId, title: draft.title,
+      expectedRevision: objective.revision + 1, ownerKind: 'person', ownerPersonId: person.id });
+    expect((await fetchQhsePolicySnapshot(client)).objectives[0]).toMatchObject({
+      ownerLabel: person.label, additionalOwners: [{ kind: 'office', id: null, label: 'Atelier' }],
+    });
+  });
+
+  it('rejette les pilotes supplémentaires inconnus ou en double sans enregistrer le changement de pilote principal', async () => {
+    const { policy, before, draft, save } = await editFixture();
+    const { people: [person] } = await fetchQhsePolicyOwnerOptions(client);
+    const owner = { kind: 'person', id: person.id, label: person.label };
+    for (const additionalOwners of [null, [owner, { ...owner, label: 'Autre nom' }],
+      [{ ...owner, id: -1 }], [{ ...owner, id: 9399 }], [{ kind: 'vessel', id: 2, label: 'Bureau' }],
+      [{ kind: 'office', id: null, label: '  capitaines goury ' }], [{ kind: 'office', id: null, label: ' ' }],
+      [{ kind: 'office', id: 4, label: 'Direction' }], [owner, { kind: 'office', id: null, label: person.label }],
+    ]) expect((await save({ ...draft, additionalOwners })).error?.code).toBe('22023');
+    expect(await fetchQhsePolicySnapshot(client)).toEqual(policy);
+    expect(await fetchKpiMaturity(client, 2026)).toEqual(before);
+  });
+
+  it('édite ensemble la tâche et son objectif sans toucher à l’indicateur omis ni à l’historique', async () => {
+    const { policy, before, objective, config, draft, save } = await editFixture();
+    config.tasks[0].done = ['level1', 'level2'];
+    const { data, error } = await save(draft);
+    expect(error).toBeNull();
+    expect(data.revision).toBe(before.revision + 1);
+    expect(data.config.tasks[0]).toEqual({ ...config.tasks[0], task: draft.title, pilot: draft.ownerLabel });
+    const after = await fetchQhsePolicySnapshot(client);
+    expect(after.objectives).toHaveLength(policy.objectives.length);
+    expect(after.objectives.find(({ id }) => id === objective.id)).toEqual({ ...objective, title: draft.title,
+      description: draft.description, ownerKind: draft.ownerKind, ownerLabel: draft.ownerLabel, dueOn: draft.dueOn,
+      revision: objective.revision + 1, updatedAt: expect.any(String) });
+    expect(after.updates).toEqual(policy.updates);
+    expect((await save(draft)).error?.code).toBe('40001');
+    expect((await fetchKpiMaturity(client, 2026)).config).toEqual(data.config);
+  });
+
+  it('accepte une nouvelle association et conserve le texte long enregistré même après une modification du titre', async () => {
+    const { policy, config, params, draft, save } = await editFixture();
+    const task = config.tasks[1];
+    const longTitle = 'Conserver les détails de cette procédure. '.repeat(8).trim();
+    const other = policy.objectives[1];
+    task.objectiveId = other.id;
+    task.task = longTitle;
+    const edit = { ...draft, taskId: task.id, id: other.id, expectedRevision: other.revision,
+      processId: other.processId, ownerKind: null, ownerLabel: '', indicatorId: null };
+    const first = await save(edit);
+    expect(first.error).toBeNull();
+    expect(first.data.config.tasks[1]).toMatchObject({ task: longTitle, pilot: other.ownerLabel, objectiveId: other.id });
+    expect((await fetchQhsePolicySnapshot(client)).objectives[1].indicatorId).toBeNull();
+    params.p_expected_revision = first.data.revision;
+    task.task = 'Résumé';
+    const second = await save({ ...edit, title: 'Nouvelle synthèse', indicatorId: 'brevet.urgent', expectedRevision: other.revision + 1,
+      followup: { progress: 0, occurredOn: '2026-12-24', note: 'Nouvelle campagne', uploadIds: [] } });
+    expect(second.error).toBeNull();
+    expect(second.data.config.tasks[1].task).toBe(longTitle);
+    expect((await fetchQhsePolicySnapshot(client)).objectives[1]).toMatchObject({
+      title: 'Nouvelle synthèse', indicatorId: 'brevet.urgent', progress: 0, revision: other.revision + 3,
+    });
+  });
+
+  it('annule les modifications, créations et pièces jointes du lot puis accepte une nouvelle tentative avec le même fichier', async () => {
+    const { policy, before, config, objective, draft, save } = await editFixture();
+    const create = { taskId: config.tasks[1].id, processId: draft.processId, title: 'Contrôler le guide',
+      description: '', ownerKind: 'office', ownerLabel: 'Direction', initialProgress: 10 };
+    const file = new File(['Preuve'], 'preuve.pdf', { type: 'application/pdf' });
+    await withQhsePolicyUploads(client, objective.id, [file], async (uploadIds) => {
+      const followup = { progress: 82.5, occurredOn: '2026-12-20', note: 'Vérification à bord', uploadIds };
+      const edit = { ...draft, followup };
+      expect((await save(edit, create, { ...draft, expectedRevision: objective.revision + 2 })).error?.code).toBe('22023');
+      expect(await fetchQhsePolicySnapshot(client)).toEqual(policy);
+      expect(await fetchKpiMaturity(client, 2026)).toEqual(before);
+      const saved = await save(edit, create);
+      expect(saved.error).toBeNull();
+      expect(saved.data.revision).toBe(before.revision + 1);
+      const after = await fetchQhsePolicySnapshot(client);
+      expect(after.objectives).toHaveLength(policy.objectives.length + 1);
+      expect(after.objectives[0]).toMatchObject({ id: objective.id, progress: followup.progress, revision: objective.revision + 2 });
+      const update = after.updates.find(({ note }) => note === followup.note);
+      expect(update).toMatchObject({ objectiveId: objective.id, ownerLabel: draft.ownerLabel, progress: followup.progress });
+      expect(after.attachments).toMatchObject([{ id: uploadIds[0], updateId: update?.id, objectiveId: objective.id, fileName: file.name }]);
+    });
+  });
+
+  it('refuse les révisions obsolètes, les identifiants incohérents et les suivis invalides avant toute publication', async () => {
+    const { policy, before, objective, config, draft, save } = await editFixture();
+    const followup = { progress: 99, occurredOn: '2026-12-24', note: 'Bilan', uploadIds: [] };
+    expect((await save({ ...draft, expectedRevision: objective.revision - 1 })).error?.code).toBe('40001');
+    for (const patch of [
+      { id: policy.objectives[1].id }, { taskId: config.tasks[1].id }, { initialProgress: 0 },
+      { followup: null }, { followup: { ...followup, note: ' ' } }, { followup: { ...followup, occurredOn: '2026-12-25' } },
+      { followup: { ...followup, uploadIds: [crypto.randomUUID()] } }, { followup: { ...followup, progress: 101 } },
+    ]) expect((await save({ ...draft, ...patch })).error?.code).toBe('22023');
+    expect((await save({ taskId: config.tasks[1].id, processId: draft.processId, title: draft.title,
+      ownerKind: 'office', ownerLabel: 'Direction', initialProgress: 0, followup })).error?.code).toBe('22023');
+    expect(await fetchQhsePolicySnapshot(client)).toEqual(policy);
+    expect(await fetchKpiMaturity(client, 2026)).toEqual(before);
+  });
+
   it('conserve le texte long de la tâche et reprend le pilote et le suivi de l’objectif créé', async () => {
     const policy = await fetchQhsePolicySnapshot(client);
     const { config, revision } = await fetchKpiMaturity(client, 2026);

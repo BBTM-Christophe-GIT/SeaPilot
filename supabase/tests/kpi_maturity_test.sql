@@ -15,6 +15,13 @@ declare
   existing uuid;
   foreign_objective uuid;
   payload jsonb;
+  edit jsonb;
+  followup jsonb;
+  attachment jsonb;
+  extras jsonb;
+  former_person bigint;
+  foreign_person bigint;
+  edited_id uuid;
   linked jsonb;
   multi jsonb;
   rev integer := 0;
@@ -41,6 +48,10 @@ begin
     values(other_company,other_axis,'Foreign') returning id into foreign_objective;
   insert into public.people(company_id,first_name,last_name,hired_on,active)
     values(company,'Marie','Test',current_date-10,true) returning id into person;
+  insert into public.people(company_id,first_name,last_name,hired_on,departed_on)
+    values(company,'Former','Personnel',current_date-15,current_date-2) returning id into former_person;
+  insert into public.people(company_id,first_name,last_name,hired_on)
+    values(other_company,'Foreign','Personnel',current_date-15) returning id into foreign_person;
   insert into public.vessels(company_id,name) values(company,'Test vessel') returning id into vessel;
   payload := jsonb_build_object('taskId','t1','processId',axis,'title','Short title','description','Details',
     'ownerKind','office','ownerLabel','Capitaines GOURY','ownerPersonId',null,'ownerVesselId',null,
@@ -159,7 +170,8 @@ begin
       end loop;
       -- A failure on the second creation must undo the first one too.
       foreach invalid in array array[
-        payload, payload||'{"taskId":"absent"}', payload||'{"taskId":"t2","indicatorId":"private.metric"}',
+        payload, payload||'{"taskId":"t2","followup":{"progress":14,"occurredOn":"2026-01-01","note":"Test","uploadIds":[]}}',
+        payload||'{"taskId":"absent"}', payload||'{"taskId":"t2","indicatorId":"private.metric"}',
         payload||'{"taskId":"t2","initialProgress":101}', payload||'{"taskId":"t2","processId":"invalid"}'
       ] loop
         begin
@@ -216,6 +228,136 @@ begin
       assert snapshot#>>'{config,tasks,0,pilot}' = 'Marie Test';
       assert snapshot#>>'{config,tasks,1,pilot}' = 'Équipages Test vessel';
       assert snapshot#>>'{config,tasks,0,objectiveId}' <> snapshot#>>'{config,tasks,1,objectiveId}';
+      -- Editing a task never advances progress without a follow-up. A missing
+      -- indicator keeps the link. Null removes it. A new string replaces it.
+      linked := snapshot->'config';
+      edited_id := (linked#>>'{tasks,1,objectiveId}')::uuid;
+      edit := (payload - 'indicatorId') || jsonb_build_object(
+        'taskId','t2','id',edited_id,'expectedRevision',1,'initialProgress',null,
+        'title','Updated task','ownerKind','person','ownerPersonId',person);
+      followup := jsonb_build_object('progress',52.25,'occurredOn',current_date-1,'note','Progress note','uploadIds','[]'::jsonb);
+      foreach invalid in array array[
+        edit-'expectedRevision',edit||'{"expectedRevision":0}',edit||'{"initialProgress":12}',
+        edit||jsonb_build_object('id',existing),edit||'{"followup":null}',
+        edit||jsonb_build_object('followup',followup-'uploadIds'),
+        edit||jsonb_build_object('followup',followup||'{"progress":105}'),
+        edit||jsonb_build_object('followup',followup||'{"note":""}'),
+        edit||jsonb_build_object('followup',followup||jsonb_build_object('uploadIds',jsonb_build_array(gen_random_uuid())))
+      ] loop
+        begin
+          perform public.kpi_save_maturity_objectives(2031,linked,1,jsonb_build_array(invalid));
+          raise exception 'Allowed an invalid objective change';
+        exception when invalid_parameter_value then null; end;
+      end loop;
+      begin
+        perform public.kpi_save_maturity_objectives(2031,linked,1,jsonb_build_array(edit||'{"expectedRevision":2}'));
+        raise exception 'Allowed stale objective revision';
+      exception when serialization_failure then null; end;
+      assert public.kpi_maturity_snapshot(2031)->>'revision'='1';
+      assert (select o.revision=1 and o.progress=37.5 and o.title='Short title'
+        from public.qhse_policy_objectives o where o.id=edited_id);
+      snapshot := public.kpi_save_maturity_objectives(2031,linked,1,jsonb_build_array(edit));
+      linked := snapshot->'config';
+      assert snapshot->>'revision'='2' and linked#>>'{tasks,1,task}'='Updated task';
+      assert linked#>>'{tasks,1,pilot}'='Marie Test';
+      assert (select o.revision=2 and o.progress=37.5 and o.indicator_id='safety.tf'
+        from public.qhse_policy_objectives o where o.id=edited_id);
+      assert (select count(*)=1 from public.qhse_policy_objective_updates where objective_id=edited_id);
+
+      -- A failure after attachment finalization also rolls back the file and
+      -- immutable history. The caller can retry with the same staged upload.
+      attachment := public.qhse_policy_prepare_attachments(edited_id,
+        '[{"file_name":"proof.pdf","mime_type":"application/pdf","size_bytes":4}]')->0;
+      insert into storage.objects(bucket_id,name,owner_id,metadata)
+        values('qhse-policy-attachments',attachment->>'storage_path',actor::text,'{"size":4,"mimetype":"application/pdf"}');
+      followup := followup || jsonb_build_object('uploadIds',jsonb_build_array(attachment->>'id'));
+      extras := jsonb_build_array(
+        jsonb_build_object('kind','person','id',person,'label','Rejected spoof'),
+        jsonb_build_object('kind','vessel','id',vessel,'label','Rejected spoof'),
+        jsonb_build_object('kind','office','id',null,'label','  Control office  '));
+      edit := edit || jsonb_build_object('expectedRevision',2,'additionalOwners',extras,'indicatorId',null,'followup',followup,
+        'ownerKind','office','ownerPersonId',null,'ownerLabel','Chefs Mécaniciens GOURY');
+      foreach invalid in array array[
+        'null'::jsonb, '{}'::jsonb, extras||extras,
+        jsonb_set(extras,'{0,id}',to_jsonb(former_person)),
+        jsonb_set(extras,'{0,id}',to_jsonb(foreign_person)),
+        jsonb_set(extras,'{1,id}','null'), jsonb_set(extras,'{2,id}',to_jsonb(person)),
+        jsonb_set(extras,'{2,label}','"   "'), jsonb_set(extras,'{2,label}',to_jsonb(repeat('a',201))),
+        jsonb_set(extras,'{2,label}','"chefs mécaniciens GOURY"'),
+        jsonb_set(extras,'{2,label}','"Marie Test"')
+      ] loop
+        begin
+          perform public.kpi_save_maturity_objectives(2031,linked,2,
+            jsonb_build_array(edit||jsonb_build_object('additionalOwners',invalid)));
+          raise exception 'Accepted invalid co-pilots';
+        exception when invalid_parameter_value then null; end;
+      end loop;
+      begin
+        perform public.kpi_save_maturity_objectives(2031,linked,2,jsonb_build_array(edit,payload||'{"taskId":"unknown"}'));
+        raise exception 'Allowed invalid batch after a follow-up';
+      exception when invalid_parameter_value then null; end;
+      assert qhse_policy_private.storage_access(attachment->>'storage_path','delete');
+      assert (select count(*)=1 from public.qhse_policy_objective_updates where objective_id=edited_id);
+      snapshot := public.kpi_save_maturity_objectives(2031,linked,2,jsonb_build_array(edit));
+      assert snapshot->>'revision'='3' and snapshot#>>'{config,tasks,1,pilot}'=
+        'Chefs Mécaniciens GOURY · Marie Test · Équipages Test vessel · Control office';
+      assert exists(select 1 from jsonb_array_elements(public.qhse_policy_snapshot()->'objectives') entry
+        where entry->>'id'=edited_id::text and entry#>>'{additional_owners,0,label}'='Marie Test'
+          and entry#>>'{additional_owners,1,label}'='Équipages Test vessel'
+          and entry#>>'{additional_owners,2,label}'='Control office');
+      assert (select o.revision=4 and o.progress=52.25 and o.indicator_id is null
+        from public.qhse_policy_objectives o where o.id=edited_id);
+      assert exists(select 1 from public.qhse_policy_attachments a join public.qhse_policy_objective_updates u on a.update_id=u.id
+        where a.id=(attachment->>'id')::uuid and u.objective_id=edited_id and u.progress=52.25 and u.note='Progress note'
+          and u.owner_label='Chefs Mécaniciens GOURY · Marie Test · Équipages Test vessel · Control office');
+      assert not qhse_policy_private.storage_access(attachment->>'storage_path','delete');
+
+      -- A compact policy title cannot silently truncate a long source task.
+      linked := snapshot->'config';
+      edit := payload||jsonb_build_object('id',linked#>>'{tasks,0,objectiveId}','expectedRevision',1,
+        'initialProgress',null,'title','Shorter','indicatorId','safety.tg','ownerKind',null);
+      snapshot := public.kpi_save_maturity_objectives(2031,jsonb_set(linked,'{tasks,0,task}','"Shorter"'),3,jsonb_build_array(edit));
+      assert snapshot#>>'{config,tasks,0,task}'=multi#>>'{tasks,0,task}';
+      assert snapshot#>>'{config,tasks,0,pilot}'='Marie Test';
+      assert (select o.indicator_id='safety.tg' and o.title='Shorter' from public.qhse_policy_objectives o
+        where o.id=(edit->>'id')::uuid);
+
+      -- Attach and edit an existing policy objective in one action.
+      assert public.kpi_save_maturity(2032,config,0)=1;
+      edit := payload||jsonb_build_object('id',existing,'expectedRevision',1,'initialProgress',null,
+        'followup',followup||'{"uploadIds":[]}');
+      snapshot := public.kpi_save_maturity_objectives(2032,jsonb_set(config,'{tasks,0,objectiveId}',to_jsonb(existing)),
+        1,jsonb_build_array(edit));
+      assert snapshot#>>'{config,tasks,0,objectiveId}'=existing::text;
+      assert (select o.progress=52.25 and o.revision=3 from public.qhse_policy_objectives o where o.id=existing);
+      -- Policy-only edits retain co-pilots and never duplicate a promoted owner.
+      perform public.qhse_policy_save_objective(edited_id,axis,'New primary','','',null,null,4,'person',person,null);
+      assert (select jsonb_array_length(o.additional_owners)=2 from public.qhse_policy_objectives o where o.id=edited_id);
+      perform public.qhse_policy_add_objective_update(edited_id,70,current_date-1,'New follow-up',5);
+      assert exists(select 1 from public.qhse_policy_objective_updates u where u.objective_id=edited_id
+        and u.progress=70 and u.owner_label='Marie Test · Équipages Test vessel · Control office');
+
+      -- New assignments need active people and vessels. Existing co-pilots
+      -- can be kept after departure, implicitly or explicitly, or removed.
+      snapshot := public.kpi_save_maturity_objectives(2033,multi,0,
+        jsonb_build_array(payload||jsonb_build_object('additionalOwners',extras)));
+      linked := snapshot->'config';
+      edited_id := (linked#>>'{tasks,0,objectiveId}')::uuid;
+      assert linked#>>'{tasks,0,pilot}'='Capitaines GOURY · Marie Test · Équipages Test vessel · Control office';
+      execute 'reset role';
+      update public.people set departed_on=current_date-1 where id=person;
+      update public.vessels set active=false where id=vessel;
+      execute 'set local role authenticated';
+      edit := payload||jsonb_build_object('id',edited_id,'expectedRevision',1,'initialProgress',null);
+      snapshot := public.kpi_save_maturity_objectives(2033,linked,1,jsonb_build_array(edit));
+      assert snapshot->'config'=linked;
+      snapshot := public.kpi_save_maturity_objectives(2033,linked,2,
+        jsonb_build_array(edit||jsonb_build_object('expectedRevision',2,'additionalOwners',extras)));
+      assert snapshot->'config'=linked;
+      snapshot := public.kpi_save_maturity_objectives(2033,linked,3,
+        jsonb_build_array(edit||'{"expectedRevision":3,"additionalOwners":[]}'));
+      assert snapshot#>>'{config,tasks,0,pilot}'='Capitaines GOURY';
+      assert (select o.additional_owners='[]' from public.qhse_policy_objectives o where o.id=edited_id);
       execute 'reset role';
       update public.qhse_policy_processes set archived=true where id=axis;
       execute 'set local role authenticated';

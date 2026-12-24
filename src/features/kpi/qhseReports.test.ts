@@ -80,7 +80,8 @@ describe('QHSE report catalog and calculations', () => {
     snapshot.kpiProcesses = {
       year: 2026, asOf: '2026-04-30', scope: 'GOURY', warnings: [],
       processes: [{ id: 'ops', label: 'Escales', score: 76.8, scoreLabel: '2/2 cibles mesurées',
-        maturity: { label: 'Niveau 1', done: 8, total: 14, level: 1, levelCount: 3 },
+        maturity: { label: 'Niveau 1', done: 8, total: 14, level: 1, levelCount: 3,
+          current: { label: 'Niveau 2', done: 2, total: 8, level: 2, percent: 25 } },
         objectives: [{ id: 'o', title: 'Réduire les délais', progress: 44, indicatorId: 'duration',
           indicatorLabel: 'Durée', indicatorValue: '59 h' }],
         indicators: [
