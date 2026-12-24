@@ -1,0 +1,58 @@
+.planning-timeline-row > .planning-office-holiday {
+  display: grid;
+  z-index: 1;
+  place-items: center;
+  min-width: 0;
+  padding: 3px 1px;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--sp-border) 68%, var(--sp-surface));
+  box-shadow: inset -1px 0 var(--sp-border);
+  color: var(--sp-text);
+  font-size: .625rem;
+  font-weight: 650;
+  line-height: 1.12;
+  text-align: center;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
+
+/* Preserve entire words even in the 31 px columns at minimum zoom. */
+[data-planning-zoom="60"] .planning-office-holiday > .is-long {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  max-inline-size: 64px;
+  text-wrap: balance;
+}
+
+/* Occupied dates get a caption just above track 1. All interactive bars,
+   balances and departure markers keep their original tracks. */
+.planning-timeline-row:has(> .planning-office-holiday.is-caption) {
+  grid-auto-rows: auto;
+  background-image: linear-gradient(to left, var(--sp-border) 1px, transparent 1px);
+  background-size: var(--planning-day-width) 100%;
+  background-position-x: var(--planning-label-width);
+}
+
+.planning-timeline-row:has(> .planning-office-holiday.is-caption) > .planning-day-cell {
+  min-height: inherit;
+}
+
+.planning-timeline-row:has(> .planning-office-holiday.is-caption) > :is(.planning-row-label, .planning-office-holiday:not(.is-caption)) {
+  grid-row: span 2 / 2;
+}
+
+.planning-timeline-row:is(.has-contract-departure, .has-hr-training):has(> .planning-office-holiday.is-caption) > .planning-row-label {
+  grid-row: span 3 / 3;
+}
+
+.planning-timeline-row.has-contract-departure.has-hr-training:has(> .planning-office-holiday.is-caption) > .planning-row-label {
+  grid-row: span 4 / 4;
+}
+
+.planning-timeline-row:has(> .planning-office-holiday) > :is(.planning-day-cell:has(.planning-empty-cell-marker), .planning-day-cell.is-drop-target:is(:hover, :focus-visible)) {
+  z-index: 2;
+}
+
+.has-crew-balances > .planning-office-holiday:not(.is-caption) {
+  padding-bottom: 24px;
+}

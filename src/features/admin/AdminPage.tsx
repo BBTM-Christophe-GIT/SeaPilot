@@ -38,6 +38,7 @@ import { AdminCrewPreferences } from './AdminCrewPreferences';
 import { AdminFleetOrder } from './AdminFleetOrder';
 import { AdminApplicationLogo } from './AdminApplicationLogo';
 import { AdminWorkingTimeEditSettings } from './AdminWorkingTimeEditSettings';
+import { AdminPlanningHolidaySettings } from './AdminPlanningHolidaySettings';
 import { AdminRegulatoryLinks } from './AdminRegulatoryLinks';
 
 const permissionModules = APP_MODULES.filter((module) => module.navigationKind !== 'hidden' || module.key === 'fleet');
@@ -503,6 +504,7 @@ export function AdminPage({ client = supabase, previewMode = false }: AdminPageP
       ) : null}
       {activeSection === 'planning' ? (
         <>
+          {context?.roles.includes('admin') && <AdminPlanningHolidaySettings client={client} previewMode={previewMode} />}
           <AdminWorkingTimeEditSettings client={client} />
           <AdminFleetOrder client={client} />
         </>

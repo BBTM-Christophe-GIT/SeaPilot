@@ -1,5 +1,6 @@
 import { formatPlanningCrewBalance, type PlanningCrewBalanceDays } from './planningCrewBalance';
 import { PlanningTrainingCells, type TrainingSelection } from './PlanningTrainingCells';
+import { PlanningOfficeHolidayCells } from './PlanningOfficeHolidayCells';
 import { planningTrainingLayout } from './planningTrainingLayout';
 import { AlertTriangle, CalendarCheck2, CalendarOff, ChevronDown, ChevronRight, FileText, FileWarning, Flag, Plus, Trash2, UserRoundPlus } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
@@ -501,7 +502,7 @@ function PlanningFleetTimelineRowContent({
         onDragLeave={canDropPerson ? () => setPersonDropOver(false) : undefined}
         onDragOver={canDropPerson ? (event) => { if (event.dataTransfer.types.includes('application/x-seapilot-planning')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } } : undefined}
         onDrop={dropPerson}
-        style={{ gridRow: backgroundGridRow }}
+        style={{ gridRow: hasExpandedNames ? backgroundGridRow : undefined }}
       >
         {projectsOnly || lane.vesselId === null && audits.length > 0 ? <span className="planning-project-vessel-name" title={lane.label}><strong>{lane.label}</strong><small>{lane.detail}</small></span> : <button aria-expanded={expanded} aria-label={`${expanded ? 'Replier' : 'Déplier'} ${lane.label}`} className="planning-tree-toggle" onClick={onToggle} type="button">
           <span><strong>{lane.label}</strong><small>{lane.detail}</small></span>
@@ -536,6 +537,10 @@ function PlanningFleetTimelineRowContent({
         };
         return <button {...shared} key={day.date} />;
       })}
+      {!projectsOnly && <PlanningOfficeHolidayCells
+        vesselId={lane.vesselId} vessel={lane.vessel} gridRow={hasExpandedNames ? backgroundGridRow : undefined}
+        periods={[projectItems, visitTimelineItems, auditTimelineItems, certificateTimelineItems]}
+      />}
       {movePreview ? (() => {
         const placement = dateGridPlacement(movePreview.startsOn, movePreview.endsOn, days);
         return placement ? (
@@ -794,6 +799,7 @@ function PlanningFleetBoardTimelineRowContent({
           style={{ gridColumn: index + 2, gridRow: 1 }}
         />
       ))}
+      <PlanningOfficeHolidayCells vesselId={vesselId} vessel={vessel} />
     </div>
   );
 }
@@ -1085,6 +1091,10 @@ function PlanningCrewTimelineRowContent({
             >{emptySelected ? <span aria-hidden="true" className={`planning-empty-cell-marker ${armementCell ? 'is-armement' : 'is-default'} is-${planningStatusTone(emptySelectedCell?.status || emptyCell?.status || 'En Mer')}`} /> : null}</button>
           : <span {...shared} aria-hidden="true" key={day.date} />;
       })}
+      <PlanningOfficeHolidayCells
+        vesselId={lane.vesselId ?? null} vessel={lane.vessel} contexts={contextsByDate}
+        events={lane.trainingSourceEvents ?? lane.events} periods={[laneAbsences, lane.hrTrainings]}
+      />
       {movePreview ? (() => {
         const placement = dateGridPlacement(movePreview.startsOn, movePreview.endsOn, days);
         return placement ? <span aria-hidden="true" className="planning-move-preview is-crew" style={{ gridColumn: `${placement.start + 1} / span ${placement.span}`, gridRow: 1 }} /> : null;
