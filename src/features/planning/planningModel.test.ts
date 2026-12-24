@@ -353,6 +353,14 @@ describe('training and sea duty warnings', () => {
   const warnings = (data: PlanningOverview, events = getAllPlanningCrewEvents(data)) =>
     buildPlanningControlCenter(data, events).filter(control => control.code === 'training_overlap');
 
+  it('lists the first visible conflicting date once in Alerts and drops conflicts outside the calendar', () => {
+    const forDay = (date: string) => buildPlanningHrAlerts(withTraining, date,
+      buildPlanningControlCenter(withTraining, [assignment], { start: date, end: date }))
+      .filter(alert => alert.statusLabel === 'Conflit');
+    expect(forDay('2026-07-20')).toMatchObject([{ date: '2026-07-20', tone: 'warning', subtitle: expect.stringContaining('CFBS') }]);
+    expect(forDay('2026-07-21')).toEqual([]);
+  });
+
   it('warns once for adjacent appointments on the first effective day at sea, including the final day', () => {
     const data = { ...overview, hrTrainings: [
       { ...course, id: 49, startsOn: '2026-07-20', endsOn: '2026-07-21' },

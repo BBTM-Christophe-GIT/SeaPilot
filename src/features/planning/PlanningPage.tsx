@@ -1029,7 +1029,6 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
     [allPlanningCrewEvents, crewDisplay, crewGrouping, filters, planningData, range, readPermissions.canViewCrewPlanning],
   );
   const certificateAlerts = useMemo(() => buildPlanningCertificateAlerts(planningData, todayDate), [planningData, todayDate]);
-  const hrAlerts = useMemo(() => buildPlanningHrAlerts(planningData, todayDate), [planningData, todayDate]);
   const unassignedPeople = useMemo(
     () => getUnassignedPlanningPeople(planningData, range, filters, allPlanningCrewEvents),
     [allPlanningCrewEvents, filters, planningData, range],
@@ -1086,7 +1085,8 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
     });
     return indexed;
   }, [planningData.hrDocuments]);
-  const planningControls = useMemo(() => buildPlanningControlCenter(planningData, allPlanningCrewEvents), [allPlanningCrewEvents, planningData]);
+  const planningControls = useMemo(() => buildPlanningControlCenter(planningData, allPlanningCrewEvents, range), [allPlanningCrewEvents, planningData, range]);
+  const hrAlerts = useMemo(() => buildPlanningHrAlerts(planningData, todayDate, planningControls), [planningData, todayDate, planningControls]);
   const assignmentControls = useMemo(() => {
     const person = planningData.people.find((item) => String(item.id) === assignmentForm.crewPersonId);
     const vessel = planningData.vessels.find((item) => String(item.id) === assignmentForm.vesselId);

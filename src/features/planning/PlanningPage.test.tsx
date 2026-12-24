@@ -836,6 +836,11 @@ describe('PlanningPage cockpit', () => {
     await waitFor(() => expect(detail.getByRole('button', { name: 'Fermer' })).toHaveFocus());
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Alertes/ }));
+    const alerts = screen.getByLabelText('Suivi opérationnel du planning');
+    expect(within(alerts).getByText('Formation et affectation en mer')).toBeVisible();
+    expect(alerts).toHaveTextContent(/Paul DURAND.*Recyclage CFBS.*COTENTIN.*02\/07\/2026/);
+    await user.click(within(alerts).getByRole('button', { name: 'Fermer le suivi opérationnel' }));
     await user.click(screen.getByRole('tab', { name: 'Équipages' }));
     expect(screen.getAllByRole('button', { name: /Formation · Recyclage CFBS/ })).toHaveLength(1);
     hrTrainings.pop();
@@ -847,6 +852,9 @@ describe('PlanningPage cockpit', () => {
     expect(moved).not.toHaveClass('has-conflict');
     expect(moved.closest('.planning-timeline-row')!.querySelectorAll(replacedDays)).toHaveLength(3);
     expect(screen.queryByText('Recyclage CFBS')).toBeNull();
+    await user.click(screen.getByRole('tab', { name: 'Flotte' }));
+    await user.click(screen.getByRole('button', { name: /^Alertes/ }));
+    expect(screen.getByLabelText('Suivi opérationnel du planning')).not.toHaveTextContent('Formation et affectation en mer');
     hrTrainings.pop();
     await user.click(screen.getByRole('button', { name: 'Actualiser' }));
     await waitFor(() => expect(screen.queryByText('Stage radar')).toBeNull());

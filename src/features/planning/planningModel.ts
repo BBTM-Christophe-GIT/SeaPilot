@@ -1110,9 +1110,9 @@ export function evaluatePlanningAssignment(
 
 // Keep these read-only warnings out of the grid's assignment conflict resolver.
 // One warning per course and ship, even for adjacent imported daily records.
-function trainingOverlapControls(overview: PlanningOverview, eventPool: PlanningCrewEvent[]): PlanningControlResult[] {
+function trainingOverlapControls(overview: PlanningOverview, eventPool: PlanningCrewEvent[], range?: PlanningDateRange): PlanningControlResult[] {
   if (!overview.hrTrainings?.length) return [];
-  const trainings = planningTrainingsByPerson(overview.hrTrainings);
+  const trainings = planningTrainingsByPerson(overview.hrTrainings, range);
   const { resolvePersonId } = planningPersonLookup(overview.people);
   const assignments = new Map<number, PlanningCrewEvent[]>();
   for (const event of eventPool) {
@@ -1129,9 +1129,11 @@ function trainingOverlapControls(overview: PlanningOverview, eventPool: Planning
     const events = assignments.get(personId);
     if (!events) continue;
     for (const course of courses) {
+      const firstDay = range && range.start > course.startsOn ? range.start : course.startsOn;
+      const lastDay = range && range.end < course.endsOn ? range.end : course.endsOn;
       for (const event of events) {
-        const start = course.startsOn > event.startsOn ? course.startsOn : event.startsOn;
-        const end = course.endsOn < event.endsOn ? course.endsOn : event.endsOn;
+        const start = firstDay > event.startsOn ? firstDay : event.startsOn;
+        const end = lastDay < event.endsOn ? lastDay : event.endsOn;
         if (start > end) continue;
         const vesselKey = event.vesselId ?? vessels.get(event.vessel)?.id ?? normalizePlanningText(event.vessel);
         const id = `training-overlap-${course.id}-${vesselKey}`;
@@ -1146,7 +1148,7 @@ function trainingOverlapControls(overview: PlanningOverview, eventPool: Planning
           controls.set(id, {
             id, code: 'training_overlap', level: DEFAULT_PLANNING_CONTROL_LEVELS.training_overlap, eventId: event.id, personId, date,
             title: 'Formation et affectation en mer',
-            detail: `${event.person} est en formation${title} pendant son affectation en mer${vessel} le ${formatPlanningDate(date)}.`,
+            detail: `${event.person} est en formation${title} pendant son affectation en mer${vessel}.`,
           });
           break;
         }
@@ -1159,9 +1161,10 @@ function trainingOverlapControls(overview: PlanningOverview, eventPool: Planning
 export function buildPlanningControlCenter(
   overview: PlanningOverview,
   eventPool: PlanningCrewEvent[] = getAllPlanningCrewEvents(overview),
+  trainingRange?: PlanningDateRange,
 ): PlanningControlResult[] {
   const unique = new Map<string, PlanningControlResult>();
-  for (const control of trainingOverlapControls(overview, eventPool)) unique.set(control.id, control);
+  for (const control of trainingOverlapControls(overview, eventPool, trainingRange)) unique.set(control.id, control);
   const eventsByPerson = new Map<string, PlanningCrewEvent[]>();
   eventPool.forEach((event) => {
     const key = normalizePlanningText(event.person);
@@ -1260,10 +1263,10 @@ export function buildPlanningCertificateAlerts(overview: PlanningOverview, today
     .sort((left, right) => left.days - right.days || left.title.localeCompare(right.title, 'fr'));
 }
 
-export function buildPlanningHrAlerts(overview: PlanningOverview, today: string): PlanningAlert[] {
+export function buildPlanningHrAlerts(overview: PlanningOverview, today: string, controls: PlanningControlResult[] = []): PlanningAlert[] {
   const horizon = addPlanningDays(today, 90);
   const activeIds = new Set(overview.people.filter((person) => person.active).map((person) => person.id));
-  return overview.hrDocuments
+  const documents = overview.hrDocuments
     .filter((document) => document.personId !== null && activeIds.has(document.personId) && document.expiresOn && document.expiresOn <= horizon)
     .map((document) => {
       const days = daysBetween(today, document.expiresOn);
@@ -1276,8 +1279,12 @@ export function buildPlanningHrAlerts(overview: PlanningOverview, today: string)
         statusLabel: days < 0 ? `expiré depuis ${durationLabel(days)}` : `expire dans ${durationLabel(days)}`,
         tone: (days < 0 ? 'danger' : 'warning') as PlanningAlert['tone'],
       };
-    })
-    .sort((left, right) => left.days - right.days || left.title.localeCompare(right.title, 'fr'));
+    });
+  const trainings = controls.filter(control => control.code === 'training_overlap').map(control => ({
+    id: control.id, title: control.title, subtitle: control.detail, date: control.date,
+    days: daysBetween(today, control.date), statusLabel: 'Conflit', tone: 'warning' as const,
+  }));
+  return [...trainings, ...documents].sort((left, right) => left.days - right.days || left.title.localeCompare(right.title, 'fr'));
 }
 
 export function getBillablePlanningProjects(overview: PlanningOverview, year: number): PlanningProjectRecord[] {

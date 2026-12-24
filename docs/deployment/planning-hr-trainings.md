@@ -8,7 +8,7 @@ Les rendez-vous existants sont visibles dès le chargement. Après une modificat
 
 Les vues Flotte et Équipages affichent le statut Formation et l’intitulé sur la ligne de la personne. Les jours consécutifs portant le même titre sont regroupés en une plage avec un seul intitulé centré. Les rendez-vous d’origine restent distincts dans la fiche RH. Dans Flotte sans filtre de navire, un collaborateur sans affectation peut apparaître avec sa formation seule.
 
-La formation remplace l’affichage « En Mer » sur les jours concernés, y compris dans le PDF individuel. Dans la grille, le triangle signale le conflit et les hachures rouges délimitent les jours où le statut effectif est « En Mer ». Les autres statuts et les absences restent visibles. Le centre de contrôles affiche un avertissement non bloquant par formation et par navire.
+La formation remplace l’affichage « En Mer » sur les jours concernés, y compris dans le PDF individuel. Dans la grille, le triangle signale le conflit et les hachures rouges délimitent les jours où le statut effectif est « En Mer ». Les autres statuts et les absences restent visibles. Le bouton **Alertes** de la vue **Flotte** regroupe les conflits par formation et par navire. Chaque avertissement indique la première journée en conflit dans la période affichée et ne bloque pas la planification.
 
 Sélectionner la formation pour consulter son titre, ses dates et les périodes en conflit visibles dans la grille. Les gestionnaires peuvent ouvrir l’affectation et, pour les affectations modifiables à la journée, changer le statut d’un jour. Déplacer ou annuler la formation dans RH rétablit l’affichage des jours libérés. Cette mise à jour du client ne demande aucune migration supplémentaire après la version 3.166.0.
 
