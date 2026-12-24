@@ -94,6 +94,20 @@ describe('RH / Brevets in the QHSE composer', () => {
     expect(() => buildBrevetReport(data, { brevetIds: [] })).toThrow(/au moins un indicateur/);
   });
 
+  it('restricts the PDF to authorized staff and hides all medical breakdowns when access is denied', () => {
+    const data = snapshot();
+    data.brevet = { people: [data.people[0]], hrDocuments: data.hrDocuments, canReadMedical: false };
+    const options = { asOfDate, brevetIds: ['effectif', 'revalidation', 'conformite'] };
+    const { sections } = buildBrevetReport(data, options);
+    expect(sections.map(({ title }) => title)).toEqual(['Effectif RH', 'À revalider']);
+    expect(sections[0]).toMatchObject({ items: [{ value: '1' }, { value: '0' }, { value: '1' }, { value: '0' }] });
+    expect(sections[1]).toMatchObject({ items: [{ value: '1' }, { value: '1' }] });
+    const doc = new jsPDF();
+    const text = vi.spyOn(doc, 'text');
+    drawBrevetPdf(doc, report, data, options, assets);
+    expect(text.mock.calls.map(([value]) => value).join(' ')).not.toMatch(/visites médicales|conformité médicale/i);
+  });
+
   it('fits ten sections and a full comment on one portrait page with its custom title', async () => {
     const doc = new jsPDF();
     const text = vi.spyOn(doc, 'text');

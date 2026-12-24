@@ -6,6 +6,7 @@ import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, useAuth } from '../auth/AuthProvider';
 import { RequireAuth } from '../auth/RequireAuth';
+import { KPI_INDICATOR_OPTIONS } from '../kpi/kpiIndicatorCatalog';
 import type { RoleKey } from '../permissions/roles';
 import { fetchCurrentUserRoles } from '../profiles/profileQueries';
 import { QhsePolicyPage } from './QhsePolicyPage';
@@ -165,6 +166,31 @@ describe('Politique QHSE objectives', () => {
     expect(within(edit).queryByLabelText(/Progression/)).not.toBeInTheDocument();
     await user.click(within(edit).getByRole('button', { name: 'Enregistrer' }));
     await waitFor(() => expect(saveQhsePolicyObjective).toHaveBeenNthCalledWith(2, client, { id: OBJECTIVE_ID, processId: PROCESS_QUALITY, title: objective.title, description: objective.description, ownerKind: null, ownerPersonId: null, ownerVesselId: null, ownerLabel: objective.ownerLabel, dueOn: objective.dueOn, expectedRevision: 4 }));
+  });
+
+  it('selects a brevet indicator at creation and detaches it when the objective is edited', async () => {
+    const user = userEvent.setup();
+    const indicator = KPI_INDICATOR_OPTIONS.find(({ id }) => id === 'brevet.revalidation')!;
+    render(<PageFixture />);
+    const process = await screen.findByRole('region', { name: 'Axe stratégique Qualité' });
+    await user.click(within(process).getByRole('button', { name: 'Ajouter un objectif' }));
+    const dialog = screen.getByRole('dialog', { name: 'Ajouter un objectif' });
+    await user.type(within(dialog).getByLabelText('Intitulé de l’objectif'), objective.title);
+    await user.selectOptions(await within(dialog).findByLabelText('Collaborateur responsable'), '17');
+    await user.selectOptions(within(dialog).getByLabelText('Indicateur lié (facultatif)'), indicator.id);
+    vi.mocked(fetchQhsePolicySnapshot).mockResolvedValue(snapshot({ objectives: [{ ...objective, indicatorId: indicator.id }] }));
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(saveQhsePolicyObjective).toHaveBeenCalledExactlyOnceWith(client, expect.objectContaining({ indicatorId: indicator.id })));
+    const article = await screen.findByRole('article', { name: `Objectif ${objective.title}` });
+    await user.click(within(article).getByText('Détails et suivi'));
+    expect(within(article).getByText(`Indicateur lié · ${indicator.group} · ${indicator.label}`)).toBeVisible();
+    await user.click(within(article).getByRole('button', { name: 'Modifier l’objectif' }));
+    const edit = screen.getByRole('dialog', { name: 'Modifier l’objectif' });
+    const select = within(edit).getByLabelText('Indicateur lié (facultatif)');
+    expect(select).toHaveValue(indicator.id);
+    await user.selectOptions(select, '');
+    await user.click(within(edit).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(saveQhsePolicyObjective).toHaveBeenNthCalledWith(2, client, expect.objectContaining({ id: objective.id, indicatorId: null, expectedRevision: 4 })));
   });
 
   it('adds new processes after the existing processes including archives', async () => {

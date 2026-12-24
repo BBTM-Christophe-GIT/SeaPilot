@@ -8,11 +8,12 @@ interface Props {
   onChange(options: QhseReportOptions): void;
 }
 
-export function BrevetOptions({ value, disabled, onChange }: Props) {
-  const ids = value.brevetIds ?? BREVET_REPORT_CHOICES.map(({ id }) => id);
+export function BrevetOptions({ value, disabled, onChange, canReadMedical = true }: Props & { canReadMedical?: boolean }) {
+  const choices = BREVET_REPORT_CHOICES.filter(({ id }) => canReadMedical || id !== 'conformite');
+  const ids = value.brevetIds?.filter((id) => choices.some((item) => item.id === id)) ?? choices.map(({ id }) => id);
   return <fieldset className="kpi-chapter-settings" disabled={disabled}>
     <legend>Diagrammes à inclure sur une page</legend>
-    {BREVET_REPORT_CHOICES.map(({ id, label }) => <label key={id}>
+    {choices.map(({ id, label }) => <label key={id}>
       <input type="checkbox" checked={ids.includes(id)} disabled={ids.length === 1 && ids.includes(id)}
         onChange={(event) => onChange({ ...value, brevetIds: event.target.checked ? [...ids, id] : ids.filter((item) => item !== id) })} />
       {label}
@@ -34,7 +35,7 @@ export function RadarOptions({ value, disabled, onChange, radar, included }: Pro
         <option value="bar">Histogrammes</option><option value="line">Courbes</option>
       </select>
     </label>
-    <small>Le radar suit les navires de l’accueil, tous projets confondus. Les mois sans données restent vides.</small>
+    <small>La dernière année sélectionnée reprend les processus KPI. Les autres années et les graphiques mensuels présentent les axes techniques, tous projets confondus.</small>
     {!included ? <p>Cochez le radar pour personnaliser ses chapitres.</p> : !radar ? <p>Lecture des chapitres…</p> :
       radar.years.map((year) => <details key={year.year} open={radar.years.length === 1 || undefined}>
         <summary>{year.year} · Commentaires facultatifs</summary>

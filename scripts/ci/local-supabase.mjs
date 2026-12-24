@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process'
+import console from 'node:console'
+import process from 'node:process'
 import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -136,6 +138,9 @@ const assertionTests = [
   'exercise_crew_obligations_test.sql',
   'radar_exercise_aggregates_test.sql',
   'radar_hr_aggregates_test.sql',
+  'qhse_policy_indicator_test.sql',
+  'kpi_organization_test.sql',
+  'kpi_maturity_test.sql',
   'hr_action_planning_test.sql',
   'radar_operational_aggregates_test.sql',
   'vessel_radar_scores_test.sql',

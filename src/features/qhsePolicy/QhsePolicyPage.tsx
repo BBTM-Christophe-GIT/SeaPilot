@@ -3,9 +3,12 @@ import { Archive, ArchiveRestore, ArrowDown, ArrowUp, CalendarDays, ChevronDown,
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { AppDialog } from '../../components/AppDialog';
+import { defaultKpiOrganization, type KpiOrganization } from '../kpi/kpiOrganization';
+import { fetchKpiOrganization } from '../kpi/kpiOrganizationQueries';
+import { KPI_INDICATOR_OPTIONS } from '../kpi/kpiIndicatorCatalog';
 import type { AppShellOutletContext } from '../shell/AppShell';
 import { QhsePolicyDocument } from './QhsePolicyDocument';
-import type { QhsePolicyAttachment, QhsePolicyObjective, QhsePolicyObjectiveDraft, QhsePolicyObjectiveUpdate, QhsePolicyProcess, QhsePolicySnapshot } from './qhsePolicyModel';
+import { isQhsePolicyIndicatorId, qhsePolicyIndicatorLabel, type QhsePolicyAttachment, type QhsePolicyObjective, type QhsePolicyObjectiveDraft, type QhsePolicyObjectiveUpdate, type QhsePolicyProcess, type QhsePolicySnapshot } from './qhsePolicyModel';
 import { deleteQhsePolicyProcess, fetchQhsePolicyOwnerOptions, fetchQhsePolicySnapshot, reorderQhsePolicyProcesses, saveQhsePolicyObjective, saveQhsePolicyProcess, setQhsePolicyObjectiveArchived, setQhsePolicyProcessArchived } from './qhsePolicyQueries';
 import { QHSE_POLICY_AXIS_ICONS, QhsePolicyAxisIcon, qhsePolicyAxisIconLabel, resolveQhsePolicyAxisIcon, type QhsePolicyAxisIconKey } from './qhsePolicyIcons';
 import { saveQhsePolicyObjectiveUpdateWithAttachments } from './qhsePolicyAttachments';
@@ -17,6 +20,17 @@ type Editor = { kind: 'process'; process?: QhsePolicyProcess } | { kind: 'proces
 interface PolicyScope { client: SupabaseClient; roleKey: string }
 type Feedback = { scope: PolicyScope; error: boolean; message: string } | null;
 
+const defaultOrganization = defaultKpiOrganization();
+const indicatorOptions = new Map(KPI_INDICATOR_OPTIONS.map((item) => [item.id, item]));
+
+function indicatorGroupsFor(config: KpiOrganization) {
+  return config.processes.flatMap((process) => config.categories.filter((c) => c.processId === process.id).flatMap((category) => {
+    const items = config.indicatorOrder.filter((id) => config.indicatorCategories[id] === category.id)
+      .flatMap((id) => indicatorOptions.get(id) ?? []);
+    return items.length ? [{ id: category.id, group: process.label + ' · ' + category.label, items }] : [];
+  }));
+}
+
 function ObjectiveRow({ client, scopeKey, objective, updates, attachmentsByUpdate, canEdit, busy, onEdit, onUpdate, onArchive }: {
   client: SupabaseClient; scopeKey: string; attachmentsByUpdate: Map<string, QhsePolicyAttachment[]>;
   objective: QhsePolicyObjective; updates: QhsePolicyObjectiveUpdate[]; canEdit: boolean; busy: boolean;
@@ -27,6 +41,7 @@ function ObjectiveRow({ client, scopeKey, objective, updates, attachmentsByUpdat
     <div className="qhse-policy-objective__row"><div className="qhse-policy-objective__copy"><h3>{objective.title}{objective.archived ? <span className="qhse-policy-badge">Archivé</span> : null}</h3><p><span><UserRound size={14} aria-hidden="true" />{objective.ownerLabel || 'Responsable à préciser'}</span><span><CalendarDays size={14} aria-hidden="true" />{objective.dueOn ? `Échéance : ${qhsePolicyDate(objective.dueOn)}` : 'Sans échéance'}</span></p></div><div className="qhse-policy-objective__progress"><strong>{qhsePolicyPercent(objective.progress)}</strong><progress max={100} value={objective.progress} aria-label={`Progression de ${objective.title}`} /></div></div>
     <details className="qhse-policy-objective__details"><summary><History size={15} aria-hidden="true" />Détails et suivi<ChevronDown size={15} aria-hidden="true" /></summary><div className="qhse-policy-objective__body">
       {objective.description ? <p className="qhse-policy-objective__description">{objective.description}</p> : null}
+      {objective.indicatorId ? <p className="qhse-policy-muted">Indicateur lié · {qhsePolicyIndicatorLabel(objective.indicatorId)}</p> : null}
       {canEdit ? <div className="qhse-policy-objective__actions">{!objective.archived ? <><button type="button" disabled={busy} onClick={onEdit}><Pencil size={14} aria-hidden="true" />Modifier l’objectif</button><button type="button" disabled={busy} onClick={onUpdate}><Plus size={14} aria-hidden="true" />Ajouter un suivi</button></> : null}<button type="button" disabled={busy} onClick={onArchive}>{objective.archived ? <ArchiveRestore size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}{objective.archived ? 'Réactiver l’objectif' : 'Archiver l’objectif'}</button></div> : null}
       <h4>Historique de progression</h4>
       {history.length ? <ol className="qhse-policy-history">{history.map((update) => <li key={update.id}><div><time dateTime={update.occurredOn}>{qhsePolicyDate(update.occurredOn)}</time><strong>{qhsePolicyPercent(update.progress)}</strong><span>{update.kind === 'initial' ? 'Initialisation' : 'Suivi'}</span></div>{update.note ? <p>{update.note}</p> : null}<small>Ajouté le {qhsePolicyTimestamp(update.createdAt)} par {update.actorName || 'Utilisateur'}</small>{update.ownerLabel ? <small>Responsable au moment du suivi : {update.ownerLabel}</small> : null}<QhsePolicyAttachmentList client={client} scopeKey={scopeKey} attachments={attachmentsByUpdate.get(update.id) ?? []} /></li>)}</ol> : <p className="qhse-policy-muted">Aucun suivi enregistré.</p>}
@@ -69,16 +84,28 @@ function ProcessDeleteDialog({ process, processes, objectiveCount, saving, error
   </AppDialog></div>;
 }
 
-function ObjectiveEditor({ client, objective, processId, processes, saving, error, onClose, onSave }: {
+export function ObjectiveEditor({ client, objective, processId, processes, initialIndicatorId, kpiProcessLabel, organization, saving, error, onClose, onSave }: {
   client: SupabaseClient; objective?: QhsePolicyObjective; processId: string; processes: QhsePolicyProcess[]; saving: boolean; error: string; onClose: () => void;
+  initialIndicatorId?: string; kpiProcessLabel?: string; organization?: KpiOrganization;
   onSave: (draft: QhsePolicyObjectiveDraft) => void;
 }) {
   const [draft, setDraft] = useState(() => ({
     processId: objective?.processId ?? processId, title: objective?.title ?? '', description: objective?.description ?? '',
+    indicatorId: objective?.indicatorId ?? initialIndicatorId ?? '',
     ownerKind: objective ? objective.ownerKind ?? 'legacy' : 'person', ownerLabel: objective?.ownerLabel ?? '',
     ownerPersonId: objective?.ownerPersonId ? String(objective.ownerPersonId) : '', ownerVesselId: objective?.ownerVesselId ? String(objective.ownerVesselId) : '',
     dueOn: objective?.dueOn ?? '', initialProgress: '0',
   }));
+  const [settings, setSettings] = useState<KpiOrganization>(defaultOrganization);
+  useEffect(() => {
+    if (organization) return;
+    let active = true;
+    void fetchKpiOrganization(client).then((value) => {
+      if (active && value.config) setSettings(value.config);
+    }).catch(() => { /* The policy can be edited without access to the KPI module. */ });
+    return () => { active = false; };
+  }, [client, organization]);
+  const indicatorGroups = useMemo(() => indicatorGroupsFor(organization ?? settings), [organization, settings]);
   const [options, setOptions] = useState<Awaited<ReturnType<typeof fetchQhsePolicyOwnerOptions>> | null>(null);
   const [optionsError, setOptionsError] = useState('');
   const [optionsRevision, setOptionsRevision] = useState(0);
@@ -97,15 +124,27 @@ function ObjectiveEditor({ client, objective, processId, processes, saving, erro
       processId: draft.processId, title: draft.title, description: draft.description, dueOn: draft.dueOn || null,
       ownerKind, ownerPersonId: ownerKind === 'person' ? Number(draft.ownerPersonId) : null, ownerVesselId: ownerKind === 'vessel' ? Number(draft.ownerVesselId) : null,
       ownerLabel: ownerKind === 'office' || !ownerKind ? draft.ownerLabel : '',
-      ...(!objective ? { initialProgress: Number(draft.initialProgress) } : {}),
+      ...(objective ? { id: objective.id, expectedRevision: objective.revision } : { initialProgress: Number(draft.initialProgress) }),
+      ...(draft.indicatorId === (objective?.indicatorId ?? '') ? {} : { indicatorId: draft.indicatorId || null }),
     });
   }
   return <div className="qhse-policy-dialog"><AppDialog title={objective ? 'Modifier l’objectif' : 'Ajouter un objectif'} icon={<Target size={20} aria-hidden="true" />} isBusy={saving} onClose={onClose} onSubmit={submit} footer={<div className="app-dialog__actions"><button type="button" className="is-secondary" disabled={saving} onClick={onClose}>Annuler</button><button type="submit" className="is-primary" disabled={saving || !options}>{saving ? 'Enregistrement…' : 'Enregistrer'}</button></div>} size="lg">
     {error ? <p className="qhse-policy-feedback is-error" role="alert">{error}</p> : null}
     {optionsError ? <p className="qhse-policy-feedback is-error" role="alert">{optionsError} <button type="button" onClick={() => { setOptionsError(''); setOptionsRevision((value) => value + 1); }}>Réessayer</button></p> : !options ? <p role="status" className="qhse-policy-muted">Chargement des responsables…</p> : null}
     <fieldset disabled={saving} className="qhse-policy-fields">
+      {kpiProcessLabel && <p>Processus KPI · <strong>{kpiProcessLabel}</strong></p>}
       <label>Axe stratégique<select required value={draft.processId} onChange={(event) => change('processId', event.target.value)}><option value="">Choisir un axe stratégique</option>{processes.filter((process) => !process.archived).map((process) => <option key={process.id} value={process.id}>{process.name}</option>)}</select></label>
       <label>Intitulé de l’objectif<input required maxLength={250} value={draft.title} onChange={(event) => change('title', event.target.value)} /></label>
+      <label>Indicateur lié (facultatif)
+        <select value={draft.indicatorId} onChange={(event) => change('indicatorId', event.target.value)}>
+          <option value="">Aucun indicateur</option>
+          {objective?.indicatorId && !isQhsePolicyIndicatorId(objective.indicatorId)
+            ? <option value={objective.indicatorId}>Indicateur actuel hors catalogue</option> : null}
+          {indicatorGroups.map(({ id, group, items }) => <optgroup key={id} label={group}>
+            {items.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </optgroup>)}
+        </select>
+      </label>
       <label>Description (facultatif)<textarea rows={3} maxLength={10000} value={draft.description} onChange={(event) => change('description', event.target.value)} /></label>
       <div className="qhse-policy-fields__pair">
         <label>Type de responsable<select value={draft.ownerKind} onChange={(event) => change('ownerKind', event.target.value)}>{objective && !objective.ownerKind ? <option value="legacy">Responsable actuel</option> : null}<option value="person">Personnel en poste</option><option value="vessel">Équipage d’un navire</option><option value="office">Bureau</option></select></label>
@@ -259,7 +298,7 @@ export function QhsePolicyPage() {
     </> : null}
     {activeEditor?.kind === 'process' ? <ProcessEditor key={activeEditor.process?.id ?? 'new-process'} process={activeEditor.process} saving={saving} error={error} onClose={closeEditor} onSave={(draft) => void mutate(() => saveQhsePolicyProcess(client, { ...draft, ...(activeEditor.process ? { id: activeEditor.process.id, position: activeEditor.process.position, expectedRevision: activeEditor.process.revision } : { position: Math.min(100000, Math.max(-1, ...processes.map((process) => process.position)) + 1) }) }), 'Axe stratégique enregistré.')} /> : null}
     {activeEditor?.kind === 'processDelete' ? <ProcessDeleteDialog key={activeEditor.process.id} process={activeEditor.process} processes={processes} objectiveCount={snapshot?.objectives.filter((objective) => objective.processId === activeEditor.process.id).length ?? 0} saving={saving} error={error} onClose={closeEditor} onDelete={(transferTo) => void mutate(() => deleteQhsePolicyProcess(client, activeEditor.process, transferTo), transferTo ? 'Objectifs transférés et axe stratégique supprimé.' : 'Axe stratégique supprimé.')} /> : null}
-    {activeEditor?.kind === 'objective' ? <ObjectiveEditor key={activeEditor.objective?.id ?? `new-objective-${activeEditor.processId}`} client={client} objective={activeEditor.objective} processId={activeEditor.processId} processes={processes} saving={saving} error={error} onClose={closeEditor} onSave={(draft) => void mutate(() => saveQhsePolicyObjective(client, { ...draft, ...(activeEditor.objective ? { id: activeEditor.objective.id, expectedRevision: activeEditor.objective.revision } : {}) }), 'Objectif enregistré.')} /> : null}
+    {activeEditor?.kind === 'objective' ? <ObjectiveEditor key={activeEditor.objective?.id ?? `new-objective-${activeEditor.processId}`} client={client} objective={activeEditor.objective} processId={activeEditor.processId} processes={processes} saving={saving} error={error} onClose={closeEditor} onSave={(draft) => void mutate(() => saveQhsePolicyObjective(client, draft), 'Objectif enregistré.')} /> : null}
     {activeEditor?.kind === 'update' ? <UpdateEditor key={activeEditor.objective.id} objective={activeEditor.objective} saving={saving} error={error} onClose={closeEditor} onSave={(draft, files) => void mutate(() => saveQhsePolicyObjectiveUpdateWithAttachments(client, { ...draft, objectiveId: activeEditor.objective.id, expectedRevision: activeEditor.objective.revision }, files), 'Suivi enregistré. L’historique est actualisé.')} /> : null}
     {activeEditor?.kind === 'archive' ? <div className="qhse-policy-dialog"><AppDialog title={activeEditor.objective.archived ? 'Réactiver cet objectif ?' : 'Archiver cet objectif ?'} description={activeEditor.objective.title} isBusy={saving} onClose={closeEditor} size="sm" footer={<div className="app-dialog__actions"><button type="button" className="is-secondary" disabled={saving} onClick={closeEditor}>Annuler</button><button type="button" className="is-primary" disabled={saving} onClick={() => void mutate(() => setQhsePolicyObjectiveArchived(client, activeEditor.objective.id, !activeEditor.objective.archived, activeEditor.objective.revision), activeEditor.objective.archived ? 'Objectif réactivé.' : 'Objectif archivé.')}>{activeEditor.objective.archived ? 'Réactiver l’objectif' : 'Archiver l’objectif'}</button></div>}>{error ? <p className="qhse-policy-feedback is-error" role="alert">{error}</p> : null}<p className="qhse-policy-muted">{activeEditor.objective.archived ? 'Cet objectif réapparaîtra dans les objectifs actifs.' : 'Son historique sera conservé et restera consultable parmi les objectifs archivés.'}</p></AppDialog></div> : null}
     {activeEditor?.kind === 'processArchive' ? <div className="qhse-policy-dialog"><AppDialog title={activeEditor.process.archived ? 'Réactiver cet axe stratégique ?' : 'Archiver cet axe stratégique ?'} description={activeEditor.process.name} isBusy={saving} onClose={closeEditor} size="sm" footer={<div className="app-dialog__actions"><button type="button" className="is-secondary" disabled={saving} onClick={closeEditor}>Annuler</button><button type="button" className="is-primary" disabled={saving} onClick={() => void mutate(() => setQhsePolicyProcessArchived(client, activeEditor.process.id, !activeEditor.process.archived, activeEditor.process.revision), activeEditor.process.archived ? 'Axe stratégique réactivé.' : 'Axe stratégique archivé.')}>{activeEditor.process.archived ? 'Réactiver l’axe stratégique' : 'Archiver l’axe stratégique'}</button></div>}>{error ? <p className="qhse-policy-feedback is-error" role="alert">{error}</p> : null}<p className="qhse-policy-muted">{activeEditor.process.archived ? 'Cet axe stratégique et ses objectifs actifs réapparaîtront dans le suivi.' : 'Ses objectifs et leur historique seront conservés. L’axe stratégique pourra être réactivé.'}</p></AppDialog></div> : null}

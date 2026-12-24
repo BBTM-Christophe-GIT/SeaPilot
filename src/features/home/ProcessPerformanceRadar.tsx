@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ArrowLeft, ArrowUpRight, CalendarDays, Check, ChevronDown, CircleHelp, Layers, MapPin, Radar, RefreshCw, Target, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { kpiProcessScores } from '../kpi/kpiProcessScores';
 import type { RoleKey } from '../permissions/roles';
 import type { ModuleKey } from '../permissions/moduleAccess';
 import { PERFORMANCE_TASK_STATE_LABELS, performanceToday, prioritizeProcesses, type ProcessPerformance, type ProcessPerformanceTask } from './processPerformance';
@@ -12,6 +13,7 @@ import { ProcessCriterionBars } from './ProcessCriterionBars';
 import { ExerciseCrewPresence } from './ExerciseCrewPresence';
 import { summarizeProcessPerformance } from './processPerformanceSummary';
 import { useHomeMaintenance } from './homeMaintenance';
+import { homeKpiDetail, technicalMeasurements, useHomeKpi, useHomeMeasurements, type HomeKpi } from './homeKpi';
 import './processPerformance.css';
 
 interface ProcessPerformanceRadarProps {
@@ -23,8 +25,8 @@ interface ProcessPerformanceRadarProps {
 }
 
 function tone(score: number | null): string { return score === null ? 'unknown' : score < 40 ? 'danger' : score < 75 ? 'warning' : 'success'; }
-function scoreLabel(score: number | null): string { return score === null ? '—' : `${score} %`; }
-function processScoreLabel(process: ProcessPerformance): string { return process.key === 'maintenance' && process.score === null ? 'N/D' : scoreLabel(process.score); }
+function scoreLabel(score: number | null): string { return score === null ? '—' : `${score.toLocaleString('fr-FR')} %`; }
+function processScoreLabel(process: { key: string; score: number | null }): string { return process.key === 'maintenance' && process.score === null ? 'N/D' : scoreLabel(process.score); }
 function shortDate(value: string): string {
   return value ? new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(`${value.slice(0, 10)}T12:00:00Z`)) : 'À préciser';
 }
@@ -44,7 +46,7 @@ function PerformanceTask({ task }: { task: ProcessPerformanceTask }) {
 
 const readTime = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'medium' });
 
-export function ProcessPerformancePanel({ processes: companyProcesses, readAt, entities = NO_ENTITIES, scopeLabel, onRefresh, onRequestEntities, entitiesLoading = false, entitiesError = false, refreshing = false, today = performanceToday(), maradClient }: {
+export function ProcessPerformancePanel({ processes: companyProcesses, readAt, entities = NO_ENTITIES, scopeLabel, onRefresh, onRequestEntities, entitiesLoading = false, entitiesError = false, refreshing = false, today = performanceToday(), maradClient, kpi }: {
   processes: ProcessPerformance[];
   readAt?: string;
   entities?: ProcessPerformanceEntity[];
@@ -56,10 +58,14 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
   refreshing?: boolean;
   today?: string;
   maradClient?: SupabaseClient;
+  kpi?: HomeKpi | null;
 }) {
   const headingId = useId();
+  const [search] = useSearchParams();
   const detailId = useId();
   const graphicRef = useRef<HTMLDivElement>(null);
+  const kpiDetailRef = useRef<HTMLDivElement>(null);
+  const [technicalMode, setTechnicalMode] = useState(false);
   const [entityId, setEntityId] = useState('all');
   const [comparing, setComparing] = useState(false);
   const [backToUnits, setBackToUnits] = useState(false);
@@ -72,29 +78,49 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
   const processes = scopedProcesses.filter((process) => process.key !== 'medicalLogbook');
   if (maradClient) processes.push(maintenance.process);
   const ranked = prioritizeProcesses(processes);
+  const extra = useHomeMeasurements(kpi, entity?.id ?? null);
+  const cards = kpi && !comparing && !technicalMode
+    ? kpiProcessScores(kpi.organization, extra ? [...technicalMeasurements(processes), ...extra.values] : []) : null;
+  // Keep the configured order, including unrated and newly created processes.
+  // Namespace their IDs separately from the dashboard's fixed technical keys.
+  const rows = cards?.map((card) => ({
+    key: `kpi:${card.id}`, label: card.label, score: card.score, summary: card.scoreLabel,
+    scopeNote: undefined, unavailableSources: [],
+  })) ?? ranked;
   const units = useMemo(() => entities.map((unit) => ({ ...unit, performance: summarizeProcessPerformance(unit.processes) })), [entities]);
   const aggregateLabel = scopeLabel || companyProcesses[0]?.scopeLabel || 'Périmètre compagnie';
   const activeScopeLabel = entity?.name || aggregateLabel;
-  const focusedProcess = processes.find((process) => process.key === selectedKey);
+  const focusedProcess = !cards ? processes.find((process) => process.key === selectedKey) : undefined;
   const selected = focusedProcess || ranked[0];
   const entityPending = entity?.processesLoaded === false;
   const unitsPending = comparing && entities.some((unit) => unit.processesLoaded === false);
-  const loading = !entitiesError && Boolean(entityPending || unitsPending || entitiesLoading);
+  const loading = !entitiesError && Boolean(entityPending || unitsPending || entitiesLoading || (cards && !extra));
   const axes: RadarAxis[] = comparing
     ? units.map((unit) => ({ key: String(unit.id), label: unit.name, score: unit.processesLoaded === false ? null : unit.performance.score }))
+    : cards ? rows.map(({ key, label, score }) => ({ key, label, score }))
     : processes.filter((process) => process.key === 'maintenance' || process.score !== null || processes.every((item) => item.score === null))
       .map((process) => ({ key: process.key, label: process.label, shortLabel: process.shortLabel, score: process.score, missingLabel: process.key === 'maintenance' ? 'N/D' : undefined }));
-  const availableCount = processes.filter((process) => process.score !== null).length;
-  const priority = ranked.find((process) => process.score !== null && process.score < 75);
-  if (!maradClient && !companyProcesses.some((process) => process.key !== 'medicalLogbook')) return null;
+  const availableCount = rows.filter((process) => process.score !== null).length;
+  const priority = rows.filter((row) => row.score !== null && row.score < 75).sort((a, b) => (a.score ?? 101) - (b.score ?? 101))[0];
+  const selectedCard = cards?.find((card) => `kpi:${card.id}` === (selectedKey || priority?.key)) ?? cards?.[0];
+  const kpiDetail = kpi && selectedCard ? homeKpiDetail(kpi, selectedCard.id, processes) : null;
+  if (!kpi && !maradClient && !companyProcesses.some((process) => process.key !== 'medicalLogbook')) return null;
 
   function selectProcess(key: string) {
     setSelectedKey((current) => current === key ? '' : key);
+    setTaskLimit(5);
+    const target = cards && key !== selectedKey ? kpiDetailRef : graphicRef;
+    window.requestAnimationFrame(() => target.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' }));
+  }
+  function showTechnical(enabled: boolean, key = '') {
+    setTechnicalMode(enabled);
+    setSelectedKey(key);
     setTaskLimit(5);
     window.requestAnimationFrame(() => graphicRef.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' }));
   }
   function chooseEntity(value: string, fromComparison = false) {
     setEntityId(value);
+    setTechnicalMode(false);
     setSelectedKey('');
     setTaskLimit(5);
     setComparing(false);
@@ -105,6 +131,7 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
   function showUnits() {
     const next = !comparing;
     setComparing(next);
+    setTechnicalMode(false);
     setSelectedKey('');
     setTaskLimit(5);
     setBackToUnits(false);
@@ -112,6 +139,7 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
   }
   function returnToUnits() {
     setComparing(true);
+    setTechnicalMode(false);
     setSelectedKey('');
     setBackToUnits(false);
     onRequestEntities?.();
@@ -123,11 +151,16 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
       {readAt && <p>Dernière lecture le <time dateTime={readAt}>{readTime.format(new Date(readAt))}</time> (heure de Paris)</p>}
       <div className="process-performance-controls"><ProcessScopeSelect aggregateLabel={aggregateLabel} entities={entities} onChange={chooseEntity} value={entity ? String(entity.id) : 'all'} />
         {entities.length ? <button aria-pressed={comparing} className="process-compare-toggle" onClick={showUnits} type="button"><Layers size={14} />Comparer les unités</button> : null}
+        {kpi && !comparing && (processes.length > 0 || technicalMode) ? <button className="process-compare-toggle" onClick={() => showTechnical(!technicalMode)} type="button">
+          {technicalMode ? <><ArrowLeft size={14} />Retour aux processus KPI</> : <><Radar size={14} />Détails techniques</>}
+        </button> : null}
       </div></div>
       <div className="process-performance-header-actions"><span>Campagne {today.slice(0, 4)}</span>{onRefresh ? <button aria-label="Actualiser la performance des processus" disabled={refreshing || loading} onClick={onRefresh} type="button"><RefreshCw className={refreshing ? 'is-spinning' : ''} size={16} /></button> : null}</div>
     </header>
+    {cards && extra?.failed && <p className="process-unavailable" role="status">Mesures complémentaires indisponibles. Le score utilise les critères techniques accessibles.</p>}
+    {cards && kpi?.warnings.length ? <p className="process-unavailable" role="status">{kpi.warnings.join(' ')}</p> : null}
     <div className="process-performance-overview"><div className="process-performance-map" ref={graphicRef}>
-      <div className="process-radar-view-heading"><div><strong>{comparing ? 'Performance globale des unités' : focusedProcess ? `Composantes · ${focusedProcess.label}` : 'Vue globale des processus'}</strong>
+      <div className="process-radar-view-heading"><div><strong>{comparing ? 'Performance globale des unités' : focusedProcess ? `Composantes · ${focusedProcess.label}` : cards ? 'Processus KPI' : technicalMode ? 'Détails techniques' : 'Vue globale des processus'}</strong>
         <small>{comparing ? `${units.length} unités · cliquez sur une unité pour voir ses processus` : [activeScopeLabel, focusedProcess?.scopeNote].filter(Boolean).join(' · ')}</small></div>
         {focusedProcess ? <button onClick={() => { setSelectedKey(''); setTaskLimit(5); }} type="button"><ArrowLeft size={13} />Vue globale</button>
           : backToUnits && !comparing ? <button onClick={returnToUnits} type="button"><ArrowLeft size={13} />Toutes les unités</button> : null}
@@ -135,11 +168,11 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
       {entitiesError ? <p className="process-unavailable" role="alert">Les performances de cette sélection n’ont pas pu être chargées. Utilisez Actualiser pour réessayer.</p>
         : (comparing && unitsPending) || (!comparing && entityPending) ? <p className="process-selection-loading" role="status"><RefreshCw size={18} />Chargement des performances {comparing ? 'des unités' : 'de cette unité'}…</p>
           : focusedProcess ? <ProcessCriterionBars process={focusedProcess} />
-            : axes.length ? <PerformanceRadarGraphic axes={axes} onSelect={comparing ? (key) => chooseEntity(key, true) : selectProcess} selectedKey="" title={comparing ? 'Performance globale des unités sur 100' : 'Performance des processus sur 100'} />
+            : axes.length ? <PerformanceRadarGraphic axes={axes} onSelect={comparing ? (key) => chooseEntity(key, true) : selectProcess} selectedKey={cards ? selectedKey : ''} title={comparing ? 'Performance globale des unités sur 100' : 'Performance des processus sur 100'} />
               : <p className="process-comparison-empty">Aucun processus applicable à ce périmètre.</p>}
-      {comparing ? <p className="process-units-methodology">Chaque axe représente une unité. La note globale est la moyenne à poids égaux de ses processus notés. Les processus non applicables sont exclus ; une source indisponible suspend la note.</p>
+      {comparing ? <p className="process-units-methodology">Chaque axe représente une unité. La note globale est la moyenne à poids égaux de ses processus techniques notés. Les processus non applicables sont exclus. Une source indisponible suspend la note.</p>
         : !focusedProcess && !entityPending ? <>
-          <p className="process-radar-data-note">{availableCount}/{processes.length} processus renseignés{availableCount < processes.length ? ' · les processus non notés restent accessibles à droite.' : ''}</p>
+          <p className="process-radar-data-note">{availableCount}/{rows.length} processus renseignés{!cards && availableCount < rows.length ? ' · les processus non notés restent accessibles à droite.' : ''}</p>
           <div className={`process-priority-note ${priority ? `is-${tone(priority.score)}` : ''}`}><Target size={18} /><span>{priority ? <><strong>Priorité : {priority.label}</strong><small>Score le plus faible : {scoreLabel(priority.score)}. Sélectionnez un processus pour passer à l’action.</small></> : <><strong>{availableCount ? 'Gardez une longueur d’avance' : 'Données à compléter'}</strong><small>{availableCount ? 'Consultez les échéances et les actions déjà planifiées.' : 'Les données indisponibles ne sont pas notées comme conformes.'}</small></>}</span></div>
         </> : null}
     </div>
@@ -147,14 +180,37 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
       {comparing ? units.map((unit, index) => <button className={`process-ranking-row is-${tone(unit.performance.score)}`} key={unit.id} onClick={() => chooseEntity(String(unit.id), true)} type="button">
         <span className="process-ranking-number">{String(index + 1).padStart(2, '0')}</span><span className="process-ranking-copy"><strong>{unit.name}</strong><small>{unit.processesLoaded === false ? 'Calcul à la demande…' : `${unit.performance.ratedCount}/${unit.performance.totalCount} processus renseignés`}</small><span className="process-ranking-track"><i style={{ width: `${unit.performance.score ?? 0}%` }} /></span></span>
         <span className="process-ranking-score">{unit.processesLoaded === false ? '…' : scoreLabel(unit.performance.score)}<small>{unit.processesLoaded === false ? 'Chargement' : unit.performance.unavailableCount ? 'Données indisponibles' : 'Note globale'}</small></span>
-      </button>) : ranked.map((process, index) => <button aria-controls={detailId} aria-pressed={focusedProcess?.key === process.key} className={`process-ranking-row is-${tone(process.score)} ${focusedProcess?.key === process.key ? 'is-selected' : ''}`} key={process.key} onClick={() => selectProcess(process.key)} type="button">
+      </button>) : rows.map((process, index) => <button aria-controls={detailId} aria-pressed={selectedKey === process.key} className={`process-ranking-row is-${tone(process.score)} ${selectedKey === process.key ? 'is-selected' : ''}`} key={process.key} onClick={() => selectProcess(process.key)} type="button">
         <span className="process-ranking-number">{String(index + 1).padStart(2, '0')}</span><span className="process-ranking-copy"><strong>{process.label}</strong>
           {process.scopeNote && <small className="process-ranking-scope">{process.scopeNote}</small>}
           <small>{process.unavailableSources.length ? 'Données indisponibles' : process.summary}</small><span className="process-ranking-track"><i style={{ width: `${process.score ?? 0}%` }} /></span></span>
         <span className="process-ranking-score">{processScoreLabel(process)}<small>{process.score === null ? process.unavailableSources.length ? 'Indisponible' : 'Non noté' : process.score < 40 ? 'Prioritaire' : process.score < 75 ? 'À renforcer' : 'Sous contrôle'}</small></span>
       </button>)}
     </div></div>
-    {!comparing && selected && !entityPending ? <div className={`process-performance-detail is-${tone(selected.score)}`} id={detailId}>
+    {selectedCard && kpiDetail && !entityPending && !entitiesError ? <div className={`process-performance-detail is-${tone(selectedCard.score)}`} id={detailId} ref={kpiDetailRef}>
+      <header>
+        <div><span className="process-performance-eyebrow">{selectedCard.scoreLabel} · {activeScopeLabel}</span>
+          <h3>{selectedCard.label} <span>{scoreLabel(selectedCard.score)}</span></h3>
+          {selectedCard.score === null ? <p>Aucune cible mesurable sur ce périmètre.</p> : null}
+        </div>
+        <Link className="process-open-module" to={`/modules/kpi?process=${encodeURIComponent(selectedCard.id)}${entity ? '&vessel=' + entity.id : ''}${search.get('preview') === '1' ? '&preview=1' : ''}`}>Voir les indicateurs KPI <ArrowUpRight size={16} /></Link>
+      </header>
+      {kpiDetail.objectives.length ? <div className="process-score-breakdown" aria-label="Objectifs de la politique">
+        {kpiDetail.objectives.map((objective) => <div className="process-score-criterion" key={objective.id}>
+          <div><strong>{objective.title}</strong><span>{scoreLabel(objective.progress)}</span></div>
+          <progress aria-label={objective.title} max={100} value={objective.progress} />
+        </div>)}
+      </div> : null}
+      {kpiDetail.sources.length ? <div className="process-score-breakdown" aria-label="Sources techniques">
+        {kpiDetail.sources.map((source) => <div className="process-score-criterion" key={source.key}>
+          <button type="button" className="process-compare-toggle" onClick={() => showTechnical(true, source.key)}>
+            Actions · {source.label} <ArrowUpRight size={14} />
+          </button>
+          {source.criteria.map((criterion) => <p key={criterion.id}>{criterion.label} · {scoreLabel(criterion.score)}</p>)}
+        </div>)}
+      </div> : null}
+    </div> : null}
+    {!cards && !comparing && selected && !entityPending ? <div className={`process-performance-detail is-${tone(selected.score)}`} id={detailId}>
       <header><div><span className="process-performance-eyebrow">Comprendre le score · {[activeScopeLabel, selected.scopeNote].filter(Boolean).join(' · ')}</span><h3>{selected.label} <span>{processScoreLabel(selected)}</span></h3>{selected.key !== 'maintenance' ? <p>{selected.unavailableSources.length ? 'La lecture est incomplète ; les compteurs et les actions seront actualisés au chargement des sources.' : selected.summary}</p> : null}</div>
         {selected.key === 'lifting' ? <div className="process-register-links">
           <Link className="process-open-module" to="/modules/lifting/apparaux">Accessoires de levage <ArrowUpRight size={16} /></Link>
@@ -206,6 +262,8 @@ export function ProcessPerformanceRadar({ client, roles, personId = null, module
   const contextKey = JSON.stringify([rolesKey, personId, modulesKey, today]);
   const requestKey = requested.contextKey === contextKey ? requested.value : '';
   const allowed = roles.length > 0;
+  const kpi = useHomeKpi(client, contextKey, refreshToken, allowed && !!moduleKeys?.includes('kpi'), !!moduleKeys?.includes('qhsePolicy'),
+    rolesKey, !!moduleKeys?.includes('humanResources'), today);
 
   useEffect(() => {
     if (!allowed) return;
@@ -247,9 +305,9 @@ export function ProcessPerformanceRadar({ client, roles, personId = null, module
   }, [client, rolesKey, allowed, refreshToken, personId, modulesKey, contextKey, requestKey, today]);
 
   if (!allowed) return null;
-  if (state.loading || state.contextKey !== contextKey || state.client !== client) return <section className="process-performance-loading" role="status"><Radar size={23} />Lecture des processus et de leurs échéances…</section>;
+  if (state.loading || state.contextKey !== contextKey || state.client !== client || kpi === undefined) return <section className="process-performance-loading" role="status"><Radar size={23} />Lecture des processus et de leurs échéances…</section>;
   if (state.error) return <section className="process-performance-loading" role="status"><TriangleAlert size={20} />Les performances n’ont pas pu être chargées.<button onClick={() => { invalidateProcessPerformanceCache(client); setRefreshToken((value) => value + 1); }} type="button">Réessayer</button></section>;
-  return <ProcessPerformancePanel key={contextKey} entities={state.dashboard?.entities} entitiesError={entitiesError}
+  return <ProcessPerformancePanel key={contextKey} entities={state.dashboard?.entities} entitiesError={entitiesError} kpi={kpi}
     maradClient={allowLiveMarad && state.dashboard?.maradAvailable ? client : undefined}
     onRequestEntities={(ids) => { setEntitiesError(false); setRequested({ contextKey, value: ids === undefined ? 'all' : ids.join(',') }); }}
     onRefresh={() => { invalidateProcessPerformanceCache(client); setRefreshing(true); setEntitiesError(false); setRefreshToken((value) => value + 1); }}

@@ -3,6 +3,7 @@ import type { QhseReportDefinition } from './qhseReportCatalog';
 import type { QhseReportOptions, QhseReportSnapshot } from './qhseReportData';
 import type { RadarAxisReport, RadarYear } from './qhseRadarReport';
 import { drawQhsePageTitle } from './qhsePageTitle';
+import { KPI_SCORE_METHOD } from './kpiProcessesPdf';
 
 const ink = '#182a42';
 const muted = '#50647b';
@@ -10,10 +11,12 @@ const blue = '#135d9c';
 const teal = '#007772';
 const border = '#dce6ef';
 const months = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
-const pct = (n: number | null) => n === null ? '—' : n + ' %';
+const pct = (n: number | null) => n === null ? '—' : n.toLocaleString('fr-FR') + ' %';
 interface Assets { logo(): void; clean(value: string): string }
 
-function radar(doc: jsPDF, axes: RadarAxisReport[]) {
+type Reading = Pick<RadarAxisReport, 'label' | 'score'>;
+
+function radar(doc: jsPDF, axes: Reading[], marker: (index: number) => string) {
   const count = axes.length;
   const point = (index: number, radius: number): [number, number] => {
     const angle = 2 * Math.PI * index / count - Math.PI / 2;
@@ -21,7 +24,7 @@ function radar(doc: jsPDF, axes: RadarAxisReport[]) {
   };
   if (count < 3) {
     axes.forEach((axis, i) => {
-      doc.setFontSize(8).setTextColor(ink).text(String(i + 2), 17, 51 + 12 * i);
+      doc.setFontSize(8).setTextColor(ink).text(marker(i), 17, 51 + 12 * i);
       doc.setDrawColor(border).setLineWidth(2).line(23, 50 + 12 * i, 69, 50 + 12 * i);
       if (axis.score !== null) doc.setDrawColor(blue).line(23, 50 + 12 * i, 23 + .46 * axis.score, 50 + 12 * i);
     });
@@ -32,10 +35,10 @@ function radar(doc: jsPDF, axes: RadarAxisReport[]) {
     doc.line(46, 58, ...point(i, 20));
     for (let level = 1; level <= 5; level++) doc.line(...point(i, 4 * level), ...point(i + 1, 4 * level));
   }
-  doc.setFont('helvetica', 'bold').setFontSize(7).setTextColor(ink).setDrawColor(blue).setFillColor(blue).setLineWidth(.52);
+  doc.setFont('helvetica', 'bold').setFontSize(Math.min(7, 170 / count)).setTextColor(ink).setDrawColor(blue).setFillColor(blue).setLineWidth(.52);
   axes.forEach(({ score }, index) => {
     const [x, y] = point(index, 23.5);
-    doc.text(String(index + 2), x, y + .85, { align: 'center' });
+    doc.text(marker(index), x, y + .85, { align: 'center' });
     if (score === null) return;
     const here = point(index, score / 5);
     const next = axes[(index + 1) % count].score;
@@ -64,7 +67,7 @@ function series(doc: jsPDF, values: (number | null)[], x: number, y: number, hei
   });
 }
 
-function drawYear(doc: jsPDF, year: RadarYear, scope: string, options: QhseReportOptions, assets: Assets) {
+function drawYear(doc: jsPDF, year: RadarYear, scope: string, options: QhseReportOptions, assets: Assets, processes?: Reading[]) {
   const text = (value: string, x: number, y: number, size: number, color = muted, bold = false, align: 'right' | 'left' | 'center' = 'left', width = 182) => {
     doc.setFont('helvetica', bold ? 'bold' : 'normal').setFontSize(size).setTextColor(color);
     const label = assets.clean(value);
@@ -77,31 +80,42 @@ function drawYear(doc: jsPDF, year: RadarYear, scope: string, options: QhseRepor
   };
   text(scope + '  ·  Tous projets', 42, 21, 8, muted, false, 'left', 114);
   text(year.asOf.split('-').reverse().join('/'), 196, 21, 9, blue, true, 'right');
-  text('1. Performance des processus', 14, 30, 11, ink, true);
-  text('Scores sur 100  ·  un anneau = 20 points', 196, 30, 7, muted, false, 'right');
+  // Process order follows the KPI cards. The dated technical series have their own stable chapters.
+  const axes = processes ?? year.axes;
+  const marker = (index: number) => processes ? 'P' + (index + 1) : String(index + 2);
+  text(processes ? '1. Performance des processus KPI' : '1. Performance des axes techniques', 14, 30, 11, ink, true);
+  text(axes.length < 3 ? 'Scores sur 100' : 'Scores sur 100  ·  un anneau = 20 points', 196, 30, 7, muted, false, 'right');
   doc.setFillColor('#f4f8fc').roundedRect(14, 33, 182, 51, 2, 2, 'F');
-  const axes = year.axes;
   if (!axes.length) {
     text('Aucun indicateur accessible pour cette période.', 20, 54, 9);
   } else {
-    radar(doc, axes);
+    radar(doc, axes, marker);
     const perColumn = Math.ceil(axes.length / 2);
+    const spacing = Math.min(10, 46 / perColumn);
     axes.forEach((axis, i) => {
       const x = 77 + Math.floor(i / perColumn) * 59;
-      const y = 40 + (i % perColumn) * Math.min(7.5, 40 / Math.max(perColumn - 1, 1));
-      text(String(i + 2), x, y, 7, blue, true);
-      text(axis.label, x + 6, y, 7.5, ink, false, 'left', 35);
-      text(pct(axis.score), x + 55, y, 8, axis.score === null ? muted : teal, true, 'right');
+      const y = 59.5 + (i % perColumn - (perColumn - 1) / 2) * spacing;
+      const size = Math.min(7.5, spacing * 2);
+      text(marker(i), x, y, size, blue, true);
+      doc.setFont('helvetica', 'normal').setFontSize(size);
+      const lines = doc.splitTextToSize(assets.clean(axis.label), 33) as string[];
+      const lineHeight = Math.min(size * .42, spacing * .9 / lines.length);
+      lines.forEach((line, j) => text(line, x + 7, y + (j - (lines.length - 1) / 2) * lineHeight, lineHeight / .42, ink, false, 'left', 33));
+      text(pct(axis.score), x + 55, y, size, axis.score === null ? muted : teal, true, 'right', 14);
     });
   }
   const intro = comment('radar', 179);
   intro.forEach((value, i) => text(value, 15, 88 + i * 3, 7, ink));
-  const top = 88 + intro.length * 3;
+  const afterComment = 89 + intro.length * 3;
+  if (processes) text(KPI_SCORE_METHOD, 14, afterComment, 6.8);
+  const top = afterComment + (processes ? 11 : 6);
+  text('Évolution mensuelle des critères techniques', 14, top - 2, 9.5, ink, true);
   const available = 275 - top;
-  const chapters = axes.map((axis, index) => ({
+  const chapters = year.axes.map((axis, index) => ({
     ...axis, number: index + 2, note: comment(axis.key, 87),
     rows: Math.max(axis.criteria.length, 1),
   }));
+  if (!chapters.length) text('Aucun historique technique disponible pour cette période.', 14, top + 5, 8);
   type Chapter = typeof chapters[number];
   const rowSize = (column: Chapter[]) => {
     const fixed = column.reduce((n, item) => n + 9 + item.note.length * 3, 0);
@@ -135,7 +149,7 @@ function drawYear(doc: jsPDF, year: RadarYear, scope: string, options: QhseRepor
   }
   text('Lecture mensuelle de janvier à décembre  ·  0 à 100 %  ·  un tiret indique une valeur indisponible ou non applicable.', 14, 279, 7, ink, true);
   text('Fins de mois reconstituées à partir des données datées encore disponibles. Mois courant arrêté au jour indiqué. Maintenance selon les relevés MARAD.', 14, 283, 6.5);
-  text('Sécurité · Exercices, LSA, pharmacie et produits chimiques à 20 % chacun. Scores TF et TG cumulés à 10 % chacun. Poids ajustés aux données disponibles.', 14, 287, 6.5);
+  text('Axe technique Sécurité · Exercices, LSA, pharmacie et produits chimiques à 20 % chacun. TF et TG à 10 % chacun. Poids ajustés aux données disponibles.', 14, 287, 6.5);
 }
 
 export function drawRadarPdf(doc: jsPDF, report: QhseReportDefinition, snapshot: QhseReportSnapshot, options: QhseReportOptions, assets: Assets): Blob {
@@ -145,7 +159,8 @@ export function drawRadarPdf(doc: jsPDF, report: QhseReportDefinition, snapshot:
     if (index) doc.addPage();
     assets.logo();
     drawQhsePageTitle(doc, report, options, assets.clean);
-    drawYear(doc, year, radar.scope, options, assets);
+    const processes = snapshot.kpiProcesses?.year === year.year ? snapshot.kpiProcesses.processes : undefined;
+    drawYear(doc, year, radar.scope, options, assets, processes);
     if (!options.omitPageNumbers) doc.setFontSize(6).text(String(index + 1), 196, 290, { align: 'right' });
   });
   return doc.output('blob');

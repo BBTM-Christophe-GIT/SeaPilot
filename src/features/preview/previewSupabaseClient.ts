@@ -11,7 +11,9 @@ import { isPlanningDate, todayPlanningDate } from '../planning/planningDates';
 import { PLANNING_OUT_OF_PROJECT_SOURCE, planningOutOfProjectTitle } from '../planning/planningOutOfProject';
 import { calculatePlanningSedentaryLeaveAccrued, getPlanningLeaveRightsRange, validatePlanningLeaveCounterPeriod, validatePlanningLeaveRightsPeriod, validatePlanningSedentaryLeavePeriod } from '../planning/planningAbsenceBalance';
 import { QHSE_POLICY_ATTACHMENT_MIME_TYPES } from '../qhsePolicy/qhsePolicyAttachments';
-import { isQhsePolicyId, type QhsePolicyOwnerKind } from '../qhsePolicy/qhsePolicyModel';
+import { isKpiOrganization, type KpiOrganization } from '../kpi/kpiOrganization';
+import { defaultKpiMaturity, isKpiMaturity, isKpiMaturityYear, type KpiMaturity } from '../kpi/kpiMaturity';
+import { isQhsePolicyId, isQhsePolicyIndicatorId, type QhsePolicyOwnerKind } from '../qhsePolicy/qhsePolicyModel';
 import { normalizeQhsePolicyAxisIconKey, resolveQhsePolicyAxisIcon } from '../qhsePolicy/qhsePolicyIcons';
 import { DEFAULT_PROCEDURE_TAGS } from '../procedures/procedureTagCatalogue';
 import { isSeaOperationPreviewProject, seaOperationPreviewDocumentLocationVisible, seaOperationPreviewRpc } from '../seaOperations/seaOperationPreview';
@@ -132,45 +134,54 @@ type PreviewResult = { data: unknown; error: (typeof PREVIEW_WRITE_ERROR & { cod
 
 // This dataset lives only in the preview module instance. Reloading the page
 // discards changes; these records are never sent to Supabase or localStorage.
-const QHSE_DEMO_PROCESS_IDS = [
-  '6dbbe8e0-0000-4000-8000-000000000001',
-  '6dbbe8e0-0000-4000-8000-000000000002',
-  '6dbbe8e0-0000-4000-8000-000000000003',
-];
-const QHSE_DEMO_OBJECTIVE_IDS = [
-  '6dbbe8e1-0000-4000-8000-000000000001',
-  '6dbbe8e1-0000-4000-8000-000000000002',
-  '6dbbe8e1-0000-4000-8000-000000000003',
-];
+const QHSE_DEMO_OBJECTIVES = [
+  { name: 'Qualité', title: 'Améliorer le suivi documentaire', progress: 26, indicatorId: 'radar.procedures.reviews' },
+  { name: 'Sécurité', title: 'Renforcer les exercices de sécurité', progress: 61, indicatorId: 'safety.exercises' },
+  { name: 'Environnement', title: 'Sensibiliser au tri des déchets', progress: 100, indicatorId: 'environment.solid' },
+  { name: 'Ressources humaines', title: 'Anticiper la revalidation des brevets', progress: 75, indicatorId: 'brevet.revalidation' },
+].map((objective, index) => ({
+  ...objective, processId: `6dbbe8e0-0000-4000-8000-00000000000${index + 1}`, objectiveId: `6dbbe8e1-0000-4000-8000-00000000000${index + 1}`,
+}));
 const previewQhsePolicy = {
   settings: { publication_id: 8202 as number | null, document_url: '', revision: 1, updated_at: '2026-09-30T09:00:00Z' },
-  processes: ['Qualité', 'Sécurité', 'Environnement'].map((name, index) => ({
-    id: QHSE_DEMO_PROCESS_IDS[index], name, description: 'Axe stratégique de démonstration, sans donnée de production.', icon_key: resolveQhsePolicyAxisIcon({ name }),
+  processes: QHSE_DEMO_OBJECTIVES.map(({ name, processId }, index) => ({
+    id: processId, name, description: 'Axe stratégique de démonstration, sans donnée de production.', icon_key: resolveQhsePolicyAxisIcon({ name }),
     position: index, archived: false, revision: 1, updated_at: '2026-09-30T09:00:00Z',
   })),
-  objectives: [
-    { title: 'Améliorer le suivi documentaire', progress: 26 },
-    { title: 'Renforcer les exercices de sécurité', progress: 61 },
-    { title: 'Sensibiliser au tri des déchets', progress: 100 },
-  ].map((objective, index) => ({
-    id: QHSE_DEMO_OBJECTIVE_IDS[index], process_id: QHSE_DEMO_PROCESS_IDS[index],
+  objectives: QHSE_DEMO_OBJECTIVES.map((objective) => ({
+    id: objective.objectiveId, process_id: objective.processId, indicator_id: objective.indicatorId as string | null,
     title: `${objective.title} — démonstration`, description: 'Objectif fictif réservé à la préversion interactive.',
     owner_label: 'Responsable Démonstration', owner_kind: null as QhsePolicyOwnerKind, owner_person_id: null as number | null, owner_vessel_id: null as number | null, due_on: '2026-12-31' as string | null,
     progress: objective.progress, archived: false, revision: 2,
     created_at: '2026-09-01T09:00:00Z', updated_at: '2026-09-30T09:00:00Z',
   })),
-  updates: QHSE_DEMO_OBJECTIVE_IDS.flatMap((objectiveId, index) => [
+  updates: QHSE_DEMO_OBJECTIVES.flatMap(({ objectiveId, progress }, index) => [
     { id: `6dbbe8e2-0000-4000-8000-00000000000${index * 2 + 1}`, objective_id: objectiveId,
       kind: 'initial', progress: 0, occurred_on: '2026-09-01', note: 'État initial',
       actor_name: 'Administrateur Démonstration', owner_label: '', created_at: '2026-09-01T09:00:00Z' },
     { id: `6dbbe8e2-0000-4000-8000-00000000000${index * 2 + 2}`, objective_id: objectiveId,
-      kind: 'progress', progress: [26, 61, 100][index], occurred_on: '2026-09-30',
+      kind: 'progress', progress, occurred_on: '2026-09-30',
       note: 'Avancement fictif de démonstration, sans donnée de production.',
       actor_name: 'Administrateur Démonstration', owner_label: '', created_at: '2026-09-30T09:00:00Z' },
   ]),
   attachments: [] as Array<{ id: string; objective_id: string; update_id: string; file_name: string; mime_type: string; size_bytes: number; storage_bucket: string; storage_path: string; created_at: string }>,
 };
 const previewQhseUploads = new Map<string, { id: string; objectiveId: string; path: string; fileName: string; mimeType: string; sizeBytes: number; createdAt: number; finalized: boolean; blob?: Blob; url?: string }>();
+const previewKpiOrganization: { config: KpiOrganization | null; revision: number } = { config: null, revision: 0 };
+const previewMaturity = new Map<number, { config: KpiMaturity; revision: number }>([
+  [2026, { revision: 1, config: {
+    ...defaultKpiMaturity(),
+    pilots: ['Équipe Démo', 'Atelier Démo'],
+    tasks: [
+      { id: 'demo-1', processId: 'quality', section: 'Scénario fictif', category: 'Documentation',
+        task: 'Préparer un guide de démonstration', pilot: 'Équipe Démo', goals: ['level1', 'level2'], done: ['level1'] },
+      { id: 'demo-2', processId: 'quality', section: 'Scénario fictif', category: 'Documentation',
+        task: 'Organiser une relecture du guide fictif', pilot: 'Équipe Démo', goals: ['level1'], done: ['level1'] },
+      { id: 'demo-3', processId: 'maintenance', section: 'Atelier fictif', category: 'Matériel',
+        task: 'Étiqueter le matériel de démonstration', pilot: 'Atelier Démo', goals: ['level1'], done: [] },
+    ],
+  } }],
+]);
 
 const PREVIEW_STCW_SHORT_FILE_NAMES: Partial<Record<number, string>> = {
   15: 'CRO',
@@ -2503,8 +2514,10 @@ function previewQhsePolicyRpc(functionName: string, args: Record<string, unknown
       Object.assign(existing, { archived, revision: existing.revision + 1, updated_at: now });
       return { data: null, error: null };
     }
-    if (functionName === 'qhse_policy_save_objective') {
+    if (functionName === 'qhse_policy_save_objective' || functionName === 'qhse_policy_save_objective_indicator') {
       const existing = args.p_id == null ? null : objective(args.p_id);
+      const indicatorId = functionName === 'qhse_policy_save_objective_indicator' ? args.p_indicator_id : existing?.indicator_id ?? null;
+      if (indicatorId !== null && !isQhsePolicyIndicatorId(indicatorId)) qhsePreviewFailure('22023', 'Indicateur invalide.');
       if (existing) expectedRevision(existing.revision);
       else if (args.p_expected_revision != null) qhsePreviewFailure('40001', 'Les données ont changé. Actualisez avant de réessayer.');
       const selectedProcess = process(args.p_process_id);
@@ -2531,10 +2544,10 @@ function previewQhsePolicyRpc(functionName: string, args: Record<string, unknown
       else qhsePreviewFailure('22023', 'Responsable requis.');
       const dueOn = date(args.p_due_on, true);
       const initialProgress = existing ? existing.progress : progress(args.p_initial_progress);
-      if (existing) Object.assign(existing, { process_id: selectedProcess.id, title, description, owner_label: ownerLabel, owner_kind: ownerKind, owner_person_id: ownerPersonId, owner_vessel_id: ownerVesselId, due_on: dueOn, revision: existing.revision + 1, updated_at: now });
+      if (existing) Object.assign(existing, { process_id: selectedProcess.id, title, description, indicator_id: indicatorId, owner_label: ownerLabel, owner_kind: ownerKind, owner_person_id: ownerPersonId, owner_vessel_id: ownerVesselId, due_on: dueOn, revision: existing.revision + 1, updated_at: now });
       else {
         const id = crypto.randomUUID();
-        previewQhsePolicy.objectives.push({ id, process_id: selectedProcess.id, title, description, owner_label: ownerLabel, owner_kind: ownerKind, owner_person_id: ownerPersonId, owner_vessel_id: ownerVesselId,
+        previewQhsePolicy.objectives.push({ id, process_id: selectedProcess.id, title, description, indicator_id: indicatorId, owner_label: ownerLabel, owner_kind: ownerKind, owner_person_id: ownerPersonId, owner_vessel_id: ownerVesselId,
           due_on: dueOn, progress: initialProgress, archived: false, revision: 1, created_at: now, updated_at: now });
         previewQhsePolicy.updates.push({ id: crypto.randomUUID(), objective_id: id, kind: 'initial', progress: initialProgress,
           occurred_on: todayPlanningDate(), note: 'État initial', actor_name: 'Administrateur Démonstration', owner_label: ownerLabel, created_at: now });
@@ -2858,6 +2871,40 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     } catch (error) {
       return createPreviewQuery({ data: null, error: { code: '22023', message: error instanceof Error ? error.message : 'Droits invalides.' } });
     }
+  }
+  if (functionName === 'kpi_maturity_snapshot' || functionName === 'kpi_save_maturity') {
+    const year = args.p_year;
+    if (!isKpiMaturityYear(year)) return createPreviewQuery({ data: null, error: { code: '22023', message: 'Année invalide.' } });
+    const current = previewMaturity.get(year) ?? { config: null, revision: 0 };
+    if (functionName === 'kpi_maturity_snapshot') {
+      return createPreviewQuery({ data: { ...structuredClone(current), can_edit: true }, error: null });
+    }
+    if (args.p_expected_revision !== current.revision) {
+      return createPreviewQuery({ data: null, error: { code: '40001', message: 'Révision obsolète.' } });
+    }
+    if (!isKpiMaturity(args.p_config)) return createPreviewQuery({ data: null, error: { code: '22023', message: 'Matrice invalide.' } });
+    const revision = current.revision + 1;
+    previewMaturity.set(year, { config: structuredClone(args.p_config), revision });
+    return createPreviewQuery({ data: revision, error: null });
+  }
+  if (functionName === 'kpi_organization_snapshot') {
+    return createPreviewQuery({ data: { ...structuredClone(previewKpiOrganization), can_edit: true }, error: null });
+  }
+  if (functionName === 'kpi_save_organization') {
+    if (args.p_expected_revision !== previewKpiOrganization.revision) {
+      return createPreviewQuery({ data: null, error: { code: '40001', message: 'Révision obsolète.' } });
+    }
+    const config = args.p_config;
+    if (!isKpiOrganization(config) || Object.entries(config.objectiveProcesses).some(([id, processId]) => {
+      if (previewKpiOrganization.config?.objectiveProcesses[id] === processId) return false;
+      const objective = previewQhsePolicy.objectives.find((row) => row.id === id && !row.archived);
+      return !objective || !previewQhsePolicy.processes.some((axis) => axis.id === objective.process_id && !axis.archived);
+    })) {
+      return createPreviewQuery({ data: null, error: { code: '22023', message: 'Organisation des KPI invalide.' } });
+    }
+    previewKpiOrganization.config = structuredClone(config);
+    previewKpiOrganization.revision += 1;
+    return createPreviewQuery({ data: previewKpiOrganization.revision, error: null });
   }
   const qhsePolicyResult = previewQhsePolicyRpc(functionName, args);
   if (qhsePolicyResult) return createPreviewQuery(qhsePolicyResult);

@@ -2,6 +2,7 @@ export type QhseReportFamily = 'Sommaire' | 'QHSE & RSE' | 'Technique & opérati
 
 export type QhseReportId =
   | 'menu'
+  | 'kpi-processes'
   | 'hr-brevets'
   | 'home-radar'
   | 'port-call-duration'
@@ -44,6 +45,7 @@ export interface QhseReportDefinition {
 
 export const QHSE_REPORT_CATALOG: readonly QhseReportDefinition[] = [
   { id: 'menu', pageNumber: 1, sourcePage: 1, sourceTitle: 'Menu', title: 'Sommaire des rapports QHSE', family: 'Sommaire', description: 'Index des rapports et périmètre de données Supabase.', orientation: 'portrait', coverage: 'complete' },
+  { id: 'kpi-processes', pageNumber: 14, sourcePage: 0, sourceTitle: 'KPI', title: 'Processus et objectifs de la politique', family: 'Sommaire', description: 'Scores, avancement des objectifs et indicateurs par processus pour la dernière année sélectionnée.', orientation: 'portrait', coverage: 'complete' },
   { id: 'social-safety-1', pageNumber: 2, sourcePage: 4, sourceTitle: 'RSE - Social Sécu 1', title: 'RSE — santé et sécurité 1', family: 'QHSE & RSE', description: 'TF, TG, LTIFR, TRIR et FAR : accidentologie et heures d’exposition rapprochées.', orientation: 'portrait', coverage: 'partial' },
   { id: 'social-safety-2', pageNumber: 3, sourcePage: 5, sourceTitle: 'RSE - Social Sécu 2', title: 'RSE — santé et sécurité 2', family: 'QHSE & RSE', description: 'Typologie, gravité et causes documentées des événements.', orientation: 'portrait', coverage: 'complete' },
   { id: 'social-safety-vessel', pageNumber: 4, sourcePage: 6, sourceTitle: 'RSE - Social Sécu Navire', title: 'RSE — sécurité navire', family: 'QHSE & RSE', description: 'Événements, exercices et actions de prévention par navire.', orientation: 'portrait', coverage: 'complete' },

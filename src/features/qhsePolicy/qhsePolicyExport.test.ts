@@ -70,11 +70,13 @@ describe('complete QHSE policy PDF export', () => {
   // export pipeline; cold Windows runs can exceed 20 seconds under parallel CI.
   it('includes complete policy pages, archives, responsibility, dates, comments and original attachments byte for byte', async () => {
     const data = await input(); const attachedPdf = await pdfBytes('TRACE_ATTACHMENT'); const office = await docxBytes();
+    data.snapshot.objectives[0].indicatorId = 'radar.procedures.reviews';
     const photo = new Uint8Array(await readFile('public/demo/action-plan-finding-ppe.png'));
     data.snapshot.attachments = [file('PDF', 'application/pdf', attachedPdf.length), file('PHOTO', 'image/png', photo.length), file('WORD', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', office.length, 'o2', 'u3')];
     data.readAttachment = vi.fn(async (record) => blob(record.id === 'PDF' ? attachedPdf : record.id === 'PHOTO' ? photo : office));
     const report = await buildQhsePolicyExport(data); const result = await proof(report.blob);
     expect(report.fileName).toBe('Politique-QHSE-complete-2026-10-02.pdf'); expect(report.pageCount).toBe(result.document.getPageCount());
+    expect(result.text).toContain('Actualisation documentaire');
     for (const marker of ['TRACE_POLICY_PAGE_1', 'TRACE_POLICY_PAGE_2', 'TRACE_ATTACHMENT_PAGE_1', 'TRACE_ATTACHMENT_PAGE_2', 'TRACE_ARCHIVE_PROCESS', 'TRACE_ARCHIVE_OBJECTIVE', 'TRACE_ARCHIVE_HISTORY', 'TRACE_HISTORY_COMMENT', 'TRACE_OBJECTIVE_DESCRIPTION', 'LE ROZEL', 'Ancien responsable', 'Sophie', '31/12/2026', '42,25']) expect(result.text).toContain(marker);
     expect(result.text).not.toContain('private-signed-url'); expect(result.text).not.toContain('token=secret');
     expect(result.files).toHaveLength(4);

@@ -1,5 +1,6 @@
 import { drawBrevetPdf } from './qhseBrevetPdf';
 import { drawRadarPdf } from './qhseRadarPdf';
+import { drawKpiProcessesPdf } from './kpiProcessesPdf';
 import { qhsePageTitle } from './qhsePageTitle';
 import type { jsPDF as JsPdfType } from 'jspdf';
 import {
@@ -118,6 +119,7 @@ export async function buildQhseReportPdf(report: QhseReportDefinition, snapshot:
     impact: (impact: NonNullable<QhseReportContent['environmentalImpact']>, impactY: number) => drawEnvironmentalImpact(doc, impact, 14, impactY, 182),
     clean: sanitizeQhsePdfText,
   };
+  if (report.id === 'kpi-processes') return drawKpiProcessesPdf(doc, report, snapshot.kpiProcesses, options, assets);
   if (report.id === 'hr-brevets') return drawBrevetPdf(doc, report, { ...snapshot, ...snapshot.brevet }, options, assets);
   if (report.id === 'home-radar') return drawRadarPdf(doc, report, snapshot, options, assets);
   return report.id === 'consumption'

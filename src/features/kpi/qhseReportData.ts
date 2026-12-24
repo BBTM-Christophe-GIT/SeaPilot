@@ -4,7 +4,9 @@ import type {
 } from '../actionPlan/actionPlanQueries';
 import { fetchActionPlanHseDashboard } from '../actionPlan/actionPlanQueries';
 import { fetchFleetCertificates, type FleetCertificateRecord } from '../fleetCertificates/fleetCertificateQueries';
-import { fetchPeople, fetchHrDocuments, getPersonEmploymentPeriods, isPersonEmployedOn, type HrDocumentRecord, type PersonRecord } from '../humanResources/peopleQueries';
+import { performanceVisibilityAllowed } from '../home/processPerformanceScope';
+import type { RoleKey } from '../permissions/roles';
+import { fetchHrVisibilityRules, type HrVisibilityRule, getHrPopulationCategory, getPersonEmploymentPeriods, isPersonEmployedOn, mapHrDocumentRows, mapPersonRows, type HrDocumentRecord, type PersonRecord } from '../humanResources/peopleQueries';
 import {
   fetchPlanningVesselVisits, planningVisitTypeLabel, type PlanningVesselVisit,
 } from '../planning/planningVisitQueries';
@@ -15,6 +17,10 @@ import { buildMaritimeContent, scopeMaritimeSnapshot } from './qhseMaritimeRepor
 import { applyQhseChartOptions } from './qhseReportTrends';
 
 export interface QhseReportOptions {
+  kpiProcessIds?: string[];
+  kpiIndicatorIds?: string[];
+  kpiObjectiveComments?: Record<string, string>;
+  onKpiPage?: (index: number, title: string) => void;
   brevetIds?: string[];
   brevetComment?: string;
   pageTitles?: Record<string, string>;
@@ -93,6 +99,7 @@ export interface QhseContractTarget {
 export interface QhseReportMetric {
   label: string;
   value: string;
+  numericValue?: number | null;
   detail?: string;
   tone?: 'blue' | 'green' | 'orange' | 'red';
 }
@@ -190,8 +197,9 @@ interface DprWasteRow { dprId: number; type: string; quantity: number; unit: str
 interface DprIncidentRow { dprId: number; category: string; level: string }
 
 export interface QhseReportSnapshot {
+  kpiProcesses?: import('./kpiProcessReport').KpiProcessReport;
   radar?: import('./qhseRadarReport').RadarReport;
-  brevet?: Pick<QhseReportSnapshot, 'people' | 'hrDocuments'>;
+  brevet?: Pick<QhseReportSnapshot, 'people' | 'hrDocuments'> & { canReadMedical?: boolean };
   scope: QhseReportScope;
   actions: ActionItemRecord[];
   actionTypes: ActionTypeCatalogRecord[];
@@ -212,6 +220,7 @@ export interface QhseReportSnapshot {
   exposureRecords?: QhseExposureRecord[];
   safetyEvents?: QhseSafetyEvent[];
   hrDocuments?: HrDocumentRecord[];
+  hrVisibilityRules?: HrVisibilityRule[] | null;
   environmentParameters?: QhseEnvironmentParameter[];
   contractTargets?: QhseContractTarget[];
   socialGovernance?: QhseSocialGovernanceData;
@@ -342,7 +351,7 @@ function scopeStart(scope: QhseReportScope): string { return `${scopeYears(scope
 function scopeEnd(scope: QhseReportScope): string { const end = `${scopeYears(scope).at(-1)}-12-31`; const cutoff = scope.cutoffDate || consumptionCutoff({}); return end < cutoff ? end : cutoff; }
 function scopeCalendarDays(scope: QhseReportScope): number { return scopeYears(scope).reduce((sum, year) => sum + daysInYear(year), 0); }
 function metric(label: string, value: string | number, detail = '', tone: QhseReportMetric['tone'] = 'blue'): QhseReportMetric {
-  return { label, value: typeof value === 'number' ? formatNumber(value) : value, detail, tone };
+  return typeof value === 'number' ? { label, value: formatNumber(value), numericValue: value, detail, tone } : { label, value, detail, tone };
 }
 function sourceNote(): string { return 'Données BBTM accessibles à l’utilisateur au moment de la génération.'; }
 function unavailable(title: string, textValue: string): QhseReportNote { return { title, text: textValue, tone: 'warning' }; }
@@ -430,10 +439,31 @@ async function fetchDprData(client: SupabaseClient, scope: QhseReportScope, warn
   });
 }
 
+// Keep the KPI projection separate from profile editing. No contact details, portraits,
+// document files, private notes or medical restrictions are needed in these reports.
+async function fetchKpiPeople(client: SupabaseClient): Promise<PersonRecord[]> {
+  const rows = await collectQhsePages((from, to) => client.from('people')
+    .select('id,first_name,last_name,function_label,grade_label,role_label,sex,birth_date,contract_type,hired_on,departed_on,departure_reason,employment_periods,active')
+    .order('last_name').order('first_name').order('id').range(from, to));
+  // The shared mapper forwards user_id verbatim. Keep this unrequested identifier null.
+  return mapPersonRows(rows.map((row) => ({ ...row, user_id: null })) as unknown as Parameters<typeof mapPersonRows>[0]);
+}
+
+async function fetchKpiDocuments(client: SupabaseClient, excluded: string[]): Promise<HrDocumentRecord[]> {
+  const columns = 'id,person_id,category_key,title,status,issued_on,expires_on';
+  const rows = await collectQhsePages((from, to) => {
+    let query = client.from('hr_documents').select(excluded.includes('medical_visit') ? columns : columns + ',medical_unfit');
+    for (const key of excluded) query = query.neq('category_key', key);
+    return query.order('expires_on', { ascending: true, nullsFirst: false }).order('id').range(from, to);
+  });
+  return mapHrDocumentRows(rows as unknown as Parameters<typeof mapHrDocumentRows>[0]);
+}
+
 export async function fetchQhseReportSnapshot(
   client: SupabaseClient,
   scope: QhseReportScope,
   seed: QhseReportSeed,
+  options: { includeHr?: boolean; hrRoles?: RoleKey[] } = {},
 ): Promise<QhseReportSnapshot> {
   const warnings: string[] = [];
   const years = scopeYears(scope);
@@ -441,11 +471,19 @@ export async function fetchQhseReportSnapshot(
   const projectIds = scopeProjectIds(scope);
   const startsOn = `${years[0]}-01-01`;
   const endsOn = `${years.at(-1)}-12-31`;
+  const roles = options.hrRoles;
+  const hrVisibilityRules = options.includeHr !== false && roles
+    ? await safeLoad<HrVisibilityRule[] | null>('Ressources humaines', null, warnings, () => fetchHrVisibilityRules(client))
+    : undefined;
+  const includePeople = options.includeHr !== false && hrVisibilityRules !== null;
+  const includeDocuments = includePeople && (!roles || performanceVisibilityAllowed(hrVisibilityRules ?? [], roles, 'section', 'documents'));
+  const excludedTypes = roles ? (hrVisibilityRules ?? []).filter((rule) => rule.scope === 'document_type'
+    && !performanceVisibilityAllowed(hrVisibilityRules ?? [], roles, rule.scope, rule.itemKey)).map((rule) => rule.itemKey) : [];
   const [dpr, certificates, visits, people, procedures, hseDashboard, annualReferences, exposureRecords, environmentParameters, contractTargets, safetyEvents, hrDocuments, socialGovernance] = await Promise.all([
     fetchDprData(client, scope, warnings),
     safeLoad('Certificats flotte', [] as FleetCertificateRecord[], warnings, () => fetchFleetCertificates(client)),
     safeLoad('Planning des visites', [] as PlanningVesselVisit[], warnings, () => fetchPlanningVesselVisits(client)),
-    safeLoad('Ressources humaines', [] as PersonRecord[], warnings, () => fetchPeople(client)),
+    !includePeople ? [] : safeLoad('Ressources humaines', [] as PersonRecord[], warnings, () => fetchKpiPeople(client)),
     safeLoad('Procédures QSMS', { procedures: [], publications: [] } as ProceduresData, warnings, () => fetchProceduresData(client)),
     years.length === 1 && scope.vesselId
       ? safeLoad('Indicateurs HSE', null as ActionPlanHseDashboard | null, warnings, () => fetchActionPlanHseDashboard(client, scope.year, { vesselId: scope.vesselId }))
@@ -486,7 +524,7 @@ export async function fetchQhseReportSnapshot(
       const rows = await collectQhsePages((from, to) => query.order('occurred_on').order('id').range(from, to));
       return rows.map((row) => ({ id: Number(row.id), date: text(row.occurred_on), classification: text(row.classification), lostDays: numeric(row.lost_days), vesselId: nullableNumber(row.vessel_id), projectId: nullableNumber(row.project_id), actionId: nullableNumber(row.action_item_id) }));
     }),
-    safeLoad('Documents RH', [] as HrDocumentRecord[], warnings, () => fetchHrDocuments(client)),
+    !includeDocuments ? undefined : safeLoad('Documents RH', [] as HrDocumentRecord[], warnings, () => fetchKpiDocuments(client, excludedTypes)),
     safeLoad('KPI Social et Gouvernance', undefined as QhseSocialGovernanceData | undefined, warnings, async () => {
       const values = await Promise.all(years.map(async (year) => {
         const result = await client.rpc('kpi_social_governance_context', { p_years: [year] });
@@ -512,6 +550,7 @@ export async function fetchQhseReportSnapshot(
     exposureRecords,
     safetyEvents,
     hrDocuments,
+    hrVisibilityRules,
     environmentParameters,
     contractTargets: contractTargets.filter((target) => !projectIds.length || projectIds.includes(target.projectId)),
     socialGovernance,
@@ -1129,23 +1168,27 @@ function genderKey(value: string): 'Femmes' | 'Hommes' | 'Non renseigné' {
   if (['m', 'h', 'homme', 'masculin', 'male'].some((item) => normalized === item || normalized.startsWith(item))) return 'Hommes';
   return 'Non renseigné';
 }
+export function workforceAgeMetrics(people: PersonRecord[], at: string) {
+  const withAge = people.map((person) => ({ person, age: ageAt(person.birthDate, at), gender: genderKey(person.sex) }));
+  const known = withAge.filter((item): item is typeof item & { age: number } => item.age !== null);
+  const average = known.length ? known.reduce((sum, item) => sum + item.age, 0) / known.length : null;
+  return { known, average, missingGender: withAge.filter((item) => item.gender === 'Non renseigné').length };
+}
 function buildAgeContent(snapshot: QhseReportSnapshot): QhseReportContent {
   const at = scopeEnd(snapshot.scope);
   const people = snapshot.people.filter((person) => employedAt(person, at));
-  const withAge = people.map((person) => ({ person, age: ageAt(person.birthDate, at), gender: genderKey(person.sex) }));
-  const known = withAge.filter((item): item is typeof item & { age: number } => item.age !== null);
+  const { known, average, missingGender } = workforceAgeMetrics(people, at);
   const groups = [
     { label: '< 25', min: 0, max: 24 }, { label: '25–34', min: 25, max: 34 }, { label: '35–44', min: 35, max: 44 },
     { label: '45–54', min: 45, max: 54 }, { label: '55+', min: 55, max: 119 },
   ];
-  const average = known.length ? known.reduce((sum, item) => sum + item.age, 0) / known.length : 0;
   return {
     summary: `Structure d’âge de l’effectif présent au ${formatDate(scopeEnd(snapshot.scope))}.`,
     metrics: [
       metric('Effectif', people.length, 'Présents en fin de période', 'blue'),
       metric('Âge renseigné', known.length, people.length ? percent((known.length / people.length) * 100) : '—', 'green'),
-      metric('Âge moyen', known.length ? `${formatNumber(average, 1)} ans` : '—', 'Dates de naissance connues', 'blue'),
-      metric('Genre non renseigné', withAge.filter((item) => item.gender === 'Non renseigné').length, 'Aucune extrapolation', 'orange'),
+      { ...metric('Âge moyen', average === null ? '—' : `${formatNumber(average, 1)} ans`, 'Dates de naissance connues', 'blue'), numericValue: average },
+      metric('Genre non renseigné', missingGender, 'Aucune extrapolation', 'orange'),
     ],
     charts: [{
       title: 'Pyramide des âges', kind: 'bar', labels: groups.map((group) => group.label), series: [
@@ -1166,14 +1209,18 @@ function buildAgeContent(snapshot: QhseReportSnapshot): QhseReportContent {
 function buildManagementContent(snapshot: QhseReportSnapshot): QhseReportContent {
   const at = scopeEnd(snapshot.scope);
   const contracts = snapshot.people.flatMap((person) => getPersonEmploymentPeriods(person).map((period) => ({ person, period })));
-  const people = contracts.filter(({ period }) => period.hiredOn <= at && (!period.departedOn || period.departedOn > at))
-    .map(({ person, period }) => ({ ...person, hiredOn: period.hiredOn, contractType: period.contractType }));
+  const people = snapshot.people.flatMap((person) => {
+    const active = getPersonEmploymentPeriods(person).find((period) => period.hiredOn <= at && (!period.departedOn || period.departedOn > at));
+    return active ? [{ ...person, hiredOn: active.hiredOn, contractType: active.contractType }] : [];
+  });
+  const categories = people.map(getHrPopulationCategory);
+  const population = (category: typeof categories[number]) => categories.filter((item) => item === category).length;
   const hires = contracts.filter(({ period }) => inScope(period.hiredOn, snapshot.scope) && period.hiredOn <= at);
   const departures = contracts.filter(({ period }) => inScope(period.departedOn, snapshot.scope) && period.departedOn <= at);
   return {
     summary: `Vue management de l’effectif au ${formatDate(scopeEnd(snapshot.scope))}.`,
     metrics: [
-      metric('Effectif', people.length, `${people.filter((p) => !normalize(p.gradeLabel).includes('sedentaire')).length} marins · ${people.filter((p) => normalize(p.gradeLabel).includes('sedentaire')).length} sédentaires (grade RH)`, 'blue'),
+      metric('Effectif', people.length, `Sédentaires ${population('sedentary')} · Navigants ${population('seafarer')} · Stagiaires ${population('trainee')}`, 'blue'),
       metric('Entrées', hires.length, `Période ${scopeYears(snapshot.scope).join(', ')}`, 'green'),
       metric('Sorties', departures.length, `Période ${scopeYears(snapshot.scope).join(', ')}`, 'orange'),
       metric('Fonctions', new Set(people.map((person) => person.functionLabel).filter(Boolean)).size, 'Fonctions distinctes', 'blue'),
@@ -1331,6 +1378,7 @@ export function buildQhseReportContent(report: QhseReportDefinition, input: Qhse
     case 'hse-audit-deviations-lems': content = buildAuditDeviationsContent(snapshot); break;
     case 'documents-list': content = buildDocumentsContent(snapshot); break;
     case 'consumption': content = buildConsumptionContent(snapshot, options); break;
+    case 'kpi-processes':
     case 'home-radar':
     case 'hr-brevets':
     case 'training-plan': content = { summary: '', metrics: [], charts: [], tables: [], notes: [], sources: [] }; break;
@@ -1339,7 +1387,7 @@ export function buildQhseReportContent(report: QhseReportDefinition, input: Qhse
   content.charts = content.charts.map((chart) => applyQhseChartOptions(chart, options));
   if (['hr-management', 'hr-age-pyramid', 'training-plan'].includes(report.id) && (scopeVesselIds(snapshot.scope).length || scopeProjectIds(snapshot.scope).length)) {
     content.notes.push(unavailable('Périmètre RH documenté', 'Les personnes sont sélectionnées uniquement via leurs affectations dans le registre d’exposition HSE de la période. Les personnes sans affectation ne peuvent pas être ventilées par navire/projet ; sélectionner tous les navires et projets pour le bilan entreprise.'));
-    if (!snapshot.people.length) content.metrics = content.metrics.map((m) => ({ ...m, value: '—', detail: 'Aucune affectation RH documentée' }));
+    if (!snapshot.people.length) content.metrics = content.metrics.map((m) => ({ ...m, value: '—', numericValue: null, detail: 'Aucune affectation RH documentée' }));
   }
   if (report.id === 'social-governance' && (scopeVesselIds(snapshot.scope).length || scopeProjectIds(snapshot.scope).length)) {
     content.notes.push(unavailable('Périmètre entreprise', 'Les réponses d’entretien et signalements confidentiels sont agrégés au niveau de l’entreprise ; les filtres navire et projet ne sont pas appliqués à cet indicateur.'));

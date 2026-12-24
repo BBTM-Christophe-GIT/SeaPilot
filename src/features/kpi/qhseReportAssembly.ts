@@ -3,8 +3,18 @@ import type { QhseReportDefinition } from './qhseReportCatalog';
 import type { QhseReportOptions, QhseReportSnapshot } from './qhseReportData';
 import { buildQhseReportPdf } from './qhseReportPdf';
 
-export interface PreparedQhsePage { id: string; reportId: string; reportTitle: string; sourceIndex: number; documentIndex: number; number: number }
+export interface PreparedQhsePage { id: string; reportId: string; reportTitle: string; processTitle?: string; sourceIndex: number; documentIndex: number; number: number }
 export interface PreparedQhseReport { radar?: QhseReportSnapshot['radar']; pages: PreparedQhsePage[]; documents: Uint8Array[]; indexContext?: { report: QhseReportDefinition; snapshot: QhseReportSnapshot; options: QhseReportOptions } }
+
+function contentsRows(pages: PreparedQhsePage[], options: QhseReportOptions) {
+  const seen = new Set<string>();
+  return pages.flatMap((page, index) => {
+    if (page.reportId === 'menu') return [];
+    if (!page.processTitle && seen.has(page.reportId) && !options.pageTitles?.[page.id]?.trim()) return [];
+    seen.add(page.reportId);
+    return [{ title: page.reportTitle, page: index + 1 }];
+  });
+}
 
 export async function prepareQhseReport(
   reports: readonly QhseReportDefinition[], snapshot: QhseReportSnapshot, options: QhseReportOptions,
@@ -12,17 +22,41 @@ export async function prepareQhseReport(
 ): Promise<PreparedQhseReport> {
   const { PDFDocument } = await import('pdf-lib');
   const prepared: PreparedQhseReport = { pages: [], documents: [], radar: snapshot.radar };
-  for (const [documentIndex, report] of reports.entries()) {
-    if (report.id === 'menu') prepared.indexContext = { report, snapshot, options };
-    const blob = await buildQhseReportPdf(report, snapshot, { ...options, omitPageNumbers: true });
+  // Lay out the index last. Its size depends on the number of process sheets, including continuations.
+  const order = Array.from(reports.entries()).sort(([, a], [, b]) => Number(a.id === 'menu') - Number(b.id === 'menu'));
+  for (const [step, [documentIndex, report]] of order.entries()) {
+    const processTitles: string[] = [];
+    let previous = '';
+    let part = 0;
+    const print: QhseReportOptions = { ...options, omitPageNumbers: true };
+    if (report.id === 'kpi-processes') {
+      print.onKpiPage = (index, label) => {
+        part = previous === label ? part + 1 : 1;
+        previous = label;
+        processTitles[index] = part > 1 ? `${label} · suite ${part}` : label;
+        options.onKpiPage?.(index, label);
+      };
+    }
+    if (report.id === 'menu') {
+      prepared.indexContext = { report, snapshot, options };
+      print.contents = contentsRows(prepared.pages, options).map(({ title, page }) => ({
+        title, page: page + Number(prepared.pages[page - 1].documentIndex > documentIndex),
+      }));
+    }
+    const blob = await buildQhseReportPdf(report, snapshot, print);
     const bytes = new Uint8Array(await blob.arrayBuffer());
     const doc = await PDFDocument.load(bytes);
-    prepared.documents.push(bytes);
+    prepared.documents[documentIndex] = bytes;
     for (let sourceIndex = 0; sourceIndex < doc.getPageCount(); sourceIndex++) {
-      prepared.pages.push({ id: `${report.id}:${sourceIndex}`, reportId: report.id, reportTitle: qhsePageTitle(report, sourceIndex, options), sourceIndex, documentIndex, number: prepared.pages.length + 1 });
+      const id = `${report.id}:${sourceIndex}`;
+      const processTitle = processTitles[sourceIndex];
+      const reportTitle = options.pageTitles?.[id]?.trim() || processTitle || report.title;
+      prepared.pages.push({ id, reportId: report.id, reportTitle, processTitle, sourceIndex, documentIndex, number: prepared.pages.length + 1 });
     }
-    progress?.(documentIndex + 1, reports.length);
+    progress?.(step + 1, reports.length);
   }
+  prepared.pages.sort((a, b) => a.documentIndex - b.documentIndex);
+  prepared.pages.forEach((page, i) => { page.number = i + 1; });
   return prepared;
 }
 
@@ -38,25 +72,37 @@ export async function composeQhseReport(prepared: PreparedQhseReport, selectedId
   const indexPage = pages.find((page) => page.reportId === 'menu');
   if (indexPage && prepared.indexContext) {
     const { report, snapshot, options } = prepared.indexContext;
-    const seen = new Set<string>();
-    const contents = pages.flatMap((page, index) => {
-      if (page.reportId === 'menu' || (seen.has(page.reportId) && !options.pageTitles?.[page.id]?.trim())) return [];
-      seen.add(page.reportId); return [{ title: page.reportTitle, page: index + 1 }];
-    });
-    const buildIndex = async (rows: typeof contents) => {
-      const blob = await buildQhseReportPdf(report, snapshot, { ...options, omitPageNumbers: true, contents: rows });
-      return PDFDocument.load(await blob.arrayBuffer());
-    };
-    const index = await buildIndex(contents);
-    // Keep the advertised physical page count even when every page of a long report is renamed.
-    if (index.getPageCount() > 1) {
-      seen.clear();
-      sources[indexPage.documentIndex] = await buildIndex(contents.filter(({ page }) => {
-        const { reportId } = pages[page - 1];
-        if (seen.has(reportId)) return false;
-        seen.add(reportId);
-        return true;
-      }));
+    const contents = contentsRows(pages, options);
+    const blob = await buildQhseReportPdf(report, snapshot, { ...options, omitPageNumbers: true, contents });
+    const index = await PDFDocument.load(await blob.arrayBuffer());
+    const sheetCount = sources[indexPage.documentIndex].getPageCount();
+    if (index.getPageCount() < sheetCount) {
+      // Fewer entries after exclusions. Redistribute them across the physical index
+      // pages already offered in the picker so that page IDs and numbers stay stable.
+      const buildSheet = async (rows: typeof contents, i: number) => {
+        const pageTitles = { 'menu:0': qhsePageTitle(report, i, options) };
+        const sheet = await buildQhseReportPdf(report, snapshot, { ...options, omitPageNumbers: true, pageTitles, contents: rows });
+        return PDFDocument.load(await sheet.arrayBuffer());
+      };
+      let spread = await PDFDocument.create();
+      for (let i = 0; i < sheetCount; i++) {
+        const rows = contents.slice(Math.ceil(i * contents.length / sheetCount), Math.ceil((i + 1) * contents.length / sheetCount));
+        const source = await buildSheet(rows, i);
+        if (source.getPageCount() > 1) {
+          // A run of long labels may overflow an equal-size group. Keep the fully
+          // paginated index in that case, with any spare selected sheets at the end.
+          spread = index;
+          while (spread.getPageCount() < sheetCount) {
+            const empty = await buildSheet([], spread.getPageCount());
+            const [sheet] = await spread.copyPages(empty, [0]);
+            spread.addPage(sheet);
+          }
+          break;
+        }
+        const [copy] = await spread.copyPages(source, [0]);
+        spread.addPage(copy);
+      }
+      sources[indexPage.documentIndex] = spread;
     } else sources[indexPage.documentIndex] = index;
   }
   for (const [index, page] of pages.entries()) {
