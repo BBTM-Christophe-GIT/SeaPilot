@@ -6,6 +6,7 @@ import { rozelExtinguishers } from '../workPermits/models/rozelSafety';
 
 type Scope = 'equipment' | 'room' | 'group';
 export interface LsaLocation {
+  original?: ShipFocus;
   scope: Scope;
   targets: ShipFocus[];
   note: string;
@@ -104,6 +105,9 @@ export const lsaPlans = new Map([
   ['GOURY', '568-10-06 B'], ['LANDEMER', '6105-570-00-001 B'],
   ['LE ROZEL', '6103-1600 F'], ['SUROIT', '518503-570-001 B'],
   ['ILE DE FRANCE', '105 A'],
+  ['KROKDUR', 'KDR · 01/07/2023'], ['HIRONDELLE DE LA MANCHE', 'Brochure BBTM · 2026'],
+  ['HOLENN EUSA', 'Brochure BBTM · 2023'],
+  ['BBTM TENDER 1', 'Fiche et photographie de flotte BBTM'],
 ]);
 
 function matchLocation(vessel: string, kind: string, note: string, model: string): LsaLocation | undefined {
@@ -195,7 +199,7 @@ export function lsaLocations(vessel: { id: number; name: string }, items: LsaIte
     const location = matchLocation(name, fold(label), fold(item.notes), fold(item.model));
     if (!location) continue;
     result.set(item.id, location);
-    if (location.scope === 'equipment') {
+    if (location.scope === 'equipment' || location.extinguisherSlots) {
       const key = focusName(location.targets[0]);
       unique.set(key, [...(unique.get(key) ?? []), item.id]);
     }
@@ -210,7 +214,7 @@ export function lsaLocations(vessel: { id: number; name: string }, items: LsaIte
     const positions = item.plan_positions;
     const location = result.get(item.id);
     if (positions.item) {
-      result.set(item.id, single(positions.item));
+      result.set(item.id, { ...single(positions.item), original: location?.scope === 'equipment' ? location.targets[0] : undefined });
     } else if (location?.extinguisherSlots) {
       location.targets = location.targets.map((target, index) => positions['ext-' + index] ?? target);
     } else if (name === 'LE ROZEL') {

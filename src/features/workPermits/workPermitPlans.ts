@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { planPoint, shipLoader, type ShipHit, type ShipPin } from './vesselPlans';
+import { exteriorOnly, planPoint, shipLoader, type ShipHit, type ShipPin } from './vesselPlans';
 import type { EventLocation, PlanPoint } from './workPermitQueries';
 
 export function pointFields(hit?: ShipHit) {
@@ -13,7 +13,8 @@ export function usePlanPlacement(name: string) {
   const [unavailable, setUnavailable] = useState(false);
   return {
     onUnavailable: () => setUnavailable(true),
-    requiresPoint: !!shipLoader(name) && !unavailable,
+    // On the new exterior-only models a location entered as text is still sufficient.
+    requiresPoint: !!shipLoader(name) && !unavailable && !exteriorOnly(name),
   };
 }
 

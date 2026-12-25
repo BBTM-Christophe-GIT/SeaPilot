@@ -1,13 +1,17 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AppDialog } from '../../components/AppDialog';
 import { VesselPlan } from '../workPermits/VesselPlan';
 import type { ShipHit, ShipPlacement } from '../workPermits/vesselPlans';
 import { rozelExtinguishers } from '../workPermits/models/rozelSafety';
 import { fleetCatalogName } from '../fleet/fleetDisplay';
-import type { LsaItem } from './lsaModel';
+import type { LsaItem, LsaCatalog } from './lsaModel';
+import { itemModel, lsaObjects } from './lsaEquipment';
+import { lsaModels } from './lsaModels';
+import { exteriorOnly } from '../workPermits/vesselPlans';
 import { findLsaTarget, focusName, lsaPlans, sameLsaFocus, type LsaLocation } from './lsaLocations';
 
 interface Props {
+  catalog?: LsaCatalog;
   vessel: string;
   items: LsaItem[];
   locations: Map<number, LsaLocation>;
@@ -19,7 +23,7 @@ interface Props {
 
 const scopeLabel = { equipment: 'Équipement identifié', room: 'Zone indiquée', group: 'Repères du groupe' };
 
-export function LsaPlanDialog({ vessel, items, locations, initial, onClose, onOpenItem, onSave }: Props) {
+export function LsaPlanDialog({ vessel, items, locations, initial, onClose, onOpenItem, onSave, catalog }: Props) {
   const [selection, setSelection] = useState(initial);
   const [message, setMessage] = useState('');
   const [notice, setNotice] = useState('');
@@ -32,6 +36,8 @@ export function LsaPlanDialog({ vessel, items, locations, initial, onClose, onOp
   const focus = location?.targets[selection.index];
   const editing = !!onSave && mode !== 'view';
   const placing = editing && mode === 'place';
+  const equipment = useMemo(() => lsaObjects(items, locations, catalog,
+    placing && candidate ? { ...selection, hit: candidate } : undefined), [items, locations, catalog, placing, candidate, selection]);
   if (!item) return null;
   const name = fleetCatalogName(vessel);
   const related = focus ? items.filter(row => locations.get(row.id)?.targets.some(t => sameLsaFocus(t, focus))) : [];
@@ -81,6 +87,7 @@ export function LsaPlanDialog({ vessel, items, locations, initial, onClose, onOp
         </select>
       </label>}
       <div className="lsa-plan-caption" aria-live="polite">
+        <p>Modèle 3D · {lsaModels[itemModel(item, catalog, location?.extinguisherSlots?.[selection.index])]}</p>
         {location && focus ? <>
           <strong>{manual ? 'Position administrateur' : scopeLabel[location.scope]} · {focusName(focus)}</strong>
           {location.scope === 'room' && <p>Le repère situe le local. La fixation précise reste à confirmer.</p>}
@@ -92,7 +99,7 @@ export function LsaPlanDialog({ vessel, items, locations, initial, onClose, onOp
         {message && <p>{message} <button type="button" className="secondary-button" onClick={() => setMessage('')}>Garder la sélection précédente</button></p>}
         {notice && <p>{notice}</p>}
         {placing && <p>{candidate ? 'Nouvelle position · ' + candidate.name + '.' : 'Sélectionnez un point sur la maquette.'}
-          {' '}Seul le repère sélectionné sur cette fiche sera modifié.</p>}
+          {' '}Seul le modèle sélectionné sera déplacé.</p>}
         {editing && mode === 'reset' && <p>Retirer ce positionnement manuel ? Le repère du plan sera rétabli s’il existe. La fiche restera dans le registre.</p>}
       </div>
       {onSave && !editing && !message && <div className="lsa-plan-actions">
@@ -102,17 +109,17 @@ export function LsaPlanDialog({ vessel, items, locations, initial, onClose, onOp
         {manual && <button type="button" className="secondary-button" onClick={() => { setNotice(''); setMode('reset'); }}>Retirer la position manuelle</button>}
       </div>}
       {error && <p role="alert" className="lifting-error">{error}</p>}
-      {(focus || placing) && <VesselPlan name={vessel} focus={focus} zones={[]} placing={placing}
+      {(focus || placing) && <VesselPlan name={vessel} focus={focus} zones={[]} placing={placing} equipment={equipment}
         pins={placing && candidate ? [{ ...candidate, id: 'lsa-new', label: 'Nouvelle position', selected: true }] : []}
         onClearPlacement={placing && !busy ? () => setCandidate(undefined) : undefined}
         onPoint={placing && !busy ? hit => { setCandidate(hit); setError(''); } : undefined}
         onInspect={editing ? undefined : (hit) => {
           setNotice('');
-          const match = findLsaTarget(locations, hit, selection);
+          const match = hit.equipment ?? findLsaTarget(locations, hit, selection);
           if (match) { select(match.id, match.index); return; }
           setMessage(hit.name + ' · Aucune fiche LSA associée à cette sélection.');
         }} />}
-      <small>{name === 'ILE DE FRANCE' ? 'Plan d’ensemble' : 'Plan de sécurité'} {lsaPlans.get(name)} · Le registre et le plan peuvent décrire des quantités différentes. Vérifiez la dotation à bord.</small>
+      <small>{name === 'ILE DE FRANCE' ? 'Plan d’ensemble' : exteriorOnly(name) ? 'Vue extérieure ·' : 'Plan de sécurité'} {lsaPlans.get(name)} · Le registre et le plan peuvent décrire des quantités différentes. Vérifiez la dotation à bord.</small>
       {!editing && !message && related.length > 1 && <div className="lsa-plan-related">
         <strong>Fiches associées à ce repère ({related.length})</strong>
         {related.map(row => <button key={row.id} type="button" className="secondary-button"

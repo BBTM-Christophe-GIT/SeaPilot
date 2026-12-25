@@ -21,7 +21,8 @@ describe('Plans des évènements QHSE', () => {
   });
 
   it('ne substitue pas une maquette à un navire sans plan', () => {
-    expect(shipLoader('HIRONDELLE DE LA MANCHE')).toBeUndefined();
+    expect(shipLoader('BR71')).toBeUndefined();
+    expect(shipLoader('Navire non répertorié')).toBeUndefined();
     expect(shipLoader('Yard - Le Havre')).toBeDefined();
     expect(shipLoader('YARD DU HAVRE')).toBeDefined();
   });

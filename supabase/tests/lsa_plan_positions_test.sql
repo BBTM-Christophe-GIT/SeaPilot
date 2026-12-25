@@ -11,6 +11,9 @@ declare
   revision timestamptz; prev timestamptz; saved jsonb; before_data jsonb;
   pin jsonb := '{"deck":"main","part":"Pont principal","x":0.44,"y":0.36,"height":3.9}';
   bad jsonb;
+  ships text[] := array['KROKDUR','HIRONDELLE DE LA MANCHE','HOLENN EUSA','BBTM TENDER 1','BR71'];
+  ship_ids bigint[]; item_ids bigint[]; revisions timestamptz[];
+  i integer; ship_id bigint; item_id bigint; item_revision timestamptz;
 begin
   insert into public.companies(code,name) values('lsa-3d-'||gen_random_uuid(),'LSA placement fixture') returning id into company;
   insert into public.companies(code,name) values('lsa-3d-'||gen_random_uuid(),'Other LSA fixture') returning id into other_company;
@@ -20,7 +23,16 @@ begin
     values(company,vessel,'LE ROZEL','Extincteurs','07-4-gmdss') returning id,updated_at into item,revision;
   insert into public.lsa_items(company_id,vessel_id,vessel_name,title,category_key)
     values(other_company,other_vessel,'GOURY','EPIRB','07-4-gmdss') returning id into other_item;
-  select to_jsonb(i)-array['updated_at','plan_positions'] into before_data from public.lsa_items i where i.id=item;
+  select to_jsonb(inv)-array['updated_at','plan_positions'] into before_data from public.lsa_items inv where inv.id=item;
+  for i in 1..cardinality(ships) loop
+    insert into public.vessels(company_id,name,acronym,active,asset_kind)
+      values(company,ships[i],'D3'||i,true,'vessel') returning id into ship_id;
+    insert into public.lsa_items(company_id,vessel_id,vessel_name,title,category_key)
+      values(company,ship_id,ships[i],'EPIRB','07-4-gmdss') returning id,updated_at into item_id,item_revision;
+    ship_ids[i]:=ship_id;
+    item_ids[i]:=item_id;
+    revisions[i]:=item_revision;
+  end loop;
   foreach role_name in array array['admin','direction','armement','capitaine','marin'] loop
     perform set_config('request.jwt.claim.sub','',true);
     perform set_config('request.jwt.claims','{}',true);
@@ -38,6 +50,59 @@ begin
     perform set_config('request.jwt.claim.sub',actor::text,true);
     perform set_config('request.jwt.claims',json_build_object('sub',actor,'role','authenticated')::text,true);
     execute 'set local role authenticated';
+    for i in 1..cardinality(ships) loop
+      ship_id:=ship_ids[i];
+      if ships[i]='BR71' or role_name not in ('admin','direction') then
+        if private.qhse_plan_keys(ship_id) is distinct from array[]::text[] then
+          raise exception 'Unexpected QHSE plan available to % on %',role_name,ships[i];
+        end if;
+      elsif private.qhse_plan_keys(ship_id) is distinct from array['3d-main'] then
+        raise exception 'Unexpected QHSE decks for % on %',role_name,ships[i];
+      end if;
+      if role_name <> 'admin' then
+        begin
+          perform public.save_lsa_plan_position(ship_id,item_ids[i],revisions[i],'item',pin);
+          raise exception 'Non-admin write accepted for % on %',role_name,ships[i];
+        exception when insufficient_privilege then null; end;
+        continue;
+      end if;
+      if ships[i]='BR71' then
+        begin
+          perform public.save_lsa_plan_position(ship_id,item_ids[i],revisions[i],'item',pin);
+          raise exception 'BR71 should remain without a 3D plan';
+        exception when invalid_parameter_value then null; end;
+        continue;
+      end if;
+      foreach bad in array array[pin||'{"deck":"bridge"}',pin||'{"deck":"below"}',pin||'{"height":30.01}',
+                                  pin||'{"height":-5.01}',pin||'{"y":-0.01}',pin||'{"x":1.01}'] loop
+        begin
+          perform public.save_lsa_plan_position(ship_id,item_ids[i],revisions[i],'item',bad);
+          raise exception 'Invalid marker accepted on %',ships[i];
+        exception when invalid_parameter_value then null; end;
+      end loop;
+      saved:=public.save_lsa_plan_position(ship_id,item_ids[i],revisions[i],'item',pin);
+      if saved->'plan_positions' is distinct from jsonb_build_object('item',pin) then
+        raise exception 'Missing LSA placement on %',ships[i];
+      end if;
+      revisions[i]:=(saved->>'updated_at')::timestamptz;
+      insert into public.qhse_events(vessel_id,kind,title,description,occurred_at,zone,plan_key,point_x,point_y,point_height)
+        values(ship_id,'hazard','Avec plan','Essai',current_timestamp,'Pont','3d-main',.44,.36,3.9),
+              (ship_id,'hazard','Manuel','Essai',current_timestamp,'Pont',null,null,null,null);
+      insert into public.qhse_work_permits(vessel_id,title,permit_type,zone,starts_at,plan_key,point_x,point_y,point_height,exclusion_zones)
+        values(ship_id,'Avec plan','point-chaud','Pont',current_timestamp,'3d-main',.44,.36,3.9,
+               '[{"planKey":"3d-main","points":[{"x":0,"y":0},{"x":0.5,"y":0},{"x":0.25,"y":0.5}]}]'),
+              (ship_id,'Manuel','point-chaud','Pont',current_timestamp,null,null,null,null,'[]');
+      begin
+        insert into public.qhse_events(vessel_id,kind,title,description,occurred_at,zone,plan_key,point_x,point_y,point_height)
+          values(ship_id,'hazard','Hors plan','Essai',current_timestamp,'Pont','3d-below',.44,.36,3.9);
+        raise exception 'Unexpected event deck on %',ships[i];
+      exception when insufficient_privilege then null; end;
+      begin
+        insert into public.qhse_work_permits(vessel_id,title,permit_type,zone,starts_at,plan_key,point_x,point_y,point_height)
+          values(ship_id,'Hors plan','point-chaud','Pont',current_timestamp,'3d-below',.44,.36,3.9);
+        raise exception 'Unexpected work permit deck on %',ships[i];
+      exception when check_violation then null; end;
+    end loop;
     if role_name = 'admin' then
       foreach bad in array array[pin-'x',pin||'{"deck":"wh"}',pin||'{"x":2}',pin||'{"height":-300}',pin||'{"y":"0.1"}'] loop
         begin
@@ -69,13 +134,14 @@ begin
         raise exception 'Non-admin reset accepted for %',role_name;
       exception when insufficient_privilege then null; end;
     end if;
-    if not exists (select 1 from public.lsa_items i where id=item and plan_positions=jsonb_build_object('ext-0',pin)
-        and to_jsonb(i)-array['updated_at','plan_positions']=before_data) then
+    if not exists (select 1 from public.lsa_items inv where id=item and plan_positions=jsonb_build_object('ext-0',pin)
+        and to_jsonb(inv)-array['updated_at','plan_positions']=before_data) then
       raise exception 'Missing or altered inventory item for %',role_name;
     end if;
     execute 'reset role';
   end loop;
 end $$;
 select pass('Only the company administrator moves and resets markers, preserving inventory, sibling positions and real read permissions');
+select pass('Single-deck vessels accept main LSA pins and optional QHSE pins on 3d-main only, with no plan for BR71');
 select * from finish();
 rollback;

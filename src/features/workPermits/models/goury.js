@@ -432,14 +432,75 @@ function buildShelter(M) {
   PART('Étrave – chaume d’étrave', 'Mouillage & amarrage', 'shelter'); box(M, 0.5, 0.3, 0.5, 29.9, shdY(29.9) - 0.1, 0, g, M.black);
   return g;
 }
+// Profil COPREXMA 568-10-06 B et vue BBTM de face. L'inclinaison commence
+// au-dessus de l'allège pour garder les passages et points d'appui du pont.
+function bridgeWindows(M, g, outline) {
+  const sill = Y_WD + 1, head = Y_WD + 2.15;
+  // Trois baies de face, dont la baie centrale plus large, et deux par pan coupé.
+  // Les montants latéraux symétriques laissent libres les supports des bouées.
+  const panes = [
+    [0, .25, .50, .75, 1], [0, .25, .54, .75, 1], [0, .50, 1],
+    [0, .27, .73, 1], [0, .50, 1], [0, .25, .46, .75, 1],
+  ];
+  const cube = new THREE.BoxGeometry(1, 1, 1);
+  for (let i = 0; i < panes.length; i++) {
+    const [xa, za] = outline[i], [xb, zb] = outline[i + 1];
+    const length = Math.hypot(xb - xa, zb - za);
+    const nx = (za - zb) / length, nz = (xb - xa) / length;
+    function panel(left, right, bottom, top, depth, material) {
+      // Une face inclinée ne peut pas servir d'appui sur toute sa boîte englobante.
+      const geometry = new THREE.BufferGeometry().copy(cube);
+      const pos = geometry.attributes.position;
+      for (let j = 0; j < pos.count; j++) {
+        const t = pos.getX(j) < 0 ? left : right;
+        const y = pos.getY(j) < 0 ? bottom : top;
+        const flare = Math.min(1, (y - sill) / (head - sill));
+        const x = xa + t * (xb - xa), z = za + t * (zb - za);
+        const offset = pos.getZ(j) * depth;
+        pos.setXYZ(j, x + (x - 18.45) * 0.09 * flare + nx * offset, y,
+          z * (1 + 0.035 * flare) + nz * offset);
+      }
+      geometry.computeVertexNormals();
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.castShadow = mesh.receiveShadow = true;
+      g.add(mesh);
+    }
+    const edges = panes[i];
+    const half = .055 / length;
+    PART('Timonerie – vitrage', 'Fenêtres & portes', 'wh');
+    for (let k = 1; k < edges.length; k++) panel(edges[k - 1] + half, edges[k] - half, sill, head, .05, M.glass);
+    PART('Timonerie – montants & bandeau haut', 'Structure', 'wh');
+    edges.forEach(t => panel(Math.max(0, t - half), Math.min(1, t + half), sill, head, .115, M.white));
+    panel(0, 1, head, Y_WD + 2.4, .14, M.white);
+  }
+}
+
 function buildBridge(M) {
   const g = new PartGroup(), y = Y_WD, h = 2.4;
   // timonerie : plan avec pans coupés à l'avant
-  const P = [[16.2, -3.45], [16.2, 3.45], [20.4, 3.45], [21.6, 2.25], [21.6, -2.25], [20.4, -3.45], [16.2, -3.45]];
+  const P = [[16.2, -3.45], [16.2, 3.45], [21.12, 3.45], [21.6, 1.55], [21.6, -1.55], [21.12, -3.45], [16.2, -3.45]];
   PART('Timonerie – parois pleines', 'Structure', 'wh'); for (let i = 0; i < P.length - 1; i++) wallSeg(g, M.white, P[i], P[i + 1], y, y + 1.0, 0.14, i === 1 ? [] : (i === 0 ? [[1.2, 2.2, y, y + 1.0]] : (i === 4 ? [] : (i === 5 ? [[0.8, 1.8, y, y + 1.0]] : []))));
-  PART('Timonerie – vitrage', 'Fenêtres & portes', 'wh'); for (let i = 0; i < P.length - 1; i++) wallSeg(g, M.glass, P[i], P[i + 1], y + 1.0, y + 2.15, 0.06, []);
-  PART('Timonerie – montants & bandeau haut', 'Structure', 'wh'); for (let i = 0; i < P.length - 1; i++) wallSeg(g, M.white, P[i], P[i + 1], y + 2.15, y + 2.4, 0.16, []);
-  PART('Timonerie – toit', 'Structure', 'wh'); extrude([[16.0, -3.65], [16.0, 3.65], [20.5, 3.65], [21.9, 2.35], [21.9, -2.35], [20.5, -3.65]], y + h, 0.14, M.orangeL, g);
+  bridgeWindows(M, g, P);
+  PART('Timonerie – toit', 'Structure', 'wh');
+  const roof = [[15.8, -3.8], [15.8, 3.8], [21.55, 3.8], [22.1, 1.7], [22.1, -1.7], [21.55, -3.8]];
+  const cap = extrude(roof, y + h, Y_WR + 0.14 - y - h, M.orangeL, g);
+  const top = cap.geometry.attributes.position;
+  for (let i = 0; i < top.count; i++) {
+    if (top.getY(i) > .01) top.setXYZ(i, 19 + (top.getX(i) - 19) * .93, top.getY(i), top.getZ(i) * .94);
+  }
+  cap.geometry.computeVertexNormals();
+  PART('Garde-corps du toit de timonerie', 'Structure', 'wh');
+  const rail = roof.map(([x, z]) => [19 + (x - 19) * .9, z * .92]);
+  // Réserver à l'arrière les deux dégagements des radeaux existants.
+  rail.forEach(([x, z], i) => {
+    const [endX, endZ] = rail[(i + 1) % rail.length];
+    if (i === 0) return;
+    const count = Math.ceil(Math.hypot(x - endX, z - endZ) / 1.55);
+    const base = Y_WR + .14;
+    for (let k = 0; k < count; k++) cyl(M, .02, .87, x + (endX - x) * k / count, base, z + (endZ - z) * k / count, g, M.white);
+    if (i === rail.length - 1) cyl(M, .02, .87, endX, base, endZ, g, M.white);
+    for (const height of [.44, .87]) beam(M, [x, base + height, z], [endX, base + height, endZ], .022, M.white, g);
+  });
   PART('Porte de la timonerie bâbord', 'Fenêtres & portes', 'wh'); box(M, 0.9, 1.9, 0.06, 16.5 + 0.0, y, -3.45, g, M.glass);
   // poste de conduite
   PART('Console de navigation (avant)', 'Timonerie – poste de conduite', 'wh'); box(M, 0.9, 1.0, 4.4, 20.7, y, 0, g, M.dark); [-1.5, -0.5, 0.5, 1.5].forEach((z, i) => { const s = box(M, 0.05, 0.5, 0.75, 20.55, y + 1.0 + (i % 2) * 0.02, z, g, M.screen); s.rotation.z = -0.35; });
@@ -447,16 +508,48 @@ function buildBridge(M) {
   PART('Siège de veille', 'Timonerie – poste de conduite', 'wh'); [-1.6, 1.6].forEach(z => { cyl(M, 0.08, 0.5, 19.5, y, z, g, M.steel, 12); box(M, 0.5, 0.12, 0.5, 19.5, y + 0.5, z, g, M.cushion); });
   PART('Table à cartes', 'Mobilier', 'wh'); box(M, 1.6, 0.9, 0.9, 17.2, y, 2.8, g, M.wood);
   PART('Pupitre de commandes de pont (arrière)', 'Timonerie – poste de conduite', 'wh'); box(M, 0.6, 1.0, 2.2, 16.9, y, -1.2, g, M.dark); [-1.9, -0.5].forEach(z => { const s = box(M, 0.05, 0.4, 0.6, 17.05, y + 1.0, z, g, M.screen); s.rotation.z = 0.3; });
-  PART('Essuie-glaces', 'Timonerie – poste de conduite', 'wh'); [-1.6, -0.5, 0.5, 1.6].forEach(z => beam(M, [21.55, y + 1.1, z - 0.2], [21.55, y + 1.9, z + 0.3], 0.012, M.black, g));
+  PART('Essuie-glaces', 'Timonerie – poste de conduite', 'wh'); [-1.1, -0.35, 0.35, 1.1].forEach(z => beam(M, [21.67, y + 1.1, z - 0.2], [21.87, y + 1.9, z + 0.3], 0.012, M.black, g));
   // toit de timonerie : radars, mât, projecteurs
   return g;
 }
 function buildMast(M) {
   const g = new PartGroup(), y0 = Y_WR + 0.14; g.userData = {};
-  PART('Mât de signalisation', 'Électronique & navigation', 'wh'); cyl(M, 0.14, 5.4, 18.2, y0, 0, g, M.white, 14); beam(M, [18.2, y0 + 5.4, 0], [17.1, y0 - 0.05, 1.9], 0.05, M.white, g); beam(M, [18.2, y0 + 5.4, 0], [17.1, y0 - 0.05, -1.9], 0.05, M.white, g); box(M, 1.2, 0.05, 1.4, 18.2, y0 + 1.6, 0, g, M.steel); box(M, 1.0, 0.05, 1.2, 18.2, y0 + 3.2, 0, g, M.steel);
-  PART('Radar à antenne ouverte n°1 (bande X)', 'Électronique & navigation', 'wh'); { const a = new PartGroup(); a.position.set(18.2, y0 + 1.75, 0); cyl(M, 0.1, 0.25, 0, 0, 0, a, M.dark, 12); box(M, 0.08, 0.14, 2.0, 0, 0.25, 0, a, M.white); g.add(a); g.userData.radar = a; }
-  PART('Radar à antenne ouverte n°2 (bande S)', 'Électronique & navigation', 'wh'); { const a = new PartGroup(); a.position.set(18.2, y0 + 3.35, 0); cyl(M, 0.1, 0.25, 0, 0, 0, a, M.dark, 12); box(M, 0.08, 0.14, 2.4, 0, 0.25, 0, a, M.white); g.add(a); g.userData.radar2 = a; }
-  PART('Projecteurs & feux de mât', 'Électronique & navigation', 'wh'); [-1, 1].forEach(s => { box(M, 0.25, 0.25, 0.3, 18.2, y0 + 5.1, s * 0.25, g, M.yellow); }); cyl(M, 0.05, 0.5, 18.2, y0 + 5.4, 0, g, M.white, 10);
+  // Le mât est incliné vers la poupe. Les deux antennes ouvertes sont
+  // déportées vers l'avant du fût, à deux niveaux distincts sur le profil.
+  const mastX = rise => 17.95 - .18 * rise;
+  PART('Mât de signalisation', 'Électronique & navigation', 'wh');
+  const mast = extrude([[17.55, -.3], [18.35, -.3], [18.35, .3], [17.55, .3]], y0, 5.4, M.white, g);
+  const position = mast.geometry.attributes.position;
+  for (let i = 0; i < position.count; i++) {
+    const rise = position.getY(i), taper = 1 - .12 * rise;
+    position.setXYZ(i, mastX(rise) + (position.getX(i) - mastX(0)) * taper, rise, position.getZ(i) * taper);
+  }
+  mast.geometry.computeVertexNormals();
+  for (const z of [-1.6, 1.6]) beam(M, [mastX(3.2), y0 + 3.2, 0], [18.1, y0, z], .045, M.white, g);
+  for (const [rise, reach, span, name, key] of [
+    [1.05, 18.97, 2.0, 'Radar à antenne ouverte n°1 (bande X)', 'radar'],
+    [1.97, 19.04, 2.4, 'Radar à antenne ouverte n°2 (bande S)', 'radar2'],
+  ]) {
+    const foot = mastX(rise);
+    box(M, reach - foot + .22, .09, .6, (foot + reach + .22) / 2, y0 + rise, 0, g, M.white);
+    beam(M, [mastX(rise - .55), y0 + rise - .55, 0], [reach, y0 + rise, 0], .065, M.white, g);
+    PART(name, 'Électronique & navigation', 'wh');
+    const antenna = new PartGroup();
+    antenna.position.set(reach, y0 + rise + .09, 0);
+    cyl(M, .13, .25, 0, 0, 0, antenna, M.dark);
+    box(M, .09, .14, span, 0, .25, 0, antenna, M.white);
+    g.add(antenna);
+    g.userData[key] = antenna;
+    PART('Mât de signalisation', 'Électronique & navigation', 'wh');
+  }
+  PART('Projecteurs & feux de mât', 'Électronique & navigation', 'wh');
+  for (const rise of [3.25, 4.35, 5.35]) {
+    const x = mastX(rise);
+    beam(M, [x, y0 + rise, 0], [x + .42, y0 + rise, 0], .035, M.white, g);
+    cyl(M, .09, .17, x + .42, y0 + rise, 0, g, M.black);
+    cyl(M, .095, .08, x + .42, y0 + rise + .05, 0, g, M.yellow);
+  }
+  cyl(M, .04, .5, mastX(5.4), y0 + 5.4, 0, g, M.white);
   PART('Antenne fouet', 'Électronique & navigation', 'wh'); beam(M, [16.6, y0, -3.2], [16.6, y0 + 3.4, -3.2], 0.015, M.dark, g); beam(M, [16.8, y0, 3.2], [16.8, y0 + 3.0, 3.2], 0.015, M.dark, g);
   PART('Cheminée de ventilation de timonerie', 'Structure', 'wh'); cyl(M, 0.3, 1.0, 20.3, y0, 2.6, g, M.white, 16); cyl(M, 0.34, 0.1, 20.3, y0 + 1.0, 2.6, g, M.dark, 16);
   PART('Projecteur de recherche', 'Électronique & navigation', 'wh'); box(M, 0.35, 0.5, 0.35, 20.9, y0, 0, g, M.white); box(M, 0.4, 0.4, 0.5, 20.9, y0 + 0.5, 0, g, M.yellow);

@@ -262,7 +262,7 @@ export function WorkPermitsPage() {
               <h2>{fleetDisplayName(site)}</h2>
               <span className="work-permits-map-legend">{filtered.length} déclaration{filtered.length > 1 ? 's' : ''} · {activePermits.filter(onSite).length} permis en cours</span>
             </div>
-            <QhsePlan key={site.id + ':' + (selectedId ?? '')} name={site.name} selectedId={selectedId} selection={selection} onPrepare={setSelection}
+            <QhsePlan key={site.id + ':' + (selectedId ?? '')} vesselId={site.id} name={site.name} selectedId={selectedId} selection={selection} onPrepare={setSelection}
               records={[...mappedPermits, ...filtered]} zones={mappedPermits.flatMap((item) => item.exclusion_zones)}
               onSelect={(id) => {
                 const permit = mappedPermits.find((item) => item.id === id);

@@ -5,7 +5,7 @@ import { todayLocal } from '../lifting/liftingModel';
 import { LSA_DEFAULT_DESIGNATIONS, blankLsaDraft, lsaTypeKey, numberedLsaTitle, type LsaCatalog, type LsaItem } from './lsaModel';
 
 // Synthetic inventory only: production records and files are never bundled in previews.
-export function createLsaPreviewClient(): SupabaseClient {
+export function createLsaPreviewClient(showcase = false): SupabaseClient {
   const vessels = demoFleetVessels.filter((vessel) => !vessel.name.startsWith('YARD'));
   const stamp = () => new Date().toISOString();
   const dateAt = (days: number) => {
@@ -30,6 +30,28 @@ export function createLsaPreviewClient(): SupabaseClient {
       file_name: null, storage_bucket: null, storage_path: null, file_url: null, source_label: 'Démonstration', updated_at: stamp(),
     };
   }));
+  if (showcase) {
+    for (const row of items.filter(item => item.designation_id === 2)) {
+      function add(title: string, model = '', notes = '', designation: number | null = null, number = 1) {
+        const label = numberedLsaTitle(title, number);
+        items.push({ ...row, id: 95000 + items.length, plan_positions: {}, designation_id: designation,
+          title: label, document_title: label, item_number: number, model, notes,
+          category_label: designation || title === 'Radeau de survie' ? 'Survie' : 'Incendie',
+          category_key: designation || title === 'Radeau de survie' ? lsaTypeKey(3) : 'incendie' });
+      }
+      if (row.vessel_name === 'LE ROZEL') {
+        add('Extincteurs', '', 'Ensemble de l’extinction portatif');
+        add('Radeau de survie', '', '', null, 1);
+        add('Radeau de survie', '', '', null, 2);
+      }
+      if (row.vessel_name === 'LANDEMER') {
+        add('Feu à retournement', '', '', 22);
+        const units = [['CO₂ 2 kg','passerelle'], ['Poudre 6 kg','passerelle'], ['CO₂ 2 kg','cuisine'],
+          ['Mousse 6 l','cabine avant'], ['CO₂ 5 kg','machine'], ['Poudre 9 kg','machine']];
+        units.forEach(([model, room], i) => add('Extincteurs', model, 'Extincteur ' + room, null, i+1));
+      }
+    }
+  }
   const counters = new Map(items.map((item) => [`${item.vessel_id}:${item.designation_id}`, item.item_number!]));
   return {
     from: (table: string) => {

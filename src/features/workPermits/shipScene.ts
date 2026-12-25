@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { createLsaLayer } from '../lsa/lsaLayer';
+import type { LsaObject } from '../lsa/lsaEquipment';
 import { planPoint, shipPosition, type Deck, type ShipFocus, type ShipHit, type ShipModel, type ShipPin } from './vesselPlans';
 
 export function locateShipFocus(meshes: THREE.Mesh[], levels: Deck[], focus: ShipFocus): ShipHit | undefined {
@@ -13,7 +15,9 @@ export function locateShipFocus(meshes: THREE.Mesh[], levels: Deck[], focus: Shi
     name: focus.zone, key, point: planPoint(focus.x, focus.z), height: level.draw?.(focus.x) ?? level.y,
   };
   // The main volume precedes the decals and smaller fittings of the same part.
-  const mesh = meshes.find(node => node.userData.part?.deck === level.key && node.userData.part.name === focus.part);
+  const lamp = focus.part === 'Bouée avec lampe à éclat (tribord)';
+  const mesh = meshes.find(node => node.userData.part?.deck === level.key && node.userData.part.name === focus.part
+    && (!lamp || node.geometry.type === 'CylinderGeometry'));
   if (!mesh) return;
   const { x, y, z } = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
   return { name: focus.part, key, point: planPoint(x, z), height: y };
@@ -69,6 +73,9 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
     if (object.userData.coveredPart) cover = object;
     if (object instanceof THREE.Mesh) meshes.push(object);
   });
+  const layer = createLsaLayer(meshes, levels);
+  scene.add(layer.root);
+  let placing = false;
   let active: Deck | undefined;
   let markers: { element: HTMLElement; position: THREE.Vector3 }[] = [];
   let frame = 0;
@@ -87,7 +94,7 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
   }
   function view(top = false) {
     const target = center.clone();
-    const quay = levels.length === 1;
+    const quay = model.quay;
     const direction = top ? new THREE.Vector3(0, 1, .001)
       : quay ? new THREE.Vector3(-.65, .68, 1)
       : active ? new THREE.Vector3(.26, 1.65, 1) : new THREE.Vector3(.58, .62, 1);
@@ -133,13 +140,21 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
     const box = canvas.getBoundingClientRect();
     pickAt((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
   }
+  function visibleHit({ object, point }: THREE.Intersection) {
+    for (let node: THREE.Object3D | null = object; node; node = node.parent) if (!node.visible) return false;
+    return point.y <= section.constant;
+  }
   function pickAt(x: number, y: number) {
     ray.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), camera);
-    const hit = ray.intersectObjects(meshes, false).find(({ object, point }) => {
-      for (let node: THREE.Object3D | null = object; node; node = node.parent) if (!node.visible) return false;
-      return point.y <= section.constant;
-    });
+    const targets = placing || !layer.root.children.length ? meshes : [...meshes, ...layer.root.children];
+    const hit = ray.intersectObjects(targets, false).find(visibleHit);
     if (!hit) return onMiss();
+    if (placing && hit.object.userData.sharedRaft) {
+      const { name, deck } = hit.object.userData.part;
+      return onPick(hitAt(hit.object.position, name, deck));
+    }
+    const equipment = layer.hit(hit.object);
+    if (equipment) return onPick(equipment);
     const part = hit.object.userData.part;
     onPick(hitAt(hit.point, part?.name ?? active?.label ?? 'Coque', part?.deck));
   }
@@ -147,6 +162,45 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
   canvas.addEventListener('pointerup', pointerUp);
   return {
     pickAt, view,
+    setEquipment(objects: LsaObject[], isPlacing: boolean) {
+      placing = isPlacing;
+      layer.update(objects);
+      render();
+    },
+    frameEquipment(hit: ShipHit) {
+      const deck = levels.find(d => '3d-' + d.key === hit.key);
+      if (!deck) return;
+      const { x, y, z } = shipPosition(hit.point, deck, hit.height);
+      const selected = layer.root.children.find(child => {
+        const mounted = layer.hit(child);
+        return mounted?.key === hit.key && mounted.point.x === hit.point.x && mounted.point.y === hit.point.y
+          && Math.abs(mounted.height - hit.height) < .001;
+      });
+      controls.target.set(x, y + .11, z);
+      if (selected) new THREE.Box3().setFromObject(selected).getCenter(controls.target);
+      // Check the line of sight only when centring. A wall on the outboard
+      // side often hides the whole appliance in a fixed three-quarter view.
+      const side = z < 0 ? -1 : 1;
+      const obstacles = [...meshes, ...layer.root.children].filter(m => m !== selected && m.visible);
+      const sight = new THREE.Raycaster();
+      const directions = [[.38,.85,-side], [-.46,1,-side], [.55,1.2,side], [-.55,1,side],
+        [1,1.4,.08], [-1,1.4,-.08], [.03,1,.04]];
+      for (const [dx, dy, dz] of directions) {
+        const direction = new THREE.Vector3(dx, dy, dz).normalize();
+        const distance = 1.95;
+        camera.position.copy(controls.target).addScaledVector(direction, distance);
+        const lateral = new THREE.Vector3(-dz, 0, dx).normalize();
+        const clear = [0, -.085, .085].every(offset => {
+          const toTarget = controls.target.clone().addScaledVector(lateral, offset).sub(camera.position);
+          sight.far = toTarget.length() - .08;
+          sight.set(camera.position, toTarget.normalize());
+          return !sight.intersectObjects(obstacles, false).some(visibleHit);
+        });
+        if (clear) break;
+      }
+      controls.update();
+      render();
+    },
     locate: (focus: ShipFocus) => locateShipFocus(meshes, levels, focus),
     coveredPart: cover?.userData.coveredPart as string | undefined,
     setCoverVisible(visible: boolean) {
@@ -217,6 +271,7 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
       canvas.removeEventListener('pointerdown', pointerDown);
       canvas.removeEventListener('pointerup', pointerUp);
       controls.dispose();
+      layer.dispose();
       disposeTree(scene);
       renderer.dispose();
       renderer.forceContextLoss();

@@ -3,6 +3,7 @@ import { paint as p, shipBuilder, sides } from './shipBuilder';
 
 // Proportions estimées d’après la vue en perspective du quai du Havre.
 // Le sol sert de référence aux zones d’exclusion, côté eau vers les z positifs.
+export const quay = true;
 export const levels = [{ key: 'main', label: 'Quai du Havre', y: 0, cut: 4 }];
 type Builder = ReturnType<typeof shipBuilder>;
 

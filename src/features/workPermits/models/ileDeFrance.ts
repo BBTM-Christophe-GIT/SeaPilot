@@ -25,7 +25,7 @@ const stations: Station[] = [
 
 type Builder = ReturnType<typeof shipBuilder>;
 
-function structure({ hull, select, strip, bar, plate, box, lettering }: Builder) {
+function structure({ hull, select, strip, bar, plate, box, cylinder, lettering }: Builder) {
   hull(stations, 1.04, blue, deck);
   for (const s of sides) {
     select('main', 'Pavois ' + sideName(s));
@@ -38,20 +38,44 @@ function structure({ hull, select, strip, bar, plate, box, lettering }: Builder)
     for (let i = 1; i < cap.length; i++) {
       bar(blue, cap[i - 1], cap[i], 0.046);
       if (i > 3 && i < 17) bar(blue, base[i], cap[i], 0.047);
-      if (i < 6 || i > 17) {
-        const [ax, , az] = base[i - 1], [bx, , bz] = base[i];
-        bar(p.rubber, [ax, 1.65, az * 0.988], [bx, 1.65, bz * 0.988], 0.128);
-      }
     }
     for (let i = 0; i < 14; i++) {
       const x = 2.8 + i * 0.94;
       bar(blue, [x, 1.4, 3.59 * s], [x + 0.27, 1.95, 3.68 * s], 0.052);
     }
-    lettering('ÎLE DE FRANCE', [12.93, 2.43, 3.698 * s], 3.71, 0.38, s < 0 ? Math.PI : 0);
+    lettering('L’ÎLE DE FRANCE', [17.83, 2.41, 3.29 * s], 2.22, 0.26, s < 0 ? Math.PI - 0.25 : 0.25);
+    // Recesses visible on the forward bulwark in the Brigade fluviale view.
+    select('main', 'Écubiers avant ' + sideName(s), 'Amarrage');
+    for (const i of [17, 18, 19]) {
+      const centre = (k: number) => (base[i][k] + base[i + 1][k] + cap[i][k] + cap[i + 1][k]) / 4;
+      const angle = Math.atan2(Math.abs(base[i][2] - base[i + 1][2]), base[i + 1][0] - base[i][0]);
+      const at = (out: number): Point => [centre(0) + Math.sin(angle) * out, centre(1) + 0.04, centre(2) + s * Math.cos(angle) * out];
+      bar(blue, at(-0.04), at(0.055), 0.122);
+      bar(p.rubber, at(0.055), at(0.059), 0.085);
+    }
+    // Plan 105 A, end elevations. The rubber belt follows both quarters,
+    // flaring down the centre of the stem rather than forming a round tube.
+    for (const bow of [false, true]) {
+      select('hull', (bow ? 'Défense d’étrave ' : 'Défense arrière ') + sideName(s));
+      const arc = bow ? stations.slice(17) : stations.slice(0, 7);
+      const face = (upper: boolean, outer: boolean): Point[] => arc.map(([x, w]) => {
+        const depth = bow ? 0.44 + Math.max(0, 1.2 - w) * 0.85 : 0.36 + Math.max(0, 2.4 - w) * 0.21;
+        const end = bow ? Math.max(0, x - 19.49) / 2.37 : Math.max(0, 2.26 - x) / 2.135;
+        return [x + (outer ? end * (bow ? 0.14 : -0.125) : 0), upper ? 2.1 : 2.1 - depth,
+          s * (w * (upper ? 1 : 0.983) + (outer ? 0.115 * (1 - end) : -0.02))];
+      });
+      const upper = face(true, true), lower = face(false, true);
+      strip(p.rubber, upper, lower);
+      strip(p.rubber, upper, face(true, false));
+      strip(p.rubber, lower, face(false, false));
+    }
   }
   select('main', 'Pavois arrière');
   strip(blue, [[0.125, 2, -1.1], [0.125, 2, 1.1]], [[0.557, 2.89, -1.067], [0.557, 2.89, 1.067]]);
-  bar(p.rubber, [0.127, 1.65, -1.1], [0.127, 1.65, 1.1], 0.127);
+  select('hull', 'Défense de tableau');
+  box(p.rubber, [0.07, 1.46, 0], [0.14, 0.64, 2.2]);
+  select('hull', 'Patin de poussage avant');
+  box(p.rubber, [21.91, 0.68, 0], [0.18, 1.42, 0.33]);
   select('hull', 'Dérive arrière');
   const skeg: Point[] = [[0.36, 0.82, 0], [1.24, -1.08, 0], [4.5, -1.08, 0], [5.18, 0.11, 0]];
   strip(p.base, skeg, skeg.map(([x, , z]): Point => [x, 1, z]));
@@ -64,11 +88,12 @@ function structure({ hull, select, strip, bar, plate, box, lettering }: Builder)
     }
     const z = 1.23 * s;
     select('hull', 'Propulseur Voith ' + sideName(s), 'Propulsion');
-    box(p.dark, [15.18, -0.07, z], [2, 0.17, 1.92]);
+    cylinder(p.dark, [15.18, -0.07, z], 1.02, 0.17);
+    cylinder(p.steel, [15.18, -0.14, z], 0.91, 0.08);
     for (let i = 0; i < 5; i++) {
       const angle = 2 * Math.PI * i / 5;
       box(p.steel, [15.18 + 0.71 * Math.cos(angle), -0.98, z + 0.71 * Math.sin(angle)],
-        [0.35, 0.96, 0.063], -angle + 1.34);
+        [0.35, 0.85, 0.063], -angle + 1.34);
     }
   }
 }
@@ -159,7 +184,7 @@ function workingDeck({ select, box, bar, cylinder, ring, hatch, bollards }: Buil
 
 const house = mirror([[10.43, 2.21], [15.79, 2.21], [16.7, 0.77]]);
 
-function wheelhouse({ select, plate, wall, windows, box, cylinder, bar }: Builder) {
+function wheelhouse({ select, plate, wall, windows, box, cylinder, bar, strip }: Builder) {
   select('main', 'Timonerie');
   plate(0x768c98, house, 2.005, 0.063);
   house.forEach((v, i) => {
@@ -168,11 +193,14 @@ function wheelhouse({ select, plate, wall, windows, box, cylinder, bar }: Builde
     if (i === 0 || i === 4) {
       const s = Math.sign(v[1]);
       wall(p.ivory, [10.43, s * 2.21], [13.54, s * 2.21], 2.98, 0.94);
-      windows([13.54, s * 2.21], [15.79, s * 2.21], 2.98, 0.94, 3);
+      windows([13.54, s * 2.21], [15.79, s * 2.21], 2.98, 0.79, 3);
+      strip(p.ivory, [[15.79, 2.98, s * 2.21], [15.79, 3.77, s * 2.21]],
+        [[15.8, 2.98, s * 2.21], [16.05, 3.77, s * 2.21]]);
     } else if (i === 5) {
-      wall(p.ivory, v, end, 2.98, 0.94);
+      for (const s of sides) wall(p.ivory, [v[0], s * 0.79], [v[0], s * 2.21], 2.98, 0.94);
+      windows([v[0], -0.79], [v[0], 0.79], 2.98, 0.94, 2);
     } else {
-      windows(v, end, 2.98, 0.94, 2, 0.26);
+      windows(v, end, 2.98, 0.79, 2, 0.26);
     }
   });
   for (const s of sides) {
@@ -204,14 +232,34 @@ function wheelhouse({ select, plate, wall, windows, box, cylinder, bar }: Builde
   box(p.white, [12.12, 2.96, -1.85], [1.86, 0.057, 0.56]);
 }
 
-function roofDeck({ select, plate, cylinder, bar, hatch, box }: Builder) {
+function roofDeck({ select, plate, cylinder, bar, hatch, box, strip }: Builder) {
   select('top', 'Toit de la timonerie');
-  const roof: PlanPoint[] = mirror([[10.34, 2.34], [16.13, 2.34], [17.07, 0.81]]);
+  const roof: PlanPoint[] = mirror([[10.34, 2.34], [13.54, 2.34], [15.8, 2.08], [16.58, 0.72]]);
   plate(p.ivory, roof, 3.91, 0.09);
   roof.forEach((v, i) => {
     const next = roof[(i + 1) % roof.length];
     bar(p.steel, [v[0], 4.01, v[1]], [next[0], 4.01, next[1]], 0.032);
   });
+  // The six forward lights on the end elevation have a second, sloped
+  // row of lights above them. Their outer sill overhangs the windscreen.
+  select('top', 'Vitrages inclinés du toit');
+  const sill = mirror([[13.54, 2.34], [16.13, 2.34], [17.07, 0.81]]);
+  const inner = mirror([[13.54, 2.34], [15.8, 2.08], [16.58, 0.72]]);
+  const outerRow: Point[] = sill.map(([x, z]) => [x, 3.77, z]);
+  const innerRow: Point[] = inner.map(([x, z]) => [x, 3.97, z]);
+  strip(p.ivory, outerRow, innerRow);
+  for (let i = 0; i < sill.length - 1; i++) {
+    bar(p.ivory, outerRow[i], outerRow[i + 1], 0.044);
+    const pane = (u: number, v: number): Point => {
+      const axis = (k: number) => outerRow[k][0] * (1 - v) + innerRow[k][0] * v;
+      const beam = (k: number) => outerRow[k][2] * (1 - v) + innerRow[k][2] * v;
+      return [axis(i) * (1 - u) + axis(i + 1) * u, 3.783 + v * 0.2, beam(i) * (1 - u) + beam(i + 1) * u];
+    };
+    for (const left of [0.05, 0.55]) {
+      if ((i === 0 && left < 0.5) || (i === 4 && left > 0.5)) continue;
+      strip(p.glass, [pane(left, 0.18), pane(left + 0.4, 0.18)], [pane(left, 0.82), pane(left + 0.4, 0.82)]);
+    }
+  }
   hatch([14.47, 4, 0], 0.81, 0.74);
   for (const s of sides) {
     bar(p.steel, [11.11, 4.12, s * 1.88], [15.6, 4.12, s * 1.88], 0.034);

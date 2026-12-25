@@ -54,6 +54,12 @@ La RPC `save_lsa_plan_position` vérifie le rôle admin dans la société active
 
 La maquette GOURY utilise les limites des volumes et des portions de coque pour restreindre les calculs des supports et des intersections. Le test `gouryRaycast.test.ts` compare les faces et distances touchées à celles du moteur 3D sur la coque complète. Exécuter `pnpm test src/features/lsa src/features/workPermits` et la suite de profils sur une base isolée pour vérifier aussi le refus des autres profils.
 
+### Maquettes et objets LSA · 3.169.11
+
+Consulter le [dossier des neuf maquettes et des modèles LSA](./maquettes-lsa.md) pour les sources et les réserves. Les nouveaux modèles remplacent les symboles correspondants sur la maquette. La prévisualisation est accessible dans **Registre LSA → Modèles 3D**. Le mode administrateur permet de voir le volume à son futur emplacement avant l’enregistrement.
+
+La migration `20261225100025_fleet_single_deck_plans.sql` complète les ponts autorisés par les deux fonctions privées. L’appliquer avant l’ouverture des quatre nouvelles maquettes en production, après validation. Les contrôles de profil et de version restent en vigueur.
+
 ## Permis de travaux
 
 Cliquez sur le lieu des travaux sur la maquette du navire ou la vue 3D du Yard Le Havre. Choisissez **Nouveau permis** puis l’une des huit checklists. Pour délimiter une zone à bord, choisissez le pont, cliquez sur **Tracer une zone d’exclusion**, placez au moins trois sommets puis choisissez **Fermer la zone**. Un même permis peut concerner plusieurs zones sur des ponts différents. Enregistrez le permis pour conserver ces modifications.
@@ -73,7 +79,7 @@ La note **Évènements en mer** du 21 décembre 2026 (`3.155.0-qhse-events-at-se
 La migration initiale `20261105052516_qhse_work_permits.sql` crée le registre et contrôle côté serveur le périmètre de lecture et de modification, l’identité du capitaine signataire, les transitions et la conservation des archives.
 
 - Vérifier les droits avec des fixtures distinctes pour Marin, Capitaine affecté, Capitaine hors périmètre, Administration et Direction. Tester le refus de signature en l’absence d’une signature RH active et l’isolation entre entreprises.
-- Vérifier la coupe de chaque pont sur les cinq navires. Cliquer sur la maquette, ouvrir une déclaration puis déplacer le repère dans la fiche. Vérifier sa position après enregistrement et rechargement.
+- Vérifier les coupes des cinq navires détaillés et le pont principal des quatre vues extérieures. Cliquer sur la maquette, ouvrir une déclaration puis déplacer le repère dans la fiche. Vérifier sa position après enregistrement et rechargement. Vérifier aussi la saisie textuelle sur les quatre nouvelles vues.
 - Vérifier le parcours complet sur les vues 3D du GOURY et du Yard Le Havre, de la création à la clôture. Contrôler le déplacement du repère, les zones d’exclusion sur plusieurs ponts, la remise à signature d’un permis modifié, le décompte du temps de pause et l’archivage.
 - Exécuter les tests ciblés et la compilation de production, puis vérifier que Vercel a déployé le commit livré.
 
