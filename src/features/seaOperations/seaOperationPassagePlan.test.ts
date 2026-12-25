@@ -78,6 +78,7 @@ describe('recorded Passage Plan presentation', () => {
     expect(row.weather).toMatch(/^Confortable\n/);
     expect(row.seaState).toMatchObject({ code: 'comfortable', tone: 'success' });
     expect(row.weatherFootnote).toContain('Matrice du navire enregistrée');
+    expect(row.weatherFootnote).toContain('Confort sur houle');
     point.weather!.waves!.heightMeters = 2.2; point.weather!.waves!.periodSeconds = 4;
     point.weather!.wind!.speedKnots = 0;
     expect(passagePlanCellData(point, { weatherMatrix: GOURY_WEATHER_MATRIX }).seaState.code).toBe('unlivable');

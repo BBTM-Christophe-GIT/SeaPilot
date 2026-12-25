@@ -104,10 +104,12 @@ describe('UKC capture before save and captain signature', () => {
         signal = options?.signal;
         return new Promise(() => {});
       });
-      const saving = captureSeaOperationValidationUkc(client, draft, { now });
+      const onError = vi.fn();
+      const saving = captureSeaOperationValidationUkc(client, draft, { now, onError });
       await vi.advanceTimersByTimeAsync(12_000);
       const result = await saving;
       expect(signal?.aborted).toBe(true);
+      expect(onError).toHaveBeenCalledExactlyOnceWith(draft.waypoints[1], expect.stringContaining('Délai dépassé'));
       expect(result.waypoints[0].ukcForecast).toEqual(forecast());
       expect(result.waypoints[1].ukcForecast).toBeUndefined();
     } finally {

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { jsPDF } from 'jspdf';
 import type { WorkingTimeInterval } from './workingTimeModel';
+import { dailyWorkingIntervals, workedTimeSeconds, workingDaySeconds } from './workingTimeDaily';
 import type {
   WorkingTimeActiveSignature,
   WorkingTimeSignatureSnapshot,
@@ -58,13 +59,6 @@ function formatMonth(value: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
-function compactHours(seconds: number): string {
-  const totalMinutes = Math.max(0, Math.round(seconds / 60));
-  const hourValue = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  return minutes ? `${hourValue} h ${String(minutes).padStart(2, '0')}` : `${hourValue} h`;
-}
-
 export function formatWorkingTimeTableHours(seconds: number): string {
   const totalMinutes = Math.max(0, Math.round(seconds / 60));
   const hours = Math.floor(totalMinutes / 60);
@@ -78,11 +72,11 @@ function safeFilename(value: string): string {
 
 function dateValues(start: string, end: string): string[] {
   const values: string[] = [];
-  const current = new Date(`${start}T12:00:00`);
-  const last = new Date(`${end}T12:00:00`);
+  const current = new Date(`${start}T12:00:00Z`);
+  const last = new Date(`${end}T12:00:00Z`);
   while (current <= last && values.length < 31) {
     values.push(current.toISOString().slice(0, 10));
-    current.setDate(current.getDate() + 1);
+    current.setUTCDate(current.getUTCDate() + 1);
   }
   return values;
 }
@@ -100,23 +94,33 @@ function zonedDateAndMinute(value: string, timezoneName: string): { date: string
   };
 }
 
+// The grid follows the local clock, including missing or repeated half-hours.
+// Totals below use elapsed instants, never the number of grid cells.
 function phasesForDay(day: string, intervals: WorkingTimeInterval[]): DayPhase[] {
   return intervals
-    .filter((interval) => interval.localWorkDate === day)
-    .map((interval) => {
+    .flatMap((interval) => {
       const start = zonedDateAndMinute(interval.startsAt, interval.timezoneName);
       const end = zonedDateAndMinute(interval.endsAt, interval.timezoneName);
-      return {
-        startMinute: start.date < day ? 0 : start.minute,
-        endMinute: end.date > day ? 1440 : end.minute,
-      };
+      const startMinute = start.date < day ? 0 : start.minute;
+      const endMinute = end.date > day ? 1440 : end.minute;
+      const from = Math.floor(Date.parse(interval.startsAt) / 60_000);
+      const until = Math.floor(Date.parse(interval.endsAt) / 60_000);
+      if (endMinute - startMinute === until - from) return [{ startMinute, endMinute }];
+      let low = from;
+      let high = until;
+      while (low + 1 < high) {
+        const mid = Math.floor((low + high) / 2);
+        const clock = zonedDateAndMinute(new Date(mid * 60_000).toISOString(), interval.timezoneName);
+        if (clock.minute - startMinute === mid - from) low = mid;
+        else high = mid;
+      }
+      return [
+        { startMinute, endMinute: startMinute + high - from },
+        { startMinute: endMinute - (until - high), endMinute },
+      ];
     })
     .filter((phase) => phase.endMinute > phase.startMinute)
     .sort((left, right) => left.startMinute - right.startMinute);
-}
-
-function phaseSeconds(phases: DayPhase[]): number {
-  return phases.reduce((total, phase) => total + (phase.endMinute - phase.startMinute) * 60, 0);
 }
 
 function latestSignatureEvent(events: WorkingTimeValidationEvent[], eventType: string) {
@@ -183,8 +187,8 @@ export async function prepareWorkingTimePdf(
 export async function buildWorkingTimePdf(input: WorkingTimePdfInput): Promise<WorkingTimeGeneratedPdf> {
   const document = new jsPDF({ compress: true, format: 'a4', orientation: 'landscape', unit: 'mm' });
   const { register, workspace } = input;
-  const intervals = workspace.intervals.filter((interval) => interval.personId === register.personId
-    && interval.localWorkDate >= register.periodStart && interval.localWorkDate <= register.periodEnd);
+  const intervals = dailyWorkingIntervals(workspace.intervals.filter((interval) => interval.personId === register.personId),
+    register.periodStart, register.periodEnd);
   const calculations = workspace.calculations.filter((calculation) => calculation.personId === register.personId
     && calculation.localWindowEndDate >= register.periodStart
     && calculation.localWindowEndDate <= register.periodEnd);
@@ -273,7 +277,7 @@ export async function buildWorkingTimePdf(input: WorkingTimePdfInput): Promise<W
     const startY = tableTop + groupHeaderHeight + 2.7;
     lines.forEach((line, index) => document.text(line, startX + width / 2, startY + index * 2.2, { align: 'center' }));
   };
-  headerText(['Repos total', 'sur 24 h'], restX, restWidth);
+  headerText(['Travail / repos', 'du jour'], restX, restWidth);
   headerText(['Commentaires'], commentX, commentWidth);
   headerText(['Travail depuis repos 6 h', '/ repos total', 'sur 24 heures'], work24X, work24Width);
   headerText(['Travail / repos', 'sur toute période', 'de 7 jours'], work7X, work7Width);
@@ -305,10 +309,14 @@ export async function buildWorkingTimePdf(input: WorkingTimePdfInput): Promise<W
     const rowY = bodyTop + dayIndex * rowHeight;
     const dayIntervals = intervals.filter((interval) => interval.localWorkDate === day);
     const phases = phasesForDay(day, dayIntervals);
-    const workedSeconds = phaseSeconds(phases);
+    const workedSeconds = workedTimeSeconds(dayIntervals);
     const dayCalculation = calculations
       .filter((calculation) => calculation.localWindowEndDate === day)
       .sort((left, right) => left.windowEnd.localeCompare(right.windowEnd)).at(-1);
+    const zone = dayIntervals[0]?.timezoneName ?? dayCalculation?.timezoneName ?? intervals[0]?.timezoneName ?? 'Europe/Paris';
+    const daySeconds = workingDaySeconds(day, zone);
+    const restSeconds = Math.max(0, daySeconds - workedSeconds);
+    const dailyHours = `${formatWorkingTimeTableHours(workedSeconds)} / ${formatWorkingTimeTableHours(restSeconds)}`;
     const dayComment = comments.find((comment) => comment.localWorkDate === day);
     const intervalComments = Array.from(new Set(dayIntervals
       .filter((interval) => interval.comment)
@@ -342,11 +350,11 @@ export async function buildWorkingTimePdf(input: WorkingTimePdfInput): Promise<W
     document.setTextColor(23, 39, 50);
     document.setFont('helvetica', 'normal');
     document.setFontSize(4.5);
-    document.text(compactHours(86400 - workedSeconds), restX + restWidth / 2, rowY + 3.05, { align: 'center' });
+    document.text(dailyHours, restX + restWidth / 2, rowY + 3.05, { align: 'center' });
     document.text(fitText(document, commentText, commentWidth - 2), commentX + 1, rowY + 3.05);
     document.text(dayCalculation
       ? `${formatWorkingTimeTableHours(dayCalculation.work24hSeconds)} / ${formatWorkingTimeTableHours(dayCalculation.rest24hSeconds)}`
-      : `${formatWorkingTimeTableHours(workedSeconds)} / ${formatWorkingTimeTableHours(86400 - workedSeconds)}`,
+      : daySeconds === 86400 ? dailyHours : '—',
     work24X + work24Width / 2, rowY + 3.05, { align: 'center' });
     document.text(dayCalculation
       ? `${formatWorkingTimeTableHours(dayCalculation.work7dSeconds)} / ${formatWorkingTimeTableHours(dayCalculation.rest7dSeconds)}`

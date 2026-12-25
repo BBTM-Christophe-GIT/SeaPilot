@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Maximize2, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import type { QhseReportDefinition } from './qhseReportCatalog';
 import type { QhseReportOptions, QhseReportSnapshot } from './qhseReportData';
-import { composeQhseReport, prepareQhseReport, type PreparedQhseReport } from './qhseReportAssembly';
+import type { PreparedQhseReport } from './qhseReportAssembly';
+import { composeReportPreview, prepareReportPreview } from './qhseReportJobs';
 import { buildQhseReportArchive, downloadQhseBlob, qhseReportArchiveFileName } from './qhseReportPdf';
 import { QhseGraphOptions } from './QhseGraphOptions';
 import { KpiDialog } from './KpiDialog';
@@ -102,28 +103,30 @@ export function QhseReportComposer({ reports, options: baseOptions, scopeKey, di
 
   useEffect(() => {
     if (disabled || !selectedReports.length) { setStatus(''); return; }
+    const controller = new AbortController();
     let active = true;
     setError(''); setStatus('Préparation de l’aperçu…');
     const timer = window.setTimeout(() => {
-      void getSnapshot(selectedReports.map((report) => report.id)).then((snapshot) => prepareQhseReport(selectedReports, snapshot, options, (done, total) => {
+      void getSnapshot(selectedReports.map((report) => report.id)).then((snapshot) => prepareReportPreview({ reports: selectedReports, snapshot, options }, controller.signal, (done, total) => {
         if (active) setStatus(`Mise en page : ${done} / ${total} rapports`);
       })).then((value) => { if (active) { setPreparedState({ key: signature, selection: selectionKey, value }); setStatus('Assemblage des pages sélectionnées…'); } })
         .catch(() => { if (active) { setError('Impossible de préparer le rapport. Réessayez après vérification des données.'); setStatus(''); } });
     }, 300);
-    return () => { active = false; window.clearTimeout(timer); };
+    return () => { active = false; controller.abort(); window.clearTimeout(timer); };
   }, [disabled, signature, selectionKey, selectedReports, options, getSnapshot]);
 
   useEffect(() => {
     if (!prepared || !selectedPages.length) return;
+    const controller = new AbortController();
     let active = true;
     let url: string | undefined;
     setError('');
-    void composeQhseReport(prepared, selectedPages.map((p) => p.id)).then((blob) => {
+    void composeReportPreview(prepared, selectedPages.map((p) => p.id), controller.signal).then((blob) => {
       if (!active) return;
       url = URL.createObjectURL(blob);
       setPreview({ key: pageKey, blob, url }); setStatus('Aperçu à jour · identique au PDF exporté');
     }).catch(() => { if (active) setError('Impossible d’assembler les pages sélectionnées.'); });
-    return () => { active = false; if (url) URL.revokeObjectURL(url); };
+    return () => { active = false; controller.abort(); if (url) URL.revokeObjectURL(url); };
   }, [prepared, selectedPages, pageKey]);
 
   function togglePage(id: string, checked: boolean) {

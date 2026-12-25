@@ -11,9 +11,9 @@
   {
     "name": "Extincteur CO₂ 2 kg (timonerie)",
     "deck": "main",
-    "x": 12.728613569321535,
+    "x": 12.5,
     "y": 2.37,
-    "z": 1.5486725663716814,
+    "z": 1.12,
     "type": "CO₂ 2 kg",
     "kind": "c2"
   },

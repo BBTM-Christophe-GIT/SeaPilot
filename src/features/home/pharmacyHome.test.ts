@@ -41,6 +41,7 @@ function clientFor(rows: PharmacyNotification[] = [], options: {
 } = {}) {
   const from = vi.fn((table: string) => {
     const query = {
+      range: () => query, or: () => query,
       select: vi.fn(() => query), order: vi.fn(() => query),
       in: vi.fn(() => query), eq: vi.fn(() => query), neq: vi.fn(() => query),
       lte: vi.fn(() => query), gte: vi.fn(() => query),

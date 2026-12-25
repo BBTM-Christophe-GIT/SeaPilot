@@ -7,7 +7,7 @@ import {
   workingTimeViolationWindowText,
 } from './workingTimeCompliance';
 import type { WorkingTimeCalculationWindow, WorkingTimeInterval } from './workingTimeModel';
-import { workingTimeIntervalMinutes } from './workingTimeModel';
+import { dailyWorkingIntervals, workedTimeSeconds } from './workingTimeDaily';
 import type { WorkingTimePhaseInput, WorkingTimePolicyThresholds, WorkingTimeVesselOption } from './workingTimeQueries';
 import './workingTimeMonthlyGraphs.css';
 import type { WorkingTimeCoverageDayStatus } from './workingTimeCoverage';
@@ -153,9 +153,7 @@ export function WorkingTimeMonthlyView({
   ]), [periodStart, periodEnd, intervals, pendingPhases, pendingTimezoneName, editingIntervalId, editingIntervalIds]);
   const nonCompliant = new Set(nonCompliantDates);
   const vesselNames = new Map(vessels.map((vessel) => [vessel.id, vessel.name]));
-  const monthMinutes = intervals
-    .filter((interval) => interval.localWorkDate >= periodStart && interval.localWorkDate <= periodEnd)
-    .reduce((sum, interval) => sum + workingTimeIntervalMinutes(interval), 0);
+  const monthIntervals = useMemo(() => dailyWorkingIntervals(intervals, periodStart, periodEnd), [intervals, periodStart, periodEnd]);
 
   return (
     <section aria-labelledby="working-time-monthly-title" className="working-time-monthly-view">
@@ -164,7 +162,7 @@ export function WorkingTimeMonthlyView({
           <p>Vue mensuelle</p>
           <h4 id="working-time-monthly-title">Détail des heures du registre</h4>
         </div>
-        <strong>{formatDuration(monthMinutes * 60)} sur le mois</strong>
+        <strong>{formatDuration(workedTimeSeconds(monthIntervals))} sur le mois</strong>
       </header>
       <div className="working-time-month-graph-legend"><span><i />Enregistré</span><span><i className="is-pending" />À enregistrer</span><small>Horaires locaux · une case vide n’atteste pas un repos.</small></div>
       <div className="working-time-monthly-table-wrap" tabIndex={0} role="region" aria-label="Tableau mensuel du temps de travail, défilement horizontal">
@@ -172,11 +170,10 @@ export function WorkingTimeMonthlyView({
           <thead><tr><th scope="col">Date</th><th scope="col" className="working-time-month-graph-column"><span>Phases de travail</span><div className="working-time-month-graph-axis" aria-hidden="true">{hours.map((hour) => <span key={hour} style={{ left: `${hour / 24 * 100}%` }}>{pad(hour)}h</span>)}</div></th><th scope="col">Total</th><th scope="col">Navire / bordée</th><th scope="col">Repos 24 h</th><th scope="col">Travail 7 jours</th><th scope="col">Statut / motif</th></tr></thead>
           <tbody>
             {days.map((day) => {
-              const dayIntervals = intervals.filter((interval) => interval.localWorkDate === day)
+              const dayIntervals = monthIntervals.filter((interval) => interval.localWorkDate === day)
                 .sort((left, right) => left.startsAt.localeCompare(right.startsAt));
               const calculation = workingTimeStatusCalculation(calculations, intervals, day);
               const violations = workingTimeViolationDetails(calculations, intervals, day, policies);
-              const dayMinutes = dayIntervals.reduce((sum, interval) => sum + workingTimeIntervalMinutes(interval), 0);
               const assignments = Array.from(new Set(dayIntervals.map((interval) => {
                 const vessel = interval.vesselId ? vesselNames.get(interval.vesselId) : 'Sans navire';
                 return `${vessel || 'Sans navire'}${interval.watchGroup ? ` · ${interval.watchGroup}` : ''}`;
@@ -186,8 +183,11 @@ export function WorkingTimeMonthlyView({
               return (
                 <tr className={isNonCompliant ? 'is-non-compliant' : ''} key={day}>
                   <td><button onClick={() => onSelectDay(day)} type="button">{formatDay(day)}</button></td>
-                  <td className="working-time-month-graph-column"><MonthlyDayGraph day={day} segments={graphRows.get(day) || []} /><small className="working-time-month-graph-recorded">{dayIntervals.length ? dayIntervals.map((interval) => `${formatTime(interval.startsAt, interval.timezoneName)}–${formatTime(interval.endsAt, interval.timezoneName)}`).join(', ') : <span className="is-empty">Aucune heure</span>}</small></td>
-                  <td><strong>{formatDuration(dayMinutes * 60)}</strong></td>
+                  <td className="working-time-month-graph-column"><MonthlyDayGraph day={day} segments={graphRows.get(day) || []} /><small className="working-time-month-graph-recorded">{dayIntervals.length ? dayIntervals.map((interval) => {
+                    const end = formatTime(interval.endsAt, interval.timezoneName);
+                    return `${formatTime(interval.startsAt, interval.timezoneName)}–${end === '00:00' ? '24:00' : end}`;
+                  }).join(', ') : <span className="is-empty">Aucune heure</span>}</small></td>
+                  <td><strong>{formatDuration(workedTimeSeconds(dayIntervals))}</strong></td>
                   <td>{assignments.join(', ') || '—'}</td>
                   <td>{formatDuration(coverageByDay ? undefined : calculation?.rest24hSeconds)}</td>
                   <td>{formatDuration(coverageByDay ? undefined : calculation?.work7dSeconds)}</td>

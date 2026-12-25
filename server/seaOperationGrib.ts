@@ -181,7 +181,7 @@ function marineNeighbours(grid: Grid, point: { latitude: number; longitude: numb
   return cells.sort((a, b) => Math.abs(a.distance - b.distance) <= 1e-9 ? a.index - b.index : a.distance - b.distance);
 }
 
-function samples(handle: Handle, descriptor: Descriptor, cells: Cell[], selectedIndex: number): Map<number, number | null> {
+function samples(handle: Handle, descriptor: Descriptor, cells: Cell[], requested: Set<number>): Map<number, number | null> {
   const values = handle.getDoubleArray('values');
   if (values.length !== descriptor.grid.points) unsupported('valeurs non développées sur la grille complète');
   let bitmap: number[] | undefined;
@@ -199,14 +199,30 @@ function samples(handle: Handle, descriptor: Descriptor, cells: Cell[], selected
     if (bitmap?.[index] === 0 || values[index] === descriptor.missingValue) return [index, null];
     const value = values[index];
     if (!Number.isFinite(value) || value < 0 || descriptor.spec.direction && value > 360) {
-      if (index === selectedIndex) unsupported(`valeur du champ ${descriptor.spec.field} invalide`);
+      if (requested.has(index)) unsupported(`valeur du champ ${descriptor.spec.field} invalide`);
       return [index, null];
     }
     return [index, value];
   }));
 }
 
-async function decode(bytes: Uint8Array, point: { latitude: number; longitude: number }, targetTime: number): Promise<MfwamPointForecast> {
+type Position = { latitude: number; longitude: number };
+
+/** Some SP1 files repeat complete messages. Only byte-identical GRIB2 records may be ignored. */
+function messageRanges(bytes: Uint8Array): Uint8Array[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const records: Uint8Array[] = [];
+  for (let offset = 0; offset < bytes.length;) {
+    if (offset + 20 > bytes.length || view.getUint32(offset) !== 0x47524942 || bytes[offset + 7] !== 2) return [];
+    const length = Number(view.getBigUint64(offset + 8));
+    if (length < 20 || length > bytes.length - offset || view.getUint32(offset + length - 4) !== 0x37373737) return [];
+    records.push(bytes.subarray(offset, offset + length));
+    offset += length;
+  }
+  return records;
+}
+
+async function decode(bytes: Uint8Array, points: readonly Position[], targetTime: number): Promise<MfwamPointForecast[]> {
   modulePromise ??= Promise.resolve().then(async () => {
     const { createEccodes } = require('@meri-imperiumi/eccodes-wasm') as { createEccodes(): Promise<Eccodes> };
     return createEccodes();
@@ -217,6 +233,7 @@ async function decode(bytes: Uint8Array, point: { latitude: number; longitude: n
     eccodes.writeFile(PATH, bytes);
     written = true;
     const groups = new Map<string, Group>();
+    let records: Uint8Array[] | undefined;
     let ordinal = 0;
     eccodes.forEachMessage(PATH, (handle) => {
       ordinal += 1;
@@ -227,10 +244,17 @@ async function decode(bytes: Uint8Array, point: { latitude: number; longitude: n
       if (Date.parse(referenceTime) > Date.parse(validTime)) unsupported('échéance antérieure au run');
       const key = `${referenceTime}/${validTime}`;
       const group = groups.get(key) ?? { referenceTime, validTime, fields: new Map<Field, Descriptor>() };
-      if (group.fields.has(spec.field)) unsupported(`champ ${spec.field} en double pour la même échéance`);
+      const previous = group.fields.get(spec.field);
+      if (previous) {
+        records ??= messageRanges(bytes);
+        const first = records[previous.ordinal - 1], repeated = records[ordinal - 1];
+        if (first && first.length === repeated?.length && first.every((byte, index) => byte === repeated[index])) return;
+        unsupported(`champ ${spec.field} en double pour la même échéance`);
+      }
       group.fields.set(spec.field, readDescriptor(handle, ordinal, spec));
       groups.set(key, group);
     });
+    if (records && records.length !== ordinal) unsupported('découpage des champs en double incohérent');
     const candidates = [...groups.values()].sort((a, b) =>
       Math.abs(Date.parse(a.validTime) - targetTime) - Math.abs(Date.parse(b.validTime) - targetTime)
       || Date.parse(a.validTime) - Date.parse(b.validTime) || Date.parse(b.referenceTime) - Date.parse(a.referenceTime));
@@ -239,15 +263,24 @@ async function decode(bytes: Uint8Array, point: { latitude: number; longitude: n
     const descriptors = [...group.fields.values()];
     const grid = descriptors[0].grid;
     if (descriptors.some((descriptor) => JSON.stringify(descriptor.grid) !== JSON.stringify(grid))) unsupported('les champs ne partagent pas la même grille');
-    const requestedCell = nearest(grid, point);
-    const neighbours = marineNeighbours(grid, point, requestedCell);
-    const cells = [requestedCell, ...neighbours];
+    const requested = new Set<number>();
+    const uniqueCells = new Map<number, Cell>();
+    const locations = points.map(point => {
+      const requestedCell = nearest(grid, point);
+      requested.add(requestedCell.index);
+      const neighbours = marineNeighbours(grid, point, requestedCell);
+      uniqueCells.set(requestedCell.index, requestedCell);
+      for (const cell of neighbours) uniqueCells.set(cell.index, cell);
+      if (uniqueCells.size > 50_000) unsupported('sélection de mailles trop volumineuse');
+      return { requestedCell, neighbours };
+    });
+    const cells = [...uniqueCells.values()];
     const sampled = new Map<Field, Map<number, number | null>>();
     const byOrdinal = new Map(descriptors.map((descriptor) => [descriptor.ordinal, descriptor]));
     ordinal = 0;
     eccodes.forEachMessage(PATH, (handle) => {
       const descriptor = byOrdinal.get(++ordinal);
-      if (descriptor) sampled.set(descriptor.spec.field, samples(handle, descriptor, cells, requestedCell.index));
+      if (descriptor) sampled.set(descriptor.spec.field, samples(handle, descriptor, cells, requested));
     });
     const hasMarine = (cell: Cell) => {
       const usable = (field: Field, minimum: number) => {
@@ -257,13 +290,15 @@ async function decode(bytes: Uint8Array, point: { latitude: number; longitude: n
       return usable('heightMeters', 0) || usable('totalHeightMeters', 0)
         || usable('periodSeconds', Number.MIN_VALUE) || usable('totalPeriodSeconds', Number.MIN_VALUE);
     };
-    const cell = hasMarine(requestedCell) ? requestedCell : neighbours.find(hasMarine) ?? requestedCell;
-    const result: MfwamPointForecast = { referenceTime: group.referenceTime, validTime: group.validTime, latitude: cell.latitude, longitude: cell.longitude,
-      windSpeedMps: null, windDirectionDegrees: null, heightMeters: null, periodSeconds: null, swellDirectionDegrees: null,
-      totalHeightMeters: null, totalPeriodSeconds: null, totalDirectionDegrees: null,
-      ...(cell.index !== requestedCell.index ? { marineFallback: true } : {}) };
-    for (const field of descriptors) result[field.spec.field] = sampled.get(field.spec.field)?.get(cell.index) ?? null;
-    return result;
+    return locations.map(({ requestedCell, neighbours }) => {
+      const cell = hasMarine(requestedCell) ? requestedCell : neighbours.find(hasMarine) ?? requestedCell;
+      const result: MfwamPointForecast = { referenceTime: group.referenceTime, validTime: group.validTime, latitude: cell.latitude, longitude: cell.longitude,
+        windSpeedMps: null, windDirectionDegrees: null, heightMeters: null, periodSeconds: null, swellDirectionDegrees: null,
+        totalHeightMeters: null, totalPeriodSeconds: null, totalDirectionDegrees: null,
+        ...(cell.index !== requestedCell.index ? { marineFallback: true } : {}) };
+      for (const field of descriptors) result[field.spec.field] = sampled.get(field.spec.field)?.get(cell.index) ?? null;
+      return result;
+    });
   } finally {
     // ecCodes' iterator frees all C handles in finally; remove the input from MEMFS too.
     if (written) eccodes._module.FS.unlink(PATH);
@@ -271,16 +306,21 @@ async function decode(bytes: Uint8Array, point: { latitude: number; longitude: n
 }
 
 /** No interpolation: a missing marine cell may use the closest marine neighbour within 10 km, at the same model time. */
-export function decodeMfwamPoint(bytes: Uint8Array, point: { latitude: number; longitude: number }, targetTime: number): Promise<MfwamPointForecast> {
+export function decodeMfwamPoints(bytes: Uint8Array, points: readonly Position[], targetTime: number): Promise<MfwamPointForecast[]> {
   if (!(bytes instanceof Uint8Array) || bytes.length < 20 || bytes[0] !== 71 || bytes[1] !== 82 || bytes[2] !== 73 || bytes[3] !== 66 || bytes[7] !== 2
-    || !Number.isFinite(point?.latitude) || Math.abs(point.latitude) > 90 || !Number.isFinite(point?.longitude) || Math.abs(point.longitude) > 180
+    || !points.length || points.length > 200 || points.some(point => !Number.isFinite(point?.latitude) || Math.abs(point.latitude) > 90
+      || !Number.isFinite(point?.longitude) || Math.abs(point.longitude) > 180)
     || !Number.isFinite(targetTime) || !Number.isFinite(new Date(targetTime).getTime())) {
     return Promise.reject(new SeaOperationGribError('GRIB_INVALID_INPUT', 'Les données GRIB, les coordonnées ou l’ETA sont invalides.'));
   }
-  const pending = queue.then(() => decode(bytes, point, targetTime)).catch((error: unknown) => {
+  const pending = queue.then(() => decode(bytes, points, targetTime)).catch((error: unknown) => {
     if (error instanceof SeaOperationGribError) throw error;
     throw new SeaOperationGribError('GRIB_DECODE_FAILED', 'Le fichier MFWAM ne peut pas être décodé.', error);
   });
   queue = pending.then(() => undefined, () => undefined);
   return pending;
+}
+
+export async function decodeMfwamPoint(bytes: Uint8Array, point: Position, targetTime: number): Promise<MfwamPointForecast> {
+  return (await decodeMfwamPoints(bytes, [point], targetTime))[0];
 }

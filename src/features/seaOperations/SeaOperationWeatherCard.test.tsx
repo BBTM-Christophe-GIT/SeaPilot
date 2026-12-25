@@ -55,6 +55,14 @@ describe('waypoint weather card', () => {
     render(<SeaOperationWeatherCard point={record} matrix={GOURY_WEATHER_MATRIX} />);
     expect(screen.getByText('Rude')).toHaveClass('is-critical');
   });
+  it('distinguishes comfort for swell only from a larger total sea height', () => {
+    const record = point();
+    record.weather!.waves = { ...record.weather!.waves!, heightMeters: 0.96, periodSeconds: 11.11 };
+    record.weather!.seaState = { ...record.weather!.waves, component: 'total', heightMeters: 2.02, periodSeconds: 6.94, periodKind: 'mean' };
+    render(<SeaOperationWeatherCard point={record} variant="editor" matrix={GOURY_WEATHER_MATRIX} />);
+    expect(screen.getByText('Confortable')).toHaveTextContent('Confort sur houle');
+    expect(screen.getByText('Hs mer totale · 2,02 m')).toBeVisible();
+  });
   it('shows unavailable data after coordinates change instead of reusing an obsolete forecast', () => {
     const record = point(); record.longitude = '-4.53';
     const { container } = render(<SeaOperationWeatherCard point={record} matrix={GOURY_WEATHER_MATRIX} />);

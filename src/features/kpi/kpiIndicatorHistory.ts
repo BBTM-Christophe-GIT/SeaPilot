@@ -4,7 +4,7 @@ import {
 } from '../humanResources/peopleQueries';
 import { KPI_INDICATOR_OPTIONS } from './kpiIndicatorCatalog';
 import { buildKpiIndicatorValues, dprIndicatorReadings, indicatorScope } from './kpiIndicatorValues';
-import { buildKpiSafetyChart } from './kpiOverviewData';
+import { monthlySafetyRates } from './kpiOverviewData';
 import { maritimeAnnualSafety, portCallIndicators, trainingIndicators } from './qhseMaritimeReports';
 import { workforceAgeMetrics, type QhseReportOptions, type QhseReportSnapshot } from './qhseReportData';
 
@@ -41,9 +41,10 @@ function safetyHistory({ snapshot, cutoff, asOfDate }: Period, result: History) 
   const splitDays = !annual.reference || days === annual.reference.personDays;
   // Match the existing HSE charts: cumulative rates only where that month has exposure.
   // A historical official total without a matching monthly register is one year-end point.
+  const rates = splitHours && annual.exposure.length ? monthlySafetyRates(annual, cutoff) : null;
   for (const key of ['tf', 'tg', 'trir', 'far'] as const) {
-    if (splitHours && annual.exposure.length) {
-      result['safety.' + key] = buildKpiSafetyChart(snapshot, key, options).series[0].values;
+    if (rates) {
+      result['safety.' + key] = rates[key];
     } else if (annual.reference) result['safety.' + key][11] = annual[key];
   }
   if (!splitHours || (annual.reference && !annual.exposure.length)) result['safety.hours'][11] = annual.hours;

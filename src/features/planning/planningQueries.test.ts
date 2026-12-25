@@ -441,6 +441,39 @@ describe('planning reference loading', () => {
 });
 
 describe('fetchPlanningOverview', () => {
+  function publishedClient(failingTable: string, code: string) {
+    const from = vi.fn((table: string) => ({
+      select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(), maybeSingle: async () => ({ data: null }),
+      data: table === 'vessels' ? [vesselRow] : [],
+      error: table === failingTable ? { code, message: 'Échec de lecture' } : null,
+    }));
+    const rpc = vi.fn((name: string) => {
+      if (name === 'latest_planning_release') return { data: { snapshot: { assignments: [assignmentOverviewRow] } } };
+      if (name === 'planning_hr_trainings') return { order: () => ({ range: async () => ({ data: [] }) }) };
+      return { data: [] };
+    });
+    return { from, rpc };
+  }
+
+  it('keeps the published snapshot on an optional outage and identifies the missing source', async () => {
+    const client = publishedClient('annual_reviews', 'PGRST001');
+    const result = await fetchPlanningOverview(client as never, { publishedOnly: true });
+    expect(result.unavailableSources).toEqual(['entretiens annuels']);
+    expect(result.assignments).toMatchObject([{ id: assignmentOverviewRow.id }]);
+    expect(client.rpc).not.toHaveBeenCalledWith('planning_assignment_overview_with_revisions');
+    expect(client.from).not.toHaveBeenCalledWith('planning_assignments');
+  });
+
+  it.each([
+    ['planning_rules', 'PGRST001'], ['hr_documents', 'PGRST001'],
+    ['fleet_certificates', '42501'], ['annual_reviews', 'PGRST301'],
+  ])('does not turn a required read or refused access into an empty %s list', async (table, code) => {
+    const client = publishedClient(table, code);
+    await expect(fetchPlanningOverview(client as never, { publishedOnly: true })).rejects.toMatchObject({ code });
+    expect(client.from).not.toHaveBeenCalledWith('planning_assignments');
+  });
+
   it('uses the visible fleet types alongside the published snapshot without querying live assignments', async () => {
     const from = vi.fn((table: string) => ({
       select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(),
@@ -520,6 +553,7 @@ describe('fetchPlanningOverview', () => {
         return { select: vi.fn().mockReturnValue({ order: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: [], error: null }) }) }) };
       }
 
+      if (table === 'annual_reviews') return { select: () => ({ in: () => ({ order: () => ({ data: [] }) }) }) };
       if (table === 'fleet_certificates' || table === 'planning_rules') {
         return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnThis(), order: vi.fn().mockResolvedValue({ data: [], error: null }) }) };
       }
@@ -672,6 +706,7 @@ describe('fetchPlanningOverview', () => {
         return { select: vi.fn().mockReturnValue({ order: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: [], error: null }) }) }) };
       }
 
+      if (table === 'annual_reviews') return { select: () => ({ in: () => ({ order: () => ({ data: [] }) }) }) };
       if (table === 'fleet_certificates' || table === 'planning_rules') {
         return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnThis(), order: vi.fn().mockResolvedValue({ data: [], error: null }) }) };
       }

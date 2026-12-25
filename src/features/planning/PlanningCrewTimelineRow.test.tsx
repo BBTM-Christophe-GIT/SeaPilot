@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { addPlanningDays, formatPlanningDate, todayPlanningDate } from './planningDates';
 import { buildPlanningTimeline, type PlanningCrewEvent } from './planningModel';
 import { PlanningCrewTimelineRow } from './PlanningTimeline';
@@ -29,6 +29,55 @@ function renderRow(item = event, conflicts = new Map<string, Set<string>>(), hrD
     onCreate={vi.fn()} onMove={vi.fn()} onOpen={vi.fn()} onResize={vi.fn()} onSelect={vi.fn()}
   />);
 }
+
+describe('visible planning rows', () => {
+  it('shares an observer, skips offscreen cells on zoom and restores the entire grid for print and Tab', () => {
+    const observers: IntersectionObserverCallback[] = [];
+    const disconnect = vi.fn();
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: IntersectionObserverCallback) { observers.push(callback); }
+      observe() {}
+      unobserve() {}
+      disconnect = disconnect;
+    });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    const onOpen = vi.fn();
+    const rows = [0, 1].map((id) => ({
+      lane: { key: 'person-' + id, label: event.person + id, detail: '', personId: 15, vesselId: 13,
+        vessel: event.vessel, watchGroup: '', events: [event] },
+      days, editable: true, pendingId: null, selectedId: null, conflictDatesByEvent: new Map(),
+      onCreate: vi.fn(), onMove: vi.fn(), onOpen, onResize: vi.fn(), onSelect: vi.fn(),
+    }));
+    const grid = (width: number) => <div className="planning-calendar-scroll">
+      {rows.map((row) => <PlanningCrewTimelineRow {...row} dayWidth={width} key={row.lane.key} />)}
+    </div>;
+    const { container, rerender, unmount } = render(grid(52));
+    const targets = [...container.querySelectorAll('.planning-timeline-row')];
+    const show = (index: number) => act(() => observers[0](targets.map((target, i) =>
+      ({ target, isIntersecting: index === i }) as IntersectionObserverEntry), {} as IntersectionObserver));
+    expect(observers).toHaveLength(1);
+    show(0);
+    expect(targets[0].querySelectorAll('.planning-day-cell')).toHaveLength(days.length);
+    const note = targets[1].querySelector('.planning-assignment-note-cell');
+    expect(note).toBeInTheDocument();
+    rerender(grid(78));
+    expect(targets[1]).toHaveTextContent(event.person + '1');
+    expect(targets[1].querySelector('.planning-assignment-note-cell')).toBe(note);
+    expect(targets[1].querySelector('.planning-day-cell')).toBeNull();
+    show(1);
+    expect(targets[1].querySelectorAll('.planning-day-cell')).toHaveLength(days.length);
+    fireEvent(window, new Event('beforeprint'));
+    expect(container.querySelectorAll('.planning-day-cell')).toHaveLength(2 * days.length);
+    fireEvent(window, new Event('afterprint'));
+    expect(container.querySelectorAll('.planning-day-cell')).toHaveLength(days.length);
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(container.querySelectorAll('.planning-day-cell')).toHaveLength(2 * days.length);
+    fireEvent.pointerDown(window);
+    expect(container.querySelectorAll('.planning-day-cell')).toHaveLength(days.length);
+    unmount();
+    expect(disconnect).toHaveBeenCalledOnce();
+  });
+});
 
 describe('contract departure marker', () => {
   const today = todayPlanningDate();

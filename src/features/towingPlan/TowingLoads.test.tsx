@@ -5,7 +5,8 @@ import { TowingMarkerDialog } from './TowingMarkerDialog';
 import { TowingJunctionDialog } from './TowingJunctionDialog';
 import { equipmentSnapshot, marker, markerBreaking, markerCapacity, newTowingPlan, readTowingPlan, type Marker } from './towingPlanModel';
 import type { TowingPlanItem } from './towingPlanQueries';
-import { componentLoad, swlTonnes } from './towingLoads';
+import { breakingComparison, componentLoad, swlTonnes } from './towingLoads';
+import { TowingStrengthPanel } from './TowingStrengthPanel';
 import { planBreaking, trainStrength } from './towingStrength';
 import { junctionConnector } from './towingJunction';
 
@@ -86,6 +87,68 @@ it('distingue la correction de chaque pièce et retient la moins résistante', (
   const row = apply();
   expect(markerBreaking(row)).toBe('12,5 tf / 6,25 tf');
   expect(trainStrength([row])).toEqual({ tonnes: 6.25, weakest: 'Cordage · R2' });
+});
+
+it('demande un motif propre à chaque hausse et le conserve dans le plan sans modifier le registre', () => {
+  const inventory = [material(1, { mbl_tonnes: 10 }), material(2, { mbl_tonnes: 8 })];
+  const original = structuredClone(inventory);
+  const { apply, unmount } = edit(inventory);
+  fireEvent.click(button(/^R1/));
+  fireEvent.click(button(/^R2/));
+  change('CRM / MBL · N° R1', '98,0665 kN');
+  change('CRM / MBL · N° R2', '7');
+  expect(screen.queryByLabelText(/Justification de la hausse/)).toBeNull();
+  expect(button('Appliquer')).toBeEnabled();
+  change('CRM / MBL · N° R1', '11');
+  change('CRM / MBL · N° R2', '98,0665 kN');
+  expect(screen.getByText('R1 · CRM du registre 10 tf · CRM retenue 11 tf')).toBeVisible();
+  expect(button('Appliquer')).toBeDisabled();
+  change('Justification de la hausse · R1', 'Certificat A');
+  change('Justification de la hausse · R2', '   ');
+  expect(button('Appliquer')).toBeDisabled();
+  change('Justification de la hausse · R2', 'Certificat B');
+  expect(button('Appliquer')).toBeEnabled();
+  change('CRM / MBL · N° R1', '12');
+  expect(field('Justification de la hausse · R1')).toHaveValue('');
+  expect(field('Justification de la hausse · R2')).toHaveValue('Certificat B');
+  expect(button('Appliquer')).toBeDisabled();
+  change('Justification de la hausse · R1', 'Certificat C');
+  const row = apply();
+  unmount();
+  const plan = { ...newTowingPlan('SUROIT'), markers: [row, winch] };
+  const saved = readTowingPlan(JSON.parse(JSON.stringify(plan)), plan.vessel);
+  expect(saved.markers[0].items[0]).toMatchObject({ mbl: '10 tf', adjustment: { breaking: '12 tf', breakingReason: 'Certificat C' } });
+  expect(saved.markers[0].items[1]).toMatchObject({ mbl: '8 tf', adjustment: { breaking: '98,0665 kN', breakingReason: 'Certificat B' } });
+  expect(trainStrength(saved.markers).tonnes).toBeCloseTo(10);
+  expect(inventory).toEqual(original);
+  render(<TowingStrengthPanel disabled plan={saved} change={vi.fn()}/>);
+  expect(screen.getByText('CRM du registre 10 tf · CRM retenue 12 tf')).toBeVisible();
+  expect(screen.getByText('Justification de la hausse · Certificat B')).toBeVisible();
+});
+
+it('relit les hausses anciennes sans inventer de motif et permet de rétablir les valeurs du registre', () => {
+  const item = material(3, { mbl_tonnes: 10 });
+  const old = { ...marker('line'), items: [{ ...equipmentSnapshot(item), adjustment: { breaking: '12 tf' } }] };
+  const plan = { ...newTowingPlan('SUROIT'), markers: [old, winch] };
+  const saved = readTowingPlan(JSON.parse(JSON.stringify(plan)), plan.vessel);
+  expect(trainStrength(saved.markers).tonnes).toBe(12);
+  const { apply } = edit([item], saved.markers[0]);
+  expect(button('Appliquer')).toBeDisabled();
+  expect(field('Justification de la hausse · R3')).toHaveValue('');
+  fireEvent.click(button('Valeurs du registre'));
+  expect(screen.queryByLabelText(/Justification de la hausse/)).toBeNull();
+  expect(trainStrength([apply()]).tonnes).toBe(10);
+  expect(trainStrength(saved.markers).tonnes).toBe(12);
+});
+
+it('affiche la limite fabricant retenue pour une jonction malgré la saisie plus élevée', () => {
+  const item = { ...equipmentSnapshot(material(8, { kind: 'lifting', mbl_tonnes: 20 })),
+    bridleMbl: 8.5, adjustment: { breaking: '12 tf' } };
+  const row = { ...junctionConnector('shackle'), items: [item] };
+  expect(breakingComparison(row, item)).toMatchObject({
+    summary: 'CRM du registre 8,5 tf · saisie 12 tf · CRM retenue 8,5 tf', needsReason: true,
+  });
+  expect(planBreaking(row)).toBe('8,5 tf');
 });
 
 it('convertit les unités et garde le frein hors du calcul', () => {

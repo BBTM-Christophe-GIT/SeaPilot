@@ -75,11 +75,24 @@ describe('waypoint weather', () => {
   });
   it('keeps wind when swell is not available and exposes network errors', async () => {
     vi.mocked(fetchSeaOperationWaypointWeather).mockResolvedValueOnce({ ...weather, waves: null, wavesMessage: 'Houle hors horizon.' }).mockRejectedValueOnce(new Error('Connexion météo indisponible.'));
-    render(<SeaOperationWeatherPanel client={client} projectId="1" waypoints={[point, { ...point, id: 'p2' }]} />);
+    render(<SeaOperationWeatherPanel client={client} projectId="1" waypoints={[point, { ...point, id: 'p2', eta: '2026-10-23T13:00' }]} />);
     await load();
     expect(screen.getByText('Houle hors horizon.')).toBeVisible();
     expect(screen.getByText(/12 nd · de 270/)).toBeVisible();
     expect(screen.getByText('Connexion météo indisponible.')).toBeVisible();
+  });
+  it('retries only the failed points while retaining a successful hour', async () => {
+    const next = { ...point, id: 'p2', eta: '2026-10-23T13:00' };
+    vi.mocked(fetchSeaOperationWaypointWeather).mockResolvedValueOnce(weather).mockRejectedValueOnce(new Error('Connexion météo indisponible.'))
+      .mockResolvedValueOnce({ ...weather, pointId: next.id, etaUtc: '2026-10-23T11:00:00Z' });
+    render(<SeaOperationWeatherPanel client={client} projectId="1" waypoints={[point, next]} />);
+    await load();
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer ce point' }));
+    await load();
+    expect(fetchSeaOperationWaypointWeather).toHaveBeenCalledTimes(3);
+    expect(fetchSeaOperationWaypointWeather).toHaveBeenLastCalledWith(client, expect.objectContaining({ pointId: next.id }), expect.anything());
+    expect(screen.getAllByText(/12 nd · de 270/)).toHaveLength(2);
+    expect(screen.queryByText('Réessayer ce point')).not.toBeInTheDocument();
   });
   it('aborts old coordinates and never displays the old project’s delayed response', async () => {
     const onWeatherLoaded = vi.fn();

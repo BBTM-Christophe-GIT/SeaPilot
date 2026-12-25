@@ -6,6 +6,8 @@ import { isVesselWeatherMatrix, type VesselWeatherMatrix } from '../fleet/vessel
 import { isSeaOperationMapViewport, type SeaOperationMapViewport } from './seaOperationMapViewport';
 import type { SeaOperationIsolatedPointIconName } from './seaOperationIsolatedPointIcons';
 import { isPortWaterLevels, type PortWaterLevels } from './seaOperationPortWaterLevel';
+import { parseSeaCoordinate } from './seaOperationNavigation';
+import { seaOperationInstant, seaOperationRouteSchedule } from './seaOperationRouteSchedule';
 
 /** Digital transcription of OPE-FOR-10-C, GO / NO GO – OPÉRATION EN MER. */
 export type SeaOperationAnswer = '' | 'yes' | 'no';
@@ -359,11 +361,13 @@ export function validateSeaOperation(
   const errors: string[] = [];
   const requireText = (value: string, label: string) => { if (!hasText(value)) errors.push(`${label} ${/^(Les |Le prénom et le nom )/.test(label) ? 'sont obligatoires' : 'est obligatoire'}.`); };
 
-  for (const [value, label] of [[payload.vessel.etd, 'L’ETD'], [payload.vessel.eta, 'L’ETA']] as const) {
-    if (value && !validDate(value)) errors.push(`${label} doit être une date et une heure valides.`);
-  }
-  if (payload.vessel.etd && payload.vessel.eta && validDate(payload.vessel.etd) && validDate(payload.vessel.eta)
-    && Date.parse(payload.vessel.eta) < Date.parse(payload.vessel.etd)) errors.push('L’ETA ne peut pas précéder l’ETD.');
+  const schedule = decision === 'GO' ? seaOperationRouteSchedule(payload) : null;
+  const draftTime = (value: string) => seaOperationInstant(value) ?? (validDate(value) ? Date.parse(value) : null);
+  const departure = schedule ? schedule.departure : draftTime(payload.vessel.etd);
+  const arrival = schedule ? schedule.arrival : draftTime(payload.vessel.eta);
+  if (payload.vessel.etd && departure === null) errors.push('L’ETD doit être une date et une heure valides et non ambiguës (heure de Paris).');
+  if (payload.vessel.eta && arrival === null) errors.push('L’ETA doit être une date et une heure valides et non ambiguës (heure de Paris).');
+  if (departure !== null && arrival !== null && arrival < departure) errors.push('L’ETA ne peut pas précéder l’ETD.');
   if (payload.portServices.includes('none') && payload.portServices.length > 1) errors.push('L’absence de service portuaire ne peut pas être combinée avec un service.');
   if (decision === 'DRAFT') return errors;
 
@@ -445,7 +449,10 @@ export function validateSeaOperation(
     if (seaOperationUkcThreshold(point, ukcReference) === undefined) {
       requireText(effectiveSeaOperationUkc(payload, point), `L’UKC du point n° ${index + 1}`);
     }
-    if (point.eta && !/^([01]\d|2[0-3]):[0-5]\d$/.test(point.eta) && !validDate(point.eta)) errors.push(`L’ETA du point n° ${index + 1} doit être une date et une heure valides, ou une heure au format HH:mm.`);
+    if (hasText(point.latitude) && parseSeaCoordinate(point.latitude, 'latitude') === null) errors.push(`La latitude du point n° ${index + 1} est invalide (0° à 90° N ou S).`);
+    if (hasText(point.longitude) && parseSeaCoordinate(point.longitude, 'longitude') === null) errors.push(`La longitude du point n° ${index + 1} est invalide (0° à 180° E ou O).`);
+    const issue = schedule?.points[index].issue;
+    if (hasText(point.eta) && issue) errors.push(`L’ETA du point n° ${index + 1} ${issue}`);
   });
   return errors;
 }

@@ -1,4 +1,5 @@
-import type { TowingDraft } from './towingPlanModel';
+import { allMarkers, type TowingDraft } from './towingPlanModel';
+import { breakingComparison } from './towingLoads';
 import { strengthLabels } from './towingStrengthLabels';
 
 export function TowingStrengthPanel({ plan, disabled, change }: {
@@ -17,6 +18,15 @@ export function TowingStrengthPanel({ plan, disabled, change }: {
         {plan.secondTrain && <small>{i === (plan.extraLines?.length ?? 0) + 1 ? plan.secondTug?.name : plan.vessel}</small>}
         <small>{note}</small>
       </div>)}
+    {allMarkers(plan).map((row, index) => row.items.map(item => {
+      if (row.symbol === 'winch' || item.adjustment?.breaking == null) return null;
+      const comparison = breakingComparison(row, item);
+      return <div key={item.id}>
+        <strong>Repère {index + 1} · {item.reference}</strong>
+        <small>{comparison.summary}</small>
+        {comparison.explanation && <small>{comparison.explanation}</small>}
+      </div>;
+    }))}
     {plan.showStrength && <details>
       <summary>Hypothèses de calcul</summary>
       <small>Estimation statique par ligne, hors treuil et points fixes. Elle ne donne ni la poussée, ni la charge admissible, ni une garantie de rupture.</small>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { Equipment, Marker } from './towingPlanModel';
-import { capacityLabel, componentLoad, planForce, swlTonnes, tonnesForce, withUnit, type LoadAdjustment } from './towingLoads';
+import { breakingComparison, capacityLabel, componentLoad, MAX_BREAKING_REASON, planForce, swlTonnes, tonnesForce, withUnit, type LoadAdjustment } from './towingLoads';
 import { planBreaking } from './towingStrength';
 
 interface Props {
@@ -11,12 +11,15 @@ interface Props {
 
 function ComponentFields({ row, item, onChange }: Props & { item?: Equipment }) {
   const { capacity, breaking } = componentLoad(row, item);
+  const comparison = item && breakingComparison(row, item);
   const [draft, setDraft] = useState<{ field: 'capacity' | 'breaking'; text: string }>();
   const part = row.items.length > 1 && item
     ? ' · ' + (item.bridleSide === 'port' ? 'Bâbord' : item.bridleSide === 'starboard' ? 'Tribord' : 'N° ' + item.reference) : '';
   function adjust(patch: LoadAdjustment) {
     if (!item) return onChange({ ...row, ...patch });
-    const items = row.items.map(i => i === item ? { ...i, adjustment: { ...i.adjustment, ...patch } } : i);
+    const adjustment = { ...item.adjustment, ...patch };
+    if (patch.breaking != null && patch.breaking !== breaking) delete adjustment.breakingReason;
+    const items = row.items.map(i => i === item ? { ...i, adjustment } : i);
     onChange({ ...row, items, ...(patch.breaking != null && { breaking: '' }), ...(patch.capacity != null && { capacity: '' }) });
   }
   function field(key: 'capacity' | 'breaking', label: string, value: string) {
@@ -44,6 +47,17 @@ function ComponentFields({ row, item, onChange }: Props & { item?: Equipment }) 
       {field('capacity', 'CMU / SWL', capacity)}
       {field('breaking', 'CRM / MBL', breaking)}
     </div>
+    {item && comparison && <>
+      <small>{item.reference} · {comparison.summary}</small>
+      {comparison.increased && <>
+        <small className="tp-caution">La CRM saisie dépasse celle du registre. Vérifiez le certificat de cette pièce.</small>
+        <label>Justification de la hausse · {item.reference}
+          <input required maxLength={MAX_BREAKING_REASON} value={item.adjustment?.breakingReason ?? ''}
+            placeholder="Référence du certificat ou motif" aria-invalid={comparison.needsReason}
+            onChange={event => adjust({ breakingReason: event.target.value })}/>
+        </label>
+      </>}
+    </>}
     {item?.adjustment && <div className="tp-line-actions">
       <button className="sp-button sp-button--secondary" type="button"
         onClick={() => { setDraft(undefined); onChange({ ...row, items: row.items.map(i => i === item ? { ...i, adjustment: undefined } : i) }); }}>

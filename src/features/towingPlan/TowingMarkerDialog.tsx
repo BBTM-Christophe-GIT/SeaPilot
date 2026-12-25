@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
 import { TowingEquipmentTree } from './TowingEquipmentTree';
 import { TowingLoadFields } from './TowingLoadFields';
+import { breakingComparison } from './towingLoads';
 import type { TowingPlanItem } from './towingPlanQueries';
 import { markerDetails, matchEquipment, selectEquipment, sharedLength, symbols, type Marker, type SymbolKind } from './towingPlanModel';
 import { useRopeLength } from './useRopeLength';
@@ -64,7 +65,8 @@ export function TowingMarkerDialog({ rows, index, offset, taken, settings, addin
   const fixedIds = new Set([...taken, ...rows.filter((_, n) => n !== index).flatMap(r => r.items.map(e => e.id))]);
   const [validBridle, setValidBridle] = useState(true);
   const length = useRopeLength(row);
-  const invalid = !(editedName ?? label).trim() || !validBridle || length.invalid;
+  const invalid = !(editedName ?? label).trim() || !validBridle || length.invalid
+    || (!winch && row.items.some(item => breakingComparison(row, item).needsReason));
   const remaining = rows.filter((_, n) => n !== index);
 
   function autoSymbol(next: Marker) {

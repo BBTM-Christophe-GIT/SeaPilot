@@ -8,7 +8,51 @@ Les maquettes de Goury, Suroît et Landemer utilisent les géométries des fichi
 
 Sélectionnez un pont pour afficher sa coupe 3D. Faites pivoter la vue à la souris ou au toucher. Cliquez sur la maquette pour placer le repère avant d’ouvrir la fiche ou directement dans celle-ci. Pour déplacer le repère, cliquez sur le nouvel emplacement dans la fiche. Au clavier, placez le focus sur la maquette, déplacez la cible avec les flèches et validez avec Entrée. Maintenez Maj pour un déplacement plus fin. Les coordonnées restent indépendantes du zoom. Si le navire ne dispose pas de maquette ou que WebGL est indisponible, indiquez le lieu dans la fiche.
 
-Les catalogues dans `src/features/workPermits/models` sont réutilisables sans charger Three.js. Les fichiers `gourySafety.json` et `suroitSafety.json` reprennent respectivement 11 et 6 extincteurs des fichiers de statut. `landemerSafety.json` conserve les 7 du plan 3D fourni. `rozelSafety.ts` reprend les 7 du plan de sécurité avec une hauteur de pose estimée. Les champs indiquent nom, type, pont et coordonnées locales en mètres (x vers l’avant, y vertical, z vers tribord). Les repères ne renseignent pas la date de contrôle ni l’état opérationnel. Aucun inventaire n’est déduit du plan de l’Île de France.
+### Repères de sécurité des maquettes · 3.169.8
+
+Les catalogues dans `src/features/workPermits/models` restent utilisables sans charger Three.js. Chaque extincteur a un nom, un type, un pont et des coordonnées locales en mètres (x vers l’avant, y vertical, z vers tribord). Les repères ne renseignent ni la date de contrôle ni l’état opérationnel. Le relevé des traits de renvoi permet de situer les appareils par pont, local et bord. La hauteur, l’écartement des équipements groupés et le recul par rapport aux parois sont schématiques.
+
+| Maquette | Documents recoupés | Périmètre et réserves |
+| --- | --- | --- |
+| GOURY | Plan COPREXMA 568-10-06 B, septembre 2018, copie non contrôlée. Manuel URG 02-C, p. 13 et 21. | 11 extincteurs dont 2 en timonerie, 4 sur le pont principal et 5 en machine. 2 bouées à lampe sur le pont supérieur et 4 sur le gaillard, dans la coupe de la passerelle. Vérifier à bord l’emplacement de la pharmacie, conservée en coursive principale selon la légende. |
+| SUROIT | Plans Damen de la construction 518503, sécurité 518503-570-001 B et ensemble. Manuel URG 09-4-C, p. 12 et 18. Visite du 23/09/2026. | 6 extincteurs localisés, dont 2 en machine. Le certificat recense 8 appareils. Un poudre de 6 kg et un CO₂ de 2 kg supplémentaires en atelier restent sans position précise. La légende de la maquette signale cet écart. Les recharges sont distinctes des appareils. Les plans situent les 2 radeaux sur le pont principal et la bouée arrière au palier de timonerie. Le manuel indique d’autres ponts. Faire confirmer ces emplacements sur le plan à jour du bord. |
+| LANDEMER | Plan Damen 6105-570-00-001 B du 20/05/2026 et plan général 6105-000-00-001 rév. 1. | 7 extincteurs dont 2 en timonerie. Le CO₂ tribord est dégagé du meuble. La bouée à ligne est à bâbord et celle à lampe à tribord. Les deux anneaux restent visibles en coupe. |
+| LE ROZEL | Plan de sécurité 6103-1600 F du 30/05/2022, plan général 6103-0000 F, manuel de sécurité et visite du 10/12/2026. | 7 extincteurs. Les deux appareils de la timonerie et la couverture incendie partagent un renvoi tribord. Les deux bouées à ligne bâbord sont identifiables séparément de la bouée à lampe tribord. Les libellés des 9 l suivent le plan. Le certificat les désigne A3FA et ne précise pas les fixations. |
+| ÎLE DE FRANCE et quai du Havre | Plan d’ensemble Socarenam 105 A et vue en perspective du quai. | Aucun inventaire de sécurité déduit du plan d’ensemble. Le visuel du quai situe un extincteur sur le poteau près du bungalow, sans cote de pose. |
+
+Une évolution des repères 3D ne déplace aucun point d’évènement, permis ou polygone déjà enregistré. Les signatures et les droits restent inchangés. Aucune migration ni configuration supplémentaire. Avant d’ajouter des positions, contrôler le plan en vigueur et les localisations à bord. Vérifier la sélection des équipements par pont avec `pnpm test src/features/workPermits`.
+
+### Liaison avec le registre LSA · 3.169.9
+
+Depuis le registre, choisir **Voir en 3D** sur la fiche ou **Repères 3D** dans l’inventaire. La vue ouvre la coupe concernée. La liste des emplacements permet de parcourir les différents rangements, ou les sept extincteurs couverts par la fiche collective du ROZEL. Le bouton **Voir la fiche** revient aux détails. Sans WebGL, le libellé et la portée du rapprochement restent consultables.
+
+Depuis Évènements QHSE, sélectionner un objet de la maquette puis **Rechercher ce repère dans le registre LSA**. Le lien transporte le navire, la coupe, le libellé public de l’objet 3D et les coordonnées du clic sur le modèle. Il n’embarque ni note, ni identité, ni numéro de série. Il est proposé si le module LSA est visible. Le registre ne consulte que les navires et fiches retournés par les droits LSA existants. Sur une même surface, la sélection privilégie le point manuel le plus proche à moins de 35 cm dans la maquette, puis l’objet du plan. Ce rayon facilite la sélection. Il ne représente pas une précision de pose à bord.
+
+Les rapprochements de `src/features/lsa/lsaLocations.ts` sont recalculés à chaque chargement de l’inventaire. Ils ne modifient ni fiches, ni numérotation, ni historiques. Une note inconnue ou en contradiction avec la désignation suspend le rapprochement. Les fiches sans preuve restent dans l’inventaire. Les repères ont trois niveaux de précision.
+
+- **Équipement**. Une seule fiche concorde avec le matériel et le local. Les doublons sont écartés. Le point suit le volume de la maquette après le positionnement des supports.
+- **Zone**. Seul le local est documenté. Le point indique une zone et ne crée aucun matériel dans la scène.
+- **Groupe**. Un rangement commun, plusieurs emplacements possibles ou une fiche collective sont indiqués. Aucun numéro de série n’est attribué à une fixation sur la base de son ordre d’enregistrement.
+
+Les sources comprennent les plans cités plus haut, les manuels de sécurité (GOURY p. 23–24, LANDEMER p. 22–23, SUROIT p. 20–21 et LE ROZEL, chapitres sur les équipements de secours) et les indications explicites des fiches accessibles. Les différences de dotation et de localisation nécessitent une vérification à bord. Les manuels situent notamment des feux à main et fumigènes dans les radeaux, tandis que certains plans signalent aussi un rangement en passerelle.
+
+Sur LANDEMER, le plan est conservé à sept extincteurs. Pour les deux poudres de 6 kg dont les mentions cuisine et machine ne correspondent pas aux fixations du plan, le registre n’indique que le local déclaré. Sur LE ROZEL, le transpondeur SART, les radios et la boîte de fusées de la passerelle suivent les renvois du plan 6103-1600 F. Sur GOURY, les cabines non identifiables sans ambiguïté restent à préciser. Les repères LSA n’attestent jamais de l’état opérationnel.
+
+Vérifier avec `pnpm test src/features/lsa src/features/workPermits`. Le test de géométrie reconstruit les volumes réels, textures simulées. Les comptes de test Marin et Capitaine utilisent des contextes séparés. Aucune migration LSA ni nouvelle permission.
+
+### Positionnement manuel LSA · 3.169.10
+
+Appliquer la migration `20261225083955_lsa_plan_positions.sql` avec cette version. Le champ `plan_positions` de la fiche LSA est vide par défaut. Les anciens repères déduits des plans restent disponibles. La consultation passe par les règles de lecture existantes du registre.
+
+1. Avec le profil **Administrateur**, choisir le navire dans le registre LSA. Utiliser **Placer en 3D** pour une fiche sans position, ou **Voir en 3D** puis **Déplacer le repère**. Pour la fiche collective des extincteurs du ROZEL, choisir d’abord l’appareil à déplacer.
+2. Choisir la coupe, puis toucher la surface. Les flèches déplacent la cible au clavier et Entrée sélectionne le point. Un glissement fait pivoter la vue. Contrôler le nouveau point et choisir **Enregistrer la position** ou **Annuler**.
+3. Pour rétablir les indications du plan, choisir **Retirer la position manuelle** et confirmer. Une fiche sans correspondance revient alors dans les emplacements à préciser.
+
+Le déplacement concerne le repère de la fiche, indépendamment des autres numéros de série. Les emplacements possibles d’un groupe restent disponibles après retrait de la position manuelle. Les sept appareils du ROZEL conservent des positions distinctes sur leur fiche collective. Le plan d’ensemble de l’Île de France permet le placement manuel sans déduction de dotation. Sans maquette ou sans WebGL, le registre reste consultable et la saisie graphique est indisponible.
+
+La RPC `save_lsa_plan_position` vérifie le rôle admin dans la société active, le droit d’accès au navire, la version de la fiche, le pont et les bornes du point. En cas de conflit, recharger le registre pour relire la modification. Les géométries d’origine, les évènements, les permis, les zones signées, les échéances et les documents restent intacts. La position déclarée par l’administrateur ne vaut pas validation du plan de sécurité. En démonstration, les modifications sont temporaires.
+
+La maquette GOURY utilise les limites des volumes et des portions de coque pour restreindre les calculs des supports et des intersections. Le test `gouryRaycast.test.ts` compare les faces et distances touchées à celles du moteur 3D sur la coque complète. Exécuter `pnpm test src/features/lsa src/features/workPermits` et la suite de profils sur une base isolée pour vérifier aussi le refus des autres profils.
 
 ## Permis de travaux
 

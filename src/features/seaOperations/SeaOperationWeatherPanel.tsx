@@ -3,8 +3,8 @@ import { CloudSun, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { SeaOperationWaypoint } from './seaOperationModel';
 import { seaWaypointPosition } from './seaOperationNavigation';
-import { fetchSeaOperationWaypointWeather, type SeaOperationWaypointWeather } from './seaOperationWeatherQueries';
-import { hasSeaOperationForecast, isSeaOperationTransitRequestContext, seaOperationEtaUtc, type SeaOperationTransitRequestContext } from './seaOperationWeatherModel';
+import { collectSeaWeather } from './seaOperationWeatherBatches';
+import { hasSeaOperationForecast, isSeaOperationTransitRequestContext, missingSeaForecast, seaOperationEtaUtc, type SeaOperationTransitRequestContext, type SeaOperationWaypointWeather } from './seaOperationWeatherModel';
 import { preservedWaypointWeather, waypointWeatherSnapshot, type SeaOperationWeatherCaptureContext } from './seaOperationWaypointSnapshots';
 import type { ObservationResult } from './seaOperationWeatherObservationsModel';
 import { SeaOperationWeatherObservationCard } from './SeaOperationWeatherObservationCard';
@@ -23,10 +23,10 @@ interface Props {
   onStatusChange?: (statuses: Record<string, WeatherRequestStatus>, sourceClient: SupabaseClient) => void;
   onWeatherLoaded?: (weather: SeaOperationWaypointWeather, context: SeaOperationWeatherCaptureContext, sourceClient: SupabaseClient) => void;
 }
-type PointResult = { weather?: SeaOperationWaypointWeather; error?: string; loading?: boolean };
+type PointResult = { weather?: SeaOperationWaypointWeather; error?: string; loading?: boolean; retry?: boolean };
 const number = (value: number | null, digits = 1) => value === null ? 'Indisponible' : new Intl.NumberFormat('fr-FR', { maximumFractionDigits: digits }).format(value);
 const utc = (value: string) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
-const collectionHelp = 'La houle et la mer totale figurent séparément quand le modèle les fournit. En Météo-France, une maille marine voisine peut être utilisée à la même échéance dans un rayon de 10 km. Les dates hors horizon ou sans donnée proche restent indisponibles. Les prévisions disponibles sont conservées à l’enregistrement du brouillon et à la validation du Capitaine.';
+const collectionHelp = 'La matrice du navire évalue le confort sur houle selon sa hauteur et sa période moyenne. La mer totale inclut aussi les vagues dues au vent. En Météo-France, une maille marine voisine peut être utilisée à la même échéance dans un rayon de 10 km. Les dates hors horizon ou sans donnée proche restent indisponibles. Les prévisions disponibles sont conservées à l’enregistrement du brouillon et à la validation du Capitaine.';
 
 /** Forecasts are contextual assistance, never an automatic safety answer or a signed-form mutation. */
 export function SeaOperationWeatherPanel({ client, projectId, transit, waypoints, preview = false, active = true, readOnly = false, compact = false, validatedAt, observations, onWeatherLoaded, onStatusChange }: Props) {
@@ -37,6 +37,7 @@ export function SeaOperationWeatherPanel({ client, projectId, transit, waypoints
   const capture = useRef(onWeatherLoaded);
   const statusChange = useRef(onStatusChange);
   const lastRefresh = useRef(0);
+  const retryFrom = useRef<typeof state>(null);
   currentClient.current = client;
   currentWaypoints.current = waypoints;
   capture.current = onWeatherLoaded;
@@ -44,6 +45,7 @@ export function SeaOperationWeatherPanel({ client, projectId, transit, waypoints
   const hasContext = Boolean(projectId || isSeaOperationTransitRequestContext(transit));
   const inputKey = JSON.stringify({ projectId, ...(transit ? { transit } : {}), preview, readOnly, points: waypoints.map(({ id, latitude, longitude, eta }) => ({ id, latitude, longitude, eta })) });
   const current = state?.key === inputKey && state.client === client ? state : null;
+  const retryCount = Object.values(current?.results ?? {}).filter(result => result.retry).length;
 
   useEffect(() => {
     if (readOnly || !active || !hasContext) return;
@@ -53,17 +55,21 @@ export function SeaOperationWeatherPanel({ client, projectId, transit, waypoints
     let cancelled = false;
     const refreshing = lastRefresh.current !== refresh;
     lastRefresh.current = refresh;
+    const previous = refreshing && retryFrom.current?.key === inputKey && retryFrom.current.client === client
+      ? retryFrom.current.results : undefined;
+    retryFrom.current = null;
     const results: Record<string, PointResult> = {};
     const pending = input.points.map((point, index) => {
       const position = seaWaypointPosition(point);
       const key = `${index}:${point.id}`;
+      if (previous?.[key] && !previous[key].retry) { results[key] = previous[key]; return null; }
       if (!position) { results[key] = { error: 'Renseignez la latitude et la longitude.' }; return null; }
       try { seaOperationEtaUtc(point.eta); } catch (error) { results[key] = { error: (error as Error).message }; return null; }
       const stored = currentWaypoints.current[index];
       const weather = stored?.id === point.id ? waypointWeatherSnapshot(stored) : undefined;
-      if (weather) { results[key] = { weather }; if (!refreshing && hasSeaOperationForecast(weather)) return null; }
+      if (weather) { results[key] = { weather }; if (!refreshing && !missingSeaForecast(weather).length) return null; }
       results[key] = { ...results[key], loading: true };
-      return { key, point: { ...reference, pointId: point.id, ...position, eta: point.eta }, context: { ...reference, pointId: point.id, latitude: point.latitude, longitude: point.longitude, eta: point.eta } };
+      return { key, input: { ...reference, pointId: point.id, ...position, eta: point.eta }, context: { ...reference, pointId: point.id, latitude: point.latitude, longitude: point.longitude, eta: point.eta } };
     }).filter((entry) => entry !== null);
     const publish = (loading: boolean) => {
       if (!cancelled && currentClient.current === client) {
@@ -76,33 +82,38 @@ export function SeaOperationWeatherPanel({ client, projectId, transit, waypoints
     };
     const timer = window.setTimeout(() => {
       publish(pending.length > 0);
-      let next = 0;
-      const worker = async () => {
-        while (!cancelled && next < pending.length) {
-          const entry = pending[next++];
-          try {
-            const weather = await fetchSeaOperationWaypointWeather(client, entry.point, { preview: input.preview, signal: controller.signal });
-            if (!cancelled && currentClient.current === client) {
-              const point = currentWaypoints.current.find((point) => point.id === entry.context.pointId
-                && point.latitude === entry.context.latitude && point.longitude === entry.context.longitude && point.eta === entry.context.eta);
-              const retained = point && preservedWaypointWeather(point, weather);
-              if (retained) {
-                results[entry.key] = { weather: retained, loading: false };
-                capture.current?.(retained, entry.context, client);
-              } else results[entry.key] = { loading: false, error: 'La prévision reçue ne correspond pas à ce waypoint. Actualisez la météo.' };
-            }
-          }
-          catch (error) { if (!cancelled) results[entry.key] = { ...results[entry.key], loading: false, error: error instanceof Error ? error.message : 'La prévision est indisponible. Réessayez.' }; }
-          publish(true);
-        }
-      };
-      void Promise.all(Array.from({ length: Math.min(3, pending.length) }, worker)).finally(() => publish(false));
+      void collectSeaWeather(client, pending, {
+        preview: input.preview, signal: controller.signal, timeoutMs: 120_000,
+        onWeather(entry, weather) {
+          if (cancelled || currentClient.current !== client) return;
+          const point = currentWaypoints.current.find((point) => point.id === entry.context.pointId
+            && point.latitude === entry.context.latitude && point.longitude === entry.context.longitude && point.eta === entry.context.eta);
+          const retained = point && preservedWaypointWeather(point, weather);
+          if (retained) {
+            const previousOnly = retained !== weather && hasSeaOperationForecast(retained);
+            results[entry.key] = { weather: retained, loading: false, retry: previousOnly || missingSeaForecast(weather).length > 0,
+              ...(previousOnly ? { error: 'Aucune nouvelle prévision exploitable.' } : {}) };
+            capture.current?.(retained, entry.context, client);
+          } else results[entry.key] = { loading: false, retry: true, error: 'La prévision reçue ne correspond pas à ce waypoint. Actualisez la météo.' };
+        },
+        onError(entry, error) { results[entry.key] = { ...results[entry.key], loading: false, error, retry: true }; },
+        onProgress: () => publish(true),
+      }).catch(() => {
+        if (!cancelled) for (const entry of pending) if (results[entry.key].loading)
+          results[entry.key] = { loading: false, retry: true, error: 'Chargement météo interrompu. Réessayez.' };
+      }).finally(() => publish(false));
     }, 700);
     return () => { cancelled = true; window.clearTimeout(timer); controller.abort(); };
   }, [active, client, inputKey, hasContext, readOnly, refresh]);
 
   return <section className="so-weather-panel" aria-label="Prévisions météo du Passage Plan">
     <div className="so-weather-heading"><h3><CloudSun size={17} aria-hidden="true" />Prévisions aux points de passage</h3>{!readOnly && <button type="button" className="sp-button sp-button--secondary" disabled={!hasContext || !waypoints.length || current?.loading} onClick={() => setRefresh((value) => value + 1)}><RefreshCw size={14} aria-hidden="true" />Actualiser la météo</button>}</div>
+    {!readOnly && current && !current.loading && retryCount > 0 && <div className="so-weather-heading">
+      <span role="status">{retryCount === 1 ? '1 point sans nouvelle prévision complète.' : `${retryCount} points sans nouvelle prévision complète.`}</span>
+      <button type="button" className="sp-button sp-button--secondary" onClick={() => { retryFrom.current = current; setRefresh(value => value + 1); }}>
+        Réessayer {retryCount === 1 ? 'ce point' : 'ces points'}
+      </button>
+    </div>}
     <p className="so-help">ETA saisies à l’heure de Paris. Prévisions horaires : l’heure du modèle est affichée en UTC, au plus près de l’ETA (30 min maximum). {readOnly ? 'Les prévisions enregistrées sont conservées avec la décision signée.' : 'Les conditions météo restent à valider par le Capitaine.'}</p>
     {readOnly && validatedAt && Number.isFinite(Date.parse(validatedAt)) && <p className="so-help">Décision du Capitaine validée le {utc(validatedAt)} UTC.</p>}
     {!hasContext ? <p>Sélectionnez une mission du Planning ou indiquez le navire et la date du Transit pour consulter la météo.</p> : !waypoints.length ? <p>Ajoutez un point avec ses coordonnées et sa date / heure d’arrivée.</p> : !compact && <ul className="so-weather-points">{waypoints.map((point, index) => {

@@ -23,6 +23,18 @@ beforeEach(() => {
 });
 
 describe('independent Planning history loading', () => {
+  it('drops the previous grid immediately on a refused refresh, even after a pending edit', async () => {
+    vi.mocked(fetchPlanningOverview).mockResolvedValueOnce({ ...EMPTY_PLANNING_OVERVIEW, fleetFunctionOrder: ['Capitaine'] })
+      .mockRejectedValueOnce({ code: '42501' });
+    const client = {} as SupabaseClient;
+    const { result } = renderHook(() => usePlanningOverview(client, true));
+    await waitFor(() => expect(result.current.hasLoaded).toBe(true));
+    await act(async () => { await result.current.reload(); });
+    expect(result.current.overview).toBe(EMPTY_PLANNING_OVERVIEW);
+    act(() => result.current.updateOverview((previous) => ({ ...previous, history: [] })));
+    expect(result.current.hasLoaded).toBe(false);
+  });
+
   it('makes the grid ready while the audit feed is still pending', async () => {
     const history = deferred<PlanningHistoryRecord[]>();
     vi.mocked(fetchPlanningHistory).mockReturnValue(history.promise);

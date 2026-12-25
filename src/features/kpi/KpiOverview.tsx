@@ -3,7 +3,7 @@ import { ChevronRight, Database, Info, TriangleAlert, CalendarClock } from 'luci
 import { Link } from 'react-router-dom';
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { QhseReportChart, QhseReportOptions, QhseReportSnapshot } from './qhseReportData';
-import { buildKpiDomainContent, buildKpiOverview, buildKpiSafetyChart, KPI_DOMAINS, type KpiDomain, type KpiSafetyMetric } from './kpiOverviewData';
+import { buildKpiDomainContent, safetyChartFromOverview, KPI_DOMAINS, type KpiDomain, type KpiOverviewData, type KpiSafetyMetric } from './kpiOverviewData';
 
 const number = (value: number | null | undefined, digits = 2) => value == null ? '—' : new Intl.NumberFormat('fr-FR', { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(value);
 export function KpiChart({ chart }: { chart: QhseReportChart }) {
@@ -36,16 +36,15 @@ export function KpiChart({ chart }: { chart: QhseReportChart }) {
   </div>;
 }
 
-export function KpiOverview({ snapshot, options, loading, onQuality }: { snapshot: QhseReportSnapshot | null; options: QhseReportOptions; loading: boolean; onQuality(): void }) {
+export function KpiOverview({ overview, snapshot, options, loading, onQuality }: { overview: KpiOverviewData | null; snapshot: QhseReportSnapshot | null; options: QhseReportOptions; loading: boolean; onQuality(): void }) {
   const [domain, setDomain] = useState<KpiDomain>('Sécurité');
   const [safetyMetric, setSafetyMetric] = useState<KpiSafetyMetric>('tf');
   const [chosenYear, setChosenYear] = useState<number | null>(null);
   const [chartIndex, setChartIndex] = useState(0);
-  const overview = useMemo(() => snapshot ? buildKpiOverview(snapshot, options) : null, [snapshot, options]);
   const years = overview?.annual.map((row) => row.year) || [];
   const year = chosenYear && years.includes(chosenYear) ? chosenYear : years.at(-1) || new Date().getFullYear();
   const domainContent = useMemo(() => snapshot && domain !== 'Sécurité' ? buildKpiDomainContent(snapshot, domain, year, options) : null, [snapshot, domain, year, options]);
-  const chart = useMemo(() => !snapshot ? null : domain === 'Sécurité' ? buildKpiSafetyChart(snapshot, safetyMetric, options) : domainContent?.charts[Math.min(chartIndex, domainContent.charts.length - 1)], [snapshot, domain, safetyMetric, options, domainContent, chartIndex]);
+  const chart = useMemo(() => !overview ? null : domain === 'Sécurité' ? safetyChartFromOverview(overview, safetyMetric) : domainContent?.charts[Math.min(chartIndex, domainContent.charts.length - 1)], [overview, domain, safetyMetric, domainContent, chartIndex]);
   const month = overview ? new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' }).format(new Date(`${overview.cutoff}T12:00:00`)) : '';
   const values = [
     ['TF / LTIFR', number(overview?.tf), 'par million d’heures'], ['Taux de gravité', number(overview?.tg, 3), 'jours perdus / 1 000 h'],

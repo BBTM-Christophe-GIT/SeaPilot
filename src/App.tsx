@@ -1,27 +1,26 @@
 import { lazy, Suspense } from 'react';
 import { matchPath, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
-import { ActionPlanPage } from './features/actionPlan/ActionPlanPage';
-import { AdminPage } from './features/admin/AdminPage';
 import { LoginPage } from './features/auth/LoginPage';
 import { PasswordUpdatePage } from './features/auth/PasswordUpdatePage';
 import { RequireAuth } from './features/auth/RequireAuth';
-import { DprPage } from './features/dpr/DprPage';
-import { FleetCertificatesRoute } from './features/fleetCertificates/FleetCertificatesRoute';
-import { HumanResourcesRoute } from './features/humanResources/HumanResourcesPage';
-import { ModulePage } from './features/modules/ModulePage';
 import { APP_MODULES, TOWING_PLAN_ROUTE } from './features/permissions/moduleAccess';
 import { isSeaPilotPreviewDeployment } from './features/preview/previewMode';
-import { previewQuoteSupabaseClient, previewSupabaseClient } from './features/preview/previewSupabaseClient';
-import { ProceduresPage } from './features/procedures/ProceduresPage';
-import { ProjectsPage } from './features/projects/ProjectsPage';
-import { PurchaseRequestsPage } from './features/purchaseRequests/PurchaseRequestsPage';
-import { QhseDocumentsPage } from './features/qhseDocuments/QhseDocumentsPage';
-import { ServiceProvidersPage } from './features/serviceProviders/ServiceProvidersPage';
-import { ServiceNotesPage } from './features/serviceNotes/ServiceNotesPage';
-import { AppShell } from './features/shell/AppShell';
 import type { RoleKey } from './features/permissions/roles';
 import { LIFTING_SECTIONS } from './features/lifting/liftingSections';
 
+const ActionPlanPage = lazy(() => import('./features/actionPlan/ActionPlanPage').then((module) => ({ default: module.ActionPlanPage })));
+const AdminPage = lazy(() => import('./features/admin/AdminPage').then((module) => ({ default: module.AdminPage })));
+const DprPage = lazy(() => import('./features/dpr/DprPage').then((module) => ({ default: module.DprPage })));
+const FleetCertificatesRoute = lazy(() => import('./features/fleetCertificates/FleetCertificatesRoute').then((module) => ({ default: module.FleetCertificatesRoute })));
+const HumanResourcesRoute = lazy(() => import('./features/humanResources/HumanResourcesPage').then((module) => ({ default: module.HumanResourcesRoute })));
+const ModulePage = lazy(() => import('./features/modules/ModulePage').then((module) => ({ default: module.ModulePage })));
+const ProceduresPage = lazy(() => import('./features/procedures/ProceduresPage').then((module) => ({ default: module.ProceduresPage })));
+const ProjectsPage = lazy(() => import('./features/projects/ProjectsPage').then((module) => ({ default: module.ProjectsPage })));
+const PurchaseRequestsPage = lazy(() => import('./features/purchaseRequests/PurchaseRequestsPage').then((module) => ({ default: module.PurchaseRequestsPage })));
+const QhseDocumentsPage = lazy(() => import('./features/qhseDocuments/QhseDocumentsPage').then((module) => ({ default: module.QhseDocumentsPage })));
+const ServiceProvidersPage = lazy(() => import('./features/serviceProviders/ServiceProvidersPage').then((module) => ({ default: module.ServiceProvidersPage })));
+const ServiceNotesPage = lazy(() => import('./features/serviceNotes/ServiceNotesPage').then((module) => ({ default: module.ServiceNotesPage })));
+const AppShell = lazy(() => import('./features/shell/AppShell').then((module) => ({ default: module.AppShell })));
 const OrganigrammePage = lazy(() => import('./features/organigramme/OrganigrammePage').then((module) => ({ default: module.OrganigrammePage })));
 const MaradPage = lazy(() => import('./features/marad/MaradPage').then((module) => ({ default: module.MaradPage })));
 const UsefulLinksPage = lazy(() => import('./features/usefulLinks/UsefulLinksPage').then((module) => ({ default: module.UsefulLinksPage })));
@@ -50,12 +49,18 @@ const TowingPlanPage = lazy(() => import('./features/towingPlan/TowingPlanPage')
 const InternalAuditsPage = lazy(() => import('./features/internalAudits/InternalAuditsPage').then((module) => ({ default: module.InternalAuditsPage })));
 const DocumentaryAuditsPage = lazy(() => import('./features/documentaryAudits/DocumentaryAuditsPage').then((module) => ({ default: module.DocumentaryAuditsPage })));
 
-function ProjectsRoute({ previewMode }: { previewMode: boolean }) {
+type PreviewClients = typeof import('./features/preview/previewSupabaseClient');
+const PreviewRoutes = lazy(async () => {
+  const clients = await import('./features/preview/previewSupabaseClient');
+  return { default: () => <ApplicationRoutes preview={clients} /> };
+});
+
+function ProjectsRoute({ preview }: { preview?: PreviewClients }) {
   const isQuoteRoute = useMatch('/modules/projects/devis');
   const navigate = useNavigate();
   return (
     <ProjectsPage
-      client={previewMode && isQuoteRoute ? previewQuoteSupabaseClient : undefined}
+      client={isQuoteRoute ? preview?.previewQuoteSupabaseClient : undefined}
       onCloseQuote={isQuoteRoute ? () => navigate('/modules/projects', { replace: true }) : undefined}
       onOpenQuote={isQuoteRoute ? undefined : () => navigate('/modules/projects/devis')}
     />
@@ -76,12 +81,20 @@ export default function App({ previewModeOverride }: AppProps) {
   const isTowingPlan = useMatch(TOWING_PLAN_ROUTE.path) !== null;
   const loginFrom = useLocation().state?.from?.pathname;
   const isTowingPlanLogin = typeof loginFrom === 'string' && matchPath(TOWING_PLAN_ROUTE.path, loginFrom);
-  const previewMode = !isTowingPlan && (previewModeOverride ?? isSeaPilotPreviewDeployment());
+  const isLogin = useMatch('/login') !== null;
+  const previewMode = !isTowingPlan && !(isLogin && isTowingPlanLogin) && (previewModeOverride ?? isSeaPilotPreviewDeployment());
+  return previewMode
+    ? <Suspense fallback={<div className="auth-loading" role="status">Chargement de la démonstration…</div>}><PreviewRoutes /></Suspense>
+    : <ApplicationRoutes />;
+}
+
+function ApplicationRoutes({ preview }: { preview?: PreviewClients }) {
+  const previewMode = Boolean(preview);
   const previewRoles: RoleKey[] | undefined = previewMode ? ['admin'] : undefined;
 
   return (
     <Routes>
-      <Route path="/login" element={previewMode && !isTowingPlanLogin ? <Navigate to="/modules/planning" replace /> : <LoginPage />} />
+      <Route path="/login" element={previewMode ? <Navigate to="/modules/planning" replace /> : <LoginPage />} />
       <Route
         path="/auth/update-password"
         element={previewMode ? <Navigate to="/modules/planning" replace /> : <PasswordUpdatePage />}
@@ -89,18 +102,20 @@ export default function App({ previewModeOverride }: AppProps) {
       <Route element={<RequireAuth allowPreview={previewMode} />}>
         <Route
           element={
-            <AppShell
-              key={previewMode ? 'preview' : 'authenticated'}
-              client={previewMode ? previewSupabaseClient : undefined}
-              previewMode={previewMode}
-              rolesOverride={previewRoles}
-            />
+            <Suspense fallback={<div className="auth-loading" role="status">Chargement de SeaPilot…</div>}>
+              <AppShell
+                key={previewMode ? 'preview' : 'authenticated'}
+                client={preview?.previewSupabaseClient}
+                previewMode={previewMode}
+                rolesOverride={previewRoles}
+              />
+            </Suspense>
           }
         >
           <Route index element={<Suspense fallback={<div className="admin-state" role="status">Chargement de votre accueil…</div>}><HomePage /></Suspense>} />
           <Route path="manual/:moduleKey?" element={<Suspense fallback={<div className="admin-state" role="status">Chargement du manuel…</div>}><UserManualPage /></Suspense>} />
           {LIFTING_SECTIONS.map((section) => <Route key={section.key} path={`modules/lifting/${section.path}`} element={<Suspense fallback={<div className="admin-state" role="status">Chargement du registre de levage…</div>}><LiftingPage section={section.key} /></Suspense>} />)}
-          <Route path="modules/projects/devis?" element={<ProjectsRoute previewMode={previewMode} />} />
+          <Route path="modules/projects/devis?" element={<Suspense fallback={<div className="admin-state" role="status">Chargement des projets…</div>}><ProjectsRoute preview={preview} /></Suspense>} />
           <Route path={TOWING_PLAN_ROUTE.path} element={<Suspense fallback={<div className="admin-state" role="status">Chargement du plan de remorquage…</div>}><TowingPlanPage /></Suspense>} />
           {APP_MODULES.filter((module) => module.key !== 'home' && module.key !== 'projects').map((module) => (
             <Route
@@ -116,7 +131,7 @@ export default function App({ previewModeOverride }: AppProps) {
                 ) : module.key === 'pharmacy' ? (
                   <Suspense fallback={<div className="admin-state" role="status">Chargement de l’inventaire pharmacie…</div>}><PharmacyPage /></Suspense>
                 ) : module.key === 'admin' ? (
-                  <AdminPage client={previewMode ? previewSupabaseClient : undefined} previewMode={previewMode} />
+                  <Suspense fallback={<div className="admin-state" role="status">Chargement de l’administration…</div>}><AdminPage client={preview?.previewSupabaseClient} previewMode={previewMode} /></Suspense>
                 ) : module.key === 'workPermits' ? (
                   <Suspense fallback={<div className="admin-state" role="status">Chargement des évènements QHSE…</div>}><WorkPermitsPage /></Suspense>
                 ) : module.key === 'qhsePolicy' ? (
@@ -132,7 +147,7 @@ export default function App({ previewModeOverride }: AppProps) {
                 ) : module.key === 'chemicals' ? (
                   <Suspense fallback={<div className="admin-state" role="status">Chargement des produits chimiques…</div>}><ChemicalsPage /></Suspense>
                 ) : module.key === 'actionPlan' ? (
-                  <ActionPlanPage />
+                  <Suspense fallback={<div className="admin-state" role="status">Chargement du plan d’action…</div>}><ActionPlanPage /></Suspense>
                 ) : module.key === 'internalAudits' ? (
                   <Suspense fallback={<div className="admin-state" role="status">Chargement des audits ISM internes…</div>}><InternalAuditsPage /></Suspense>
                 ) : module.key === 'ovid' || module.key === 'ecmid' || module.key === 'externalIsmAudits' || module.key === 'clientAudits' ? (
@@ -142,15 +157,15 @@ export default function App({ previewModeOverride }: AppProps) {
                 ) : module.key === 'seaOperations' ? (
                   <Suspense fallback={<div className="admin-state" role="status">Chargement des opérations en mer…</div>}><SeaOperationsPage /></Suspense>
                 ) : module.key === 'dpr' ? (
-                  <DprPage />
+                  <Suspense fallback={<div className="admin-state" role="status">Chargement des rapports journaliers…</div>}><DprPage /></Suspense>
                 ) : module.key === 'certificates' ? (
-                  <FleetCertificatesRoute />
+                  <Suspense fallback={<div className="admin-state" role="status">Chargement des certificats…</div>}><FleetCertificatesRoute /></Suspense>
                 ) : module.key === 'planning' ? (
                   <Suspense fallback={<div className="admin-state" role="status">Chargement du planning…</div>}><PlanningPage /></Suspense>
                 ) : module.key === 'fleet' ? (
                   <LegacyFleetRoute />
                 ) : module.key === 'humanResources' ? (
-                  <HumanResourcesRoute />
+                  <Suspense fallback={<div className="admin-state" role="status">Chargement des ressources humaines…</div>}><HumanResourcesRoute /></Suspense>
                 ) : module.key === 'organigramme' ? (
                   <Suspense fallback={<div className="admin-state" role="status">Chargement de l’organigramme…</div>}><OrganigrammePage /></Suspense>
                 ) : module.key === 'annualReviews' ? (
@@ -160,23 +175,23 @@ export default function App({ previewModeOverride }: AppProps) {
                 ) : module.key === 'workingTime' ? (
                   <Suspense fallback={<div className="admin-state" role="status">Chargement du suivi du temps de travail…</div>}><WorkingTimePage /></Suspense>
                 ) : module.key === 'procedures' ? (
-                  <ProceduresPage />
+                  <Suspense fallback={<div className="admin-state" role="status">Chargement des procédures…</div>}><ProceduresPage /></Suspense>
                 ) : module.key === 'serviceNotes' ? (
-                  <ServiceNotesPage />
+                  <Suspense fallback={<div className="admin-state" role="status">Chargement des notes de service…</div>}><ServiceNotesPage /></Suspense>
                 ) : module.key === 'billingElements' ? (
                   <Suspense fallback={<div className="admin-state" role="status">Chargement des éléments de facturation…</div>}><BillingElementsPage /></Suspense>
                 ) : module.key === 'purchaseRequests' ? (
-                  <PurchaseRequestsPage />
+                  <Suspense fallback={<div className="admin-state" role="status">Chargement des demandes d’achat…</div>}><PurchaseRequestsPage /></Suspense>
                 ) : module.key === 'expenseNotes' ? (
                   <Suspense fallback={<div className="admin-state" role="status">Chargement des notes de frais…</div>}><ExpenseNotesPage /></Suspense>
                 ) : module.key === 'serviceProviders' ? (
-                  <ServiceProvidersPage />
+                  <Suspense fallback={<div className="admin-state" role="status">Chargement des prestataires…</div>}><ServiceProvidersPage /></Suspense>
                 ) : module.key === 'lifting' ? (
                   <Navigate to="/modules/lifting/apparaux" replace />
                 ) : module.key === 'qhse' ? (
-                  <QhseDocumentsPage />
+                  <Suspense fallback={<div className="admin-state" role="status">Chargement des documents QHSE…</div>}><QhseDocumentsPage /></Suspense>
                 ) : (
-                  <ModulePage module={module} />
+                  <Suspense fallback={<div className="admin-state" role="status">Chargement du module…</div>}><ModulePage module={module} /></Suspense>
                 )
               }
             />

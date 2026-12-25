@@ -108,6 +108,27 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('project billing PDF design', () => {
+  it('identifies a partial document and adds rounded manual lines without generating DPR amounts', async () => {
+    const input = billingInput();
+    const halfDay = { ...input.services[0], unitAmountHt: 10.01, quantity: 0.5, quantityMode: 'manual' as const };
+    const result = await readBillingPdf({
+      ...input, partialWithoutDprs: true, expenses: [],
+      services: [
+        { ...halfDay, category: 'Prestation A' }, { ...halfDay, id: 2, category: 'Prestation B' },
+        { ...halfDay, id: 3, category: 'Calcul via DPR', quantityMode: 'operations', quantityOperationTypes: ['24/24 Operation'] },
+      ],
+    });
+    expectLandscapeA4(result);
+    expect(result.document.getTitle()).toContain('PARTIEL SANS DPR');
+    expect(result.text).toContain('Relevé partiel sans DPR');
+    expect(result.text).toContain('Total partiel HT hors DPR');
+    expect(result.text).not.toContain('Total facture du mois HT');
+    expect(result.text).not.toContain('Calcul via DPR');
+    expect(result.text).not.toContain('Crew Change');
+    expect(result.text.match(/5,01 €/g)).toHaveLength(2);
+    expect(result.text).toContain('10,02 €');
+  });
+
   it('uses the reference hierarchy and navy palette on an A4 landscape invoice', async () => {
     const result = await readBillingPdf(billingInput());
     expect(result.blob.type).toBe('application/pdf');

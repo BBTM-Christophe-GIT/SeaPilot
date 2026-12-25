@@ -102,6 +102,25 @@ const sailorProfile: WorkingTimeWorkspace['signatures'][number] = {
 };
 
 describe('working-time PDF', () => {
+  it.each([
+    ['2026-03-29', '2026-03-29T00:00:00Z', '2026-03-29T02:00:00Z', '2h00 / 21h00'],
+    ['2026-10-25', '2026-10-24T23:00:00Z', '2026-10-25T03:00:00Z', '4h00 / 21h00'],
+    ['2026-10-25', '2026-10-25T00:30:00Z', '2026-10-25T01:30:00Z', '1h00 / 24h00'],
+    ['2026-07-01', '2026-06-30T20:00:00Z', '2026-07-01T02:00:00Z', '4h00 / 20h00'],
+  ])('prints elapsed work and rest on %s for the watch starting at %s, preserving rolling results', async (day, startsAt, endsAt, hours) => {
+    const generated = await buildWorkingTimePdf({
+      register: { ...register, periodStart: day, periodEnd: day },
+      workspace: {
+        ...workspace, intervals: [{ ...workspace.intervals[0], localWorkDate: day === '2026-07-01' ? '2026-06-30' : day, startsAt, endsAt }],
+        calculations: [{ ...workspace.calculations[0], localWindowEndDate: day }],
+      },
+      signatures: [], audit: [],
+    });
+    const content = generated.document.internal.pages.flat().join('\n');
+    expect(content).toContain(hours);
+    expect(content).toContain('12h00 / 12h00');
+  });
+
   it('formats the two compliance columns without NC or T/R prefixes', () => {
     expect(formatWorkingTimeTableHours(48_600)).toBe('13h30');
     expect(formatWorkingTimeTableHours(37_800)).toBe('10h30');

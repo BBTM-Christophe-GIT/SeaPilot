@@ -13,6 +13,13 @@ import { fetchProjectSeaOperationDocuments, saveProjectSeaOperationDocuments } f
 import { deleteProjectDocument, fetchProjectDocumentDeletionSnapshot } from '../projects/projectDocumentDeletion';
 
 describe('previewSupabaseClient', () => {
+  it.each(['people', 'admin_people_directory'])('respects bounds without repeating full pages on %s', async (table) => {
+    const people = (await previewSupabaseClient.from(table).select('id')).data!;
+    expect(people.length).toBeGreaterThan(0);
+    expect((await previewSupabaseClient.from(table).select('id').range(0, 0)).data).toEqual(people.slice(0, 1));
+    expect((await previewSupabaseClient.from(table).select('id').range(people.length, people.length + 999)).data).toEqual([]);
+  });
+
   it('keeps a draft quote and its commercial terms in the project catalogue across export retries', async () => {
     const projectRows = (await previewSupabaseClient.from('projects').select('*')).data!;
     const contractRows = (await previewSupabaseClient.from('project_contracts').select('*')).data!;

@@ -21,6 +21,20 @@ function fixture() {
 }
 
 describe('retained UKC presentation', () => {
+  it('distinguishes the static clearance, the depth reminder and the green threshold without changing a GO', () => {
+    const { payload, point, source } = fixture();
+    payload.decision = 'GO';
+    payload.vessel.draftMeters = source.input.draftMeters = 22;
+    point.ukcForecast = calculateSeaOperationCopernicusEstimate(source.input, source.provider, source.fetchedAt);
+    const result = seaOperationUkcPresentation(payload, point);
+    expect(result.negative).toBe(true);
+    expect(result.caption).toContain('Calcul statique');
+    expect(result.sourceFootnote).toContain('UKC négative');
+    expect(result.sourceFootnote).toContain('profondeur requise (> 24 m');
+    expect(result.sourceFootnote).toContain('vert au-delà de 24 m d’UKC (profondeur > 46 m)');
+    expect(payload.decision).toBe('GO');
+    expect(seaOperationUkcPresentation(payload, { ...point, ukcForecast: undefined }, true).negative).toBe(false);
+  });
   it('keeps manual annotations and precision unchanged', () => {
     const point = { ...emptySeaOperationWaypoint('manual'), ukc: ' 4,000001 mètres ' };
     expect(seaOperationUkcPresentation(undefined, point)).toMatchObject({ rawValue: ' 4,000001 mètres ', automatic: false,

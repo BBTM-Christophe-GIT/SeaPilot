@@ -43,7 +43,7 @@ export function passagePlanCellData(point: SeaOperationWaypoint, options: { payl
   ].join('\n') : '';
   const forecastFootnote = forecast ? [
     ...forecastSourceDetails(forecast),
-    ...(hasSeaStateIndicator && seaState.hsRange ? [`Matrice du navire enregistrée : Hs ${seaState.hsRange} · période ${seaState.periodRange}. Aide à la lecture, sans décision GO automatique.`] : []),
+    ...(hasSeaStateIndicator && seaState.hsRange ? [`Confort sur houle · Matrice du navire enregistrée · Hs ${seaState.hsRange} · période ${seaState.periodRange}. Aide à la lecture, sans décision GO automatique.`] : []),
     ...forecastSourceLinks(forecast).map(source => `${source.label} · ${source.url}`),
   ].join('\n') : '';
   const weatherFootnote = [options.validatedAt ? `Validation du Capitaine : ${utc(options.validatedAt)}.` : '', forecastFootnote, observationFootnote(observation)].filter(Boolean).join('\n');

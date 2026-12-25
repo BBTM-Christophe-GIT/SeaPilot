@@ -347,6 +347,8 @@ describe('Éditeur du plan de remorquage', () => {
     });
     expect(button('Enregistrer V02')).toBeDisabled();
     fireEvent.click(button('Ouverture automatique'));
+    // Saving remounts the drawing, whose layout is loaded asynchronously.
+    await screen.findByRole('button', { name: 'Déplacer · Remorqueur · LE ROZEL' });
     expect(displayedPlan()?.layout?.lines?.[0].angle).toBeUndefined();
     expect(screen.getByLabelText('Angle graphique en degrés')).toHaveValue(automatic);
     expect(displayedPlan()?.layout?.lines?.[0].tug).toEqual({ x: 46.88, y: 50 });

@@ -1982,6 +1982,11 @@ function createPreviewQuery(result: PreviewResult, readOnly = false): object {
           Promise.resolve(result).then(resolve, reject);
       }
 
+      if (property === 'range' && Array.isArray(result.data)) {
+        const rows = result.data;
+        return (start: number, end: number) => createPreviewQuery({ ...result, data: rows.slice(start, end + 1) }, readOnly);
+      }
+
       if (property === 'maybeSingle') {
         return () => createPreviewQuery({
           data: Array.isArray(result.data) ? result.data[0] || null : result.data,

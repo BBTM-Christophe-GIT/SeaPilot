@@ -6,7 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { normalizeProjectStatus, type ProjectStatus } from '../projects/projectStatus';
 import { projectDescriptionToPlainText } from '../projects/projectDescription';
 import { isPlanningDate, planningDateFromTimestamp, planningLocalDateTimeToUtc, utcToPlanningLocalDateTime } from './planningDates';
-import { reportPlanningTechnicalError, throwPlanningDataError } from './planningErrors';
+import { isPlanningAccessError, reportPlanningTechnicalError, throwPlanningDataError } from './planningErrors';
 import { isPlanningGridStatus, type PlanningGridStatus } from './planningGrid';
 import {
   assertPlanningDateRange,
@@ -668,6 +668,7 @@ export interface PlanningDerogationHistoryRecord {
 }
 
 export interface PlanningOverview {
+  unavailableSources?: string[];
   fleetFunctionOrder?: string[];
   vessels: PlanningVessel[];
   people: PlanningPerson[];
@@ -1504,14 +1505,13 @@ export async function fetchPlanningHrDocuments(client: SupabaseClient): Promise<
 }
 
 export async function fetchPlanningAnnualReviews(client: SupabaseClient): Promise<PlanningAnnualReviewRecord[]> {
-  try {
-    const { data, error } = await client
-      .from('annual_reviews')
-      .select('id,employee_person_id,employee_name_snapshot,employee_function_snapshot,manager_name_snapshot,starts_at,ends_at,meeting_mode,meeting_location,video_url,status')
-      .in('status', ['scheduled', 'collaborator_submitted', 'awaiting_signature', 'archived'])
-      .order('starts_at', { ascending: true });
-    if (error) return [];
-    return ((data || []) as Array<Record<string, unknown>>).map((row) => ({
+  const { data, error } = await client
+    .from('annual_reviews')
+    .select('id,employee_person_id,employee_name_snapshot,employee_function_snapshot,manager_name_snapshot,starts_at,ends_at,meeting_mode,meeting_location,video_url,status')
+    .in('status', ['scheduled', 'collaborator_submitted', 'awaiting_signature', 'archived'])
+    .order('starts_at', { ascending: true });
+  if (error) throwPlanningDataError('load-annual-reviews', 'Impossible de charger les entretiens annuels.', error);
+  return ((data || []) as Array<Record<string, unknown>>).map((row) => ({
     id: Number(row.id),
     employeePersonId: Number(row.employee_person_id),
     employeeName: String(row.employee_name_snapshot || ''),
@@ -1523,12 +1523,7 @@ export async function fetchPlanningAnnualReviews(client: SupabaseClient): Promis
     meetingLocation: String(row.meeting_location || ''),
     videoUrl: String(row.video_url || ''),
     status: String(row.status || ''),
-    }));
-  } catch {
-    // Les entretiens enrichissent le Planning sans empêcher l'accès au planning
-    // opérationnel pendant une migration progressive ou dans les anciens mocks.
-    return [];
-  }
+  }));
 }
 
 export async function fetchPlanningRules(client: SupabaseClient): Promise<PlanningRuleRecord[]> {
@@ -1658,6 +1653,7 @@ async function loadHrTrainings(client: SupabaseClient) {
     const hrTrainings = await fetchPlanningHrTrainings(client);
     return hrTrainings.length ? { hrTrainings } : {};
   } catch (error) {
+    if (isPlanningAccessError(error)) throw error;
     reportPlanningTechnicalError('load-hr-trainings', error, 'warning');
     return { hrTrainingsUnavailable: true };
   }
@@ -1667,80 +1663,65 @@ export async function fetchPlanningOverview(
   client: SupabaseClient,
   options: FetchPlanningOverviewOptions = {},
 ): Promise<PlanningOverview> {
-  if (options.publishedOnly) {
-    const [[vessels, people, certificates, hrDocuments, annualReviews, rules, versions, fleetFunctionOrder], snapshot, trainings] = await Promise.all([
-      Promise.all([
-        fetchVessels(client),
-        fetchPlanningPeople(client),
-        fetchPlanningCertificates(client),
-        fetchPlanningHrDocuments(client),
-        fetchPlanningAnnualReviews(client),
-        fetchPlanningRules(client),
-        fetchPlanningVersions(client),
-        fetchPlanningFleetOrder(client),
-      ]),
-      fetchLatestPlanningReleaseSnapshot(client),
-      loadHrTrainings(client),
-    ]);
-    const releasedPlanning = mapPlanningReleaseSnapshot(snapshot);
-    return {
-      vessels,
-      people,
-      fleetFunctionOrder,
-      boardRows: [],
-      ...releasedPlanning,
-      ...trainings,
-      certificates,
-      hrDocuments,
-      ...(annualReviews.length ? { annualReviews } : {}),
-      rules,
-      publications: [],
-      versions,
-      history: [],
-      derogationHistory: [],
-    };
+  const unavailableSources: string[] = [];
+  async function optional<T>(label: string, request: Promise<T[]>): Promise<T[]> {
+    try {
+      return await request;
+    } catch (error) {
+      if (isPlanningAccessError(error)) throw error;
+      unavailableSources.push(label);
+      reportPlanningTechnicalError('load-optional-' + label, error, 'warning');
+      return [];
+    }
   }
 
-  const [vessels, people, boardRows, assignmentRows, days, periods, projects, certificates, hrDocuments, annualReviews, rules, versions, history, handovers, genericCrewRows, fleetFunctionOrder, trainings] = await Promise.all([
+  // Never substitute an empty list for the grid, a permission failure or
+  // a mandatory assignment control (rules and crew documents).
+  const common = Promise.all([
     fetchVessels(client),
     fetchPlanningPeople(client),
-    fetchPlanningBoardRows(client),
-    fetchPlanningAssignmentOverviewRows(client),
-    fetchPlanningDays(client),
-    options.cachedPeriods ? fetchCachedPlanningPeriods(client) : fetchPlanningPeriods(client),
-    fetchPlanningProjects(client),
-    fetchPlanningCertificates(client),
-    fetchPlanningHrDocuments(client),
-    fetchPlanningAnnualReviews(client),
     fetchPlanningRules(client),
-    fetchPlanningVersions(client),
-    options.includeHistory === false ? Promise.resolve([]) : fetchPlanningHistory(client),
-    fetchPlanningHandovers(client),
-    fetchGenericCrewRows(client),
-    fetchPlanningFleetOrder(client),
+    fetchPlanningHrDocuments(client),
+    optional('certificats de la flotte', fetchPlanningCertificates(client)),
+    optional('entretiens annuels', fetchPlanningAnnualReviews(client)),
+    optional('versions diffusées', fetchPlanningVersions(client)),
+    optional('ordre des fonctions', fetchPlanningFleetOrder(client)),
     loadHrTrainings(client),
   ]);
-
+  const [base, grid] = await Promise.all([
+    common,
+    options.publishedOnly
+      ? fetchLatestPlanningReleaseSnapshot(client).then((snapshot) => ({
+          boardRows: [], ...mapPlanningReleaseSnapshot(snapshot), history: [],
+        }))
+      : Promise.all([
+          fetchPlanningBoardRows(client),
+          fetchPlanningAssignmentOverviewRows(client),
+          fetchPlanningDays(client),
+          options.cachedPeriods ? fetchCachedPlanningPeriods(client) : fetchPlanningPeriods(client),
+          fetchPlanningProjects(client),
+          options.includeHistory === false ? Promise.resolve([]) : optional('historique', fetchPlanningHistory(client)),
+          fetchPlanningHandovers(client),
+          fetchGenericCrewRows(client),
+        ]).then(([boardRows, assignmentRows, days, periods, projects, history, handovers, genericCrewRows]) => ({
+          boardRows, assignments: mapPlanningAssignmentOverviewRows(assignmentRows),
+          days, periods, projects, history, handovers, genericCrewRows, derogations: [],
+        })),
+  ]);
+  const [vessels, people, rules, hrDocuments, certificates, annualReviews, versions, fleetFunctionOrder, trainings] = base;
   return {
+    ...grid,
+    ...trainings,
+    ...(unavailableSources.length ? { unavailableSources: unavailableSources.sort() } : {}),
     vessels,
     people,
     fleetFunctionOrder,
-    boardRows,
-    assignments: mapPlanningAssignmentOverviewRows(assignmentRows),
-    ...trainings,
-    genericCrewRows,
-    days,
-    periods,
-    projects,
     certificates,
     hrDocuments,
     ...(annualReviews.length ? { annualReviews } : {}),
     rules,
     publications: [],
     versions,
-    history,
-    handovers,
-    derogations: [],
     derogationHistory: [],
   };
 }

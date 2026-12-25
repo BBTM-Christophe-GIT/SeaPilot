@@ -35,21 +35,51 @@ export function swlTonnes(value: string) {
 export interface LoadAdjustment {
   capacity?: string;
   breaking?: string;
+  breakingReason?: string;
 }
+
+export const MAX_BREAKING_REASON = 240;
 
 export function validAdjustment(value?: LoadAdjustment) {
   return value === undefined || (!!value && typeof value === 'object' && !Array.isArray(value)
     && (value.capacity === undefined || typeof value.capacity === 'string')
-    && (value.breaking === undefined || typeof value.breaking === 'string'));
+    && (value.breaking === undefined || typeof value.breaking === 'string')
+    && (value.breakingReason === undefined || typeof value.breakingReason === 'string' && value.breakingReason.length <= MAX_BREAKING_REASON));
+}
+
+function registryBreaking(row: Marker, item?: Equipment) {
+  if (row.junction && item?.bridleMbl != null) return forceLabel(item.bridleMbl, 'tf');
+  return item?.mbl || '';
 }
 
 // Source fields stay immutable for export checks. Adjustments belong to the
 // saved plan only and apply separately to the two items of a single marker.
 export function componentLoad(row: Marker, item?: Equipment) {
   const capacity = item?.adjustment?.capacity ?? (row.capacity || item?.swl || '');
-  const specific = row.junction && item?.bridleMbl != null ? forceLabel(item.bridleMbl, 'tf') : '';
-  const breaking = item?.adjustment?.breaking ?? (specific || item?.mbl || (!item || row.items.length === 1 ? row.breaking : ''));
+  const breaking = item?.adjustment?.breaking ?? (registryBreaking(row, item) || (!item || row.items.length === 1 ? row.breaking : ''));
   return { capacity, breaking };
+}
+
+// Compare the saved registry snapshot with the plan entry before display rounding.
+// As in trainStrength, the two-leg manufacturer limit and legacy marker load still apply.
+export function breakingComparison(row: Marker, item: Equipment) {
+  const registry = registryBreaking(row, item);
+  const { breaking } = componentLoad(row, item);
+  const baseline = tonnesForce(registry);
+  const entered = tonnesForce(breaking);
+  const increased = item.adjustment?.breaking != null && entered != null && baseline != null
+    && entered - baseline > Number.EPSILON * Math.max(entered, baseline);
+  const reason = increased ? item.adjustment?.breakingReason?.trim() : undefined;
+  const limit = row.junction ? item.bridleMbl : tonnesForce(row.breaking);
+  const capped = entered != null && limit != null && entered > limit;
+  const retained = capped ? (row.junction ? registry : row.breaking) : breaking;
+  const summary = [
+    'CRM du registre ' + (registry || 'non renseignée'),
+    ...(capped ? ['saisie ' + breaking] : []),
+    'CRM retenue ' + (entered == null ? (breaking ? 'à vérifier' : 'non renseignée') : retained),
+  ].join(' · ');
+  const explanation = increased ? (reason ? 'Justification de la hausse · ' + reason : 'Hausse à justifier') : '';
+  return { summary, increased, reason, explanation, needsReason: increased && !reason };
 }
 
 // Compact French labels for display only. Keep the unrounded source in the

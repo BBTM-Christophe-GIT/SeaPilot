@@ -21,6 +21,7 @@
 .so-ukc-pill.is-warning { color: #8a4100; background: #fff2df; }
 .so-ukc-pill.is-success { color: #17653f; background: #eaf7ef; }
 .so-ukc-unclassified { color: var(--sp-muted); overflow-wrap: anywhere; }
+.so-ukc-negative { white-space: normal; }
 .so-passage-field.is-ukc .so-ukc-pill { margin-top: 4px; }
 .so-print .so-print-passage .so-ukc-pill { gap: 2px; padding: 2px 4px; font-size: .85em; }
 .so-print .so-print-passage .so-ukc-pill svg { width: 10px; height: 10px; }

@@ -1,6 +1,6 @@
 import { Ambulance, CircleAlert, TriangleAlert, Archive, CheckCircle2, FilePenLine, FileText, Pause, Play, Plus, RefreshCw, Signature, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import { AppDialog } from '../../components/AppDialog';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
 import { fleetDisplayName, fleetIllustration } from '../fleet/fleetDisplay';
@@ -26,7 +26,7 @@ function message(cause: unknown) {
 }
 
 export function WorkPermitsPage() {
-  const { client, roles, previewMode } = useOutletContext<AppShellOutletContext>();
+  const { client, roles, previewMode, visibleModules } = useOutletContext<AppShellOutletContext>();
   const canDelete = !previewMode && roles?.includes('admin');
   const archivesRef = useRef<HTMLDetailsElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -269,6 +269,11 @@ export function WorkPermitsPage() {
                 if (permit) select(permit);
                 else { setSelection(undefined); setSelectedId(id); setConfirmAction(undefined); }
               }} />
+            {selection?.hit && site.asset_kind === 'vessel' && visibleModules?.some(module => module.key === 'lsa') &&
+              <Link className="secondary-button" to={'/modules/lsa?' + new URLSearchParams({
+                vessel: String(site.id), pont: selection.hit.key, repere: selection.hit.name, ...(previewMode ? { preview: '1', maquette: site.name } : {}),
+                point: [selection.hit.point.x, selection.hit.point.y, selection.hit.height].join(','),
+              })}>Rechercher ce repère dans le registre LSA</Link>}
           </section>}
           {site && currentReport && <section className="sp-panel work-permits-panel" aria-label="Déclaration sélectionnée">
             <div className="work-permits-heading">

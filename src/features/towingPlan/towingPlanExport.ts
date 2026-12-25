@@ -1,4 +1,5 @@
 import { lengths } from './towingLayout';
+import { breakingComparison } from './towingLoads';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { normalizeFleetName } from '../fleet/fleetDisplay';
 import { planFiles, verifyGear, type DrawingSources } from './towingDrawingSources';
@@ -89,6 +90,8 @@ function review(plan: TowingDraft, inventory: TowingPlanInventory, secondInvento
         blocking.push(label + ' — données fabricant à deux brins modifiées. Actualisez la manille de jonction avant d’exporter.');
         continue;
       }
+      const comparison = breakingComparison(row, snapshot);
+      if (comparison.increased) missing.push(label + ' — ' + comparison.summary + '. ' + comparison.explanation);
       const certificates = item.certificates.filter(file => file.item_id === item.id && file.service_version === snapshot.service);
       registry.selected.push({ number, item, certificates });
       if (!certificates.length) missing.push(label + ' — certificat non fourni.');

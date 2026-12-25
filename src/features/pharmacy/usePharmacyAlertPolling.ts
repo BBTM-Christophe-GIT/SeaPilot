@@ -7,6 +7,7 @@ export const PHARMACY_ALERT_FOCUS_MS = 30_000;
 
 type AlertSnapshot<T> = {
   data: T | null;
+  updatedAt?: number;
   error: string;
   loading: boolean;
 };
@@ -40,18 +41,21 @@ export function usePharmacyAlertPolling<T>(
       inFlight = true;
       lastStarted = Date.now();
       setSnapshot(previous => ({
-        client, scope: activeScope, loading: true, error: '',
+        client, scope: activeScope, loading: true,
+        error: previous?.client === client && previous.scope === activeScope ? previous.error : '',
+        updatedAt: previous?.client === client && previous.scope === activeScope ? previous.updatedAt : undefined,
         data: previous?.client === client && previous.scope === activeScope ? previous.data : null,
       }));
       void load(client).then(
         data => {
-          if (live && !refreshAfterFlight) setSnapshot({ client, scope: activeScope, data, error: '', loading: false });
+          if (live && !refreshAfterFlight) setSnapshot({ client, scope: activeScope, data, error: '', loading: false, updatedAt: Date.now() });
         },
         reason => {
           if (live && !refreshAfterFlight) {
             const error = reason && typeof reason === 'object' && 'message' in reason
               ? String(reason.message) : 'Impossible de charger les alertes Pharmacie.';
-            setSnapshot({ client, scope: activeScope, data: null, error, loading: false });
+            setSnapshot(previous => previous?.client === client && previous.scope === activeScope
+              ? { ...previous, error: error || 'Alertes Pharmacie indisponibles.', loading: false } : previous);
           }
         },
       ).finally(() => {
@@ -96,6 +100,7 @@ export function usePharmacyAlertPolling<T>(
 
   return {
     data: current?.data ?? null,
+    updatedAt: current?.updatedAt,
     error: current?.error ?? '',
     loading: current?.loading ?? scope !== undefined,
     refresh: () => {

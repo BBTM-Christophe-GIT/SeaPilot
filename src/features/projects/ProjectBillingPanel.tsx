@@ -47,7 +47,6 @@ import type { ProjectContractRecord, ProjectPlanningOccurrenceRecord, ProjectRec
 import { ServiceCatalogDialog } from './ProjectCatalogDialogs';
 import { BillingServiceQuantityFields } from './BillingServiceQuantityFields';
 import {
-  automaticBillingServiceQuantity,
   resolveBillingServiceQuantity,
   billingExpenseAttachmentName,
   billingExpenseSpecialtyLabel,
@@ -55,6 +54,8 @@ import {
   billingApplicableHire,
   contractHireModeForOperation,
   billingServicesTotal,
+  billingLineTotal,
+  billingServiceUsesDprs,
   billingRawLinesTotal,
   completeBillingDprs,
   countDailyOperations,
@@ -269,8 +270,9 @@ export function ProjectBillingPanel({
   const [customStart, setCustomStart] = useState(`${currentMonth()}-01`);
   const [customEnd, setCustomEnd] = useState(monthRange(currentMonth()).end);
   const [vesselFilter, setVesselFilter] = useState('');
-  const [dprs, setDprs] = useState<ProjectBillingDpr[]>([]);
-  const [dprsLoading, setDprsLoading] = useState(false);
+  const [dprAttempt, setDprAttempt] = useState(0);
+  const [dprResult, setDprResult] = useState<{ request: object; rows: ProjectBillingDpr[] | null; error?: string }>();
+  const [partialExport, setPartialExport] = useState<'preview' | 'download' | null>(null);
   const [completeMissingDays, setCompleteMissingDays] = useState(false);
   const [serviceCatalog, setServiceCatalog] = useState<ProjectServiceCatalogEntry[]>([]);
   const initializedServices = useRef('');
@@ -346,7 +348,6 @@ export function ProjectBillingPanel({
     setCustomStart(range.start);
     setCustomEnd(range.end);
     setPeriodMode('calendar-month');
-    setDprs([]);
     setCompleteMissingDays(false);
     initializedServices.current = '';
     setServiceDrafts([]);
@@ -475,6 +476,15 @@ export function ProjectBillingPanel({
     start: exportRange.start < calendarRange.start ? exportRange.start : calendarRange.start,
     end: exportRange.end > calendarRange.end ? exportRange.end : calendarRange.end,
   } : exportRange;
+  const dprRequest = useMemo(() => ({
+    client, projectId: project.id, vesselFilter, attempt: dprAttempt, start: dprRange.start, end: dprRange.end,
+    rangeStart: exportRange.start, rangeEnd: exportRange.end,
+  }), [client, project.id, vesselFilter, dprAttempt, dprRange.start, dprRange.end, exportRange.start, exportRange.end]);
+  const currentDprs = dprResult?.request === dprRequest ? dprResult : undefined;
+  const dprsLoading = Boolean(exportRange.start && exportRange.end && exportRange.end >= exportRange.start && !currentDprs);
+  const dprsFailed = currentDprs?.rows === null;
+  const dprsAvailable = !!currentDprs?.rows;
+  const dprs = currentDprs?.rows ?? [];
   const selectedOperation = operations.find((operation) => (
     (!vesselFilter || operation.primaryVesselName === vesselFilter)
     && operation.startsOn <= exportRange.end
@@ -485,8 +495,8 @@ export function ProjectBillingPanel({
     || project.primaryVesselName
     || '';
   const periodDprs = dprs.filter((dpr) => dpr.reportDate >= exportRange.start && dpr.reportDate <= exportRange.end);
-  const missingDates = missingBillingDates(periodDprs, exportRange.start, exportRange.end);
-  const exportDprs = completeMissingDays
+  const missingDates = dprsAvailable ? missingBillingDates(periodDprs, exportRange.start, exportRange.end) : [];
+  const exportDprs = dprsAvailable && completeMissingDays
     ? completeBillingDprs(periodDprs, exportRange.start, exportRange.end, {
       vesselName: selectedVesselName,
       amountHt: null,
@@ -495,7 +505,8 @@ export function ProjectBillingPanel({
   const defaultServiceQuantity = countDailyOperations(periodDprs.filter((dpr) => !(selectedPeriod?.excludedOperationKeys ?? periodDraft.excludedOperationKeys).includes(billingOperationKey(dpr))));
   const calculatedServiceDrafts = serviceDrafts.map((service) => ({
     ...service,
-    quantity: resolveBillingServiceQuantity(service, {
+    missingDprs: !dprsAvailable && billingServiceUsesDprs(project, service),
+    quantity: !dprsAvailable && billingServiceUsesDprs(project, service) ? service.quantity : resolveBillingServiceQuantity(service, {
       project, periodMonth: selectedMonth, startDate: exportRange.start, endDate: exportRange.end,
       dprs: periodDprs, monthlyDprs: dprs,
       excludedOperationKeys: selectedPeriod?.excludedOperationKeys ?? periodDraft.excludedOperationKeys,
@@ -541,7 +552,7 @@ export function ProjectBillingPanel({
     return request;
   }
   const serviceForExport: ProjectBillingService[] = calculatedServiceDrafts
-    .filter((service) => service.category.trim())
+    .filter((service) => !service.missingDprs && service.category.trim())
     .map((service) => ({
       id: service.id || 0,
       billingPeriodId: selectedPeriod?.id || 0,
@@ -558,29 +569,29 @@ export function ProjectBillingPanel({
 
   useEffect(() => {
     let cancelled = false;
-    if (!exportRange.start || !exportRange.end || exportRange.end < exportRange.start) {
-      setDprs([]);
-      setDprsLoading(false);
-      return () => { cancelled = true; };
+    setCompleteMissingDays(false);
+    setPartialExport(null);
+    setPreviewBlob(null);
+    const { rangeStart, rangeEnd } = dprRequest;
+    if (!rangeStart || !rangeEnd || rangeEnd < rangeStart) {
+      setBusy(current => current === 'dprs' ? '' : current);
+      return;
     }
     setBusy((current) => current || 'dprs');
-    setDprsLoading(true);
-    setDprs([]);
-    void fetchProjectBillingDprs(client, project.id, dprRange.start, dprRange.end, vesselFilter)
+    void fetchProjectBillingDprs(dprRequest.client, dprRequest.projectId, dprRequest.start, dprRequest.end, dprRequest.vesselFilter)
       .then((rows) => {
-        if (!cancelled) setDprs(rows);
+        if (!cancelled) setDprResult({ request: dprRequest, rows });
       })
       .catch((caught) => {
-        if (!cancelled) setError(caught instanceof Error ? caught.message : 'Impossible de charger les DPR.');
+        if (!cancelled) setDprResult({ request: dprRequest, rows: null, error: caught instanceof Error ? caught.message : undefined });
       })
       .finally(() => {
         if (!cancelled) {
-          setDprsLoading(false);
           setBusy((current) => current === 'dprs' ? '' : current);
         }
       });
     return () => { cancelled = true; };
-  }, [client, project.id, exportRange.start, exportRange.end, dprRange.start, dprRange.end, vesselFilter]);
+  }, [dprRequest]);
 
   useEffect(() => {
     if (billingDataContext?.client !== client || billingDataContext.projectId !== project.id) return;
@@ -1136,8 +1147,10 @@ export function ProjectBillingPanel({
     }
   }
 
-  async function createExport(mode: 'preview' | 'download') {
+  async function createExport(mode: 'preview' | 'download', confirmedPartial = false) {
     if (busy || dprsLoading || rawLinesDirty) return;
+    if (dprsFailed && !confirmedPartial) { setPartialExport(mode); return; }
+    setPartialExport(null);
     const revision = contextRevision.current;
     if (!exportRange.start || !exportRange.end || exportRange.end < exportRange.start) {
       setError('La période d’export est invalide.');
@@ -1160,6 +1173,7 @@ export function ProjectBillingPanel({
         ?? references.find((reference) => reference.scope === periodReferenceScope)?.reference
         ?? (legacyReferenceScope === periodReferenceScope || legacyReferenceScope === null ? period.clientReference || defaultProjectClientReference(project) : '');
       const result = await generateBillingExportPackage(client, {
+        ...(dprsFailed && { partialWithoutDprs: true }),
         project,
         contract,
         operations,
@@ -1176,7 +1190,7 @@ export function ProjectBillingPanel({
       }, periodDocuments.filter((document) => document.chargeableExpenseId !== null), mode === 'preview' ? 'pdf' : exportFormat);
       if (revision !== contextRevision.current) return;
       recordExportAttachmentChecks(result);
-      const fileName = `${project.projectCode || `P${project.id}`}-Elements-facturation-${selectedMonth}.${result.extension}`;
+      const fileName = `${project.projectCode || `P${project.id}`}-Elements-facturation-${selectedMonth}${dprsFailed ? '-PARTIEL-SANS-DPR' : ''}.${result.extension}`;
       if (mode === 'download') {
         if (isManager) {
           const stored = await uploadProjectBillingDocument(client, { projectId: project.id, billingPeriodId: period.id, file: new File([result.blob], fileName, { type: result.blob.type }), kind: 'export' });
@@ -1190,7 +1204,7 @@ export function ProjectBillingPanel({
       }
       setAttachmentExportIssues(result.attachmentIssues || []);
       setAttachmentExportType(result.extension);
-      setMessage(mode === 'download' ? 'Export généré.' : 'Aperçu actualisé.');
+      setMessage(dprsFailed ? 'Relevé partiel généré sans DPR.' : mode === 'download' ? 'Export généré.' : 'Aperçu actualisé.');
     } catch (caught) {
       if (revision !== contextRevision.current) return;
       setError(caught instanceof Error ? caught.message : 'Impossible de générer l’export.');
@@ -1218,7 +1232,7 @@ export function ProjectBillingPanel({
     {periodMode === 'custom' ? <><label>Début<input onChange={(event) => setCustomStart(event.target.value)} type="date" value={customStart} /></label><label>Fin<input onChange={(event) => setCustomEnd(event.target.value)} type="date" value={customEnd} /></label></> : null}
     <label>Navire<select onChange={(event) => setVesselFilter(event.target.value)} value={vesselFilter}><option value="">Navire de l’opération</option>{vesselOptions.map((vessel) => <option key={vessel}>{vessel}</option>)}</select></label>
   </>;
-  const missingDayControl = missingDates.length ? <label className="project-billing-completion">
+  const missingDayControl = !dprsAvailable ? null : missingDates.length ? <label className="project-billing-completion">
     <input checked={completeMissingDays} onChange={(event) => setCompleteMissingDays(event.target.checked)} type="checkbox" />
     <span>Compléter les {missingDates.length} jour{missingDates.length > 1 ? 's' : ''} sans DPR avec « 24/24 Operation » au tarif contractuel applicable à chaque journée.</span>
   </label> : <p className="project-billing-range-complete">Tous les jours de la période disposent d’un DPR.</p>;
@@ -1268,11 +1282,16 @@ export function ProjectBillingPanel({
         <ul>{attachmentExportIssues.map((issue) => <li key={issue.documentId}>{issue.fileName}</li>)}</ul>
       </div> : null}
       {error && !expenseEditor ? <p className="project-billing-error" role="alert">{error}</p> : null}
+      {dprsFailed && <div className="project-billing-error" role="alert">
+        <p>Chargement des DPR impossible. {currentDprs.error} Les montants sont partiels. Les loyers et les prestations calculées à partir des DPR sont exclus.</p>
+        <button className="sp-button sp-button--secondary" type="button" disabled={Boolean(busy)} onClick={() => setDprAttempt(value => value + 1)}>Réessayer le chargement des DPR</button>
+      </div>}
+      {!workspace && dprsLoading && <p role="status">Chargement des DPR…</p>}
       <div className={workspace ? 'project-billing-workspace-layout' : 'project-billing-stack'}>
       <div className="project-billing-workspace-main">
       {workspace ? <>
         <article id="billing-view-hire" className="project-billing-card">
-          {sectionHeader('hire', 'Loyers d’affrètement', <CalendarRange size={20} aria-hidden="true" />, completionButton, money(hireDays.reduce((sum, dpr) => sum + dayAmount(dpr), 0), hireCurrency))}
+          {sectionHeader('hire', 'Loyers d’affrètement', <CalendarRange size={20} aria-hidden="true" />, completionButton, dprsAvailable ? money(hireDays.reduce((sum, dpr) => sum + dayAmount(dpr), 0), hireCurrency) : dprsFailed ? 'Indisponible' : '…')}
           <div id="billing-content-hire" hidden={!expandedSections.hire}>
           {!missingDates.length ? <div className="project-billing-hire-completion">{missingDayControl}</div> : null}
           <div className="project-billing-table-scroll"><table className="project-billing-hire-table"><thead><tr><th>PDF</th><th>Date</th><th>Navire</th><th>Opération</th><th>Montant HT</th></tr></thead><tbody>
@@ -1281,7 +1300,7 @@ export function ProjectBillingPanel({
               const included = !(selectedPeriod?.excludedOperationKeys ?? periodDraft.excludedOperationKeys).includes(key);
               return <tr key={key}><td><input aria-label={`Inclure le ${dpr.reportDate} ${dpr.vesselName}`} checked={included} disabled={!isManager || Boolean(busy)} onChange={() => void updatePeriodPdfSelection({ excludedOperationKeys: included ? [...(selectedPeriod?.excludedOperationKeys ?? periodDraft.excludedOperationKeys), key] : (selectedPeriod?.excludedOperationKeys ?? periodDraft.excludedOperationKeys).filter((item) => item !== key) })} type="checkbox" /></td><td>{new Date(`${dpr.reportDate}T12:00:00`).toLocaleDateString('fr-FR')}</td><td>{dpr.vesselName || selectedVesselName}</td><td>{dpr.operation || '24/24 Operation'}</td><td>{money(dayAmount(dpr), hireCurrency)}</td></tr>;
             })}
-            {!hireDays.length ? <tr><td colSpan={5} className="project-billing-empty">{dprsLoading ? 'Chargement des DPR…' : 'Aucun DPR pour cette période.'}</td></tr> : null}
+            {!hireDays.length ? <tr><td colSpan={5} className="project-billing-empty">{dprsLoading ? 'Chargement des DPR…' : dprsFailed ? 'DPR indisponibles.' : 'Aucun DPR pour cette période.'}</td></tr> : null}
           </tbody></table></div>
           </div>
         </article>
@@ -1445,19 +1464,19 @@ export function ProjectBillingPanel({
               </label>
               <label>
                 Nombre d’unités
-                <input disabled={!isManager || Boolean(busy)} readOnly={service.quantityMode !== undefined ? service.quantityMode !== 'manual' : automaticBillingServiceQuantity(project, service.category, selectedMonth, dprs) !== null} min="0" onChange={(event) => updateServiceDraft(service.key, { quantity: Number(event.target.value), quantityMode: 'manual' })} step="0.001" type="number" value={service.quantity} />
+                <input disabled={!isManager || Boolean(busy) || service.missingDprs} readOnly={service.quantityMode !== undefined ? service.quantityMode !== 'manual' : billingServiceUsesDprs(project, service)} min="0" onChange={(event) => updateServiceDraft(service.key, { quantity: Number(event.target.value), quantityMode: 'manual' })} step="0.001" type="number" value={service.missingDprs ? '' : service.quantity} />
               </label>
               <BillingServiceQuantityFields
                 quantityMode={service.quantityMode}
                 quantityOperationTypes={service.quantityOperationTypes}
                 operationTypes={periodDprs.map((dpr) => dpr.operation).filter(Boolean)}
-                legacyLabel={service.quantityMode === undefined && automaticBillingServiceQuantity(project, service.category, selectedMonth, dprs) !== null ? 'Calcul existant du projet' : undefined}
+                legacyLabel={service.quantityMode === undefined && billingServiceUsesDprs(project, service) ? 'Calcul existant du projet' : undefined}
                 disabled={!isManager || Boolean(busy)}
                 onChange={(changes) => updateServiceDraft(service.key, { ...changes, quantity: service.quantity })}
               />
-              <label>Montant total HT<input disabled value={money(service.unitAmountHt * service.quantity)} /></label>
+              <label>Montant total HT<input disabled value={service.missingDprs ? (dprsFailed ? 'DPR indisponibles' : '…') : money(billingLineTotal(service))} /></label>
               {isManager ? <div className="project-billing-service-actions">
-                <button disabled={Boolean(busy)} onClick={() => void saveService(service)} type="button"><Save aria-hidden="true" size={15} /> Enregistrer</button>
+                <button disabled={Boolean(busy) || service.missingDprs} onClick={() => void saveService(service)} type="button"><Save aria-hidden="true" size={15} /> Enregistrer</button>
               </div> : null}
             </div>
           ))}
@@ -1494,8 +1513,8 @@ export function ProjectBillingPanel({
       {visibleSections.billingElements ? <article className="project-billing-card project-billing-export" aria-label="Export du relevé mensuel">
         <header><CalendarRange aria-hidden="true" size={20} /><div><strong>{workspace ? 'Relevé du mois' : 'Éléments de facturation'}</strong><span>{workspace ? new Date(`${selectedMonth}-01T12:00:00`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }) : 'Le tableau Opérations reste toujours visible ; cette sélection concerne uniquement les loyers.'}</span></div></header>
         {workspace ? <div className="project-billing-summary" aria-label="Totaux sélectionnés pour l’export">
-          <dl><div><dt>Loyers d’affrètement</dt><dd>{dprsLoading ? '…' : money(includedHireTotal, hireCurrency)}</dd></div><div><dt>Services refacturables</dt><dd>{expenseByCurrency.size ? [...expenseByCurrency].map(([currency, total]) => <span key={currency}>{money(total, currency)}</span>) : money(0)}</dd></div><div><dt>Prestations BBTM</dt><dd>{money(includedServiceTotal)}</dd></div><div><dt>Saisie brute</dt><dd>{money(includedRawTotal)}</dd></div></dl>
-          <div className="project-billing-summary-total"><span>Total sélectionné HT</span>{[...totalsByCurrency].map(([currency, total]) => <strong key={currency}>{dprsLoading ? '…' : money(total, currency)}</strong>)}</div>
+          <dl><div><dt>Loyers d’affrètement</dt><dd>{dprsFailed ? 'Indisponibles' : dprsLoading ? '…' : money(includedHireTotal, hireCurrency)}</dd></div><div><dt>Services refacturables</dt><dd>{expenseByCurrency.size ? [...expenseByCurrency].map(([currency, total]) => <span key={currency}>{money(total, currency)}</span>) : money(0)}</dd></div><div><dt>Prestations BBTM</dt><dd>{money(includedServiceTotal)}</dd></div><div><dt>Saisie brute</dt><dd>{money(includedRawTotal)}</dd></div></dl>
+          <div className="project-billing-summary-total"><span>{dprsFailed ? 'Total partiel HT hors DPR' : 'Total sélectionné HT'}</span>{[...totalsByCurrency].map(([currency, total]) => <strong key={currency}>{dprsLoading ? '…' : money(total, currency)}</strong>)}</div>
         </div> : null}
         <fieldset className="project-export-selection"><legend>Contenu du PDF</legend>
           <label><input type="checkbox" checked={selectedPeriod?.includeOperationsInPdf ?? periodDraft.includeOperationsInPdf} disabled={!isManager || Boolean(busy)} onChange={() => void updatePeriodPdfSelection({ includeOperationsInPdf: !(selectedPeriod?.includeOperationsInPdf ?? periodDraft.includeOperationsInPdf) })} /> Inclure les loyers</label>
@@ -1532,6 +1551,15 @@ export function ProjectBillingPanel({
         {!workspace ? previewBlob ? <ProjectPdfPreview key={`${project.id}-${selectedMonth}`} blob={previewBlob} /> : <p className="project-section-empty">Générez l’aperçu pour contrôler le document avant export.</p> : null}
       </article> : null}
       </div>
+      {partialExport && dprsFailed && <AppDialog size="sm" title="Générer un relevé partiel sans DPR ?" onClose={() => setPartialExport(null)}
+        footer={<div className="app-dialog__actions">
+          <button type="button" className="sp-button sp-button--secondary" onClick={() => setPartialExport(null)}>Annuler</button>
+          <button type="button" className="sp-button sp-button--primary" disabled={Boolean(busy)} onClick={() => void createExport(partialExport, true)}>
+            {partialExport === 'download' ? 'Exporter le relevé partiel' : 'Prévisualiser le relevé partiel'}
+          </button>
+        </div>}>
+        <p>Les DPR sont indisponibles. Le document exclura les loyers et les prestations qui en dépendent. Son titre et son total indiqueront qu’il est partiel.</p>
+      </AppDialog>}
       {workspace && previewBlob ? <AppDialog size="xl" variant="preview" title="Aperçu du relevé PDF" onClose={() => setPreviewBlob(null)}><ProjectPdfPreview key={`${project.id}-${selectedMonth}`} blob={previewBlob} /></AppDialog> : null}
 
       {expenseEditor ? (

@@ -8,6 +8,11 @@ export function SeaPilotLogo() {
   const [failedUrl, setFailedUrl] = useState('');
   const failed = failedUrl === logoUrl;
   return <span className="seapilot-logo">
-    <img src={failed ? DEFAULT_APPLICATION_LOGO : logoUrl} alt="SeaPilot by BBTM" onError={() => setFailedUrl(logoUrl)} />
+    <img
+      srcSet={!failed && logoUrl === DEFAULT_APPLICATION_LOGO ? '/seapilot-logo.webp' : undefined}
+      src={failed ? DEFAULT_APPLICATION_LOGO : logoUrl}
+      alt="SeaPilot by BBTM"
+      onError={() => setFailedUrl(logoUrl)}
+    />
   </span>;
 }

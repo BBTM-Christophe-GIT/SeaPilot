@@ -1,55 +1,55 @@
 [
   {
-    "name": "Extincteur à poudre 6 kg (cuisine)",
+    "name": "Extincteur à poudre 6 kg (carré, côté cuisine)",
     "deck": "main",
-    "x": 7.6,
+    "x": 7.85,
     "y": 2.8,
-    "z": -0.6,
+    "z": -0.9,
     "type": "poudre 6 kg",
     "kind": "p6"
   },
   {
-    "name": "Extincteur à poudre 6 kg (porte arrière)",
-    "deck": "main",
-    "x": 5.8,
-    "y": 2.75,
-    "z": -0.75,
+    "name": "Extincteur à poudre 6 kg (machine, arrière tribord)",
+    "deck": "below",
+    "x": 3.95,
+    "y": 0.62,
+    "z": 2.6,
     "type": "poudre 6 kg",
     "kind": "p6"
   },
   {
     "name": "Extincteur CO₂ 5 kg (timonerie)",
     "deck": "bridge",
-    "x": 7.35,
+    "x": 7.65,
     "y": 5.25,
-    "z": -2.85,
+    "z": -2.54,
     "type": "CO₂ 5 kg",
     "kind": "co5"
   },
   {
-    "name": "Extincteur à poudre 6 kg (salle des machines)",
+    "name": "Extincteur à poudre 6 kg (machine, avant bâbord)",
     "deck": "below",
-    "x": 9.0,
+    "x": 8.85,
     "y": 0.62,
-    "z": -0.2,
+    "z": -1.6,
     "type": "poudre 6 kg",
     "kind": "p6"
   },
   {
     "name": "Extincteur à poudre 6 kg (local équipage)",
     "deck": "below",
-    "x": 10.5,
+    "x": 10.35,
     "y": 0.62,
-    "z": -1.9,
+    "z": -2.02,
     "type": "poudre 6 kg",
     "kind": "p6"
   },
   {
     "name": "Extincteur à poudre 6 kg (atelier)",
     "deck": "below",
-    "x": 11.7,
+    "x": 11.65,
     "y": 0.62,
-    "z": 2.75,
+    "z": 3.25,
     "type": "poudre 6 kg",
     "kind": "p6"
   }

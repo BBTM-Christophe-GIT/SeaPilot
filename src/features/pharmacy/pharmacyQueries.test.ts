@@ -41,6 +41,18 @@ describe('pharmacy persistence', () => {
     const rpc = vi.fn().mockResolvedValue({ data: null, error: new Error('not installed') });
     await expect(fetchPharmacyNotifications({ rpc } as unknown as SupabaseClient)).rejects.toThrow('not installed');
   });
+  it('reads the next pharmacy page before excluding stocks outside dotation', async () => {
+    const rows = Array.from({ length: 1000 }, (_, index) => ({ id: 'stock-' + index, kind: 'stock', item_id: index }));
+    rows.push({ id: 'outside-1', kind: 'outside_dotation', item_id: 1 });
+    const range = vi.fn(async (start: number, end: number) => ({ data: rows.slice(start, end + 1), error: null }));
+    const order = vi.fn().mockReturnThis();
+    const rpc = vi.fn(() => ({ range, order }));
+    const notifications = await fetchPharmacyNotifications({ rpc } as unknown as SupabaseClient);
+    expect(notifications).toHaveLength(999);
+    expect(notifications.some(item => item.item_id === 1)).toBe(false);
+    expect(range.mock.calls).toEqual([[0, 999], [1000, 1999]]);
+    expect(order.mock.calls.map(([field]) => field)).toEqual(Array(2).fill(['expires_on', 'vessel_name', 'title', 'id']).flat());
+  });
   it('copies the common requirement to a second vessel while retaining each vessel’s stock in preview', async () => {
     const client = createPharmacyPreviewClient();
     const [goury, suroit, hirondelle] = await fetchPharmacyVessels(client);

@@ -82,6 +82,19 @@ function twoTugs() {
 describe('exportTowingPlan', () => {
   beforeEach(() => vi.resetAllMocks());
 
+  it('identifies each increased load and its own justification before export, including old plans', () => {
+    const { plan, displayed } = fixture();
+    displayed.items[0].mbl_tonnes = 10;
+    displayed.items[1].mbl_tonnes = 9;
+    plan.markers[0].items = displayed.items.map(equipmentSnapshot);
+    plan.markers[0].items[0].adjustment = { breaking: '12 tf', breakingReason: 'Certificat 204' };
+    plan.markers[0].items[1].adjustment = { breaking: '11 tf' };
+    const warnings = towingPlanWarnings(plan, displayed, {});
+    expect(warnings).toContain('Repère 1 (A17) — CRM du registre 10 tf · CRM retenue 12 tf. Justification de la hausse · Certificat 204');
+    expect(warnings).toContain('Repère 1 (A18) — CRM du registre 9 tf · CRM retenue 11 tf. Hausse à justifier');
+    expect(warnings.join(' ')).not.toContain('matériel modifié');
+  });
+
   it('joint les deux registres et leurs propres certificats par repère puis un seul document APAVE', async () => {
     const { displayed, second, plan } = twoTugs();
     const pdf = await PDFDocument.create();

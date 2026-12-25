@@ -1,6 +1,16 @@
 interface SupabaseErrorLike {
   code?: unknown;
   message?: unknown;
+  status?: unknown;
+  cause?: unknown;
+}
+
+export function isPlanningAccessError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const { code, status, message, cause } = error as SupabaseErrorLike;
+  return status === 401 || status === 403 || /^(401|403|42501|PGRST30[0-3])$/.test(String(code))
+    || /row-level security|permission denied|jwt expired|unauthorized|forbidden/i.test(String(message))
+    || (cause !== error && isPlanningAccessError(cause));
 }
 
 export class PlanningDataError extends Error {

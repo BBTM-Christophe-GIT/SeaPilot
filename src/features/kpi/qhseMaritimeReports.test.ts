@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
 import { buildQhseReportContent, collectQhsePages, type QhseReportChart, type QhseReportSnapshot } from './qhseReportData';
-import { maritimeAnnualSafety, maritimeSafetyEvents, scopeMaritimeSnapshot } from './qhseMaritimeReports';
+import { maritimeAnnualSafety, maritimeSafetyEvents, portCallIndicators, scopeMaritimeSnapshot } from './qhseMaritimeReports';
 import { applyQhseChartOptions } from './qhseReportTrends';
 import { QHSE_REPORT_CATALOG } from './qhseReportCatalog';
 import { composeQhseReport, prepareQhseReport } from './qhseReportAssembly';
@@ -16,6 +16,20 @@ const event = { id: 1, actionId: 10, date: '2024-05-01', classification: 'LWDC',
 const report = (id: string) => QHSE_REPORT_CATALOG.find((r) => r.id === id)!;
 
 describe('Maritime QHSE data integrity', () => {
+  it('distinguishes native Paris clocks from imported UTC instants at the month-end cutoff', () => {
+    const data = snapshot();
+    data.reports = ['seapilot', 'sharepoint'].map((sourceLabel, id) => ({
+      id, sourceLabel, vesselId: 1, vesselName: 'Essai', projectId: 1, projectLabel: 'Essai', reportDate: '2024-06-30',
+    }));
+    data.portCalls = data.reports.map(({ id }) => ({
+      id, dprId: id, portName: 'A', reasons: [], arrivalAt: '2024-06-30T22:30:00Z', departureAt: '2024-06-30T23:30:00Z',
+    }));
+    const june = portCallIndicators(data, { asOfDate: '2024-06-30' });
+    expect(june.calls.map(call => [call.arrivalDay, call.duration])).toEqual([['2024-06-30', 1], ['2024-07-01', null]]);
+    const regrouped = portCallIndicators({ ...data, reports: [], portCalls: june.calls }, { asOfDate: '2024-06-30' });
+    expect(regrouped.calls).toEqual(june.calls);
+    expect(portCallIndicators(data, { asOfDate: '2024-07-01' }).completed).toHaveLength(2);
+  });
   it('does not turn missing environmental declarations into zero', () => {
     const data = snapshot();
     expect(buildQhseReportContent(report('environment'), data, options).metrics.every((m) => m.value === '—')).toBe(true);

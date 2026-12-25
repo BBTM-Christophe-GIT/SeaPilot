@@ -147,6 +147,7 @@ function buildHull(M) {
   geo.setIndex(iA.concat(iS, iC, iB)); geo.addGroup(0, iA.length, 0); geo.addGroup(iA.length, iS.length, 1); geo.addGroup(iA.length + iS.length, iC.length, 2); geo.addGroup(iA.length + iS.length + iC.length, iB.length, 3); geo.computeVertexNormals();
   const mS = M.hullTop.clone(); mS.color.copy(M.white.color); const mC = M.hullTop.clone(); mC.color.set(C(0x474f56)); const mU = M.hullTop.clone(); mU.color.set(C(0xb7bdc2)); M.under.color.set(C(0x7c2026)); const hull = new THREE.Mesh(geo, [M.under, mS, mC, mU]); hull.castShadow = hull.receiveShadow = true; g.add(hull);
   const inner = new THREE.Mesh(geo, M.inner); g.add(inner);
+  indexHullProbes(geo, [hull, inner]);
   // ligne de flottaison / liston
   PART('Liston de pavois', 'Structure', 'hull'); [-1, 1].forEach(sd => { let prev = null; for (let x = 0; x < LEN - 0.3; x += 0.6) { const p = [x, sheerY(x) + 0.02, sd * hbAt(x, sheerY(x) - 0.02)]; if (prev) beam(M, prev, p, 0.04, M.steel, g); prev = p; } });
   // bulbe d'étrave
@@ -273,7 +274,8 @@ function buildInterior(M) {
   PART('Escalier tribord (pont principal → pont supérieur)', 'Escaliers', 'main'); { const x0 = Mx(990), x1 = Mx(1125), z0 = Mz(487), z1 = Mz(525), n = 15; for (let i = 0; i < n; i++) box(M, (x1 - x0) / n, 0.05, z1 - z0, x0 + (i + 0.5) * (x1 - x0) / n, y0 + 0.2 + i * 0.17, (z0 + z1) / 2, G.stairs, M.steel); }
   PART('Escalier bâbord (pont principal → pont supérieur)', 'Escaliers', 'main'); { const x0 = Mx(945), x1 = Mx(1050), z0 = Mz(50), z1 = Mz(100), n = 12; for (let i = 0; i < n; i++) box(M, (x1 - x0) / n, 0.05, z1 - z0, x0 + (i + 0.5) * (x1 - x0) / n, y0 + 0.2 + i * 0.2, (z0 + z1) / 2, G.stairs, M.steel); }
   // local CO₂ (bâbord, Safety Plan « CO2 ROOM ») : bouteilles
-  PART('Local CO₂ – batterie fixe de bouteilles', 'Sécurité incendie', 'main'); for (let i = 0; i < 8; i++) cyl(M, 0.11, 1.4, Mx(300) + (i % 4) * 0.28, y0, Mz(75) + Math.floor(i / 4) * 0.28, g, M.red, 14);
+  PART('Local CO₂ – batterie fixe de bouteilles', 'Sécurité incendie', 'main');
+  for (let i = 0; i < 8; i++) cyl(M, 0.11, 1.4, 5.94 + Math.floor(i / 4) * 0.25, y0, -2.94 + (i % 4) * 0.28, g, M.red, 14);
   /* ═══ pont supérieur : cloisons du château (relevées sur le plan) ═══ */
   const gs = G.shelter, Hs = Y_WD - Y_SH - 0.05; PART('Cloisons du château (pont supérieur)', 'Cloisons', 'shelter'); const tg = new PartGroup();
   { const SH = Hs, sw = (ax, ay, bx, by, gaps) => { const A = [Sx(ax), Sz(ay)], B = [Sx(bx), Sz(by)], L = Math.hypot(B[0] - A[0], B[1] - A[1]), horiz = Math.abs(by - ay) < Math.abs(bx - ax); const ops = (gaps || []).map(([p, q]) => { const s0 = horiz ? ax : ay; return [(p - s0) * 0.02415, (q - s0) * 0.02415, Y_SH, Y_SH + 2.0]; }); wallSeg(tg, M.wall, A, B, Y_SH, Y_SH + Math.min(SH, 2.4), 0.12, ops);
@@ -411,8 +413,16 @@ function buildShelter(M) {
   PART('Davier de mise à l’eau de l’embarcation', 'Sauvetage', 'shelter'); { const px = 14.6, pz = 3.75; cyl(M, 0.09, 3.1, px, y, pz, g, M.white, 16); box(M, 0.4, 0.12, 0.4, px, y, pz, g, M.steel);
     beam(M, [px, y + 3.0, pz], [12.3, y + 3.1, 2.95], 0.07, M.white, g); beam(M, [px, y + 3.4, pz], [12.3, y + 3.1, 2.95], 0.012, M.black, g); beam(M, [px, y + 3.4, pz], [px, y + 3.0, pz], 0.05, M.white, g);
     cyl(M, 0.012, 1.2, 12.3, y + 1.95, 2.95, g, M.black, 6); box(M, 0.18, 0.22, 0.12, 12.3, y + 3.0, 2.95, g, M.steel); }
-  // échelles de pilote / d'embarquement
-  [-1, 1].forEach(sd => { PART('Échelle d’embarquement ' + (sd < 0 ? 'bâbord' : 'tribord'), 'Sauvetage', 'shelter'); const x = 16.0, z = sd * (hbAt(x, Y_SH) - 0.02); [-0.2, 0.2].forEach(d => beam(M, [x + d, y + 0.9, z], [x + d, y - 1.8, z + sd * 0.05], 0.015, M.black, g)); for (let k = 0; k < 8; k++) box(M, 0.5, 0.03, 0.12, x, y + 0.7 - k * 0.32, z + sd * 0.02, g, M.wood); });
+  // Échelles d’embarquement au droit de la vedette, à l’extérieur du bordé.
+  [-1, 1].forEach(sd => {
+    PART('Échelle d’embarquement ' + (sd < 0 ? 'bâbord' : 'tribord'), 'Sauvetage', 'shelter');
+    const x = 11.66, z = sd * (hbAt(x, Y_SH) + 0.1);
+    [-0.2, 0.2].forEach(d => {
+      beam(M, [x + d, y + 0.9, z], [x + d, y - 1.8, z + sd * 0.05], 0.015, M.black, g);
+      beam(M, [x + d, y + 0.9, z], [x + d, y, z - sd * 0.24], 0.015, M.black, g);
+    });
+    for (let k = 0; k < 8; k++) box(M, 0.5, 0.03, 0.12, x, y + 0.7 - k * 0.32, z + sd * 0.02, g, M.wood);
+  });
   // treuils d'amarrage / de pont (portique transversal)
   [[-2.45, 'bâbord'], [0, 'central'], [2.45, 'tribord']].forEach(([z, nm]) => { PART('Treuil de pont ' + nm, 'Apparaux de pont', 'shelter'); const x = 21.0; box(M, 1.3, 0.55, 1.1, x, y, z, g, M.engineB); cyl(M, 0.38, 1.0, x, y + 0.55, z, g, M.orange, 24, 'z'); cyl(M, 0.5, 0.06, x, y + 0.55, z - 0.55, g, M.steel, 24, 'z'); cyl(M, 0.5, 0.06, x, y + 0.55, z + 0.55, g, M.steel, 24, 'z'); });
   PART('Poutre transversale des treuils', 'Apparaux de pont', 'shelter'); cyl(M, 0.1, 5.6, 21.0, y + 0.45, 0, g, M.steel, 12, 'z');
@@ -466,6 +476,9 @@ function buildLiferafts(M) {
 }
 
 
+// GOURY, plan incendie et sauvetage 568-10-06 B (09/2018). Les points de rappel
+// sont rapportés au tableau arrière et à l’axe, bâbord en Z négatif. Les volumes
+// restent indicatifs, en particulier la hauteur des supports le long du bordé.
 function buildSafety(M, g) {
   const mats = {}, CP = M.hull.clippingPlanes;
   const plate = (txt, bg, fg) => { const k = txt + bg + fg; return mats[k] || (mats[k] = new THREE.MeshStandardMaterial({ roughness: .5, metalness: 0, side: THREE.DoubleSide, clippingPlanes: CP, clipShadows: true,
@@ -480,9 +493,15 @@ function buildSafety(M, g) {
     else { s.moveTo(-L / 2, -0.07); s.lineTo(L / 2 - 0.2, -0.07); s.lineTo(L / 2 - 0.2, -0.17); s.lineTo(L / 2 + 0.05, 0); s.lineTo(L / 2 - 0.2, 0.17); s.lineTo(L / 2 - 0.2, 0.07); s.lineTo(-L / 2, 0.07); s.lineTo(-L / 2, -0.07); }
     const geos = [new THREE.ShapeGeometry(s)]; if (dashed) { const s2 = new THREE.Shape(); s2.moveTo(0.0, -0.06); s2.lineTo(0.1, -0.06); s2.lineTo(0.1, 0.06); s2.lineTo(0.0, 0.06); const s3 = new THREE.Shape(); s3.moveTo(0.2, -0.16); s3.lineTo(0.42, 0); s3.lineTo(0.2, 0.16); geos.push(new THREE.ShapeGeometry(s2), new THREE.ShapeGeometry(s3)); }
     const gr = new PartGroup(); geos.forEach(ge => { const m = new THREE.Mesh(ge, M.exit); m.rotation.x = -Math.PI / 2; gr.add(m); }); gr.position.set(x, y + 0.025, z); gr.rotation.y = ang; g.add(gr); };
-  const ext = (name, x, y, z, deck, kind) => { PART(name, 'Sécurité incendie', deck); const col = { co2: M.red, foam: M.red, pow: M.red }[kind] || M.red, lab = { c5: 'CO2\n5kg', c2: 'CO2\n2kg', f6: 'F\n6l', p9: 'P\n9kg', p6: 'P\n6kg', co5: 'CO2\n5kg' }[kind];
-    cyl(M, 0.075, 0.42, x, y, z, g, col, 20); cyl(M, 0.077, 0.045, x, y + 0.14, z, g, kind === 'f6' ? M.yellow : M.white, 20); cyl(M, 0.04, 0.06, x, y + 0.42, z, g, M.black, 14); box(M, 0.03, 0.025, 0.13, x, y + 0.5, z, g, M.black);
-    const h = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.009, 6, 16, Math.PI * 1.3), M.black); h.position.set(x, y + 0.3, z); h.rotation.x = Math.PI / 2; g.add(h); post(x + 0.14, y, z, lab, WH, 0.95); };
+  const ext = (name, x, y, z, deck, kind) => {
+    PART(name, 'Sécurité incendie', deck);
+    const lab = { p2: 'P\n2kg', p6: 'P\n6kg', f6: 'F\n6l', co5: 'CO2\n5kg' }[kind];
+    cyl(M, 0.075, 0.42, x, y, z, g, M.red, 20); cyl(M, 0.077, 0.045, x, y + 0.14, z, g, kind === 'f6' ? M.yellow : M.white, 20); cyl(M, 0.04, 0.06, x, y + 0.42, z, g, M.black, 14); box(M, 0.03, 0.025, 0.13, x, y + 0.5, z, g, M.black);
+    const h = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.009, 6, 16, Math.PI * 1.3), M.black);
+    h.position.set(x, y + 0.3, z); h.rotation.x = Math.PI / 2; g.add(h);
+    // Garder le pictogramme sous la coupe, y compris les deux supports hauts en machine.
+    post(x + 0.14, y, z, lab, WH, Math.min(0.95, LEVELS[deck].cut - y - 0.25));
+  };
   const locker = (name, cat, deck, x, y, z, w, h, d, mat, txt, col) => { PART(name, cat, deck); box(M, w, h, d, x, y, z, g, mat); sign(x, y + h * 0.55, z + (z > 0 ? -1 : 1) * (d / 2 + 0.004), txt, col, Math.min(0.24, h * 0.7)); };
   const ORG = M.orange, S = 'Sauvetage', I = 'Sécurité incendie', E = 'Sécurité & secours';
   const fl = { wh: Y_WD, sh: Y_SH, main: Y_MAIN, below: FL_ER, roof: Y_WR + 0.14 };
@@ -491,18 +510,22 @@ function buildSafety(M, g) {
   const WRAP = (nm, cat, deck, x, y, z, txt, col, ry) => { PART(nm, cat, deck); box(M, 0.3, 0.3, 0.07, x, y, z, g, M.white); sign(x, y + 0.15, z + (ry === Math.PI ? -0.045 : 0.045), txt, col, 0.26, false, ry || 0); };
   /* ═══ TIMONERIE (pont passerelle) ═══ */
   let y = fl.wh;
-  L('Radio VHF portative (engin de sauvetage)', E, 'wh', 17.0, y + 1.0, -3.3, 0.3, 0.22, 0.14, M.dark, 'VHF', GR);
-  L('Transpondeur radar (SART)', E, 'wh', 17.0, y + 0.7, -3.3, 0.3, 0.22, 0.14, M.dark, 'SART', GR);
-  L('Fusées parachutes ×12', S, 'wh', 17.6, y + 1.0, -3.3, 0.45, 0.28, 0.2, ORG, 'FUSÉES\n×12', GR);
-  L('Fusées à main ×6 et fumigènes ×2', S, 'wh', 17.6, y + 0.65, -3.3, 0.45, 0.28, 0.2, ORG, 'MAIN ×6\nFUMI ×2', GR);
-  L('Lance-amarre (4 fusées, 4 lignes)', S, 'wh', 17.4, y + 1.0, 3.3, 0.9, 0.18, 0.14, M.dark, 'LANCE\nAMARRE', GR);
-  L('Gilet de sauvetage (timonerie)', S, 'wh', 16.6, y + 0.4, 3.3, 0.4, 0.35, 0.3, ORG, 'GILET', GR);
-  L('Combinaison d’immersion (timonerie)', S, 'wh', 16.6, y + 0.8, 3.3, 0.4, 0.35, 0.3, ORG, 'SUIT', GR);
-  flat('Poste de rassemblement (muster station)', E, 'wh', 18.6, y + 2.0, -3.4, 'MUSTER', GR, 0.4);
-  flat('Poste de contrôle (C)', E, 'wh', 16.3, y + 1.8, 0.0, 'C', RD, 0.34);
-  PART('Bouton-poussoir d’alarme générale', I, 'wh'); { box(M, 0.2, 0.2, 0.06, 20.9, y + 1.0, 2.6, g, M.red); cyl(M, 0.06, 0.04, 20.9, y + 1.0, 2.6, g, M.black, 14, 'x'); }
-  PART('Centrale de détection et d’alarme incendie', I, 'wh'); box(M, 0.5, 0.55, 0.12, 16.3, y + 1.0, -1.0, g, M.white); sign(16.35, y + 1.3, -1.0, 'ALARM', RD, 0.28, false, -Math.PI / 2);
-  PART('Détecteur de fumée (timonerie)', I, 'wh'); cyl(M, 0.07, 0.04, 19.0, y + 2.3, 1.5, g, M.white, 16);
+  L('Radio VHF portative (engin de sauvetage)', E, 'wh', 17.24, y + 1.0, -3.3, 0.3, 0.22, 0.14, M.dark, 'VHF', GR);
+  L('Transpondeur radar (SART)', E, 'wh', 16.4, y + 1.15, 1.55, 0.2, 0.22, 0.14, M.dark, 'SART', GR);
+  L('Fusées parachutes ×12', S, 'wh', 16.55, y + 1.0, 1.04, 0.45, 0.28, 0.2, ORG, 'FUSÉES\n×12', GR);
+  L('Fusées à main ×6 et fumigènes ×2', S, 'wh', 16.55, y + 0.65, 1.04, 0.45, 0.28, 0.2, ORG, 'MAIN ×6\nFUMI ×2', GR);
+  L('Lance-amarre (4 fusées, 4 lignes)', S, 'wh', 17.28, y + 1.0, 1.04, 0.9, 0.18, 0.14, M.dark, 'LANCE\nAMARRE', GR);
+  L('Gilet de sauvetage (timonerie)', S, 'wh', 20.02, y + 0.4, -1.5, 0.4, 0.35, 0.3, ORG, 'GILET', GR);
+  L('Combinaison d’immersion (timonerie)', S, 'wh', 20.02, y + 0.8, -1.5, 0.4, 0.35, 0.3, ORG, 'SUIT', GR);
+  flat('Poste de rassemblement (muster station)', E, 'wh', 17.15, y + 1.32, 0, 'MUSTER', GR, 0.4);
+  flat('Poste de contrôle (C)', E, 'wh', 19.14, y + 1.32, -0.78, 'C', RD, 0.34);
+  PART('Bouton-poussoir d’alarme générale', I, 'wh');
+  box(M, 0.1, 0.2, 0.2, 20.19, y + 1.0, -0.85, g, M.red);
+  cyl(M, 0.06, 0.04, 20.13, y + 1.1, -0.85, g, M.black, 14, 'x');
+  PART('Centrale de détection et d’alarme incendie', I, 'wh');
+  box(M, 0.12, 0.55, 0.5, 20.18, y + 1.0, -0.22, g, M.white);
+  sign(20.11, y + 1.3, -0.22, 'ALARM', RD, 0.28, false, -Math.PI / 2);
+  PART('Détecteur de fumée (timonerie)', I, 'wh'); cyl(M, 0.07, 0.04, 19.32, LEVELS.wh.cut - 0.08, -0.26, g, M.white, 16);
 
   // toit de timonerie
   y = fl.roof;
@@ -511,54 +534,141 @@ function buildSafety(M, g) {
   /* ═══ PONT SUPÉRIEUR (shelter deck) ═══ */
   y = fl.sh;
   L('Casier de gilets de sauvetage ×10', S, 'shelter', 15.1, y, 3.7, 0.7, 0.6, 0.4, ORG, 'GILET\n×10', GR);
-  L('Casier d’équipement de pompier (FE)', I, 'shelter', 15.1, y, -3.7, 0.7, 0.9, 0.5, M.red, 'FE', RD);
-  [['Arrêt à distance ventilation emménagements (A)', 'A', 1.0, 0x1d4ed8], ['Arrêt à distance ventilation machine (M)', 'M', 1.5, 0x1e9a55], ['Arrêt d’urgence pompes combustible', 'FUEL', 2.0, 0xc0a020], ['Arrêt d’urgence pompes hydrauliques', 'HYD', 2.5, 0xe08020], ['Fermeture rapide des vannes combustible', 'VANNE', 3.0, 0x8a5a20]].forEach(([nm, t, z, c]) => { PART(nm, E, 'shelter'); box(M, 0.08, 0.34, 0.34, 15.0, y + 1.3, z, g, M.white); sign(14.95, y + 1.3, z, t, [ '#' + c.toString(16).padStart(6, '0'), '#ffffff' ], 0.28, false, -Math.PI / 2); });
-  [[3.0, 'bâbord'], [-3.0, 'tribord']].forEach(([x, nm]) => { PART('Fermeture ventilation machine ' + nm, E, 'shelter'); const z = nm === 'tribord' ? 2.5 : -2.5; box(M, 0.35, 0.25, 0.25, x + 3.0, y + 1.0, z, g, M.exit); sign(x + 3.0, y + 1.0, z - (z > 0 ? 0.14 : -0.14), 'M', GR, 0.2); });
-  [[7.2, -3.8], [7.2, 3.8]].forEach(([x, z], i) => { PART('Fermeture ventilation machine n°' + (3 + i), E, 'shelter'); box(M, 0.35, 0.25, 0.25, x, y + 1.0, z, g, M.exit); sign(x, y + 1.0, z - (z > 0 ? 0.14 : -0.14), 'M', GR, 0.2); });
-  [[15.0, -1.2], [15.0, 1.2]].forEach(([x, z], i) => { PART('Fermeture ventilation emménagements n°' + (i + 1), E, 'shelter'); box(M, 0.2, 0.25, 0.35, x, y + 2.1, z, g, M.exit); sign(x - 0.11, y + 2.1, z, 'A', ['#1d4ed8', '#ffffff'], 0.2, false, -Math.PI / 2); });
-  [[-1, 'bâbord'], [1, 'tribord']].forEach(([sd, nm]) => { PART('Bouée de sauvetage avec lampe (pont supérieur ' + nm + ')', S, 'shelter'); const x = 14.4, yc = y + 1.2, z = sd * (hbAt(x, y + 0.5) - 0.12); const r = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.085, 14, 28), M.signR); r.position.set(x, yc, z); g.add(r);
-    for (let k = 0; k < 4; k++) { const a = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.088, 14, 6, Math.PI / 5), M.white); a.position.set(x, yc, z); a.rotation.z = k * Math.PI / 2 + Math.PI * 0.2; g.add(a); } cyl(M, 0.04, 0.12, x + 0.35, yc, z, g, M.yellow, 10); });
+  L('Casier d’équipement de pompier (FE)', I, 'shelter', 17.07, y, 1.75, 0.7, 0.9, 0.5, M.red, 'FE', RD);
+  // Commandes groupées à tribord, en bordure du capot machine.
+  const stops = [
+    ['Arrêt à distance ventilation emménagements (A)', 'A', '#1d4ed8'],
+    ['Arrêt à distance ventilation machine (M)', 'M', '#1e9a55'],
+    ['Arrêt d’urgence pompes combustible', 'FUEL', '#c0a020'],
+    ['Arrêt d’urgence pompes hydrauliques', 'HYD', '#e08020'],
+    ['Fermeture rapide des vannes combustible', 'VANNE', '#8a5a20'],
+  ];
+  stops.forEach(([name, text, color], i) => {
+    PART(name, E, 'shelter');
+    const x = 4.75 + (i - 2) * 0.36;
+    box(M, 0.34, 0.34, 0.08, x, y + 1, 2.05, g, M.white);
+    sign(x, y + 1.17, 2.1, text, [color, '#ffffff'], 0.28, false, 0);
+  });
+  for (const [side, name] of [[-1, 'bâbord'], [1, 'tribord']]) {
+    for (const [x, offset] of [[3.38, 2.55], [4.22, 2.93]]) {
+      PART('Fermeture ventilation machine ' + name + (x < 4 ? ' arrière' : ' avant'), E, 'shelter');
+      box(M, 0.35, 0.25, 0.25, x, y + 1, side * offset, g, M.exit);
+      sign(x, y + 1.13, side * (offset - 0.14), 'M', GR, 0.2);
+    }
+  }
+  [[16.22, 1.97], [19.16, 2.87]].forEach(([x, z], i) => {
+    PART('Fermeture ventilation emménagements n°' + (i + 1), E, 'shelter');
+    box(M, 0.2, 0.25, 0.35, x, y + 1.4, z, g, M.exit);
+    sign(x - 0.11, y + 1.52, z, 'A', ['#1d4ed8', '#ffffff'], 0.2, false, -Math.PI / 2);
+  });
 
-  [[9.0, -4.0], [16.0, 3.9]].forEach(([x, z], i) => { PART('Bouche d’incendie (pont supérieur n°' + (i + 1) + ')', I, 'shelter'); cyl(M, 0.05, 0.4, x, y, z, g, M.steel, 10); cyl(M, 0.12, 0.03, x, y + 0.4, z, g, M.red, 16); box(M, 0.1, 0.1, 0.1, x + 0.1, y + 0.2, z, g, M.red); sign(x, y + 0.9, z, 'W', GR, 0.2); pole(x, y + 0.4, z, 0.4); });
-  PART('Manche à incendie avec lance (pont supérieur)', I, 'shelter'); cyl(M, 0.26, 0.12, 8.5, y + 1.0, -4.0, g, M.red, 22, 'z'); pole(8.5, y, -4.0, 0.8); sign(8.5, y + 1.5, -4.0, 'HOSE', RD, 0.2);
-  /* ═══ GAILLARD (forecastle deck) ═══ */
-  const fy = x => shdY(x);
-  [[-1, 'bâbord'], [1, 'tribord']].forEach(([sd, nm]) => { const x = 24.0 + (sd > 0 ? 0.6 : 0), z = sd * (hbAt(x, fy(x) + 0.5) - 0.12);
-    PART('Bouée avec feu et fumigène (gaillard ' + nm + ')', S, 'shelter'); { const r = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.085, 14, 28), M.signR); r.position.set(x, fy(x) + 1.2, z); g.add(r); const r2 = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.088, 14, 6, Math.PI / 3), M.white); r2.position.copy(r.position); g.add(r2); cyl(M, 0.06, 0.25, x + 0.3, fy(x) + 1.2, z, g, M.yellow, 10); }
-    PART('Bouée avec ligne de vie (gaillard ' + nm + ')', S, 'shelter'); { const r = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.085, 14, 28), M.orange); r.position.set(x + 1.2, fy(x) + 1.2, sd * (hbAt(x + 1.2, fy(x) + 0.5) - 0.4)); g.add(r); const r3 = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.02, 6, 28), M.white); r3.position.copy(r.position); r3.scale.set(1.05, 1.05, 1); g.add(r3); } });
-  PART('Local des batteries de secours (gaillard bâbord)', 'Sécurité & secours', 'shelter'); box(M, 1.3, 1.4, 1.2, 26.8, fy(26.8), -1.9, g, M.white); sign(26.8, fy(26.8) + 0.8, -1.9 + 0.62, 'BAT', RD, 0.3, false, 0);
-  PART('Bouche d’incendie (gaillard)', I, 'shelter'); cyl(M, 0.05, 0.4, 23.0, fy(23.0), 2.6, g, M.steel, 10); cyl(M, 0.12, 0.03, 23.0, fy(23.0) + 0.4, 2.6, g, M.red, 16);
-  PART('Manche à incendie avec lance (gaillard)', I, 'shelter'); cyl(M, 0.26, 0.12, 23.0, fy(23.0) + 1.0, -2.8, g, M.red, 22, 'z'); pole(23.0, fy(23.0), -2.8, 0.8);
+  const lifebuoy = (name, deck, x, z, kind) => {
+    PART(name, S, deck);
+    const yc = LEVELS[deck].draw(x) + 1.05;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.085, 14, 28), kind === 'line' ? M.orange : M.signR);
+    ring.position.set(x, yc, z);
+    g.add(ring);
+    for (let k = 0; k < 4; k++) {
+      const strip = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.088, 14, 6, Math.PI / 5), M.white);
+      strip.position.copy(ring.position);
+      strip.rotation.z = k * Math.PI / 2 + Math.PI * 0.2;
+      g.add(strip);
+    }
+    if (kind === 'line') {
+      const line = new THREE.Mesh(new THREE.TorusGeometry(0.405, 0.014, 6, 28), M.white);
+      line.position.copy(ring.position);
+      g.add(line);
+    } else {
+      cyl(M, 0.045, kind === 'smoke' ? 0.25 : 0.12, x + 0.39, yc, z, g, M.yellow, 10);
+    }
+  };
+  for (const [side, name] of [[-1, 'bâbord'], [1, 'tribord']]) {
+    lifebuoy('Bouée de sauvetage avec lampe (pont supérieur ' + name + ')', 'shelter', 8.3, side * 3.92, 'light');
+    // Le plan superpose le gaillard et la passerelle. Écarter les deux anneaux
+    // autour de leur milieu commun pour les rendre sélectionnables séparément.
+    lifebuoy('Bouée avec ligne de vie (gaillard ' + name + ')', 'wh', 18.08, side * 3.73, 'line');
+    lifebuoy('Bouée avec feu et fumigène (gaillard ' + name + ')', 'wh', 18.98, side * 3.73, 'smoke');
+  }
+
+  // Cinq bouches et quatre manches. Le gaillard est représenté en coupe
+  // passerelle et la bouche arrière du pont supérieur est seule sur le plan.
+  const hydrant = (name, deck, x, base, z) => {
+    PART('Bouche d’incendie (' + name + ')', I, deck);
+    cyl(M, 0.05, 0.4, x, base, z, g, M.steel, 10);
+    cyl(M, 0.12, 0.03, x, base + 0.4, z, g, M.red, 16);
+    box(M, 0.1, 0.1, 0.1, x + 0.1, base + 0.2, z, g, M.red);
+    const top = Math.min(base + 0.9, LEVELS[deck].cut - 0.14);
+    sign(x, top, z, 'W', GR, 0.2);
+    pole(x, base + 0.4, z, top - base - 0.5);
+  };
+  const hose = (name, deck, x, base, z) => {
+    PART('Manche à incendie avec lance (' + name + ')', I, deck);
+    const center = Math.min(base + 1.0, LEVELS[deck].cut - 0.34);
+    cyl(M, 0.26, 0.12, x, center, z, g, M.red, 22, 'z');
+    pole(x, base, z, center - base - 0.2);
+    sign(x, center, z + 0.065, 'HOSE', RD, 0.2);
+  };
+  hydrant('pont supérieur arrière bâbord', 'shelter', 9.55, y, -3.88);
+  hydrant('pont supérieur avant bâbord', 'shelter', 22.35, shdY(22.35), -3.9);
+  hose('pont supérieur bâbord', 'shelter', 21.98, y, -3.78);
+  hydrant('gaillard bâbord', 'wh', 19.28, fl.wh, -4.04);
+  hose('gaillard bâbord', 'wh', 16.74, fl.wh, -3.76);
+  hydrant('salle de travail bâbord', 'main', 10.63, fl.main, -4.06);
+  hose('salle de travail bâbord', 'main', 10.97, fl.main, -4.06);
+  hydrant('salle des machines bâbord', 'below', 8.44, 2.6, -3.48);
+  hose('salle des machines bâbord', 'below', 8.92, 2.6, -3.48);
+  L('Local des batteries de secours (gaillard bâbord)', E, 'wh', 16.42, fl.wh, -1.86, 0.3, 1.4, 0.8, M.white, 'BAT', RD);
   /* ═══ PONT PRINCIPAL ═══ */
   y = fl.main;
-  PART('Démarrage / arrêt de la pompe incendie', I, 'main'); box(M, 0.3, 0.4, 0.1, 8.6, y + 1.3, -4.15, g, M.white); sign(8.6, y + 1.3, -4.1, 'START\nPUMP', RD, 0.25, false, 0);
-  PART('Démarrage / arrêt de la pompe incendie de secours', I, 'main'); box(M, 0.3, 0.4, 0.1, 9.2, y + 1.3, -4.15, g, M.white); sign(9.2, y + 1.3, -4.1, 'EMERG\nPUMP', RD, 0.25, false, 0);
-  PART('Déclenchement à distance du CO₂ (local CO₂)', I, 'main'); box(M, 0.3, 0.45, 0.1, Mx(330), y + 1.3, Mz(60), g, M.white); sign(Mx(330), y + 1.3, Mz(60) + 0.06, 'CO₂', RD, 0.3, false, 0);
-  PART('Poste d’alarme manuel (coursive)', I, 'main'); box(M, 0.2, 0.2, 0.08, Mx(1250), y + 1.3, Mz(326), g, M.red);
-  PART('Cloche d’alarme incendie (coursive)', I, 'main'); { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.15, 0.2, 16, 1, true), M.red); b.position.set(Mx(1300), y + 2.2, Mz(346)); g.add(b); }
-  PART('Détecteur de fumée (coursive)', I, 'main'); cyl(M, 0.07, 0.04, Mx(1330), y + 2.5, Mz(348), g, M.white, 16);
-  PART('Détecteur de chaleur (cuisine)', I, 'main'); cyl(M, 0.07, 0.04, Mx(1050), y + 2.5, Mz(380), g, M.white, 16); sign(Mx(1050), y + 2.3, Mz(380), 'T', RD, 0.12, true);
+  for (const [name, x, label] of [['de secours', 6, 'EMERG\nPUMP'], ['', 6.4, 'START\nPUMP']]) {
+    PART(('Démarrage / arrêt de la pompe incendie ' + name).trim(), I, 'main');
+    box(M, 0.3, 0.4, 0.1, x, y + 1.3, -4.05, g, M.white);
+    sign(x, y + 1.5, -3.99, label, RD, 0.25);
+  }
+  PART('Déclenchement à distance du CO₂ (local CO₂)', I, 'main');
+  box(M, 0.3, 0.45, 0.1, 6.2, y + 1.45, -2.46, g, M.white);
+  sign(6.2, y + 1.68, -2.4, 'CO₂', RD, 0.3);
+  PART('Poste d’alarme manuel (coursive)', I, 'main'); box(M, 0.2, 0.2, 0.08, 19.1, y + 1.3, -1.12, g, M.red);
+  PART('Cloche d’alarme incendie (coursive)', I, 'main'); { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.15, 0.2, 16), M.red); b.position.set(18.64, y + 2.2, -1.23); g.add(b); }
+  PART('Détecteur de fumée (coursive)', I, 'main'); cyl(M, 0.07, 0.04, 19.7, y + 2.5, -1.3, g, M.white, 16);
+  PART('Détecteur de chaleur (cuisine)', I, 'main'); cyl(M, 0.07, 0.04, 16.71, y + 2.5, 0.66, g, M.white, 16); sign(16.71, y + 2.3, 0.66, 'T', RD, 0.12, true);
   PART('Couverture anti-feu (cuisine)', I, 'main'); box(M, 0.3, 0.1, 0.25, Mx(960), y + 1.5, Mz(300), g, M.red);
-  PART('Commande à distance de la hotte (coursive bâbord)', E, 'main'); box(M, 0.2, 0.2, 0.08, Mx(1240), y + 1.3, Mz(232), g, M.white);
+  PART('Commande à distance de la hotte (coursive bâbord)', E, 'main'); box(M, 0.2, 0.2, 0.08, 16.74, y + 1.3, -1.12, g, M.white);
   L('Armoire à pharmacie (coursive)', E, 'main', Mx(1310), y + 1.2, Mz(334), 0.4, 0.35, 0.18, M.white, '+', GR);
-  PART('Brancard (salle de travail)', E, 'main'); box(M, 0.55, 0.06, 1.9, Mx(520), y + 0.5, Mz(498), g, M.orange); sign(Mx(520), y + 0.9, Mz(498), '+', GR, 0.22); pole(Mx(520), y, Mz(498), 0.5);
+  PART('Brancard (salle de travail)', E, 'main');
+  box(M, 0.18, 1.9, 0.55, 14.74, y, 0, g, M.orange);
+  sign(14.64, y + 1.1, 0, '+', GR, 0.22, false, -Math.PI / 2);
 
-
-  PART('Bouche d’incendie (salle de travail)', I, 'main'); cyl(M, 0.05, 0.4, Mx(600), y, Mz(525), g, M.steel, 10); cyl(M, 0.12, 0.03, Mx(600), y + 0.4, Mz(525), g, M.red, 16);
-  PART('Manche à incendie avec lance (salle de travail)', I, 'main'); cyl(M, 0.26, 0.12, Mx(630), y + 1.0, Mz(530), g, M.red, 22, 'z'); pole(Mx(630), y, Mz(530), 0.8);
   /* ═══ SALLE DES MACHINES ═══ */
   y = fl.below;
-  [-1.6, 1.6].forEach((z, i) => { PART('Klaxon CO₂ (salle des machines n°' + (i + 1) + ')', I, 'below'); const hn = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.14, 0.3, 14, 1, true), M.dark); hn.rotation.z = Math.PI / 2; hn.position.set(5.3, y + 2.4, z); g.add(hn); });
-  PART('Cloche d’alarme incendie (salle des machines)', I, 'below'); { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.15, 0.2, 16, 1, true), M.red); b.position.set(5.25, y + 2.1, 0.0); g.add(b); }
-  PART('Détecteur de gaz (salle des machines)', I, 'below'); box(M, 0.14, 0.14, 0.08, 9.8, y + 2.1, -3.0, g, M.red); sign(9.8, y + 2.1, -2.95, '▲', WH, 0.12, false, 0);
-  PART('Détecteur de gaz (cale à poisson)', I, 'below'); box(M, 0.14, 0.14, 0.08, 15.0, 3.2, -2.45, g, M.red); sign(15.0, 3.2, -2.4, '▲', WH, 0.12, false, 0);
-  PART('Détecteur de chaleur (salle des machines)', I, 'below'); cyl(M, 0.07, 0.04, 8.5, y + 2.6, 0, g, M.white, 16);
-  PART('Buses du système CO₂ fixe (salle des machines)', I, 'below'); [[6.5, -1.6], [6.5, 1.6], [9.0, -1.6], [9.0, 1.6], [11.0, 0.0], [8.5, 0.0]].forEach(([x, z]) => { cyl(M, 0.05, 0.12, x, y + 2.55, z, g, M.red, 12); });
-  PART('Pompe incendie (azcue GA5052, 25 m³/h)', I, 'below'); box(M, 0.6, 0.3, 0.4, 11.9, y, -2.4, g, M.engineB); cyl(M, 0.15, 0.35, 11.9, y + 0.3, -2.4, g, M.red, 18); sign(11.9, y + 0.9, -2.4, '<', RD, 0.2); pole(11.9, y + 0.3, -2.4, 0.5);
-  PART('Pompe incendie de secours (azcue GA5052, 25 m³/h)', I, 'below'); box(M, 0.6, 0.3, 0.4, 23.5, 1.9, 0.0, g, M.engineB); cyl(M, 0.15, 0.35, 23.5, 2.2, 0.0, g, M.red, 18); sign(23.5, 2.8, 0.0, '<', RD, 0.2); pole(23.5, 2.2, 0.0, 0.5);
-  PART('Bouche d’incendie (salle des machines)', I, 'below'); cyl(M, 0.05, 0.4, 11.9, y, 2.5, g, M.steel, 10); cyl(M, 0.12, 0.03, 11.9, y + 0.4, 2.5, g, M.red, 16);
-  PART('Manche à incendie avec lance (salle des machines)', I, 'below'); cyl(M, 0.26, 0.12, 5.4, y + 1.0, 2.9, g, M.red, 22, 'z'); pole(5.4, y, 2.9, 0.8);
-
+  [11.2, 11.6].forEach((x, i) => {
+    PART('Klaxon CO₂ (salle des machines n°' + (i + 1) + ')', I, 'below');
+    const horn = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.14, 0.3, 14, 1, true), M.dark);
+    horn.rotation.z = Math.PI / 2;
+    horn.position.set(x, y + 2.4, -1.82);
+    g.add(horn);
+  });
+  PART('Cloche d’alarme incendie (salle des machines)', I, 'below');
+  const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.15, 0.2, 16), M.red);
+  bell.position.set(11.39, y + 2.4, -2.15);
+  g.add(bell);
+  for (const [location, x] of [['salle des machines', 11.81], ['cale à poisson', 15.43]]) {
+    PART('Détecteur de gaz (' + location + ')', I, 'below');
+    box(M, 0.14, 0.14, 0.08, x, 3.2, 0, g, M.red);
+    sign(x, 3.27, 0.05, '▲', WH, 0.12);
+  }
+  PART('Détecteur de chaleur (salle des machines)', I, 'below');
+  cyl(M, 0.07, 0.04, 11.24, y + 2.45, -2.72, g, M.white, 16);
+  PART('Buses du système CO₂ fixe (salle des machines)', I, 'below'); [[6.5, -1.6], [6.5, 1.6], [9.0, -1.6], [9.0, 1.6], [11.0, 0.0], [8.5, 0.0]].forEach(([x, z]) => { cyl(M, 0.05, 0.12, x, LEVELS.below.cut - 0.15, z, g, M.red, 12); });
+  // Les deux pompes sont repérées ensemble à bâbord. Leur ordre sur le
+  // support reste schématique, comme les hauteurs des équipements de machine.
+  for (const [suffix, x] of [[' de secours', 7.16], ['', 7.88]]) {
+    PART('Pompe incendie' + suffix + ' (azcue GA5052, 25 m³/h)', I, 'below');
+    box(M, 0.6, 0.3, 0.4, x, 2.52, -3.39, g, M.engineB);
+    cyl(M, 0.15, 0.35, x, 2.82, -3.39, g, M.red, 18);
+    sign(x, 3.32, -3.39, '<', RD, 0.2);
+    pole(x, 3.17, -3.39, 0.05);
+  }
 
   /* ═══ cheminements d’évacuation et éclairages de secours ═══ */
   const ar = (x, yy, z, a, d) => arrow(x, yy, z, a, d);
@@ -569,12 +679,43 @@ function buildSafety(M, g) {
   PART('Cheminement d’évacuation (château)', E, 'shelter'); [[16.5, 0.0, Math.PI], [18.8, 0.0, 0]].forEach(([x, z, a]) => ar(x, Y_SH, z, a, false));
   [[Mx(405), Y_MAIN + 2.0, Mz(520)], [Mx(1050), Y_MAIN + 2.1, Mz(230)], [Mx(1380), Y_MAIN + 2.1, Mz(350)]].forEach(([x, yy, z], i) => { PART('Éclairage de secours (pont principal n°' + (i + 1) + ')', E, 'main'); box(M, 0.35, 0.06, 0.18, x, yy, z, g, M.exit); });
   [[8.2, Y_MAIN + 2.0, 1.5], [10.5, Y_MAIN + 2.0, -1.5]].forEach(([x, yy, z], i) => { PART('Éclairage de secours (machines n°' + (i + 1) + ')', E, 'below'); box(M, 0.35, 0.06, 0.18, x, FL_ER + 2.5, z, g, M.exit); });
-  PART('Sortie de secours (échappée machine)', E, 'main'); sign(Mx(410), Y_MAIN + 2.0, Mz(540) - 0.1, 'SORTIE', GR, 0.3, false, 0);
-  PART('Sortie de secours (château)', E, 'shelter'); sign(14.85, Y_SH + 2.2, 0.0, 'SORTIE', GR, 0.3, false, -Math.PI / 2);
+  PART('Sortie de secours (échappée machine)', E, 'main'); sign(5.7, Y_MAIN + 2.0, 4.04, 'SORTIE', GR, 0.3, false, Math.PI);
+  PART('Sortie de secours (château)', E, 'shelter'); sign(16.0, LEVELS.shelter.cut - 0.2, -3.8, 'SORTIE', GR, 0.3, false, 0);
   for (const { name, x, y, z, deck, kind } of extinguishers) ext(name, x, y, z, deck, kind);
 }
 
 /* ───────────── ancrage des équipements du Safety Plan : tout élément sans appui (sol, cloison, hiérarchie) reçoit un montant jusqu'au pont ───────────── */
+// Hull triangles are already ordered by longitudinal station within each band.
+// Bound short runs without changing any indices, normals, groups or materials.
+function indexHullProbes(geometry, faces) {
+  const runs = [], vertex = new THREE.Vector3();
+  const { index, attributes: { position } } = geometry;
+  for (let start = 0; start < index.count; start += 192) {
+    const end = Math.min(start + 192, index.count), bounds = new THREE.Box3();
+    for (let i = start; i < end; i++) bounds.expandByPoint(vertex.fromBufferAttribute(position, index.getX(i)));
+    runs.push({ start, end, bounds: bounds.expandByScalar(1e-6) });
+  }
+  const inverse = new THREE.Matrix4(), local = new THREE.Ray();
+  for (const mesh of faces) {
+    const raycast = mesh.raycast;
+    mesh.raycast = function (caster, hits) {
+      local.copy(caster.ray).applyMatrix4(inverse.copy(this.matrixWorld).invert());
+      const { start, count } = geometry.drawRange;
+      try {
+        for (const run of runs) {
+          if (!local.intersectsBox(run.bounds)) continue;
+          const first = Math.max(start, run.start), end = Math.min(start + count, run.end);
+          if (end <= first) continue;
+          geometry.setDrawRange(first, end - first);
+          raycast.call(this, caster, hits);
+        }
+      } finally {
+        geometry.setDrawRange(start, count);
+      }
+    };
+  }
+}
+
 function anchorSafety(ship, safetyG, M) {
   ship.updateMatrixWorld(true); const solids = [], boxes = [];
   ship.children.forEach(c => { if (c === safetyG) return; c.traverse(o => { if (!o.isMesh) return; const m = Array.isArray(o.material) ? o.material[0] : o.material; if (m && m.transparent && m.opacity < 0.95) return; const t = o.geometry.type;
@@ -585,9 +726,22 @@ function anchorSafety(ship, safetyG, M) {
   for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) if (items[i].part === items[j].part && items[i].b.clone().expandByScalar(0.06).intersectsBox(items[j].b)) par[find(j)] = find(i);
   const cl = {}; items.forEach((it, i) => { const r = find(i); (cl[r] = cl[r] || { part: it.part, box: new THREE.Box3() }).box.union(it.b); });
   const mats = new Set(); solids.forEach(o => (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => mats.add(m))); const side0 = new Map(); mats.forEach(m => { side0.set(m, m.side); m.side = THREE.DoubleSide; });
-  const rc = new THREE.Raycaster(), hit = (o, d, far) => { rc.set(o, d); rc.far = far; return rc.intersectObjects(solids, false)[0]; };
+  // The structure stays fixed while the supports are built. Cull only solids
+  // outside the probe segment, keeping original order for coincident faces.
+  const bounds = solids.map(mesh => new THREE.Box3().setFromObject(mesh).expandByScalar(1e-6));
+  const rc = new THREE.Raycaster(), end = new THREE.Vector3(), segment = new THREE.Box3();
+  const hit = (o, d, far) => {
+    rc.set(o, d);
+    rc.far = far;
+    end.copy(o).addScaledVector(d, far);
+    segment.makeEmpty().expandByPoint(o).expandByPoint(end);
+    const candidates = solids.filter((_, i) => bounds[i].intersectsBox(segment) && rc.ray.intersectsBox(bounds[i]));
+    return rc.intersectObjects(candidates, false)[0];
+  };
   const DN = new THREE.Vector3(0, -1, 0), added = [];
-  Object.values(cl).forEach(c => { const b = c.box, mn = b.min, mx = b.max, cx = (mn.x + mx.x) / 2, cz = (mn.z + mx.z) / 2, cy = (mn.y + mx.y) / 2; let ok = boxes.some(q => q.intersectsBox(b.clone().expandByScalar(0.05)));
+  Object.values(cl).forEach(c => { const b = c.box, mn = b.min, mx = b.max, cx = (mn.x + mx.x) / 2, cz = (mn.z + mx.z) / 2, cy = (mn.y + mx.y) / 2;
+    const nearby = b.clone().expandByScalar(0.05);
+    let ok = boxes.some(q => q.intersectsBox(nearby));
     if (!ok) for (const [x, z] of [[cx, cz], [mn.x, mn.z], [mn.x, mx.z], [mx.x, mn.z], [mx.x, mx.z]]) if (hit(new THREE.Vector3(x, mn.y + 0.04, z), DN, 0.12)) { ok = true; break; }
     if (!ok) { const far = Math.hypot(mx.x - mn.x, mx.z - mn.z) / 2 + 0.1; for (let a = 0; a < 8 && !ok; a++) if (hit(new THREE.Vector3(cx, cy, cz), new THREE.Vector3(Math.cos(a * Math.PI / 4), 0, Math.sin(a * Math.PI / 4)), far)) ok = true; }
     if (ok) return;

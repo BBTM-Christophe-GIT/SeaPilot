@@ -551,12 +551,24 @@ function buildSafety(M, g) {
     if (i === 1) { cyl(M, 0.03, 0.5, x, y, z, g, M.steel, 8); cyl(M, 0.12, 0.03, x, y + 0.5, z, g, M.red, 16); sign(x, y + 0.95, z, 'FUEL\nVALVE', WH, 0.2); }
     if (i === 2) { box(M, 0.14, 0.2, 0.08, x, y + 1.2, z, g, M.red); cyl(M, 0.035, 0.04, x + 0.0, y + 1.32, z + 0.05, g, M.white, 12, 'z'); } });
   x = SX(905); z = MZ(643); y = fy(x, z) ; PART('Fermeture ventilation n°1', 'Sécurité & secours', 'main'); box(M, 0.28, 0.18, 0.06, x, y + 1.9, z, g, M.exit); sign(x, y + 1.9, z + 0.04, 'M', GR, 0.16);
-  x = SX(937); z = MZ(643); y = fy(x, z); PART('Bouée avec ligne de vie (bâbord)', S, 'main'); { const yc = Y_WH + 0.95; const r = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.085, 14, 28), M.signR); r.position.set(x, yc, -2.07); g.add(r);
-    for (let k = 0; k < 4; k++) { const a = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.088, 14, 6, Math.PI / 5), M.white); a.position.set(x, yc, -2.07); a.rotation.z = k * Math.PI / 2 + Math.PI * 0.2; g.add(a); }
-    cyl(M, 0.04, 0.12, x + 0.35, yc - 0.12, -2.07, g, M.steel, 8, 'z'); sign(x - 0.55, yc, -2.1, 'LIGNE', GR, 0.2); }
-  x = SX(935); z = MZ(917); PART('Bouée avec lampe à éclat (tribord)', S, 'main'); { const yc = Y_WH + 0.95; const r = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.085, 14, 28), M.signR); r.position.set(x, yc, 2.07); g.add(r);
-    for (let k = 0; k < 4; k++) { const a = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.088, 14, 6, Math.PI / 5), M.white); a.position.set(x, yc, 2.07); a.rotation.z = k * Math.PI / 2 + Math.PI * 0.2; g.add(a); }
-    cyl(M, 0.04, 0.1, x + 0.35, yc, 2.07, g, M.yellow, 10); sign(x - 0.55, yc, 2.1, 'LAMPE', GR, 0.2); }
+  // 570-00-001 B. Les anneaux sont à l’extérieur des parois (±2,04 m).
+  // Hauteur indicative pour conserver tout l’anneau dans la coupe du pont principal.
+  for (const [px, side, name] of [[937, -1, 'Bouée avec ligne de vie (bâbord)'], [935, 1, 'Bouée avec lampe à éclat (tribord)']]) {
+    PART(name, S, 'main');
+    const bx = SX(px), by = Y_WH + 0.65, bz = side * 2.18;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.085, 14, 28), M.signR);
+    ring.position.set(bx, by, bz);
+    g.add(ring);
+    for (let k = 0; k < 4; k++) {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.088, 14, 6, Math.PI / 5), M.white);
+      band.position.copy(ring.position);
+      band.rotation.z = k * Math.PI / 2 + Math.PI * 0.2;
+      g.add(band);
+    }
+    if (side < 0) cyl(M, 0.04, 0.12, bx + 0.35, by - 0.12, bz, g, M.steel, 8, 'z');
+    else cyl(M, 0.04, 0.1, bx + 0.35, by, bz, g, M.yellow, 10);
+    sign(bx - 0.55, by, bz, side < 0 ? 'LIGNE' : 'LAMPE', GR, 0.2, false, side < 0 ? Math.PI : 0);
+  }
   x = SX(960); z = MZ(685); y = fy(x, z); locker('Casier combinaisons étanches ×6', S, 'main', x - 0.3, y, z, 0.5, 0.9, 0.45, ORG, 'SUIT\n×6', GR); locker('Casier gilets de sauvetage ×10', S, 'main', x + 0.3, y, z, 0.5, 0.9, 0.45, ORG, 'GILET\n×10', GR);
   x = SX(1062); z = MZ(685); y = fy(x, z); locker('Radios VHF portatives ×2', E, 'main', x, y + 1.1, z - 0.18, 0.3, 0.2, 0.12, M.dark, 'VHF\n×2', GR);
   x = SX(1075); locker('Balise de détresse SART', E, 'main', x, y + 1.1, z - 0.18, 0.22, 0.2, 0.12, M.dark, 'SART', GR);

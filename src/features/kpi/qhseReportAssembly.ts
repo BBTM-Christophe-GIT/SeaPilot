@@ -54,6 +54,10 @@ export async function prepareQhseReport(
       prepared.pages.push({ id, reportId: report.id, reportTitle, processTitle, sourceIndex, documentIndex, number: prepared.pages.length + 1 });
     }
     progress?.(step + 1, reports.length);
+    // Let navigation and cancellation run between chapters on the non-worker fallback.
+    if (typeof window !== 'undefined' && step < reports.length - 1) {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    }
   }
   prepared.pages.sort((a, b) => a.documentIndex - b.documentIndex);
   prepared.pages.forEach((page, i) => { page.number = i + 1; });

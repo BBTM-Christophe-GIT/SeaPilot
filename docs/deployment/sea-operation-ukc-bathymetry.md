@@ -29,9 +29,16 @@ d’eau inconnu conserve un affichage neutre. Le tirant d’eau vient de Navires
 avec sa plage existante 0 < TE ≤ 50 m. Les fiches signées anciennes sans copie
 du TE ne prennent pas la valeur actuelle du navire.
 
-Ces bandes sont un indicateur demandé par l’utilisateur ; elles ne changent
-aucune réponse du questionnaire ni la décision GO / NO GO. L’UKC est déjà une
-distance sous quille, distincte de la profondeur totale de l’eau.
+L’estimation statique additionne la profondeur et le niveau d’eau du modèle,
+puis retranche le tirant d’eau. Elle ignore le squat et les mouvements du
+navire. Pour un TE de 2 m, le repère **Profondeur requise > 4 m** concerne
+toute la hauteur d’eau. La couleur verte exige une **UKC > 4 m**, donc plus
+de 6 m d’eau. Avec 5 m d’eau, l’UKC vaut 3 m et reste orange.
+
+Une valeur numérique strictement inférieure à zéro déclenche la mention
+**UKC négative** à l’écran, à l’impression et dans le PDF. Sans TE conservé,
+le message apparaît sans couleur de seuil. Les annotations libres restent
+inchangées. Ces indications laissent au Capitaine la décision GO / NO GO.
 
 ## Recherche vérifiée sur les services publics
 

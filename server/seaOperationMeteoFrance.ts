@@ -1,7 +1,8 @@
 import { SEA_METEO_FRANCE_SOURCE_URL, SEA_OPERATION_MARINE_SEARCH_KM, seaOperationEtaUtc, seaOperationForecastGrid, validateSeaOperationWeatherInput, type SeaOperationWeatherInput, type SeaOperationWaypointWeather } from '../src/features/seaOperations/seaOperationWeatherModel.js';
-import { decodeMfwamPoint } from './seaOperationGrib.js';
+import { decodeMfwamPoint, decodeMfwamPoints, type MfwamPointForecast } from './seaOperationGrib.js';
 
-const CATALOGUE = 'https://www.data.gouv.fr/api/1/datasets/paquets-de-modele-de-vagues-mfwam-resolution-0-025deg/';
+// A slug can change and return HTTP 308. Keep the original attribution URL on historical captures.
+const CATALOGUE = 'https://www.data.gouv.fr/api/1/datasets/65bd1a505a5b412989a84ca7/';
 const HOUR = 3_600_000;
 const TTL = 5 * 60_000;
 const MAX_CATALOGUE = 2 * 1024 * 1024;
@@ -15,7 +16,7 @@ interface State {
   cataloguePending?: Promise<Resource[]>;
   files: Map<string, { expires: number; bytes: Uint8Array }>;
   filesPending: Map<string, Promise<Uint8Array>>;
-  decodedPending: Map<string, ReturnType<typeof decodeMfwamPoint>>;
+  decodedPending: Map<string, Promise<MfwamPointForecast[]>>;
 }
 const states = new WeakMap<typeof fetch, State>();
 function stateFor(fetcher: typeof fetch): State {
@@ -156,48 +157,73 @@ function missingDeadline(resources: Resource[], target: number): string {
   return `Une échéance Météo-France manque pour cette heure : aucune prévision publiée à moins de 30 minutes de l’ETA. Le catalogue couvre du ${utcDeadline(first)} au ${utcDeadline(last)}.`;
 }
 
-/** Public MFWAM data, decoded on the server. It never supplies an invented coastal value or gust. */
-export async function loadMeteoFranceForecast(input: SeaOperationWeatherInput, options: {
-  now?: number; signal?: AbortSignal; fetcher?: typeof fetch;
-} = {}): Promise<SeaOperationWaypointWeather> {
-  const point = validateSeaOperationWeatherInput(input);
-  const etaUtc = seaOperationEtaUtc(point.eta);
-  const target = Date.parse(etaUtc);
+interface ForecastOptions { now?: number; signal?: AbortSignal; fetcher?: typeof fetch }
+
+export async function loadMeteoFranceForecast(input: SeaOperationWeatherInput, options: ForecastOptions = {}) {
+  return (await loadMeteoFranceForecasts([input], options))[0];
+}
+
+/** One authorised hour per request. Group by the published file as well (half-hour ties, missing hours). */
+export async function loadMeteoFranceForecasts(inputs: SeaOperationWeatherInput[], options: ForecastOptions = {}): Promise<SeaOperationWaypointWeather[]> {
   const now = options.now ?? Date.now();
   options.signal?.throwIfAborted();
-  const unavailable = 'Aucune prévision Météo-France disponible à cette ETA : horizon dépassé ou données manquantes.';
-  const result: SeaOperationWaypointWeather = { pointId: point.pointId, latitude: point.latitude, longitude: point.longitude, etaUtc,
-    fetchedAt: new Date(now).toISOString(), wind: null, waves: null, windMessage: unavailable, wavesMessage: unavailable,
-    attribution: 'Météo-France', sourceUrl: SEA_METEO_FRANCE_SOURCE_URL };
-  if (target < now) {
-    result.windMessage = result.wavesMessage = 'L’ETA est passée : les prévisions actuelles ne reconstituent pas la météo historique.';
-    return result;
-  }
-  if (point.latitude < 38 || point.latitude > 53 || point.longitude < -8 || point.longitude > 12) {
-    result.windMessage = result.wavesMessage = 'Ce point est hors du domaine MFWAM disponible (38–53° N, 8° O–12° E).';
-    return result;
-  }
   const fetcher = options.fetcher ?? fetch;
   const state = stateFor(fetcher);
+  const points = inputs.map(validateSeaOperationWeatherInput);
+  const results = points.map(point => {
+    const etaUtc = seaOperationEtaUtc(point.eta);
+    return initialForecast(point, etaUtc, now);
+  });
+  const eligible = results.flatMap((result, index) => {
+    const target = Date.parse(result.etaUtc);
+    if (target < now) result.windMessage = result.wavesMessage = 'L’ETA est passée : les prévisions actuelles ne reconstituent pas la météo historique.';
+    else if (result.latitude < 38 || result.latitude > 53 || result.longitude < -8 || result.longitude > 12)
+      result.windMessage = result.wavesMessage = 'Ce point est hors du domaine MFWAM disponible (38–53° N, 8° O–12° E).';
+    else return [{ index, target }];
+    return [];
+  });
+  if (!eligible.length) return results;
   const resources = await waitFor(catalogue(state, fetcher, now), options.signal);
-  const available = resources.filter((entry) => entry.run <= now && entry.run >= now - 24 * HOUR && entry.run <= target);
-  const selected = available.filter((entry) => Math.abs(entry.time - target) <= HOUR / 2)
-    .sort((a, b) => b.run - a.run || Math.abs(a.time - target) - Math.abs(b.time - target) || a.time - b.time)[0];
-  if (!selected) {
-    result.windMessage = result.wavesMessage = missingDeadline(available, target);
-    return result;
+  const available = resources.filter(entry => entry.run <= now && entry.run >= now - 24 * HOUR);
+  const groups = new Map<Resource, number[]>();
+  for (const { index, target } of eligible) {
+    const selected = available.filter(entry => Math.abs(entry.time - target) <= HOUR / 2)
+      .sort((a, b) => b.run - a.run || Math.abs(a.time - target) - Math.abs(b.time - target) || a.time - b.time)[0];
+    if (!selected) results[index].windMessage = results[index].wavesMessage = missingDeadline(available, target);
+    else {
+      const indices = groups.get(selected) ?? [];
+      indices.push(index);
+      groups.set(selected, indices);
+    }
   }
-  options.signal?.throwIfAborted();
-  const bytes = await waitFor(file(state, selected, fetcher, now), options.signal);
-  options.signal?.throwIfAborted();
-  const decodeKey = `${selected.url}|${selected.version}|${point.latitude}|${point.longitude}`;
-  let pending = state.decodedPending.get(decodeKey);
-  if (!pending) {
-    pending = decodeMfwamPoint(bytes, { latitude: point.latitude, longitude: point.longitude }, selected.time)
-      .finally(() => { state.decodedPending.delete(decodeKey); });
-    state.decodedPending.set(decodeKey, pending);
+  for (const [selected, indices] of groups) {
+    options.signal?.throwIfAborted();
+    const bytes = await waitFor(file(state, selected, fetcher, now), options.signal);
+    options.signal?.throwIfAborted();
+    const positions = indices.map(index => ({ latitude: points[index].latitude, longitude: points[index].longitude }));
+    const decodeKey = `${selected.url}|${selected.version}|${JSON.stringify(positions)}`;
+    let pending = state.decodedPending.get(decodeKey);
+    if (!pending) {
+      const decoding = positions.length === 1
+        ? decodeMfwamPoint(bytes, positions[0], selected.time).then(value => [value])
+        : decodeMfwamPoints(bytes, positions, selected.time);
+      pending = decoding.finally(() => { state.decodedPending.delete(decodeKey); });
+      state.decodedPending.set(decodeKey, pending);
+    }
+    const decoded = await waitFor(pending, options.signal);
+    indices.forEach((index, i) => applyForecast(points[index], results[index], selected, decoded[i]));
   }
-  const decoded = await waitFor(pending, options.signal);
+  return results;
+}
+
+function initialForecast(point: SeaOperationWeatherInput, etaUtc: string, now: number): SeaOperationWaypointWeather {
+  const unavailable = 'Aucune prévision Météo-France disponible à cette ETA : horizon dépassé ou données manquantes.';
+  return { pointId: point.pointId, latitude: point.latitude, longitude: point.longitude, etaUtc,
+    fetchedAt: new Date(now).toISOString(), wind: null, waves: null, windMessage: unavailable, wavesMessage: unavailable,
+    attribution: 'Météo-France', sourceUrl: SEA_METEO_FRANCE_SOURCE_URL };
+}
+
+function applyForecast(point: SeaOperationWeatherInput, result: SeaOperationWaypointWeather, selected: Resource, decoded: MfwamPointForecast) {
   const validTime = Date.parse(decoded.validTime);
   const marineFallback = decoded.marineFallback === true;
   const grid = seaOperationForecastGrid(point, decoded.latitude, decoded.longitude);
@@ -234,5 +260,4 @@ export async function loadMeteoFranceForecast(input: SeaOperationWeatherInput, o
   if (totalHeight !== null || totalPeriod !== null || totalDirection !== null) {
     result.seaState = { time, heightMeters: totalHeight, periodSeconds: totalPeriod, directionDegrees: totalDirection, component: 'total', periodKind: 'mean' };
   }
-  return result;
 }

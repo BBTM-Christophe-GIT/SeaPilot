@@ -2,6 +2,8 @@ import { SeaPilotLogo } from '../../components/SeaPilotLogo';
 import { UserAvatar } from '../../components/UserAvatar';
 import { PersonalPlanningCalendar } from '../planning/PersonalPlanningCalendar';
 import { useMenuPreference } from './useMenuPreference';
+import { useNotificationSource } from './useNotificationSource';
+import './notificationStatus.css';
 import { MailShortcutHeader } from './MailShortcutHeader';
 import { useGmailUnreadCount } from '../mailbox/useGmailUnreadCount';
 import { fetchDisciplinaryNotifications, markDisciplinaryNotificationRead, DISCIPLINARY_NOTIFICATIONS_CHANGED, type DisciplinaryNotification } from '../disciplinary/disciplinaryWorkflow';
@@ -241,11 +243,14 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
   );
   const [isLoadingRoles, setIsLoadingRoles] = useState(!rolesOverride);
   const [hasRoleLoadError, setHasRoleLoadError] = useState(false);
-  const [currentPerson, setCurrentPerson] = useState<CurrentPersonSummary | null>(null);
+  const [personRead, setPersonRead] = useState<{ client: SupabaseClient; userId?: string; person: CurrentPersonSummary | null; failed: boolean }>();
+  const [personRevision, setPersonRevision] = useState(0);
+  const activePerson = personRead?.client === client && personRead.userId === sessionUserId ? personRead : undefined;
+  const currentPerson = activePerson?.person ?? null;
   const [personPhotoSource, setPersonPhotoSource] = useState<{ path: string; userId: string | undefined } | null>(null);
   const [personPhoto, setPersonPhoto] = useState<{ path: string; userId: string | undefined; url: string } | null>(null);
   const personPhotoPath = personPhotoSource?.userId === sessionUserId ? personPhotoSource?.path : undefined;
-  const [isLoadingPerson, setIsLoadingPerson] = useState(!rolesOverride || previewMode);
+  const isLoadingPerson = (previewMode || (!rolesOverride && Boolean(sessionUserId))) && !activePerson;
   const menu = useMenuPreference(client, session?.user, previewMode, NAVIGATION_FAMILIES);
   const userMenu = useRef<HTMLDivElement>(null);
   const userMenuTrigger = useRef<HTMLButtonElement>(null);
@@ -258,12 +263,6 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
   const [signOutError, setSignOutError] = useState('');
   const signOutPending = useRef(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
-  const [serviceNoteNotifications, setServiceNoteNotifications] = useState<ServiceNoteNotification[]>([]);
-  const [hrDocumentNotifications, setHrDocumentNotifications] = useState<HrDocumentExpiryNotification[]>([]);
-  const [annualReviewNotifications, setAnnualReviewNotifications] = useState<AnnualReviewNotification[]>([]);
-  const [actionPlanNotifications, setActionPlanNotifications] = useState<ActionPlanNotification[]>([]);
-  const [disciplinaryNotifications, setDisciplinaryNotifications] = useState<DisciplinaryNotification[]>([]);
-  const [leaveNotifications, setLeaveNotifications] = useState<PlanningLeaveNotification[]>([]);
   const isSidebarCollapsed = menu.compact && !isMobileNavigationOpen;
 
   useEffect(() => {
@@ -322,24 +321,21 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
 
   useEffect(() => {
     if ((rolesOverride && !previewMode) || (!sessionUserId && !previewMode)) {
-      setCurrentPerson(null);
+      setPersonRead(undefined);
       setPersonPhotoSource(null);
-      setIsLoadingPerson(false);
       return;
     }
     let isMounted = true;
-    setIsLoadingPerson(true);
     fetchCurrentPersonSummary(client)
       .then((person) => {
         if (isMounted) {
-          setCurrentPerson(person);
+          setPersonRead({ client, userId: sessionUserId, person, failed: false });
           setPersonPhotoSource(person?.photoStoragePath ? { path: person.photoStoragePath, userId: sessionUserId } : null);
         }
       })
-      .catch(() => { if (isMounted) { setCurrentPerson(null); setPersonPhotoSource(null); } })
-      .finally(() => { if (isMounted) setIsLoadingPerson(false); });
+      .catch(() => { if (isMounted) { setPersonRead({ client, userId: sessionUserId, person: null, failed: true }); setPersonPhotoSource(null); } });
     return () => { isMounted = false; };
-  }, [client, previewMode, rolesOverride, sessionUserId]);
+  }, [client, previewMode, rolesOverride, sessionUserId, personRevision]);
 
   useEffect(() => {
     setPersonPhoto(null);
@@ -379,135 +375,49 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
     return () => window.cancelAnimationFrame(frame);
   }, [isMobileNavigationOpen]);
 
-  useEffect(() => {
-    if (previewMode) {
-      setServiceNoteNotifications([{
-        noteId: 9001,
-        chronologyCode: 'NS 08-26',
-        subject: 'Consignes de sécurité avant appareillage',
-        publishedAt: new Date().toISOString(),
-      }]);
-      setHrDocumentNotifications([{
-        documentId: 9401,
-        title: 'Visite médicale d’aptitude',
-        expiresOn: getHrDocumentExpiryWindow().endsOn,
-        daysUntilExpiry: 40,
-      }]);
-      setAnnualReviewNotifications([]);
-      setActionPlanNotifications([{
-        id: 9899,
-        actionItemId: 9861,
-        type: 'action_closure_requested',
-        title: 'Clôture à contre-valider',
-        body: 'Luc MARTIN demande la clôture de la fiche « Contrôler la protection du poste de manœuvre ».',
-        createdAt: new Date().toISOString(),
-      }]);
-      return;
-    }
-    if (!sessionUserId) {
-      setServiceNoteNotifications([]);
-      setHrDocumentNotifications([]);
-      setAnnualReviewNotifications([]);
-      setActionPlanNotifications([]);
-      return;
-    }
-    let mounted = true;
-    const refresh = () => {
-      void fetchUnsignedServiceNoteNotifications(client)
-        .then((items) => { if (mounted) setServiceNoteNotifications(items); })
-        .catch(() => { if (mounted) setServiceNoteNotifications([]); });
-      void fetchActionPlanNotifications(client)
-        .then((items) => { if (mounted) setActionPlanNotifications(items); })
-        .catch(() => { if (mounted) setActionPlanNotifications([]); });
-      if (currentPerson?.id) {
-        void fetchHrDocumentExpiryNotifications(client, currentPerson.id)
-          .then((items) => { if (mounted) setHrDocumentNotifications(items); })
-          .catch(() => { if (mounted) setHrDocumentNotifications([]); });
-        void fetchAnnualReviewNotifications(client, currentPerson.id)
-          .then((items) => { if (mounted) setAnnualReviewNotifications(items); })
-          .catch(() => { if (mounted) setAnnualReviewNotifications([]); });
-      } else {
-        setHrDocumentNotifications([]);
-        setAnnualReviewNotifications([]);
-      }
-    };
-    refresh();
-    window.addEventListener('focus', refresh);
-    window.addEventListener('service-notes:changed', refresh);
-    window.addEventListener('hr-documents:changed', refresh);
-    window.addEventListener('annual-reviews:changed', refresh);
-    window.addEventListener('action-plan:changed', refresh);
-    return () => {
-      mounted = false;
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('service-notes:changed', refresh);
-      window.removeEventListener('hr-documents:changed', refresh);
-      window.removeEventListener('annual-reviews:changed', refresh);
-      window.removeEventListener('action-plan:changed', refresh);
-    };
-  }, [client, currentPerson?.id, previewMode, sessionUserId]);
-
-  useEffect(() => {
-    if (previewMode) {
-      setLeaveNotifications([
-        { id: 99001, absenceId: 99001, title: 'Congés acceptés', body: 'Votre demande de congés du 14/09/2026 au 18/09/2026 a été acceptée.', createdAt: new Date().toISOString() },
-        { id: 99002, absenceId: 99002, title: 'Congés refusés', body: 'Votre demande de congés du 21/09/2026 au 25/09/2026 a été refusée. Commentaire : effectif insuffisant sur cette période.', createdAt: new Date().toISOString() },
-      ]);
-      return;
-    }
-    setLeaveNotifications([]);
-    if (!sessionUserId) return;
-    let mounted = true;
-    let requestVersion = 0;
-    const refresh = () => {
-      const version = ++requestVersion;
-      void fetchPlanningLeaveNotifications(client)
-        .then((items) => { if (mounted && version === requestVersion) setLeaveNotifications(items); })
-        .catch(() => undefined);
-    };
-    const refreshVisible = () => { if (document.visibilityState === 'visible') refresh(); };
-    refresh();
-    const interval = window.setInterval(refreshVisible, 30_000);
-    window.addEventListener('focus', refresh);
-    window.addEventListener(PLANNING_NOTIFICATIONS_CHANGED, refresh);
-    document.addEventListener('visibilitychange', refreshVisible);
-    return () => {
-      mounted = false;
-      window.clearInterval(interval);
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener(PLANNING_NOTIFICATIONS_CHANGED, refresh);
-      document.removeEventListener('visibilitychange', refreshVisible);
-    };
-  }, [client, previewMode, sessionUserId]);
-
+  const notificationScope = !previewMode && sessionUserId && (rolesOverride || rolesUserId === sessionUserId)
+    ? JSON.stringify([sessionUserId, roles, visibleModules.map(module => module.key)]) : undefined;
   const canReceiveDisciplinary = roles.some((r) => r === 'admin' || r === 'direction') && visibleModules.some((m) => m.key === 'disciplinary');
-  useEffect(() => {
-    setDisciplinaryNotifications([]);
-    if (previewMode || !sessionUserId || !canReceiveDisciplinary) return;
-    let live = true;
-    let version = 0;
-    const refresh = () => {
-      const request = ++version;
-      void fetchDisciplinaryNotifications(client).then((rows) => { if (live && request === version) setDisciplinaryNotifications(rows); })
-        .catch(() => { if (live && request === version) setDisciplinaryNotifications([]); });
-    };
-    const visible = () => { if (document.visibilityState === 'visible') refresh(); };
-    refresh();
-    const timer = window.setInterval(visible, 30_000);
-    window.addEventListener('focus', refresh);
-    window.addEventListener(DISCIPLINARY_NOTIFICATIONS_CHANGED, refresh);
-    document.addEventListener('visibilitychange', visible);
-    return () => { live = false; window.clearInterval(timer); window.removeEventListener('focus', refresh); window.removeEventListener(DISCIPLINARY_NOTIFICATIONS_CHANGED, refresh); document.removeEventListener('visibilitychange', visible); };
-  }, [client, previewMode, sessionUserId, canReceiveDisciplinary]);
+  const personalScope = currentPerson?.id ? notificationScope : undefined;
+  const demo = useMemo(() => previewMode ? {
+    notes: [{ noteId: 9001, chronologyCode: 'NS 08-26', subject: 'Consignes de sécurité avant appareillage', publishedAt: new Date().toISOString() }],
+    documents: [{ documentId: 9401, title: 'Visite médicale d’aptitude', expiresOn: getHrDocumentExpiryWindow().endsOn, daysUntilExpiry: 40 }],
+    actions: [{ id: 9899, actionItemId: 9861, type: 'action_closure_requested' as const, title: 'Clôture à contre-valider',
+      body: 'Luc MARTIN demande la clôture de la fiche « Contrôler la protection du poste de manœuvre ».', createdAt: new Date().toISOString() }],
+    leave: [
+      { id: 99001, absenceId: 99001, title: 'Congés acceptés', body: 'Votre demande de congés du 14/09/2026 au 18/09/2026 a été acceptée.', createdAt: new Date().toISOString() },
+      { id: 99002, absenceId: 99002, title: 'Congés refusés', body: 'Votre demande de congés du 21/09/2026 au 25/09/2026 a été refusée. Commentaire : effectif insuffisant sur cette période.', createdAt: new Date().toISOString() },
+    ],
+  } : undefined, [previewMode]);
+  const notes = useNotificationSource<ServiceNoteNotification>(client, notificationScope, 'Notes de service', 'service-notes:changed',
+    fetchUnsignedServiceNoteNotifications, { preview: demo?.notes });
+  const documents = useNotificationSource<HrDocumentExpiryNotification>(client, personalScope, 'Documents RH', 'hr-documents:changed',
+    fetchHrDocumentExpiryNotifications, { personId: currentPerson?.id, preview: demo?.documents });
+  const reviews = useNotificationSource<AnnualReviewNotification>(client, personalScope, 'Entretiens', 'annual-reviews:changed',
+    fetchAnnualReviewNotifications, { personId: currentPerson?.id });
+  const actions = useNotificationSource<ActionPlanNotification>(client, notificationScope, 'Plan d’action', 'action-plan:changed',
+    fetchActionPlanNotifications, { preview: demo?.actions });
+  const leave = useNotificationSource<PlanningLeaveNotification>(client, notificationScope, 'Demandes de congés', PLANNING_NOTIFICATIONS_CHANGED,
+    fetchPlanningLeaveNotifications, { poll: true, preview: demo?.leave });
+  const disciplinary = useNotificationSource<DisciplinaryNotification>(client, canReceiveDisciplinary ? notificationScope : undefined,
+    'Sanctions disciplinaires', DISCIPLINARY_NOTIFICATIONS_CHANGED, fetchDisciplinaryNotifications, { poll: true });
+  const serviceNoteNotifications = notes.items, hrDocumentNotifications = documents.items, annualReviewNotifications = reviews.items;
+  const actionPlanNotifications = actions.items, leaveNotifications = leave.items, disciplinaryNotifications = disciplinary.items;
+
   function openDisciplinaryNotification(notification: DisciplinaryNotification) {
     setIsNotificationsOpen(false);
     void markDisciplinaryNotificationRead(client, notification.id)
-      .then(() => setDisciplinaryNotifications((items) => items.filter((item) => item.id !== notification.id))).catch(() => undefined);
+      .then(() => disciplinary.dismiss(item => item.id === notification.id)).catch(() => undefined);
   }
 
   const canReceivePharmacy = visibleModules.some((module) => module.key === 'pharmacy');
-  const pharmacyScope = !previewMode && sessionUserId && canReceivePharmacy ? `${sessionUserId}:${roles.join(',')}` : undefined;
+  const pharmacyScope = canReceivePharmacy ? notificationScope : undefined;
   const pharmacyAlerts = usePharmacyAlertPolling(client, pharmacyScope, fetchPharmacyNotifications);
+  const notificationSources = [notes, documents, reviews, actions, leave, disciplinary, { ...pharmacyAlerts, label: 'Pharmacie' }];
+  const failures = notificationSources.filter(source => source.error);
+  const personUnavailable = !previewMode && activePerson?.failed;
+  const incompleteNotifications = failures.length > 0 || personUnavailable;
+  const loadingNotifications = notificationSources.some(source => source.loading) || !previewMode && !notificationScope;
 
   const isTowingPlan = useMatch(TOWING_PLAN_ROUTE.path) !== null;
   const requestedModule = isTowingPlan
@@ -563,18 +473,19 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
   function openLeaveNotification(notification: PlanningLeaveNotification) {
     setIsNotificationsOpen(false);
     if (previewMode) {
-      setLeaveNotifications((items) => items.filter((item) => item.id !== notification.id));
+      leave.dismiss(item => item.id === notification.id);
       return;
     }
     void markPlanningLeaveNotificationRead(client, notification.id)
-      .then(() => setLeaveNotifications((items) => items.filter((item) => item.id !== notification.id)))
+      .then(() => leave.dismiss(item => item.id === notification.id))
       .catch(() => undefined);
   }
 
   function openActionPlanNotification(notification: ActionPlanNotification) {
-    setActionPlanNotifications((items) => items.filter((item) => item.id !== notification.id));
     setIsNotificationsOpen(false);
-    void markActionPlanNotificationRead(client, notification.id).catch(() => undefined);
+    if (previewMode) actions.dismiss(item => item.id === notification.id);
+    else void markActionPlanNotificationRead(client, notification.id)
+      .then(() => actions.dismiss(item => item.id === notification.id)).catch(() => undefined);
   }
 
   async function handleSignOut() {
@@ -849,13 +760,24 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
 
           <div className="topbar-actions">
             <div className="topbar-notifications">
-              <button aria-expanded={isNotificationsOpen} aria-label={`Notifications${notificationCount ? `, ${notificationCount} élément(s) à traiter` : ''}`} className="topbar-icon-button" onClick={() => { if (!isNotificationsOpen) { window.dispatchEvent(new Event(PLANNING_NOTIFICATIONS_CHANGED)); window.dispatchEvent(new Event(DISCIPLINARY_NOTIFICATIONS_CHANGED)); } setIsNotificationsOpen((open) => !open); setIsUserMenuOpen(false); }} type="button">
+              <button aria-expanded={isNotificationsOpen} aria-description={incompleteNotifications ? 'Notifications incomplètes' : undefined} aria-label={`Notifications${notificationCount ? `, ${notificationCount} élément(s) à traiter` : ''}`} className="topbar-icon-button" onClick={() => { if (!isNotificationsOpen) { window.dispatchEvent(new Event(PLANNING_NOTIFICATIONS_CHANGED)); window.dispatchEvent(new Event(DISCIPLINARY_NOTIFICATIONS_CHANGED)); } setIsNotificationsOpen((open) => !open); setIsUserMenuOpen(false); }} type="button">
                 <Bell aria-hidden="true" size={19} />
                 {notificationCount ? <span className="topbar-notification-badge">{notificationCount > 9 ? '9+' : notificationCount}</span> : null}
+                {incompleteNotifications && <span className="topbar-notification-warning" title="Notifications incomplètes" aria-hidden="true">!</span>}
               </button>
               {isNotificationsOpen ? <div className="topbar-notification-popover">
                 <header><div><strong>Notifications</strong><span>{notificationCount} élément{notificationCount > 1 ? 's' : ''} à traiter</span></div><Bell aria-hidden="true" size={18} /></header>
                 <div className="topbar-notification-list">
+                  {incompleteNotifications && <div className="topbar-notification-status" role="status">
+                    <strong>Notifications incomplètes</strong>
+                    {personUnavailable && <span>Profil RH indisponible. Les alertes personnelles ne sont pas vérifiées.</span>}
+                    {failures.map(source => <span key={source.label}>{source.label} · {source.updatedAt
+                      ? 'dernière vérification le ' + new Date(source.updatedAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
+                      : 'vérification indisponible'}</span>)}
+                    <button className="sp-button sp-button--secondary" type="button" disabled={failures.some(source => source.loading)}
+                      onClick={() => { failures.forEach(source => source.refresh()); if (personUnavailable) setPersonRevision(value => value + 1); }}>
+                      Réessayer</button>
+                  </div>}
                   {activePharmacyNotifications.length ? <section aria-label="Inventaire Pharmacie" className="topbar-notification-group">
                     <h4>Pharmacie</h4>
                     {activePharmacyNotifications.map((notification) => {
@@ -876,7 +798,8 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
                   {hrDocumentNotifications.length ? <section aria-label="Documents RH et brevets" className="topbar-notification-group"><h4>RH / Brevets · échéance à 40 jours</h4>{hrDocumentNotifications.map((notification) => <Link key={notification.documentId} to="/modules/humanResources"><span><strong>Document personnel</strong><small>{formatHrDocumentExpiryDate(notification.expiresOn)}</small></span><p>{notification.title}</p><em>{notification.daysUntilExpiry === 0 ? 'Expire aujourd’hui' : notification.daysUntilExpiry === 1 ? 'Expire demain' : `Expire dans ${notification.daysUntilExpiry} jours`} <ChevronRight size={14} /></em></Link>)}</section> : null}
                   {annualReviewNotifications.length ? <section aria-label="Entretiens professionnels et d’évaluation" className="topbar-notification-group"><h4>Entretien Professionnel et d’Evaluation</h4>{annualReviewNotifications.map((notification) => <Link key={`${notification.reviewId}-${notification.kind}`} to={`/annual-review/${notification.reviewId}`}><span><strong>{notification.title}</strong></span><p>{notification.detail}</p><em>{notification.kind === 'invitation' ? 'Répondre à l’invitation' : notification.kind === 'counter_proposal' ? 'Traiter le nouveau créneau' : 'Lire et signer'} <ChevronRight size={14} /></em></Link>)}</section> : null}
                   {actionPlanNotifications.length ? <section aria-label="Plan d'action" className="topbar-notification-group"><h4>Plan d&apos;action</h4>{actionPlanNotifications.map((notification) => <Link key={notification.id} onClick={() => openActionPlanNotification(notification)} to={`/modules/actionPlan?action=${notification.actionItemId}`}><span><strong>{notification.title}</strong><small>{new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(notification.createdAt))}</small></span><p>{notification.body}</p><em>Ouvrir la fiche <ChevronRight size={14} /></em></Link>)}</section> : null}
-                  {!notificationCount ? <p className="topbar-notification-empty"><Check aria-hidden="true" size={18} /> Vous êtes à jour.</p> : null}
+                  {!notificationCount && !incompleteNotifications && <p className="topbar-notification-empty">{loadingNotifications
+                    ? 'Vérification en cours…' : <><Check aria-hidden="true" size={18} /> Vous êtes à jour.</>}</p>}
                 </div>
                 <nav aria-label="Raccourcis notifications" className="topbar-notification-footer"><Link to="/modules/serviceNotes">Notes de service</Link>{activeVisibleModules.some((module) => module.key === 'actionPlan') ? <Link to="/modules/actionPlan">Plan d&apos;action</Link> : null}{activeVisibleModules.some((module) => module.key === 'annualReviews') ? <Link to="/modules/annualReviews">Entretiens</Link> : null}<Link to="/modules/humanResources">Mes documents RH</Link></nav>
               </div> : null}

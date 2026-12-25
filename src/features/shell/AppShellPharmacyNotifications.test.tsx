@@ -74,4 +74,26 @@ describe('pharmacy expiry notifications', () => {
     act(() => window.dispatchEvent(new Event('pharmacy:changed')));
     await screen.findByRole('button', { name: /Notifications, 1 élément/ });
   });
+
+  it('keeps the previous pharmacy alert with its time on failure and retries without claiming the account is up to date', async () => {
+    const user = userEvent.setup(); renderShell();
+    await user.click(await screen.findByRole('button', { name: /Notifications, 1 élément/ }));
+    vi.mocked(fetchPharmacyNotifications).mockRejectedValue(new Error('Hors connexion'));
+    act(() => window.dispatchEvent(new Event('pharmacy:changed')));
+    expect(await screen.findByText(/Pharmacie · dernière vérification le/)).toHaveTextContent(/\d\d:\d\d/);
+    expect(screen.getByRole('link', { name: /SUROIT.*Contrôle Pharmacie/ })).toBeVisible();
+    expect(screen.queryByText(/Vous êtes à jour/)).toBeNull();
+    vi.mocked(fetchPharmacyNotifications).mockResolvedValue([]);
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(await screen.findByText(/Vous êtes à jour/)).toBeVisible();
+    expect(screen.queryByText(/Notifications incomplètes/)).toBeNull();
+  });
+
+  it('never claims success when an initial read failed with no prior alerts', async () => {
+    vi.mocked(fetchPharmacyNotifications).mockRejectedValue(new Error('Hors connexion'));
+    renderShell();
+    await userEvent.click(await screen.findByRole('button', { name: 'Notifications' }));
+    expect(await screen.findByText('Pharmacie · vérification indisponible')).toBeVisible();
+    expect(screen.queryByText(/Vous êtes à jour/)).toBeNull();
+  });
 });

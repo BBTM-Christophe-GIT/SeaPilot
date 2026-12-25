@@ -30,7 +30,12 @@ describe('current coverage in the compliance report and its PDF data', () => {
   it('counts all actual gap dates from one authority call even when the old calculation source was compliant', async () => {
     const from = vi.fn((table: string) => {
       if (table === 'working_time_calculation_windows') throw new Error('Raw diagnostic flags are not the report authority');
-      const data = table === 'vessels' ? [{ id: 7, name: 'Navire de test' }] : [];
+      const data = table === 'vessels' ? [{ id: 7, name: 'Navire de test' }] : table === 'working_time_intervals' ? [
+        { id: 1, person_id: 10, vessel_id: 7, local_work_date: '2026-09-30', timezone_name: 'Europe/Paris',
+          starts_at: '2026-09-30T20:00:00Z', ends_at: '2026-10-01T02:00:00Z' },
+        { id: 2, person_id: 10, vessel_id: 7, local_work_date: '2026-10-31', timezone_name: 'Europe/Paris',
+          starts_at: '2026-10-31T21:00:00Z', ends_at: '2026-11-01T03:00:00Z' },
+      ] : [];
       const result = { data, error: null };
       const builder: Record<string, unknown> = {};
       for (const method of ['select', 'eq', 'order', 'lte', 'or', 'limit', 'gte', 'is', 'in']) builder[method] = vi.fn(() => builder);
@@ -49,6 +54,9 @@ describe('current coverage in the compliance report and its PDF data', () => {
       start: '2026-10-01', end: '2026-10-31', personIds: [], vesselIds: [], watchGroups: [], metricKeys: ['non_compliance'],
     });
     expect(report.nonCompliantDays).toBe(3);
+    expect(report.workHours).toBe(6);
+    expect(report.trend.find((point) => point.key === '2026-10-01')?.workHours).toBe(4);
+    expect(report.trend.find((point) => point.key === '2026-10-31')?.workHours).toBe(2);
     expect(report.peopleAffected).toBe(1);
     expect(report.breakdownByVessel).toEqual([{ id: '7', label: 'Navire de test', value: 3 }]);
     expect(report.trend.find((point) => point.key === '2026-10-14')?.nonCompliantDays).toBe(1);

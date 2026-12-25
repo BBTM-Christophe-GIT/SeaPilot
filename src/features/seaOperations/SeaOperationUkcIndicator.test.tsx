@@ -3,6 +3,19 @@ import { describe, expect, it } from 'vitest';
 import { SeaOperationUkcIndicator } from './SeaOperationUkcIndicator';
 
 describe('UKC pill', () => {
+  it('flags a strictly negative UKC before rounding, even without a retained draught', () => {
+    const view = render(<SeaOperationUkcIndicator value="-0.00001" draftMeters={2} approximate />);
+    expect(screen.getByRole('img', { name: /UKC négative/ })).toHaveClass('is-danger');
+    view.rerender(<SeaOperationUkcIndicator value="-1e-8" draftMeters={2} approximate />);
+    expect(screen.getByRole('img', { name: /UKC négative/ })).toHaveClass('is-danger');
+    view.rerender(<SeaOperationUkcIndicator value="-0,2 m" />);
+    expect(screen.getByRole('img', { name: /UKC négative/ })).toHaveTextContent('-0,2 m');
+    expect(view.container.querySelector('.so-ukc-pill')).toBeNull();
+    for (const value of ['0', '-0,00', '-0,2 m à vérifier', '-1e-8']) {
+      view.rerender(<SeaOperationUkcIndicator value={value} draftMeters={2} />);
+      expect(screen.queryByText('UKC négative')).toBeNull();
+    }
+  });
   it.each([['1', 'danger', true], ['2.5', 'warning', true], ['5', 'success', false]])('renders %s m in a %s pill with an accessible meaning', (value, level, triangle) => {
     const { container } = render(<SeaOperationUkcIndicator value={value} draftMeters={2} />);
     const pill = container.querySelector('.so-ukc-pill')!;

@@ -707,6 +707,9 @@ describe('monthly billing completion', () => {
       quantity: 29,
     }] as const;
     expect(billingServicesTotal([...services])).toBe(10150);
+    const halfDays = [1, 2].map(id => ({ ...services[0], id, unitAmountHt: 10.01, quantity: 0.5 }));
+    expect(billingServicesTotal(halfDays)).toBe(10.02);
+    expect(billingInvoiceTotal(0, 0, halfDays, true)).toBe(10.02);
     expect(billingInvoiceTotal(126825, 18996.46, [...services], true)).toBe(155971.46);
     expect(billingInvoiceTotal(126825, 18996.46, [...services], false)).toBe(145821.46);
   });

@@ -314,6 +314,7 @@ function createClient(options: {
   periods?: unknown[];
   projects?: unknown[];
   certificates?: unknown[];
+  certificateResponses?: { data: unknown[] | null; error: null | { code: string; message: string } }[];
   hrDocuments?: unknown[];
   rules?: unknown[];
   publications?: unknown[];
@@ -428,8 +429,9 @@ function createClient(options: {
       };
     }
     if (table === 'fleet_certificates') {
-      return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnThis(), order: vi.fn().mockResolvedValue({ data: options.certificates ?? [], error: null }) }) };
+      return { select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnThis(), order: vi.fn().mockResolvedValue(options.certificateResponses?.shift() ?? { data: options.certificates ?? [], error: null }) }) };
     }
+    if (table === 'annual_reviews') return { select: () => ({ in: () => ({ order: () => ({ data: [] }) }) }) };
     if (table === 'hr_documents') {
       return { select: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: options.hrDocuments ?? [], error: null }) }) };
     }
@@ -1406,6 +1408,19 @@ describe('PlanningPage cockpit', () => {
     await user.click(screen.getByRole('tab', { name: 'Flotte' }));
     expect(screen.getByRole('navigation', { name: 'Menu du planning' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Diffusion du planning' })).toBeInTheDocument();
+  });
+
+  it('keeps a partial live grid visible, names missing certificates and recovers after retry', async () => {
+    const { client } = createClient({
+      periods: [planningPeriodRow],
+      certificateResponses: [{ data: null, error: { code: 'PGRST001', message: 'timeout' } }],
+    });
+    const user = userEvent.setup();
+    render(<PlanningPage client={client as never} roles={['admin']} />);
+    expect(await screen.findByText(/Planning partiel.*certificats de la flotte/)).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Calendrier des affectations' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Actualiser' }));
+    await waitFor(() => expect(screen.queryByText(/Planning partiel/)).not.toBeInTheDocument());
   });
 
   it('keeps the current planning visible when a refresh fails', async () => {
@@ -2417,7 +2432,8 @@ describe('PlanningPage cockpit', () => {
 
     rerender(<PlanningPage client={client as never} roles={[role]} />);
     expect(screen.queryByRole('tab', { name: 'Équipages' })).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Flotte' })).toHaveAttribute('aria-selected', 'true');
+    expect(container.querySelector('.has-crew-balances')).not.toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: 'Flotte' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('dialog', { name: 'Solde de Paul DURAND' })).not.toBeInTheDocument();
     expect(container.querySelector('.has-crew-balances')).not.toBeInTheDocument();
     expect(client.from).not.toHaveBeenCalledWith('planning_crew_balance_checkpoints');

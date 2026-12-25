@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../../components/ModuleRibbon';
 import {
-  billingRawLineTotal, defaultProjectClientReference, generateBillingExportPackage,
+  billingLineTotal, billingRawLineTotal, defaultProjectClientReference, generateBillingExportPackage,
   type BillingExportFormat, type ProjectBillingDocument, type ProjectBillingRawLine,
 } from '../projectBilling';
 import { billingReferenceScope, billingReferenceScopeLabel } from '../projectBillingReferences';
@@ -587,7 +587,7 @@ export function ProjectPreview() {
                     <thead><tr><th>Actions</th><th>Catégorie</th><th>Prix unitaire HT</th><th>Unités</th><th>Total HT</th></tr></thead>
                     <tbody>{view.services.map((service) => <tr key={service.id} className={selectedService?.id === service.id ? 'pp-selected-row' : ''} onClick={() => setSelection({ kind: 'service', id: service.id })}>
                       {billingLineActions('service', service.id, service.category, () => serviceEditor(service.id))}
-                      <td><label><input type="radio" name="billing-row" aria-label={`Sélectionner ${service.category}`} checked={selectedService?.id === service.id} onChange={() => setSelection({ kind: 'service', id: service.id })} /> {service.category}</label></td><td>{money(service.unitAmountHt)}</td><td>{service.quantity}</td><td>{money(service.unitAmountHt * service.quantity)}</td>
+                      <td><label><input type="radio" name="billing-row" aria-label={`Sélectionner ${service.category}`} checked={selectedService?.id === service.id} onChange={() => setSelection({ kind: 'service', id: service.id })} /> {service.category}</label></td><td>{money(service.unitAmountHt)}</td><td>{service.quantity}</td><td>{money(billingLineTotal(service))}</td>
                     </tr>)}{!demo.services.length && <tr><td colSpan={5}>Aucune prestation pour ce mois.</td></tr>}</tbody>
                   </table></div>}
                 </section>

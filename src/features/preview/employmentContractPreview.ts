@@ -43,6 +43,8 @@ export function createEmploymentContractPreview(options: { people: () => unknown
     let inserted: DemoRow | null = null;
     let updated: DemoRow | null = null;
     let single = false;
+    let start = 0;
+    let end = Infinity;
     let unsupported = false;
     const query: object = new Proxy({}, { get(_target, property) {
       if (property === 'then') return (resolve: (result: DemoResult) => unknown, reject?: (reason: unknown) => unknown) => Promise.resolve().then(() => {
@@ -74,7 +76,10 @@ export function createEmploymentContractPreview(options: { people: () => unknown
           contracts.push(contract);
           return success(structuredClone(single ? contract : [contract]));
         }
-        if (table === 'people') return success(structuredClone(single ? options.people()[0] || null : options.people()));
+        if (table === 'people') {
+          const people = options.people().slice(start, end);
+          return success(structuredClone(single ? people[0] || null : people));
+        }
         const rows = table === 'hr_employment_contract_details'
           ? options.people().map(person => ({ person_id: Number((person as DemoRow).id), input_data: readDetails(Number((person as DemoRow).id)) }))
           : contracts;
@@ -82,6 +87,7 @@ export function createEmploymentContractPreview(options: { people: () => unknown
         return success(structuredClone(single ? selected[0] || null : [...selected].reverse()));
       }).then(resolve, reject);
       if (property === 'eq') return (key: string, value: unknown) => { filters.push([key, value]); return query; };
+      if (property === 'range' && table === 'people') return (first: number, last: number) => { start = first; end = last + 1; return query; };
       if (property === 'insert') return (row: DemoRow) => { inserted = structuredClone(row); return query; };
       if (property === 'update' && table === 'people') return (row: DemoRow) => { updated = structuredClone(row); return query; };
       if (property === 'single' || property === 'maybeSingle') return () => { single = true; return query; };

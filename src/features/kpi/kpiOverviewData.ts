@@ -38,26 +38,52 @@ export function buildKpiOverview(input: QhseReportSnapshot, options: QhseReportO
     overdue, open: open.length, renewals, cutoff, warnings: [...new Set(warnings)] };
 }
 
-/** Monthly cumulative comparison: one line per selected year, with no invented historical split. */
+export type KpiOverviewData = ReturnType<typeof buildKpiOverview>;
+
+/** Reuse the scoped register for all four rates. Add each entry to the applicable
+ * month ends in source order so decimal hours keep the annual sum's precision. */
+export function monthlySafetyRates(row: KpiOverviewData['annual'][number], cutoff: string) {
+  const months = REPORT_MONTHS.map(() => ({ documented: false, hours: 0, lti: 0, lostDays: 0, tri: 0, fat: 0 }));
+  for (const entry of row.exposure) {
+    const start = Number(entry.date.slice(5, 7)) - 1;
+    if (!months[start]) continue;
+    if (entry.hours > 0) months[start].documented = true;
+    for (let i = start; i < months.length; i++) months[i].hours += entry.hours;
+  }
+  for (const event of row.events) {
+    const start = Number(event.date.slice(5, 7)) - 1;
+    const fatal = event.classification === 'FAT';
+    const lostTime = fatal || event.classification === 'LWDC';
+    if (!months[start] || (!lostTime && event.classification !== 'RWC' && event.classification !== 'MTC')) continue;
+    for (let i = start; i < months.length; i++) {
+      months[i].tri++;
+      if (fatal) months[i].fat++;
+      if (lostTime) {
+        months[i].lti++;
+        months[i].lostDays += event.lostDays;
+      }
+    }
+  }
+  const splitAvailable = !row.reference || Math.abs(months[11].hours - row.reference.workedHours) < .01;
+  const rate = (key: 'lti' | 'lostDays' | 'tri' | 'fat', factor: number) => months.map((month, index) => {
+    const period = `${row.year}-${String(index + 1).padStart(2, '0')}`;
+    if (!row.available || !splitAvailable || period > cutoff.slice(0, 7) || !month.documented || !(month.hours > 0)) return null;
+    return month[key] * factor / month.hours;
+  });
+  return { tf: rate('lti', 1_000_000), tg: rate('lostDays', 1_000), trir: rate('tri', 1_000_000), far: rate('fat', 100_000_000) };
+}
+
 export function buildKpiSafetyChart(input: QhseReportSnapshot, key: KpiSafetyMetric, options: QhseReportOptions): QhseReportChart {
-  const { annual, cutoff } = buildKpiOverview(input, options);
+  return safetyChartFromOverview(buildKpiOverview(input, options), key);
+}
+
+/** Monthly cumulative comparison: one line per selected year, with no invented historical split. */
+export function safetyChartFromOverview({ annual, cutoff }: KpiOverviewData, key: KpiSafetyMetric): QhseReportChart {
   const names = { tf: 'Évolution de la fréquence / LTIFR', tg: 'Évolution du taux de gravité', trir: 'Évolution des accidents enregistrables', far: 'Fréquence des accidents mortels' };
   const colors: [number, number, number][] = [[22, 101, 148], [153, 94, 39], [100, 87, 153], [17, 132, 104]];
   return { title: names[key], kind: 'line', labels: REPORT_MONTHS, unit: key === 'tg' ? 'jours / 1 000 h' : key === 'far' ? '/ 100 millions h' : '/ million h',
     subtitle: 'Cumul depuis janvier · chaque année conserve son dénominateur', series: annual.map((row, index) => {
-      const splitAvailable = !row.reference || Math.abs(row.exposure.reduce((sum, e) => sum + e.hours, 0) - row.reference.workedHours) < .01;
-      return { label: String(row.year), color: colors[index % colors.length], values: REPORT_MONTHS.map((_, month) => {
-        const period = `${row.year}-${String(month + 1).padStart(2, '0')}`;
-        if (period > cutoff.slice(0, 7) || !row.available || !splitAvailable) return null;
-        // No flat continuation through undocumented months.
-        if (!row.exposure.some((e) => e.date.startsWith(period) && e.hours > 0)) return null;
-        const hours = row.exposure.filter((e) => e.date.slice(0, 7) <= period).reduce((sum, e) => sum + e.hours, 0);
-        const events = row.events.filter((e) => e.date.slice(0, 7) <= period);
-        const classifications = key === 'trir' ? ['FAT', 'LWDC', 'RWC', 'MTC'] : key === 'far' ? ['FAT'] : ['FAT', 'LWDC'];
-        const selected = events.filter((e) => classifications.includes(e.classification));
-        const numerator = key === 'tg' ? selected.reduce((sum, e) => sum + e.lostDays, 0) : selected.length;
-        return hours > 0 ? numerator * (key === 'tg' ? 1_000 : key === 'far' ? 100_000_000 : 1_000_000) / hours : null;
-      }) };
+      return { label: String(row.year), color: colors[index % colors.length], values: monthlySafetyRates(row, cutoff)[key] };
     }) };
 }
 

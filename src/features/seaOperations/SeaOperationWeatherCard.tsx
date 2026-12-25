@@ -18,7 +18,7 @@ const amount = (value: number | null, formatter = decimal) => value === null ? '
 export function SeaStateIndicator({ assessment }: { assessment: VesselSeaStateAssessment }) {
   if (assessment.code === 'no_matrix' || assessment.code === 'not_defined') return null;
   return <span className={`so-sea-state is-${assessment.tone}`} title={assessment.hsRange ? `Matrice du navire · Hs ${assessment.hsRange} · période ${assessment.periodRange}` : undefined}>
-    <span className="so-sea-state-dot" aria-hidden="true" />{assessment.label}
+    <span className="so-sea-state-dot" aria-hidden="true" /><span>Confort sur houle · </span>{assessment.label}
   </span>;
 }
 
@@ -32,6 +32,7 @@ export function SeaOperationWeatherCard({ point, matrix, compact = false, showIn
   const forecast = waypointWeatherAtValidation(point, validatedAt);
   const assessment = forecastSeaStateAssessment(matrix, forecast);
   const waves = forecast?.waves;
+  const [totalHeight, ...totalDetails] = forecast ? forecastTotalSeaText(forecast) : [];
   const wavePeriod = weatherPeriod(waves ? waves.periodKind ?? 'mean' : undefined);
   const signatureTime = validatedAt && Number.isFinite(Date.parse(validatedAt)) ? validatedAt : undefined;
   return <div className={`so-waypoint-weather-card${compact ? ' is-compact' : ''}${variant === 'editor' ? ' is-editor' : ''}${!forecast ? ' is-unavailable' : ''}${validatedAt ? ' is-validated' : ''}`}>
@@ -43,7 +44,7 @@ export function SeaOperationWeatherCard({ point, matrix, compact = false, showIn
       </dl>
       <p className="so-waypoint-weather-direction"><Compass size={13} aria-hidden="true" />Provenance de la houle : {waves?.directionDegrees != null ? `${amount(waves.directionDegrees, integer)}°` : 'indisponible'}</p>
       {!waves && <p className="so-waypoint-weather-unavailable">{forecast.wavesMessage || 'Prévision de houle indisponible.'}</p>}
-      {forecast.seaState && <p className="so-waypoint-weather-direction">{forecastTotalSeaText(forecast).join(' · ')}</p>}
+      {totalHeight && <p className="so-waypoint-weather-direction"><span><strong>{totalHeight}</strong> · {totalDetails.join(' · ')}</span></p>}
       <div className="so-waypoint-weather-wind"><Wind size={15} aria-hidden="true" /><span>Vent moyen 10 m<strong>{forecast.wind ? <>{amount(forecast.wind.speedKnots)} nd{forecast.wind.directionDegrees !== null && ` · de ${amount(forecast.wind.directionDegrees, integer)}°`}</> : forecastWindUnavailableMessage(forecast) || 'Indisponible'}</strong></span></div>
       <div className="so-waypoint-weather-time"><span>ETA : {date.format(new Date(forecast.etaUtc))} UTC</span>{forecastSourceLinks(forecast).map(source => <a key={source.url} href={source.url} target="_blank" rel="noopener noreferrer">{source.label}</a>)}</div>
       {waves && <small className="so-waypoint-weather-model">Modèle houle : {date.format(new Date(waves.time))} UTC</small>}

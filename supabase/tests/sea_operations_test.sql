@@ -58,7 +58,7 @@ select 'go',jsonb_build_object('version',1,'project','Test sea mission','client'
     'standingOrders','nauticalDocumentation','navigationNotices','portWorkNotices','portRegulations','berthAvailable','weather']) key),
   'towedVesselBoarding','{"required":"","measures":"","details":""}'::jsonb,'portServices','["none"]'::jsonb,'mandatoryServicesNotified',false,
   'supplies','{"delegated":"","shipchandlerName":"","shipchandlerContact":"","items":[],"suppliers":"","customerAccountsPrepared":false}'::jsonb,
-  'charts','SHOM test','waypoints','[{"id":"w1","number":"1","descriptionVhf":"Point test VHF 16","latitude":"49 N","longitude":"001 W","ukc":"2 m","eta":"12:00","denseTraffic":false}]'::jsonb,
+  'charts','SHOM test','waypoints','[{"id":"w1","number":"1","descriptionVhf":"Point test VHF 16","latitude":"49 N","longitude":"001 W","ukcMode":"manual","ukc":"2 m","eta":"12:00","denseTraffic":false}]'::jsonb,
   'decision','GO','risks','','signature',jsonb_build_object('captainName','Sea Test 4','date',(now() at time zone 'Europe/Paris')::date,'place','Cherbourg','acknowledged',true));
 insert into sea_fixture(kind,payload)
 select 'partial',jsonb_set(jsonb_set(jsonb_set(jsonb_set(payload,'{decision}','"NO_GO"'),'{risks}','"Conditions météo défavorables, Armement informé"'),'{client}','""'),'{waypoints}','[]')
@@ -201,6 +201,12 @@ select throws_ok($$select sea_operation_private.validate_draft(jsonb_set((select
 select lives_ok($$insert into sea_fixture(kind,id) select 'blocked',(public.sea_operation_save(null,null,
   jsonb_set((select payload from sea_fixture where kind = 'go'),'{checks,weather}','"no"'))->>'id')::uuid$$,'an unsafe assessment can be saved honestly as a draft');
 select throws_ok($$select public.sea_operation_sign((select id from sea_fixture where kind = 'blocked'),1,'Sea Test 4',true)$$,'22023',null,'the signing RPC itself rejects a forged GO with a blocker');
+
+select lives_ok($$insert into sea_fixture(kind,id) select 'bad-coordinates',(public.sea_operation_save(null,null,
+  jsonb_set((select payload from sea_fixture where kind = 'go'),'{waypoints,0,latitude}','"95°N"'))->>'id')::uuid$$,'the captain may save a draft with an incomplete route');
+select throws_ok($$select public.sea_operation_sign((select id from sea_fixture where kind = 'bad-coordinates'),1,'Sea Test 4',true)$$,
+  '22023','Coordonnées invalides au point n° 1.','GO requires valid coordinates through the signing RPC');
+select is((public.sea_operation_detail((select id from sea_fixture where kind = 'bad-coordinates'))->>'status'),'draft','a failed check leaves the saved draft unsigned');
 
 select lives_ok($$select public.sea_operation_sign((select id from sea_fixture where kind = 'record'),4,'Sea Test 4',true)$$,'complete GO is signed by the actual assigned captain');
 select lives_ok($$select public.sea_operation_sign((select id from sea_fixture where kind = 'dapaq-client'),1,'Sea Test 4',true)$$,

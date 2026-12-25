@@ -59,7 +59,7 @@ export function planningFleetEffectiveFunction(events: readonly PlanningCrewEven
 
 export async function fetchPlanningFleetOrder(client: SupabaseClient): Promise<string[]> {
   const { data, error } = await client.from('planning_fleet_display_settings').select('function_order').maybeSingle();
-  if (error) throw new Error('Impossible de charger l’ordre des fonctions de la vue Flotte.');
+  if (error) throw new Error('Impossible de charger l’ordre des fonctions de la vue Flotte.', { cause: error });
   return normalizePlanningFleetFunctionOrder(data?.function_order);
 }
 
