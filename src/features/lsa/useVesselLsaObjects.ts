@@ -15,7 +15,9 @@ export function useVesselLsaObjects(vesselId: number, name: string) {
   const enabled = !!client && !context?.previewMode && context?.visibleModules?.some(m => m.key === 'lsa')
     && lsaPlans.has(fleetCatalogName(name));
   const scope = JSON.stringify([vesselId, name, context?.userId, context?.roles, !!enabled]);
-  const [snapshot, setSnapshot] = useState<{ scope: string; client: typeof client; items?: LsaObject[] }>();
+  const [snapshot, setSnapshot] = useState<{
+    scope: string; client: typeof client; items?: LsaObject[]; cabinetsUnavailable?: boolean;
+  }>();
 
   useEffect(() => {
     if (!enabled || !client) return;
@@ -36,9 +38,12 @@ export function useVesselLsaObjects(vesselId: number, name: string) {
       const catalog = { types: [], designations: (designations.data ?? []) as import('./lsaModel').LsaDesignation[] };
       if (!active) return;
       const vessel = { name, id: vesselId };
-      const entries = [...items, ...await fetchCabinets(client!, vessel)];
+      // Cabinet overrides are independent of the register. A failed request
+      // must not replace the other saved placements with the original plan.
+      const cabinets = await fetchCabinets(client!, vessel).catch(() => null);
+      const entries = [...items, ...(cabinets ?? [])];
       const locations = lsaLocations(vessel, entries, catalog);
-      if (active) setSnapshot({ scope, client, items: lsaObjects(entries, locations, catalog) });
+      if (active) setSnapshot({ scope, client, items: lsaObjects(entries, locations, catalog), cabinetsUnavailable: cabinets === null });
     }
     void read().catch(() => { if (active) setSnapshot({ scope, client }); });
     return () => { active = false; };

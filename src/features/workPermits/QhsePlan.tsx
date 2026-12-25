@@ -32,6 +32,7 @@ export function QhsePlan({ vesselId, name, records, selectedId, onSelect, select
       })}>Supprimer le repère</button>
     </div>}
     {inventory && !inventory.items && <p role="status">Registre LSA indisponible. Seuls les repères du plan d’origine sont affichés.</p>}
+    {inventory?.cabinetsUnavailable && <p role="status">Positions des coffrets indisponibles. Le plan affiche leurs emplacements d’origine.</p>}
     <VesselPlan name={name} pins={pins} zones={zones} onZones={onZones} onSelect={onSelect} equipment={inventory?.items}
       selection={selection} onPrepare={onPrepare} onUnavailable={onUnavailable} lockedKey={locked ? selected?.plan_key ?? 'none' : undefined}
       onPoint={editable ? (hit) => onChange({ ...pointFields(hit), ...(locked ? { zone: selected!.zone } : {}) }) : undefined} />
