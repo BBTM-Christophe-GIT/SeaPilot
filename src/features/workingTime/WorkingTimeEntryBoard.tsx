@@ -9,7 +9,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AppContextMenu, AppContextMenuItem, type AppContextMenuPosition } from '../../components/AppContextMenu';
 import type { WorkingTimeInterval } from './workingTimeModel';
@@ -358,7 +358,9 @@ export function WorkingTimeEntryBoard({
   }, [recordedMenu]);
 
   useEffect(() => { setRecordedMenu(null); }, [canEditRecorded, client, editingIntervalId, isSaving, personId, selectedDay]);
-  useEffect(() => {
+  // Retire the previous day's or permission state's listeners before the new grid
+  // can receive a pointerdown. A passive cleanup can erase the new drag mid-selection.
+  useLayoutEffect(() => {
     const clearGesture = () => {
       if (!drag.current && !resizeDrag.current) return;
       drag.current = null;

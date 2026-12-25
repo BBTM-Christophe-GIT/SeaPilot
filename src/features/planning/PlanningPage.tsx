@@ -9,7 +9,7 @@ import { buildPlanningCrewBalanceDays, type PlanningCrewBalanceCheckpoint } from
 import { fetchPlanningCrewBalances, savePlanningCrewBalance } from './planningCrewBalanceQueries';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { PlanningColumnHighlights } from './PlanningColumnHighlights';
-import { PlanningOfficeHolidayContext, usePlanningOfficeHolidays } from './usePlanningOfficeHolidays';
+import { PlanningHolidayContext, usePlanningHolidays } from './usePlanningHolidays';
 import { PlanningTrainingDialog, type TrainingSelection } from './PlanningTrainingCells';
 import { planningTrainingLayout, type TrainingConflict } from './planningTrainingLayout';
 import { removePlanningTrainingSeaDays } from './planningTrainingRemoval';
@@ -930,10 +930,10 @@ function PlanningWorkspace({ client, roles, assistantFeatureEnabled, predictions
   const partialPlanning = Boolean(overview.unavailableSources?.length || auxiliaryErrors.length);
   const todayDate = todayPlanningDate();
   const hasContractDepartureControl = permissions.canViewContractDepartures && perspective !== 'projects';
-  const officeHolidays = usePlanningOfficeHolidays(
-    readPermissions.canRead ? effectiveClient : null, outletContext?.userId, effectiveRoles, previewMode, days, planningData.vessels,
+  const publicHolidays = usePlanningHolidays(
+    readPermissions.canRead ? effectiveClient : null, outletContext?.userId, effectiveRoles, previewMode, days,
   );
-  const hasHolidayControl = officeHolidays.allowed && perspective !== 'projects';
+  const hasHolidayControl = publicHolidays.allowed;
   const contractDepartures = useMemo(() => showContractDepartures && permissions.canViewContractDepartures
     ? new Map(planningData.people.filter((person) => person.departedOn >= todayDate)
       .map((person) => [person.id, person.departedOn]))
@@ -2834,7 +2834,7 @@ function PlanningWorkspace({ client, roles, assistantFeatureEnabled, predictions
         </div>
       </header>
 
-      {statusMessage || errorMessage || loadErrorMessage || partialPlanning || overview.hrTrainingsUnavailable || collective.error || officeHolidays.error || isRefreshing ? (
+      {statusMessage || errorMessage || loadErrorMessage || partialPlanning || overview.hrTrainingsUnavailable || collective.error || publicHolidays.error || isRefreshing ? (
         <div className="planning-notices" aria-live="polite">
           {isRefreshing ? <p className="admin-state">Actualisation du planning...</p> : null}
           {statusMessage ? <p className="admin-success">{statusMessage}</p> : null}
@@ -2846,7 +2846,7 @@ function PlanningWorkspace({ client, roles, assistantFeatureEnabled, predictions
           </div>}
           {overview.hrTrainingsUnavailable ? <p className="form-error" role="alert">Les formations RH sont indisponibles. Actualisez le planning pour réessayer.</p> : null}
           {collective.error && <p className="form-error" role="alert">{collective.error}</p>}
-          {officeHolidays.error && <p className="form-error" role="alert">{officeHolidays.error}</p>}
+          {publicHolidays.error && <p className="form-error" role="alert">{publicHolidays.error}</p>}
         </div>
       ) : null}
 
@@ -2914,11 +2914,11 @@ function PlanningWorkspace({ client, roles, assistantFeatureEnabled, predictions
               </div>
               {hasHolidayControl ? (
                 <button
-                  type="button" aria-pressed={officeHolidays.enabled}
-                  aria-busy={officeHolidays.saving} aria-disabled={officeHolidays.saving}
-                  className={`planning-filter-toggle${officeHolidays.enabled ? ' is-active' : ''}`}
-                  title="Afficher ou masquer les jours fériés français dans les bureaux"
-                  onClick={officeHolidays.toggle}
+                  type="button" aria-pressed={publicHolidays.enabled}
+                  aria-busy={publicHolidays.saving} aria-disabled={publicHolidays.saving}
+                  className={`planning-filter-toggle${publicHolidays.enabled ? ' is-active' : ''}`}
+                  title="Afficher ou masquer les jours fériés français sur toutes les lignes du planning"
+                  onClick={publicHolidays.toggle}
                 >
                   <CalendarDays aria-hidden="true" size={17} /> Jours fériés
                 </button>
@@ -3014,7 +3014,7 @@ function PlanningWorkspace({ client, roles, assistantFeatureEnabled, predictions
                 return <div className="planning-week-segment" key={`${day.date}-${day.week}`} style={{ gridColumn: `${index + 2} / span ${span === -1 ? days.length - index : span}` }}>S{day.week}</div>;
               })}
             </div>
-            <PlanningOfficeHolidayContext.Provider value={hasHolidayControl ? officeHolidays.holidays : null}>
+            <PlanningHolidayContext.Provider value={publicHolidays.holidays}>
             <PlanningColumnHighlights
               collectiveBands={collective.bands}
               onEditCollectiveBand={canSetCollectiveStatus ? selected => setBandDialog({ selected }) : undefined}
@@ -3137,7 +3137,7 @@ function PlanningWorkspace({ client, roles, assistantFeatureEnabled, predictions
               {perspective === 'fleet' && !fleetRows.length ? <div className="planning-calendar-empty"><p>Aucune affectation ni aucun audit planifié ne correspond à cette période.</p></div> : null}
               {perspective === 'crew' && !crewLanes.length ? <div className="planning-calendar-empty"><p>Aucune affectation ne correspond à ces filtres.</p></div> : null}
             </PlanningColumnHighlights>
-            </PlanningOfficeHolidayContext.Provider>
+            </PlanningHolidayContext.Provider>
           </div>
         </section>
 

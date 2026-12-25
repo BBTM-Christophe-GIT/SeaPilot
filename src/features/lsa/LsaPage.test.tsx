@@ -35,8 +35,14 @@ describe('Registre LSA', () => {
   it.each(['marin', 'capitaine', 'direction', 'armement', 'admin'] as const)('réserve le placement à l’administrateur pour le profil %s', async role => {
     const vessel = demoFleetVessels.find(entry => entry.name === 'LANDEMER')!;
     renderLsaProfile([role], createLsaPreviewClient(), ['/modules/lsa?vessel=' + vessel.id]);
-    await screen.findByRole('button', { name: /Voir en 3D EPIRB/ });
-    fireEvent.click(screen.getByRole('button', { name: /Modèle 3D EPIRB/ }));
+    const locate = await screen.findByRole('button', { name: /Voir en 3D EPIRB/ });
+    const card = within(locate.closest('article')!);
+    expect(locate.nextElementSibling).toBe(card.getByRole('button', { name: /Mettre à jour EPIRB/ }));
+    expect(card.queryByText('Modèle 3D')).not.toBeInTheDocument();
+    const thumbnail = card.getByRole('button', { name: /Modèle 3D EPIRB .* · ID \d+/ });
+    expect(thumbnail.querySelector('.lsa-thumbnail')?.nextElementSibling).toHaveTextContent(/^\d+$/);
+    expect(thumbnail.querySelector('canvas')).toBeNull();
+    fireEvent.click(thumbnail);
     const viewer = await screen.findByRole('dialog', { name: /EPIRB/ });
     expect(await within(viewer).findByText(/Vue 3D indisponible/)).toBeVisible();
     fireEvent.click(within(viewer).getByRole('button', { name: 'Voir sur le navire' }));

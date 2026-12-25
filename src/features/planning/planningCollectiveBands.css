@@ -1,5 +1,6 @@
 .planning-column-highlights.has-collective-bands {
   --planning-band-color: color-mix(in srgb, var(--sp-text) 60%, var(--sp-muted));
+  --planning-band-background: color-mix(in srgb, var(--planning-band-color) 84%, var(--sp-surface));
 }
 
 .has-band-heading .planning-calendar-days {
@@ -91,7 +92,6 @@
   z-index: 1;
   background-image: var(--planning-band-fill);
   mask-image: repeating-linear-gradient(to right, var(--sp-shell) 0 calc(var(--planning-day-width) - 1px), transparent calc(var(--planning-day-width) - 1px) var(--planning-day-width));
-  opacity: .84;
   pointer-events: none;
 }
 

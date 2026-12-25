@@ -30,7 +30,7 @@ const catalog: Record<string, TankCatalog> = {
     source: 'Dossier de stabilité 568-10-08 B, tables à 100 %.',
     entries: gouryTanks.map(tank => ({
       ...tank, part: gouryTankName(tank.code), page: 'p. ' + tank.page,
-      note: tank.code === '10-C' ? 'L’armement confirme l’eau douce. Le tableau p. 45 classe le pic en ballast, les cas de chargement p. 75 et 111 indiquent de l’eau douce.' : undefined,
+      note: tank.code === '10-C' ? 'L’armement confirme que le pic avant sert à stocker de l’eau douce.' : undefined,
     })),
   },
   SUROIT: {
@@ -53,7 +53,7 @@ const catalog: Record<string, TankCatalog> = {
   'ILE DE FRANCE': {
     title: 'Caisses de l’ÎLE DE FRANCE',
     source: 'Manuel d’utilisation p. 83 (PDF p. 89) et plans 166 PL 24 B et 166 PL 38.',
-    warning: 'Les quatre soutes de gasoil totalisent 10 866 L au débordement, hors journalières. La fiche reprend 12 010 L en trois postes du plan préliminaire 105 AV. Écart à vérifier à bord.',
+    warning: 'L’armement confirme 10 866 L de gasoil pour les quatre soutes au débordement, hors caisses journalières. Le remplissage habituel est inférieur à ce maximum.',
     entries: entries(ileDeFranceTanks),
   },
   KROKDUR: {
@@ -64,13 +64,13 @@ const catalog: Record<string, TankCatalog> = {
   'HIRONDELLE DE LA MANCHE': {
     title: 'Caisses de l’HIRONDELLE DE LA MANCHE',
     source: 'Plan ST-P120 IPS C et visite du 11 février 2026. Le local gasoil se trouve sous la timonerie, entre les couples 5 et 10.',
-    warning: 'Les repères indiquent le côté des remplissages. Les contours des caisses sont inconnus. La visite et le plan donnent 2 × 800 L, la brochure indique 900 L.',
+    warning: 'Le plan et la visite indiquent deux caisses de 800 L de gasoil, soit 1 600 L au total. Les repères montrent le côté des remplissages. Les contours des caisses restent inconnus.',
     entries: entries(hirondelleTanks),
   },
   'HOLENN EUSA': {
     title: 'Réservoir de HOLENN EUSA',
     source: 'Manuel du constructeur Delavergne, Taurus 5.90, p. 5. Le repère indique la zone sous le plancher.',
-    warning: 'Le constructeur indique environ 120 L et la brochure BBTM 150 L. Capacité actuelle à confirmer à bord.',
+    warning: 'L’armement confirme une capacité d’environ 120 L de gasoil.',
     entries: entries(holennTanks),
   },
   'BBTM TENDER 1': {

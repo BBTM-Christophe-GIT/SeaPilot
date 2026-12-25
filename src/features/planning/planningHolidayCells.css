@@ -1,0 +1,65 @@
+.planning-column-highlights {
+  --planning-holiday-color: color-mix(in srgb, var(--sp-border) 68%, var(--sp-surface));
+  --planning-holiday-hatch: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--sp-muted) 24%, transparent) 5px 6.5px);
+}
+
+.planning-timeline-row > .planning-holiday-cell,
+.planning-calendar-days .planning-day-heading.is-holiday:not(.is-today, .is-highlighted) {
+  background-color: var(--planning-holiday-color);
+  background-image: var(--planning-holiday-hatch);
+}
+
+/* La colonne est fixée par la grille. Les bords haut et bas suivent toute
+   la ligne, y compris les pistes supplémentaires de visites et de formations. */
+.planning-timeline-row > .planning-holiday-cell {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  box-shadow: inset -1px 0 var(--sp-border);
+}
+
+/* Les statuts collectifs commencent au niveau 1, les missions au niveau 4. */
+:where(.planning-timeline-row:has(> .planning-holiday-cell)) > .planning-day-cell:where(:has(.planning-empty-cell-marker), .is-drop-target:hover, :focus-visible, .is-saving) {
+  z-index: 2;
+}
+
+.planning-timeline-row:has(> .planning-holiday-cell) .planning-project-with-caption > .planning-mission-caption {
+  background-color: var(--sp-surface);
+}
+
+.planning-calendar-days .planning-holiday-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sp-text);
+  background: var(--planning-holiday-color);
+}
+
+.planning-holiday-label > span {
+  flex: none;
+  width: max-content;
+  min-width: 100%;
+  max-width: min(calc(var(--planning-label-days) * var(--planning-day-width) - 1px), max(64px, 100vw - var(--planning-label-width) - 48px));
+  padding: var(--sp-space-1);
+  border-radius: var(--sp-space-1);
+  background: inherit;
+  text-align: center;
+  text-wrap: balance;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+}
+
+/* On a shared date, reserve space inside the same header row for the
+   collective action. It stays clickable and keeps its full date range. */
+.planning-calendar-days .planning-holiday-label.is-shared {
+  align-self: start;
+  padding-bottom: var(--sp-control-height);
+  pointer-events: none;
+}
+
+.planning-calendar-days .planning-band-label.has-holiday {
+  align-self: end;
+  min-height: var(--sp-control-height);
+}

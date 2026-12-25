@@ -1,6 +1,6 @@
 # Caisses du ROZEL et de l’ÎLE DE FRANCE
 
-Les capacités de la maquette servent à identifier les caisses. Elles ne donnent ni la quantité à bord, ni la quantité à embarquer. Les fiches SeaPilot, les jauges et les calculs de consommation restent inchangés.
+Les capacités de la maquette servent à identifier les caisses. Elles ne donnent ni la quantité à bord, ni la quantité à embarquer. La maquette ne modifie ni les fiches SeaPilot ni les jauges ou les calculs de consommation.
 
 Les références de page suivent le compteur PDF. Une seconde pagination entre parenthèses indique le numéro imprimé lorsqu’il diffère. Les plans sur une feuille sont cités par leur numéro. Les codes courts permettent la sélection dans SeaPilot. Seuls les numéros de soutes, de journalières et d’eau douce de l’Île de France reprennent une numérotation des circuits.
 
@@ -38,11 +38,15 @@ Le **Manuel d’utilisation du remorqueur l’Ile de France.pdf**, p. 89 (83 imp
 | CJ2 | Journalière tribord n° 2 | Inconnu | Encastrée dans la soute arrière tribord |
 | EG | Caisse à égouttures | Inconnu | Le manuel p. 88 (82 imprimée) situe la sortie de pompe seulement |
 
-**Les 10 866 L correspondent au débordement des quatre soutes.** Le manuel distingue ce maximum du remplissage habituel p. 89 (83) et des alarmes p. 90–91 (84–85). Les emports approximatifs p. 91–92 (85–86) correspondent à des configurations différentes. Les valeurs des deux journalières p. 89 répètent celles des deux soutes avant. Elles restent à confirmer et ne sont pas additionnées.
+**L’armement confirme les 10 866 L de gasoil des quatre soutes au débordement, hors journalières.** Ce maximum ne constitue pas un objectif de remplissage. Le manuel distingue ce maximum du remplissage habituel p. 89 (83) et des alarmes p. 90–91 (84–85). Les emports approximatifs p. 91–92 (85–86) correspondent à des configurations différentes. Les valeurs des deux journalières p. 89 répètent celles des deux soutes avant. Elles restent à confirmer et ne sont pas additionnées.
+
+Dans la fiche flotte et dans **Soutes**, les nouvelles saisies utilisent les quatre postes GO1 à GO4 du tableau. Le relevé antérieur de 9 000 L est un total sans répartition connue. Il reste consultable avec sa configuration d’origine et ne préremplit aucune des quatre soutes. La mise à jour des capacités ne change pas la quantité mesurée.
+
+#### Historique des valeurs de gasoil
 
 Le plan préliminaire Socarenam **105 AV du 26/09/1996**, cartouche complet de *scan003.jpg* et feuille 1 de **07 - L ILE DE FRANCE - Socarenam.pdf**, montre deux soutes de 3,43 m³ et une seule soute arrière de 5,15 m³. Il numérote la première à bâbord et la deuxième à tribord. Le circuit 166 PL 24 B inverse ces deux numéros et distingue deux soutes à l’arrière.
 
-Les trois postes SeaPilot donnent **12 010 L**, soit 1 144 L de plus que les quatre maxima du manuel. **Fiche technique IDF.pdf**, p. 1, annonce globalement 12 000 L. Pour lever cet écart, confronter le cahier 166 PL 40 et les tables de jaugeage à l’installation de bord avant toute modification des données d’exploitation.
+L’ancien découpage en trois postes de 3 430, 3 430 et 5 150 L totalise **12 010 L**, soit 1 144 L de plus que les quatre maxima du manuel. **Fiche technique IDF.pdf**, p. 1, annonce globalement 12 000 L. Ces valeurs historiques sont conservées ici pour retracer l’écart. La confirmation de l’armement porte sur le total de 10 866 L. Elle ne fournit ni barème de jaugeage ni volume pour les journalières.
 
 ### Eau, effluents et auxiliaires
 

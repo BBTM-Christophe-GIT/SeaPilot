@@ -20,6 +20,8 @@ import { createLsaPreviewClient } from './lsaPreview';
 import { findLsaTarget, lsaLocations, lsaPlans, matchesLsaVessel, type LsaLocation } from './lsaLocations';
 import { LsaPlanDialog } from './LsaPlanDialog';
 import { LsaGallery } from './LsaGallery';
+import { itemModel } from './lsaEquipment';
+import { modelKeys, type LsaModel } from './lsaModels';
 import { fetchCabinets, saveCabinet, type PlanEntry } from './lsaCabinets';
 import { demoFleetVessels } from '../lifting/liftingPreview';
 import { fleetCatalogName } from '../fleet/fleetDisplay';
@@ -29,6 +31,14 @@ import './lsa.css';
 
 const emptyRegister = { items: [], versions: [], events: [] } as Awaited<ReturnType<typeof fetchLsaRegister>>;
 const messageOf = (error: unknown) => error && typeof error === 'object' && 'message' in error ? String(error.message) : 'Impossible de charger le registre LSA. Réessayez.';
+
+// One transparent atlas for all rows, in the same order as the 3D gallery.
+function LsaThumbnail({ kind }: { kind: LsaModel }) {
+  const index = kind === 'unknown' ? modelKeys.length : modelKeys.indexOf(kind);
+  const x = (index % 8) * 100 / 7;
+  const y = Math.floor(index / 8) * 100 / 4;
+  return <span aria-hidden="true" className="lsa-thumbnail" style={{ backgroundPosition: x + '% ' + y + '%' }} />;
+}
 
 export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: RoleKey[] }) {
   const context = useOutletContext<AppShellOutletContext | undefined>();
@@ -242,22 +252,15 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
           return !!rows.length && <section key={group.key} className="lifting-accessory-group" aria-label={group.name}>
             <header><h3>{group.name}</h3><strong>{rows.length} matériel{rows.length > 1 ? 's' : ''}</strong></header>
             <div className="lifting-item-list">{rows.map((item) => <article id={`lsa-item-${item.id}`} key={item.id} className={`lifting-item ${liftingDeadline(item.expires_on, today, 90)}`}>
-              <div className="lifting-id">{item.id}</div><div className="lifting-item-main">
+              <button type="button" className="lsa-item-model" disabled={busy}
+                aria-label={'Modèle 3D ' + (item.document_title || item.title) + ' · ID ' + item.id}
+                title={'Agrandir · ' + (item.document_title || item.title)} onClick={() => setGallery(item.id)}>
+                <LsaThumbnail kind={itemModel(item, catalog, locations.get(item.id)?.extinguisherSlots?.[0])} />
+                <span className="lifting-id">{item.id}</span>
+              </button>
+              <div className="lifting-item-main">
                 <div className="lifting-item-title"><small>{item.category_label}</small><h3>{item.document_title || item.title}</h3></div>
                 <div className="lifting-item-metadata"><p>{[item.brand, item.model, item.serial_number && `N° de série : ${item.serial_number}`].filter(Boolean).join(' · ')}</p><LiftingDueBadge alertDays={90} date={item.expires_on} today={today} />{!item.expires_on && <p>Échéance non renseignée</p>}</div>
-                <button type="button" className="secondary-button lsa-locate" disabled={busy}
-                  aria-label={'Modèle 3D ' + (item.document_title || item.title)} onClick={() => setGallery(item.id)}>Modèle 3D</button>
-                {planAvailable && (locations.has(item.id)
-                  ? <button className="secondary-button lsa-locate" type="button" disabled={busy}
-                    aria-label={'Voir en 3D ' + (item.document_title || item.title)}
-                    onClick={() => setPlan({ id: item.id, index: 0 })}>
-                    Voir en 3D · {locations.get(item.id)?.scope === 'group' ? 'Groupe' : locations.get(item.id)?.scope === 'room' ? 'Zone' : 'Équipement'}
-                  </button>
-                  : canPlace && !matchesLsaVessel(vessel, item) ? <small className="lsa-unlocated">Nom du navire à vérifier avant placement</small>
-                  : canPlace ? <button className="secondary-button lsa-locate" type="button" disabled={busy}
-                    aria-label={'Placer en 3D ' + (item.document_title || item.title)}
-                    onClick={() => setPlan({ id: item.id, index: 0 })}>Placer en 3D</button>
-                    : <small className="lsa-unlocated">Emplacement à confirmer</small>)}
                 <details className="lsa-details" open={openItemIds.has(item.id)} onToggle={(event) => {
                   const isOpen = event.currentTarget.open;
                   setOpenItemIds((current) => {
@@ -273,11 +276,24 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
                   {!versions.some((version) => version.certificate_id === item.id) && !item.storage_path && <p>Aucun document associé.</p>}
                 </details>
               </div>
-              {item.storage_path && <button className="lifting-icon-button" aria-label={`Télécharger ${item.document_title}`} disabled={busy} onClick={() => void act(async () => saveLiftingBlob(await downloadLsaDocument(db, item), item.file_name || `${item.document_title}.pdf`))}><Download size={18} /></button>}
-              {canAddItem && <div className="lsa-item-actions">
-                <button className="secondary-button" aria-label={`Mettre à jour ${item.document_title}`} disabled={busy || !canActOnItems} onClick={() => { setError(''); setExpiryItem(item); }}><RefreshCw size={16} /> Mettre à jour</button>
-                <button className="lifting-icon-button" title="Modifier" aria-label={`Modifier ${item.document_title}`} disabled={busy || !canActOnItems} onClick={() => { setError(''); setEditor({ item }); }}><Pencil size={17} /></button>
-                <button className="lifting-icon-button is-danger" title="Supprimer" aria-label={`Supprimer ${item.document_title}`} disabled={busy || !canActOnItems} onClick={() => { setError(''); setDeleteItem(item); }}><Trash2 size={17} /></button>
+              {(planAvailable || item.storage_path || canAddItem) && <div className="lsa-item-actions">
+                {planAvailable && (locations.has(item.id)
+                  ? <button className="secondary-button lsa-locate" type="button" disabled={busy}
+                    aria-label={'Voir en 3D ' + (item.document_title || item.title)}
+                    onClick={() => setPlan({ id: item.id, index: 0 })}>
+                    Voir en 3D · {locations.get(item.id)?.scope === 'group' ? 'Groupe' : locations.get(item.id)?.scope === 'room' ? 'Zone' : 'Équipement'}
+                  </button>
+                  : canPlace && !matchesLsaVessel(vessel, item) ? <small className="lsa-unlocated">Nom du navire à vérifier avant placement</small>
+                  : canPlace ? <button className="secondary-button lsa-locate" type="button" disabled={busy}
+                    aria-label={'Placer en 3D ' + (item.document_title || item.title)}
+                    onClick={() => setPlan({ id: item.id, index: 0 })}>Placer en 3D</button>
+                    : <small className="lsa-unlocated">Emplacement à confirmer</small>)}
+                {canAddItem && <>
+                  <button className="secondary-button" aria-label={`Mettre à jour ${item.document_title}`} title="Mettre à jour" disabled={busy || !canActOnItems} onClick={() => { setError(''); setExpiryItem(item); }}><RefreshCw size={16} /> <span>Mettre à jour</span></button>
+                  <button className="lifting-icon-button" title="Modifier" aria-label={`Modifier ${item.document_title}`} disabled={busy || !canActOnItems} onClick={() => { setError(''); setEditor({ item }); }}><Pencil size={17} /></button>
+                  <button className="lifting-icon-button is-danger" title="Supprimer" aria-label={`Supprimer ${item.document_title}`} disabled={busy || !canActOnItems} onClick={() => { setError(''); setDeleteItem(item); }}><Trash2 size={17} /></button>
+                </>}
+                {item.storage_path && <button className="lifting-icon-button" aria-label={`Télécharger ${item.document_title}`} disabled={busy} onClick={() => void act(async () => saveLiftingBlob(await downloadLsaDocument(db, item), item.file_name || `${item.document_title}.pdf`))}><Download size={18} /></button>}
               </div>}
             </article>)}</div>
           </section>;

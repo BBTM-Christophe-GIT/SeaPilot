@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { PlanningColumnHighlights } from './PlanningColumnHighlights';
-import { PlanningOfficeHolidayContext } from './usePlanningOfficeHolidays';
+import { PlanningHolidayContext } from './usePlanningHolidays';
 import { buildPlanningTimeline } from './planningModel';
 import { addPlanningDays, formatPlanningDate } from './planningDates';
 
@@ -17,16 +17,20 @@ describe('Planning column highlights', () => {
     const edit = vi.fn();
     const oneDay = { ...band, endsOn: band.startsOn };
     const renderHeader = (bands: typeof band[]) => (
-      <PlanningOfficeHolidayContext.Provider value={{ dates: [holiday], isOffice: () => true }}>
+      <PlanningHolidayContext.Provider value={{ dates: [holiday] }}>
         <PlanningColumnHighlights {...props} collectiveBands={bands} onEditCollectiveBand={edit}>
           Planning
         </PlanningColumnHighlights>
-      </PlanningOfficeHolidayContext.Provider>
+      </PlanningHolidayContext.Provider>
     );
     const { container, rerender } = render(renderHeader([]));
     const heading = screen.getByText('Statut collectif');
     const title = screen.getByText(holiday.title).closest<HTMLElement>('.planning-holiday-label')!;
     expect(title).toHaveStyle({ gridColumn: '4' });
+    const holidayDay = screen.getByRole('button', { name: 'Surligner la colonne du ' + formatPlanningDate(holiday.date) });
+    expect(holidayDay).toHaveClass('is-holiday');
+    await user.click(holidayDay);
+    expect(holidayDay).toHaveAttribute('aria-pressed', 'true');
     expect(title.style.getPropertyValue('--planning-label-days')).toBe('5');
     expect(heading.parentElement).toContainElement(screen.getByText(holiday.title));
     expect(container.querySelector('.planning-column-highlights')).not.toHaveClass('has-collective-bands');

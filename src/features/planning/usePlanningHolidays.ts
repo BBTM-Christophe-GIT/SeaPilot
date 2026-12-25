@@ -5,16 +5,13 @@ import {
   canShowPlanningHolidays, DEFAULT_PLANNING_HOLIDAY_PERMISSIONS,
   fetchPlanningHolidayPermissions, savePlanningHolidayPreference, type PlanningHolidayPermissions,
 } from './planningHolidayPermissions';
-import { planningOfficeMatcher } from './planningOffices';
 import { planningPublicHolidays } from './planningPublicHolidays';
-import type { PlanningVessel } from './planningQueries';
 
-interface OfficeHolidays {
-  isOffice: ReturnType<typeof planningOfficeMatcher>;
+interface PlanningHolidays {
   dates: { date: string; title: string; column: number }[];
 }
 
-export const PlanningOfficeHolidayContext = createContext<OfficeHolidays | null>(null);
+export const PlanningHolidayContext = createContext<PlanningHolidays | null>(null);
 
 interface HolidaySettings {
   client: SupabaseClient;
@@ -24,13 +21,12 @@ interface HolidaySettings {
   error: string;
 }
 
-export function usePlanningOfficeHolidays(
+export function usePlanningHolidays(
   client: SupabaseClient | null,
   userId: string | undefined,
   roles: readonly RoleKey[],
   preview: boolean,
   days: readonly { date: string }[],
-  vessels: readonly PlanningVessel[],
 ) {
   const [settings, setSettings] = useState<HolidaySettings>();
   const [previewEnabled, setPreviewEnabled] = useState(false);
@@ -76,7 +72,7 @@ export function usePlanningOfficeHolidays(
       const title = labels.get(date);
       return title ? [{ date, title, column: index + 2 }] : [];
     });
-    return { dates, isOffice: planningOfficeMatcher(vessels) };
-  }, [days, enabled, vessels]);
+    return { dates };
+  }, [days, enabled]);
   return { allowed, holidays, enabled, toggle, saving: current?.saving ?? false, error: current?.error };
 }

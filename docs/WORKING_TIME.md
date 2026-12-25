@@ -1,5 +1,11 @@
 # Suivi du Temps de Travail
 
+## Saisie des plages fractionnées · 3.169.14
+
+Dès que les droits du jour autorisent la saisie, le premier geste sur la grille reste actif jusqu’au relâchement. SeaPilot détache les anciens gestionnaires avant de rendre la grille interactive. Un changement de jour ou de personne, une perte du droit de saisie ou l’annulation du geste interrompent toujours une sélection en cours.
+
+Pour les plages 11 h–12 h 30 et 15 h–18 h 30, la fiche conserve deux périodes, soit 5 h de travail et 7 h 30 d’amplitude dans le cas testé. Le test de régression couvre la première sélection dès l’ouverture des droits, la seconde plage et l’envoi des deux périodes au brouillon. Les tests Marin et Capitaine vérifient aussi la validation et la consultation des heures enregistrées. Aucun recalcul des journées passées.
+
 ## Organisation du jour · 3.139.0 · 14 décembre 2026
 
 Dans **Aide à la décision**, le bouton **Organiser aujourd’hui** affiche les horaires proposés, les heures déjà saisies, la fin prévue du repos et les marges sur la journée, l’amplitude, sept jours glissants et le cycle renseigné. Le curseur ajuste la durée par pas de 15 minutes. La saisie au clavier reste disponible. Les jauges indiquent des marges propres à chaque critère. La proposition combine les contraintes. Sans confirmation, le simulateur indique les vérifications nécessaires.

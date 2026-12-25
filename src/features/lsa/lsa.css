@@ -1,5 +1,40 @@
 .lsa-page .lifting-register-filters > label:first-child { max-width: 340px; }
-.lsa-page .lifting-id { font-size: 12px; }
+.lsa-page .lifting-item-list { container-type: inline-size; }
+.lsa-page .lifting-item {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) auto;
+  padding-block: var(--sp-space-1);
+  gap: var(--sp-space-1) var(--sp-space-3);
+}
+.lsa-page .lsa-item-model {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--sp-control-radius);
+  background: transparent;
+  color: var(--sp-heading);
+  cursor: zoom-in;
+}
+.lsa-page .lsa-item-model:hover { background: var(--sp-primary-soft); }
+.lsa-page .lsa-item-model:focus-visible { outline: 2px solid var(--sp-focus); outline-offset: 1px; }
+.lsa-thumbnail {
+  width: 44px;
+  aspect-ratio: 1;
+  background: url('./lsa-thumbnails.webp') no-repeat;
+  background-size: 800% 500%;
+}
+.lsa-page .lsa-item-model .lifting-id {
+  padding: 0 var(--sp-space-1);
+  max-width: 100%;
+  font-size: 11px;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.lsa-page .lifting-item-metadata p:empty { display: none; }
+.lsa-page .lifting-item-metadata p, .lsa-page .lifting-item-title h3 { margin: 0; line-height: 1.35; }
+.lsa-page .lifting-item-main { gap: 1px; }
 .lsa-plan-summary, .lsa-plan-related, .lsa-plan-actions, .lsa-plan .work-permits-actions {
   display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;
 }
@@ -24,20 +59,41 @@
 .lsa-plan-related button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 .lsa-plan-caption { padding: .75rem; background: var(--sp-primary-soft); border-radius: var(--sp-panel-radius); font-size: .875rem; }
 .lsa-plan-caption p { margin: .25rem 0 0; }
-.lsa-locate { margin: .5rem .4rem 0 0; }
 .lsa-model-picker { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .5rem; }
 .lsa-model-picker button { min-width: 44px; min-height: 44px; justify-content: center; }
 .lsa-model-name { display: none; }
 .lsa-plan .lsa-object-view { height: clamp(270px, 52vh, 570px); }
 .lsa-object-view canvas { cursor: grab; }
 .lsa-object-view canvas:focus-visible { outline: 2px solid var(--sp-focus); outline-offset: -3px; }
-.lsa-item-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
-.lsa-item-actions > .secondary-button { min-height: 44px; padding: 7px 10px; font-size: 11px; }
-@media (max-width: 900px) {
-  .lsa-page .lifting-item { flex-wrap: wrap; }
-  .lsa-item-actions { margin-left: auto; }
+.lsa-item-actions { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+.lsa-item-actions > .secondary-button { min-height: var(--sp-control-height); padding: 6px 10px; font-size: 12px; }
+.lsa-item-actions .lsa-locate { margin-right: var(--sp-space-1); }
+.lsa-item-actions .lsa-unlocated { max-width: 14rem; margin: 0 var(--sp-space-1) 0 0; }
+.lsa-details { font-size: 12px; line-height: 1.5; min-width: 0; }
+.lsa-page .lifting-item:has(.lsa-details[open]) { align-items: start; }
+@container (max-width: 700px) {
+  .lsa-page .lifting-item {
+    grid-template-columns: 48px minmax(0, 1fr);
+    padding: var(--sp-space-1) var(--sp-space-2);
+    gap: 2px var(--sp-space-2);
+  }
+  .lsa-item-actions { grid-column: 1 / -1; flex-wrap: wrap; }
+  .lsa-thumbnail { width: 37px; }
+  .lsa-page .lifting-item-title small { display: none; }
+  .lsa-page .lsa-item-actions .lifting-icon-button { width: 40px; height: 40px; }
+  .lsa-item-actions .lsa-unlocated { flex: 1; }
 }
-.lsa-details { margin-top: 12px; font-size: 12px; line-height: 1.6; }
+@container (max-width: 420px) {
+  .lsa-item-actions > .secondary-button { padding-inline: var(--sp-space-2); font-size: 11px; }
+  .lsa-item-actions .lsa-locate { flex: 1; min-width: 0; white-space: normal; line-height: 1.2; }
+}
+@container (min-width: 320px) and (max-width: 420px) {
+  .lsa-item-actions > .secondary-button:not(.lsa-locate) svg { display: none; }
+}
+@container (max-width: 319px) {
+  .lsa-item-actions > .secondary-button:not(.lsa-locate) span { display: none; }
+  .lsa-item-actions > .secondary-button:not(.lsa-locate) { width: var(--sp-control-height); }
+}
 .lsa-details summary { cursor: pointer; font-weight: 650; }
 .lsa-details dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .lsa-details dt { font-weight: 650; }

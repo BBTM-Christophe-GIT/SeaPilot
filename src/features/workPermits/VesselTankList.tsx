@@ -11,7 +11,7 @@ function GouryTotals({ entries }: { entries: TankEntry[] }) {
   const daily = total(tank => tank.fuelNumber === 0);
   const water = total(tank => ['50-P', '50-S', '10-C'].includes(tank.code));
   return <p><strong>Gasoil</strong> · {tankVolume(main)} (caisses principales) + {tankVolume(daily)} (journalière)
-    {' = '}<strong>{tankVolume(main + daily)}</strong>. La brochure indique 110 m³.
+    {' = '}<strong>{tankVolume(main + daily)}</strong>.
     {' '}<strong>Eau douce</strong> · {tankVolume(water)}, 10-C comprise.</p>;
 }
 

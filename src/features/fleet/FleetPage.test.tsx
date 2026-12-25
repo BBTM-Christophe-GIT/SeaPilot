@@ -5,6 +5,8 @@ import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetNavigatorPanel, FleetPage } from './FleetPage';
+import { FleetVesselOverview } from './FleetVesselOverview';
+import { fleetMainFuelCapacityLiters } from './fleetFuel';
 import type { FleetVessel } from './fleetQueries';
 import { fetchPlanningP11Data } from '../planning/planningP11Queries';
 import { downloadFleetBrochure } from './fleetBrochure';
@@ -418,6 +420,24 @@ describe('FleetPage', () => {
     expect(saveFleetVessel).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
       medicalDotation: 'DOTATION C restreinte', medicalEmergencyBag: false,
     }));
+  });
+
+  it('réserve la capacité indicative de HOLENN EUSA à la fiche sans capacité définie', () => {
+    const holenn = { ...baseVessel, id: 5, name: 'Holenn-Eusa', acronym: 'HE', fuelCapacityM3: null };
+    const { rerender } = render(<FleetVesselOverview compact vessel={holenn} />);
+    expect(screen.getByText('env. 120 L')).toBeVisible();
+    expect(fleetMainFuelCapacityLiters(holenn)).toBeNull();
+    rerender(<FleetVesselOverview vessel={holenn} />);
+    expect(screen.getByText('env. 120 L')).toBeVisible();
+
+    rerender(<FleetVesselOverview vessel={{ ...holenn, fuelCapacityM3: .15 }} />);
+    expect(screen.getByText('150 L')).toBeVisible();
+    expect(screen.queryByText(/env\. 120 L/)).toBeNull();
+    rerender(<FleetVesselOverview compact vessel={{ ...holenn, fuelTankCapacitiesLiters: [125] }} />);
+    expect(screen.getByText('Capacité totale des cuves principales').nextElementSibling).toHaveTextContent('125 L');
+    expect(screen.queryByText(/env\. 120 L/)).toBeNull();
+    rerender(<FleetVesselOverview vessel={{ ...holenn, id: 99 }} />);
+    expect(screen.queryByText(/env\. 120 L/)).toBeNull();
   });
 
   it('configures the main tanks in liters and keeps the daily tank separate from the total', async () => {

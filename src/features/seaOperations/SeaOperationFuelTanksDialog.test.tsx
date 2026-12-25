@@ -24,6 +24,59 @@ const submit = () => screen.getByRole('button', { name: 'Enregistrer les niveaux
 afterEach(() => vi.useRealTimers());
 
 describe('Soutes fuel readings', () => {
+  it('garde les 120 L indicatifs de HOLENN EUSA hors du plafond et des pourcentages', async () => {
+    vi.setSystemTime(new Date('2026-11-08T12:00:00Z'));
+    const holenn = { ...landemer, vesselId: 5, vesselName: 'HOLENN EUSA', capacityLiters: null };
+    const rpc = vi.fn().mockResolvedValue({ data: {
+      ...configuration, vesselId: 5, tanks: [{ key: 'main-1', name: 'Cuve', capacityLiters: null }],
+    }, error: null });
+    render(<SeaOperationFuelTanksDialog client={{ rpc } as unknown as SupabaseClient} vessels={[holenn]}
+      onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(await screen.findByText(/Capacité indicative · env\. 120 L/)).toBeVisible();
+    expect(tank('Cuve').getByRole('option', { name: '%' })).toBeDisabled();
+    fireEvent.change(tank('Cuve').getByLabelText('Niveau'), { target: { value: '125' } });
+    expect(submit()).toBeEnabled();
+    const stock = within(screen.getByRole('region', { name: 'Stock de carburant mesuré' }));
+    expect(stock.getByText('125 L')).toBeVisible();
+    expect(stock.queryByText(/%/)).toBeNull();
+  });
+
+  it('conserve le relevé unique de 9 000 L de l’ÎLE DE FRANCE sans le répartir entre GO1 à GO4', async () => {
+    vi.setSystemTime(new Date('2026-11-08T12:00:00Z'));
+    const vessel = { ...landemer, vesselId: 349, vesselName: 'ILE DE FRANCE', capacityLiters: 10866 };
+    const main = [
+      { key: 'main-1', name: 'GO1 avant tribord', capacityLiters: 3600 },
+      { key: 'main-2', name: 'GO2 avant bâbord', capacityLiters: 3580 },
+      { key: 'main-3', name: 'GO3 arrière tribord', capacityLiters: 1843 },
+      { key: 'main-4', name: 'GO4 arrière bâbord', capacityLiters: 1843 },
+    ];
+    const reading: SeaOperationFuelTanks['reading'] = {
+      version: 1, savedAt: '2026-11-08T08:00:00Z', mainLiters: 9000, superseded: false, updatesFuelBaseline: true,
+      tanks: [{ key: 'main-1', name: 'Cuve', capacityLiters: null, unit: 'liters', value: 9000, liters: 9000 }],
+    };
+    const rpc = vi.fn(async (_name: string, params: { p_time: string | null }) => ({
+      data: { ...configuration, vesselId: 349, tanks: main, time: params.p_time, times: ['09:00'],
+        reading: params.p_time ? reading : null }, error: null,
+    }));
+    render(<SeaOperationFuelTanksDialog client={{ rpc } as unknown as SupabaseClient} vessels={[vessel]}
+      onClose={vi.fn()} onSaved={vi.fn()} />);
+    const selector = await screen.findByLabelText('Relevés de la journée');
+    fireEvent.change(selector, { target: { value: '09:00' } });
+    expect(await screen.findByText(/La sélection des cuves a changé/)).toBeVisible();
+    fireEvent.click(screen.getByText('Consulter le relevé précédent'));
+    expect(screen.getByText(/Cuve · 9\s000 L · 9\s000 L/)).toBeVisible();
+    for (const { name } of main) {
+      expect(tank(name).getByLabelText('Niveau')).toBeDisabled();
+      expect(tank(name).getByLabelText('Niveau')).toHaveValue(null);
+    }
+    expect(submit()).toBeDisabled();
+    fireEvent.change(selector, { target: { value: '' } });
+    await waitFor(() => expect(tank(main[0].name).getByLabelText('Niveau')).toBeEnabled());
+    for (const { name } of main) expect(tank(name).getByLabelText('Niveau')).toHaveValue(null);
+    expect(screen.getByText(/sur 10,866 m³/)).toBeVisible();
+    expect(rpc.mock.calls.every(([name]) => name === 'sea_operation_fuel_tanks')).toBe(true);
+  });
+
   it('positions tanks by side, converts mixed units and saves all measured tanks', async () => {
     vi.setSystemTime(new Date('2026-11-07T23:30:00Z'));
     const rpc = vi.fn().mockResolvedValue({ data: configuration, error: null });
