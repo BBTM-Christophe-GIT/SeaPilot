@@ -42,7 +42,7 @@ describe('GOURY · plan incendie et sauvetage 568-10-06 B', () => {
       ...expected.map(([id, litres], i) => `Gasoil · Caisse ${i + 1} - ${id} · ${litres} L`),
       'Gasoil · Caisse journalière 80-P · 2 380 L',
       'Eau douce machine · 50-P · 8 090 L', 'Eau douce machine · 50-S · 7 920 L',
-      'Pic avant · ballast / eau douce à confirmer · 10-C · 10 150 L', 'Eaux usées · 28-P · 3 510 L',
+      'Eau douce du pic avant · 10-C · 10 150 L', 'Eaux usées · 28-P · 3 510 L',
       'Huile hydraulique en service · 55-S · 2 770 L', 'Réserve d’huile hydraulique · 65-P · 1 830 L',
       'Réserve d’huile de lubrification moteur · 65-S · 1 830 L',
     ].sort());

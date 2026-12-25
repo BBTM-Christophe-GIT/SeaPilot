@@ -23,7 +23,7 @@ const entries = [
   { code: '80-P', use: 'Gasoil journalier', litres: 2380, page: 62, deck: 'main', fuelNumber: 0 },
   { code: '50-P', use: 'Eau douce machine', litres: 8090, page: 54, deck: 'below' },
   { code: '50-S', use: 'Eau douce machine', litres: 7920, page: 53, deck: 'below' },
-  { code: '10-C', use: 'Pic avant · ballast / eau douce à confirmer', litres: 10150, page: 45, deck: 'below' },
+  { code: '10-C', use: 'Eau douce du pic avant', litres: 10150, page: 45, deck: 'below' },
   { code: '28-P', use: 'Eaux usées', litres: 3510, page: 48, deck: 'below' },
   { code: '55-S', use: 'Huile hydraulique en service', litres: 2770, page: 55, deck: 'below' },
   { code: '65-P', use: 'Réserve d’huile hydraulique', litres: 1830, page: 59, deck: 'below' },

@@ -1,4 +1,6 @@
 import type { Group } from 'three';
+import { addVesselTanks } from './vesselTankMeshes';
+import { hirondelleTanks } from './launchTanks';
 import { mirror, paint as p, shipBuilder, sideName, sides, type Point, type Station } from './shipBuilder';
 
 // HIRONDELLE DE LA MANCHE. Dimensions and deck arrangement from the two
@@ -138,5 +140,6 @@ export function buildShip(): Group {
   hullAndCollar(b);
   cabin(b);
   fittings(b);
+  addVesselTanks(b.ship, hirondelleTanks);
   return b.ship;
 }

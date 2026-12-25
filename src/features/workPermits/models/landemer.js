@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { buildLsaModel } from '../../lsa/buildLsaModel';
 import DATA from './landemer.json';
+import { landemerTanks } from './landemerTanks';
+import { addVesselTanks } from './vesselTankMeshes';
 import extinguishers from './landemerSafety.json';
 // Géométrie adaptée de landemer-permis-3d.html. Coordonnées locales en mètres.
 
@@ -782,17 +784,33 @@ function buildFurniture(M) {
     }
     PART('Barre de liaison de gouverne', 'Gouverne', 'below');
     cyl(M, .046, 2.5, 1.01, .26, 0, g, M.steel, 10, 'z');
-    PART('Local de barre (réservoir)', 'Machines', 'below');
-    rb(g, M.item, .03, .65, -.79, .79, -.22, .06);
   }
   return G;
 }
 
 /* ───────────────────────── tracés du plan posés sur le pont ───────────────────────── */
+// Le tracé d’origine dépasse du tableau arrière et les croix des soutes
+// débordent du bordé. Leurs volumes dédiés remplacent ces seules marques.
+function oldTankMark(a) {
+  if (a.length !== 4) return false;
+  const [x0, z0, x1, z1] = a;
+  const aft = Math.min(x0, x1) >= -.56 && Math.max(x0, x1) <= .66 &&
+    Math.max(Math.abs(z0), Math.abs(z1)) <= .84;
+  const wing = Math.min(x0, x1) > 9.44 && Math.max(x0, x1) < 11.32 &&
+    Math.abs(x0 - x1) > 1.8 && Math.abs(z0 - z1) > 1 && Math.abs(z0 + z1) > 5;
+  return aft || wing;
+}
+
 function buildLinework(level, yFn, color) {
   const g = new PartGroup(), pos = [], hv = [], D = DATA.levels[level];
-  const push = (arr, a, extra) => { for (let i = 0; i + 3 < a.length; i += 2) { const x1 = a[i], z1 = a[i + 1], x2 = a[i + 2], z2 = a[i + 3]; arr.push(x1, yFn(x1) + 0.012 + extra, z1, x2, yFn(x2) + 0.012 + extra, z2); } };
-  D.lines.forEach(a => push(pos, a, 0)); D.heavy.forEach(a => push(hv, a, 0.004));
+  const push = (arr, a, extra) => {
+    if (level === 'below' && oldTankMark(a)) return;
+    for (let i = 0; i + 3 < a.length; i += 2) {
+      const x1 = a[i], z1 = a[i + 1], x2 = a[i + 2], z2 = a[i + 3];
+      arr.push(x1, yFn(x1) + .012 + extra, z1, x2, yFn(x2) + .012 + extra, z2);
+    }
+  };
+  D.lines.forEach(a => push(pos, a, 0)); D.heavy.forEach(a => push(hv, a, .004));
   const mk = (arr, col, op) => { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); return new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: C(col), transparent: op < 1, opacity: op })); };
   const l1 = mk(pos, color, 0.55), l2 = mk(hv, 0x0f2a47, 1); g.add(l1, l2); g.userData.mats = [l1.material, l2.material]; return g;
 }
@@ -800,8 +818,18 @@ function buildLinework(level, yFn, color) {
 /* ───────────────────────── cloisons (traits épais des plans) ───────────────────────── */
 function buildBulkheads(M, level) {
   const g = new PartGroup(), H = DATA.levels[level].heavy;
-  if (level === 'below') H.filter(a => a.length / 2 <= 30 && !a.every((v, i) => i % 2 === 0 || Math.abs(v) > 2.7)).map(a => a.map((v, i) => { if (i % 2 === 0) return v; const lim = Math.max(halfWidthAt(a[i - 1], floorY(a[i - 1]) + 0.3) - 0.04, 0.2); return Math.sign(v) * Math.min(Math.abs(v), lim); })).forEach((a, wi) => { PART('Cloison structurelle (plan) n°' + (wi + 1), 'Cloisons', 'below'); wall(a, x => floorY(x) + 0.02, x => deckY(x) - 0.04, 0.05, M.wall, g); });
-
+  if (level !== 'below') return g;
+  H.filter(a => a.length / 2 <= 30 && !a.every((v, i) => i % 2 === 0 || Math.abs(v) > 2.7)).forEach((a, wi) => {
+    // Conserver la numérotation des autres cloisons pour les permis existants.
+    if (oldTankMark(a)) return;
+    const points = a.map((v, i) => {
+      if (i % 2 === 0) return v;
+      const lim = Math.max(halfWidthAt(a[i - 1], floorY(a[i - 1]) + .3) - .04, .2);
+      return Math.sign(v) * Math.min(Math.abs(v), lim);
+    });
+    PART('Cloison structurelle (plan) n°' + (wi + 1), 'Cloisons', 'below');
+    wall(points, x => floorY(x) + .02, x => deckY(x) - .04, .05, M.wall, g);
+  });
   return g;
 }
 /* ───────────────────────── équipements du Safety Plan (Damen Stan Tug 1906, dessin 570-00-001 rév. B) ───────────────────────── */
@@ -1011,5 +1039,6 @@ export function buildShip() {
 
   ship.add(buildDecals(M));
   CUR = null;
+  addVesselTanks(ship, landemerTanks);
   return ship;
 }

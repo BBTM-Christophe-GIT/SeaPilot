@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- Les générateurs des plans fournis partagent des primitives de dessin. */
 import * as THREE from 'three';
 import extinguishers from './suroitSafety.json';
+import { suroitTanks } from './suroitTanks';
+import { addVesselTanks } from './vesselTankMeshes';
 // Géométrie adaptée de suroit-permis-3d.html. Coordonnées locales en mètres.
 
 const WL = 1.3;                                                           // ligne de flottaison (m au-dessus de la ligne de base)
@@ -438,13 +440,15 @@ function buildCrane(M) {
 
 /* ───────────────────────── sous-pont principal : peak arrière, citernes, salle des machines, local équipage, peak avant ───────────────────────── */
 function buildBelow(M) {
-  const g = new PartGroup(), F = 0.62, H = Y_MAIN - 0.05, TK = clipMat(M, M.glass, 0x3b82c4, { opacity: 0.2, transparent: true, depthWrite: false, side: THREE.DoubleSide }), TF = clipMat(M, M.glass, 0xd09a2a, { opacity: 0.22, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-  const hw = (x) => hbAt(x, 1.0) - 0.03;
-  const bulk = (x, name) => { PART(name, 'Structure', 'below'); const w = hw(x); box(M, 0.07, H - F, 2 * w, x, F, 0, g, M.wallLo); };
-  bulk(1.46, 'Cloison étanche n°1 (peak arrière)'); bulk(3.73, 'Cloison étanche n°2 (avant des citernes arrière)'); bulk(9.2, 'Cloison étanche n°3 (avant de la salle des machines)'); bulk(15.4, 'Cloison étanche n°4 (cloison de collision)');
-  const tank = (name, x0, x1, z0, z1, mat, y0, y1) => { PART(name, 'Citernes', 'below'); const m = box(M, x1 - x0, (y1 || 2.2) - (y0 || F), z1 - z0, (x0 + x1) / 2, y0 || F, (z0 + z1) / 2, g, mat || TK); m.castShadow = false; };
-  tank('Citerne de ballast 7,0 m³ (bâbord)', 1.5, 3.7, -3.55, -2.3); tank('Citerne de ballast 7,0 m³ (tribord)', 1.5, 3.7, 2.3, 3.55); tank('Citerne d’eau douce 14,8 m³', 1.5, 3.7, -1.4, 1.4);
-  tank('Citerne de gazole 7,5 m³', 9.27, 10.1, -1.5, 2.6, TF); tank('Citerne de gazole cargo 18,8 m³', 10.15, 12.7, -1.5, 2.6, TF); tank('Peak avant — ballast 9,0 m³', 15.45, 17.1, -2.3, 2.3, TK, F, 1.8);
+  const g = new PartGroup(), F = 0.62, H = Y_MAIN - 0.05;
+  // Damen 518503, plan des caisses et ligne de base (p. 8 et 10), couples 1, 3, 7 et 13.
+  const bulk = (x, name) => {
+    PART(name, 'Structure', 'below');
+    const base = Math.max(F, keelY(x) + 0.04);
+    box(M, 0.07, H - base, 2 * (hbAt(x, base) - 0.03), x, base, 0, g, M.wallLo);
+  };
+  bulk(1.5, 'Cloison étanche n°1 (peak arrière)'); bulk(3.75, 'Cloison étanche n°2 (avant des citernes arrière)');
+  bulk(9.25, 'Cloison étanche n°3 (avant de la salle des machines)'); bulk(16.75, 'Cloison étanche n°4 (cloison de collision)');
   PART('Puits à chaînes', 'Structure', 'below'); box(M, 1.1, 1.3, 0.55, 16.0, F, -3.3, g, M.wallLo);
   // salle des machines : moteurs principaux, groupe électrogène, lignes d’arbre, silencieux
   const eng = (nm, x, z, gen) => { PART(nm, 'Machine', 'below'); box(M, 1.7, 0.3, 0.95, x + 0.85, F, z, g, M.steel); box(M, 1.6, 0.85, 0.8, x + 0.85, F + 0.3, z, g, M.engineB);
@@ -455,12 +459,9 @@ function buildBelow(M) {
   [-1, 1].forEach(sd => { PART('Ligne d’arbre ' + (sd < 0 ? 'bâbord' : 'tribord'), 'Propulsion', 'below'); cyl(M, 0.07, 3.5, 1.55, 0.95, sd * 1.95, g, M.steel, 12, 'x').position.x = 3.3; [2.2, 3.1, 4.2].forEach(x => box(M, 0.14, 0.3, 0.3, x, 0.7, sd * 1.95, g, M.engineB)); });
   PART('Silencieux d’échappement bâbord', 'Machine', 'below'); { cyl(M, 0.26, 2.3, 4.45, 1.55, -1.65, g, M.engineB, 22, 'z'); [-0.7, 0.7].forEach(d => box(M, 0.12, 0.9, 0.12, 4.45, F, -1.65 + d, g, M.steel)); tube(M, [5.3, F + 1.2, -2.0], [4.6, 1.7, -2.4], 0.07, M.pipe, g, 10); }
   PART('Silencieux d’échappement tribord', 'Machine', 'below'); { cyl(M, 0.27, 2.0, 4.1, 1.55, 1.1, g, M.engineB, 22, 'z'); [-0.6, 0.6].forEach(d => box(M, 0.12, 0.9, 0.12, 4.1, F, 1.1 + d, g, M.steel)); tube(M, [5.3, F + 1.2, 1.9], [4.4, 1.7, 1.9], 0.07, M.pipe, g, 10); }
-  PART('Réservoir d’huile hydraulique 0,6 m³', 'Machine', 'below'); box(M, 1.0, 0.6, 0.4, 8.5, F, -3.5, g, M.engineB);
-  PART('Caisse à eaux usées 0,9 m³', 'Machine', 'below'); box(M, 1.1, 0.6, 0.4, 5.8, F, -3.55, g, M.engineB);
   PART('Pompe de cale & circuit d’assèchement', 'Machine', 'below'); { box(M, 0.5, 0.3, 0.3, 7.0, F, 1.3, g, M.engine); cyl(M, 0.11, 0.4, 7.0, F + 0.3, 1.3, g, M.dark, 14); box(M, 0.3, 0.45, 0.25, 7.6, F, 1.5, g, M.engineB); tube(M, [7.0, F + 0.15, 1.3], [8.5, F + 0.15, 1.3], 0.04, M.pipe, g, 8); }
   PART('Pompe d’incendie 25 m³/h', 'Machine', 'below'); { box(M, 0.55, 0.3, 0.35, 6.95, F, 2.9, g, M.engine); cyl(M, 0.14, 0.45, 7.2, F + 0.3, 2.9, g, M.red, 16); }
   PART('Coffre à batteries', 'Machine', 'below'); box(M, 0.9, 0.4, 0.5, 4.6, F, 3.35, g, M.dark);
-  PART('Caisse d’huile sale 0,9 m³', 'Machine', 'below'); box(M, 0.6, 0.5, 0.4, 3.0, F, 3.3, g, M.engineB);
   PART('Générateur de gaz inerte / tableau principal', 'Machine', 'below'); box(M, 0.5, 1.4, 1.1, 8.85, F, 1.2, g, M.wall);
   // local équipage 4 couchettes
   PART('Local équipage (cloisons)', 'Aménagements', 'below'); { const z0 = -3.5, z1 = -1.73; wallSeg(g, M.wall, [10.2, z0], [14.75, z0], F, H, 0.06, []); wallSeg(g, M.wall, [10.2, z1], [14.75, z1], F, H, 0.06, [[1.7, 2.4, F, F + 1.9]]); wallSeg(g, M.wall, [10.2, z0], [10.2, z1], F, H, 0.06, [[0.6, 1.3, F, F + 1.9]]); wallSeg(g, M.wall, [14.75, z0], [14.75, z1], F, H, 0.06, []); }
@@ -619,5 +620,6 @@ export function buildShip() {
 
   ship.add(buildDecals(M));
   CUR = null;
+  addVesselTanks(ship, suroitTanks);
   return ship;
 }
