@@ -4,7 +4,8 @@ import { VesselPlan } from '../workPermits/VesselPlan';
 import type { ShipHit, ShipPlacement } from '../workPermits/vesselPlans';
 import { rozelExtinguishers } from '../workPermits/models/rozelSafety';
 import { fleetCatalogName } from '../fleet/fleetDisplay';
-import type { LsaItem, LsaCatalog } from './lsaModel';
+import type { LsaCatalog } from './lsaModel';
+import type { PlanEntry } from './lsaCabinets';
 import { itemModel, lsaObjects } from './lsaEquipment';
 import { lsaModels } from './lsaModels';
 import { exteriorOnly } from '../workPermits/vesselPlans';
@@ -13,12 +14,12 @@ import { findLsaTarget, focusName, lsaPlans, sameLsaFocus, type LsaLocation } fr
 interface Props {
   catalog?: LsaCatalog;
   vessel: string;
-  items: LsaItem[];
+  items: PlanEntry[];
   locations: Map<number, LsaLocation>;
   initial: { id: number; index: number };
   onClose: () => void;
   onOpenItem: (id: number) => void;
-  onSave?: (item: LsaItem, slot: string, position: ShipPlacement | null) => Promise<void>;
+  onSave?: (item: PlanEntry, slot: string, position: ShipPlacement | null) => Promise<void>;
 }
 
 const scopeLabel = { equipment: 'Équipement identifié', room: 'Zone indiquée', group: 'Repères du groupe' };
@@ -40,7 +41,7 @@ export function LsaPlanDialog({ vessel, items, locations, initial, onClose, onOp
     placing && candidate ? { ...selection, hit: candidate } : undefined), [items, locations, catalog, placing, candidate, selection]);
   if (!item) return null;
   const name = fleetCatalogName(vessel);
-  const related = focus ? items.filter(row => locations.get(row.id)?.targets.some(t => sameLsaFocus(t, focus))) : [];
+  const related = focus ? items.filter(row => !row.cabinet && locations.get(row.id)?.targets.some(t => sameLsaFocus(t, focus))) : [];
   const slot = location?.extinguisherSlots ? 'ext-' + location.extinguisherSlots[selection.index] : 'item';
   const manual = !!focus && 'height' in focus;
   const select = (id: number, index: number) => {
@@ -69,13 +70,13 @@ export function LsaPlanDialog({ vessel, items, locations, initial, onClose, onOp
         onClick={() => void save()}>{busy ? 'Enregistrement…' : placing ? 'Enregistrer la position' : 'Confirmer le retrait'}</button>
     </> : <>
       <button type="button" className="secondary-button" onClick={onClose}>Fermer</button>
-      <button type="button" className="primary-button" disabled={!!message} onClick={() => onOpenItem(item.id)}>Voir la fiche</button>
+      {!item.cabinet && <button type="button" className="primary-button" disabled={!!message} onClick={() => onOpenItem(item.id)}>Voir la fiche</button>}
     </>}>
     <div className="lsa-plan">
-      <label>Matériel du registre
+      <label>Matériel du registre{items.some(row => row.cabinet) && ' et du plan'}
         <select value={item.id} disabled={editing} onChange={event => select(Number(event.target.value), 0)}>
           {items.filter(row => onSave || locations.has(row.id)).map(row => <option key={row.id} value={row.id}>
-            {row.document_title || row.title} · #{row.id}{!locations.has(row.id) && ' · À placer'}
+            {row.document_title || row.title} · {row.cabinet ? 'Plan G2' : '#' + row.id}{!locations.has(row.id) && ' · À placer'}
           </option>)}
         </select>
       </label>

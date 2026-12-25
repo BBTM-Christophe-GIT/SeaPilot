@@ -11,6 +11,9 @@ describe('Catalogue des modèles LSA', () => {
       expect(lookup(entry + ' - 01'), entry).not.toBe('unknown');
     }
     expect(lookup('HRU EPIRB')).toBe('epirbRelease');
+    expect(lookup('HRU EPIRB - Ocean Signal - HR1E')).toBe('epirbRelease');
+    expect(lookup('Largueur hydrostatique de radeau')).toBe('release');
+    expect(lookup('Coffret incendie')).toBe('fireCabinet');
     expect(lookup('Feu à retournement')).toBe('light');
     expect(lookup('Fusée du lance amarre')).toBe('lineRocket');
     expect(lookup('Extincteurs - 02', '2 kg CO₂')).toBe('co2Small');
@@ -26,6 +29,15 @@ describe('Catalogue des modèles LSA', () => {
     expect(name).toBe(lsaModels[kind]);
     const bounds = geometry.boundingBox!;
     const size = bounds.getSize(new Vector3());
+    if (kind === 'epirbRelease') {
+      expect(size.x).toBeGreaterThan(size.y * 1.3);
+      expect(size.z).toBeLessThan(size.y);
+    }
+    if (kind === 'fireCabinet') {
+      expect(size.x).toBeCloseTo(.48, 3);
+      expect(size.y).toBeCloseTo(.58, 3);
+      expect(size.z).toBeCloseTo(.20, 3);
+    }
     for (const value of size.toArray()) {
       expect(value).toBeGreaterThan(0);
       expect(value).toBeLessThan(3);

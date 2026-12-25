@@ -81,4 +81,80 @@ as $$
     end from site), array[]::text[]);
 $$;
 
+-- The two G2 hose stations predate the register. Store overrides separately
+-- from certificates so moving a cabinet never creates a regulatory record.
+create table public.lsa_plan_cabinets (
+  vessel_id bigint not null references public.vessels(id) on delete cascade,
+  cabinet text not null check (cabinet in ('main','below')),
+  company_id bigint not null references public.companies(id),
+  placement jsonb,
+  updated_at timestamptz not null default clock_timestamp(),
+  primary key (vessel_id,cabinet)
+);
+create index lsa_plan_cabinets_company_idx on public.lsa_plan_cabinets(company_id);
+alter table public.lsa_plan_cabinets enable row level security;
+revoke all on table public.lsa_plan_cabinets from public, anon, authenticated;
+grant select on table public.lsa_plan_cabinets to authenticated;
+create policy lsa_plan_cabinets_read on public.lsa_plan_cabinets for select to authenticated
+  using (company_id = (select public.current_planning_company_id()) and private.lsa_can_add_item(vessel_id));
+
+create function private.save_lsa_cabinet_position(
+  p_vessel_id bigint, p_cabinet text, p_expected_updated_at timestamptz, p_position jsonb
+) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  company bigint := public.current_planning_company_id();
+  point jsonb;
+  saved public.lsa_plan_cabinets;
+begin
+  if auth.uid() is null or not coalesce(public.has_company_role(company, array['admin']), false)
+     or not coalesce(private.can_access_lsa_vessel(company, p_vessel_id), false)
+     or not exists (select 1 from public.vessels v where v.id=p_vessel_id and v.company_id=company
+       and upper(trim(v.name)) = 'LANDEMER') then
+    raise exception 'Seul un administrateur autorisé peut déplacer ce coffret.' using errcode = '42501';
+  end if;
+  if p_cabinet is null or p_cabinet not in ('main','below') then
+    raise exception 'Coffret inconnu.' using errcode = '22023';
+  end if;
+  if p_position is not null then
+    if not coalesce(jsonb_typeof(p_position)='object'
+      and p_position->>'deck' in ('main','top','below')
+      and jsonb_typeof(p_position->'part')='string' and length(trim(p_position->>'part')) between 1 and 200
+      and jsonb_typeof(p_position->'x')='number' and jsonb_typeof(p_position->'y')='number'
+      and jsonb_typeof(p_position->'height')='number', false) then
+      raise exception 'Pont ou position de coffret invalide.' using errcode = '22023';
+    end if;
+    if (p_position->>'x')::numeric not between 0 and 1 or (p_position->>'y')::numeric not between 0 and 1
+       or (p_position->>'height')::numeric not between -5 and 30 then
+      raise exception 'Position hors du plan.' using errcode = '22023';
+    end if;
+    point := jsonb_build_object('deck',p_position->'deck','part',p_position->'part',
+      'x',p_position->'x','y',p_position->'y','height',p_position->'height');
+  end if;
+  -- Null revision is valid only on the first placement. Keep the revision
+  -- after a reset to prevent a stale tab from recreating an old override.
+  if p_expected_updated_at is null and point is not null then
+    insert into public.lsa_plan_cabinets (company_id,vessel_id,cabinet,placement)
+      values (company,p_vessel_id,p_cabinet,point)
+      on conflict (vessel_id,cabinet) do nothing returning * into saved;
+  else
+    update public.lsa_plan_cabinets c set placement=point, updated_at=clock_timestamp()
+      where c.company_id=company and c.vessel_id=p_vessel_id and c.cabinet=p_cabinet
+        and c.updated_at=p_expected_updated_at returning * into saved;
+  end if;
+  if saved.updated_at is null then
+    raise exception 'Coffret modifié. Rechargez le registre.' using errcode = '40001';
+  end if;
+  return to_jsonb(saved)-'company_id';
+end;
+$$;
+create function public.save_lsa_cabinet_position(
+  p_vessel_id bigint, p_cabinet text, p_expected_updated_at timestamptz, p_position jsonb
+) returns jsonb language sql security invoker set search_path = '' as $$
+  select private.save_lsa_cabinet_position(p_vessel_id, p_cabinet, p_expected_updated_at, p_position);
+$$;
+revoke all on function private.save_lsa_cabinet_position(bigint,text,timestamptz,jsonb),
+  public.save_lsa_cabinet_position(bigint,text,timestamptz,jsonb) from public, anon, authenticated;
+grant execute on function private.save_lsa_cabinet_position(bigint,text,timestamptz,jsonb),
+  public.save_lsa_cabinet_position(bigint,text,timestamptz,jsonb) to authenticated;
+
 notify pgrst, 'reload schema';

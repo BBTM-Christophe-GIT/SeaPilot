@@ -8,7 +8,7 @@ export const lsaModels = {
   fixed: 'Extinction fixe · 2 bouteilles', breathing: 'Appareil respiratoire isolant',
   fireSuit: 'Équipement de pompier', escape: 'Appareil respiratoire d’évacuation · EEBD',
   epirb: 'Balise de détresse · EPIRB', sart: 'Transpondeur · SART', battery: 'Batterie de VHF',
-  epirbRelease: 'Largueur de balise · HRU', release: 'Largueur hydrostatique de radeau',
+  epirbRelease: 'Largueur de balise · HRU HR1E', release: 'Largueur hydrostatique de radeau',
   raft: 'Radeau en conteneur', buoy: 'Bouée couronne', light: 'Feu à retournement',
   jacket: 'Brassière SOLAS', litJacket: 'Brassière SOLAS avec lampe', vest: 'VFI gonflable · 150 N',
   vest250: 'VFI gonflable · 250 N', vest275: 'VFI gonflable · 275 N', vest300: 'VFI gonflable · 300 N',
@@ -16,7 +16,9 @@ export const lsaModels = {
   blanket: 'Couverture de survie', thermal: 'Sac de protection thermique',
   rocket: 'Fusée à parachute', flare: 'Feu à main', smoke: 'Fumigène flottant',
   thrower: 'Lance-amarre', lineRocket: 'Fusée de lance-amarre', book: 'Bloc Marine',
-  portable: 'Extincteur portatif · type à préciser', unknown: 'Matériel à identifier',
+  portable: 'Extincteur portatif · type à préciser',
+  fireCabinet: 'Coffret incendie · manche, lance et clé tricoise',
+  unknown: 'Matériel à identifier',
 } as const;
 export type LsaModel = keyof typeof lsaModels;
 export const modelKeys = (Object.keys(lsaModels) as LsaModel[]).filter(key => key !== 'unknown');
@@ -39,6 +41,7 @@ export function lsaModelFor(item: Pick<LsaItem, 'title' | 'document_title' | 'mo
   const label = fold(designation || item.document_title || item.title).replace(/ \d+$/, '');
   if (/^extincteurs?\b/.test(label)) return extinguisherModel(item.model || '');
   if (/^extinction fixe/.test(label)) return 'fixed';
+  if (/^(coffret (a |d )?incendie|manche (a |d )?incendie avec lance)\b/.test(label)) return 'fireCabinet';
   if (/^hru epirb/.test(label)) return 'epirbRelease';
   if (/^(largueur hydrostatique|hru)/.test(label)) return 'release';
   if (/^epirb\b/.test(label)) return 'epirb';

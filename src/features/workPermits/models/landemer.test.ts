@@ -1,4 +1,4 @@
-import { Box3, LatheGeometry, type Mesh, Raycaster, Vector3 } from 'three';
+import { Box3, LatheGeometry, type Mesh, MeshStandardMaterial, Raycaster, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as landemer from './landemer.js';
 import { shipTestScene } from './shipTestScene';
@@ -8,6 +8,48 @@ describe('LANDEMER, implantation Damen 6105', () => {
   let fromAbove: ReturnType<typeof shipTestScene>['fromAbove'];
   beforeAll(() => { ({ meshes, fromAbove } = shipTestScene(landemer)); });
   const part = (name: string) => meshes.filter(m => m.userData.part?.name === name);
+
+  it('place la console contre la cloison avant et toutes les commandes devant le fauteuil', () => {
+    const chair = new Box3();
+    for (const mesh of part('Fauteuil du pilote')) chair.expandByObject(mesh);
+    expect(chair.isEmpty()).toBe(false);
+    const wall = part('Murs de la timonerie').find(mesh => Math.abs(mesh.position.x - 15) < .001)!;
+    const innerFace = new Box3().setFromObject(wall).min.x;
+    for (const name of ['Console de conduite bâbord', 'Console de conduite tribord', 'Pupitre central']) {
+      const bounds = new Box3();
+      for (const mesh of part(name)) bounds.expandByObject(mesh);
+      expect(bounds.min.x).toBeGreaterThan(chair.max.x);
+      expect(bounds.max.x).toBeCloseTo(innerFace);
+    }
+    const controls = meshes.filter(m => m.userData.part?.cat === 'Timonerie – écrans & commandes');
+    const screens = controls.filter(m => m.geometry.type === 'PlaneGeometry');
+    expect(screens).toHaveLength(6);
+    const cut = landemer.levels.find(l => l.key === 'main')!.cut;
+    for (const m of controls) {
+      const bounds = new Box3().setFromObject(m);
+      expect(bounds.min.x).toBeGreaterThan(chair.max.x);
+      expect(bounds.max.x).toBeLessThan(innerFace);
+      expect(bounds.max.y).toBeLessThan(cut);
+    }
+    expect(fromAbove(13, 0, 'main')?.name).toBe('Fauteuil du pilote');
+    expect(fromAbove(14.03, 0, 'main')?.name).toBe('Pupitre central');
+  });
+
+  it.each([
+    ['pont', 'main', (830 - 247) / 67.8 - .05, 2, (907 - 783) / 67.8, 0],
+    ['salle des machines', 'below', (803 - 247) / 67.8, -.16, (1618 - 1443) / 67.8, Math.PI],
+  ] as const)('conserve le coffret sans pied au repère de la manche du %s', (where, deck, x, y, z, yaw) => {
+    const name = 'Manche à incendie avec lance (' + where + ')';
+    const items = part(name);
+    expect(items.map(m => m.geometry.type)).toEqual(['BufferGeometry', 'PlaneGeometry']);
+    const [cabinet, sign] = items;
+    const bounds = new Box3().setFromObject(cabinet);
+    expect(cabinet.geometry.getAttribute('color')).toBeDefined();
+    expect(cabinet.rotation.y).toBeCloseTo(yaw);
+    expect(bounds.getCenter(new Vector3()).distanceTo(new Vector3(x, y, z))).toBeCloseTo(0, 5);
+    expect(sign.position.y).toBeGreaterThan(bounds.max.y);
+    expect(fromAbove(x, z, deck)).toMatchObject({ name, deck });
+  });
 
   it.each([['bâbord', -1.25], ['tribord', 1.25]] as const)(
     'aligne la tuyère et le safran %s sur une même ligne longitudinale',
@@ -45,6 +87,14 @@ describe('LANDEMER, implantation Damen 6105', () => {
       expect(tilt).toBeLessThan(.99);
     }
     const pulley = part('Poulie du portique').find(m => m.geometry.type === 'CylinderGeometry')!;
+    const gantry = part('Portique de nivelage (configuration de travail)');
+    const beam = gantry.find(m => m.geometry.type === 'BoxGeometry' && m.position.x < 0)!;
+    expect(beam.material).toBeInstanceOf(MeshStandardMaterial);
+    const black = (beam.material as MeshStandardMaterial).color;
+    expect(Math.max(black.r, black.g, black.b)).toBeLessThan(.02);
+    const legs = gantry.filter(m => m.geometry.type === 'CylinderGeometry' && m.position.y > 2);
+    expect(legs.length).toBeGreaterThanOrEqual(4);
+    expect(legs.every(m => m.material === beam.material)).toBe(true);
     const centre = pulley.getWorldPosition(new Vector3());
     expect(centre.x).toBeLessThan(0);
     expect(centre.z).toBeCloseTo(0);

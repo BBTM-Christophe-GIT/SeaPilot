@@ -1,10 +1,11 @@
 import type * as THREE from 'three';
+import { buildLsaModel } from '../../lsa/buildLsaModel';
 import { mirror, paint as p, shipBuilder, sideName, sides, type PlanPoint, type Point, type Station } from './shipBuilder';
 
 // Socarenam, plan d'ensemble 105 A. The 22 × 7.48 m outline and longitudinal
 // arrangement come from the supplied views. The keel is the vertical datum.
-// Local heights and machinery shapes are approximate. No safety inventory
-// is inferred from this general arrangement.
+// Local heights and machinery shapes are approximate. Fire equipment is
+// drawn separately from the annotated H&T survey, not from plan 105 A.
 export const levels = [
   { key: 'top', label: 'Toit de la timonerie', y: 4, cut: 8.2 },
   { key: 'main', label: 'Pont principal et timonerie', y: 2, cut: 3.78 },
@@ -138,12 +139,96 @@ function belowDeck({ select, plate, box, wall, bar, cylinder, engine }: Builder)
   plate(p.room, mirror([[17.03, 2.85], [18.47, 2.55], [19.56, 2.16]]), 0.35, 0.07);
   wall(p.ivory, [17.04, -2.95], [17.04, 2.95], 0.39, 1.59);
   wall(p.ivory, [19.55, -2.15], [19.55, 2.15], 0.43, 1.52);
-  box(0x76a1b5, [18.27, 0.43, -1.19], [2.28, 1.19, 1.84]);
+  // Leave the ladder landing at frame 34 clear of the tank.
+  box(0x76a1b5, [18.43, 0.43, -1.19], [1.96, 1.19, 1.84]);
   select('below', 'Peak avant');
   plate(p.floor, mirror([[19.61, 2.05], [20.39, 1.77], [21.51, 0.65]]), 0.87, 0.05);
 }
 
-function workingDeck({ select, box, bar, cylinder, ring, hatch, bollards }: Builder) {
+// Hydro Armor type 18. The general arrangement shows the outreach, whereas
+// the photographs on pp. 15 and 193 of the 2016 survey show the stowed arm.
+function stowedCrane({ select, cylinder, bar, box }: Builder) {
+  select('main', 'Grue et flèche articulée', 'Levage');
+  cylinder(p.dark, [9.48, 2, 0], 0.47, 0.085);
+  cylinder(p.gold, [9.48, 2.085, 0], 0.45, 0.062);
+  cylinder(p.steel, [9.48, 2.147, 0], 0.44, 0.095);
+  cylinder(p.ivory, [9.48, 2.242, 0], 0.41, 0.36, 0.34);
+  const shoulder: Point = [9.48, 3.78, 0];
+  const elbow: Point = [6.36, 3.2, 0];
+  const tip: Point = [8.98, 2.78, 0];
+  bar(p.ivory, [9.48, 2.42, 0], shoulder, 0.23, 0.47);
+  bar(p.white, shoulder, [6.54, 3.4, 0], 0.185, 0.38);
+  bar(p.ivory, [6.58, 2.75, 0], [8.54, 2.78, 0], 0.145, 0.35);
+  bar(p.steel, [8.51, 2.78, 0], tip, 0.108, 0.24);
+  bar(p.white, [9.24, 2.37, 0], [9.03, 3.05, 0], 0.092);
+  bar(p.silver, [9.03, 3.05, 0], [8.85, 3.68, 0], 0.067);
+  bar(p.ivory, [8.55, 3.45, 0], [7.6, 3.36, 0], 0.09);
+  bar(p.silver, [7.6, 3.36, 0], [6.62, 3.26, 0], 0.057);
+  for (const s of sides) {
+    const z = 0.217 * s;
+    bar(p.ivory, [6.59, 3.44, z], [6.28, 3.21, z], 0.14, 0.056);
+    bar(p.white, [6.32, 3.2, z], [6.75, 2.76, z], 0.176, 0.058);
+    bar(p.ivory, [9.28, 2.47, z], [9.5, 3.78, z], 0.092, 0.07);
+  }
+  for (const [x, y] of [shoulder, elbow, [6.74, 2.76]]) {
+    bar(p.ivory, [x, y, -0.26], [x, y, 0.26], 0.192);
+    bar(p.steel, [x, y, -0.28], [x, y, 0.28], 0.078);
+    bar(p.silver, [x, y, -0.29], [x, y, 0.29], 0.042);
+  }
+  // Winch and the hydraulic hose loop below the knuckle.
+  box(p.dark, [6.81, 2.02, 0], [0.46, 0.08, 0.45]);
+  box(p.ivory, [6.81, 2.1, 0], [0.44, 0.53, 0.38]);
+  bar(p.steel, [6.81, 2.32, -0.25], [6.81, 2.32, 0.25], 0.19);
+  bar(p.white, [6.81, 2.32, -0.29], [6.81, 2.32, 0.29], 0.141);
+  const hose: PlanPoint[] = [
+    [9.5, 3.95], [8.22, 3.8], [7.9, 3.82], [7.71, 3.73], [6.49, 3.58],
+    [6.19, 3.39], [6.08, 3.12], [6.16, 2.84], [6.44, 2.71], [7.02, 2.75], [7.21, 2.66], [6.94, 2.36],
+  ];
+  for (let i = 1; i < hose.length; i++) bar(p.rubber, [...hose[i - 1], 0.25], [...hose[i], 0.25], 0.029);
+}
+
+// 105 A, deck projection: to starboard of the windlass, on frame 36.
+// Raised barrel and steering handles from the photographs, survey p. 15.
+function fireMonitor({ select, cylinder, bar, ring }: Builder) {
+  select('main', 'Lance avant', 'Pont');
+  const x = 18.1, z = 1.04;
+  cylinder(p.steel, [x, 2, z], 0.31, 0.059);
+  cylinder(p.ivory, [x, 2.059, z], 0.228, 0.71, 0.128);
+  for (const s of sides) {
+    bar(p.white, [x - 0.15, 2.1, z + s * 0.205], [x, 2.67, z + s * 0.104], 0.035);
+    bar(p.white, [x + 0.17, 2.1, z + s * 0.19], [x, 2.67, z + s * 0.104], 0.035);
+  }
+  cylinder(p.white, [x, 2.748, z], 0.187, 0.074);
+  cylinder(p.steel, [x, 2.822, z], 0.152, 0.036);
+  cylinder(p.ivory, [x, 2.858, z], 0.121, 0.183);
+  // The elbow turns the waterway into the horizontal trunnion.
+  bar(p.ivory, [x, 3, z], [x - 0.158, 3.17, z], 0.109);
+  bar(p.white, [x - 0.14, 3.15, z], [x - 0.14, 3.39, z], 0.108);
+  const pivot: Point = [x - 0.14, 3.36, z + 0.178];
+  bar(p.ivory, [pivot[0], pivot[1], z - 0.1], [pivot[0], pivot[1], z + 0.3], 0.13);
+  for (const dz of [-0.105, 0.069, 0.302]) {
+    bar(p.white, [pivot[0], pivot[1], z + dz - 0.02], [pivot[0], pivot[1], z + dz + 0.02], 0.151);
+  }
+  bar(p.steel, [pivot[0], pivot[1], z + 0.317], [pivot[0], pivot[1], z + 0.345], 0.065);
+  const angle = Math.PI / 4;
+  const along = (distance: number, offset = 0, drop = 0): Point =>
+    [pivot[0] + distance * Math.cos(angle), pivot[1] + distance * Math.sin(angle) - drop, pivot[2] + offset];
+  bar(p.ivory, along(-0.15), along(0.39), 0.098);
+  bar(p.steel, along(0.27), along(0.34), 0.109);
+  const centre = along(0.875);
+  cylinder(p.white, [centre[0], centre[1] - 0.495, centre[2]], 0.091, 0.99, 0.074).rotation.z = angle - Math.PI / 2;
+  bar(p.silver, along(1.36), along(1.415), 0.083);
+  bar(p.ivory, along(1.41), along(1.71), 0.055);
+  bar(p.dark, along(1.71), along(1.715), 0.043);
+  ring(p.silver, along(1.714), 0.049, 0.009).rotation.set(0, Math.PI / 2, angle, 'ZYX');
+  for (const s of sides) {
+    bar(p.steel, along(0.17), along(0.17, s * 0.24), 0.022);
+    bar(p.ivory, along(0.17, s * 0.24), along(-0.33, s * 0.24, -0.08), 0.022);
+    bar(p.dark, along(-0.33, s * 0.24, -0.08), along(-0.55, s * 0.24, -0.08), 0.029);
+  }
+}
+
+function workingDeck({ select, box, bar, hatch, bollards }: Builder) {
   select('main', 'Plage arrière');
   box(deck, [5.87, 2.01, 0], [6.53, 0.009, 6.43]);
   for (const x of [3.02, 6.15, 9.66]) box(0x75463b, [x, 2.021, 0], [0.038, 0.013, 6.68]);
@@ -157,29 +242,10 @@ function workingDeck({ select, box, bar, cylinder, ring, hatch, bollards }: Buil
   hatch([17.48, 2, 0], 0.87, 0.73);
   hatch([19.58, 2, -0.84], 0.71, 0.68);
 
-  select('main', 'Grue et flèche articulée', 'Levage');
-  cylinder(blue, [9.48, 2, 0], 0.64, 0.65);
-  cylinder(p.ivory, [9.48, 2.65, 0], 0.52, 1.06, 0.32);
-  bar(p.ivory, [9.48, 3.69, 0], [6.38, 4.65, 0], 0.227, 0.49);
-  bar(p.ivory, [6.38, 4.65, 0], [2.35, 3.68, 0], 0.148, 0.34);
-  bar(p.steel, [9.46, 3.24, 0], [7.26, 4.14, 0], 0.119);
-  bar(p.white, [9.46, 3.24, 0], [8.11, 3.79, 0], 0.151);
-  bar(p.steel, [6.17, 4.35, 0], [3.05, 3.65, 0], 0.067);
-  for (const [x, y] of [[9.46, 3.7], [6.38, 4.65], [2.35, 3.68]]) {
-    bar(p.ivory, [x, y, -0.26], [x, y, 0.26], 0.236);
-    bar(blue, [x, y, -0.28], [x, y, 0.28], 0.092);
-  }
-  bar(p.dark, [2.35, 3.68, 0], [2.35, 3.19, 0], 0.019);
-  ring(p.gold, [2.35, 3.13, 0], 0.095, 0.026);
-
   select('main', 'Guindeau et plage avant', 'Amarrage');
   box(blue, [19.13, 2, 0], [0.56, 0.37, 1.04]);
   bar(p.dark, [19.13, 2.52, -0.69], [19.13, 2.52, 0.69], 0.156);
   for (const s of sides) bar(p.silver, [19.13, 2.52, s * 0.31], [19.13, 2.52, s * 0.42], 0.283);
-  select('main', 'Lance avant', 'Pont');
-  cylinder(p.ivory, [17.9, 2, 0], 0.16, 1.26);
-  bar(p.ivory, [17.75, 3.3, 0], [20.13, 3.3, 0], 0.077);
-  bar(p.steel, [19.81, 3.3, 0], [20.18, 3.3, 0], 0.103);
 }
 
 const house = mirror([[10.43, 2.21], [15.79, 2.21], [16.7, 0.77]]);
@@ -192,8 +258,15 @@ function wheelhouse({ select, plate, wall, windows, box, cylinder, bar, strip }:
     wall(p.ivory, v, end, 2.07, 0.91);
     if (i === 0 || i === 4) {
       const s = Math.sign(v[1]);
-      wall(p.ivory, [10.43, s * 2.21], [13.54, s * 2.21], 2.98, 0.94);
-      windows([13.54, s * 2.21], [15.79, s * 2.21], 2.98, 0.79, 3);
+      if (s > 0) {
+        wall(p.ivory, [10.43, 2.21], [11.97, 2.21], 2.98, 0.94);
+        windows([11.97, 2.21], [14.37, 2.21], 2.98, 0.79, 3);
+        wall(p.ivory, [14.37, 2.21], [15.12, 2.21], 2.98, 0.94);
+        windows([15.12, 2.21], [15.79, 2.21], 2.98, 0.79, 1);
+      } else {
+        wall(p.ivory, [10.43, -2.21], [13.54, -2.21], 2.98, 0.94);
+        windows([13.54, -2.21], [15.79, -2.21], 2.98, 0.79, 3);
+      }
       strip(p.ivory, [[15.79, 2.98, s * 2.21], [15.79, 3.77, s * 2.21]],
         [[15.8, 2.98, s * 2.21], [16.05, 3.77, s * 2.21]]);
     } else if (i === 5) {
@@ -205,8 +278,10 @@ function wheelhouse({ select, plate, wall, windows, box, cylinder, bar, strip }:
   });
   for (const s of sides) {
     select('main', 'Porte ' + sideName(s), 'Accès');
-    box(0x995635, [12.97, 2.09, 2.269 * s], [0.75, 1.77, 0.045]);
-    box(p.glass, [12.97, 3.06, 2.294 * s], [0.55, 0.67, 0.025]);
+    // The starboard entrance is ahead of the mess partition (166 PL 52).
+    const doorX = s > 0 ? 14.745 : 12.97;
+    box(0x995635, [doorX, 2.09, 2.269 * s], [0.75, 1.77, 0.045]);
+    box(p.glass, [doorX, 3.06, 2.294 * s], [0.55, 0.67, 0.025]);
     for (let i = 0; i < 6; i++) box(p.steel, [11.58, 3.02 + i * 0.13, 2.27 * s], [0.58, 0.064, 0.048]);
     select('main', 'Pupitre ' + sideName(s), 'Passerelle');
     wall(p.dark, [15.68, 1.95 * s], [16.49, 0.68 * s], 2.05, 0.84, 0.37);
@@ -222,14 +297,54 @@ function wheelhouse({ select, plate, wall, windows, box, cylinder, bar, strip }:
     cylinder(p.rubber, [16.31, 3.14, s * 0.31], 0.06, 0.065);
   }
   select('main', 'Office et sanitaires', 'Emménagements');
-  for (const s of sides) {
-    wall(p.ivory, [10.45, s * 0.57], [13.18, s * 0.57], 2.05, 1.76);
-    wall(p.ivory, [11.19, s * 0.57], [11.19, s * 2.13], 2.05, 1.76);
-    wall(p.ivory, [13.18, s * 1.28], [13.18, s * 2.13], 2.05, 1.76);
+  // The fitted wheelhouse (166 PL 52 and survey p. 224) has its galley
+  // and banquette to starboard, beside the two portable extinguishers.
+  wall(p.ivory, [10.45, -1.36], [11.81, -1.36], 2.05, 1.76);
+  wall(p.ivory, [11.81, -2.13], [11.81, -0.84], 2.05, 1.76);
+  wall(p.ivory, [11.81, -0.84], [12.71, -0.84], 2.05, 1.76);
+  wall(p.ivory, [13.22, -1.52], [13.22, -2.13], 2.05, 1.76);
+  cylinder(p.white, [12.16, 2.08, -1.86], 0.229, 0.4);
+  box(p.steel, [11.46, 2.08, 1.37], [0.63, 0.88, 1.52]);
+  box(p.white, [11.46, 2.96, 1.37], [0.66, 0.057, 1.55]);
+  box(0x773b34, [13.25, 2.08, 1.94], [1.07, 0.44, 0.43]);
+  box(0x773b34, [13.25, 2.52, 2.11], [1.07, 0.36, 0.075]);
+  box(0x995635, [13.98, 2.08, 1.22], [0.1, 0.87, 1.81]);
+  box(0x995635, [13.24, 2.83, 1.14], [0.83, 0.056, 1.16]);
+  cylinder(p.steel, [13.24, 2.08, 1.14], 0.055, 0.75);
+}
+
+// H&T, Expertise 2018 pp. 20 and 196–202. The two projections have
+// different scales. Read each against its own frames and centreline.
+// The three remaining engine-room types cannot be assigned individually.
+const firePlan = [
+  { place: 'timonerie, cuisine', deck: 'main', at: [12.54, 2.07, 2.02], model: 'powder' },
+  { place: 'timonerie, cloison avant du carré', deck: 'main', at: [14.2, 2.07, 2.02], model: 'co2' },
+  { place: 'magasin arrière', deck: 'below', at: [5.06, 0.85, 3.23], model: 'largePowder' },
+  { place: 'machine, issue arrière', deck: 'below', at: [6.28, 0.34, 0.79], model: 'powder' },
+  { place: 'machine, pied de descente', deck: 'below', at: [11.69, 0.34, -2.32], model: 'powder' },
+  { place: 'machine, près de l’axe', deck: 'below', at: [12.6, 0.34, -0.2], model: 'portable' },
+  { place: 'machine, tribord', deck: 'below', at: [13.6, 0.96, 3.32], model: 'portable' },
+  { place: 'machine, avant tribord', deck: 'below', at: [16.74, 0.34, 2.58], model: 'portable' },
+  { place: 'magasin avant', deck: 'below', at: [17.22, 0.43, -0.92], model: 'powder' },
+] as const;
+
+function fireEquipment({ ship, select, box }: Builder) {
+  const templates = new Map<string, ReturnType<typeof buildLsaModel>>();
+  for (const { place, deck, at, model } of firePlan) {
+    const body = templates.get(model)?.clone() ?? buildLsaModel(model);
+    if (!templates.has(model)) templates.set(model, body);
+    body.name = 'Extincteur (plan 2018, ' + place + ')';
+    body.userData.part = { deck, name: body.name, cat: 'Sécurité incendie' };
+    const [x, y, z] = at;
+    body.position.set(x, y, z);
+    ship.add(body);
+    if (deck === 'below' && z > 3) {
+      // Outboard mounts above the turn of the bilge, clear of the hull.
+      select(deck, 'Support de l’extincteur (' + place + ')', 'Sécurité incendie');
+      box(p.steel, [x, y - 0.035, z + 0.03], [0.3, 0.035, 0.24]);
+      box(p.steel, [x, y, z + 0.12], [0.19, 0.37, 0.03]);
+    }
   }
-  cylinder(p.white, [11.56, 2.08, 1.15], 0.229, 0.4);
-  box(p.steel, [12.12, 2.08, -1.85], [1.82, 0.88, 0.52]);
-  box(p.white, [12.12, 2.96, -1.85], [1.86, 0.057, 0.56]);
 }
 
 function roofDeck({ select, plate, cylinder, bar, hatch, box, strip }: Builder) {
@@ -290,7 +405,10 @@ export function buildShip(): THREE.Group {
   structure(b);
   belowDeck(b);
   workingDeck(b);
+  stowedCrane(b);
+  fireMonitor(b);
   wheelhouse(b);
   roofDeck(b);
+  fireEquipment(b);
   return b.ship;
 }

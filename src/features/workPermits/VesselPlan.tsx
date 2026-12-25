@@ -21,12 +21,14 @@ interface Props {
   lockedKey?: string;
   onZones?: (zones: ExclusionZone[]) => void;
   focus?: ShipFocus;
+  identify?: boolean;
   placing?: boolean;
   onClearPlacement?: () => void;
   onInspect?: (point: ShipHit) => void;
 }
 
-export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, onUnavailable, onPoint, onZones, lockedKey, focus, onInspect, placing, onClearPlacement, equipment }: Props) {
+export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, onUnavailable, onPoint, onZones, lockedKey, focus, onInspect, placing, onClearPlacement, equipment, identify }: Props) {
+  const [partName, setPartName] = useState('');
   const canvas = useRef<HTMLCanvasElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const [scene, setScene] = useState<ReturnType<typeof createShipScene>>();
@@ -60,6 +62,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
     clearPlacement.current = onClearPlacement;
     pick.current = (point) => {
       setError('');
+      if (identify) { setPartName(point.name); return; }
       if (onInspect) { onInspect(point); return; }
       if (draft) {
         if (point.key !== key) setError('Placez tous les sommets sur le pont choisi.');
@@ -90,7 +93,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
     void Promise.all([loader(), import('./shipScene')]).then(([model, module]) => {
       if (disposed || !canvas.current) return;
       viewer = module.createShipScene(canvas.current, model, (point) => pick.current(point),
-        () => { clearPlacement.current?.(); setError('Cliquez sur une surface de la maquette.'); });
+        () => { clearPlacement.current?.(); setPartName(''); setError('Cliquez sur une surface de la maquette.'); });
       setLevels(model.levels);
       setScene(viewer);
     }).catch(() => { if (!disposed) setFailed(true); });
@@ -105,6 +108,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
   useEffect(() => { scene?.update(visible, elements.current, zones, draft ?? []); }, [scene, visible, zones, draft]);
 
   function clearSelection(nextLevel = level) {
+    setPartName('');
     onPrepare?.({ level: nextLevel });
     setError('');
   }
@@ -201,6 +205,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
     </div>
     <div className="work-permits-map-legend" aria-live="polite">
       {placing ? 'Choisissez le pont puis touchez la surface à repérer. Au clavier, utilisez les flèches et Entrée.' : focus ? scene && !target ? 'Repère introuvable sur cette maquette.' : 'Sélectionnez un autre équipement pour consulter ses fiches LSA. Faites glisser pour pivoter ou pincez pour zoomer.' : draft ? 'Cliquez sur le pont pour placer les sommets de la zone.' : <>
+        {identify && (partName ? <strong>{partName}. </strong> : 'Sélectionnez un élément pour l’identifier. ')}
         {hit && <strong>{hit.name}{hit.name !== deckLabel(hit.key) && ' · ' + deckLabel(hit.key)}. </strong>}
         {onPrepare ? hit ? 'Choisissez un type d’évènement ou « Nouveau permis » dans le ruban.'
           : 'Cliquez sur la maquette pour localiser un évènement ou des travaux.'
@@ -217,6 +222,10 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
         {' '}La visite du 23/09/2026 recense 8 extincteurs. Seuls 6 sont localisés sur le plan.
         Dans l’atelier, la position d’un appareil à poudre de 6 kg et d’un CO₂ de 2 kg reste à confirmer.
         Le manuel et les plans divergent sur le pont des radeaux et de la bouée arrière.
+      </>}
+      {fleetCatalogName(name) === 'ILE DE FRANCE' && <>
+        {' '}Les neuf extincteurs reprennent le plan de 2018. Trois appareils en salle des machines
+        ont un type à confirmer. Vérifiez les emplacements actuels à bord.
       </>}
     </p>}
     {visible.some((pin) => pin.approximate) && <p className="work-permits-map-legend">

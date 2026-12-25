@@ -119,7 +119,104 @@ export function buildLsaModel(kind: LsaModel) {
     strap(0,.939,.126,.462,.056);
     if(fire)box(yellow,0,1.032,.128,.455,.035,.01);
   }
+  function disc(color: number, x: number, y: number, z: number, radius: number, thickness: number) {
+    add(new T.CylinderGeometry(radius, radius, thickness, 36).rotateX(half), color, x, y, z);
+  }
+  function beaconRelease() {
+    // Ocean Signal HR1E (701S-00608), front towards +Z. The curved wing
+    // retains the beacon, separate from the spring and the locking pin.
+    const polymer = 0x202126, rim = 0x101217, metal = 0xb8afa0;
+    const wing = new T.Shape();
+    wing.moveTo(.002, -.031);
+    wing.lineTo(-.044, -.031);
+    wing.bezierCurveTo(-.059,-.031,-.084,-.037,-.092,-.036);
+    wing.bezierCurveTo(-.094,-.033,-.086,-.013,-.081,-.010);
+    wing.bezierCurveTo(-.067,-.007,-.065,.003,-.065,.017);
+    wing.quadraticCurveTo(-.066,.026,-.058,.026);
+    wing.lineTo(.001,.026);
+    wing.closePath();
+    const shell = new T.ExtrudeGeometry(wing, {depth:.0026, bevelSize:.0007,bevelThickness:.0008,bevelSegments:2});
+    const verts = shell.getAttribute('position');
+    for (let i=0;i<verts.count;i++) {
+      const arc = Math.max(0,1-Math.pow((verts.getX(i)+.065)/.036,2));
+      verts.setZ(i, verts.getZ(i) - .018 * arc);
+    }
+    shell.computeVertexNormals();
+    add(shell, polymer, 0, 0, 0);
+    disc(polymer,0,0,-.004,.036,.027);
+    disc(rim,0,0,-.007,.038,.004);
+    disc(polymer,.002,0,.012,.032,.01);
+    ring(rim,.002,0,.017,.031,.0016);
+    disc(0x304461,.002,0,.017,.026,.001);
+    box(0x304461,-.011,-.011,.017,.026,.023,.0012,.003);
+    // Graphic label areas, without a fabricated expiry date.
+    box(white,.002,.010,.018,.034,.005,.00055,.0002);
+    box(white,.004,.002,.018,.021,.008,.00055,.0003);
+    for(const y of [-.006,-.009,-.012]) box(0xb7c5d5,.003,y,.018,.019,.00065,.0004);
+    for(let i=0;i<6;i++) {
+      const a=i*Math.PI/3, x=.036*Math.sin(a), y=.036*Math.cos(a);
+      disc(rim,x,y,.0005,.004,.008);
+      disc(metal,x,y,.005,.002,.001);
+      box(dark,x,y,.0056,.0026,.00055,.0003);
+    }
+    for (const s of sides) {
+      box(polymer,.002,s*.028,.019,.012,.012,.004,.001);
+      disc(metal,.002,s*.028,.021,.0029,.0015);
+      for (const a of [0,half]) box(dark,.002,s*.028,.022,.0038,.00065,.0004,0,a);
+      box(rim,-.034,s*.019,.004,.02,.0015,.008);
+    }
+    for (const y of [-.027,-.03,-.033,-.036]) can(rim,.022,y,-.008,.005,.0026);
+    // Wire spring seated behind the asymmetric plastic cradle.
+    const coils = Array.from({length:67}, (_,i):XYZ => {
+      const a=i*2*Math.PI/12;
+      return [-.042+.012*Math.sin(a),-.029+i*.00042,-.017+.012*Math.cos(a)];
+    });
+    hose(metal,.0014,...coils);
+    hose(metal,.0013,coils[0],[-.045,-.038,-.012],[-.068,-.038,-.013],[-.077,-.036,-.018],[-.078,-.026,-.027]);
+    hose(metal,.0013,coils[66],[-.05,.011,-.021],[-.06,.02,-.029],[-.075,.019,-.027],[-.075,.012,-.025]);
+    can(metal,.004,0,-.026,.0018,.083);
+    ring(metal,.004,.043,-.026,.005,.0015);
+  }
+  function fireCabinet() {
+    // Open front, in metres. The rolled hose, branch pipe and hook spanner
+    // remain one selectable assembly, including when moved from the plan.
+    const enamel = 0xb6181b, inner = 0x7d1a19, canvas = 0xedd9b3;
+    box(inner, 0, .29, -.09, .48, .58, .02, .006);
+    for (const s of sides) {
+      box(enamel, s*.231, .29, 0, .018, .58, .2, .005);
+      box(red, 0, .29+s*.281, 0, .46, .018, .2, .004);
+      box(red, s*.226, .29, .094, .027, .563, .012, .003);
+      can(silver,-.226,.29+s*.174,.092,.008,.051);
+    }
+    box(enamel, 0, .178, -.004, .448, .014, .184, .003);
+    disc(canvas, -.023, .368, -.014, .179, .112);
+    for (let i=0; i<10; i++) ring(0xb49b77,-.023,.368,.042,.037+.015*i,.0018);
+    disc(dark, -.023, .368, .043, .033, .007);
+    ring(silver, -.023, .368, .048, .032, .005);
+    for (const s of sides) {
+      box(brass,.035+s*.027,.354,.056,.008,.054,.013,.002);
+      box(silver,.047+s*.09,.109,-.025,.028,.096,.082,.005);
+    }
+    box(canvas,.086,.36,.052,.154,.047,.016,.004);
+    // Coupling, lugs and nozzle on the lower shelf.
+    for (const x of [.159,.173,.18]) can(brass,x,.36,.052,.035,.01,.035,half);
+    box(brass,.166,.36,.052,.014,.082,.014,.002);
+    can(dark,-.023,.095,.028,.03,.212,.03,half);
+    for(const x of [-.106,-.088,-.07,-.052,-.034,-.016,.002,.02]) can(0x38414a,x,.095,.028,.032,.006,.032,half);
+    can(brass,-.153,.095,.028,.043,.052,.043,half);
+    can(silver,-.166,.095,.028,.047,.009,.047,half);
+    can(brass,.094,.095,.028,.034,.059,.034,half);
+    can(silver,.146,.095,.028,.017,.065,.033,half);
+    can(dark,.18,.095,.028,.019,.016,.019,half);
+    // The spanner has an open hook with a return lug, not a closed ring.
+    box(silver,.19,.345,.015,.019,.236,.014,.006,-.03);
+    ring(silver,.169,.47,.015,.031,.009,-.52,3.35);
+    box(silver,.146,.476,.015,.019,.012,.014,.002);
+    ring(silver,.186,.227,.015,.011,.005);
+    for(const y of [.284,.415]) box(dark,.189,y,-.027,.031,.012,.116,.002);
+  }
   switch (kind) {
+    case 'fireCabinet': fireCabinet(); break;
     case 'co2': case 'co2Small': case 'powder': case 'largePowder': case 'foam': case 'largeFoam': case 'portable':
       extinguisher(); break;
     case 'fixed':
@@ -166,14 +263,13 @@ export function buildLsaModel(kind: LsaModel) {
       for(let j=0;j<4;j++)box(navy,0,.057-.009*j,.015,.032,.003,.001);
       box(dark,0,.052,-.021,.022,.07,.014,.006);
       break;
-    case 'release': case 'epirbRelease':
-      can(kind==='release'?yellow:orange,0,.018,0,.047,.036);
+    case 'epirbRelease': beaconRelease(); break;
+    case 'release':
+      can(yellow,0,.018,0,.047,.036);
       can(dark,0,.039,0,.045,.009);
       can(white,0,.045,0,.037,.006);
-      if(kind==='release') {
-        hose(white,.008,[0,.016,.049],[.01,.04,.119],[-.016,.098,.079],[0,.016,-.05]);
-        ring(red,0,.016,-.066,.022,.008);
-      } else can(blue,0,.053,0,.009,.096);
+      hose(white,.008,[0,.016,.049],[.01,.04,.119],[-.016,.098,.079],[0,.016,-.05]);
+      ring(red,0,.016,-.066,.022,.008);
       break;
     case 'raft':
       box(white,0,.312,0,1.03,.582,.594,.204);

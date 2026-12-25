@@ -72,6 +72,10 @@ export function createLsaLayer(meshes: T.Mesh[], decks: Deck[]) {
         ? position.y - scale * height / 2 : anchor.min.y;
       model.position.set(position.x, base, position.z);
       model.rotation.y = position.z < 0 ? Math.PI : 0;
+      if (kind === 'fireCabinet') {
+        if (anchor && source) model.rotation.copy(source[0].rotation);
+        else if (deck.key === 'below') model.rotation.y += Math.PI;
+      }
       const cradle = kind === 'raft' && sharedRafts.find(m => m.name === target.part && m.userData.part.deck === deck.key);
       if (cradle) {
         model.scale.copy(cradle.scale);
@@ -79,15 +83,18 @@ export function createLsaLayer(meshes: T.Mesh[], decks: Deck[]) {
       }
       const hit = { key: '3d-' + deck.key, name: target.part, height: position.y,
         point: manual ? {x:target.x, y:target.y} : planPoint(position.x, position.z), equipment: { id, index } };
-      for (const old of source ?? []) if (old.visible) { old.visible = false; hidden.add(old); }
+      const replace = kind === 'fireCabinet' && !manual ? source?.slice(0, 1) : source;
+      for (const old of replace ?? []) if (old.visible) { old.visible = false; hidden.add(old); }
       model.userData.part = { deck: deck.key, name: target.part };
+      model.userData.kind = kind;
       root.add(model);
       mounted.set(model, hit);
     }
     root.updateMatrixWorld(true);
   }
 
-  return { root, update, hit: (object: T.Object3D) => mounted.get(object), dispose() {
+  return { root, update, hit: (object: T.Object3D) => mounted.get(object),
+    isCabinet: (object: T.Object3D) => object.userData.kind === 'fireCabinet', dispose() {
     clear();
     for (const model of cache.values()) { model.geometry.dispose(); model.material.dispose(); }
     cache.clear();

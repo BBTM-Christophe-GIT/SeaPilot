@@ -5,6 +5,7 @@ import { VesselPlan } from '../workPermits/VesselPlan';
 import { shipLoader } from '../workPermits/vesselPlans';
 import type { LiftingVessel } from '../lifting/liftingModel';
 import type { LsaCatalog, LsaItem } from './lsaModel';
+import type { PlanEntry } from './lsaCabinets';
 import { rozelExtinguishers } from '../workPermits/models/rozelSafety';
 import { itemModel, lsaObjects } from './lsaEquipment';
 import { lsaModels, modelKeys, type LsaModel } from './lsaModels';
@@ -16,7 +17,7 @@ interface Props {
   vessels: LiftingVessel[];
   vessel?: LiftingVessel;
   catalog: LsaCatalog;
-  items: LsaItem[];
+  items: PlanEntry[];
   locations: Map<number, LsaLocation>;
   item?: LsaItem;
   onClose: () => void;
@@ -54,7 +55,7 @@ export function LsaGallery({ vessels, vessel, items, locations, catalog, item, o
             {choices.map(v => <option value={v.id} key={v.id}>{v.name}</option>)}
           </select>
         </label>
-        {vessel && <VesselPlan key={vessel.id} name={vessel.name} equipment={objects} pins={[]} zones={[]} />}
+        {vessel && <VesselPlan key={vessel.id} name={vessel.name} equipment={objects} pins={[]} zones={[]} identify />}
       </> : <>
         {models.length > 1 ? <div className="lsa-model-picker">
           <button type="button" aria-label="Modèle précédent" className="secondary-button" onClick={() => step(-1)}><ChevronLeft size={18}/></button>

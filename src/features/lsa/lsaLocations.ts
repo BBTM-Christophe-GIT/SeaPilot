@@ -1,5 +1,6 @@
 import { fleetCatalogName } from '../fleet/fleetDisplay';
-import type { LsaCatalog, LsaItem } from './lsaModel';
+import type { LsaCatalog } from './lsaModel';
+import { cabinets, type PlanEntry } from './lsaCabinets';
 import type { ShipFocus, ShipHit } from '../workPermits/vesselPlans';
 import landemer from '../workPermits/models/landemerSafety.json';
 import { rozelExtinguishers } from '../workPermits/models/rozelSafety';
@@ -183,11 +184,11 @@ function matchLocation(vessel: string, kind: string, note: string, model: string
   }
 }
 
-export function matchesLsaVessel(vessel: { id: number; name: string }, item: LsaItem) {
+export function matchesLsaVessel(vessel: { id: number; name: string }, item: PlanEntry) {
   return item.vessel_id === vessel.id && fleetCatalogName(item.vessel_name || '') === fleetCatalogName(vessel.name);
 }
 
-export function lsaLocations(vessel: { id: number; name: string }, items: LsaItem[], catalog: LsaCatalog) {
+export function lsaLocations(vessel: { id: number; name: string }, items: PlanEntry[], catalog: LsaCatalog) {
   const result = new Map<number, LsaLocation>();
   const name = fleetCatalogName(vessel.name);
   if (!lsaPlans.has(name)) return result;
@@ -196,7 +197,9 @@ export function lsaLocations(vessel: { id: number; name: string }, items: LsaIte
   for (const item of items) {
     if (!matchesLsaVessel(vessel, item)) continue;
     const label = item.designation_id === null ? (item.document_title || item.title).replace(/\s+-\s+\d+$/, '') : designations.get(item.designation_id);
-    const location = matchLocation(name, fold(label), fold(item.notes), fold(item.model));
+    const location = item.cabinet && name === 'LANDEMER'
+      ? single(part(item.cabinet, cabinets[item.cabinet].part), 'Coffret du plan G2, hors inventaire des certificats LSA.')
+      : matchLocation(name, fold(label), fold(item.notes), fold(item.model));
     if (!location) continue;
     result.set(item.id, location);
     if (location.scope === 'equipment' || location.extinguisherSlots) {

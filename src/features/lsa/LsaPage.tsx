@@ -20,6 +20,7 @@ import { createLsaPreviewClient } from './lsaPreview';
 import { findLsaTarget, lsaLocations, lsaPlans, matchesLsaVessel, type LsaLocation } from './lsaLocations';
 import { LsaPlanDialog } from './LsaPlanDialog';
 import { LsaGallery } from './LsaGallery';
+import { fetchCabinets, saveCabinet, type PlanEntry } from './lsaCabinets';
 import { demoFleetVessels } from '../lifting/liftingPreview';
 import { fleetCatalogName } from '../fleet/fleetDisplay';
 import '../lifting/lifting.css';
@@ -59,6 +60,8 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
   const [vessels, setVessels] = useState<LiftingVessel[]>([]);
   const [vesselId, setVesselId] = useState(context?.liftingVesselId || 0);
   const [register, setRegister] = useState(emptyRegister);
+  const [fittings, setFittings] = useState<PlanEntry[]>([]);
+  const [fittingsFailed, setFittingsFailed] = useState(false);
   const [loadedRegisterVesselId, setLoadedRegisterVesselId] = useState<number | null>(null);
   const [addAccess, setAddAccess] = useState({ vesselId: 0, allowed: false });
   const [loading, setLoading] = useState(true);
@@ -85,13 +88,14 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
   const items = useMemo(() => categorizeLsaItems(register.items, catalog), [register.items, catalog]);
   const vessel = vessels.find(entry => entry.id === vesselId);
   const planAvailable = !!vessel && loadedRegisterVesselId === vessel.id && lsaPlans.has(fleetCatalogName(vessel.name));
-  const locations = useMemo(() => planAvailable && vessel ? lsaLocations(vessel, items, catalog) : new Map<number, LsaLocation>(),
-    [planAvailable, vessel, items, catalog]);
-  const planItems = useMemo(() => vessel && planAvailable ? items.filter(item => matchesLsaVessel(vessel, item)) : [],
-    [vessel, planAvailable, items]);
+  const planItems = useMemo<PlanEntry[]>(() => vessel && planAvailable
+    ? [...items, ...fittings].filter(item => matchesLsaVessel(vessel, item)) : [], [vessel, planAvailable, items, fittings]);
+  const locations = useMemo(() => planAvailable && vessel ? lsaLocations(vessel, planItems, catalog) : new Map<number, LsaLocation>(),
+    [planAvailable, vessel, planItems, catalog]);
   const galleryItem = items.find(row => gallery === row.id);
   const firstLocation = locations.keys().next().value ?? (canPlace ? planItems[0]?.id : undefined);
-  const scopes = [...locations.values()].map(entry => entry.scope);
+  const scopes = items.flatMap(item => locations.get(item.id)?.scope ?? []);
+  const cabinet = planItems.find(row => row.cabinet);
   const groups = [...new Map([
     ...catalog.types.map((type) => [lsaTypeKey(type.id), { key: lsaTypeKey(type.id), name: type.name }] as const),
     ...items.map((item) => [item.category_key, { key: item.category_key, name: item.category_label }] as const),
@@ -123,6 +127,18 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
   }, [db, vesselId, refresh, canAddItem]);
 
   useEffect(() => {
+    let active = true;
+    setFittings([]);
+    setFittingsFailed(false);
+    if (vessel && planAvailable && fleetCatalogName(vessel.name) === 'LANDEMER') {
+      void fetchCabinets(db, vessel).then(rows => {
+        if (active) setFittings(rows);
+      }).catch(() => { if (active) setFittingsFailed(true); });
+    }
+    return () => { active = false; };
+  }, [db, vessel, planAvailable, refresh]);
+
+  useEffect(() => {
     if (!linkedVesselId) {
       selectedVesselLink.current = null;
       return;
@@ -137,12 +153,13 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
   useEffect(() => {
     if (!linkedPart || !linkedDeck || !linkedVesselId || linkedItemId) { openedPlanLink.current = null; return; }
     if (openedPlanLink.current === linkKey || loading || vesselId !== linkedVesselId || !planAvailable) return;
+    if (vessel && fleetCatalogName(vessel.name) === 'LANDEMER' && !cabinet && !fittingsFailed) return;
     openedPlanLink.current = linkKey;
     const [x, y, height] = (linkedPoint ?? '').split(',').map(Number);
     const match = findLsaTarget(locations, { name: linkedPart, key: linkedDeck, point: { x, y }, height });
     if (match) { setPlan(match); return; }
     setNotice('Aucune fiche LSA accessible ne correspond à ce repère.');
-  }, [linkedPart, linkedDeck, linkedPoint, linkedVesselId, linkedItemId, linkKey, loading, vesselId, planAvailable, locations]);
+  }, [linkedPart, linkedDeck, linkedPoint, linkedVesselId, linkedItemId, linkKey, loading, vesselId, vessel, planAvailable, locations, cabinet, fittingsFailed]);
 
   useEffect(() => {
     if (!linkedItemId) {
@@ -208,11 +225,14 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
       {loading ? <p className="lifting-empty" role="status">Chargement du registre…</p> : view === 'inventory' ? <>
         {linkedPart && linkedVesselId && !vessels.some(entry => entry.id === linkedVesselId) &&
           <p role="status" className="lifting-error">Navire demandé indisponible dans ce registre. Les fiches ci-dessous concernent le navire sélectionné.</p>}
-        {planAvailable && items.length > 0 && <div className="lsa-plan-summary">
+        {planAvailable && fittingsFailed && <p role="status">Positions des coffrets indisponibles. Le plan affiche leurs emplacements d’origine.</p>}
+        {planAvailable && planItems.length > 0 && <div className="lsa-plan-summary">
           <span>Individuel ({scopes.filter(scope => scope === 'equipment').length})
             {' · '}Zone ({scopes.filter(scope => scope === 'room').length})
             {' · '}Groupe ({scopes.filter(scope => scope === 'group').length})
-            {' · '}À confirmer ({items.length - locations.size})</span>
+            {' · '}À confirmer ({items.length - scopes.length})</span>
+          {cabinet && <button className="secondary-button" type="button" disabled={busy}
+            onClick={() => setPlan({ id: cabinet.id, index: 0 })}>Coffrets incendie</button>}
           {firstLocation !== undefined && <button className="secondary-button" type="button" disabled={busy}
             onClick={() => setPlan({ id: firstLocation, index: 0 })}>Repères 3D</button>}
         </div>}
@@ -275,7 +295,14 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
     {plan && vessel && planAvailable &&
       <LsaPlanDialog vessel={vessel.name} items={planItems} locations={locations} initial={plan} catalog={catalog}
         onSave={canPlace ? async (item, slot, position) => {
-          const change = await saveLsaPosition(db, item, slot, position);
+          if (item.cabinet) {
+            const updated = await saveCabinet(db, item, position);
+            setFittings(current => current.map(row => row.id === item.id && row.vessel_id === item.vessel_id ? updated : row));
+            return;
+          }
+          const record = items.find(row => row.id === item.id && row.vessel_id === item.vessel_id);
+          if (!record) throw new Error('Fiche introuvable. Rechargez le registre.');
+          const change = await saveLsaPosition(db, record, slot, position);
           setRegister(current => ({
             ...current, items: current.items.map(row => row.id === item.id && row.vessel_id === item.vessel_id
               ? { ...row, ...change } : row),

@@ -24,7 +24,7 @@ describe('Silhouettes des navires de travaux', () => {
   it('GOURY conserve sept baies sur les trois faces avant, le mât incliné et l’appui des radeaux', () => {
     const { meshes } = shipTestScene(goury);
     const part = (name: string) => meshes.filter(m => m.userData.part?.name === name);
-    const front = part('Timonerie – vitrage').filter(m => bounds(m).min.x > 21);
+    const front = part('Timonerie – vitrage').filter(m => bounds(m).min.x > 20);
     expect(front).toHaveLength(7);
     for (const pane of front) expect(rake(pane)).toBeGreaterThan(.20);
     const widths = front.map(m => bounds(m).getSize(new Vector3()).z);

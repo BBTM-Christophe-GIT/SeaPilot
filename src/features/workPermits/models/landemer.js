@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- Les générateurs des plans fournis partagent des primitives de dessin. */
 import * as THREE from 'three';
+import { buildLsaModel } from '../../lsa/buildLsaModel';
 import DATA from './landemer.json';
 import extinguishers from './landemerSafety.json';
 // Géométrie adaptée de landemer-permis-3d.html. Coordonnées locales en mètres.
@@ -514,15 +515,15 @@ function buildAftGear(M, g) {
       const foot = [x, y + .14, side * z];
       box(M, .45, .2, .28, x, y, side * z, g, M.black);
       cyl(M, .105, .38, ...foot, g, M.steel, 16, 'z');
-      beam(M, foot, top, r, M.yellow, g);
+      beam(M, foot, top, r, M.black, g);
     }
-    beam(M, [headX + .25, headY - .51, side * .803], [headX, headY, side * .28], .049, M.yellow, g);
+    beam(M, [headX + .25, headY - .51, side * .803], [headX, headY, side * .28], .049, M.black, g);
   }
-  box(M, .22, .23, 1.73, headX, headY - .11, 0, g, M.yellow);
+  box(M, .22, .23, 1.73, headX, headY - .11, 0, g, M.black);
   PART('Poulie du portique', 'Remorquage', 'main');
   for (const z of [-.085, .085]) box(M, .21, .35, .038, headX, headY - .43, z, g, M.black);
   cyl(M, .166, .13, headX, headY - .373, 0, g, M.steel, 24, 'z');
-  cyl(M, .055, .24, headX, headY - .373, 0, g, M.yellow, 16, 'z');
+  cyl(M, .055, .24, headX, headY - .373, 0, g, M.black, 16, 'z');
 
   PART('Cabestan tribord', 'Mouillage & amarrage', 'main');
   const drum = revolved([[0, 0], [.35, 0], [.35, .06], [.29, .1], [.29, .58],
@@ -660,20 +661,45 @@ function buildFurniture(M) {
     // caisson bâbord (placard / frigo) et plan de travail tribord (2 éléments, angle arrondi côté avant)
     PART('Caisson bâbord (placard / frigo)', 'Timonerie – mobilier', 'main'); a = Mn(1018, 243); b = Mn(1112, 465); y = fy(12.4); rb(g, M.counter, a[0], b[0], a[1], b[1], y, 0.9); rb(g, M.wood, a[0] - 0.01, b[0] + 0.01, a[1] - 0.01, b[1] + 0.01, y + 0.9, 0.03);
     [[865, 962], [962, 1125]].forEach((r, ri) => { PART('Plan de travail tribord n°' + (ri + 1), 'Timonerie – mobilier', 'main'); a = Mn(r[0], 708); b = Mn(r[1], 803); y = fy(11.9); rb(g, M.counter, a[0], b[0], a[1], b[1], y, 0.9); rb(g, M.wood, a[0] - 0.01, b[0] + 0.01, a[1] - 0.01, b[1] + 0.01, y + 0.9, 0.03); });
-    // poste de conduite : 2 consoles latérales à 0,95 m, fauteuil pilote, tapis de pied
-    PART('Console de conduite bâbord', 'Timonerie – poste de conduite', 'main'); y = fy(13.1); a = Mn(1137, 385); b = Mn(1208, 475); rb(g, M.dark, a[0], b[0], a[1], b[1], y, 0.95); rb(g, M.black, a[0] + 0.02, b[0] - 0.02, a[1] + 0.02, b[1] - 0.02, y + 0.95, 0.04);
-    PART('Console de conduite tribord', 'Timonerie – poste de conduite', 'main'); a = Mn(1137, 560); b = Mn(1208, 642); rb(g, M.dark, a[0], b[0], a[1], b[1], y, 0.95); rb(g, M.black, a[0] + 0.02, b[0] - 0.02, a[1] + 0.02, b[1] - 0.02, y + 0.95, 0.04);
-    PART('Pupitre central', 'Timonerie – poste de conduite', 'main'); a = Mn(1208, 478); b = Mn(1232, 555); rb(g, M.dark, a[0], b[0], a[1], b[1], y, 0.78);                                       // pupitre central (avant du fauteuil)
+    // Le pupitre et ses deux ailes s’appuient sur la face intérieure de
+    // la cloison avant (x = 15 m, épaisseur 12 cm). Le fauteuil reste libre.
+    y = fy(13.1);
+    const front = 15 - .12 / 2, desk = y + .80;
+    const station = 'Timonerie – poste de conduite';
+    const controls = 'Timonerie – écrans & commandes';
+    for (const [side, name] of [[-1, 'bâbord'], [1, 'tribord']]) {
+      PART('Console de conduite ' + name, station, 'main');
+      const z = side * .59;
+      box(M, front - 13.95, .76, .58, (13.95 + front) / 2, y, z, g, M.dark);
+      box(M, front - 13.76, .04, .58, (13.76 + front) / 2, desk - .04, z, g, M.black);
+    }
+    PART('Pupitre central', station, 'main');
+    rb(g, M.dark, 13.95, front, -.30, .30, y, .76);
+    rb(g, M.black, 13.76, front, -.30, .30, desk - .04, .04);
+    // Petite platine en porte-à-faux sous l’arrêt d’urgence déjà repéré
+    // au plan G2. Le volume au-dessous demeure libre pour les jambes.
+    rb(g, M.dark, 13.445, 13.81, -.206, .058, desk, .13);
     PART('Fauteuil du pilote', 'Timonerie – poste de conduite', 'main'); a = Mn(1120, 478); b = Mn(1195, 555); cyl(M, 0.06, 0.45, (a[0] + b[0]) / 2, y, (a[1] + b[1]) / 2, g, M.steel, 8); rb(g, M.black, a[0], b[0], a[1], b[1], y + 0.45, 0.1); rb(g, M.black, a[0] - 0.02, a[0] + 0.1, a[1], b[1], y + 0.55, 0.55);
     [[1140, 465], [1140, 568]].forEach(p => { const q = Mn(p[0], p[1]); rb(g, M.black, q[0] - 0.12, q[0] + 0.12, q[1] - 0.03, q[1] + 0.03, y + 0.6, 0.05); });   // accoudoirs
     PART('Tapis de pied du pilote', 'Timonerie – poste de conduite', 'main'); a = Mn(1238, 475); b = Mn(1280, 550); rb(g, M.dark, a[0], b[0], a[1], b[1], y, 0.03);
     // écrans (radar/ECDIS, caméras, instruments) : cadre + dalle tournée vers le pilote, inclinés
     const mon = (x, yy, z, w, h) => { const grp = new PartGroup(); grp.position.set(x, yy, z); grp.rotation.z = 0.28; const fr = new THREE.Mesh(new THREE.BoxGeometry(0.035, h, w), M.black); fr.position.y = h / 2; grp.add(fr);
       const sc = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.04, h - 0.04), M.screen); sc.rotation.y = -Math.PI / 2; sc.position.set(-0.019, h / 2, 0); grp.add(sc); g.add(grp); };
-    [[-0.76, 0.27], [-0.48, 0.27], [0.45, 0.27], [0.73, 0.27]].forEach(([zz, h], mi) => { PART('Écran de console ' + (zz < 0 ? 'bâbord' : 'tribord') + ' n°' + (mi % 2 + 1), 'Timonerie – écrans & commandes', 'main'); mon(13.2, y + 0.99, zz, 0.27, h); });          // consoles latérales
-    [-0.14, 0.14].forEach(zz => { PART('Écran du pupitre central ' + (zz < 0 ? 'bâbord' : 'tribord'), 'Timonerie – écrans & commandes', 'main'); cyl(M, 0.02, 0.2, 13.4, y + 0.78, zz, g, M.dark, 6); mon(13.4, y + 0.98, zz, 0.3, 0.22); });   // pupitre central
-    [[-0.45, 0.3], [0.35, 0.3]].forEach(([zz]) => { PART('Manette de commande ' + (zz < 0 ? 'bâbord' : 'tribord'), 'Timonerie – écrans & commandes', 'main'); box(M, 0.1, 0.05, 0.07, 13.07, y + 0.99, zz, g, M.dark); cyl(M, 0.012, 0.12, 13.07, y + 1.03, zz, g, M.black, 6); });   // manettes / joysticks
-    [-0.66, 0.62].forEach(zz => { PART('Panneau de commande ' + (zz < 0 ? 'bâbord' : 'tribord'), 'Timonerie – écrans & commandes', 'main'); rb(g, M.dark, 12.97, 13.12, zz - 0.07, zz + 0.07, y + 0.99, 0.03); });                          // claviers / panneaux de commande
+    // Les six écrans regardent le siège et restent sous la coupe du pont principal.
+    for (const [side, name] of [[-1, 'bâbord'], [1, 'tribord']]) {
+      for (const [i, offset] of [.445, .728].entries()) {
+        PART('Écran de console ' + name + ' n°' + (i + 1), controls, 'main');
+        mon(14.30, desk, side * offset, .267, .237);
+      }
+      PART('Écran du pupitre central ' + name, controls, 'main');
+      cyl(M, .02, .036, 14.41, desk, side * .144, g, M.dark, 6);
+      mon(14.41, desk + .036, side * .144, .274, .202);
+      PART('Manette de commande ' + name, controls, 'main');
+      box(M, .10, .05, .07, 13.89, desk, side * .425, g, M.dark);
+      cyl(M, .012, .12, 13.89, desk + .04, side * .425, g, M.black, 6);
+      PART('Panneau de commande ' + name, controls, 'main');
+      box(M, .15, .03, .14, 13.89, desk, side * .669, g, M.dark);
+    }
     // escalier bâbord/tribord (voir stairs)
   }
 
@@ -844,7 +870,22 @@ function buildSafety(M, g) {
   PART('Plan de sécurité n°1', E, 'main'); post(SX(792), fy(SX(792), MZ(850)), MZ(850), 'FIRE\nPLAN', RD, 1.0);
   PART('Plan de sécurité n°2', E, 'main'); post(SX(927), fy(SX(927), MZ(885)), MZ(885), 'FIRE\nPLAN', RD, 1.0);
   x = SX(728); z = MZ(951); y = fy(x, z); PART('Bouche d’incendie (pont arrière)', I, 'main'); cyl(M, 0.05, 0.4, x, y, z, g, M.steel, 10); cyl(M, 0.12, 0.03, x, y + 0.4, z, g, M.red, 16); box(M, 0.1, 0.1, 0.1, x + 0.1, y + 0.2, z, g, M.red);
-  x = SX(830); z = MZ(907); y = fy(x, z); PART('Manche à incendie avec lance (pont)', I, 'main'); cyl(M, 0.24, 0.1, x - 0.05, y + 1.0, z, g, M.red, 22, 'z'); cyl(M, 0.2, 0.14, x - 0.05, y + 1.0, z, g, M.red, 22, 'z'); pole(x - 0.05, y, z, 0.8); sign(x - 0.05, y + 1.5, z, 'HOSE', RD, 0.2);
+  // Le premier maillage de chaque pièce est l’ancrage du registre LSA.
+  // Les deux coffrets partagent le même dessin, sans pied de présentation.
+  const cabinet = buildLsaModel('fireCabinet');
+  cabinet.material.clippingPlanes = CP;
+  cabinet.material.color.setScalar(.53);
+  const fireCabinet = (name, deck, x, y, z, yaw) => {
+    PART(name, I, deck);
+    const mesh = cabinet.clone();
+    mesh.name = name;
+    mesh.position.set(x, y + 1 - .58 / 2, z);
+    mesh.rotation.y = yaw;
+    g.add(mesh);
+    sign(x, y + 1.5, z, 'HOSE', RD, .2, false, yaw).name = name;
+  };
+  x = SX(830); z = MZ(907);
+  fireCabinet('Manche à incendie avec lance (pont)', 'main', x - .05, fy(x, z), z, 0);
   x = SX(889); z = MZ(928); y = fy(x, z); PART('Fermeture ventilation n°4', E, 'main'); box(M, 0.28, 0.18, 0.06, x, y + 1.9, z, g, M.exit); sign(x, y + 1.9, z - 0.04, 'M', GR, 0.16);
   x = SX(900); z = MZ(1000); PART('Fermeture ventilation n°5', E, 'main'); box(M, 0.28, 0.18, 0.06, SX(960), Y_WH + 1.9, MZ(912), g, M.exit);
   [[1160, 920, 'a'], [1190, 915, 'b'], [1215, 910, 'c']].forEach(([px, py], i) => { PART('Fermeture ventilation n°' + (6 + i), E, 'main'); box(M, 0.28, 0.18, 0.06, SX(px), Y_WH + 1.9, MZ(py), g, M.exit); });
@@ -880,7 +921,7 @@ function buildSafety(M, g) {
     pole(a, b + .25, c, .4);
   }
   { const [a, b, c] = below(743, 1618); PART('Bouche d’incendie (salle des machines)', I, 'below'); cyl(M, 0.05, 0.4, a, b, c, g, M.steel, 10); cyl(M, 0.12, 0.03, a, b + 0.4, c, g, M.red, 16); }
-  { const [a, b, c] = below(803, 1618); PART('Manche à incendie avec lance (salle des machines)', I, 'below'); cyl(M, 0.24, 0.1, a, b + 1.0, c, g, M.red, 22, 'z'); pole(a, b, c, 0.8); sign(a, b + 1.5, c, 'HOSE', RD, 0.2); }
+  fireCabinet('Manche à incendie avec lance (salle des machines)', 'below', ...below(803, 1618), Math.PI);
   { const [a, b, c] = below(905, 1440); PART('Porte étanche (cloison A30)', I, 'below'); sign(a - 0.08, b + 1.5, c, 'WT', RD, 0.24, false, Math.PI / 2); }
   { const [a, b, c] = below(1083, 1480); PART('Couverture anti-feu', I, 'below'); box(M, 0.3, 0.1, 0.25, a, b + 0.9, c, g, M.red); pole(a, b, c, 0.9); }
   { const [a, b, c] = below(1257, 1540); PART('Équipement de pompier', I, 'below'); box(M, 0.5, 0.9, 0.4, a, b, c, g, M.red); sign(a, b + 0.5, c - 0.205, 'FIRE\nMAN', RD, 0.28); }

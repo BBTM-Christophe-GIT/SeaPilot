@@ -1,11 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ShipPlacement } from '../workPermits/vesselPlans';
+import type { CabinetRow } from './lsaCabinets';
 import { demoFleetVessels } from '../lifting/liftingPreview';
 import { todayLocal } from '../lifting/liftingModel';
 import { LSA_DEFAULT_DESIGNATIONS, blankLsaDraft, lsaTypeKey, numberedLsaTitle, type LsaCatalog, type LsaItem } from './lsaModel';
 
 // Synthetic inventory only: production records and files are never bundled in previews.
 export function createLsaPreviewClient(showcase = false): SupabaseClient {
+  const cabinets: CabinetRow[] = [];
   const vessels = demoFleetVessels.filter((vessel) => !vessel.name.startsWith('YARD'));
   const stamp = () => new Date().toISOString();
   const dateAt = (days: number) => {
@@ -55,7 +57,8 @@ export function createLsaPreviewClient(showcase = false): SupabaseClient {
   const counters = new Map(items.map((item) => [`${item.vessel_id}:${item.designation_id}`, item.item_number!]));
   return {
     from: (table: string) => {
-      const source = table === 'lsa_items' ? items : table === 'lsa_equipment_types' ? catalog.types : table === 'lsa_designations' ? catalog.designations : [];
+      const source = table === 'lsa_items' ? items : table === 'lsa_plan_cabinets' ? cabinets :
+        table === 'lsa_equipment_types' ? catalog.types : table === 'lsa_designations' ? catalog.designations : [];
       let selected = [...source] as unknown as Record<string, unknown>[];
       const chain = {
         select: () => chain,
@@ -73,6 +76,15 @@ export function createLsaPreviewClient(showcase = false): SupabaseClient {
       if (name === 'lsa_available_vessels') return { data: vessels, error: null };
       if (name === 'lsa_can_add_item') return { data: vessels.some((vessel) => vessel.id === args.p_vessel_id), error: null };
       if (name === 'lsa_next_item_number') return { data: (counters.get(`${args.p_vessel_id}:${args.p_designation_id}`) || 0) + 1, error: null };
+      if (name === 'save_lsa_cabinet_position') {
+        const index = cabinets.findIndex(row => row.vessel_id === args.p_vessel_id && row.cabinet === args.p_cabinet);
+        if ((cabinets[index]?.updated_at ?? null) !== args.p_expected_updated_at) {
+          return { error: { message: 'Coffret modifié. Rechargez le registre.' } };
+        }
+        const row = { vessel_id: args.p_vessel_id, cabinet: args.p_cabinet, placement: args.p_position, updated_at: stamp() } as CabinetRow;
+        cabinets[index < 0 ? cabinets.length : index] = row;
+        return { data: row, error: null };
+      }
       if (name === 'save_lsa_plan_position') {
         const row = items.find(item => item.id === args.p_id && item.vessel_id === args.p_vessel_id);
         if (!row || row.updated_at !== args.p_expected_updated_at) return { error: { message: 'Fiche modifiée. Rechargez le registre.' } };

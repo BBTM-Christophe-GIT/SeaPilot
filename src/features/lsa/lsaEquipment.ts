@@ -1,4 +1,5 @@
-import type { LsaCatalog, LsaItem } from './lsaModel';
+import type { LsaCatalog } from './lsaModel';
+import type { PlanEntry } from './lsaCabinets';
 import type { LsaLocation } from './lsaLocations';
 import { extinguisherModel, lsaModelFor, type LsaModel } from './lsaModels';
 import { rozelExtinguishers } from '../workPermits/models/rozelSafety';
@@ -9,14 +10,15 @@ export type LsaObject = {
   target: ShipFocus; origin?: ShipFocus;
 };
 
-export function itemModel(item: LsaItem, catalog?: LsaCatalog, slot?: number): LsaModel {
+export function itemModel(item: PlanEntry, catalog?: LsaCatalog, slot?: number): LsaModel {
+  if (item.cabinet) return 'fireCabinet';
   if (slot !== undefined) return extinguisherModel(rozelExtinguishers[slot].type);
   return lsaModelFor(item, catalog?.designations.find(d => d.id === item.designation_id)?.name);
 }
 
 // One object per independently identifiable slot. Shared stowages and room markers
 // stay on the plan without assigning any particular item to a rack or a side.
-export function lsaObjects(items: LsaItem[], locations: Map<number, LsaLocation>, catalog?: LsaCatalog,
+export function lsaObjects(items: PlanEntry[], locations: Map<number, LsaLocation>, catalog?: LsaCatalog,
   preview?: { id: number; index: number; hit: ShipHit }): LsaObject[] {
   const result: LsaObject[] = [];
   for (const item of items) {

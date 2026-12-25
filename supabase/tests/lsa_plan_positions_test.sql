@@ -1,5 +1,7 @@
 begin;
 select no_plan();
+select ok(not has_table_privilege('authenticated','public.lsa_plan_cabinets','INSERT,UPDATE,DELETE'), 'No direct cabinet writes');
+select ok(not has_function_privilege('anon','public.save_lsa_cabinet_position(bigint,text,timestamptz,jsonb)','EXECUTE'), 'No anonymous cabinet placement');
 select ok(not has_table_privilege('authenticated','public.lsa_items','UPDATE'), 'No direct item updates');
 select ok(not has_function_privilege('anon','public.save_lsa_plan_position(bigint,bigint,timestamptz,text,jsonb)','EXECUTE'), 'Anonymous users cannot place markers');
 select ok(not has_function_privilege('anon','private.save_lsa_plan_position(bigint,bigint,timestamptz,text,jsonb)','EXECUTE'), 'No private anonymous path');
@@ -7,6 +9,7 @@ select ok(not has_function_privilege('anon','private.save_lsa_plan_position(bigi
 do $$
 declare
   company bigint; other_company bigint; vessel bigint; other_vessel bigint;
+  cabinet_vessel bigint; cabinet_rev timestamptz; cabinet_result jsonb;
   actor uuid; person bigint; role_name text; item bigint; other_item bigint;
   revision timestamptz; prev timestamptz; saved jsonb; before_data jsonb;
   pin jsonb := '{"deck":"main","part":"Pont principal","x":0.44,"y":0.36,"height":3.9}';
@@ -18,6 +21,7 @@ begin
   insert into public.companies(code,name) values('lsa-3d-'||gen_random_uuid(),'LSA placement fixture') returning id into company;
   insert into public.companies(code,name) values('lsa-3d-'||gen_random_uuid(),'Other LSA fixture') returning id into other_company;
   insert into public.vessels(company_id,name,acronym,active,asset_kind) values(company,'LE ROZEL','L3D',true,'vessel') returning id into vessel;
+  insert into public.vessels(company_id,name,acronym,active,asset_kind) values(company,'LANDEMER','LDR',true,'vessel') returning id into cabinet_vessel;
   insert into public.vessels(company_id,name,acronym,active,asset_kind) values(other_company,'GOURY','X3D',true,'vessel') returning id into other_vessel;
   insert into public.lsa_items(company_id,vessel_id,vessel_name,title,category_key)
     values(company,vessel,'LE ROZEL','Extincteurs','07-4-gmdss') returning id,updated_at into item,revision;
@@ -50,6 +54,50 @@ begin
     perform set_config('request.jwt.claim.sub',actor::text,true);
     perform set_config('request.jwt.claims',json_build_object('sub',actor,'role','authenticated')::text,true);
     execute 'set local role authenticated';
+    if role_name='admin' then
+      begin
+        perform public.save_lsa_cabinet_position(vessel,'main',null,pin);
+        raise exception 'Cabinet accepted on unrelated vessel';
+      exception when insufficient_privilege then null; end;
+      begin
+        perform public.save_lsa_cabinet_position(cabinet_vessel,'top',null,pin);
+        raise exception 'Invented cabinet accepted';
+      exception when invalid_parameter_value then null; end;
+      begin
+        perform public.save_lsa_cabinet_position(cabinet_vessel,'main',null,pin||'{"deck":"hull"}');
+        raise exception 'Invalid cabinet deck accepted';
+      exception when invalid_parameter_value then null; end;
+      begin
+        perform public.save_lsa_cabinet_position(cabinet_vessel,'main',null,pin||'{"y":2}');
+        raise exception 'Invalid cabinet position accepted';
+      exception when invalid_parameter_value then null; end;
+      cabinet_result:=public.save_lsa_cabinet_position(cabinet_vessel,'main',null,pin||'{"extra":42}');
+      if cabinet_result->'placement' is distinct from pin then raise exception 'Unexpected cabinet result'; end if;
+      cabinet_rev:=(cabinet_result->>'updated_at')::timestamptz;
+      perform public.save_lsa_cabinet_position(cabinet_vessel,'below',null,pin||'{"deck":"below"}');
+      begin
+        perform public.save_lsa_cabinet_position(cabinet_vessel,'main',null,pin);
+        raise exception 'Concurrent cabinet creation accepted';
+      exception when serialization_failure then null; end;
+      cabinet_result:=public.save_lsa_cabinet_position(cabinet_vessel,'main',cabinet_rev,null);
+      if cabinet_result->'placement' is distinct from 'null'::jsonb then raise exception 'Reset failed'; end if;
+      begin
+        perform public.save_lsa_cabinet_position(cabinet_vessel,'main',cabinet_rev,pin);
+        raise exception 'Stale cabinet revision accepted';
+      exception when serialization_failure then null; end;
+      if exists (select 1 from public.lsa_items where vessel_id=cabinet_vessel) then
+        raise exception 'Unexpected certificate created';
+      end if;
+    else
+      begin
+        perform public.save_lsa_cabinet_position(cabinet_vessel,'below',null,pin);
+        raise exception 'Cabinet write accepted for %',role_name;
+      exception when insufficient_privilege then null; end;
+    end if;
+    if (exists (select 1 from public.lsa_plan_cabinets where vessel_id=cabinet_vessel and cabinet='below'
+      and placement=pin||'{"deck":"below"}')) is distinct from (role_name in ('admin','direction','armement')) then
+      raise exception 'Unexpected cabinet visibility for %',role_name;
+    end if;
     for i in 1..cardinality(ships) loop
       ship_id:=ship_ids[i];
       if ships[i]='BR71' or role_name not in ('admin','direction') then
@@ -143,5 +191,6 @@ begin
 end $$;
 select pass('Only the company administrator moves and resets markers, preserving inventory, sibling positions and real read permissions');
 select pass('Single-deck vessels accept main LSA pins and optional QHSE pins on 3d-main only, with no plan for BR71');
+select pass('LANDEMER cabinet positions are private, independent, versioned and do not create inventory');
 select * from finish();
 rollback;

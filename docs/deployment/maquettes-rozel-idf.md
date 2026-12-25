@@ -23,8 +23,24 @@ La [vue historique de poupe du 25 octobre 2013](https://bos-fahrzeuge.info/einsa
 - Les vues de face et de profil, recoupées avec le cliché fourni `Ile de france.jpg` portant la référence Alamy 2WGECTT, montrent une deuxième rangée de vitrages inclinés sur le bord du toit. La maquette distingue les baies principales, les vitrages hauts, la baie arrière et les écubiers avant.
 - La ceinture de défense épouse les deux extrémités. Elle descend sur l’axe de l’étrave. Les carters des propulseurs sont circulaires comme sur la vue sous pont.
 
-Les sources photographiques documentent l’ancienne configuration visible. Elles n’attestent pas l’état actuel après travaux. Aucun dossier de stabilité attribuable avec certitude à ce navire n’a été retrouvé dans les recherches Drive et SharePoint. Le plan d’ensemble ne permet pas de déduire une dotation de secours.
+### Grue et lance avant
+
+La photographie de la fiche `FICHE TECHNIQUE IDF DOPC.pdf` et celles des pages 15 et 193 de `Conformite Rapport final IDF 2016.pdf` montrent la grue Hydro Armor au repos. Le coude pointe vers la poupe, le deuxième bras revient sous le premier et le treuil est près du pont. La maquette reprend cette position. Le `Diagramme des charges grue IDF.pdf` confirme l’articulation du type 18. Le plan 105 A montre la grue déployée.
+
+La vue de dessus du plan 105 A place le pied du canon à eau à tribord du guindeau, vers le couple 36. La photographie de la page 15 et le cliché Alamy montrent le fût, le coude, l’axe d’élévation et le tube relevé. L’angle de la lance, les flexibles et les épaisseurs des pièces sont des approximations visuelles.
+
+### Repères incendie historiques
+
+Les archives locales du remorqueur contiennent deux reproductions du plan annoté, dans le rapport de conformité de 2016, page 17, et dans `Expertise 2018.pdf`, page 20, édition du 28 mai 2019. Les positions sont lues sur les vues « sur pont » et « sous pont » en recalant séparément les couples et l’axe du navire. Le schéma Socarenam 166 PL 26 décrit le circuit d’assèchement et d’incendie. Il ne localise pas les appareils portatifs.
+
+| Zone | Repères sur la maquette | Vérification |
+| --- | --- | --- |
+| Timonerie | Deux à tribord, près de la cuisine et de la cloison du carré | Photos de 2016, pages 137 et 224. L’aménagement suit le plan Socarenam 166 PL 52, fichier `scan010.jpg`. Le repère du CO₂ suit le symbole du plan, le cliché le montre contre la même cloison, plus près du passage. |
+| Salle des machines | Cinq, dont un au pied de la descente et un à l’issue arrière | Rapport de 2016, page 165, et expertise de 2018, pages 196 et 197. Ces deux appareils sont à poudre de 6 kg. Les trois autres restent génériques, car les documents ne permettent pas d’attribuer avec certitude les deux poudres de 9 kg et le CO₂ de 5 kg à chaque point. |
+| Magasins arrière et avant | Un dans chaque magasin | Expertise de 2018, pages 197 et 202. Le rapport indique une poudre de 9 kg à l’arrière et de 6 kg à l’avant. |
+
+Le document `Incendie/2023/rapport controle extincteurs.pdf` recense neuf appareils sans confirmer leurs emplacements. La mention « plan 2018 » distingue les pièces historiques des fiches de l’inventaire LSA. Les positions et les hauteurs de fixation sont approximatives et doivent être vérifiées à bord après travaux. Ces repères ne valent pas plan de sécurité à jour. La géométrie conserve le référentiel du 105 A malgré la longueur hors tout de 22,40 m indiquée par l’expertise.
 
 ## Vérification
 
-Les tests `shipGeometry.test.ts` et `workboatGeometry.test.ts` couvrent les dimensions, les noms et niveaux sélectionnables, la position des sept extincteurs du Rozel, la visière, le vitrage haut et l’implantation des deux propulseurs de l’Île de France. Les plans locaux ne sont pas joints au dépôt. L’accès aux liens Drive dépend des autorisations du lecteur.
+Les tests `shipGeometry.test.ts` et `workboatGeometry.test.ts` couvrent les dimensions, les noms et niveaux sélectionnables, les sept extincteurs du Rozel, la visière, le vitrage haut et les deux propulseurs de l’Île de France. Ils vérifient aussi la grue repliée, la position de la lance et les neuf repères historiques de l’Île de France. Les plans locaux ne sont pas joints au dépôt. L’accès aux liens Drive dépend des autorisations du lecteur.

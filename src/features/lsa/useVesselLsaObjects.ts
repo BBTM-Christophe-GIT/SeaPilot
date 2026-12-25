@@ -5,6 +5,7 @@ import { fleetCatalogName } from '../fleet/fleetDisplay';
 import type { LsaItem } from './lsaModel';
 import { lsaLocations, lsaPlans } from './lsaLocations';
 import { lsaObjects, type LsaObject } from './lsaEquipment';
+import { fetchCabinets } from './lsaCabinets';
 
 // A plan remains usable when the optional register cannot be read. Never load
 // attachments, identities, or expiry history just to draw a model.
@@ -33,8 +34,11 @@ export function useVesselLsaObjects(vesselId: number, name: string) {
         if (!data || data.length < 750) break;
       }
       const catalog = { types: [], designations: (designations.data ?? []) as import('./lsaModel').LsaDesignation[] };
-      const locations = lsaLocations({ name, id: vesselId }, items, catalog);
-      if (active) setSnapshot({ scope, client, items: lsaObjects(items, locations, catalog) });
+      if (!active) return;
+      const vessel = { name, id: vesselId };
+      const entries = [...items, ...await fetchCabinets(client!, vessel)];
+      const locations = lsaLocations(vessel, entries, catalog);
+      if (active) setSnapshot({ scope, client, items: lsaObjects(entries, locations, catalog) });
     }
     void read().catch(() => { if (active) setSnapshot({ scope, client }); });
     return () => { active = false; };

@@ -180,17 +180,21 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
       if (selected) new THREE.Box3().setFromObject(selected).getCenter(controls.target);
       // Check the line of sight only when centring. A wall on the outboard
       // side often hides the whole appliance in a fixed three-quarter view.
-      const side = z < 0 ? -1 : 1;
+      // Start on the open side of a hose cabinet, including on the main deck.
+      const cabinet = selected && layer.isCabinet(selected);
+      const side = cabinet ? (Math.cos(selected.rotation.y) > 0 ? -1 : 1) : z < 0 ? -1 : 1;
       const obstacles = [...meshes, ...layer.root.children].filter(m => m !== selected && m.visible);
       const sight = new THREE.Raycaster();
       const directions = [[.38,.85,-side], [-.46,1,-side], [.55,1.2,side], [-.55,1,side],
         [1,1.4,.08], [-1,1.4,-.08], [.03,1,.04]];
+      if (cabinet) directions.unshift([0,.44,-side], [-.42,.55,-side], [.46,.55,-side]);
       for (const [dx, dy, dz] of directions) {
         const direction = new THREE.Vector3(dx, dy, dz).normalize();
         const distance = 1.95;
         camera.position.copy(controls.target).addScaledVector(direction, distance);
         const lateral = new THREE.Vector3(-dz, 0, dx).normalize();
-        const clear = [0, -.085, .085].every(offset => {
+        const margin = cabinet ? .215 : .085;
+        const clear = [0, -margin, margin].every(offset => {
           const toTarget = controls.target.clone().addScaledVector(lateral, offset).sub(camera.position);
           sight.far = toTarget.length() - .08;
           sight.set(camera.position, toTarget.normalize());

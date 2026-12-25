@@ -7,6 +7,10 @@ import { planPoint, shipLoader, type ShipHit } from '../workPermits/vesselPlans'
 import { lsaObjects } from './lsaEquipment';
 import { createLsaLayer } from './lsaLayer';
 import { lsaLocations } from './lsaLocations';
+import { fetchCabinets, saveCabinet } from './lsaCabinets';
+import { createLsaPreviewClient } from './lsaPreview';
+import { demoFleetVessels } from '../lifting/liftingPreview';
+import { fetchLsaRegister } from './lsaQueries';
 import type { LsaItem } from './lsaModel';
 
 const catalog = { types: [], designations: [] };
@@ -34,6 +38,39 @@ async function scene(name: string) {
 }
 
 describe('Objets 3D du registre LSA', () => {
+  it('déplace un seul coffret sans créer de certificat et restaure le plan G2', async () => {
+    const client = createLsaPreviewClient();
+    const vessel = demoFleetVessels.find(v => v.name === landemer)!;
+    const before = await fetchLsaRegister(client, vessel.id);
+    const { layer, source } = await scene(landemer);
+    const update = async () => {
+      const entries = await fetchCabinets(client, vessel);
+      layer.update(lsaObjects(entries, lsaLocations(vessel, entries, catalog), catalog));
+      expect(layer.root.children).toHaveLength(2);
+      return entries;
+    };
+    const [main] = await update();
+    const [upper, lower] = layer.root.children;
+    expect(lower.rotation.y).toBeCloseTo(Math.PI);
+    expect(upper.rotation.y).toBeCloseTo(0);
+    const [body, sign] = source('Manche à incendie avec lance (pont)');
+    expect(body.visible).toBe(false);
+    expect(sign.visible).toBe(true);
+    await saveCabinet(client, main, manual);
+    const [moved] = await update();
+    expect(sign.visible).toBe(false);
+    expect(layer.root.children[0].position.x).toBeCloseTo(5);
+    expect(layer.root.children[1].position.equals(lower.position)).toBe(true);
+    await expect(saveCabinet(client, main, manual)).rejects.toMatchObject({ message: expect.stringContaining('modifié') });
+    await saveCabinet(client, moved, null);
+    await update();
+    expect(sign.visible).toBe(true);
+    expect(layer.root.children[0].position.equals(upper.position)).toBe(true);
+    expect(await fetchLsaRegister(client, vessel.id)).toEqual(before);
+    layer.dispose();
+    expect(body.visible).toBe(true);
+  });
+
   it('remplace les sept appareils du Rozel à leur base sans modifier les volumes d’origine', async () => {
     const { layer, source } = await scene(rozel);
     const equipment = objects(rozel, [item(rozel, 7, collective)]);
