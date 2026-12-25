@@ -1,6 +1,9 @@
 import type * as THREE from 'three';
 import { mirror, paint as p, shipBuilder, sideName, sides, type Point, type Station } from './shipBuilder';
 import { rozelExtinguishers } from './rozelSafety';
+import { rozelFreshWater, rozelTanks } from './rozelTanks';
+import { addVesselTanks } from './vesselTankMeshes';
+import { vesselTankName } from './vesselTanks';
 import { buildLsaModel } from '../../lsa/buildLsaModel';
 
 // Le Rozel, Damen Stan Tug 1800. Sources: safety plan 6103-1600 F, plan
@@ -110,8 +113,6 @@ function lowerDeck({ select, plate, box, wall, bar, engine, stairs, cylinder }: 
     box(p.engine, [3.96, 1.77, z], [0.79, 0.41, 0.56]);
     bar(p.silver, [3.14, 1.98, z], [3.63, 1.98, z], 0.25);
     for (let j = 0; j < 5; j++) box(p.steel, [3.65 + 0.15 * j, 2.18, z], [0.1, 0.09, 0.51]);
-    select('below', 'Soute à gazole ' + sideName(s), 'Réservoirs');
-    box(p.steel, [9.24, 0.25, 1.14 * s], [2.6, 0.4, 1.94]);
   }
   select('below', 'Salle des machines');
   plate(p.floor, mirror([[5.34, 2.35], [6.36, 2.43]]), 0.94, 0.063);
@@ -146,8 +147,9 @@ function lowerDeck({ select, plate, box, wall, bar, engine, stairs, cylinder }: 
   stairs([10.74, 1.09, -0.37], 1.15, 1.7, 0.62, 8);
   stairs([12.95, 1.09, 1.09], 1.31, 1.85, 0.64, 8);
 
-  select('below', 'Caisse à eau douce avant', 'Réservoirs');
-  plate(0x729eaf, mirror([[15.97, 1.65], [16.63, 1.36], [17.38, 0.94]]), 1.19, 1.08);
+  select('below', vesselTankName(rozelFreshWater), 'Capacités');
+  plate(0x2f7fb8, mirror([[15.97, 1.65], [16.63, 1.36], [17.38, 0.94]]), 1.19, 1.08);
+  select('below', 'Cloison du pic avant');
   wall(p.ivory, [15.94, -1.78], [15.94, 1.78], 1.1, 1.5);
 }
 
@@ -366,5 +368,6 @@ export function buildShip(): THREE.Group {
     b.bar(p.dark, [x, y + 0.557, z], [x + 0.14, y + 0.557, z], 0.019);
     b.bar(p.dark, [x + 0.14, y + 0.557, z], [x + 0.14, y + 0.13, z], 0.015);
   }
+  addVesselTanks(b.ship, rozelTanks);
   return b.ship;
 }

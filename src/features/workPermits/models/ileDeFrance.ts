@@ -1,11 +1,13 @@
 import type * as THREE from 'three';
 import { buildLsaModel } from '../../lsa/buildLsaModel';
+import { ileDeFranceTanks } from './ileDeFranceTanks';
+import { addVesselTanks } from './vesselTankMeshes';
 import { mirror, paint as p, shipBuilder, sideName, sides, type PlanPoint, type Point, type Station } from './shipBuilder';
 
-// Socarenam, plan d'ensemble 105 A. The 22 × 7.48 m outline and longitudinal
+// Socarenam, plan d'ensemble 105 AV. The 22 × 7.48 m outline and longitudinal
 // arrangement come from the supplied views. The keel is the vertical datum.
 // Local heights and machinery shapes are approximate. Fire equipment is
-// drawn separately from the annotated H&T survey, not from plan 105 A.
+// drawn separately from the annotated H&T survey, not from plan 105 AV.
 export const levels = [
   { key: 'top', label: 'Toit de la timonerie', y: 4, cut: 8.2 },
   { key: 'main', label: 'Pont principal et timonerie', y: 2, cut: 3.78 },
@@ -54,7 +56,7 @@ function structure({ hull, select, strip, bar, plate, box, cylinder, lettering }
       bar(blue, at(-0.04), at(0.055), 0.122);
       bar(p.rubber, at(0.055), at(0.059), 0.085);
     }
-    // Plan 105 A, end elevations. The rubber belt follows both quarters,
+    // Plan 105 AV, end elevations. The rubber belt follows both quarters,
     // flaring down the centre of the stem rather than forming a round tube.
     for (const bow of [false, true]) {
       select('hull', (bow ? 'Défense d’étrave ' : 'Défense arrière ') + sideName(s));
@@ -117,10 +119,6 @@ function belowDeck({ select, plate, box, wall, bar, cylinder, engine }: Builder)
   plate(p.floor, mirror([[6.08, 3.055], [15.01, 3.055], [17.02, 2.85]]), 0.27, 0.07);
   for (const s of sides) {
     const z = 1.23 * s;
-    select('below', 'Soute à gazole ' + sideName(s), 'Réservoirs');
-    box(p.steel, [8.78, 0.36, 2.47 * s], [5.49, 1.31, 1.09]);
-    box(0x577585, [8.78, 1.67, 2.47 * s], [5.48, 0.051, 1.08]);
-    cylinder(p.silver, [9.41, 1.72, 2.47 * s], 0.142, 0.04);
     select('below', 'Moteur ' + sideName(s), 'Propulsion');
     engine([9.49, 0.34, z], 2.8);
     bar(p.steel, [10.82, 0.89, z], [14.39, 0.89, z], 0.115);
@@ -135,12 +133,10 @@ function belowDeck({ select, plate, box, wall, bar, cylinder, engine }: Builder)
       cylinder(p.dark, [15.18 + 0.62 * Math.cos(a), 1.36, z + 0.62 * Math.sin(a)], 0.043, 0.052);
     }
   }
-  select('below', 'Caisse à eau et compartiment avant');
+  select('below', 'Compartiment avant');
   plate(p.room, mirror([[17.03, 2.85], [18.47, 2.55], [19.56, 2.16]]), 0.35, 0.07);
   wall(p.ivory, [17.04, -2.95], [17.04, 2.95], 0.39, 1.59);
   wall(p.ivory, [19.55, -2.15], [19.55, 2.15], 0.43, 1.52);
-  // Leave the ladder landing at frame 34 clear of the tank.
-  box(0x76a1b5, [18.43, 0.43, -1.19], [1.96, 1.19, 1.84]);
   select('below', 'Peak avant');
   plate(p.floor, mirror([[19.61, 2.05], [20.39, 1.77], [21.51, 0.65]]), 0.87, 0.05);
 }
@@ -187,7 +183,7 @@ function stowedCrane({ select, cylinder, bar, box }: Builder) {
   for (let i = 1; i < hose.length; i++) bar(p.rubber, [...hose[i - 1], 0.25], [...hose[i], 0.25], 0.029);
 }
 
-// 105 A, deck projection: to starboard of the windlass, on frame 36.
+// 105 AV, deck projection: to starboard of the windlass, on frame 36.
 // Raised barrel and steering handles from the photographs, survey p. 15.
 function fireMonitor({ select, cylinder, bar, ring }: Builder) {
   select('main', 'Lance avant', 'Pont');
@@ -410,5 +406,6 @@ export function buildShip(): THREE.Group {
   wheelhouse(b);
   roofDeck(b);
   fireEquipment(b);
+  addVesselTanks(b.ship, ileDeFranceTanks);
   return b.ship;
 }

@@ -1,5 +1,7 @@
 import type { Group } from 'three';
+import { krokdurTanks } from './krokdurTanks';
 import { mirror, paint as p, shipBuilder, sideName, sides, type Point, type Station } from './shipBuilder';
+import { addVesselTanks } from './vesselTankMeshes';
 
 // KDR, 01/07/2023, profile and deck plan. Datum at the aft end, x forward.
 // The curved sheer and crane are schematic. No safety symbols are transcribed.
@@ -130,5 +132,6 @@ export function buildShip(): Group {
   structure(b);
   house(b);
   foredeck(b);
+  addVesselTanks(b.ship, krokdurTanks);
   return b.ship;
 }

@@ -1,4 +1,4 @@
-.goury-tanks {
+.vessel-tanks {
   min-width: 0;
   padding: 0 var(--sp-space-3);
   border: 1px solid var(--sp-border);
@@ -8,7 +8,7 @@
   line-height: 1.5;
 }
 
-.goury-tanks summary {
+.vessel-tanks summary {
   min-height: var(--sp-control-height);
   padding-block: var(--sp-space-2);
   color: var(--sp-heading);
@@ -16,44 +16,44 @@
   cursor: pointer;
 }
 
-.goury-tanks summary span,
-.goury-tanks summary:hover {
+.vessel-tanks summary span,
+.vessel-tanks summary:hover {
   color: var(--sp-primary);
 }
 
-.goury-tanks summary:focus-visible {
+.vessel-tanks summary:focus-visible {
   outline: 2px solid var(--sp-focus);
   outline-offset: 2px;
   border-radius: var(--sp-control-radius);
 }
 
-.goury-tanks__body,
-.goury-tanks__grid {
+.vessel-tanks__body,
+.vessel-tanks__grid {
   display: grid;
   gap: var(--sp-space-2);
   min-width: 0;
 }
 
-.goury-tanks__body {
+.vessel-tanks__body {
   padding-bottom: var(--sp-space-3);
 }
 
-.goury-tanks__body p {
+.vessel-tanks__body p {
   margin: 0;
   color: var(--sp-muted);
   overflow-wrap: anywhere;
 }
 
-.goury-tanks__body strong {
+.vessel-tanks__body strong {
   color: var(--sp-heading);
 }
 
-.goury-tanks__grid {
+.vessel-tanks__grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
   margin-top: var(--sp-space-1);
 }
 
-.goury-tanks__grid .sp-button {
+.vessel-tanks__grid .sp-button {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--sp-space-1) var(--sp-space-2);
@@ -66,27 +66,31 @@
   text-align: left;
 }
 
-.goury-tanks__grid .sp-button.sp-button--secondary[aria-pressed="true"] {
+.vessel-tanks__grid .sp-button.sp-button--secondary[aria-pressed="true"] {
   border-color: var(--sp-primary);
   background: var(--sp-primary-soft);
 }
 
-.goury-tanks__label {
+.vessel-tanks__label {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.goury-tanks__grid small {
+.vessel-tanks__grid small {
   grid-column: 1 / -1;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
   color: var(--sp-muted);
   font-weight: 400;
   font-size: .75rem;
 }
 
-.goury-tanks__volume {
+.vessel-tanks__volume {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-space-1);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  max-width: 8rem;
+  line-height: 1.35;
+  text-align: right;
 }

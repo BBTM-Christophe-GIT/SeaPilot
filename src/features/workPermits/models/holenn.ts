@@ -1,4 +1,6 @@
 import type { Group } from 'three';
+import { addVesselTanks } from './vesselTankMeshes';
+import { holennTanks } from './launchTanks';
 import { mirror, paint as p, shipBuilder, sideName, sides, type Point, type Station } from './shipBuilder';
 
 // HOLENN EUSA. Open aluminium workboat. LOA includes the pushing pads.
@@ -106,5 +108,6 @@ export function buildShip(): Group {
   shell(b);
   steering(b);
   seating(b);
+  addVesselTanks(b.ship, holennTanks);
   return b.ship;
 }

@@ -437,8 +437,8 @@ function buildBelow(M) {
     // Le plan signale du ballast autour de 10-C, sans autre jauge identifiée.
     tank(M, g, 'Zone de ballast du plan · sans capacité distincte établie', 0x3aa17a, 25.4, 26.87, 2.58, 3.48, side, .43, 1.85);
   }
-  const peak = capacity('10-C', 0x36867e, 25.4, 26.38, 1.0, 3.48, 0, 0, .36);
-  tankPlate(g, peak, '10-C', 25.89, 3.49, 0, '#105c59');
+  const peak = capacity('10-C', water, 25.4, 26.38, 1.0, 3.48, 0, 0, .36);
+  tankPlate(g, peak, '10-C', 25.89, 3.49, 0, '#075786');
   // ─ cale à poisson ─
   PART('Cale à poisson – plancher', 'Cale à poisson', 'below'); box(M, 10.2, 0.1, 5.0, 17.7, 1.5, 0, g, M.white);
   PART('Cale à poisson – parois isolées', 'Cale à poisson', 'below'); [[-2.55], [2.55]].forEach(([z]) => box(M, 10.2, 2.3, 0.1, 17.7, 1.55, z, g, M.white)); box(M, 0.1, 2.3, 5.0, 12.7, 1.55, 0, g, M.white); box(M, 0.1, 2.3, 5.0, 22.7, 1.55, 0, g, M.white);
