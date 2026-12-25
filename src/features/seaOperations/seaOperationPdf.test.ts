@@ -504,7 +504,9 @@ describe('Sea operation PDF', () => {
     }).filter((item) => item.x > 309 && item.x < 385);
     const textBody = bodies.join('\n').replace(/\x92/g, '’');
     expect(textBody.includes('Tirant d’eau de référence conservé')).toBe(true);
-    expect(textBody.includes('orange au-delà et jusqu’à +2 m inclus')).toBe(true);
+    expect(textBody).toContain('orange jusqu’à 4 m inclus');
+    expect(textBody).toContain('profondeur > 6 m');
+    expect(passage).toContain('UKC négative');
     expect(ukcText.filter((item) => item.commands.includes('0.635 0.106 0.106 rg') && !item.commands.includes('(!) Tj'))).toHaveLength(2);
     expect(ukcText.filter((item) => item.commands.includes('0.541 0.255 0. rg') && !item.commands.includes('(!) Tj'))).toHaveLength(2);
     expect(ukcText.filter((item) => item.commands.includes('0.09 0.396 0.247 rg'))).toHaveLength(1);
@@ -516,6 +518,7 @@ describe('Sea operation PDF', () => {
     delete record.draft.vessel.draftMeters;
     const historical = (await generatedBodies((await generateSeaOperationPdf(record, { templateBytes: await template() })).bytes)).join('\n');
     expect(historical).toContain('Non renseigné - indicateur UKC indisponible');
+    expect(historical).toContain('UKC négative');
     expect(historical).not.toContain('0.635 0.106 0.106 rg');
     expect(historical).not.toContain('0.541 0.255 0. rg');
     expect(historical).not.toContain('0.09 0.396 0.247 rg');
@@ -614,6 +617,7 @@ describe('Sea operation PDF', () => {
     expect(passage).toContain('Période');
     expect(passage).toContain('(Confortable)');
     expect(passage.match(/\(Confortable\)/g)).toHaveLength(8);
+    expect(passage.match(/\(Confort sur houle\)/g)).toHaveLength(8);
     expect(passage).toContain('MFWAM');
     expect(passage).toContain('portsdenormandie.fr');
     expect(passage).not.toMatch(/rafales/i);

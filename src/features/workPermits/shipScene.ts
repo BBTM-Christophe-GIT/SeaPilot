@@ -1,6 +1,20 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { planPoint, shipPosition, type Deck, type ShipHit, type ShipModel, type ShipPin } from './vesselPlans';
+import { planPoint, shipPosition, type Deck, type ShipFocus, type ShipHit, type ShipModel, type ShipPin } from './vesselPlans';
+
+export function locateShipFocus(meshes: THREE.Mesh[], levels: Deck[], focus: ShipFocus): ShipHit | undefined {
+  const level = levels.find(item => item.key === focus.deck);
+  if (!level) return;
+  const key = '3d-' + level.key;
+  if ('zone' in focus) return {
+    name: focus.zone, key, point: planPoint(focus.x, focus.z), height: level.draw?.(focus.x) ?? level.y,
+  };
+  // The main volume precedes the decals and smaller fittings of the same part.
+  const mesh = meshes.find(node => node.userData.part?.deck === level.key && node.userData.part.name === focus.part);
+  if (!mesh) return;
+  const { x, y, z } = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
+  return { name: focus.part, key, point: planPoint(x, z), height: y };
+}
 import type { ExclusionZone, PlanPoint } from './workPermitQueries';
 
 function disposeTree(root: THREE.Object3D) {
@@ -130,6 +144,7 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
   canvas.addEventListener('pointerup', pointerUp);
   return {
     pickAt, view,
+    locate: (focus: ShipFocus) => locateShipFocus(meshes, levels, focus),
     coveredPart: cover?.userData.coveredPart as string | undefined,
     setCoverVisible(visible: boolean) {
       if (cover) cover.visible = visible;

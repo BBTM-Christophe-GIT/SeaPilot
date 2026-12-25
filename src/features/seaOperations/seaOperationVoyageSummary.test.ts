@@ -11,6 +11,12 @@ function payload(waypoints: SeaOperationWaypoint[], etd = '2026-10-27T08:00'): P
 }
 
 describe('retained route arrival', () => {
+  it('does not present a retained arrival or guessed duration after a reversed intermediate leg', () => {
+    const route = payload(['08:00', '13:00', '12:00', '17:00'].map((time, index) => point(String(index), '2026-10-27T' + time)));
+    expect(seaOperationRouteArrivalEta(route)).toBeUndefined();
+    expect(seaOperationVoyageSummary(route, 20)).toMatchObject({ timing: { etaLabel: null, etaSource: null }, durationLabel: null });
+  });
+
   it('requires at least two positioned and fully dated points, preserving the exact retained value', () => {
     const route = payload([point('a', '2026-10-27T10:07:19.123'), point('b', '2026-10-27T19:15:29.123')]);
     expect(seaOperationRouteArrivalEta(route)).toBe('2026-10-27T19:15:29.123');

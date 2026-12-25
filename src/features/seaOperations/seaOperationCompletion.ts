@@ -1,5 +1,8 @@
 import { SEA_OPERATION_CHECKS, SEA_OPERATION_SECTIONS, getActiveSeaOperationChecks } from './seaOperationModel';
 import type { SeaOperationPayload } from './seaOperationModel';
+import { parseSeaCoordinate } from './seaOperationNavigation';
+import { seaOperationRouteSchedule } from './seaOperationRouteSchedule';
+import { effectiveSeaOperationUkc, seaOperationUkcReference, seaOperationUkcThreshold } from './seaOperationWaypointSnapshots';
 
 export interface SeaOperationRequirement {
   id: string;
@@ -43,9 +46,9 @@ export function getSeaOperationCompletion(form: SeaOperationPayload) {
     ['departurePort', 'Port de départ'], ['departureQuay', 'Quai de départ'],
     ['arrivalPort', 'Port d’arrivée'], ['arrivalQuay', 'Quai d’arrivée'],
   ] as const) field(`vessel.${key}`, label, form.vessel[key]);
-  add('vessel.etd', 'Date et heure de départ', 0, dateValid(form.vessel.etd));
-  add('vessel.eta', 'Date et heure d’arrivée après le départ', 0, dateValid(form.vessel.eta)
-    && (!dateValid(form.vessel.etd) || Date.parse(form.vessel.eta) >= Date.parse(form.vessel.etd)));
+  const { departure, arrival, points } = seaOperationRouteSchedule(form);
+  add('vessel.etd', 'Date et heure de départ', 0, departure !== null);
+  add('vessel.eta', 'Date et heure d’arrivée après le départ', 0, arrival !== null && (departure === null || arrival >= departure));
 
   for (const section of SEA_OPERATION_SECTIONS) {
     if (section.applicability) add(`applicability.${section.applicability}`, `${section.title} : préciser si applicable`, 1,
@@ -78,12 +81,16 @@ export function getSeaOperationCompletion(form: SeaOperationPayload) {
 
   field('charts', 'Numéro des cartes marines', form.charts, 2);
   if (!form.waypoints.length) add('waypoints', 'Au moins un point de passage', 2, false);
+  const ukcReference = seaOperationUkcReference(form);
   form.waypoints.forEach((point, index) => {
     for (const [key, label] of [
-      ['number', 'Numéro'], ['descriptionVhf', 'Description'], ['latitude', 'Latitude'],
-      ['longitude', 'Longitude'], ['ukc', 'UKC'],
+      ['number', 'Numéro'], ['descriptionVhf', 'Description'],
     ] as const) field(`waypoint.${index}.${key}`, `${label} du point ${index + 1}`, point[key], 2);
-    add(`waypoint.${index}.eta`, `ETA du point ${index + 1}`, 2, /^([01]\d|2[0-3]):[0-5]\d$/.test(point.eta) || dateValid(point.eta));
+    add(`waypoint.${index}.latitude`, `Latitude du point ${index + 1}`, 2, parseSeaCoordinate(point.latitude, 'latitude') !== null);
+    add(`waypoint.${index}.longitude`, `Longitude du point ${index + 1}`, 2, parseSeaCoordinate(point.longitude, 'longitude') !== null);
+    add(`waypoint.${index}.ukc`, `UKC du point ${index + 1}`, 2,
+      filled(effectiveSeaOperationUkc(form, point)) || seaOperationUkcThreshold(point, ukcReference) !== undefined);
+    add(`waypoint.${index}.eta`, `ETA du point ${index + 1}`, 2, !points[index].issue);
   });
 
   add('decision', 'Décision du Capitaine', 3, form.decision !== '');

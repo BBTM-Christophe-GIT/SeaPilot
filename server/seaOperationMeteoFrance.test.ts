@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { decodeMfwamPoint } from './seaOperationGrib.js';
-import { loadMeteoFranceForecast } from './seaOperationMeteoFrance.js';
+import { decodeMfwamPoint, decodeMfwamPoints } from './seaOperationGrib.js';
+import { loadMeteoFranceForecast, loadMeteoFranceForecasts } from './seaOperationMeteoFrance.js';
 
-vi.mock('./seaOperationGrib.js', () => ({ decodeMfwamPoint: vi.fn() }));
+vi.mock('./seaOperationGrib.js', () => ({ decodeMfwamPoint: vi.fn(), decodeMfwamPoints: vi.fn() }));
 const decode = vi.mocked(decodeMfwamPoint);
-const CATALOGUE = 'https://www.data.gouv.fr/api/1/datasets/paquets-de-modele-de-vagues-mfwam-resolution-0-025deg/';
+const CATALOGUE = 'https://www.data.gouv.fr/api/1/datasets/65bd1a505a5b412989a84ca7/';
 const RUN = '2026-10-22T12:00:00Z';
 const NOW = Date.parse(RUN);
 const point = { projectId: '42', pointId: 'wp1', latitude: 48.36, longitude: -4.53, eta: '2026-10-22T15:00' };
@@ -27,6 +27,20 @@ function fixture(resources: unknown[] = [resource()]) {
 beforeEach(() => { vi.resetAllMocks(); decode.mockResolvedValue(decoded()); });
 
 describe('public Météo-France MFWAM provider', () => {
+  it('decodes an hour once and keeps ETA, coverage, position and identity specific to each point', async () => {
+    const fetcher = fixture();
+    vi.mocked(decodeMfwamPoints).mockResolvedValue([decoded(), { ...decoded(), latitude: 48.375, heightMeters: 1.72 }]);
+    const forecast = await loadMeteoFranceForecasts([point, { ...point, pointId: 'land', latitude: 56 },
+      { ...point, pointId: 'second', latitude: 48.375, eta: '2026-10-22T15:20' }], { fetcher, now: NOW });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(decodeMfwamPoints).toHaveBeenCalledOnce();
+    expect(forecast.map(row => row.pointId)).toEqual(['wp1', 'land', 'second']);
+    expect(forecast[1].windMessage).toContain('hors du domaine');
+    expect(forecast[2].waves?.heightMeters).toBe(1.72);
+    expect(forecast[2].etaUtc).toBe('2026-10-22T13:20:00.000Z');
+    expect(forecast[0].sourceUrl).toContain('/datasets/paquets-de-modele-de-vagues-mfwam');
+  });
+
   it('uses the official public catalogue, same-cell swell and wind, and actual model provenance', async () => {
     const fetcher = fixture();
     decode.mockResolvedValue({ ...decoded(), totalHeightMeters: 0.74, totalPeriodSeconds: 6.5, totalDirectionDegrees: 223 });

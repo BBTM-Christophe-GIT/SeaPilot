@@ -258,6 +258,18 @@ function bridge({ select, plate, wall, windows, box, cylinder, bar, ring }: Buil
     box(0x537989, [14.391, 4.99, z], [0.022, 0.34, 0.46]);
   }
   ring(p.rubber, [13.972, 4.87, 0], 0.205, 0.023, Math.PI / 2);
+  // Renvois du plan 6103-1600 F. Hauteurs de pose schématiques.
+  select('bridge', 'Transpondeur SART (timonerie)', 'Sécurité & secours');
+  cylinder(p.yellow, [10.79, 4.93, 0.94], 0.067, 0.35);
+  cylinder(p.dark, [10.79, 5.28, 0.94], 0.046, 0.09);
+  select('bridge', 'Boîte de fusées de détresse (timonerie)', 'Sauvetage');
+  box(0xe35722, [12.73, 4.54, -1.12], [0.39, 0.18, 0.25]);
+  box(p.ivory, [12.73, 4.72, -1.12], [0.41, 0.04, 0.27]);
+  select('bridge', 'Radios VHF portatives (timonerie)', 'Sécurité & secours');
+  for (const x of [14.1, 14.28]) {
+    box(p.yellow, [x, 4.95, -0.85], [0.09, 0.21, 0.065]);
+    cylinder(p.dark, [x, 5.16, -0.85], 0.011, 0.12);
+  }
   select('bridge', 'Descente intérieure', 'Accès');
   box(p.dark, [12.53, 4.01, 1.1], [1.07, 0.01, 0.65]);
   for (let i = 0; i < 5; i++) box(p.silver, [12.12 + i * 0.2, 4.02, 1.1], [0.14, 0.01, 0.58]);

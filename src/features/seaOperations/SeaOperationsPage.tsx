@@ -21,7 +21,9 @@ import { SeaOperationChartsPanel } from './SeaOperationChartsPanel';
 import { captureSeaOperationRadios, captureSeaOperationUkcThresholds, defaultSeaOperationUkcModes, effectiveSeaOperationUkc, invalidateSeaOperationUkc, retainSeaOperationUkc, retainSeaOperationWeather, seaOperationUkcReference, seaOperationWeatherReference,
   updateSeaOperationWaypoint, waypointUkcSnapshot, waypointWeatherSnapshot } from './seaOperationWaypointSnapshots';
 import type { SeaOperationUkcCaptureContext, SeaOperationWeatherCaptureContext } from './seaOperationWaypointSnapshots';
-import { seaOperationEtaUtc, type SeaOperationWaypointWeather } from './seaOperationWeatherModel';
+import { SEA_WEATHER_BATCH_MAX, seaOperationEtaUtc, type SeaOperationWaypointWeather } from './seaOperationWeatherModel';
+import { seaOperationRouteSchedule } from './seaOperationRouteSchedule';
+import { SeaOperationSignatureReview, type SignatureReview } from './SeaOperationSignatureReview';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { passagePlanCellData } from './seaOperationPassagePlan';
 import { cloneVesselWeatherMatrix, type VesselWeatherMatrix } from '../fleet/vesselWeatherMatrix';
@@ -232,7 +234,9 @@ export function SeaOperationsPage() {
   const projectPorts = retainedProjectContext?.ports;
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
-  const [busy, setBusy] = useState(false);
+  const [saving, setBusy] = useState(false);
+  const [review, setReview] = useState<(SignatureReview & { client: SupabaseClient; accessKey: string; sequence: number }) | null>(null);
+  const busy = saving || review !== null;
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportingConsumption, setExportingConsumption] = useState(false);
   const exporting = exportingPdf || exportingConsumption;
@@ -277,6 +281,7 @@ export function SeaOperationsPage() {
   const currentAccess = currentClient.current === client;
   const account = data ? recoveryKey(data) : '';
   const accessKey = `${account}:${roles.join(',')}`;
+  useEffect(() => { setReview(null); }, [client, accessKey]);
   const actionContext = useRef({ client, account, accessKey });
   actionContext.current = { client, account, accessKey };
   const consumptionDialog = consumptionAction?.client === client && consumptionAction.accessKey === accessKey
@@ -677,7 +682,7 @@ export function SeaOperationsPage() {
       || retainSeaOperationWeather(current.draft, weather, context) === current.draft) return;
     if (current.busy) {
       const key = JSON.stringify([context.projectId, context.transit?.date, context.transit?.vesselId, context.pointId]);
-      if (!pendingWeather.current.has(key) && pendingWeather.current.size >= 64) pendingWeather.current.delete(pendingWeather.current.keys().next().value!);
+      if (!pendingWeather.current.has(key) && pendingWeather.current.size >= SEA_WEATHER_BATCH_MAX) pendingWeather.current.delete(pendingWeather.current.keys().next().value!);
       pendingWeather.current.set(key, { weather, context, sourceClient });
       return;
     }
@@ -974,17 +979,28 @@ export function SeaOperationsPage() {
     const matrixSource = selectedMission?.vessel.id !== draft.vessel.id || selectedMission?.vessel.weatherMatrix === undefined
       ? data?.vessels.find(vessel => String(vessel.id) === draft.vessel.id) : selectedMission.vessel;
     const vessel = data?.vessels.find((source) => String(source.id) === draft.vessel.id);
-    const prepared = captureSeaOperationRadios(captureSeaOperationWaypointDescriptions(captureFormRouteEtas(captureVesselDraft(captureVesselMatrix(draft, matrixSource), vessel))));
+    let prepared = captureSeaOperationRadios(captureSeaOperationWaypointDescriptions(captureFormRouteEtas(captureVesselDraft(captureVesselMatrix(draft, matrixSource), vessel))));
     const validation = validateSeaOperation(prepared, sign ? prepared.decision || 'GO' : 'DRAFT');
     if (validation.length) { setError(''); setIssues(validation); setDocumentsContext(null); setStep(sign ? 3 : step); revealFormFeedback(); return; }
+    // Date a legacy HH:mm only when the voyage admits one calendar day, then
+    // capture the forecasts for that explicit date and show it for confirmation.
+    if (sign && prepared.decision === 'GO' && prepared.waypoints.some(point => point.eta.length === 5)) {
+      const { points } = seaOperationRouteSchedule(prepared);
+      prepared = { ...prepared, waypoints: prepared.waypoints.map((point, index) => point.eta === points[index].eta
+        ? point : updateSeaOperationWaypoint(point, { eta: points[index].eta })) };
+    }
     setBusy(true); setError(''); setIssues([]); setNotice('');
     const sequence = loadSequence.current;
     try {
-      const weatherCaptured = await captureSeaOperationValidationWeather(client, prepared, { preview: previewMode, missingOnly: !sign });
+      const weatherErrors = new globalThis.Map<string, string>();
+      const ukcWarnings = new globalThis.Map<string, string>();
+      const weatherCaptured = await captureSeaOperationValidationWeather(client, prepared, { preview: previewMode, missingOnly: !sign,
+        ...(sign ? { onError: (point, message) => { weatherErrors.set(point.id, message); } } : {}) });
       if (sequence !== loadSequence.current || weatherEditor.current.client !== client || !weatherEditor.current.editing) return;
       const ukcErrors: string[] = [];
       let captured = await captureSeaOperationValidationUkc(client, weatherCaptured, { preview: previewMode, missingOnly: !sign,
         onError: (point, message) => {
+          ukcWarnings.set(point.id, message);
           ukcErrors.push(`Point ${point.number || point.id} : ${message}`);
           if (sequence !== loadSequence.current || weatherEditor.current.client !== client || !weatherEditor.current.editing) return;
           const key = ukcRequestKey(seaOperationUkcReference(weatherCaptured), point);
@@ -1031,12 +1047,35 @@ export function SeaOperationsPage() {
           setIssues(afterSave); setDocumentsContext(null); setStep(3); setNotice('Le brouillon est enregistré. Complétez les données signalées avant de signer.');
           revealFormFeedback(); return;
         }
-        const finalized = await signSeaOperation(client, saved, saved.draft.signature.captainName, saved.draft.signature.acknowledged);
-        if (sequence !== loadSequence.current || weatherEditor.current.client !== client || !weatherEditor.current.editing) return;
-        remember(finalized); setNotice('Décision du Capitaine signée et enregistrée. La fiche est figée.');
+        if (actionContext.current.accessKey !== accessKey) return;
+        if (saved.draft.decision !== draft.decision || !saved.draft.decision) {
+          setError('La décision enregistrée a changé. Vérifiez le brouillon avant de le signer.'); revealFormFeedback(); return;
+        }
+        setReview({ client, accessKey, sequence, saved, previous: draft, weatherErrors, ukcErrors: ukcWarnings });
       } else setNotice('Brouillon enregistré.');
     } catch (reason) { if (sequence === loadSequence.current && weatherEditor.current.client === client) { setError(errorMessage(reason)); revealFormFeedback(); } }
     finally { if (sequence === loadSequence.current && weatherEditor.current.client === client) setBusy(false); }
+  }
+  const reviewCurrent = review && review.client === client && review.accessKey === accessKey
+    && review.sequence === loadSequence.current && editing && currentAccess;
+  const canConfirmReview = Boolean(reviewCurrent && !saving && canSign && editable && !dirty
+    && record === review.saved && record?.status === 'draft' && record.canSign);
+  async function confirmSignature() {
+    if (!review || !canConfirmReview || mutationRunning.current) return;
+    const { saved, sequence } = review;
+    const isCurrent = () => sequence === loadSequence.current && actionContext.current.client === client
+      && actionContext.current.accessKey === accessKey && weatherEditor.current.editing;
+    mutationRunning.current = true;
+    setReview(null); setBusy(true);
+    try {
+      const finalized = await signSeaOperation(client, saved, saved.draft.signature.captainName, saved.draft.signature.acknowledged);
+      if (!isCurrent()) return;
+      remember(finalized); setNotice('Décision du Capitaine signée et enregistrée. La fiche est figée.');
+    } catch (reason) {
+      if (isCurrent()) { setError(errorMessage(reason)); revealFormFeedback(); }
+    } finally {
+      if (sequence === loadSequence.current && actionContext.current.client === client) { mutationRunning.current = false; setBusy(false); }
+    }
   }
   async function refreshWeatherHistory() {
     if (!record || record.status !== 'signed' || historyLoading) return;
@@ -1273,7 +1312,7 @@ export function SeaOperationsPage() {
             <Field label="ETA · date et heure d’arrivée"><input type="datetime-local" value={draft.vessel.eta} onChange={event => vesselUpdate({ eta: event.target.value })} /></Field>
             <SeaOperationPortWaterLevels client={client} payload={draft} active={editing && editable && !signed && !previewMode} disabled={formLocked} signed={signed}
               onCapture={retainPortLevel} />
-          </div><p className="so-help">Les horaires sont saisis dans l’heure locale de l’opération.</p>
+          </div><p className="so-help">Saisissez les horaires en heure de Paris. Si le trajet passe minuit, indiquez la date du lendemain pour l’arrivée et les points concernés.</p>
         </section>
         <section id="sea-operation-step-1" hidden={step !== 1} className={`so-panel ${step === 1 ? 'is-active' : ''}`} aria-label="Contrôles du Capitaine">
           <div className="so-section-title"><b aria-hidden="true">2</b><div><h2 tabIndex={-1}>Contrôles avant appareillage</h2><p>Réponses préremplies : à vérifier avant signature. Toute réponse bloquante impose un NO GO.</p></div></div>
@@ -1396,6 +1435,8 @@ export function SeaOperationsPage() {
     <p>{recordAction.kind === 'revise' ? 'Une nouvelle préparation sera créée à partir de cette fiche. La version signée restera conservée dans l’historique. Le Capitaine devra valider et signer la nouvelle préparation.' : 'Cette fiche ne sera plus affichée dans le registre des opérations. Confirmez-vous sa suppression ?'}</p>
     {recordActionError && <p className="so-alert so-danger" role="alert">{recordActionError}</p>}
   </AppDialog></div>}
+    {reviewCurrent && <SeaOperationSignatureReview review={review} canConfirm={canConfirmReview}
+      onCancel={() => { setReview(null); setNotice('Brouillon enregistré. Aucune signature apposée.'); }} onConfirm={() => void confirmSignature()} />}
     {consumptionDialog && <SeaOperationConsumptionDialog key={`${consumptionDialog.accessKey}:${consumptionDialog.record.id}`} client={client} record={consumptionDialog.record}
       onClose={() => setConsumptionAction(null)} onSaved={saved => {
         if (actionContext.current.client !== consumptionDialog.client || actionContext.current.accessKey !== consumptionDialog.accessKey) return;

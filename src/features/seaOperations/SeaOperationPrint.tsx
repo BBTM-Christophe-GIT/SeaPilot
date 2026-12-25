@@ -12,7 +12,7 @@ import { passagePlanCellData } from './seaOperationPassagePlan';
 import { SeaOperationWeatherCard } from './SeaOperationWeatherCard';
 import { SeaOperationRouteMap } from './SeaOperationRouteMap';
 import { SeaOperationUkcIndicator } from './SeaOperationUkcIndicator';
-import { isVesselDraftMeters } from './seaOperationUkc';
+import { isVesselDraftMeters, seaOperationUkcGuidance } from './seaOperationUkc';
 import { seaOperationWaypointDescription } from './seaOperationWaypointDescription';
 import { seaOperationVoyageSummary } from './seaOperationVoyageSummary';
 import { formatClientContactLines } from '../../lib/clientContact';
@@ -218,7 +218,7 @@ export function SeaOperationPrint({ record, signatureImageUrl, documents }: {
       <h2>3 – Passage Plan</h2>
       <dl><PrintField label="Numéro de la ou des cartes marines">{text(form.charts)}</PrintField>
         <PrintField label="Tirant d’eau de référence conservé">{isVesselDraftMeters(vessel.draftMeters) ? `${vessel.draftMeters.toLocaleString('fr-FR', { maximumFractionDigits: 20 })} m` : 'Non renseigné – indicateur UKC indisponible'}</PrintField></dl>
-      {isVesselDraftMeters(vessel.draftMeters) && <p>Seuils UKC : rouge jusqu’au tirant d’eau inclus ; orange au-delà et jusqu’à +2 m inclus ; vert au-delà de +2 m. Indicateur distinct de la décision du Capitaine.</p>}
+      {isVesselDraftMeters(vessel.draftMeters) && <p>{seaOperationUkcGuidance(vessel.draftMeters)}</p>}
       <p>ETA : date et heure locale de Paris. Les fiches historiques peuvent conserver une heure seule.</p>
       <p>Positions WGS84 : degrés et minutes décimales, N/S et E/W (Ouest).</p>
       <div className="so-print-route-map"><SeaOperationRouteMap waypoints={form.waypoints} isolatedPoints={form.locationOverlay?.points} zones={form.locationOverlay?.zones} viewport={form.mapViewport} departurePort={vessel.departurePort} arrivalPort={vessel.arrivalPort} compact fitAllPositions ensureZonesVisible /></div>

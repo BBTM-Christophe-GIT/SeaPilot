@@ -138,6 +138,8 @@ function automaticUkcDraft(go = false): SeaOperationPayload {
   draft.vessel.draftMeters = 2;
   draft.waypoints[0] = { ...draft.waypoints[0], ukcMode: 'automatic', eta: `${new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10)}T12:05` };
   if (go) {
+    draft.vessel.etd = draft.waypoints[0].eta.slice(0, 10) + 'T09:30';
+    draft.vessel.eta = draft.waypoints[0].eta.slice(0, 10) + 'T18:00';
     draft.decision = 'GO'; draft.client = mission.client; draft.clientContact = mission.clientContact;
     draft.dapaq = { method: 'nomade', preparedBy: 'captain', agentName: '', agentContact: '' };
     draft.vessel.departureQuay = 'Quai 1'; draft.vessel.arrivalQuay = 'Quai 2';
@@ -288,6 +290,12 @@ async function chooseMission(choice: SeaOperationPlanningChoice, date = seaOpera
 async function chooseTransit() {
   await waitFor(() => expect(formQueries().getByLabelText('Projet')).toBeEnabled());
   await userEvent.selectOptions(formQueries().getByLabelText('Projet'), '__transit');
+}
+
+async function confirmSignatureReview() {
+  const confirm = await screen.findByRole('button', { name: 'Confirmer et signer' });
+  expect(confirm).toBeEnabled();
+  fireEvent.click(confirm);
 }
 
 async function saveDraft() {
@@ -466,6 +474,7 @@ describe('Project port selectors in operation forms', () => {
     await userEvent.click(formQueries().getByRole('checkbox', { name: /En qualité de Capitaine/ }));
     await waitFor(() => expect(footerQueries().getByRole('button', { name: 'Signer la décision NO GO' })).toBeEnabled());
     await userEvent.click(footerQueries().getByRole('button', { name: 'Signer la décision NO GO' }));
+    await confirmSignatureReview();
 
     expect(await formQueries().findByText('Décision du Capitaine signée et enregistrée. La fiche est figée.')).toBeInTheDocument();
     expect(saveSeaOperation).toHaveBeenCalledExactlyOnceWith(client, expect.objectContaining({
@@ -1115,6 +1124,12 @@ describe('Copernicus UKC in authenticated operation forms', () => {
     renderAccount(captainAccount, record, 1, plannedMissions()); await openRecord(record); await decisionStep();
     await waitFor(() => expect(footerQueries().getByRole('button', { name: 'Signer la décision GO' })).toBeEnabled());
     fireEvent.click(footerQueries().getByRole('button', { name: 'Signer la décision GO' }));
+    const review = await screen.findByRole('dialog', { name: 'Vérifier la décision GO' });
+    expect(review).toHaveTextContent('UKC · modification');
+    expect(review).toHaveTextContent('Copernicus Marine · NWS');
+    expect(review).toHaveTextContent('UTC');
+    expect(signSeaOperation).not.toHaveBeenCalled();
+    await confirmSignatureReview();
     await waitFor(() => expect(signSeaOperation).toHaveBeenCalled());
     expect(captureSeaOperationValidationUkc).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ missingOnly: false }));
     expect(stored.draft.waypoints[0].ukcForecast?.status).toBe('available');
@@ -1146,6 +1161,9 @@ describe('Copernicus UKC in authenticated operation forms', () => {
     const button = footerQueries().getByRole('button', { name: 'Signer la décision GO' });
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
+    expect(await screen.findByRole('dialog', { name: 'Vérifier la décision GO' })).toHaveTextContent('Calcul UKC indisponible.');
+    expect(signSeaOperation).not.toHaveBeenCalled();
+    await confirmSignatureReview();
     await waitFor(() => expect(signSeaOperation).toHaveBeenCalled());
     expect(stored.draft.waypoints[0]).toMatchObject({ ukcMode: 'automatic', ukcThresholdMeters: draft.vessel.draftMeters! + 2 });
     expect(stored.draft.waypoints[0]).not.toHaveProperty('ukcFallbackMeters');
@@ -1166,10 +1184,34 @@ describe('Copernicus UKC in authenticated operation forms', () => {
     renderAccount(captainAccount, record, 1, plannedMissions()); await openRecord(record); await decisionStep();
     await waitFor(() => expect(footerQueries().getByRole('button', { name: 'Signer la décision GO' })).toBeEnabled());
     fireEvent.click(footerQueries().getByRole('button', { name: 'Signer la décision GO' }));
+    const review = await screen.findByRole('dialog', { name: 'Vérifier la décision GO' });
+    expect(review).toHaveTextContent('2 m → 3 m');
+    expect(review).toHaveTextContent('Profondeur requise > 5 m');
+    expect(signSeaOperation).not.toHaveBeenCalled();
+    await confirmSignatureReview();
     await waitFor(() => expect(signSeaOperation).toHaveBeenCalledWith(expect.anything(), stored, expect.any(String), true));
     expect(capturingUkcPanel().payload.waypoints[0].ukcThresholdMeters).toBe(5);
     expect(capturingUkcPanel().payload.vessel.draftMeters).toBe(3);
     expect(capturingUkcPanel().payload.waypoints[0]).not.toHaveProperty('ukcForecast');
+  });
+
+  it('rechecks route dates before any GO refresh and still permits saving the incomplete draft', async () => {
+    const draft = automaticUkcDraft(true);
+    draft.waypoints[0].latitude = '95°N'; draft.waypoints[0].eta = '13:00';
+    draft.waypoints.push({ ...draft.waypoints[0], id: 'later', number: '4', latitude: '49 N', eta: '12:00' });
+    const record = recordFixture(captainAccount, { draft });
+    vi.mocked(saveSeaOperation).mockImplementation(async (_client, payload) => ({ ...record, draft: payload, version: 4 }));
+    renderAccount(captainAccount, record, 1, plannedMissions()); await openRecord(record); await decisionStep();
+    const button = footerQueries().getByRole('button', { name: 'Signer la décision GO' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    expect(await formQueries().findByRole('alert')).toHaveTextContent('La latitude du point n° 1 est invalide');
+    expect(formQueries().getByRole('alert')).toHaveTextContent('Après minuit');
+    expect(captureSeaOperationValidationWeather).not.toHaveBeenCalled();
+    expect(signSeaOperation).not.toHaveBeenCalled();
+    await saveDraft();
+    await waitFor(() => expect(saveSeaOperation).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(saveSeaOperation).mock.calls[0][1].waypoints[1].eta).toBe('12:00');
   });
 
   it('still permits an explicit NO GO without a successful automatic estimate', async () => {
@@ -1179,6 +1221,7 @@ describe('Copernicus UKC in authenticated operation forms', () => {
     renderAccount(captainAccount, record, 1, plannedMissions()); await openRecord(record); await decisionStep();
     await waitFor(() => expect(footerQueries().getByRole('button', { name: 'Signer la décision NO GO' })).toBeEnabled());
     fireEvent.click(footerQueries().getByRole('button', { name: 'Signer la décision NO GO' }));
+    await confirmSignatureReview();
     await waitFor(() => expect(signSeaOperation).toHaveBeenCalled());
     expect(stored.draft.waypoints[0]).not.toHaveProperty('ukcForecast'); expect(stored.draft.decision).toBe('NO_GO');
   });
@@ -2046,6 +2089,7 @@ describe('Opération en Mer with authenticated server permission fixtures', () =
     if (action === 'sign') {
       await decisionStep();
       await userEvent.click(screen.getByRole('button', { name: 'Signer la décision NO GO' }));
+      await confirmSignatureReview();
       expect(await formQueries().findByText('Décision du Capitaine signée et enregistrée. La fiche est figée.')).toBeInTheDocument();
       expect(signSeaOperation).toHaveBeenCalledWith(client, expect.objectContaining({ draft: expect.objectContaining({
         vessel: expect.objectContaining({ draftMeters: 2.9 }),
@@ -2135,6 +2179,7 @@ describe('Opération en Mer with authenticated server permission fixtures', () =
     if (action === 'sign') {
       await decisionStep();
       await userEvent.click(screen.getByRole('button', { name: 'Signer la décision NO GO' }));
+      await confirmSignatureReview();
       expect(await formQueries().findByText('Décision du Capitaine signée et enregistrée. La fiche est figée.')).toBeInTheDocument();
       expect(signSeaOperation).toHaveBeenCalledWith(client, expect.objectContaining({ version: 4, draft: expect.objectContaining({ vessel: expect.objectContaining({ weatherMatrix: GOURY_WEATHER_MATRIX }) }) }), draft.signature.captainName, true);
     } else {
@@ -2423,6 +2468,29 @@ describe('Opération en Mer with authenticated server permission fixtures', () =
     expect(saveSeaOperation).not.toHaveBeenCalled();
   });
 
+  it('shows previous and saved winds, source, times and errors, and allows keeping the saved version unsigned', async () => {
+    const draft = waypointCaptureDraft();
+    draft.waypoints[0].weather = waypointWeather();
+    const record = recordFixture(captainAccount, { draft });
+    renderAccount(captainAccount, record, 1, plannedMissions());
+    vi.mocked(captureSeaOperationValidationWeather).mockImplementation(async (_client, payload, options) => {
+      options?.onError?.(payload.waypoints[0], 'Houle indisponible.');
+      const forecast = { ...waypointWeather(), waves: null, fetchedAt: '2026-10-23T09:00:00Z', wind: { ...waypointWeather().wind!, speedKnots: 21 } };
+      return { ...payload, waypoints: [{ ...payload.waypoints[0], weather: forecast }] };
+    });
+    vi.mocked(saveSeaOperation).mockImplementation(async (_client, payload) => ({ ...record, draft: payload, version: 4 }));
+    await openRecord(record); await decisionStep();
+    await userEvent.click(screen.getByRole('button', { name: 'Signer la décision NO GO' }));
+    const review = await screen.findByRole('dialog', { name: 'Vérifier la décision NO GO' });
+    for (const text of ['14 nd', '21 nd', 'Météo-France', '08:00 UTC', '09:00 UTC', 'Houle indisponible.']) expect(review).toHaveTextContent(text);
+    expect(signSeaOperation).not.toHaveBeenCalled();
+    await userEvent.click(within(review).getByRole('button', { name: 'Revenir au brouillon' }));
+    expect(await formQueries().findByText('Brouillon enregistré. Aucune signature apposée.')).toBeVisible();
+    expect(signSeaOperation).not.toHaveBeenCalled();
+    expect(saveSeaOperation).toHaveBeenCalledTimes(1);
+    expect(capturingWeatherPanel().waypoints[0].weather?.wind?.speedKnots).toBe(21);
+  });
+
   it('waits for the validation forecast before persisting the signed revision and ignores a later panel response', async () => {
     const draft = waypointCaptureDraft();
     const record = recordFixture(captainAccount, { draft });
@@ -2438,13 +2506,19 @@ describe('Opération en Mer with authenticated server permission fixtures', () =
     const callback = capturingWeatherPanel().onWeatherLoaded!;
     await decisionStep();
     await userEvent.click(screen.getByRole('button', { name: 'Signer la décision NO GO' }));
-    expect(captureSeaOperationValidationWeather).toHaveBeenCalledWith(client, expect.objectContaining({ project: draft.project }), { preview: true, missingOnly: false });
+    expect(captureSeaOperationValidationWeather).toHaveBeenCalledWith(client, expect.objectContaining({ project: draft.project }), { preview: true, missingOnly: false, onError: expect.any(Function) });
     expect(saveSeaOperation).not.toHaveBeenCalled();
     expect(signSeaOperation).not.toHaveBeenCalled();
     const stale = { ...waypointWeather(), wind: { ...waypointWeather().wind!, speedKnots: 99 } };
     await act(async () => callback(stale, waypointWeatherContext(draft), client));
     const prepared = vi.mocked(captureSeaOperationValidationWeather).mock.calls[0][1];
     await act(async () => pendingCapture.resolve({ ...prepared, waypoints: [{ ...prepared.waypoints[0], weather: waypointWeather() }] }));
+    const review = await screen.findByRole('dialog', { name: 'Vérifier la décision NO GO' });
+    await act(async () => callback(stale, waypointWeatherContext(draft), client));
+    expect(review).toHaveTextContent('14 nd');
+    expect(review).not.toHaveTextContent('99 nd');
+    expect(signSeaOperation).not.toHaveBeenCalled();
+    await confirmSignatureReview();
     expect(await formQueries().findByText('Décision du Capitaine signée et enregistrée. La fiche est figée.')).toBeInTheDocument();
     expect(vi.mocked(saveSeaOperation).mock.calls[0][1].waypoints[0].weather).toEqual(waypointWeather());
     expect(capturingWeatherPanel()).toMatchObject({ readOnly: true, validatedAt: '2026-10-23T08:15:00Z', observations: [] });
@@ -2501,6 +2575,7 @@ describe('Opération en Mer with authenticated server permission fixtures', () =
     if (action === 'sign') {
       await decisionStep();
       await userEvent.click(screen.getByRole('button', { name: 'Signer la décision NO GO' }));
+      await confirmSignatureReview();
       expect(await formQueries().findByText('Décision du Capitaine signée et enregistrée. La fiche est figée.')).toBeInTheDocument();
     } else {
       await saveDraft();
@@ -2547,6 +2622,7 @@ describe('Opération en Mer with authenticated server permission fixtures', () =
     expect(footerQueries().getByText('Enregistrement…')).toBeVisible();
     await act(async () => pendingSave.resolve({ ...record, draft: initiallySaved, version: 4 }));
     if (action === 'sign') {
+      await confirmSignatureReview();
       expect(await formQueries().findByText('Décision du Capitaine signée et enregistrée. La fiche est figée.')).toBeInTheDocument();
       expect(capturingWeatherPanel().waypoints).toEqual(initiallySaved.waypoints);
       expect(capturingWeatherPanel().waypoints[0]).not.toHaveProperty('weather');
@@ -3329,6 +3405,7 @@ describe('Opération en Mer with authenticated server permission fixtures', () =
     await openRecord(record);
     await decisionStep();
     await userEvent.click(screen.getByRole('button', { name: 'Signer la décision NO GO' }));
+    await confirmSignatureReview();
     expect(await formQueries().findByText('Décision du Capitaine signée et enregistrée. La fiche est figée.')).toBeInTheDocument();
     expect(saveSeaOperation).toHaveBeenCalledWith(client, record.draft, record);
     expect(signSeaOperation).toHaveBeenCalledWith(client, saved, canonicalName, saved.draft.signature.acknowledged);
@@ -3357,11 +3434,13 @@ describe('Opération en Mer with authenticated server permission fixtures', () =
     await openRecord(record);
     await decisionStep();
     await userEvent.click(screen.getByRole('button', { name: 'Signer la décision NO GO' }));
+    await confirmSignatureReview();
     expect(await formQueries().findByRole('alert')).toHaveTextContent('La signature a été refusée par le serveur.');
     expect(formQueries().getByLabelText('Projet')).toHaveDisplayValue(record.draft.project);
     expect(formQueries().getByLabelText('Risques identifiés / informations à transmettre à l’Armement')).toHaveValue(record.draft.risks);
     expect(screen.getByRole('dialog')).toHaveTextContent(/Version 4/);
     await userEvent.click(screen.getByRole('button', { name: 'Signer la décision NO GO' }));
+    await confirmSignatureReview();
     await waitFor(() => expect(saveSeaOperation).toHaveBeenCalledTimes(2));
     expect(saveSeaOperation).toHaveBeenLastCalledWith(client, saved.draft, saved);
     expect(signSeaOperation).toHaveBeenLastCalledWith(client, expect.objectContaining({ version: 5 }), captainAccount.name, true);

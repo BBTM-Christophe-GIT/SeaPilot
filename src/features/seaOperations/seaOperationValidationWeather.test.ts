@@ -4,9 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptySeaOperation, emptySeaOperationWaypoint, type SeaOperationPayload } from './seaOperationModel';
 import { captureSeaOperationValidationWeather } from './seaOperationValidationWeather';
 import { seaOperationEtaUtc, type SeaOperationWeatherInput, type SeaOperationWaypointWeather } from './seaOperationWeatherModel';
-import { fetchSeaOperationWaypointWeather } from './seaOperationWeatherQueries';
+import { fetchSeaOperationWaypointWeather, fetchSeaOperationWeatherBatch } from './seaOperationWeatherQueries';
 
-vi.mock('./seaOperationWeatherQueries', () => ({ fetchSeaOperationWaypointWeather: vi.fn() }));
+vi.mock('./seaOperationWeatherQueries', () => ({ fetchSeaOperationWaypointWeather: vi.fn(), fetchSeaOperationWeatherBatch: vi.fn() }));
 const client = {} as SupabaseClient;
 const now = Date.parse('2026-10-23T08:00:00Z');
 const payload = (): SeaOperationPayload => ({ ...emptySeaOperation(), planning: { date: '2026-10-23', operationId: '10:20', projectId: '1', captainPersonId: '3' },
@@ -31,7 +31,7 @@ describe('forecast capture before captain validation', () => {
     draft.vessel.id = '21';
     vi.mocked(fetchSeaOperationWaypointWeather).mockImplementation(async (_client, input) => forecast(input));
     const captured = await captureSeaOperationValidationWeather(client, draft, { now });
-    expect(fetchSeaOperationWaypointWeather).toHaveBeenCalledWith(client, { ...input, projectId: '', transit: { date: '2026-10-23', vesselId: '21' } }, { preview: undefined, signal: undefined });
+    expect(fetchSeaOperationWaypointWeather).toHaveBeenCalledWith(client, { ...input, projectId: '', transit: { date: '2026-10-23', vesselId: '21' } }, { preview: undefined, signal: expect.any(AbortSignal) });
     expect(captured.waypoints[0].weather?.wind?.speedKnots).toBe(12); expect(draft.waypoints[0].weather).toBeUndefined();
     expect(captured.planning).toEqual(draft.planning);
     expect(captured.transit).toEqual(draft.transit);
@@ -56,7 +56,7 @@ describe('forecast capture before captain validation', () => {
     const pending = captureSeaOperationValidationWeather(client, draft, { now, preview: true }).then((captured) => { complete = true; return captured; });
     await Promise.resolve();
     expect(complete).toBe(false);
-    expect(fetchSeaOperationWaypointWeather).toHaveBeenCalledWith(client, input, { preview: true, signal: undefined });
+    expect(fetchSeaOperationWaypointWeather).toHaveBeenCalledWith(client, input, { preview: true, signal: expect.any(AbortSignal) });
     resolve(forecast(input));
     const captured = await pending;
     expect(captured.waypoints[0].weather).toEqual(forecast(input));
@@ -90,7 +90,9 @@ describe('forecast capture before captain validation', () => {
     draft.waypoints[0].weather = forecast(input);
     if (mode === 'failure') vi.mocked(fetchSeaOperationWaypointWeather).mockRejectedValue(new Error('Indisponible'));
     else vi.mocked(fetchSeaOperationWaypointWeather).mockResolvedValue({ ...forecast(input), wind: null, waves: null });
-    const captured = await captureSeaOperationValidationWeather(client, draft, { now });
+    const onError = vi.fn();
+    const captured = await captureSeaOperationValidationWeather(client, draft, { now, onError });
+    expect(onError).toHaveBeenCalledWith(draft.waypoints[0], expect.stringContaining('prévision précédente est conservée'));
     expect(captured).toBe(draft);
     expect(captured.decision).toBe(draft.decision);
     expect(captured.waypoints[0].weather).toEqual(forecast(input));
@@ -103,6 +105,32 @@ describe('forecast capture before captain validation', () => {
     expect(draft.waypoints[0]).not.toHaveProperty('weather');
   });
 
+  it('groups points by the nearest UTC hour and reports incomplete forecasts to the signature review', async () => {
+    const draft = payload();
+    draft.waypoints = ['11:35', '12:00', '12:30', '12:35'].map((hour, index) => ({
+      ...draft.waypoints[0], id: `p${index + 1}`, eta: `2026-10-23T${hour}` }));
+    vi.mocked(fetchSeaOperationWeatherBatch).mockImplementation(async (_client, inputs) => inputs.map(forecast));
+    vi.mocked(fetchSeaOperationWaypointWeather).mockImplementation(async (_client, input) => ({ ...forecast(input), waves: null }));
+    const onError = vi.fn();
+    const captured = await captureSeaOperationValidationWeather(client, draft, { now, onError });
+    expect(fetchSeaOperationWeatherBatch).toHaveBeenCalledOnce();
+    expect(fetchSeaOperationWaypointWeather).toHaveBeenCalledOnce();
+    expect(captured.waypoints.map(point => point.weather?.pointId)).toEqual(['p1', 'p2', 'p3', 'p4']);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(draft.waypoints[3], expect.stringContaining('Prévision incomplète'));
+  });
+
+  it('reports an unresolved request at the deadline without updating the draft late', async () => {
+    vi.useFakeTimers();
+    try {
+      const draft = payload(), onError = vi.fn();
+      vi.mocked(fetchSeaOperationWaypointWeather).mockReturnValue(new Promise(() => {}));
+      const saving = captureSeaOperationValidationWeather(client, draft, { now, onError });
+      await vi.advanceTimersByTimeAsync(45_000);
+      expect(await saving).toBe(draft);
+      expect(onError).toHaveBeenCalledWith(draft.waypoints[0], expect.stringContaining('délai'));
+    } finally { vi.useRealTimers(); }
+  });
+
   it('limits concurrent retrievals to three while collecting every valid point', async () => {
     const resolvers: Array<() => void> = [];
     let running = 0;
@@ -112,7 +140,7 @@ describe('forecast capture before captain validation', () => {
       resolvers.push(() => { running -= 1; resolve(forecast(input)); });
     }));
     const draft = payload();
-    draft.waypoints = Array.from({ length: 5 }, (_, index) => ({ ...draft.waypoints[0], id: `p${index + 1}` }));
+    draft.waypoints = Array.from({ length: 5 }, (_, index) => ({ ...draft.waypoints[0], id: `p${index + 1}`, eta: `2026-10-23T${12 + index}:00` }));
     const pending = captureSeaOperationValidationWeather(client, draft, { now });
     expect(fetchSeaOperationWaypointWeather).toHaveBeenCalledTimes(3);
     while (resolvers.length) { resolvers.shift()!(); await Promise.resolve(); await Promise.resolve(); }

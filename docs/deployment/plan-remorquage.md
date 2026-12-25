@@ -144,6 +144,10 @@ Dans **Outils de conception → Train de remorque**, ajouter ou ouvrir un repèr
 
 Le repère reprend la longueur, la CMU et la charge de rupture de chaque matériel. Les deux charges se corrigent séparément dans la version du plan. Effacer une valeur la laisse vide. **Valeurs du registre** rétablit les charges du matériel. Pour la patte d’oie, préciser la longueur utile commune des brins et leur écartement. Deux longueurs différentes nécessitent une vérification.
 
+Chaque pièce affiche sa CRM du registre conservée dans le plan et la CRM retenue. Une hausse par rapport à la valeur du registre exige une justification pour cette pièce avant de sélectionner **Appliquer**. Le contrôle compare les forces après conversion des kN en tf, avant arrondi. Modifier à nouveau la CRM efface le motif précédent. Une baisse, une pièce sans CRM de référence ou un repère libre permettent toujours une saisie manuelle sans motif.
+
+Le panneau de résistance et les points à vérifier avant export rappellent chaque hausse. Le registre et les documents existants restent inchangés. Les anciens plans sans motif restent lisibles et exportables. La mention **Hausse à justifier** invite à compléter la pièce lors de la prochaine modification du repère.
+
 Le tableau en bas à droite affiche **CMU / SWL**, **CMR / MBL** et **Longueur**. La mention « est. » distingue les projections de la patte d’oie et les estimations de jonction. La case **Afficher l’estimation sur le plan** est désactivée par défaut. Son activation affiche la résistance estimée et le maillon faible de chaque ligne au-dessus du tableau. Les résistances des lignes ne s’additionnent pas.
 
 ### Données nécessaires

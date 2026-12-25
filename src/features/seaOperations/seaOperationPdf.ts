@@ -11,7 +11,7 @@ import { passagePlanCellData } from './seaOperationPassagePlan';
 import { seaOperationWeatherGridLocations } from './seaOperationWeatherLocation';
 import { forecastTotalSeaText, forecastWindUnavailableMessage, weatherPeriod } from './seaOperationWeatherPresentation';
 import { buildSeaOperationRouteMap } from './seaOperationRouteMapGeometry';
-import { assessSeaOperationUkc, isVesselDraftMeters, type SeaOperationUkcLevel } from './seaOperationUkc';
+import { assessSeaOperationUkc, isVesselDraftMeters, seaOperationUkcGuidance, type SeaOperationUkcLevel } from './seaOperationUkc';
 import { seaOperationWaypointDescription } from './seaOperationWaypointDescription';
 import { seaOperationVoyageSummary } from './seaOperationVoyageSummary';
 import { drawDefinedMapPortsPdf, drawProjectLocationMapPdf, projectLocationMapPositions } from '../projects/projectLocationPdf';
@@ -225,7 +225,7 @@ export async function generateSeaOperationPdf(record: SeaOperationRecord, option
     if (!firstLandscape) newPage('landscape');
     heading('3 - Passage Plan');
     fields([['Numéro de la ou des cartes marines', form.charts], ['Tirant d’eau de référence conservé', isVesselDraftMeters(form.vessel.draftMeters) ? `${form.vessel.draftMeters.toLocaleString('fr-FR', { maximumFractionDigits: 20 })} m` : 'Non renseigné - indicateur UKC indisponible']]);
-    if (isVesselDraftMeters(form.vessel.draftMeters)) paragraph('Seuils UKC : rouge jusqu’au tirant d’eau inclus ; orange au-delà et jusqu’à +2 m inclus ; vert au-delà de +2 m. Indicateur distinct de la décision du Capitaine.');
+    if (isVesselDraftMeters(form.vessel.draftMeters)) paragraph(seaOperationUkcGuidance(form.vessel.draftMeters));
     paragraph('ETA : date et heure locale de Paris. Les fiches historiques peuvent conserver une heure seule.');
     paragraph('Positions WGS84 : degrés et minutes décimales, N/S et E/W (Ouest).');
     const overlay = form.locationOverlay;
@@ -375,25 +375,29 @@ export async function generateSeaOperationPdf(record: SeaOperationRecord, option
     const ukcColumnWidth = 76;
     const descriptionColumnWidth = 95;
     const ukcCards = passageRows.map((row) => {
-      const assessment = assessSeaOperationUkc(row.ukcPresentation.rawValue, form.vessel.draftMeters);
-      if (!assessment && !row.ukcPresentation.automatic) return undefined;
+      const assessment = assessSeaOperationUkc(row.ukcPresentation.rawValue, form.vessel.draftMeters, row.ukcPresentation.approximate);
+      const { negative, automatic } = row.ukcPresentation;
+      if (!assessment && !automatic && !negative) return undefined;
       document.setFont('helvetica', 'bold'); document.setFontSize(7.5);
       const label = clean(row.ukcPresentation.automatic
         ? row.ukcPresentation.approximate ? row.ukcPresentation.pdfValue : row.ukcPresentation.unavailableLabel
-        : assessment!.formattedValue);
-      const warning = Boolean(assessment && assessment.level !== 'success');
+        : assessment?.formattedValue ?? row.ukcPresentation.rawValue);
+      const level = assessment?.level;
+      const warning = negative || Boolean(level && level !== 'success');
       const maxTextWidth = ukcColumnWidth - 12;
       const inline = document.getTextWidth(label) + (warning ? 8 : 0) <= maxTextWidth;
       const number = assessment ? label.slice(0, -2) : label;
-      const lines = inline ? [label] : document.getTextWidth(number) <= maxTextWidth ? [number, 'm'] : document.splitTextToSize(label, maxTextWidth) as string[];
+      const lines = inline ? [label] : assessment && document.getTextWidth(number) <= maxTextWidth ? [number, 'm'] : document.splitTextToSize(label, maxTextWidth) as string[];
       const valueHeight = 8 + lines.length * 9 + (warning && !inline ? 9 : 0);
       document.setFont('helvetica', 'normal'); document.setFontSize(6.5);
-      const notes = row.ukcPresentation.automatic ? [
-        row.ukcPresentation.label,
-        ...((row.ukcPresentation.threshold || row.ukcPresentation.fallback) ? [row.ukcPresentation.pdfValue] : []),
-        'Annexe UKC',
-      ].flatMap(note => document.splitTextToSize(clean(note), maxTextWidth) as string[]) : [];
-      return { assessment, warning, inline, lines, notes, valueHeight, height: valueHeight + (notes.length ? 7 + notes.length * 8 : 0) };
+      const annotations = negative ? ['UKC négative'] : [];
+      if (automatic) {
+        annotations.push(row.ukcPresentation.label);
+        if (row.ukcPresentation.threshold || row.ukcPresentation.fallback) annotations.push(row.ukcPresentation.pdfValue);
+        annotations.push('Annexe UKC');
+      }
+      const notes = annotations.flatMap(note => document.splitTextToSize(clean(note), maxTextWidth) as string[]);
+      return { level, warning, inline, lines, notes, valueHeight, height: valueHeight + (notes.length ? 7 + notes.length * 8 : 0) };
     });
     const decimal = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
     const height = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -403,7 +407,7 @@ export async function generateSeaOperationPdf(record: SeaOperationRecord, option
     const weatherCards = passageRows.map((row) => {
       const forecast = row.forecast;
       document.setFont('helvetica', 'bold'); document.setFontSize(8);
-      const indicatorLines = row.hasSeaStateIndicator ? document.splitTextToSize(clean(row.seaState.label), weatherColumnWidth - 34) as string[] : [];
+      const indicatorLines = row.hasSeaStateIndicator ? document.splitTextToSize(clean(row.seaState.label), weatherColumnWidth - 104) as string[] : [];
       const indicatorHeight = indicatorLines.length ? indicatorLines.length * 10 + 16 : 0;
       document.setFont('helvetica', 'normal'); document.setFontSize(7.5);
       const message = forecast ? forecast.waves ? '' : forecast.wavesMessage || 'Prévision de houle indisponible.' : 'Prévisions météo non enregistrées pour cette position et cette ETA.';
@@ -474,11 +478,11 @@ export async function generateSeaOperationPdf(record: SeaOperationRecord, option
           if (cell.section !== 'body') return;
           const ukc = ukcCards[cell.row.index];
           if (cell.column.index === 4 && ukc) {
-            const colors = ukc.assessment ? UKC_COLORS[ukc.assessment.level] : { foreground: [87, 104, 117] as [number, number, number], background: WHITE };
+            const colors = ukc.level ? UKC_COLORS[ukc.level] : { foreground: [87, 104, 117] as [number, number, number], background: WHITE };
             const x = cell.cell.x + 3, top = cell.cell.y + (cell.cell.height - ukc.height) / 2, width = cell.cell.width - 6;
             document.saveGraphicsState();
             document.setFillColor(...colors.background); document.setDrawColor(...colors.foreground); document.setLineWidth(.45);
-            if (ukc.assessment) document.roundedRect(x, top, width, ukc.valueHeight, 6, 6, 'FD');
+            if (ukc.level) document.roundedRect(x, top, width, ukc.valueHeight, 6, 6, 'FD');
             let textY = top + 10;
             if (ukc.warning) {
               const iconX = ukc.inline ? x + 3 : x + width / 2 - 3;
@@ -526,6 +530,8 @@ export async function generateSeaOperationPdf(record: SeaOperationRecord, option
             document.roundedRect(x - 1, top - 3, cell.cell.width - 22, card.indicatorHeight - 6, 3, 3, 'F');
             document.setFont('helvetica', 'bold'); document.setFontSize(8); document.setTextColor(...colors.foreground);
             document.text(card.indicatorLines, x + 4, top + 10, { lineHeightFactor: 1.25 });
+            document.setFont('helvetica', 'normal'); document.setFontSize(7);
+            document.text('Confort sur houle', x + weatherColumnWidth - 28, top + 10, { align: 'right' });
             top += card.indicatorHeight;
           }
           if (forecast) {

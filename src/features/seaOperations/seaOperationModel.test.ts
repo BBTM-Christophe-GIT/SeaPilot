@@ -138,6 +138,8 @@ describe('sea operation form model', () => {
   it('uses a retained automatic UKC for completeness without replacing manual text or deciding GO', () => {
     const payload = completePayload();
     payload.planning = { date: '2026-10-27', projectId: '12', operationId: '12:42', captainPersonId: '7' };
+    payload.vessel.etd = '2026-10-27T08:00';
+    payload.vessel.eta = '2026-10-27T17:00';
     payload.vessel.draftMeters = 3;
     const point = { ...payload.waypoints[0], latitude: '49.65', longitude: '-1.62', eta: '2026-10-27T12:05', ukc: '', ukcMode: 'automatic' as const };
     point.ukcForecast = calculateSeaOperationCopernicusEstimate({ projectId: '12', pointId: point.id, vesselId: '42', latitude: 49.65,
@@ -433,5 +435,54 @@ describe('sea operation form model', () => {
     expect(validateSeaOperation(payload, 'DRAFT')).toContain('L’ETA ne peut pas précéder l’ETD.');
     payload.signature.date = '2026-02-31';
     expect(validateSeaOperation(payload, 'GO')).toContain('La date de signature doit être valide.');
+  });
+
+  it.each([['95° N', '0 E'], ['49 N', '181° O'], ['49°60 N', '1 O'], ['49 W', '1 E']])('rejects invalid coordinates %s, %s for GO only', (latitude, longitude) => {
+    const payload = completePayload();
+    Object.assign(payload.waypoints[0], { latitude, longitude });
+    payload.risks = 'Route non vérifiée';
+    expect(validateSeaOperation(payload, 'GO')).toEqual([expect.stringMatching(/latitude|longitude/)]);
+    expect(validateSeaOperation(payload, 'DRAFT')).toEqual([]);
+    expect(validateSeaOperation(payload, 'NO_GO')).toEqual([]);
+    expect(isSeaOperationPayload(JSON.parse(JSON.stringify(payload)))).toBe(true);
+    expect(payload.decision).toBe('GO');
+  });
+
+  it.each([
+    ['08:00', '13:00', '12:00', '17:00'],
+    ['2026-10-16T08:00', '2026-10-16T13:00', '2026-10-16T12:00', '2026-10-16T17:00'],
+    ['2026-10-16T06:00Z', '2026-10-16T11:00Z', '2026-10-16T12:00+02:00', '2026-10-16T17:00'],
+  ])('checks every intermediate leg from %s in actual chronological order', (...times) => {
+    const payload = completePayload();
+    payload.waypoints = times.map((eta, index) => ({ ...payload.waypoints[0], id: String(index), eta }));
+    payload.risks = 'Route non vérifiée';
+    expect(validateSeaOperation(payload, 'GO').join(' ')).toContain('point n° 3');
+    expect(validateSeaOperation(payload, 'DRAFT')).toEqual([]);
+    expect(validateSeaOperation(payload, 'NO_GO')).toEqual([]);
+  });
+
+  it('supports ordered offsets, equal minutes and legacy times across midnight without guessing a day on longer voyages', () => {
+    const payload = completePayload();
+    payload.vessel.etd = '2026-10-16T22:00'; payload.vessel.eta = '2026-10-17T03:00';
+    payload.waypoints = ['23:55', '00:05', '2026-10-16T22:05Z', '2026-10-17T01:00+02:00'].map((eta, index) => ({ ...payload.waypoints[0], id: String(index), eta }));
+    expect(validateSeaOperation(payload, 'GO')).toEqual([]);
+    expect(payload.waypoints[1].eta).toBe('00:05');
+    payload.waypoints = [payload.waypoints[1]];
+    payload.vessel.eta = '2026-10-18T03:00';
+    expect(validateSeaOperation(payload, 'GO').join(' ')).toContain('précisez le jour');
+  });
+
+  it.each(['2026-03-29T02:30', '2026-10-25T02:30', '2026-02-30T12:00', '2026-10-16T24:00', '2026-10-16T12:00+15:00'])('refuses impossible or ambiguous dates %s on a GO', eta => {
+    const payload = completePayload();
+    payload.waypoints[0].eta = eta;
+    expect(validateSeaOperation(payload, 'GO').join(' ')).toContain('non ambiguës');
+    payload.vessel.etd = eta;
+    expect(validateSeaOperation(payload, 'GO').join(' ')).toContain('L’ETD');
+  });
+
+  it.each(['2026-10-16T07:59', '2026-10-16T17:01', '2026-10-16T15:01Z'])('requires the full waypoint ETA %s to fall within the voyage', eta => {
+    const payload = completePayload();
+    payload.waypoints[0].eta = eta;
+    expect(validateSeaOperation(payload, 'GO')).toHaveLength(1);
   });
 });

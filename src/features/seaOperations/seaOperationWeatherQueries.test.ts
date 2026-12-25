@@ -1,7 +1,8 @@
 // @vitest-environment node
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchSeaOperationWaypointWeather } from './seaOperationWeatherQueries';
+import { fetchSeaOperationWeatherBatch, fetchSeaOperationWaypointWeather } from './seaOperationWeatherQueries';
+import { collectSeaWeather } from './seaOperationWeatherBatches';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const point = { projectId: '12', pointId: 'p1', latitude: 49.7, longitude: -1.6, eta: '2026-10-22T12:25' };
@@ -13,6 +14,55 @@ function fixture() {
 }
 
 describe('sea operation weather queries', () => {
+  it('sends one request per hour and rejects shifted positions, incomplete batches and account changes', async () => {
+    const { client, getSession } = fixture();
+    const points = [point, { ...point, pointId: 'p2', latitude: 49.8 }];
+    const second = { ...result, ...points[1] };
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ results: [result, second] }))
+      .mockResolvedValueOnce(Response.json({ results: [second, result] }))
+      .mockResolvedValueOnce(Response.json({ results: [result] }))
+      .mockResolvedValueOnce(Response.json({ results: [result, second] }));
+    vi.stubGlobal('fetch', fetcher);
+    expect(await fetchSeaOperationWeatherBatch(client, points)).toEqual([result, second]);
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ points });
+    await expect(fetchSeaOperationWeatherBatch(client, points)).rejects.toThrow('correspond pas');
+    await expect(fetchSeaOperationWeatherBatch(client, points)).rejects.toThrow('correspond pas');
+    getSession.mockResolvedValueOnce({ data: { session: { access_token: 'token', user: { id: 'actual-user' } } } })
+      .mockResolvedValueOnce({ data: { session: { user: { id: 'new-user' } } } });
+    await expect(fetchSeaOperationWeatherBatch(client, points)).rejects.toThrow('Reconnectez');
+  });
+
+  it('resumes throttled requests after Retry-After without retrying an access denial', async () => {
+    vi.useFakeTimers();
+    try {
+      const { client } = fixture();
+      const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ error: 'WEATHER_RATE_LIMIT' }, { status: 429, headers: { 'Retry-After': '3' } }))
+        .mockResolvedValueOnce(Response.json(result)).mockResolvedValueOnce(Response.json({ error: 'WEATHER_ACCESS_DENIED' }, { status: 403 }));
+      vi.stubGlobal('fetch', fetcher);
+      const options = { onWeather: vi.fn(), onError: vi.fn(), timeoutMs: 120_000 };
+      const pending = collectSeaWeather(client, [{ input: point }], options);
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(fetcher).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(options.onWeather).toHaveBeenCalledExactlyOnceWith({ input: point }, result);
+      await collectSeaWeather(client, [{ input: point }], options);
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      expect(options.onError).toHaveBeenCalledExactlyOnceWith({ input: point }, expect.stringContaining('accès'));
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('resumes using bounded, single-point requests if a commercial provider requires it', async () => {
+    const { client } = fixture();
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ error: 'WEATHER_SINGLE_ONLY' }, { status: 422 }))
+      .mockResolvedValueOnce(Response.json(result)).mockResolvedValueOnce(Response.json({ ...result, pointId: 'p2' }));
+    vi.stubGlobal('fetch', fetcher);
+    const options = { onWeather: vi.fn(), onError: vi.fn(), timeoutMs: 120_000 };
+    await collectSeaWeather(client, [{ input: point }, { input: { ...point, pointId: 'p2' } }], options);
+    expect(options.onWeather).toHaveBeenCalledTimes(2);
+    expect(options.onError).not.toHaveBeenCalled();
+    expect(fetcher.mock.calls.map(call => JSON.parse(call[1].body).pointId)).toEqual([undefined, 'p1', 'p2']);
+  });
   it('authenticates a Transit using explicit vessel/day metadata without substituting a project ID', async () => {
     const { client } = fixture();
     const input = { ...point, projectId: '', transit: { date: '2026-10-22', vesselId: '2' } };

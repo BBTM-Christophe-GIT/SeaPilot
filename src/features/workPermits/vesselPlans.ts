@@ -52,6 +52,10 @@ export interface ShipPin {
   approximate?: boolean;
 }
 
+// A room centre is only a zone. For identified equipment use the built mesh,
+// after the ship's own wall clearances and support adjustments.
+export type ShipFocus = { deck: string; part: string } | { deck: string; zone: string; x: number; z: number };
+
 export interface ShipHit {
   name: string;
   key: string;

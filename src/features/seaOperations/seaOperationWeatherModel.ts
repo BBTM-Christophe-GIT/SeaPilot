@@ -51,6 +51,15 @@ export function hasSeaOperationForecast(weather?: SeaOperationWaypointWeather | 
   return Boolean(weather?.wind || weather?.waves || weather?.seaState);
 }
 
+/** Components needed by the wind display and the vessel's swell matrix. Zero is a valid observation. */
+export function missingSeaForecast(weather?: SeaOperationWaypointWeather) {
+  const missing = [];
+  if (weather?.wind?.speedKnots == null) missing.push('vent');
+  if (weather?.waves?.heightMeters == null) missing.push('hauteur de houle');
+  if (weather?.waves?.periodSeconds == null || weather.waves.periodKind === 'peak') missing.push('période moyenne de houle');
+  return missing;
+}
+
 function isGridCoordinates(value: unknown): value is Record<string, unknown> & Pick<SeaOperationForecastGrid, 'latitude' | 'longitude'> {
   if (!value || typeof value !== 'object') return false;
   const { latitude, longitude } = value as Record<string, unknown>;
@@ -113,6 +122,12 @@ export function isSeaOperationWaypointWeather(value: unknown): value is SeaOpera
 const paris = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hourCycle: 'h23',
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const HOUR = 3_600_000;
+export const SEA_WEATHER_BATCH_MAX = 200;
+
+/** Match the server's nearest UTC model hour, favouring the earlier hour at :30. */
+export function seaWeatherHour(eta: string) {
+  return Math.ceil(Date.parse(seaOperationEtaUtc(eta)) / HOUR - 0.5);
+}
 function localParts(time: number): number[] {
   const parts = paris.formatToParts(time);
   return ['year', 'month', 'day', 'hour', 'minute', 'second'].map((type) => Number(parts.find((part) => part.type === type)!.value));

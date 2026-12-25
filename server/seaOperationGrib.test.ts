@@ -73,6 +73,35 @@ async function load() { return import('./seaOperationGrib.js'); }
 beforeEach(() => { vi.resetModules(); state.createEccodes.mockReset(); });
 
 describe('MFWAM GRIB point decoder', () => {
+  it('shares two GRIB passes for a complete route without changing per-position results', async () => {
+    const records = coastalFields();
+    records.slice(2).forEach(item => mask(item, 7));
+    const runtime = engine(records);
+    const { decodeMfwamPoints } = await load();
+    const points = Array.from({ length: 200 }, (_, index) => index % 2 ? COASTAL_POINT : { latitude: 50, longitude: 0 });
+    const values = await decodeMfwamPoints(bytes(), points, TARGET);
+    expect(runtime.events).toEqual(['write', 'read', 'read', 'unlink']);
+    expect(values).toHaveLength(200);
+    expect(values[0]).toMatchObject({ longitude: 0, heightMeters: 0.6 });
+    expect(values[199]).toMatchObject({ longitude: expect.closeTo(0.025, 10), heightMeters: 0.7, marineFallback: true });
+  });
+
+  it('accepts a repeated GRIB message only when all encoded bytes are identical', async () => {
+    const item = message('10/0/8', 0.9);
+    engine([item, item]);
+    const { decodeMfwamPoint } = await load();
+    const record = bytes();
+    record[15] = record.length;
+    record.fill(55, 16);
+    const doubled = Uint8Array.from([...record, ...record]);
+    await expect(decodeMfwamPoint(doubled, POINT, TARGET)).resolves.toMatchObject({ heightMeters: 0.9 });
+    doubled[record.length + 6] = 1;
+    await expect(decodeMfwamPoint(doubled, POINT, TARGET)).rejects.toMatchObject({ code: 'GRIB_UNSUPPORTED' });
+    doubled[record.length + 6] = 0;
+    doubled[record.length - 1] = 0;
+    await expect(decodeMfwamPoint(doubled, POINT, TARGET)).rejects.toMatchObject({ code: 'GRIB_UNSUPPORTED' });
+  });
+
   it('samples the exact nearest regular-grid cell with native units and actual metadata timestamps', async () => {
     const runtime = engine(fields());
     const { decodeMfwamPoint } = await load();

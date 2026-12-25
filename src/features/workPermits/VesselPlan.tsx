@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, Minus, Plus, RotateCcw } from 'lucide-react';
 import { fleetCatalogName } from '../fleet/fleetDisplay';
 import type { ExclusionZone, PlanPoint } from './workPermitQueries';
 import { isValidPolygon, MAX_POLYGON_VERTICES } from './workPermitGeometry';
-import { shipLoader, type ShipHit, type PlanSelection, type ShipPin, type Deck } from './vesselPlans';
+import { shipLoader, type ShipFocus, type ShipHit, type PlanSelection, type ShipPin, type Deck } from './vesselPlans';
 import type { createShipScene } from './shipScene';
 import './vesselPlan.css';
 
@@ -18,9 +18,11 @@ interface Props {
   onPoint?: (point: ShipHit) => void;
   lockedKey?: string;
   onZones?: (zones: ExclusionZone[]) => void;
+  focus?: ShipFocus;
+  onInspect?: (point: ShipHit) => void;
 }
 
-export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, onUnavailable, onPoint, onZones, lockedKey }: Props) {
+export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, onUnavailable, onPoint, onZones, lockedKey, focus, onInspect }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const [scene, setScene] = useState<ReturnType<typeof createShipScene>>();
@@ -30,21 +32,27 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
   const [cursor, setCursor] = useState<PlanPoint>();
   const [initialPin] = useState(() => pins.find((pin) => pin.selected));
   const [chosenLevel, setLevel] = useState<string>();
-  const initialDeck = levels.find((item) => '3d-' + item.key === initialPin?.key);
+  const target = useMemo(() => focus && scene?.locate(focus), [scene, focus]);
+  const initial = target ?? initialPin;
+  const initialDeck = levels.find((item) => '3d-' + item.key === initial?.key);
   // Un point pris au-dessus de la coupe (mât, toit) se consulte sur la maquette entière.
   const level = chosenLevel ?? (initialDeck
-    ? (initialPin?.height ?? initialDeck.y) > initialDeck.cut ? '' : initialDeck.key
+    ? (initial?.height ?? initialDeck.y) > initialDeck.cut ? '' : initialDeck.key
     : lockedKey?.startsWith('3d-') ? lockedKey.slice(3) : selection?.level ?? '');
   const hit = onPrepare && selection?.hit;
   const [draft, setDraft] = useState<PlanPoint[]>();
   const [error, setError] = useState('');
   const key = '3d-' + level;
   const visible = pins.filter((pin) => !level || pin.key === key);
+  if (target && (!level || target.key === key && target.height <= (initialDeck?.cut ?? 0))) {
+    visible.push({ ...target, id: 'lsa-focus', label: target.name, selected: true });
+  }
   if (hit && !onPoint && !draft) visible.push({ ...hit, id: 'selection', label: hit.name, selected: true });
   const pick = useRef<(point: ShipHit) => void>(() => {});
   useEffect(() => {
     pick.current = (point) => {
       setError('');
+      if (onInspect) { onInspect(point); return; }
       if (draft) {
         if (point.key !== key) setError('Placez tous les sommets sur le pont choisi.');
         else if (draft.length < MAX_POLYGON_VERTICES) setDraft([...draft, point.point]);
@@ -82,6 +90,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
   }, [name]);
 
   useEffect(() => { if (failed) onUnavailable?.(); }, [failed, onUnavailable]);
+  useEffect(() => { if (focus) setLevel(undefined); }, [focus]);
   useEffect(() => { scene?.setLevel(level); }, [scene, level]);
   useEffect(() => { scene?.setCoverVisible(coverVisible); }, [scene, coverVisible]);
   useEffect(() => { scene?.update(visible, elements.current, zones, draft ?? []); }, [scene, visible, zones, draft]);
@@ -105,7 +114,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
   function deckLabel(plan: string) {
     return levels.find((item) => '3d-' + item.key === plan)?.label ?? plan;
   }
-  if (failed) return <p role="status">Vue 3D indisponible sur cet appareil. Utilisez le champ de lieu dans la fiche.</p>;
+  if (failed) return <p role="status">{focus ? 'Vue 3D indisponible sur cet appareil. Consultez le repère textuel.' : 'Vue 3D indisponible sur cet appareil. Utilisez le champ de lieu dans la fiche.'}</p>;
   return <div className="qhse-ship" aria-label={'Maquette 3D de ' + name}>
     <div className="work-permits-actions">
       {levels.length !== 1 && <label>Pont
@@ -117,6 +126,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
           {levels.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
         </select>
       </label>}
+      {focus && chosenLevel !== undefined && <button type="button" className="secondary-button" onClick={() => setLevel(undefined)}>Revenir au repère</button>}
       {level && levels.length > 1 && <span className="work-permits-map-legend">Coupe 3D · {deckLabel(key)}</span>}
       {onZones && !draft && <button type="button" disabled={!scene || zones.length >= 30} onClick={() => {
         if (!level) setLevel('main');
@@ -157,7 +167,8 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
         title={pin.label + ' · ' + deckLabel(pin.key)} aria-pressed={!!pin.selected}
         onClick={() => {
           clearSelection();
-          if (pin.id !== 'selection') onSelect?.(pin.id);
+          if (pin.id === 'lsa-focus' && target) onInspect?.(target);
+          else if (pin.id !== 'selection') onSelect?.(pin.id);
         }}><span>{pin.label || 'Repère'}</span></button>)}
       <div className="qhse-ship-tools">
         <button type="button" title="Zoom avant" aria-label="Zoom avant" onClick={() => scene?.zoom(.8)}><Plus size={18}/></button>
@@ -167,7 +178,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
       </div>
     </div>
     <div className="work-permits-map-legend" aria-live="polite">
-      {draft ? 'Cliquez sur le pont pour placer les sommets de la zone.' : <>
+      {focus ? scene && !target ? 'Repère introuvable sur cette maquette.' : 'Sélectionnez un autre équipement pour consulter ses fiches LSA. Faites glisser pour pivoter ou pincez pour zoomer.' : draft ? 'Cliquez sur le pont pour placer les sommets de la zone.' : <>
         {hit && <strong>{hit.name}{hit.name !== deckLabel(hit.key) && ' · ' + deckLabel(hit.key)}. </strong>}
         {onPrepare ? hit ? 'Choisissez un type d’évènement ou « Nouveau permis » dans le ruban.'
           : 'Cliquez sur la maquette pour localiser un évènement ou des travaux.'

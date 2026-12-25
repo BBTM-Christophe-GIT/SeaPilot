@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import gateway, { createSeaOperationWeatherGateway } from '../../../api/sea-operation-weather';
+import { seaOperationEtaUtc, type SeaOperationWeatherInput } from './seaOperationWeatherModel';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
@@ -24,6 +25,50 @@ const request = (body: unknown = point, headers: Record<string, string> = {}) =>
 });
 
 describe('authenticated sea operation weather endpoint', () => {
+  it('charges one request per hourly route, reauthorizes before cache reads and fetches only cache misses', async () => {
+    const authorize = vi.fn().mockResolvedValue(undefined);
+    const meteoFranceBatch = vi.fn(async (items: SeaOperationWeatherInput[]) => items.map(item => ({
+      ...item, etaUtc: seaOperationEtaUtc(item.eta), fetchedAt: new Date(now).toISOString(),
+      wind: { time: new Date(hour * 1000).toISOString(), speedKnots: 12, directionDegrees: 120, gustKnots: null },
+      waves: { time: new Date(hour * 1000).toISOString(), heightMeters: 0.6, periodSeconds: 7, directionDegrees: 210, component: 'swell' as const },
+      attribution: 'Météo-France' as const, windMessage: '', wavesMessage: '', sourceUrl: 'https://www.data.gouv.fr/',
+    })));
+    const handler = createSeaOperationWeatherGateway({ getEnv: () => undefined, backend: () => ({ user: async () => 'real-user', authorize }), meteoFranceBatch, now: () => now });
+    const points = Array.from({ length: 200 }, (_, index) => ({ ...point, pointId: `p${index}`, longitude: -1.6 + index * 0.001 }));
+    const response = await handler(request({ points }));
+    expect(response.status).toBe(200);
+    expect((await response.json()).results).toHaveLength(200);
+    expect(authorize).toHaveBeenCalledExactlyOnceWith(point.projectId);
+    expect(meteoFranceBatch).toHaveBeenCalledOnce();
+    const changed = [{ ...points[0], pointId: 'new-id' }, { ...points[1], longitude: -5 }];
+    const again = await handler(request({ points: changed }));
+    expect((await again.json()).results.map((row: SeaOperationWeatherInput) => row.pointId)).toEqual(['new-id', 'p1']);
+    expect(meteoFranceBatch.mock.calls[1][0]).toEqual([changed[1]]);
+    authorize.mockRejectedValueOnce(new Error('Revoked'));
+    expect((await handler(request({ points: changed }))).ok).toBe(false);
+    expect(meteoFranceBatch).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects empty or oversized routes, mixed hours, identities and mixed project or Transit scopes', async () => {
+    const { handler, backend, fetcher } = fixture();
+    const transit = { ...point, projectId: '', transit: { date: '2026-10-22', vesselId: '1' } };
+    for (const points of [[], [point, point], Array.from({ length: 201 }, (_, index) => ({ ...point, pointId: String(index) })),
+      [point, { ...point, pointId: 'b', projectId: '2' }], [point, { ...point, pointId: 'b', eta: '2026-10-22T12:31' }],
+      [point, { ...transit, pointId: 'b' }], [transit, { ...transit, pointId: 'b', transit: { ...transit.transit, vesselId: '3' } }]]) {
+      expect((await handler(request({ points }))).status).toBe(400);
+    }
+    expect(backend).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('never sends a whole paid forecast batch using a single credit allowance', async () => {
+    const { handler, fetcher } = fixture();
+    const response = await handler(request({ points: [point, { ...point, pointId: 'p2' }] }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: 'WEATHER_SINGLE_ONLY' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it('authorizes the explicit Transit vessel/day before fetching or returning a cached forecast', async () => {
     const { handler, authorize, fetcher } = fixture();
     const transit = { date: '2026-10-22', vesselId: '2' }, input = { ...point, projectId: '', transit };
@@ -176,6 +221,7 @@ describe('authenticated sea operation weather endpoint', () => {
     for (let index = 0; index < 30; index += 1) expect((await handler(request())).status).toBe(200);
     const response = await handler(request());
     expect(response.status).toBe(429);
+    expect(response.headers.get('Retry-After')).toBe('60');
     expect(await response.json()).toEqual({ error: 'WEATHER_RATE_LIMIT' });
     expect(fetcher).toHaveBeenCalledTimes(2);
   });

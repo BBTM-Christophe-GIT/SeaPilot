@@ -309,6 +309,8 @@ describe('Opération en Mer printable content', () => {
       expect(cells[index].querySelector('svg') !== null).toBe(level !== 'success');
     }
     expect(cells[4].textContent).toBe('4,000001 m');
+    expect(cells[5]).toHaveTextContent('UKC négative');
+    expect(container).toHaveTextContent('profondeur > 6 m');
     expect(cells[6].textContent).toBe('À vérifier');
     expect(cells[6].querySelector('.so-ukc-pill')).toBeNull();
     expect(within(container).getByText('Tirant d’eau de référence conservé').nextElementSibling).toHaveTextContent('2 m');
@@ -317,6 +319,7 @@ describe('Opération en Mer printable content', () => {
     delete draft.vessel.draftMeters;
     rerender(<SeaOperationPrint record={record} />);
     expect(table.querySelectorAll('.so-ukc-pill')).toHaveLength(0);
+    expect(cells[5]).toHaveTextContent('UKC négative');
     expect(cells[4].textContent).toBe('4,000001');
     expect(container.textContent).toContain('Non renseigné – indicateur UKC indisponible');
   });

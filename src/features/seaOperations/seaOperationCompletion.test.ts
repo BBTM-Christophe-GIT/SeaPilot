@@ -90,9 +90,28 @@ describe('getSeaOperationCompletion', () => {
 
   it('keeps chronology and impossible decision dates incomplete', () => {
     const form = filledForm();
+    form.waypoints[0].eta = '2026-10-16T09:00';
     form.vessel.eta = '2026-10-15T18:00';
     form.signature.date = '2026-02-31';
     expect(getSeaOperationCompletion(form).missing.map((field) => field.id)).toEqual(['vessel.eta', 'signature.date']);
+  });
+
+  it('flags an invalid latitude and a clock-only time with two possible days', () => {
+    const form = filledForm();
+    form.vessel.eta = '2026-10-17T18:00';
+    form.waypoints[0].latitude = '95°N';
+    expect(getSeaOperationCompletion(form).missing.map(field => field.id)).toEqual(['waypoint.0.latitude', 'waypoint.0.eta']);
+  });
+
+  it('counts the active UKC field or the separate depth requirement, never a hidden manual value', () => {
+    const form = filledForm();
+    form.waypoints[0].ukcMode = 'automatic';
+    expect(getSeaOperationCompletion(form).missing.map(field => field.id)).toEqual(['waypoint.0.ukc']);
+    form.vessel.draftMeters = 3;
+    expect(getSeaOperationCompletion(form).missing).toEqual([]);
+    form.waypoints[0].ukcMode = 'manual';
+    form.waypoints[0].ukc = '';
+    expect(getSeaOperationCompletion(form).missing.map(field => field.id)).toEqual(['waypoint.0.ukc']);
   });
 
   it('requires supplier ownership only when supplies are applicable', () => {

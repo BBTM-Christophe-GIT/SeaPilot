@@ -1,4 +1,5 @@
-.so-sea-state { display: inline-flex; align-items: center; gap: var(--sp-space-1); width: fit-content; max-width: 100%; padding: var(--sp-space-1) var(--sp-space-2); border: 1px solid var(--sp-border); border-radius: var(--sp-control-radius); background: var(--sp-canvas); color: var(--sp-muted); font-size: .69rem; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.so-sea-state { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-space-1); width: fit-content; max-width: 100%; padding: var(--sp-space-1) var(--sp-space-2); border: 1px solid var(--sp-border); border-radius: var(--sp-control-radius); background: var(--sp-canvas); color: var(--sp-muted); font-size: .69rem; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.so-sea-state > span:last-of-type { font-weight: 500; }
 .so-sea-state-dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 /* Business sea-state colours preserve the supplied matrix semantics. */
 .so-sea-state.is-success { color: #17613b; background: #eaf7ef; border-color: #9fcfb2; }

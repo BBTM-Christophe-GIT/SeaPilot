@@ -77,12 +77,13 @@ export interface SeaOperationVoyageTiming {
   durationLabel: string | null;
   etaSource: 'waypoint' | 'estimated' | null;
 }
-function departureUtc(value: string): string {
-  // Explicit UTC timestamps are never interpreted in the browser's own timezone.
-  if (/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?Z$/.test(value)) {
-    const parsed = new Date(value);
-    if (!Number.isFinite(parsed.getTime()) || Number(value.slice(0, 4)) < 1000 || parsed.toISOString().slice(0, 16) !== value.slice(0, 16)) throw new Error('Invalid UTC departure');
-    return parsed.toISOString();
+export function seaOperationDateTimeUtc(value: string): string {
+  // Validate the calendar date separately before applying an explicit offset.
+  const zoned = /^([1-9]\d{3}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?)(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))$/.exec(value);
+  if (zoned) {
+    const wall = new Date(zoned[1] + 'Z');
+    if (!Number.isFinite(wall.getTime()) || wall.toISOString().slice(0, 16) !== value.slice(0, 16)) throw new Error('Invalid route date');
+    return new Date(value).toISOString();
   }
   const local = /^(\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d)(?::([0-5]\d)(?:\.(\d{1,3}))?)?$/.exec(value);
   if (!local) throw new Error('Missing complete Paris departure');
@@ -100,12 +101,12 @@ export function seaOperationVoyageTiming(etd: string | null | undefined, totalDu
   retainedEta?: string | null): SeaOperationVoyageTiming {
   const unavailable = { etaUtc: null, etaLabel: null, durationMinutes: null, durationLabel: null, etaSource: null };
   let etdUtc: string;
-  try { etdUtc = departureUtc(typeof etd === 'string' ? etd.trim() : ''); }
+  try { etdUtc = seaOperationDateTimeUtc(typeof etd === 'string' ? etd.trim() : ''); }
   catch { return { etdUtc: null, etdLabel: null, ...unavailable }; }
   const departure = { etdUtc, etdLabel: parisLabel(etdUtc) };
   if (typeof retainedEta === 'string' && retainedEta.trim()) {
     let etaUtc: string;
-    try { etaUtc = departureUtc(retainedEta.trim()); } catch { return { ...departure, ...unavailable }; }
+    try { etaUtc = seaOperationDateTimeUtc(retainedEta.trim()); } catch { return { ...departure, ...unavailable }; }
     const elapsed = Date.parse(etaUtc) - Date.parse(etdUtc);
     if (elapsed < 0) return { ...departure, ...unavailable };
     const durationMinutes = Math.round(elapsed / 60_000);

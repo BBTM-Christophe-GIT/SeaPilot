@@ -19,6 +19,35 @@ function renderLsaProfile(roles: RoleKey[], client = createLsaPreviewClient(), i
 }
 
 describe('Registre LSA', () => {
+  it.each(['marin', 'capitaine'] as const)('retrouve depuis la maquette la fiche du bon navire sans WebGL pour %s', async role => {
+    const vessel = demoFleetVessels.find(entry => entry.name === 'LANDEMER')!;
+    const client = createLsaPreviewClient();
+    const { items } = await fetchLsaRegister(client, vessel.id);
+    const beacon = items.find(row => row.title.startsWith('EPIRB'))!;
+    const params = new URLSearchParams({ vessel: String(vessel.id), repere: 'EPIRB (support arrière du toit)', pont: '3d-top' });
+    renderLsaProfile([role], client, ['/modules/lsa?' + params]);
+    const dialog = await screen.findByRole('dialog', { name: /Repères LSA · LANDEMER/ });
+    expect(await within(dialog).findByText(/Vue 3D indisponible/)).toBeVisible();
+    expect(within(dialog).getByText(/Équipement identifié · EPIRB/)).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Voir la fiche' }));
+    await waitFor(() => expect(document.getElementById('lsa-item-' + beacon.id)?.querySelector('details')).toHaveAttribute('open'));
+    fireEvent.click(screen.getByRole('button', { name: /Voir en 3D Feu à main/ }));
+    const group = await screen.findByRole('dialog', { name: /Repères LSA/ });
+    const choice = within(group).getByRole('combobox', { name: 'Emplacement du groupe' });
+    fireEvent.change(choice, { target: { value: '1' } });
+    expect(within(group).getByText(/Repères du groupe · Radeau de sauvetage tribord/)).toBeVisible();
+    expect(within(group).getByText(/Aucun numéro de série/)).toBeVisible();
+    fireEvent.keyDown(group, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('ne rapproche pas un lien 3D d’un matériel appartenant à un autre navire', async () => {
+    const params = new URLSearchParams({ vessel: '9999999', repere: 'Balise de détresse EPIRB', pont: '3d-bridge' });
+    renderLsaProfile(['marin'], createLsaPreviewClient(), ['/modules/lsa?' + params]);
+    await screen.findByText('4 / 4 matériels affichés');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it.each(['capitaine', 'marin'] as const)('opens the linked vessel and exact item history without opening an edit dialog for %s', async (role) => {
     const client = createLsaPreviewClient();
     const vessel = demoFleetVessels[1];

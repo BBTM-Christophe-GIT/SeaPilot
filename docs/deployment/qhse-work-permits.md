@@ -22,6 +22,24 @@ Les catalogues dans `src/features/workPermits/models` restent utilisables sans c
 
 Une évolution des repères 3D ne déplace aucun point d’évènement, permis ou polygone déjà enregistré. Les signatures et les droits restent inchangés. Aucune migration ni configuration supplémentaire. Avant d’ajouter des positions, contrôler le plan en vigueur et les localisations à bord. Vérifier la sélection des équipements par pont avec `pnpm test src/features/workPermits`.
 
+### Liaison avec le registre LSA · 3.169.9
+
+Depuis le registre, choisir **Voir en 3D** sur la fiche ou **Repères 3D** dans l’inventaire. La vue ouvre la coupe concernée. La liste des emplacements permet de parcourir les différents rangements, ou les sept extincteurs couverts par la fiche collective du ROZEL. Le bouton **Voir la fiche** revient aux détails. Sans WebGL, le libellé et la portée du rapprochement restent consultables.
+
+Depuis Évènements QHSE, sélectionner un objet de la maquette puis **Rechercher ce repère dans le registre LSA**. Le lien transporte le navire, la coupe et le libellé public de l’objet 3D. Il n’embarque ni note, ni identité, ni numéro de série. Il est proposé si le module LSA est visible. Le registre ne consulte que les navires et fiches retournés par les droits LSA existants. Un navire inaccessible ou un libellé sans correspondance ne déclenche aucune ouverture de fiche.
+
+Les rapprochements de `src/features/lsa/lsaLocations.ts` sont recalculés à chaque chargement de l’inventaire. Ils ne modifient ni fiches, ni numérotation, ni historiques. Un changement de désignation ou de note peut rendre un lien caduc. Les fiches sans preuve restent dans l’inventaire. Les repères ont trois niveaux de précision.
+
+- **Équipement**. Une seule fiche concorde avec le matériel et le local. Les doublons sont écartés. Le point suit le volume de la maquette après le positionnement des supports.
+- **Zone**. Seul le local est documenté. Le point indique une zone et ne crée aucun matériel dans la scène.
+- **Groupe**. Un rangement commun, plusieurs emplacements possibles ou une fiche collective sont indiqués. Aucun numéro de série n’est attribué à une fixation sur la base de son ordre d’enregistrement.
+
+Les sources comprennent les plans cités plus haut, les manuels de sécurité (GOURY p. 23–24, LANDEMER p. 22–23, SUROIT p. 20–21 et LE ROZEL, chapitres sur les équipements de secours) et les indications explicites des fiches accessibles. Les différences de dotation et de localisation nécessitent une vérification à bord. Les manuels situent notamment des feux à main et fumigènes dans les radeaux, tandis que certains plans signalent aussi un rangement en passerelle.
+
+Sur LANDEMER, le plan est conservé à sept extincteurs. Pour les deux poudres de 6 kg dont les mentions cuisine et machine ne correspondent pas aux fixations du plan, le registre n’indique que le local déclaré. Sur LE ROZEL, le transpondeur SART, les radios et la boîte de fusées de la passerelle suivent les renvois du plan 6103-1600 F. Sur GOURY, les cabines non identifiables sans ambiguïté restent à préciser. Les repères LSA n’attestent jamais de l’état opérationnel.
+
+Vérifier avec `pnpm test src/features/lsa src/features/workPermits`. Le test de géométrie reconstruit les volumes réels, textures simulées. Les comptes de test Marin et Capitaine utilisent des contextes séparés. Aucune migration LSA ni nouvelle permission.
+
 ## Permis de travaux
 
 Cliquez sur le lieu des travaux sur la maquette du navire ou la vue 3D du Yard Le Havre. Choisissez **Nouveau permis** puis l’une des huit checklists. Pour délimiter une zone à bord, choisissez le pont, cliquez sur **Tracer une zone d’exclusion**, placez au moins trois sommets puis choisissez **Fermer la zone**. Un même permis peut concerner plusieurs zones sur des ponts différents. Enregistrez le permis pour conserver ces modifications.

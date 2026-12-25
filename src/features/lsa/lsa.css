@@ -1,5 +1,25 @@
 .lsa-page .lifting-register-filters > label:first-child { max-width: 340px; }
 .lsa-page .lifting-id { font-size: 12px; }
+.lsa-plan-summary, .lsa-plan-related, .lsa-plan .work-permits-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;
+}
+.lsa-plan-summary { justify-content: space-between; font-size: .85rem; margin-block: .75rem; }
+.lsa-plan, .lsa-plan > label { display: grid; min-width: 0; gap: .6rem; }
+.lsa-plan > label { gap: .25rem; font-size: .875rem; font-weight: 600; }
+.lsa-plan select, .lsa-plan .work-permits-actions label { width: 100%; min-width: 0; max-width: 100%; }
+.lsa-plan .qhse-ship-stage { height: clamp(270px, 42vh, 500px); }
+.lsa-plan .qhse-ship-tools button {
+  border: 1px solid var(--sp-border); border-radius: var(--sp-control-radius);
+  color: var(--sp-text); background: var(--sp-surface); cursor: pointer;
+}
+.lsa-plan .qhse-ship-tools button:hover { color: var(--sp-primary); border-color: var(--sp-primary); }
+.lsa-plan .qhse-ship-pin { padding: .3rem .6rem; }
+.lsa-plan .work-permits-map-legend, .lsa-unlocated { display: block; font-size: .82rem; margin-block: .35rem; }
+.lsa-plan-related strong { width: 100%; }
+.lsa-plan-related button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+.lsa-plan-caption { padding: .75rem; background: var(--sp-primary-soft); border-radius: var(--sp-panel-radius); font-size: .875rem; }
+.lsa-plan-caption p { margin: .25rem 0 0; }
+.lsa-locate { margin-top: .5rem; }
 .lsa-item-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
 .lsa-item-actions > .secondary-button { min-height: 44px; padding: 7px 10px; font-size: 11px; }
 @media (max-width: 900px) {

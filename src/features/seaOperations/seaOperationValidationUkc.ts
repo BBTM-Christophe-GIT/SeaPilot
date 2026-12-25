@@ -42,6 +42,7 @@ export async function captureSeaOperationValidationUkc(client: SupabaseClient, p
   if (!pending.length) return payload;
   const deadlineController = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, deadlineController.signal]) : deadlineController.signal;
+  const unfinished = new Set(pending);
   let captured = payload, next = 0;
   const worker = async () => {
     while (!signal.aborted && next < pending.length) {
@@ -52,11 +53,16 @@ export async function captureSeaOperationValidationUkc(client: SupabaseClient, p
           source: null, cell: null, waterLevel: null,
         }, new Date(now).toISOString());
         captured = retainSeaOperationUkc(captured, unavailable, entry.context);
+        unfinished.delete(entry);
         continue;
       }
       try {
         const forecast = await fetchSeaOperationWaypointUkc(client, entry.input, { signal });
         if (signal.aborted) return;
+        if (forecast.status === 'unavailable') options.onError?.(entry.point, forecast.message || 'Estimation UKC indisponible.');
+        else if (!waypointUkcSnapshot({ ...entry.point, ukcForecast: forecast }, reference)) {
+          options.onError?.(entry.point, 'Estimation incompatible avec la position, le navire ou l’ETA.');
+        }
         captured = retainSeaOperationUkc(captured, forecast, entry.context);
       } catch (error) {
         if (signal.aborted) return;
@@ -67,6 +73,7 @@ export async function captureSeaOperationValidationUkc(client: SupabaseClient, p
         }, new Date(options.now ?? Date.now()).toISOString());
         captured = retainSeaOperationUkc(captured, unavailable, entry.context);
       }
+      unfinished.delete(entry);
     }
   };
   let stopWaiting!: () => void;
@@ -77,6 +84,7 @@ export async function captureSeaOperationValidationUkc(client: SupabaseClient, p
     // Authentication and network waits may outlive cancellation.
     await Promise.race([Promise.all(Array.from({ length: Math.min(2, pending.length) }, worker)), stopped]);
     options.signal?.throwIfAborted();
+    for (const { point } of unfinished) options.onError?.(point, 'Délai dépassé. L’UKC n’a pas été actualisée.');
     return captured;
   } finally {
     clearTimeout(deadline);

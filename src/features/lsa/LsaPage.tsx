@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Download, FileCheck2, LifeBuoy, Package, Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
@@ -17,6 +17,10 @@ import { LsaCatalogDialog } from './LsaCatalogDialog';
 import { blankLsaDraft, canAddLsaItem, canManageLsaCatalog, categorizeLsaItems, compareLsaNames, lsaTypeKey, lsaVersionStatus, matchesLsaItem, type LsaCatalog, type LsaItem } from './lsaModel';
 import { deleteLsaItem, downloadLsaDocument, fetchLsaCatalog, fetchLsaCreateAccess, fetchLsaRegister, fetchLsaVesselExpiryCounts, fetchLsaVessels, saveLsaItem, updateLsaItemExpiry } from './lsaQueries';
 import { createLsaPreviewClient } from './lsaPreview';
+import { lsaLocations, lsaPlans, samePart, type LsaLocation } from './lsaLocations';
+import { LsaPlanDialog } from './LsaPlanDialog';
+import { demoFleetVessels } from '../lifting/liftingPreview';
+import { fleetCatalogName } from '../fleet/fleetDisplay';
 import '../lifting/lifting.css';
 import '../lifting/liftingNavigation.css';
 import './lsa.css';
@@ -27,11 +31,17 @@ const messageOf = (error: unknown) => error && typeof error === 'object' && 'mes
 export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: RoleKey[] }) {
   const context = useOutletContext<AppShellOutletContext | undefined>();
   const [searchParams] = useSearchParams();
-  const vesselParameter = Number(searchParams.get('vessel'));
+  // The QHSE demonstration and LSA demonstration do not share vessel IDs.
+  const demoName = context?.previewMode && searchParams.get('maquette');
+  const vesselParameter = demoName ? demoFleetVessels.find(entry => fleetCatalogName(entry.name) === fleetCatalogName(demoName))?.id ?? 0
+    : Number(searchParams.get('vessel'));
   const itemParameter = Number(searchParams.get('item'));
   const linkedVesselId = Number.isSafeInteger(vesselParameter) && vesselParameter > 0 ? vesselParameter : null;
   const linkedItemId = Number.isSafeInteger(itemParameter) && itemParameter > 0 ? itemParameter : null;
-  const linkKey = `${linkedVesselId || ''}:${linkedItemId || ''}`;
+  const linkedPart = searchParams.get('repere');
+  const linkedDeck = searchParams.get('pont');
+  const linkKey = `${linkedVesselId || ''}:${linkedItemId || ''}:${linkedDeck || ''}:${linkedPart || ''}`;
+  const openedPlanLink = useRef<string | null>(null);
   const selectedVesselLink = useRef<string | null>(null);
   const openedItemLink = useRef<string | null>(null);
   const revealedItemLink = useRef<string | null>(null);
@@ -62,11 +72,18 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
   const [editor, setEditor] = useState<{ item?: LsaItem } | null>(null);
   const [expiryItem, setExpiryItem] = useState<LsaItem | null>(null);
   const [deleteItem, setDeleteItem] = useState<LsaItem | null>(null);
-  const dialogOpen = !!editor || !!expiryItem || !!deleteItem || catalogOpen;
+  const [plan, setPlan] = useState<{ id: number; index: number }>();
+  const dialogOpen = !!editor || !!expiryItem || !!deleteItem || catalogOpen || !!plan;
   const canActOnItems = canAddItem && !loading && addAccess.vesselId === vesselId && addAccess.allowed;
   const today = useLiftingToday();
   const { versions, events } = register;
-  const items = categorizeLsaItems(register.items, catalog);
+  const items = useMemo(() => categorizeLsaItems(register.items, catalog), [register.items, catalog]);
+  const vessel = vessels.find(entry => entry.id === vesselId);
+  const planAvailable = !!vessel && loadedRegisterVesselId === vessel.id && lsaPlans.has(fleetCatalogName(vessel.name));
+  const locations = useMemo(() => planAvailable && vessel ? lsaLocations(vessel, items, catalog) : new Map<number, LsaLocation>(),
+    [planAvailable, vessel, items, catalog]);
+  const firstLocation = locations.keys().next().value;
+  const scopes = [...locations.values()].map(entry => entry.scope);
   const groups = [...new Map([
     ...catalog.types.map((type) => [lsaTypeKey(type.id), { key: lsaTypeKey(type.id), name: type.name }] as const),
     ...items.map((item) => [item.category_key, { key: item.category_key, name: item.category_label }] as const),
@@ -86,7 +103,7 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
 
   useEffect(() => {
     let cancelled = false;
-    setRegister(emptyRegister); setLoadedRegisterVesselId(null); setError('');
+    setRegister(emptyRegister); setLoadedRegisterVesselId(null); setError(''); setPlan(undefined);
     if (!vesselId) return;
     setLoading(true);
     Promise.all([fetchLsaRegister(db, vesselId), canAddItem ? fetchLsaCreateAccess(db, vesselId) : Promise.resolve(false)]).then(([loaded, allowed]) => {
@@ -108,6 +125,17 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
     setVesselId(linkedVesselId);
     setQuery(''); setCategory(''); setYear(''); setView('inventory');
   }, [linkKey, linkedVesselId, vessels]);
+
+  useEffect(() => {
+    if (!linkedPart || !linkedDeck || !linkedVesselId || linkedItemId) { openedPlanLink.current = null; return; }
+    if (openedPlanLink.current === linkKey || loading || vesselId !== linkedVesselId || !planAvailable) return;
+    openedPlanLink.current = linkKey;
+    for (const [id, location] of locations) {
+      const index = location.targets.findIndex(target => samePart(target, { name: linkedPart, key: linkedDeck }));
+      if (index >= 0) { setPlan({ id, index }); return; }
+    }
+    setNotice('Aucune fiche LSA accessible ne correspond à ce repère.');
+  }, [linkedPart, linkedDeck, linkedVesselId, linkedItemId, linkKey, loading, vesselId, planAvailable, locations]);
 
   useEffect(() => {
     if (!linkedItemId) {
@@ -170,6 +198,16 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
         {(query || category || year) && <button className="secondary-button" onClick={() => { setQuery(''); setCategory(''); setYear(''); }}>Réinitialiser les filtres</button>}
       </div>
       {loading ? <p className="lifting-empty" role="status">Chargement du registre…</p> : view === 'inventory' ? <>
+        {linkedPart && linkedVesselId && !vessels.some(entry => entry.id === linkedVesselId) &&
+          <p role="status" className="lifting-error">Navire demandé indisponible dans ce registre. Les fiches ci-dessous concernent le navire sélectionné.</p>}
+        {planAvailable && items.length > 0 && <div className="lsa-plan-summary">
+          <span>Individuel ({scopes.filter(scope => scope === 'equipment').length})
+            {' · '}Zone ({scopes.filter(scope => scope === 'room').length})
+            {' · '}Groupe ({scopes.filter(scope => scope === 'group').length})
+            {' · '}À confirmer ({items.length - locations.size})</span>
+          {firstLocation !== undefined && <button className="secondary-button" type="button" disabled={busy}
+            onClick={() => setPlan({ id: firstLocation, index: 0 })}>Repères 3D</button>}
+        </div>}
         {!filtered.length && <p className="lifting-empty">{query || category ? 'Aucun matériel ne correspond aux filtres.' : 'Aucun matériel LSA dans cet inventaire.'}</p>}
         {groups.map((group) => {
           const rows = filtered.filter((item) => item.category_key === group.key);
@@ -179,6 +217,13 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
               <div className="lifting-id">{item.id}</div><div className="lifting-item-main">
                 <div className="lifting-item-title"><small>{item.category_label}</small><h3>{item.document_title || item.title}</h3></div>
                 <div className="lifting-item-metadata"><p>{[item.brand, item.model, item.serial_number && `N° de série : ${item.serial_number}`].filter(Boolean).join(' · ')}</p><LiftingDueBadge alertDays={90} date={item.expires_on} today={today} />{!item.expires_on && <p>Échéance non renseignée</p>}</div>
+                {planAvailable && (locations.has(item.id)
+                  ? <button className="secondary-button lsa-locate" type="button" disabled={busy}
+                    aria-label={'Voir en 3D ' + (item.document_title || item.title)}
+                    onClick={() => setPlan({ id: item.id, index: 0 })}>
+                    Voir en 3D · {locations.get(item.id)?.scope === 'group' ? 'Groupe' : locations.get(item.id)?.scope === 'room' ? 'Zone' : 'Équipement'}
+                  </button>
+                  : <small className="lsa-unlocated">Emplacement à confirmer</small>)}
                 <details className="lsa-details" open={openItemIds.has(item.id)} onToggle={(event) => {
                   const isOpen = event.currentTarget.open;
                   setOpenItemIds((current) => {
@@ -209,6 +254,17 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
         {reports.map((version) => <article className={`lifting-report-row ${liftingDeadline(version.expires_on, today, 90)}`} key={version.id}><FileCheck2 /><div><h3>{version.normalized_file_name}</h3><p>Version {version.version_no} · Émission : {formatLiftingDate(version.issued_on || '')}</p><LiftingDueBadge alertDays={90} date={version.expires_on} today={today} /></div><span className="lifting-status">{lsaVersionStatus(version.status)}</span><button className="lifting-icon-button" disabled={busy} aria-label={`Télécharger ${version.normalized_file_name}`} onClick={() => void act(async () => saveLiftingBlob(await downloadLsaDocument(db, version), version.normalized_file_name))}><Download size={18} /></button></article>)}
       </>}
     </div>
+    {plan && vessel && planAvailable &&
+      <LsaPlanDialog vessel={vessel.name} items={items} locations={locations} initial={plan}
+        onClose={() => setPlan(undefined)} onOpenItem={(id) => {
+          setPlan(undefined); setQuery(''); setCategory(''); setView('inventory');
+          setOpenItemIds(current => new Set([...current, id]));
+          requestAnimationFrame(() => {
+            const row = document.getElementById('lsa-item-' + id);
+            row?.querySelector('summary')?.focus({ preventScroll: true });
+            row?.scrollIntoView?.({ block: 'center' });
+          });
+        }} />}
     {editor && <LsaItemForm item={editor.item} client={db} vesselId={vesselId} catalog={catalog} initial={editor.item || blankLsaDraft()} busy={busy} error={error} onClose={() => { setEditor(null); setError(''); }} onSave={(draft) => void act(async () => {
       await saveLsaItem(db, vesselId, draft, editor.item); setEditor(null); setRefresh((value) => value + 1); setNotice('Matériel LSA enregistré.');
     })} />}

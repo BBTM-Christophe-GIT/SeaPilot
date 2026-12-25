@@ -252,6 +252,31 @@ interdit également sa modification ou suppression privilégiée.
 
 ## Décision GO / NO GO
 
+Déployer `20261225075441_sea_operation_signature_review.sql` avec la mise à jour
+de l’écran de décision. La migration ajoute un contrôle au passage du statut de
+brouillon au statut signé. Elle conserve les versions historiques, les droits et
+les signatures RH existantes.
+
+Le premier clic sur « Signer la décision » actualise les prévisions et l’UKC
+automatique puis enregistre le brouillon. Le Capitaine relit la version renvoyée
+par le serveur, avec les valeurs précédentes en cas de changement, les sources,
+les heures, les échecs et les données conservées. « Revenir au brouillon » laisse
+la fiche disponible sans apposer de signature. « Confirmer et signer » utilise la
+révision affichée sans nouvel appel aux fournisseurs. En cas de conflit, reprendre
+la fiche et relire la nouvelle version. La base vérifie que le contenu reste le
+même lors de la signature, hors identification du signataire par son profil RH.
+
+Pour un GO, les coordonnées de chaque point doivent être valides et les ETA se
+suivre entre le départ et l’arrivée. Deux points peuvent partager la même minute.
+Le formulaire utilise l’heure de Paris. Les horodatages avec une indication UTC ou
+un décalage explicite sont comparés en temps réel écoulé. Les heures locales
+absentes ou répétées lors d’un changement d’heure doivent être précisées. Une
+ancienne ETA `HH:mm` reçoit une date à la préparation de la signature si le
+trajet ne permet qu’un seul jour de passage. Après minuit, vérifier le changement
+de jour dans la relecture. En cas d’ambiguïté, indiquer la date dans le Passage
+Plan. Ces contrôles de route laissent disponibles la sauvegarde du brouillon et
+le NO GO motivé.
+
 Le serveur vérifie le même contenu métier que le formulaire. Un **GO** exige
 toutes les rubriques applicables, les attestations positives, les coordonnées
 conditionnelles, les services portuaires et au moins un point du passage plan.
@@ -563,18 +588,36 @@ chaque point du brouillon modifiable, y compris après un changement de section.
 Le chargement, les erreurs et les champs manquants sont indiqués directement
 dans la carte météo de chaque waypoint. Les changements de point/projet
 annulent les requêtes précédentes ; les réponses tardives ne réapparaissent pas.
-Trois points sont chargés en parallèle au maximum et les modifications sont
-temporisées. Les ETA incomplètes, heures inexistantes/ambiguës de changement
+Pour Météo-France, les points d’une même heure de modèle sont regroupés
+par lots de 200 points au maximum. Le client charge au plus trois lots en
+parallèle. Il réessaie une fois en cas de panne temporaire et respecte le délai
+`Retry-After` dans le temps imparti (deux minutes dans le panneau, 45 secondes
+à l’enregistrement). Les points manquants ou incomplets peuvent être repris
+séparément avec le bouton **Réessayer**. Les modifications restent temporisées.
+Les ETA incomplètes, heures inexistantes/ambiguës de changement
 d’heure, dates passées ou hors horizon restent explicitement indisponibles.
 
 Le fournisseur par défaut est **Météo-France MFWAM 0,025°, forcé par AROME**.
-Le [catalogue officiel](https://www.data.gouv.fr/datasets/paquets-de-modele-de-vagues-mfwam-resolution-0-025deg)
+Le [catalogue officiel](https://www.data.gouv.fr/datasets/donnees-de-modele-de-vagues-mfwam-resolution-0-025deg)
 et ses fichiers GRIB2 sont publics, sous Licence Ouverte 2.0 : cette voie ne
 requiert ni abonnement payant, ni compte API, ni clé. Le serveur découvre les
 réseaux/échéances disponibles puis décode les paquets CCSDS/AEC avec ecCodes-WASM.
 Les téléchargements sont limités aux URL HTTPS du répertoire MFWAM 0025 / SP1
 attendu, sans redirection ; les tailles sont plafonnées à 2 Mo pour le catalogue
 et 20 Mo par fichier. Le WASM reste exclusivement dans la fonction serveur.
+Le serveur interroge le [catalogue par son identifiant stable](https://www.data.gouv.fr/api/1/datasets/65bd1a505a5b412989a84ca7/).
+Le lien de provenance enregistré sur les fiches reste compatible avec les
+contrôles historiques. Le décodeur ignore une répétition seulement si les
+deux messages GRIB2 sont identiques octet par octet. Toute contradiction
+entraîne le rejet de la prévision.
+
+Pour contrôler le fournisseur réel sous PowerShell avec Node 24 et pnpm
+10.34.5, exécuter `$env:SEA_OPERATION_WEATHER_LIVE='1'`, puis
+`pnpm test server/seaOperationWeatherLive.test.ts`. Retirer ensuite le
+drapeau avec `Remove-Item Env:SEA_OPERATION_WEATHER_LIVE`. Ce test facultatif
+vérifie la prochaine échéance et la dernière publiée sur 200 positions
+synthétiques au large. Il contrôle le vent, la houle, la mer totale et les
+horaires, sans compte ni écriture en base.
 
 Les champs `WIND` / `DWI` fournissent le vent moyen à 10 m en nœuds et degrés de
 provenance. La houle utilise `SHS` / `MPS` / `MDS` (GRIB2 `10/0/8`, `10/0/9`,
@@ -744,11 +787,16 @@ sauvegarde avec révision et immutabilité après signature conservent leurs rè
 En production, `/api/sea-operation-weather` vérifie le JWT et l’accès au projet
 par `sea_operation_project_documents`, ou l’accès au navire et à la date par
 `sea_operation_vessel_context`, avant les caches. Les environnements
-Supabase habituels restent nécessaires. Le cache final est borné à 128 entrées /
+Supabase habituels restent nécessaires. Le cache final est borné à 200 entrées /
 15 minutes, les appels à 30/minute/acteur et la concurrence à quatre par instance.
+Une requête porte sur une seule mission ou un seul couple navire et date.
+Le format historique à un point reste accepté. Le mode commercial Open-Meteo
+conserve ses requêtes et son quota par point.
 Le catalogue et au plus quatre fichiers / 64 Mo sont conservés cinq minutes.
-Les téléchargements identiques sont mutualisés ; le décodeur unique travaille
-séquentiellement et libère les handles et son fichier mémoire après chaque point.
+Les téléchargements identiques sont mutualisés. Le décodeur unique travaille
+séquentiellement et libère les handles et son fichier mémoire après chaque
+fichier du lot. Le badge **Confort sur houle** conserve la matrice du navire.
+La hauteur de mer totale est indiquée séparément quand elle est disponible.
 
 La démonstration publique de météo serveur exige à la fois `VERCEL_ENV=preview`
 et `?preview=1` sur l’API. Elle ne lit aucune donnée de société/projet ; son quota

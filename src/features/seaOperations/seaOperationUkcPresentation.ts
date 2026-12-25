@@ -2,7 +2,7 @@ import type { SeaOperationPayload, SeaOperationWaypoint } from './seaOperationMo
 import { formatSeaLatitude, formatSeaLongitude, formatSeaPosition } from './seaOperationCoordinates';
 import { seaDistanceToRouteNm, seaWaypointPosition } from './seaOperationNavigation';
 import { effectiveSeaOperationUkc, seaOperationUkcFallback, seaOperationUkcReference, seaOperationUkcThreshold, storedSeaOperationUkcThreshold, waypointUkcSnapshot } from './seaOperationWaypointSnapshots';
-import { formatSeaOperationRequiredDepth, isVesselDraftMeters } from './seaOperationUkc';
+import { formatSeaOperationRequiredDepth, isNegativeSeaOperationUkc, isVesselDraftMeters, seaOperationUkcGuidance } from './seaOperationUkc';
 import { seaOperationEtaUtc } from './seaOperationWeatherModel';
 
 const metres = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -28,6 +28,7 @@ export function seaOperationUkcPresentation(payload: SeaOperationPayload | undef
   const automatic = point.ukcMode === 'automatic';
   const reference = payload ? seaOperationUkcReference(payload) : undefined;
   const rawValue = payload ? effectiveSeaOperationUkc(payload, point) : automatic ? '' : point.ukc;
+  const negative = isNegativeSeaOperationUkc(rawValue, automatic);
   const capture = reference ? waypointUkcSnapshot(point, reference) : undefined;
   const currentThreshold = reference ? seaOperationUkcThreshold(point, reference) : undefined;
   const thresholdMeters = showDraftThreshold ? currentThreshold : reference ? storedSeaOperationUkcThreshold(point, reference) : undefined;
@@ -45,9 +46,10 @@ export function seaOperationUkcPresentation(payload: SeaOperationPayload | undef
   else if (fallback) formatted = `${metres.format(fallbackMeters)} m`;
   const unavailableReason = capture?.status === 'unavailable' ? capture.message
     : seaOperationUkcPrerequisite(payload, point) ?? 'Aucune estimation enregistrée pour cette position et cette ETA.';
-  const caption = !automatic ? '' : available ? 'Indicative · Incertitude non quantifiée' : `${unavailableLabel} · ${unavailableReason}`;
+  const caption = !automatic ? '' : available ? 'Indicative · Incertitude non quantifiée · Calcul statique' : `${unavailableLabel} · ${unavailableReason}`;
   const details: string[] = [];
   if (available && capture) {
+    if (negative) details.push('UKC négative. La hauteur d’eau estimée est inférieure au tirant d’eau du navire.');
     details.push(
       `UKC statique indicative : ${metres.format(estimate!.ukcMeters)} m à l’ETA du ${utc(capture.etaUtc)}.`,
       `Calcul : profondeur ${metres.format(cell!.depthMeters)} m + niveau d’eau ${metres.format(estimate!.waterLevelMeters)} m − tirant d’eau du navire conservé ${metres.format(capture.draftMeters)} m.`,
@@ -58,6 +60,7 @@ export function seaOperationUkcPresentation(payload: SeaOperationPayload | undef
     else if (threshold) details.push(`Seuil théorique à vérifier : ${formatted} (tirant d’eau du navire + 3 m). Le Capitaine vérifie l’UKC à partir des données nautiques officielles.`);
     else if (fallback) details.push(`Profondeur théorique de repli de ${formatted} (tirant d’eau du navire + 5 m), réservée à la validation de la fiche.`);
   }
+  if ((available || requiredDepth) && isVesselDraftMeters(reference?.draftMeters)) details.push(seaOperationUkcGuidance(reference.draftMeters));
   if (source) {
     details.push(`Copernicus Marine Service ${source.model} · produit ${source.productId} · version ${source.datasetVersion}.`,
       `Jeux de données de profondeur ${source.bathymetryDatasetId} et de niveau d’eau ${source.seaLevelDatasetId}.`);
@@ -80,7 +83,7 @@ export function seaOperationUkcPresentation(payload: SeaOperationPayload | undef
   if (source && (cell || waterLevel)) details.push('Generated using E.U. Copernicus Marine Service Information.');
   const sourceUrls = source ? [source.sourceUrl, `https://doi.org/${source.model === 'NWS' ? '10.48670/moi-00054' : '10.48670/moi-00027'}`] : [];
   const label = available ? 'Indicative' : threshold ? 'Seuil théorique à vérifier' : fallback ? 'Profondeur de repli' : 'Automatique';
-  return { rawValue, automatic, approximate: Boolean(available), fallback, threshold, requiredDepth, unavailableLabel, label,
+  return { rawValue, negative, automatic, approximate: Boolean(available), fallback, threshold, requiredDepth, unavailableLabel, label,
     displayValue: available ? `≈ ${formatted}` : formatted, pdfValue: available ? `~ ${formatted}` : formatted, caption, details,
     sourceFootnote: [...details, ...sourceUrls].join('\n'), sourceUrls, capture };
 }

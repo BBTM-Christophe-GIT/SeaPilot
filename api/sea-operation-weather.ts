@@ -1,14 +1,32 @@
 import { createClient } from '@supabase/supabase-js';
-import { hasSeaOperationForecast, isSeaOperationTransitRequestContext, loadSeaOperationForecast, validateSeaOperationWeatherInput, type SeaOperationTransitRequestContext, type SeaOperationWaypointWeather } from '../src/features/seaOperations/seaOperationWeatherModel.js';
-import { loadMeteoFranceForecast } from '../server/seaOperationMeteoFrance.js';
+import { missingSeaForecast, isSeaOperationTransitRequestContext, loadSeaOperationForecast, sameSeaOperationTransitContext, SEA_WEATHER_BATCH_MAX, seaWeatherHour,
+  validateSeaOperationWeatherInput, type SeaOperationTransitRequestContext, type SeaOperationWaypointWeather } from '../src/features/seaOperations/seaOperationWeatherModel.js';
+import { loadMeteoFranceForecast, loadMeteoFranceForecasts } from '../server/seaOperationMeteoFrance.js';
 
 type Json = Record<string, unknown>;
 interface Backend { user: () => Promise<string | null>; authorize: (projectId: string, transit?: SeaOperationTransitRequestContext) => Promise<void> }
-interface Dependencies { getEnv: (name: string) => string | undefined; backend: (jwt: string) => Backend; fetcher?: typeof fetch; now?: () => number; meteoFrance?: typeof loadMeteoFranceForecast }
+interface Dependencies { getEnv: (name: string) => string | undefined; backend: (jwt: string) => Backend; fetcher?: typeof fetch; now?: () => number;
+  meteoFrance?: typeof loadMeteoFranceForecast; meteoFranceBatch?: typeof loadMeteoFranceForecasts }
 const HEADERS = { 'Cache-Control': 'private, no-store', 'Pragma': 'no-cache', 'X-Content-Type-Options': 'nosniff' };
 class WeatherError extends Error {
   status: number;
   constructor(status: number, code: string) { super(code); this.status = status; }
+}
+
+function parseRequest(text: string) {
+  const body = JSON.parse(text);
+  const batch = Array.isArray(body?.points);
+  if (!batch && text.length > 4096) throw new WeatherError(413, 'WEATHER_INVALID_REQUEST');
+  if (batch && (!body.points.length || body.points.length > SEA_WEATHER_BATCH_MAX || Object.keys(body).length !== 1))
+    throw new WeatherError(400, 'WEATHER_INVALID_REQUEST');
+  const raw: unknown[] = batch ? body.points : [body];
+  const points = raw.map(validateSeaOperationWeatherInput);
+  const first = points[0];
+  const hour = seaWeatherHour(first.eta);
+  if (new Set(points.map(point => point.pointId)).size !== points.length || points.some(point =>
+    point.projectId !== first.projectId || !sameSeaOperationTransitContext(point.transit, first.transit) || seaWeatherHour(point.eta) !== hour))
+    throw new WeatherError(400, 'WEATHER_INVALID_REQUEST');
+  return { batch, points };
 }
 
 /** Per-instance limits bound cost; no caller may supply provider hosts or API credentials. */
@@ -28,11 +46,16 @@ export function createSeaOperationWeatherGateway(deps: Dependencies) {
       const jwt = /^Bearer ([^\s]{1,16384})$/.exec(request.headers.get('authorization') || '')?.[1];
       if (!jwt && !demo) throw new WeatherError(401, 'WEATHER_AUTHENTICATION_REQUIRED');
       if (!/^(application\/json)(;|$)/i.test(request.headers.get('content-type') || '')) throw new WeatherError(400, 'WEATHER_INVALID_REQUEST');
-      if (Number(request.headers.get('content-length')) > 4096) throw new WeatherError(413, 'WEATHER_INVALID_REQUEST');
+      if (Number(request.headers.get('content-length')) > 65536) throw new WeatherError(413, 'WEATHER_INVALID_REQUEST');
       const text = await request.text();
-      if (text.length > 4096) throw new WeatherError(413, 'WEATHER_INVALID_REQUEST');
-      let point;
-      try { point = validateSeaOperationWeatherInput(JSON.parse(text)); } catch { throw new WeatherError(400, 'WEATHER_INVALID_REQUEST'); }
+      if (text.length > 65536) throw new WeatherError(413, 'WEATHER_INVALID_REQUEST');
+      let parsed;
+      try { parsed = parseRequest(text); } catch (error) {
+        if (error instanceof WeatherError) throw error;
+        throw new WeatherError(400, 'WEATHER_INVALID_REQUEST');
+      }
+      const { points, batch } = parsed;
+      const point = points[0];
       let userId = 'public-preview';
       if (!demo) {
         const backend = deps.backend(jwt!);
@@ -45,27 +68,43 @@ export function createSeaOperationWeatherGateway(deps: Dependencies) {
       const provider = deps.getEnv('SEA_OPERATION_WEATHER_PROVIDER') || 'meteo-france';
       const key = deps.getEnv('OPEN_METEO_API_KEY')?.trim();
       if (!['meteo-france', 'open-meteo'].includes(provider) || provider === 'open-meteo' && !key) throw new WeatherError(503, 'WEATHER_NOT_CONFIGURED');
+      // Commercial requests stay individually metered. The client resumes using the single-point endpoint.
+      if (batch && provider === 'open-meteo') throw new WeatherError(422, 'WEATHER_SINGLE_ONLY');
       for (const [id, entry] of users) if (entry.expires <= now()) users.delete(id);
       const rate = users.get(userId) ?? { expires: now() + 60_000, count: 0 };
-      if (rate.count++ >= 30) throw new WeatherError(429, 'WEATHER_RATE_LIMIT');
+      if (rate.count++ >= 30) return Response.json({ error: 'WEATHER_RATE_LIMIT' }, { status: 429,
+        headers: { ...HEADERS, 'Retry-After': String(Math.max(1, Math.ceil((rate.expires - now()) / 1000))) } });
       users.set(userId, rate);
       if (users.size > 512) users.delete(users.keys().next().value!);
-      const cacheKey = `${provider}:${point.latitude},${point.longitude},${point.eta}`;
       for (const [id, entry] of cache) if (entry.expires <= now()) cache.delete(id);
-      const cached = cache.get(cacheKey);
-      if (cached) return response({ ...cached.result, pointId: point.pointId });
-      if (running >= 4) throw new WeatherError(503, 'WEATHER_BUSY');
-      running += 1;
-      let result: SeaOperationWaypointWeather;
-      try { result = provider === 'meteo-france'
-        ? await (deps.meteoFrance ?? loadMeteoFranceForecast)(point, { fetcher: deps.fetcher, now: now(), signal: request.signal })
-        : await loadSeaOperationForecast(point, { key, fetcher: deps.fetcher, now: now(), signal: request.signal }); }
-      finally { running -= 1; }
-      if (hasSeaOperationForecast(result)) {
-        cache.set(cacheKey, { expires: Math.min(now() + 15 * 60_000, Date.parse(result.etaUtc)), result });
-        if (cache.size > 128) cache.delete(cache.keys().next().value!);
+      const results: SeaOperationWaypointWeather[] = [];
+      const missing = points.flatMap((item, index) => {
+        const cacheKey = `${provider}:${item.latitude},${item.longitude},${item.eta}`;
+        const cached = cache.get(cacheKey);
+        if (!cached) return [{ item, index, cacheKey }];
+        results[index] = { ...cached.result, pointId: item.pointId };
+        return [];
+      });
+      if (missing.length) {
+        if (running >= 4) throw new WeatherError(503, 'WEATHER_BUSY');
+        running += 1;
+        const options = { fetcher: deps.fetcher, now: now(), signal: request.signal };
+        try {
+          const fresh = provider === 'open-meteo'
+            ? [await loadSeaOperationForecast(point, { ...options, key })]
+            : batch ? await (deps.meteoFranceBatch ?? loadMeteoFranceForecasts)(missing.map(entry => entry.item), options)
+              : [await (deps.meteoFrance ?? loadMeteoFranceForecast)(point, options)];
+          missing.forEach(({ index, cacheKey }, i) => {
+            const result = fresh[i];
+            results[index] = result;
+            if (!missingSeaForecast(result).length) {
+              cache.set(cacheKey, { expires: Math.min(now() + 15 * 60_000, Date.parse(result.etaUtc)), result });
+              if (cache.size > SEA_WEATHER_BATCH_MAX) cache.delete(cache.keys().next().value!);
+            }
+          });
+        } finally { running -= 1; }
       }
-      return response(result);
+      return response(batch ? { results } : results[0]);
     } catch (error) {
       return response({ error: error instanceof WeatherError ? error.message : 'WEATHER_SERVICE_UNAVAILABLE' }, error instanceof WeatherError ? error.status : 502);
     }

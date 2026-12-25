@@ -5,7 +5,7 @@ import type { SeaOperationPayload } from './seaOperationModel';
 import type { SeaOperationCopernicusEstimate } from './seaOperationCopernicusModel';
 import { seaWaypointPosition } from './seaOperationNavigation';
 import { seaOperationEtaUtc } from './seaOperationWeatherModel';
-import { isVesselDraftMeters } from './seaOperationUkc';
+import { isVesselDraftMeters, seaOperationUkcGuidance } from './seaOperationUkc';
 import { fetchSeaOperationWaypointUkc } from './seaOperationUkcQueries';
 import { seaOperationUkcReference, waypointUkcSnapshot, type SeaOperationUkcCaptureContext } from './seaOperationWaypointSnapshots';
 import { ukcRequestKey, type SeaOperationUkcRequestStatus } from './seaOperationValidationUkc';
@@ -78,6 +78,7 @@ export function SeaOperationUkcPanel({ client, payload, active, readOnly = false
   return <section className="so-ukc-panel" aria-label="Calcul UKC du Passage Plan">
     <div><strong>UKC indicative à l’ETA</strong>{!readOnly && <button type="button" className="sp-button sp-button--secondary" disabled={!active || preview || loading}
       onClick={() => setRefresh(value => value + 1)}><RefreshCw size={14} aria-hidden="true" />Actualiser l’UKC</button>}</div>
-    <p className="so-help">{readOnly ? 'Estimations conservées avec cette version de la fiche.' : preview ? 'Le calcul Copernicus nécessite un compte SeaPilot connecté.' : 'NWS et IBI : profondeur et niveau d’eau du même modèle. L’estimation reste à valider par le Capitaine ; l’incertitude totale n’est pas quantifiée.'}</p>
+    <p className="so-help">Estimation statique, sans correction de squat ni de mouvement du navire. {readOnly ? 'Estimations conservées avec cette version de la fiche.' : preview ? 'Le calcul Copernicus nécessite un compte SeaPilot connecté.' : 'NWS et IBI : profondeur et niveau d’eau du même modèle. L’estimation reste à valider par le Capitaine ; l’incertitude totale n’est pas quantifiée.'}</p>
+    {isVesselDraftMeters(payload.vessel.draftMeters) && <p className="so-help">{seaOperationUkcGuidance(payload.vessel.draftMeters)}</p>}
   </section>;
 }
