@@ -19,10 +19,27 @@ function renderLsaProfile(roles: RoleKey[], client = createLsaPreviewClient(), i
 }
 
 describe('Registre LSA', () => {
+  it.each(['marin', 'capitaine', 'direction', 'armement', 'admin'] as const)('distingue les coffrets du plan des certificats pour %s', async role => {
+    const vessel = demoFleetVessels.find(entry => entry.name === 'LANDEMER')!;
+    renderLsaProfile([role], createLsaPreviewClient(), ['/modules/lsa?vessel=' + vessel.id]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Coffrets incendie' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /Repères LSA · LANDEMER/ }));
+    expect(dialog.getByText(/Équipement identifié · Manche à incendie avec lance \(pont\)/)).toBeVisible();
+    expect(dialog.queryByRole('button', { name: 'Voir la fiche' })).not.toBeInTheDocument();
+    expect(!!dialog.queryByRole('button', { name: 'Déplacer le repère' })).toBe(role === 'admin');
+    fireEvent.change(dialog.getByRole('combobox', { name: /Matériel du registre/ }), { target: { value: '-2' } });
+    expect(dialog.getByText(/Équipement identifié · Manche à incendie avec lance \(salle des machines\)/)).toBeVisible();
+    expect(screen.getByText('4 / 4 matériels affichés')).toBeInTheDocument();
+  });
+
   it.each(['marin', 'capitaine', 'direction', 'armement', 'admin'] as const)('réserve le placement à l’administrateur pour le profil %s', async role => {
     const vessel = demoFleetVessels.find(entry => entry.name === 'LANDEMER')!;
     renderLsaProfile([role], createLsaPreviewClient(), ['/modules/lsa?vessel=' + vessel.id]);
-    fireEvent.click(await screen.findByRole('button', { name: /Voir en 3D EPIRB/ }));
+    await screen.findByRole('button', { name: /Voir en 3D EPIRB/ });
+    fireEvent.click(screen.getByRole('button', { name: /Modèle 3D EPIRB/ }));
+    const viewer = await screen.findByRole('dialog', { name: /EPIRB/ });
+    expect(await within(viewer).findByText(/Vue 3D indisponible/)).toBeVisible();
+    fireEvent.click(within(viewer).getByRole('button', { name: 'Voir sur le navire' }));
     const dialog = await screen.findByRole('dialog', { name: /Repères LSA · LANDEMER/ });
     expect(!!within(dialog).queryByRole('button', { name: 'Déplacer le repère' })).toBe(role === 'admin');
     fireEvent.keyDown(dialog, { key: 'Escape' });

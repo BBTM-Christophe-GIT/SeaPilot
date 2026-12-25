@@ -160,10 +160,42 @@ function buildHull(M) {
   { const fx = [2.3, 3.9, 5.1, 6.5, 7.8, 8.9, 10, 11.3, 12.4, 14.1, 16.3], roll = (cx, cy, cz, len, ax) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, len, 18), M.tyre); if (ax === 'x') m.rotation.z = Math.PI / 2; else m.rotation.x = Math.PI / 2; m.position.set(cx, cy, cz); m.castShadow = true; g.add(m); return m; };
     [-1, 1].forEach(sd => fx.forEach(x => roll(x, 2.5, sd * (bAt(x) + 0.1), 1.15, 'x')));
     [-3.4, -2.4, -1.0, 0.3, 1.7, 2.9].forEach(z => roll(-0.12, 2.5, z, 0.95, 'z'));
-    [-1.2, -0.4, 0.4, 1.2].forEach(z => roll(18.3, 2.5, z, 0.7, 'z')); }
-  // barres de poussée d’étrave (cylindres verticaux aux angles) et plaques d’étrave
+    // Défenses en festons des deux bords, comme sur le cliché BBTM du SUROIT.
+    for (const side of [-1, 1]) {
+      const z = side * (bAt(9) + .21);
+      for (let i = 0; i < fx.length - 1; i += 2) {
+        const x0 = fx[i], x1 = fx[i + 2];
+        const rope = new THREE.QuadraticBezierCurve3(
+          new THREE.Vector3(x0, 2.64, z), new THREE.Vector3((x0 + x1) / 2, 1.08, z), new THREE.Vector3(x1, 2.64, z));
+        const mesh = new THREE.Mesh(new THREE.TubeGeometry(rope, 14, .065, 8, false), M.tyre);
+        mesh.castShadow = true;
+        g.add(mesh);
+      }
+    }
+  }
+  // Le plan 518503 montre un rouleau transversal entre deux joues,
+  // indépendant du petit rouleau à l'arrière. La fiche BBTM le confirme.
+  PART('Rouleau d’étrave', 'Mouillage & amarrage', 'main');
+  cyl(M, .26, 4.26, 18.17, Y_MAIN - .23, 0, g, M.dark, 32, 'z');
+  for (const z of [-2.11, 2.11]) cyl(M, .28, .09, 18.17, Y_MAIN - .23, z, g, M.steel, 24, 'z');
   PART('Barres de poussée d’étrave', 'Mouillage & amarrage', 'hull');
-  [-1, 1].forEach(sd => { const z = sd * 2.4, x = 18.35; cyl(M, 0.17, 3.2, x, 0.45, z, g, M.tyre, 16); cyl(M, 0.19, 0.08, x, 3.65, z, g, M.steel, 16); box(M, 0.12, 2.6, 0.5, 18.12, 0.6, z, g, M.steel); });
+  for (const side of [-1, 1]) {
+    const z = side * 2.4;
+    const cheek = new THREE.ExtrudeGeometry(polyShape([
+      [17.27, Y_MAIN], [17.39, 3.73], [18.18, 3.73], [18.39, 2.68],
+      [18.37, 1.95], [17.31, 1.42], [17.14, 1.85], [17.9, Y_MAIN],
+    ]), { depth: .12, bevelEnabled: false });
+    for (const offset of [-.21, .21]) {
+      const plate = new THREE.Mesh(cheek, M.hullTop);
+      plate.position.z = z + offset - .06;
+      plate.castShadow = plate.receiveShadow = true;
+      g.add(plate);
+    }
+    box(M, .85, .08, .55, 17.78, 3.69, z, g, M.hullTop);
+    const pad = box(M, .21, 1.3, .56, 18.29, 2.4, z, g, M.tyre);
+    pad.rotation.z = .24;
+    cyl(M, .1, .52, 18.17, Y_MAIN - .23, z, g, M.steel, 16, 'z');
+  }
   // propulsion : 2 tuyères avec hélice + safran, appareil à gouverner à l’arrière
   PART('Propulsion (hélices sous tuyère & safrans)', 'Propulsion', 'hull');
   [-1, 1].forEach(sd => { const z = sd * 1.95, tube = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.66, 1.1, 28, 1, true), M.dark); tube.rotation.z = Math.PI / 2; tube.position.set(1.55, 0.35, z); tube.material = M.dark.clone(); tube.material.side = THREE.DoubleSide; tube.material.clippingPlanes = M.hull.clippingPlanes; tube.castShadow = true; g.add(tube);
@@ -236,14 +268,40 @@ function buildHouse(M) {
   return g;
 }
 function buildBridge(M) {
-  const g = new PartGroup(), Y = Y_BR, yT = Y_TOP, th = 0.09;
+  const g = new PartGroup(), Y = Y_BR, yT = Y_TOP - .30, th = 0.09;
   PART('Timonerie (parois & vitrages)', 'Structure', 'bridge');
-  const A = [HX0, HZ0], B = [HX1, HZ0], Cc = [HX1, HZ1], D = [HX0, HZ1], sW = Y + 0.95, lW = Y + 1.9;
-  const opsS = [[0.35, 1.2, sW, lW], [1.4, 2.25, sW, lW], [2.45, 3.3, sW, lW]], gl = opsS;
+  const A = [HX0, HZ0], B = [HX1, HZ0], Cc = [HX1, HZ1], D = [HX0, HZ1], sW = Y + 0.95, lW = Y + 2.05;
+  const opsS = [[0.22, 1.28, sW, lW], [1.42, 2.48, sW, lW], [2.62, 3.68, sW, lW]];
+  const front = [[.15, .91, sW, lW], [1.02, 1.78, sW, lW], [1.89, 2.65, sW, lW]];
   winSeg(g, M, A, D, Y, yT, th, [[0.5, 1.4, Y, Y + 1.95]], []);                    // paroi arrière : porte du palier + hublot
-  winSeg(g, M, A, B, Y, yT, th, opsS, gl);                                                                               // bâbord : 3 fenêtres
-  winSeg(g, M, B, Cc, Y, yT, th, [[0.25, 1.0, sW, lW + 0.05], [1.05, 1.8, sW, lW + 0.05], [1.85, 2.6, sW, lW + 0.05]], [[0.25, 1.0, sW, lW + 0.05], [1.05, 1.8, sW, lW + 0.05], [1.85, 2.6, sW, lW + 0.05]]);   // face avant : 3 fenêtres
-  winSeg(g, M, Cc, D, Y, yT, th, opsS, gl);                                                                              // tribord : 3 fenêtres
+  wallSeg(g, M.white, A, B, Y, sW, th, []);
+  wallSeg(g, M.white, B, Cc, Y, sW, th, []);
+  // Le profil tribord Damen montre un vitrage bas sous la baie centrale.
+  const lower = [[1.45, 2.45, Y + .28, Y + .78]];
+  winSeg(g, M, Cc, D, Y, sW, th, lower, lower);
+  const start = g.children.length;
+  for (const [a, b, windows] of [[A, B, opsS], [B, Cc, front], [Cc, D, opsS]]) {
+    winSeg(g, M, a, b, sW, lW, th, windows, windows);
+    wallSeg(g, M.white, a, b, lW, yT, th, []);
+  }
+  // Évasement vers l'avant à partir des allèges. Le palier, la cloison
+  // arrière et les fixations de sécurité restent à leur place.
+  for (const mesh of g.children.slice(start)) {
+    mesh.updateMatrix();
+    const inverse = mesh.matrix.clone().invert();
+    const position = mesh.geometry.attributes.position;
+    const p = new THREE.Vector3();
+    for (let i = 0; i < position.count; i++) {
+      p.fromBufferAttribute(position, i).applyMatrix4(mesh.matrix);
+      const rise = clamp((p.y - sW) / (lW - sW), 0, 1);
+      const flare = rise * (p.x - HX0) / (HX1 - HX0);
+      p.x += .30 * flare;
+      p.z += .10 * (p.z - (HZ0 + HZ1) / 2) * flare;
+      p.applyMatrix4(inverse);
+      position.setXYZ(i, p.x, p.y, p.z);
+    }
+    mesh.geometry.computeVertexNormals();
+  }
   box(M, HX1 - HX0 + 0.5, 0.05, HZ1 - HZ0 + 0.3, (HX0 + HX1) / 2, Y - 0.05, (HZ0 + HZ1) / 2, g, M.floor);
   PART('Porte étanche de la timonerie', 'Structure', 'bridge'); doorLeaf(g, M, HX0 + 0.04, Y, -2.75, 0.9, 1.95, '-z', M.dark);
   // poste de conduite
@@ -257,7 +315,22 @@ function buildBridge(M) {
 function buildRoof(M) {
   const g = new PartGroup(), x0 = HX0 - 0.15, x1 = HX1 + 0.15, z0 = HZ0 - 0.1, z1 = HZ1 + 0.1;
   PART('Toit de la timonerie (Topdeck)', 'Structure', 'top');
-  { const rm = clipMat(M, M.orange, 0xe0561b); box(M, x1 - x0, 0.36, z1 - z0, (x0 + x1) / 2, Y_TOP - 0.3, (z0 + z1) / 2, g, rm); [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].forEach(([x, z], i) => { box(M, 0.3, 0.2, 0.22, x + (i % 3 === 0 ? 0.1 : -0.1), Y_TOP + 0.06, z + (i < 2 ? 0.12 : -0.12), g, M.dark); box(M, 0.26, 0.16, 0.04, x + (i % 3 === 0 ? 0.1 : -0.1), Y_TOP + 0.1, z + (i < 2 ? -0.0 : -0.0) + (i < 2 ? 0.24 : -0.24), g, M.white); }); }
+  {
+    const rm = clipMat(M, M.orange, 0xe0561b);
+    const cap = box(M, x1 - x0, .36, z1 - z0, (x0 + x1) / 2, Y_TOP - .30, (z0 + z1) / 2, g, rm);
+    const pos = cap.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getY(i) > 0) continue;
+      const x = pos.getX(i), z = pos.getZ(i);
+      pos.setXYZ(i, x + (x > 0 ? .32 : -.06), pos.getY(i), z * 1.12);
+    }
+    cap.geometry.computeVertexNormals();
+    [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].forEach(([x, z], i) => {
+      const offsetX = i % 3 === 0 ? .1 : -.1;
+      box(M, .3, .2, .22, x + offsetX, Y_TOP + .06, z + (i < 2 ? .12 : -.12), g, M.dark);
+      box(M, .26, .16, .04, x + offsetX, Y_TOP + .1, z + (i < 2 ? .24 : -.24), g, M.white);
+    });
+  }
   PART('Garde-corps du toit', 'Structure', 'top');
   { const P = [[x0 + 0.05, z0 + 0.05], [x1 - 0.05, z0 + 0.05], [x1 - 0.05, z1 - 0.05], [x0 + 0.05, z1 - 0.05]], pts = [];
     for (let i = 0; i < 4; i++) { const a = P[i], b = P[(i + 1) % 4], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(L / 1.0); for (let k = 0; k < n; k++) pts.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); }

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- Les générateurs des plans fournis partagent des primitives de dessin. */
 import * as THREE from 'three';
+import { buildLsaModel } from '../../lsa/buildLsaModel';
 import DATA from './landemer.json';
 import extinguishers from './landemerSafety.json';
 // Géométrie adaptée de landemer-permis-3d.html. Coordonnées locales en mètres.
@@ -131,11 +132,50 @@ function buildHull(M) {
     r.slice(1).reverse().forEach(p => pos.push(p[0], p[2], -p[1])); r.forEach(p => pos.push(p[0], p[2], p[1]));
   }
   const mk = (p, ix, mat) => { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); { const uv = [], hz = mat === M.deck; for (let i = 0; i < p.length; i += 3) uv.push(hz ? p[i] / 1.4 : p[i] / 2.6, hz ? p[i + 2] / 1.4 : p[i + 1] / 0.8); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); } geo.setIndex(ix); geo.computeVertexNormals(); const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
-  // carène : œuvres vives (sous la flottaison) rouges / œuvres mortes grises, séparées en 2 maillages
-  const li = [], hi2 = [];
+  // Partager les arêtes exactement à la flottaison au lieu d’attribuer
+  // tout le panneau à la couleur de son centre.
+  const li = [], hi2 = [], crossing = new Map();
+  const h = i => pos[i * 3 + 1];
+  function waterline(a, b) {
+    if (h(a) === 0) return a;
+    if (h(b) === 0) return b;
+    const edge = Math.min(a, b) * nO * NS + Math.max(a, b);
+    if (!crossing.has(edge)) {
+      const t = h(a) / (h(a) - h(b));
+      const at = k => pos[3 * a + k] * (1 - t) + pos[3 * b + k] * t;
+      crossing.set(edge, pos.length / 3);
+      pos.push(at(0), 0, at(2));
+    }
+    return crossing.get(edge);
+  }
+  function panel(face) {
+    if (face.every(i => h(i) <= 0)) { li.push(...face); return; }
+    if (face.every(i => h(i) >= 0)) { hi2.push(...face); return; }
+    for (const sign of [-1, 1]) {
+      const verts = [], out = sign < 0 ? li : hi2;
+      for (let k = 0; k < 3; k++) {
+        const a = face[k], b = face[(k + 1) % 3];
+        if (sign * h(a) >= 0) verts.push(a);
+        if (h(a) * h(b) < 0) verts.push(waterline(a, b));
+      }
+      for (let k = 2; k < verts.length; k++) out.push(verts[0], verts[k - 1], verts[k]);
+    }
+  }
   for (let i = 0; i < NS - 1; i++) for (let j = 0; j < nO - 1; j++) {
-    const a = i * nO + j, b = a + 1, c = a + nO, d = c + 1, ym = (pos[a * 3 + 1] + pos[d * 3 + 1]) / 2;
-    (ym < 0.0 ? li : hi2).push(a, c, b, b, c, d);
+    const a = i * nO + j, c = a + nO;
+    panel([a, c, a + 1]);
+    panel([a + 1, c, c + 1]);
+  }
+  // Fermer les sections extrêmes du maillage, en laissant le passage du
+  // rouleau de poupe au-dessus du pont arrière.
+  for (const first of [0, (NS - 1) * nO]) {
+    const aft = first === 0;
+    for (let j = 0; j < H.nz - 1; j++) {
+      const a = first + j, b = first + nO - 1 - j;
+      if (aft && h(a) > deckY(0)) continue;
+      panel(aft ? [b, a, a + 1] : [a, b, a + 1]);
+      if (j < H.nz - 2) panel(aft ? [b - 1, b, a + 1] : [b, b - 1, a + 1]);
+    }
   }
   mk(pos, li, M.under); mk(pos, hi2, M.hull); mk(pos, li, M.inner).castShadow = false; mk(pos, hi2, M.inner).castShadow = false;
   // pavois : face intérieure + chant supérieur
@@ -188,7 +228,9 @@ function buildHouse(M) {
   PART('Murs de la timonerie', 'Structure', 'main'); const g = new PartGroup(), yB = deckY(9.2), yWall = Ym(205.6), yRoof = TOP_Y;
   const half = (xa, xb, xc, wa, wb, wc) => [[xa, -wa], [xb, -wb], [xc, -wc], [xc, wc], [xb, wb], [xa, wa]];
   const base = half(8.8, 14.1, 15.0, 2.1, 2.1, 0.9);                       // empreinte de la timonerie (plan Maindeck)
-  const roof = half(9.1, 14.4, 15.4, 2.1, 2.1, 1.05);                      // contour du toit (plan Topdeck)
+  // Dévers des baies et retour du bandeau orange, lus sur le profil et les photos.
+  const topP = half(8.41, 14.48, 15.38, 2.2, 2.2, 1.0);
+  const roof = half(8.8, 14.18, 14.9, 1.86, 1.86, .9);
   // corps inférieur : murs minces (0,12 m) du niveau de la cellule jusqu'au bas des fenêtres ; porte arrière tribord (z 1,30–1,92)
   for (let i = 0; i < base.length; i++) { const p = base[i], q = base[(i + 1) % base.length];
     wallSeg(g, M.white, p, q, Y_CELL - 0.05, yWall, 0.12, i === 5 ? [[0.18, 0.80, Y_CELL + 0.02, yWall - 0.03]] : null); }
@@ -198,69 +240,181 @@ function buildHouse(M) {
     PART('Sol de la cellule intermédiaire', 'Structure', 'main'); box(M, 1.56, 0.06, 1.67, 9.62, Y_CELL - 0.06, 1.235, g, M.floor);                                                   // sol de la cellule (niveau du pont arrière)
     PART('Garde-corps de la trémie d’escalier', 'Garde-corps & échelles', 'main'); [[[8.9, 0.40], [11.06, 0.40]], [[11.06, 2.0], [11.06, 1.12]]].forEach(([p, q]) => { [0.5, 1.0].forEach(h => beam(M, [p[0], Y_WH + h, p[1]], [q[0], Y_WH + h, q[1]], 0.02, M.steel, g)); const L = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.max(1, Math.round(L / 1.0)); for (let k = 0; k <= n; k++) cyl(M, 0.018, 1.0, p[0] + (q[0] - p[0]) * k / n, Y_WH, p[1] + (q[1] - p[1]) * k / n, g, M.steel, 6); });   // garde-corps du puits
   }
-  // bande vitrée : tronc de prisme incliné (base ≈ murs → toit), faces vitrées
-  PART('Bande vitrée de la timonerie', 'Fenêtres & portes', 'main'); const hz = yRoof - 0.12 - yWall, topP = (() => { const cx = base.reduce((q, p) => q + p[0], 0) / base.length; return base.map(p => [p[0] + (cx - p[0]) * 0.012, p[1] * 0.97]); })();
-  const pos = [], idx = [], n = base.length;
-  base.forEach(p => pos.push(p[0], yWall, p[1])); topP.forEach(p => pos.push(p[0], yWall + hz, p[1]));
-  for (let i = 0; i < n; i++) { const j = (i + 1) % n; idx.push(i, j, n + j, i, n + j, n + i); }
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
-  const band = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: C(0xe6ecef), side: THREE.DoubleSide, roughness: .8, clippingPlanes: M.hull.clippingPlanes })); band.castShadow = true; g.add(band);
-  // fenêtres : positions relevées sur le profil (5 latérales + 1 pan coupé), la face avant (3) et la face arrière (5)
-  const tt = (p, q, u) => [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u], F0 = 0.07, F1 = 0.68;
+  const yBrow = yRoof - .56, yRim = yRoof - .06;
+  const surround = (lower, upper, y0, y1, color) => {
+    const pos = [], idx = [], n = lower.length;
+    lower.forEach(([x, z]) => pos.push(x, y0, z));
+    upper.forEach(([x, z]) => pos.push(x, y1, z));
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      idx.push(i, n + i, n + j, i, n + j, j);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    const mat = new THREE.MeshStandardMaterial({ color: C(color), flatShading: true,
+      side: THREE.DoubleSide, roughness: .8, clippingPlanes: M.hull.clippingPlanes });
+    const band = new THREE.Mesh(geo, mat);
+    band.castShadow = true;
+    g.add(band);
+  };
+  PART('Bande vitrée de la timonerie', 'Fenêtres & portes', 'main');
+  surround(base, topP, yWall, yBrow, 0xe6ecef);
+  PART('Bandeau incliné de la timonerie', 'Structure', 'top');
+  surround(topP, roof, yBrow, yRim, 0xe7471e);
+
+  // Cinq baies par bord, deux pans coupés, trois baies avant et cinq arrière.
+  const tt = (p, q, u) => [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u], F0 = .07, F1 = .93;
   const glassMat = () => new THREE.MeshStandardMaterial({ color: C(0x1f4968), roughness: .15, metalness: .5, side: THREE.DoubleSide, clippingPlanes: M.hull.clippingPlanes, transparent: true, opacity: .88 });
-  const win = (i, j, u0, u1, f0, f1) => { const mk = u => ({ p: tt(base[i], base[j], u), q: tt(topP[i], topP[j], u) }), A = mk(u0), B = mk(u1), at = (S, f) => [S.p[0] + (S.q[0] - S.p[0]) * f, yWall + hz * f, S.p[1] + (S.q[1] - S.p[1]) * f];
+  const win = (i, j, u0, u1, f0, f1, lower = base, upper = topP, y0 = yWall, y1 = yBrow) => {
+    const mk = u => ({ p: tt(lower[i], lower[j], u), q: tt(upper[i], upper[j], u) });
+    const A = mk(u0), B = mk(u1);
+    const at = (S, f) => [S.p[0] + (S.q[0] - S.p[0]) * f, y0 + (y1 - y0) * f, S.p[1] + (S.q[1] - S.p[1]) * f];
     const a0 = at(A, f0), a1 = at(A, f1), b0 = at(B, f0), b1 = at(B, f1), V = a => new THREE.Vector3(...a);
     const nrm = new THREE.Vector3().subVectors(V(b0), V(a0)).cross(new THREE.Vector3().subVectors(V(a1), V(a0))).normalize(); const mid = V(a0).add(V(b1)).multiplyScalar(.5); if (nrm.dot(new THREE.Vector3(mid.x - 11.9, 0, mid.z)) < 0) nrm.negate(); nrm.multiplyScalar(0.014);
     const v = [a0, b0, b1, a1].map(q => [q[0] + nrm.x, q[1] + nrm.y, q[2] + nrm.z]), gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(v.flat(), 3)); gg.setIndex([0, 1, 2, 0, 2, 3]); gg.computeVertexNormals(); g.add(new THREE.Mesh(gg, glassMat())); const cf = [a0, b0, b1, a1].map(q => [q[0] + nrm.x * 1.6, q[1] + nrm.y * 1.6, q[2] + nrm.z * 1.6]); for (let q = 0; q < 4; q++) beam(M, cf[q], cf[(q + 1) % 4], 0.017, M.dark, g); };
   const WX = [[9.28, 10.32], [10.44, 11.24], [11.40, 12.20], [12.38, 13.17], [13.34, 14.37]], ux = x => Math.min(0.985, (x - 8.87) / 5.35);
   [[0, 1], [5, 4]].forEach(([i, j]) => WX.forEach(([xa, xb], k) => { PART('Fenêtre ' + (i === 0 ? 'bâbord' : 'tribord') + ' n°' + (k + 1), 'Fenêtres & portes', 'main'); win(i, j, ux(xa), ux(xb), F0, F1); }));
   [[1, 2], [4, 3]].forEach(([i, j]) => { PART('Fenêtre d’angle avant ' + (i === 1 ? 'bâbord' : 'tribord'), 'Fenêtres & portes', 'main'); win(i, j, 0.10, 0.92, F0, F1); });
-  [[-0.84, -0.36], [-0.28, 0.28], [0.36, 0.84]].forEach(([za, zb], k) => { PART('Fenêtre frontale n°' + (k + 1), 'Fenêtres & portes', 'main'); win(2, 3, (za + 0.9) / 1.8, (zb + 0.9) / 1.8, F0, F1); PART('Essuie-glace n°' + (k + 1), 'Fenêtres & portes', 'main'); { const zc = (za + zb) / 2, wy = yWall + hz * 0.1; beam(M, [15.05, wy, zc - 0.12], [15.05, wy + 0.46, zc + 0.3], 0.011, M.black, g); cyl(M, 0.02, 0.06, 15.05, wy - 0.02, zc - 0.12, g, M.black, 10); } });
+  [[-.84, -.36], [-.28, .28], [.36, .84]].forEach(([za, zb], k) => {
+    PART('Fenêtre frontale n°' + (k + 1), 'Fenêtres & portes', 'main');
+    win(2, 3, (za + .9) / 1.8, (zb + .9) / 1.8, F0, F1);
+    PART('Essuie-glace n°' + (k + 1), 'Fenêtres & portes', 'main');
+    const zc = (za + zb) / 2;
+    const arm = (f, dz) => [base[2][0] + (topP[2][0] - base[2][0]) * f + .044,
+      yWall + (yBrow - yWall) * f, zc + dz];
+    beam(M, arm(.1, -.12), arm(.54, .16), .011, M.black, g);
+    cyl(M, .02, .06, ...arm(.1, -.12), g, M.black, 10);
+  });
   [[-1.98, -1.24], [-1.19, -0.45], [-0.37, 0.37], [0.46, 1.20], [1.25, 1.99]].forEach(([za, zb], k) => { PART('Fenêtre arrière n°' + (k + 1), 'Fenêtres & portes', 'main'); win(5, 0, (2.1 - zb) / 4.2, (2.1 - za) / 4.2, F0, F1); });
   // hublot arrière (Ø 0,56 m, croisillon) et grilles de ventilation de la face arrière
   PART('Hublot arrière', 'Fenêtres & portes', 'main'); { const hx = 8.77; const gl = new THREE.Mesh(new THREE.CircleGeometry(0.27, 24), glassMat()); gl.rotation.y = -Math.PI / 2; gl.position.set(hx - 0.01, 3.12, 0.03); g.add(gl);
     const rg = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.03, 8, 24), M.steel); rg.rotation.y = Math.PI / 2; rg.position.set(hx - 0.01, 3.12, 0.03); g.add(rg);
     beam(M, [hx - 0.03, 3.12 - 0.27, 0.03], [hx - 0.03, 3.12 + 0.27, 0.03], 0.012, M.steel, g); beam(M, [hx - 0.03, 3.12, 0.03 - 0.27], [hx - 0.03, 3.12, 0.03 + 0.27], 0.012, M.steel, g);
     [[-1.08, -0.45], [0.55, 1.2]].forEach(([za, zb]) => { box(M, 0.03, 0.8, zb - za, hx - 0.03, 2.05, (za + zb) / 2, g, M.dark); for (let y = 2.1; y < 2.8; y += 0.09) box(M, 0.05, 0.03, zb - za - 0.06, hx - 0.05, y, (za + zb) / 2, g, M.steel); }); }
-  // toit (pont supérieur) + garde-corps
-  PART('Toit de la timonerie (pont supérieur)', 'Structure', 'top'); const slab = extrude(roof, yRoof - 0.12, 0.12, M.white, g); slab.userData.top = true;
+  // Les sept ouvertures du plan de toit sont dans la pente, au-dessus des baies.
+  const lights = [[0, 1, .80, .96], [1, 2, .12, .88],
+    [2, 3, .04, .30], [2, 3, .36, .64], [2, 3, .70, .96],
+    [4, 3, .12, .88], [5, 4, .80, .96]];
+  lights.forEach(([i, j, a, b], k) => {
+    PART('Vitrage supérieur n°' + (k + 1), 'Fenêtres & portes', 'top');
+    win(i, j, a, b, .16, .69, topP, roof, yBrow, yRim);
+  });
+  PART('Toit de la timonerie (pont supérieur)', 'Structure', 'top');
+  const slab = extrude(roof, yRim, yRoof - yRim, M.white, g);
+  slab.userData.top = true;
   return g;
 }
 function buildMast(M) {
   PART('Mât de signalisation', 'Électronique & navigation', 'top'); const g = new PartGroup(), mx = 10.0, y0 = TOP_Y;
-  cyl(M, 0.06, 9.53 - y0, mx, y0, 0, g, M.dark, 8);
-  [[8.54, 0.55, 0.5], [7.96, 0.5, 0.48], [7.43, 0.55, 0.5]].forEach(([y, wl, wr]) => { beam(M, [mx, y, -wl], [mx, y, wr], 0.025, M.dark, g);
-    [[-wl, 0xff3030], [wr, 0x30ff60]].forEach(([z, c]) => { const l = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 4), new THREE.MeshBasicMaterial({ color: c, clippingPlanes: M.hull.clippingPlanes })); l.position.set(mx, y + 0.07, z); g.add(l); }); cyl(M, 0.07, 0.16, mx, y + 0.03, 0, g, M.black, 8); });
+  cyl(M, .066, 9.53 - y0, mx, y0, 0, g, M.white, 12);
+  for (const y of [8.54, 7.96, 7.43]) {
+    beam(M, [mx, y, -.65], [mx, y, .65], .025, M.white, g);
+    for (const side of [-1, 1]) {
+      beam(M, [mx, y - .28, 0], [mx, y, side * .43], .024, M.white, g);
+      cyl(M, .062, .145, mx, y + .01, side * .65, g, M.dark, 10);
+    }
+    cyl(M, .07, .16, mx, y + .03, 0, g, M.black, 8);
+  }
   // radar à antenne ouverte
   PART('Radar à antenne ouverte', 'Électronique & navigation', 'top'); const rx = Xm(364) , ry = TOP_Y + 1.1; cyl(M, 0.1, 0.9, rx, TOP_Y, 0, g, M.dark, 8);
   const rad = new PartGroup(); rad.position.set(rx, TOP_Y + 0.97, 0); rad.add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 1.45), M.white)); rad.add(new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.14, 0.2), M.black)); g.add(rad); g.userData.radar = rad;
-  // projecteurs de toit (vue arrière : 2 caissons) + antenne fouet
-  PART('Projecteurs de toit (caissons arrière)', 'Électronique & navigation', 'top'); [-1, 1].forEach(s => { box(M, 0.9, 0.7, 0.9, Xm(330), TOP_Y + 0.12, s * 0.5, g, M.white); });
+  // Deux projecteurs au-dessous des ventilateurs, à l’arrière du bandeau.
+  PART('Projecteurs de toit (caissons arrière)', 'Électronique & navigation', 'top');
+  for (const z of [-.32, .13]) {
+    box(M, .11, .13, .33, 8.33, TOP_Y - .49, z, g, M.black);
+    box(M, .025, .09, .27, 8.268, TOP_Y - .47, z, g, M.white);
+  }
   PART('Antenne fouet', 'Électronique & navigation', 'top'); beam(M, [Xm(330), TOP_Y + 0.1, -1.7], [Xm(330), TOP_Y + 2.8, -1.7], 0.012, M.dark, g);
   return g;
 }
-function buildStern(M) {                                                  // propulseurs azimutaux + arceau/quille de poupe
+// Sections [rayon, position sur l’axe]. Un profil fermé conserve le passage
+// central des tuyères et des pneus, y compris pour les rayons de sélection.
+function revolved(profile, segments = 28) {
+  return new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), segments);
+}
+
+// Deux hélices de pas opposés. Le rapport FAL de juillet 2025 fixe le diamètre,
+// le pas et le nombre de pales. Le contour et le calage des pales restent figuratifs.
+function propellerBlades(hand) {
+  const pos = [], indices = [];
+  const sections = [[.09, .36], [.18, .45], [.34, .41], [.5, .31], [.61, .22], [.65, .12]];
+  for (let blade = 0; blade < 4; blade++) {
+    for (const [i, [r, span]] of sections.entries()) {
+      for (let j = 0; j <= 6; j++) {
+        const theta = (j / 3 - 1) * span;
+        const angle = blade * Math.PI / 2 + theta + hand * r * .26;
+        const n = pos.length / 3;
+        pos.push(hand * 1.4 * theta / (2 * Math.PI), r * Math.cos(angle), r * Math.sin(angle));
+        if (i && j) indices.push(n - 8, n - 7, n, n - 8, n, n - 1);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildStern(M) {
+  // 6105-210-00-100 A, 6105-222-00-001. Vue longitudinale et coupe à
+  // 1 250 mm de l’axe. Les abscisses et la pente sont lues graphiquement.
   const g = new PartGroup();
-  [-1, 1].forEach(s => { PART('Propulseur azimutal ' + (s < 0 ? 'bâbord' : 'tribord'), 'Propulsion', 'hull'); const z = s * 1.59, yc = 0.57 - WL;
-    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.88, 1.1, 22, 1, true), M.under); ring.rotation.z = Math.PI / 2; ring.position.set(0.55, yc, z); g.add(ring);
-    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.05, 6, 22), M.dark); ring2.rotation.y = Math.PI / 2; ring2.position.set(0.05, yc, z); g.add(ring2);
-    cyl(M, 0.1, 0.5, 0.55, yc, z, g, M.steel, 10, 'x'); const hub = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), M.prop); hub.position.set(0.5, yc, z); g.add(hub);
-    for (let k = 0; k < 4; k++) { const bl = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.75, 0.3), M.prop); bl.position.set(0.5, yc, z); bl.rotation.x = k * Math.PI / 2 + 0.3; bl.geometry.translate(0, 0.45, 0); g.add(bl); }
-    box(M, 0.35, 1.45, 0.45, 0.55, yc + 0.35, z, g, M.under);                                       // jambe de propulseur
-  });
+  const bronze = M.prop.clone();
+  bronze.side = THREE.DoubleSide;
+  // 213-2120-0022 G, profil arrondi simplifié, alésage 1 320, longueur 650 mm.
+  const duct = revolved([[.70, -.325], [.745, -.318], [.78, .29], [.768, .325], [.73, .316],
+    [.685, .22], [.66, .08], [.66, -.08], [.68, -.26], [.70, -.325]], 36);
+  duct.rotateZ(-Math.PI / 2);
+  for (const side of [-1, 1]) {
+    const name = side < 0 ? 'bâbord' : 'tribord';
+    const z = side * 1.25, shaftY = .57 - WL;
+    PART('Ligne d’arbre ' + name, 'Propulsion', 'hull');
+    const line = new PartGroup();
+    line.position.set(1.75, shaftY, z);
+    line.rotation.z = Math.atan(.105);
+    g.add(line);
+    cyl(M, .055, 4.1, 2.05, 0, 0, line, M.steel, 16, 'x');
+    cyl(M, .096, .6, .48, 0, 0, line, M.under, 20, 'x');
+    cyl(M, .105, 1.76, 3.13, 0, 0, line, M.under, 16, 'x');
+    beam(M, [2.28, shaftY + .056, z], [2.47, -.46, z], .105, M.under, g);
+    PART('Tuyère fixe ' + name, 'Propulsion', 'hull');
+    line.add(new THREE.Mesh(duct, M.under));
+    box(M, .55, .35, .37, 1.68, shaftY + .71, z, g, M.under);
+    PART('Hélice quadripale ' + name, 'Propulsion', 'hull');
+    const spinner = new THREE.Mesh(new THREE.SphereGeometry(.115, 16, 10), bronze);
+    spinner.scale.x = 2.08;
+    line.add(spinner, new THREE.Mesh(propellerBlades(side), bronze));
+
+    // Safran indépendant en arrière de chaque tuyère, avec mèche et talon.
+    PART('Safran ' + name, 'Gouverne', 'hull');
+    const foil = [[.18, -.018], [.78, -.072], [1.035, -.059], [1.09, 0],
+      [1.035, .059], [.78, .072], [.18, .018]].map(([x, offset]) => [x, z + offset]);
+    extrude(foil, -2.05, 1.46, M.under, g);
+    for (const y of [-2.07, -.59]) box(M, .94, .02, .17, .635, y, z, g, M.under);
+    cyl(M, .045, 1.91, .88, -2.12, z, g, M.steel);
+    cyl(M, .089, .28, .88, -.56, z, g, M.under);
+    beam(M, [.88, -2.12, z], [1.965, -2.09, z], .046, M.under, g);
+  }
   return g;
 }
 
 /* ───────────────────────── machines (plan Below maindeck) ───────────────────────── */
 function buildEngines(M) {
-  const g = new PartGroup(), fy = FLOOR_AFT, P = (xa, ya, xb, yb, cy) => [Xm(xa), (ya - cy) * PT, Xm(xb), (yb - cy) * PT];
+  const g = new PartGroup(), P = (xa, ya, xb, yb, cy) => [Xm(xa), (ya - cy) * PT, Xm(xb), (yb - cy) * PT];
   // zones relevées sur le plan (pt) : moteurs principaux, groupes auxiliaires, silencieux, réservoir
   const z = [
     ['main', 175, 696, 262, 741, 1.55], ['main', 175, 778, 262, 814, 1.55],
     ['gen', 124, 719, 177, 735, 1.1], ['gen', 102, 780, 153, 800, 1.1]
   ];
   z.forEach(([t, xa, ya, xb, yb, h], zi) => { const [a, b, c, d] = P(xa, ya, xb, yb, 757.3), cx = (a + c) / 2, cz = (b + d) / 2, L = Math.abs(c - a), W = Math.abs(d - b), NM = t === 'main' ? 'Moteur principal ' + (zi === 0 ? 'bâbord' : 'tribord') : 'Groupe auxiliaire n°' + (zi - 1);
-    PART('Châssis – ' + NM, 'Machines', 'below'); box(M, L, 0.28, W + 0.1, cx, fy + 0.06, cz, g, M.engineB);                                        // châssis
+    // Le fond remonte vers la poupe. Garder les coins des bâtis à
+    // l’intérieur de la grille de carène, aux abscisses du plan machine.
+    let fy = FLOOR_AFT;
+    while (fy < 0 && halfWidthAt(a, fy + .035) < Math.abs(cz) + W / 2 + .05) fy += .02;
+    PART('Châssis – ' + NM, 'Machines', 'below');
+    box(M, L, .28, W + .1, cx, fy + .06, cz, g, M.engineB);
     PART('Bloc – ' + NM, 'Machines', 'below'); box(M, L * 0.78, h * 0.55, W * 0.78, cx - L * 0.06, fy + 0.34, cz, g, M.engine);                  // bloc moteur
     PART('Culasses & collecteurs – ' + NM, 'Machines', 'below'); box(M, L * 0.5, h * 0.3, W * 0.6, cx - L * 0.1, fy + 0.34 + h * 0.55, cz, g, M.engineB);           // culasses / collecteurs
     PART('Volant / accouplement – ' + NM, 'Machines', 'below'); cyl(M, W * 0.46, 0.22, cx + L * 0.46, fy + 0.42, cz, g, M.dark, 24, 'x');
@@ -307,14 +461,76 @@ function buildLoops(M, level, yFn) {
 }
 function buildTyres(M) {                                                  // 2 × 21 pneus de défense (positions relevées sur le profil et le plan)
   const g = new PartGroup(), TY = [[51.5,281.5],[79.5,280.5],[106.5,280.4],[131.5,280.7],[156.5,280.4],[182,280.6],[207,280.3],[232,280.6],[257,280.3],[282,280.5],[307,280.2],[332,278.3],[357,275.3],[382,272.8],[407,270.7],[432,268.7],[457.5,266.4],[482,262],[507,257.6],[529,253.6],[557,250.4]];
-  const geo = new THREE.CylinderGeometry(0.4375, 0.4375, 0.26, 16); geo.rotateX(Math.PI / 2);
-  const hole = new THREE.CylinderGeometry(0.17, 0.17, 0.28, 12); hole.rotateX(Math.PI / 2);
-  TY.forEach(([xp, yp], ti) => { const x = Xm(xp), yc = Ym(yp), dx = 0.25, b = bAt(x), ang = Math.atan2(bAt(x + dx) - bAt(x - dx), 2 * dx);
-    [-1, 1].forEach(sd => { PART('Défense (pneu) ' + (sd < 0 ? 'bâbord' : 'tribord') + ' n°' + (ti + 1), 'Défenses', 'hull'); const grp = new PartGroup(); const m = new THREE.Mesh(geo, M.tyre); m.castShadow = true; const h = new THREE.Mesh(hole, M.dark); grp.add(m, h);
-      grp.position.set(x, yc, sd * (b + 0.1)); grp.rotation.y = -sd * ang; g.add(grp); }); });
-  // étrave : genouillère de poussée (plaque verticale) + rouleau d'étrave, relevées sur le profil et le plan Maindeck
-  PART('Genouillère de poussée (étrave)', 'Défenses', 'hull'); box(M, 0.6, 2.9, 1.0, 19.3, 0.05, 0, g, M.tyre);
+  // Un pneu annulaire par station. Le vide central laisse voir le bordé.
+  const geo = revolved([[.215, -.112], [.26, -.135], [.375, -.13], [.432, -.092],
+    [.438, .092], [.375, .13], [.26, .135], [.215, .112], [.215, -.112]], 24);
+  geo.rotateX(Math.PI / 2);
+  TY.forEach(([xp, yp], ti) => {
+    const x = Xm(xp), yc = Ym(yp), dx = .25;
+    const ang = Math.atan2(bAt(x + dx) - bAt(x - dx), 2 * dx);
+    for (const sd of [-1, 1]) {
+      PART('Défense (pneu) ' + (sd < 0 ? 'bâbord' : 'tribord') + ' n°' + (ti + 1), 'Défenses', 'hull');
+      const m = new THREE.Mesh(geo, M.tyre);
+      m.castShadow = true;
+      m.position.set(x, yc, sd * (bAt(x) + .13));
+      m.rotation.y = -sd * ang;
+      g.add(m);
+    }
+  });
+
+  // Le bourrelet suit la courbure de la ferrure de poussée (photos de profil).
+  PART('Genouillère de poussée (étrave)', 'Défenses', 'hull');
+  const profile = new THREE.Shape();
+  profile.moveTo(18.77, .05);
+  profile.lineTo(19.05, .05);
+  profile.quadraticCurveTo(19.53, 1.5, 19.05, 2.95);
+  profile.lineTo(18.77, 2.95);
+  const plate = new THREE.ExtrudeGeometry(profile, { depth: .85, bevelEnabled: false });
+  plate.translate(0, 0, -.425);
+  g.add(new THREE.Mesh(plate, M.black));
+  const guard = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(19.05, .05, 0), new THREE.Vector3(19.53, 1.5, 0), new THREE.Vector3(19.05, 2.95, 0)
+  );
+  for (const z of [-.32, 0, .32]) {
+    const tube = new THREE.TubeGeometry(guard, 12, .17, 12, false);
+    tube.translate(0, 0, z);
+    g.add(new THREE.Mesh(tube, M.tyre));
+  }
   return g;
+}
+
+function buildAftGear(M, g) {
+  // Variante de nivelage illustrée par BBTM. Les pieds, la flèche et les
+  // tirants sont des lectures photographiques, sans indication de charge.
+  const y = deckY(1), headX = -.72, headY = y + 3.48;
+  PART('Rouleau de poupe', 'Remorquage', 'main');
+  cyl(M, .18, 1.56, -.062, y - .11, 0, g, M.steel, 24, 'z');
+  for (const side of [-1, 1]) {
+    box(M, .55, .42, .12, .033, y - .32, side * .84, g, M.black);
+  }
+  PART('Portique de nivelage (configuration de travail)', 'Remorquage', 'main');
+  for (const side of [-1, 1]) {
+    const top = [headX, headY, side * .72];
+    for (const [x, z, r] of [[.92, 1.27, .112], [4.1, 1.49, .055]]) {
+      const foot = [x, y + .14, side * z];
+      box(M, .45, .2, .28, x, y, side * z, g, M.black);
+      cyl(M, .105, .38, ...foot, g, M.steel, 16, 'z');
+      beam(M, foot, top, r, M.black, g);
+    }
+    beam(M, [headX + .25, headY - .51, side * .803], [headX, headY, side * .28], .049, M.black, g);
+  }
+  box(M, .22, .23, 1.73, headX, headY - .11, 0, g, M.black);
+  PART('Poulie du portique', 'Remorquage', 'main');
+  for (const z of [-.085, .085]) box(M, .21, .35, .038, headX, headY - .43, z, g, M.black);
+  cyl(M, .166, .13, headX, headY - .373, 0, g, M.steel, 24, 'z');
+  cyl(M, .055, .24, headX, headY - .373, 0, g, M.black, 16, 'z');
+
+  PART('Cabestan tribord', 'Mouillage & amarrage', 'main');
+  const drum = revolved([[0, 0], [.35, 0], [.35, .06], [.29, .1], [.29, .58],
+    [.32, .62], [.21, .66], [.18, .8], [.21, .94], [.32, .97], [.32, 1.02], [0, 1.02]]);
+  const capstan = new THREE.Mesh(drum, M.black);
+  capstan.position.set(6.22, deckY(6.22), 1.66);
+  g.add(capstan);
 }
 
 /* ───────────────────────── mobilier et équipements (relevés sur les plans Topdeck, Maindeck, Below maindeck) ───────────────────────── */
@@ -345,8 +561,20 @@ function buildFurniture(M) {
     PART('Pied de mât & projecteur', 'Électronique & navigation', 'top'); let q = T(550, 243); cyl(M, 0.1, 0.32, q[0], y0, q[1], g, M.black, 12); cyl(M, 0.05, 0.1, q[0], y0 + 0.32, q[1], g, M.steel, 8);
     PART('Embase d’antenne', 'Électronique & navigation', 'top'); q = T(565, 300); cyl(M, 0.1, 0.28, q[0], y0, q[1], g, M.black, 12);
     PART('Plan de masse d’antenne', 'Électronique & navigation', 'top'); q = T(551, 357); const el = cyl(M, 0.22, 0.03, q[0], y0, q[1], g, M.steel, 20); el.scale.set(1, 1, 0.55);
-    // caissons de poupe (2 trappes plates)
-    let c0 = T(427, 232), c1 = T(495, 380), c2 = T(495, 520); [[c0[1], c1[1]], [c1[1] + 0.01, c2[1]]].forEach((zz, zi) => { PART('Caisson de poupe n°' + (zi + 1) + ' (hublot de toit)', 'Équipements du pont', 'top'); rb(g, M.white, c0[0], c1[0], zz[0], zz[1], y0, 0.93); const lens = cyl(M, 0.33, 0.04, c0[0] - 0.01, y0 + 0.46, (zz[0] + zz[1]) / 2, g, M.glass, 24, 'x'); ring(g, M.steel, 0.33, 0.025, c0[0] - 0.02, y0 + 0.47, (zz[0] + zz[1]) / 2, 'x'); });
+    // Deux groupes de ventilation en surplomb. Dégager l’EPIRB, les
+    // deux radeaux et la trémie d’accès au toit.
+    [-.18, 1.01].forEach((z, i) => {
+      PART('Ventilateur arrière du toit n°' + (i + 1), 'Équipements du pont', 'top');
+      box(M, .89, .09, 1.16, 8.77, y0, z, g, M.white);
+      box(M, .53, .88, 1.17, 8.59, y0 + .09, z, g, M.white);
+      cyl(M, .326, .035, 8.315, y0 + .52, z, g, M.dark, 24, 'x');
+      cyl(M, .069, .05, 8.295, y0 + .52, z, g, M.steel, 16, 'x');
+      ring(g, M.steel, .33, .02, 8.305, y0 + .52, z, 'x');
+      for (let k = 0; k < 8; k++) {
+        const d = k * Math.PI / 8, h = .32 * Math.sin(d), w = .32 * Math.cos(d);
+        beam(M, [8.29, y0 + .52 - h, z - w], [8.29, y0 + .52 + h, z + w], .009, M.steel, g);
+      }
+    });
     // feux de toit / projecteurs d'angle (boîtier + embase)
     [[515, 115], [515, 502]].forEach((p, pi) => { PART('Feu de toit ' + (pi ? 'tribord' : 'bâbord'), 'Électronique & navigation', 'top'); const q2 = T(p[0], p[1]); rb(g, M.white, q2[0] - 0.21, q2[0] + 0.21, q2[1] - 0.21, q2[1] + 0.21, y0, 0.2); cyl(M, 0.1, 0.28, q2[0], y0 + 0.2, q2[1], g, M.dark, 12); cyl(M, 0.07, 0.12, q2[0], y0 + 0.48, q2[1], g, M.steel, 10); });
     PART('Coffret technique (bâbord)', 'Équipements du pont', 'top'); q = T(835, 112); rb(g, M.dark, q[0] - 0.17, q[0] + 0.17, q[1] - 0.17, q[1] + 0.17, y0, 0.28);                       // coffret (bâbord)
@@ -359,14 +587,16 @@ function buildFurniture(M) {
     PART('Trappe ronde centrale avant', 'Équipements du pont', 'top'); q = T(1075, 310); cyl(M, 0.21, 0.08, q[0], y0, q[1], g, M.steel, 22); cyl(M, 0.15, 0.04, q[0], y0 + 0.08, q[1], g, M.dark, 20);
     PART('Capots de ventilation avant', 'Équipements du pont', 'top'); [271, 348].forEach(py => { const q2 = T(1075, py); cyl(M, 0.06, 0.2, q2[0], y0, q2[1], g, M.item, 10); });
     PART('Dôme de toit', 'Équipements du pont', 'top'); q = T(1080, 410); const dome = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.white); dome.position.set(q[0], y0, q[1]); dome.castShadow = true; g.add(dome);
-    // plaques antidérapantes (aplats sombres)
-    PART('Plaques antidérapantes du toit', 'Équipements du pont', 'top'); const pad = pts => poly(g, M.glass, pts.map(p => T(p[0], p[1])), y0 + 0.001, 0.012);
-    pad([[947, 85], [1068, 85], [1068, 108], [947, 108]]); pad([[947, 515], [1068, 515], [1068, 538], [947, 538]]);
-    pad([[1082, 100], [1186, 165], [1170, 187], [1070, 124]]); pad([[1082, 520], [1186, 455], [1170, 433], [1070, 496]]);
-    pad([[1155, 192], [1182, 192], [1182, 255], [1155, 255]]); pad([[1155, 272], [1182, 272], [1182, 348], [1155, 348]]); pad([[1155, 367], [1182, 367], [1182, 430], [1155, 430]]);
-    // échelle d'accès verticale (face arrière de la timonerie, bâbord) : 2 montants + barreaux tous les 0,3 m, prolongée de 1,0 m au-dessus du toit
-    PART('Échelle d’accès au toit', 'Garde-corps & échelles', 'top'); const yb = deckY(9.0) + 0.05, zl = -0.97; [-0.22, 0.22].forEach(s => beam(M, [8.98, yb, zl + s], [8.98, y0 + 1.0, zl + s], 0.022, M.steel, g));
-    for (let y = yb + 0.25; y < y0 + 0.95; y += 0.3) beam(M, [8.98, y, zl - 0.22], [8.98, y, zl + 0.22], 0.016, M.steel, g);
+    // Échelle bâbord extérieure, contre le dévers de la paroi arrière.
+    PART('Échelle d’accès au toit', 'Garde-corps & échelles', 'top');
+    const yb = deckY(8.26) + .05, zl = -1.21;
+    for (const z of [zl - .22, zl + .22]) {
+      beam(M, [8.26, yb, z], [8.26, y0 + 1.0, z], .022, M.steel, g);
+      beam(M, [8.26, y0 + 1.0, z], [8.89, y0 + 1.0, z], .022, M.steel, g);
+      beam(M, [8.89, y0 + 1.0, z], [8.89, y0, z], .022, M.steel, g);
+      beam(M, [8.26, yb + .84, z], [8.8, yb + .84, z], .022, M.steel, g);
+    }
+    for (let y = yb + .25; y < y0 + .12; y += .3) beam(M, [8.26, y, zl - .22], [8.26, y, zl + .22], .016, M.steel, g);
   }
 
   /* ═══ PONT ARRIÈRE (plan Maindeck, zone de remorquage) ═══ */
@@ -375,8 +605,14 @@ function buildFurniture(M) {
     PART('Plaque de remorquage', 'Remorquage', 'main'); let a = A(1098, 617), b = [6.29, 0.93]; rb(g, M.steel, a[0], b[0], a[1], b[1], dy(5), 0.05);
     PART('Croc de remorquage', 'Remorquage', 'main'); const hook = new PartGroup(); hook.position.set(6.24, dy(6) + 0.05, 0.50); hook.rotation.y = 0.9;
     rb(hook, M.steel, -0.25, 0.25, -0.1, 0.1, 0, 0.22); rb(hook, M.dark, 0.2, 0.7, -0.05, 0.05, 0.05, 0.12); cyl(M, 0.1, 0.35, 0.8, 0, 0, hook, M.steel, 10); g.add(hook);
-    // double bitte de remorquage (barre + 2 fûts Ø 0.4)
-    PART('Double bitte de remorquage', 'Remorquage', 'main'); rb(g, M.steel, 6.65, 7.03, -1.12, 0.93, dy(6.8), 0.12); [-0.63, 0.51].forEach(z => { cyl(M, 0.2, 0.8, 6.84, dy(6.8) + 0.12, z, g, M.steel, 16); cyl(M, 0.25, 0.06, 6.84, dy(6.8) + 0.92, z, g, M.steel, 16); });
+    buildAftGear(M, g);
+    PART('Double bitte de remorquage', 'Remorquage', 'main');
+    rb(g, M.black, 6.65, 7.03, -1.12, .93, dy(6.8), .12);
+    for (const z of [-.63, .51]) {
+      cyl(M, .2, 1.22, 6.84, dy(6.8) + .12, z, g, M.black, 16);
+      cyl(M, .25, .06, 6.84, dy(6.8) + 1.34, z, g, M.steel, 16);
+    }
+    cyl(M, .15, 2.12, 6.84, dy(6.8) + .73, -.06, g, M.black, 22, 'z');
     // treuil de remorquage : 2 joues + tambour (axe transversal)
     PART('Treuil de remorquage', 'Remorquage', 'main'); rb(g, M.engine, 7.36, 8.39, -0.80, -0.55, dy(7.8), 0.82); rb(g, M.engine, 7.36, 8.39, 0.48, 0.73, dy(7.8), 0.82); cyl(M, 0.3, 1.05, 7.88, dy(7.8) + 0.4, -0.04, g, M.dark, 20, 'z'); rb(g, M.engineB, 7.7, 8.1, -0.55, 0.48, dy(7.8) + 0.7, 0.14); rb(g, M.engineB, 7.36, 8.39, -0.55, 0.48, dy(7.8), 0.12); rb(g, M.dark, 7.7, 8.0, 0.73, 0.88, dy(7.8), 0.12);
     // trappes de visite Ø0.8 (couvercle + cerclage)
@@ -425,20 +661,45 @@ function buildFurniture(M) {
     // caisson bâbord (placard / frigo) et plan de travail tribord (2 éléments, angle arrondi côté avant)
     PART('Caisson bâbord (placard / frigo)', 'Timonerie – mobilier', 'main'); a = Mn(1018, 243); b = Mn(1112, 465); y = fy(12.4); rb(g, M.counter, a[0], b[0], a[1], b[1], y, 0.9); rb(g, M.wood, a[0] - 0.01, b[0] + 0.01, a[1] - 0.01, b[1] + 0.01, y + 0.9, 0.03);
     [[865, 962], [962, 1125]].forEach((r, ri) => { PART('Plan de travail tribord n°' + (ri + 1), 'Timonerie – mobilier', 'main'); a = Mn(r[0], 708); b = Mn(r[1], 803); y = fy(11.9); rb(g, M.counter, a[0], b[0], a[1], b[1], y, 0.9); rb(g, M.wood, a[0] - 0.01, b[0] + 0.01, a[1] - 0.01, b[1] + 0.01, y + 0.9, 0.03); });
-    // poste de conduite : 2 consoles latérales à 0,95 m, fauteuil pilote, tapis de pied
-    PART('Console de conduite bâbord', 'Timonerie – poste de conduite', 'main'); y = fy(13.1); a = Mn(1137, 385); b = Mn(1208, 475); rb(g, M.dark, a[0], b[0], a[1], b[1], y, 0.95); rb(g, M.black, a[0] + 0.02, b[0] - 0.02, a[1] + 0.02, b[1] - 0.02, y + 0.95, 0.04);
-    PART('Console de conduite tribord', 'Timonerie – poste de conduite', 'main'); a = Mn(1137, 560); b = Mn(1208, 642); rb(g, M.dark, a[0], b[0], a[1], b[1], y, 0.95); rb(g, M.black, a[0] + 0.02, b[0] - 0.02, a[1] + 0.02, b[1] - 0.02, y + 0.95, 0.04);
-    PART('Pupitre central', 'Timonerie – poste de conduite', 'main'); a = Mn(1208, 478); b = Mn(1232, 555); rb(g, M.dark, a[0], b[0], a[1], b[1], y, 0.78);                                       // pupitre central (avant du fauteuil)
+    // Le pupitre et ses deux ailes s’appuient sur la face intérieure de
+    // la cloison avant (x = 15 m, épaisseur 12 cm). Le fauteuil reste libre.
+    y = fy(13.1);
+    const front = 15 - .12 / 2, desk = y + .80;
+    const station = 'Timonerie – poste de conduite';
+    const controls = 'Timonerie – écrans & commandes';
+    for (const [side, name] of [[-1, 'bâbord'], [1, 'tribord']]) {
+      PART('Console de conduite ' + name, station, 'main');
+      const z = side * .59;
+      box(M, front - 13.95, .76, .58, (13.95 + front) / 2, y, z, g, M.dark);
+      box(M, front - 13.76, .04, .58, (13.76 + front) / 2, desk - .04, z, g, M.black);
+    }
+    PART('Pupitre central', station, 'main');
+    rb(g, M.dark, 13.95, front, -.30, .30, y, .76);
+    rb(g, M.black, 13.76, front, -.30, .30, desk - .04, .04);
+    // Petite platine en porte-à-faux sous l’arrêt d’urgence déjà repéré
+    // au plan G2. Le volume au-dessous demeure libre pour les jambes.
+    rb(g, M.dark, 13.445, 13.81, -.206, .058, desk, .13);
     PART('Fauteuil du pilote', 'Timonerie – poste de conduite', 'main'); a = Mn(1120, 478); b = Mn(1195, 555); cyl(M, 0.06, 0.45, (a[0] + b[0]) / 2, y, (a[1] + b[1]) / 2, g, M.steel, 8); rb(g, M.black, a[0], b[0], a[1], b[1], y + 0.45, 0.1); rb(g, M.black, a[0] - 0.02, a[0] + 0.1, a[1], b[1], y + 0.55, 0.55);
     [[1140, 465], [1140, 568]].forEach(p => { const q = Mn(p[0], p[1]); rb(g, M.black, q[0] - 0.12, q[0] + 0.12, q[1] - 0.03, q[1] + 0.03, y + 0.6, 0.05); });   // accoudoirs
     PART('Tapis de pied du pilote', 'Timonerie – poste de conduite', 'main'); a = Mn(1238, 475); b = Mn(1280, 550); rb(g, M.dark, a[0], b[0], a[1], b[1], y, 0.03);
     // écrans (radar/ECDIS, caméras, instruments) : cadre + dalle tournée vers le pilote, inclinés
     const mon = (x, yy, z, w, h) => { const grp = new PartGroup(); grp.position.set(x, yy, z); grp.rotation.z = 0.28; const fr = new THREE.Mesh(new THREE.BoxGeometry(0.035, h, w), M.black); fr.position.y = h / 2; grp.add(fr);
       const sc = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.04, h - 0.04), M.screen); sc.rotation.y = -Math.PI / 2; sc.position.set(-0.019, h / 2, 0); grp.add(sc); g.add(grp); };
-    [[-0.76, 0.27], [-0.48, 0.27], [0.45, 0.27], [0.73, 0.27]].forEach(([zz, h], mi) => { PART('Écran de console ' + (zz < 0 ? 'bâbord' : 'tribord') + ' n°' + (mi % 2 + 1), 'Timonerie – écrans & commandes', 'main'); mon(13.2, y + 0.99, zz, 0.27, h); });          // consoles latérales
-    [-0.14, 0.14].forEach(zz => { PART('Écran du pupitre central ' + (zz < 0 ? 'bâbord' : 'tribord'), 'Timonerie – écrans & commandes', 'main'); cyl(M, 0.02, 0.2, 13.4, y + 0.78, zz, g, M.dark, 6); mon(13.4, y + 0.98, zz, 0.3, 0.22); });   // pupitre central
-    [[-0.45, 0.3], [0.35, 0.3]].forEach(([zz]) => { PART('Manette de commande ' + (zz < 0 ? 'bâbord' : 'tribord'), 'Timonerie – écrans & commandes', 'main'); box(M, 0.1, 0.05, 0.07, 13.07, y + 0.99, zz, g, M.dark); cyl(M, 0.012, 0.12, 13.07, y + 1.03, zz, g, M.black, 6); });   // manettes / joysticks
-    [-0.66, 0.62].forEach(zz => { PART('Panneau de commande ' + (zz < 0 ? 'bâbord' : 'tribord'), 'Timonerie – écrans & commandes', 'main'); rb(g, M.dark, 12.97, 13.12, zz - 0.07, zz + 0.07, y + 0.99, 0.03); });                          // claviers / panneaux de commande
+    // Les six écrans regardent le siège et restent sous la coupe du pont principal.
+    for (const [side, name] of [[-1, 'bâbord'], [1, 'tribord']]) {
+      for (const [i, offset] of [.445, .728].entries()) {
+        PART('Écran de console ' + name + ' n°' + (i + 1), controls, 'main');
+        mon(14.30, desk, side * offset, .267, .237);
+      }
+      PART('Écran du pupitre central ' + name, controls, 'main');
+      cyl(M, .02, .036, 14.41, desk, side * .144, g, M.dark, 6);
+      mon(14.41, desk + .036, side * .144, .274, .202);
+      PART('Manette de commande ' + name, controls, 'main');
+      box(M, .10, .05, .07, 13.89, desk, side * .425, g, M.dark);
+      cyl(M, .012, .12, 13.89, desk + .04, side * .425, g, M.black, 6);
+      PART('Panneau de commande ' + name, controls, 'main');
+      box(M, .15, .03, .14, 13.89, desk, side * .669, g, M.dark);
+    }
     // escalier bâbord/tribord (voir stairs)
   }
 
@@ -491,15 +752,38 @@ function buildFurniture(M) {
     PART('Couchette bâbord', 'Cabines', 'below'); { const P = [[0, 360], [310, 380], [305, 575], [0, 562]].map(p => Bf(p[0], p[1])); const cx = P.reduce((s, p) => s + p[0], 0) / 4, cz = P.reduce((s, p) => s + p[1], 0) / 4; extrude(P, (floorY(P[0][0]) + 0.02), 0.22, M.wood, g); extrude(P.map(p => [cx + (p[0] - cx) * 0.92, cz + (p[1] - cz) * 0.92]), (floorY(P[0][0]) + 0.02) + 0.22, 0.2, M.cushion, g); }   // couchette bâbord
     [[350, 425, 418, 535], [565, 1285, 645, 1390]].forEach((r, ri) => { PART('Trappe de rangement ' + (ri ? 'tribord' : 'bâbord'), 'Cabines', 'below'); const p0 = Bf(r[0], r[1]), p1 = Bf(r[2], r[3]); rb(g, M.item, Math.min(p0[0], p1[0]), Math.max(p0[0], p1[0]), Math.min(p0[1], p1[1]), Math.max(p0[1], p1[1]), (floorY(p0[0]) + 0.02) + 0.2, 0.05); });  // trappes de rangement sous couchettes
     PART('Puits à chaîne', 'Mouillage & amarrage', 'below'); { const a2 = Bf(947, 832), b2 = Bf(1070, 1130); rb(g, M.counter, a2[0], b2[0], a2[1], b2[1], (floorY(a2[0]) + 0.02), 0.55); }           // caisson / puits à chaîne
-    PART('Trappe du coqueron avant', 'Cabines', 'below'); { const a2 = Bf(1163, 748), b2 = Bf(1290, 1130); rb(g, M.item, a2[0], b2[0], a2[1], b2[1], (floorY(a2[0]) + 0.02), 0.1); }              // trappe du coqueron avant (croisillon)
-    // salle des machines : silencieux, lignes d'échappement, bras de gouverne, boîtiers d'orientation des propulseurs
-    const Eg = (px, py) => [-0.0247 + px * 0.003868, (py - 1070) * 0.003868], fe = FLOOR_AFT + 0.02;
+    PART('Trappe du coqueron avant', 'Cabines', 'below');
+    const aft = Bf(1163, 748), fore = Bf(1290, 1130);
+    let hatchY = Math.max(floorY(aft[0]) + .02, keelY(fore[0]) + .13);
+    while (hatchY < 0 && halfWidthAt(fore[0], hatchY) < Math.max(-aft[1], fore[1])) hatchY += .02;
+    rb(g, M.item, aft[0], fore[0], aft[1], fore[1], hatchY, .1);
+    // Les silencieux sont placés sous le pont latéral, au-dessus du bouchain.
+    const Eg = (px, py) => [-.0247 + px * .003868, (py - 1070) * .003868], fe = -.54;
     [[622, 425, 958, 571], [622, 1569, 958, 1715]].forEach((r, ri) => { PART('Silencieux d’échappement ' + (ri ? 'tribord' : 'bâbord'), 'Machines', 'below'); const p0 = Eg(r[0], r[1]), p1 = Eg(r[2], r[3]); rb(g, M.pipe, p0[0], p1[0], p0[1], p1[1], fe + 0.35, 0.95); [0.25, 0.5, 0.75].forEach(f => rb(g, M.dark, p0[0] + (p1[0] - p0[0]) * f - 0.02, p0[0] + (p1[0] - p0[0]) * f + 0.02, p0[1] - 0.02, p1[1] + 0.02, fe + 0.35, 0.97)); });
     [[-1, 498, 540], [1, 1642, 1600]].forEach(([s, y1, y2]) => { PART('Ligne d’échappement ' + (s < 0 ? 'bâbord' : 'tribord'), 'Machines', 'below'); const o = Eg(958, y1), c = Eg(1030, y1), d = Eg(1250, 800 + (s > 0 ? 540 : 0)); beam(M, [o[0], fe + 0.9, o[1]], [c[0], fe + 0.9, c[1]], 0.07, M.pipe, g); beam(M, [c[0], fe + 0.9, c[1]], [d[0], fe + 0.9, d[1]], 0.07, M.pipe, g); });
-    [[-1, 465, 528], [1, 1612, 1675]].forEach(([s, y1, y2]) => { PART('Sortie d’échappement ' + (s < 0 ? 'bâbord' : 'tribord'), 'Machines', 'below'); const p0 = Eg(0, (y1 + y2) / 2), p1 = Eg(505, (y1 + y2) / 2); cyl(M, 0.12, p1[0] - p0[0] + 0.5, (p0[0] + p1[0]) / 2 - 0.25, fe + 0.9, p0[1], g, M.pipe, 14, 'x'); [[505, 545], [585, 605]].forEach(([fa, fb]) => { const q0 = Eg(fa, 0); cyl(M, 0.17, (fb - fa) * 0.003868, q0[0] + (fb - fa) * 0.0019, fe + 0.9, p0[1], g, M.steel, 14, 'x'); }); });   // sorties d'échappement arrière + brides
-    [[157, 735], [157, 1405]].forEach((p, pi) => { PART('Tête de propulseur ' + (pi ? 'tribord' : 'bâbord'), 'Propulsion', 'below'); const c = Eg(p[0], p[1]); cyl(M, 0.22, 0.5, c[0], fe, c[1], g, M.steel, 20); cyl(M, 0.3, 0.12, c[0], fe + 0.5, c[1], g, M.engineB, 20); cyl(M, 0.07, 0.15, c[0], fe + 0.62, c[1], g, M.dark, 10); });  // têtes de propulseur
-    PART('Barre de liaison de gouverne', 'Propulsion', 'below'); { const a2 = Eg(253, 790), b2 = Eg(282, 1325); cyl(M, 0.07, b2[1] - a2[1], (a2[0] + b2[0]) / 2, fe + 0.5, (a2[1] + b2[1]) / 2, g, M.steel, 10, 'z'); }   // barre de liaison de gouverne
-    PART('Local de barre (réservoir)', 'Machines', 'below'); { const a2 = Eg(0, 855), b2 = Eg(175, 1285); rb(g, M.item, a2[0], b2[0], a2[1], b2[1], fe, 0.06); }                // réservoir / local de barre (croisillon)
+    [[-1, 465, 528], [1, 1612, 1675]].forEach(([s, y1, y2]) => {
+      PART('Sortie d’échappement ' + (s < 0 ? 'bâbord' : 'tribord'), 'Machines', 'below');
+      const [x, z] = Eg(622, (y1 + y2) / 2);
+      // Couper les sorties au niveau du bordé arrondi et non à x négatif.
+      let end = 0;
+      while (end < x && halfWidthAt(end, fe + .9) < Math.abs(z)) end += .02;
+      cyl(M, .12, x - end + .06, (x + end - .06) / 2, fe + .9, z, g, M.pipe, 14, 'x');
+      [[505, 545], [585, 605]].forEach(([fa, fb]) => {
+        const mid = Eg((fa + fb) / 2, 0);
+        cyl(M, .17, (fb - fa) * .003868, mid[0], fe + .9, z, g, M.steel, 14, 'x');
+      });
+    });
+    // Les deux têtes de mèche sont au-dessus des safrans dans le local de barre.
+    for (const side of [-1, 1]) {
+      PART('Tête de mèche ' + (side < 0 ? 'bâbord' : 'tribord'), 'Gouverne', 'below');
+      cyl(M, .136, .46, .88, -.24, side * 1.25, g, M.steel, 20);
+      cyl(M, .18, .095, .88, .22, side * 1.25, g, M.engineB, 20);
+      cyl(M, .07, .096, .88, .315, side * 1.25, g, M.dark, 10);
+    }
+    PART('Barre de liaison de gouverne', 'Gouverne', 'below');
+    cyl(M, .046, 2.5, 1.01, .26, 0, g, M.steel, 10, 'z');
+    PART('Local de barre (réservoir)', 'Machines', 'below');
+    rb(g, M.item, .03, .65, -.79, .79, -.22, .06);
   }
   return G;
 }
@@ -586,7 +870,22 @@ function buildSafety(M, g) {
   PART('Plan de sécurité n°1', E, 'main'); post(SX(792), fy(SX(792), MZ(850)), MZ(850), 'FIRE\nPLAN', RD, 1.0);
   PART('Plan de sécurité n°2', E, 'main'); post(SX(927), fy(SX(927), MZ(885)), MZ(885), 'FIRE\nPLAN', RD, 1.0);
   x = SX(728); z = MZ(951); y = fy(x, z); PART('Bouche d’incendie (pont arrière)', I, 'main'); cyl(M, 0.05, 0.4, x, y, z, g, M.steel, 10); cyl(M, 0.12, 0.03, x, y + 0.4, z, g, M.red, 16); box(M, 0.1, 0.1, 0.1, x + 0.1, y + 0.2, z, g, M.red);
-  x = SX(830); z = MZ(907); y = fy(x, z); PART('Manche à incendie avec lance (pont)', I, 'main'); cyl(M, 0.24, 0.1, x - 0.05, y + 1.0, z, g, M.red, 22, 'z'); cyl(M, 0.2, 0.14, x - 0.05, y + 1.0, z, g, M.red, 22, 'z'); pole(x - 0.05, y, z, 0.8); sign(x - 0.05, y + 1.5, z, 'HOSE', RD, 0.2);
+  // Le premier maillage de chaque pièce est l’ancrage du registre LSA.
+  // Les deux coffrets partagent le même dessin, sans pied de présentation.
+  const cabinet = buildLsaModel('fireCabinet');
+  cabinet.material.clippingPlanes = CP;
+  cabinet.material.color.setScalar(.53);
+  const fireCabinet = (name, deck, x, y, z, yaw) => {
+    PART(name, I, deck);
+    const mesh = cabinet.clone();
+    mesh.name = name;
+    mesh.position.set(x, y + 1 - .58 / 2, z);
+    mesh.rotation.y = yaw;
+    g.add(mesh);
+    sign(x, y + 1.5, z, 'HOSE', RD, .2, false, yaw).name = name;
+  };
+  x = SX(830); z = MZ(907);
+  fireCabinet('Manche à incendie avec lance (pont)', 'main', x - .05, fy(x, z), z, 0);
   x = SX(889); z = MZ(928); y = fy(x, z); PART('Fermeture ventilation n°4', E, 'main'); box(M, 0.28, 0.18, 0.06, x, y + 1.9, z, g, M.exit); sign(x, y + 1.9, z - 0.04, 'M', GR, 0.16);
   x = SX(900); z = MZ(1000); PART('Fermeture ventilation n°5', E, 'main'); box(M, 0.28, 0.18, 0.06, SX(960), Y_WH + 1.9, MZ(912), g, M.exit);
   [[1160, 920, 'a'], [1190, 915, 'b'], [1215, 910, 'c']].forEach(([px, py], i) => { PART('Fermeture ventilation n°' + (6 + i), E, 'main'); box(M, 0.28, 0.18, 0.06, SX(px), Y_WH + 1.9, MZ(py), g, M.exit); });
@@ -603,9 +902,26 @@ function buildSafety(M, g) {
   [[527, 1440], [787, 1440], [1055, 1362], [1045, 1500], [1292, 1442], [1150, 1538]].forEach(([px, py], i) => { const [a, b, c] = below(px, py); PART('Détecteur de fumée n°' + (i + 1), 'Sécurité incendie', 'below'); cyl(M, 0.07, 0.04, a, b + 2.0, c, g, M.white, 16); sign(a, b + 1.6, c, '?', RD, 0.12); pole(a, b + 1.6, c, 0.4); });
   [[1101, 1343], [1048, 1462], [1189, 1522], [1336, 1443]].forEach(([px, py], i) => { const [a, b, c] = below(px, py); PART('Détecteur CO n°' + (i + 1), 'Sécurité incendie', 'below'); box(M, 0.12, 0.12, 0.06, a, b + 1.7, c, g, M.red); sign(a, b + 1.76, c + (c > 0 ? -0.035 : 0.035), '▲', WH, 0.1); pole(a, b, c, 1.7); });
   [[582, 1440], [1005, 1440], [1155, 1427]].forEach(([px, py], i) => { const [a, b, c] = below(px, py); PART('Éclairage clignotant n°' + (i + 1), 'Sécurité & secours', 'below'); box(M, 0.14, 0.04, 0.14, a, b + 1.95, c, g, M.white); const d = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.signR); d.position.set(a, b + 1.99, c); g.add(d); });
-  { const [a, b, c] = below(673, 1618); PART('Pompe incendie (salle des machines)', I, 'below'); box(M, 0.5, 0.25, 0.35, a, b, c, g, M.engineB); cyl(M, 0.12, 0.2, a - 0.15, b + 0.25, c, g, M.red, 18); sign(a, b + 0.75, c, '<', RD, 0.2); pole(a, b + 0.25, c, 0.4); }
+  {
+    const [a, b, c] = below(673, 1618);
+    PART('Pompe incendie (salle des machines)', I, 'below');
+    // Le fond remonte à tribord. Biseauter seulement le dessin de la pompe,
+    // en gardant son origine, le panneau et la tige au point du plan G2.
+    const base = box(M, .5, .25, .35, a, b, c, g, M.engineB);
+    const head = cyl(M, .12, .2, a - .15, b + .25, c, g, M.red, 18);
+    for (const { geometry, position } of [base, head]) {
+      const vertices = geometry.getAttribute('position');
+      for (let i = 0; i < vertices.count; i++) {
+        const width = halfWidthAt(position.x + vertices.getX(i), position.y + vertices.getY(i));
+        vertices.setZ(i, Math.min(vertices.getZ(i), width - position.z - .025));
+      }
+      geometry.computeVertexNormals();
+    }
+    sign(a, b + .75, c, '<', RD, .2);
+    pole(a, b + .25, c, .4);
+  }
   { const [a, b, c] = below(743, 1618); PART('Bouche d’incendie (salle des machines)', I, 'below'); cyl(M, 0.05, 0.4, a, b, c, g, M.steel, 10); cyl(M, 0.12, 0.03, a, b + 0.4, c, g, M.red, 16); }
-  { const [a, b, c] = below(803, 1618); PART('Manche à incendie avec lance (salle des machines)', I, 'below'); cyl(M, 0.24, 0.1, a, b + 1.0, c, g, M.red, 22, 'z'); pole(a, b, c, 0.8); sign(a, b + 1.5, c, 'HOSE', RD, 0.2); }
+  fireCabinet('Manche à incendie avec lance (salle des machines)', 'below', ...below(803, 1618), Math.PI);
   { const [a, b, c] = below(905, 1440); PART('Porte étanche (cloison A30)', I, 'below'); sign(a - 0.08, b + 1.5, c, 'WT', RD, 0.24, false, Math.PI / 2); }
   { const [a, b, c] = below(1083, 1480); PART('Couverture anti-feu', I, 'below'); box(M, 0.3, 0.1, 0.25, a, b + 0.9, c, g, M.red); pole(a, b, c, 0.9); }
   { const [a, b, c] = below(1257, 1540); PART('Équipement de pompier', I, 'below'); box(M, 0.5, 0.9, 0.4, a, b, c, g, M.red); sign(a, b + 0.5, c - 0.205, 'FIRE\nMAN', RD, 0.28); }
@@ -634,19 +950,45 @@ function buildExtras(M) {
   return g;
 }
 
-function buildDecals(M) {                                                 // « LANDEMER » sur les pavois (tribord, bâbord) + échelle de tirant d'eau
-  const g = new PartGroup(), tex = textTex('LANDEMER', 1024, 160, '700 118px "Inter", Arial, sans-serif', '#10243a', null);
-  const tex2 = (() => { const t = tex.clone(); t.needsUpdate = true; return t; })();
-  [[1, 'tribord'], [-1, 'bâbord']].forEach(([sd]) => {
-    const x0 = 13.6, x1 = 16.2, y0 = (deckY(14.9) + sheerY(14.9)) / 2 - 0.19, y1 = y0 + 0.36, pos = [], uv = [];
-    [[x0, y0, sd > 0 ? 0 : 1, 0], [x1, y0, sd > 0 ? 1 : 0, 0], [x1, y1, sd > 0 ? 1 : 0, 1], [x0, y1, sd > 0 ? 0 : 1, 1]].forEach(([x, y, u, v]) => { pos.push(x, y, sd * (bAt(x) + 0.014)); uv.push(u, v); });
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex([0, 1, 2, 0, 2, 3]); geo.computeVertexNormals();
-    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: .6, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, clippingPlanes: M.hull.clippingPlanes })); m.renderOrder = 3; g.add(m); });
+function buildDecals(M) {
+  const g = new PartGroup();
+  const tex = textTex('LANDEMER', 1024, 160, '700 118px "Inter", Arial, sans-serif', '#ffffff', null);
+  const label = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: .6,
+    side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+    clippingPlanes: M.hull.clippingPlanes });
+  for (const sd of [-1, 1]) {
+    PART('Marquage LANDEMER ' + (sd < 0 ? 'bâbord' : 'tribord'), 'Structure', 'hull');
+    // Plaquer les lettres sur le pavois courbe sans inverser le nom à bâbord.
+    const pos = [], uv = [], idx = [];
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16, x = 13.6 + 2.6 * t;
+      const y = (deckY(x) + sheerY(x)) / 2, u = sd > 0 ? t : 1 - t;
+      for (const height of [y - .18, y + .18]) {
+        const width = Math.max(bAt(x), halfWidthAt(x, height));
+        pos.push(x, height, sd * (width + .022));
+      }
+      uv.push(u, 0, u, 1);
+      const a = i * 2;
+      if (i) idx.push(a - 2, a, a + 1, a - 2, a + 1, a - 1);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, label);
+    m.renderOrder = 3;
+    g.add(m);
+  }
   return g;
 }
 function buildFloors(M) {                                                  // planchers (salle des machines / locaux avant)
   PART('Plancher des locaux (Below maindeck)', 'Structure', 'below'); const g = new PartGroup(), pos = [], idx = [], xs = []; for (let x = 0.5; x < 17.5; x += 0.4) xs.push(x);
-  xs.forEach(x => { const y = floorY(x), w = Math.max(halfWidthAt(x, y) - 0.02, 0.05); pos.push(x, y, -w, x, y, w); });
+  xs.forEach(x => {
+    const y = Math.max(floorY(x), keelY(x) + .13);
+    const w = Math.max(halfWidthAt(x, y) - .02, .05);
+    pos.push(x, y, -w, x, y, w);
+  });
   for (let i = 0; i < xs.length - 1; i++) { const o = i * 2, n = o + 2; idx.push(o, n, o + 1, o + 1, n, n + 1); }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); { const uv = []; for (let i = 0; i < pos.length; i += 3) uv.push(pos[i] / 1.4, pos[i + 2] / 1.4); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); } geo.setIndex(idx); geo.computeVertexNormals();
   const m = new THREE.Mesh(geo, M.floor); m.receiveShadow = true; g.add(m); return g;

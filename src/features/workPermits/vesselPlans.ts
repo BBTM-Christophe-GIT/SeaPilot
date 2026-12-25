@@ -11,6 +11,7 @@ export interface Deck {
 }
 
 export interface ShipModel {
+  quay?: boolean;
   levels: Deck[];
   buildShip(): Group;
 }
@@ -23,11 +24,19 @@ const loaders: Record<string, () => Promise<ShipModel>> = {
   LANDEMER: () => import('./models/landemer.js'),
   'LE ROZEL': () => import('./models/rozel'),
   'ILE DE FRANCE': () => import('./models/ileDeFrance'),
+  KROKDUR: () => import('./models/krokdur'),
+  'HIRONDELLE DE LA MANCHE': () => import('./models/hirondelle'),
+  'HOLENN EUSA': () => import('./models/holenn'),
+  'BBTM TENDER 1': () => import('./models/tender'),
 };
 
 export function shipLoader(name: string) {
   const vessel = fleetCatalogName(name);
   return Object.hasOwn(loaders, vessel) ? loaders[vessel] : undefined;
+}
+
+export function exteriorOnly(name: string) {
+  return ['KROKDUR', 'HOLENN EUSA', 'HIRONDELLE DE LA MANCHE', 'BBTM TENDER 1'].includes(fleetCatalogName(name));
 }
 
 // Repère fixe en mètres, indépendant du cadrage et des accessoires de chaque maquette.
@@ -64,6 +73,7 @@ export interface ShipPlacement {
 export type ShipFocus = ShipPlacement | { deck: string; part: string } | { deck: string; zone: string; x: number; z: number };
 
 export interface ShipHit {
+  equipment?: { id: number; index: number };
   name: string;
   key: string;
   point: PlanPoint;

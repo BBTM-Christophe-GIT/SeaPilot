@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import { mirror, paint as p, shipBuilder, sideName, sides, type Point, type Station } from './shipBuilder';
 import { rozelExtinguishers } from './rozelSafety';
+import { buildLsaModel } from '../../lsa/buildLsaModel';
 
 // Le Rozel, Damen Stan Tug 1800. Sources: safety plan 6103-1600 F, plan
 // général 6103-0000 F, dossier de stabilité v4 (pp. 2, 10–13). Dimensions
@@ -38,16 +39,21 @@ function structure({ hull, strip, select, bar, ring, box, cylinder, lettering }:
     const suffix = sideName(side);
     select('main', 'Pavois ' + suffix);
     const edge: Point[] = stations.map(([x, w, , y]) => [x, y, w * side]);
-    const cap: Point[] = stations.map(([x, w, , y]) =>
-      [x + Math.max(0, 0.85 - x), y + (x < 9.7 ? 0.83 : 1.11), (w - 0.11) * side]);
-    const base: Point[] = edge.map(([, y, z], i) => [cap[i][0], y + (i > 3 && i < 10 ? 0.21 : 0), z]);
+    // The aft quarters turn inboard around the stern opening. The base
+    // remains on the deck edge rather than collapsing onto the cap rail.
+    const cap: Point[] = stations.map(([x, w, , y], i) =>
+      [x + Math.max(0, 1.15 - x) * 0.52, y + (x < 9.7 ? 0.83 : 1.11), (w - (i === 0 ? 0.27 : 0.11)) * side]);
+    const base: Point[] = edge.map(([x, y, z], i) => [x, y + (i > 3 && i < 10 ? 0.21 : 0), z]);
     strip(0x465a6e, base, cap);
     for (let i = 1; i < cap.length; i++) {
       bar(p.dark, cap[i - 1], cap[i], 0.054);
       bar(p.rubber, edge[i - 1], edge[i], i < 10 ? 0.129 : 0.055);
       if (i > 2) bar(p.steel, edge[i], cap[i], 0.05);
     }
-    lettering('LE ROZEL', [5.82, 3.21, side * 2.93], 2.5, 0.31, side < 0 ? Math.PI + 0.03 : -0.03);
+    bar(p.dark, cap[0], [0.19, 2.76, 0.96 * side], 0.05);
+    bar(p.rubber, edge[0], [0.14, 2.7, 0], 0.124);
+    // The name is on the narrowing bow above the tyre lashings.
+    lettering('LE ROZEL', [15.06, 3.79, side * 2.45], 1.69, 0.28, side < 0 ? Math.PI - 0.28 : 0.28);
 
     select('hull', 'Défenses pneumatiques ' + suffix);
     for (const [x, z, y, angle] of [[9.7, 3, 2.57, 0], [11.48, 3, 2.6, 0.05],
@@ -62,7 +68,17 @@ function structure({ hull, strip, select, bar, ring, box, cylinder, lettering }:
     const z = side * 1.27;
     bar(p.steel, [1.61, 0.65, z], [5.91, 1.05, z], 0.105);
     bar(p.dark, [2.69, 0.72, z], [2.91, 1.58, z], 0.11);
-    ring(p.steel, [1.94, 0.65, z], 0.745, 0.053, Math.PI / 2);
+    // Duct and lower rudder shoe in the profile of drawing 6103-0000 F.
+    const section = (x: number, radius: number): Point[] => Array.from({ length: 33 }, (_, i) => {
+      const t = i * Math.PI / 16;
+      return [x, 0.65 + radius * Math.cos(t), z + radius * Math.sin(t)];
+    });
+    const aft = section(1.63, 0.75), fore = section(2.36, 0.77);
+    strip(p.steel, aft, fore);
+    strip(p.dark, section(1.63, 0.697), section(2.36, 0.72));
+    for (const x of [1.63, 2.36]) ring(p.steel, [x, 0.65, z], x === 1.63 ? 0.724 : 0.745, 0.031, Math.PI / 2);
+    bar(p.dark, [1.11, -0.14, z], [2.36, -0.14, z], 0.052, 0.14);
+    bar(p.gold, [1.68, 0.65, z], [2.07, 0.65, z], 0.15);
     for (let i = 0; i < 4; i++) {
       const t = i * Math.PI / 2;
       const blade = box(p.gold, [1.94, 0.36 + Math.cos(t) * 0.37, z + Math.sin(t) * 0.37], [0.087, 0.59, 0.214]);
@@ -275,16 +291,23 @@ function bridge({ select, plate, wall, windows, box, cylinder, bar, ring }: Buil
   for (let i = 0; i < 5; i++) box(p.silver, [12.12 + i * 0.2, 4.02, 1.1], [0.14, 0.01, 0.58]);
 }
 
-function upperDeck({ select, plate, bar, box, cylinder, ring }: Builder) {
+function upperDeck({ ship, select, plate, strip, bar, box, cylinder, ring }: Builder) {
   select('top', 'Passerelle supérieure');
-  const roof = mirror([[9.68, 2.06], [14.68, 1.89], [15.53, 0.67]]);
-  plate(0xe37429, roof, 6.24, 0.125);
-  plate(p.ivory, mirror([[9.74, 1.97], [14.6, 1.78], [15.42, 0.61]]), 6.36, 0.04);
+  const roof = mirror([[9.68, 2.06], [11.84, 1.92], [12.02, 2.08], [14.68, 1.89], [15.53, 0.67]]);
+  const top = mirror([[9.74, 1.97], [11.86, 1.83], [12.04, 1.98], [14.45, 1.77], [15.14, 0.59]]);
+  plate(p.ivory, roof, 6.19, 0.052);
+  plate(p.ivory, top, 6.36, 0.04);
+  select('top', 'Visière inclinée de timonerie');
+  strip(0xe37429, [...roof, roof[0]].map(([x, z]) => [x, 6.19, z]), [...top, top[0]].map(([x, z]) => [x, 6.4, z]));
   for (const s of sides) {
-    const z = 1.64 * s;
-    bar(p.steel, [10.41, 6.89, z], [14.52, 6.89, z], 0.026);
-    for (let j = 0; j < 5; j++) bar(p.steel, [10.41 + j, 6.4, z], [10.41 + j, 6.89, z], 0.023);
+    const rail: Point[] = [[10.41, 6.89, 1.7 * s], [11.52, 6.89, 1.64 * s], [12.55, 6.89, 1.67 * s],
+      [13.63, 6.89, 1.65 * s], [14.35, 6.89, 1.63 * s], [15.02, 6.89, 0.52 * s]];
+    rail.forEach(([x, y, z], i) => {
+      bar(p.steel, [x, 6.4, z], [x, y, z], 0.023);
+      if (i) bar(p.steel, rail[i - 1], rail[i], 0.026);
+    });
   }
+  bar(p.steel, [15.02, 6.89, -0.52], [15.02, 6.89, 0.52], 0.026);
   select('top', 'Batterie de secours', 'Électricité');
   box(p.steel, [10.36, 6.4, -1.08], [0.39, 0.42, 0.61]);
   box(p.dark, [10.36, 6.82, -1.08], [0.41, 0.05, 0.63]);
@@ -311,10 +334,20 @@ function upperDeck({ select, plate, bar, box, cylinder, ring }: Builder) {
     bar(p.dark, [11.53, y, -0.54], [11.53, y, 0.54], 0.026);
     for (const s of sides) cylinder(s < 0 ? p.red : p.ivory, [11.53, y, s * 0.48], 0.066, 0.17);
   }
+  // Two documented cradles, with no evidence tying either serial to a side.
+  const raft = buildLsaModel('raft');
+  raft.material.color.setScalar(.53);
   for (const [x, z, along] of [[10.11, 0, 0], [13.32, 1.28, 1]]) {
     select('top', 'Radeau six personnes ' + (along ? 'tribord' : 'arrière'), 'Sauvetage');
-    bar(p.white, [x - along * 0.42, 6.64, z - (1 - along) * 0.42], [x + along * 0.42, 6.64, z + (1 - along) * 0.42], 0.236);
-    for (const s of sides) ring(p.dark, [x + along * s * 0.27, 6.64, z + (1 - along) * s * 0.27], 0.236, 0.015, along * Math.PI / 2);
+    const yaw = along ? 0 : Math.PI / 2;
+    const support = box(p.steel, [x, 6.4, z], [.86, .025, .52], yaw);
+    const container = raft.clone();
+    container.userData = { part: support.userData.part, sharedRaft: true };
+    container.name = support.name;
+    container.position.set(x, 6.425, z);
+    container.rotation.y = yaw;
+    container.scale.setScalar(.8);
+    ship.add(container);
   }
 }
 

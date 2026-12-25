@@ -35,6 +35,7 @@ function mockScene() {
         level = model.levels.find((deck) => deck.key === key)?.key ?? 'main';
         setLevel(key);
       },
+      setEquipment: vi.fn(), frameEquipment: vi.fn(),
       setCoverVisible: vi.fn(), locate: vi.fn(), update: vi.fn(), pickAt, view: vi.fn(), zoom: vi.fn(), coveredPart: undefined,
       dispose: () => canvas.removeEventListener('click', pick),
     };

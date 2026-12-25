@@ -123,7 +123,7 @@ export function WorkPermitEditor({ location, selection, permit, busy, onSave, on
           </label>
           {permit?.ends_at && <p>Fin enregistrée le {new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Paris' }).format(new Date(permit.ends_at))}</p>}
         </div>
-        <QhsePlan selection={selection} onUnavailable={onUnavailable} name={location.name} records={[{ ...values, id: 'permit' }]} selectedId="permit"
+        <QhsePlan vesselId={location.id} selection={selection} onUnavailable={onUnavailable} name={location.name} records={[{ ...values, id: 'permit' }]} selectedId="permit"
           zones={values.exclusion_zones} onChange={readOnly ? undefined : update} locked={lockedScope}
           onZones={lockedScope ? undefined : (zones) => update({ exclusion_zones: zones })} />
         {!readOnly && lockedScope && <p>Le périmètre signé est verrouillé depuis la première pause.</p>}

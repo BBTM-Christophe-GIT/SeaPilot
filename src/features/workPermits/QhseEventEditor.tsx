@@ -58,7 +58,7 @@ export function QhseEventEditor({ kind, site, selection, busy, onSave, onCancel 
       <label className="qhse-description">Faits observés
         <textarea required rows={4} maxLength={5000} value={values.description} onChange={(event) => update({ description: event.target.value })} />
       </label>
-      <QhsePlan selection={selection} onUnavailable={onUnavailable} name={site.name} records={[{ ...values, id: 'report' }]} selectedId="report" onChange={update} />
+      <QhsePlan vesselId={site.id} selection={selection} onUnavailable={onUnavailable} name={site.name} records={[{ ...values, id: 'report' }]} selectedId="report" onChange={update} />
       {error && <p role="alert">{error}</p>}
       <button type="submit" className="sp-button sp-button--primary work-permits-primary">Enregistrer la déclaration</button>
     </fieldset>

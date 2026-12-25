@@ -3,11 +3,13 @@ import { Crosshair, Minus, Plus, RotateCcw } from 'lucide-react';
 import { fleetCatalogName } from '../fleet/fleetDisplay';
 import type { ExclusionZone, PlanPoint } from './workPermitQueries';
 import { isValidPolygon, MAX_POLYGON_VERTICES } from './workPermitGeometry';
-import { shipLoader, type ShipFocus, type ShipHit, type PlanSelection, type ShipPin, type Deck } from './vesselPlans';
+import { exteriorOnly, shipLoader, type ShipFocus, type ShipHit, type PlanSelection, type ShipPin, type Deck } from './vesselPlans';
 import type { createShipScene } from './shipScene';
+import type { LsaObject } from '../lsa/lsaEquipment';
 import './vesselPlan.css';
 
 interface Props {
+  equipment?: LsaObject[];
   name: string;
   pins: ShipPin[];
   zones: ExclusionZone[];
@@ -19,12 +21,14 @@ interface Props {
   lockedKey?: string;
   onZones?: (zones: ExclusionZone[]) => void;
   focus?: ShipFocus;
+  identify?: boolean;
   placing?: boolean;
   onClearPlacement?: () => void;
   onInspect?: (point: ShipHit) => void;
 }
 
-export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, onUnavailable, onPoint, onZones, lockedKey, focus, onInspect, placing, onClearPlacement }: Props) {
+export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, onUnavailable, onPoint, onZones, lockedKey, focus, onInspect, placing, onClearPlacement, equipment, identify }: Props) {
+  const [partName, setPartName] = useState('');
   const canvas = useRef<HTMLCanvasElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const [scene, setScene] = useState<ReturnType<typeof createShipScene>>();
@@ -34,6 +38,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
   const [cursor, setCursor] = useState<PlanPoint>();
   const [initialPin] = useState(() => pins.find((pin) => pin.selected));
   const [chosenLevel, setLevel] = useState<string>();
+  const [unlabelled, setUnlabelled] = useState<PlanPoint>();
   const target = useMemo(() => focus && scene?.locate(focus), [scene, focus]);
   const initial = target ?? initialPin;
   const initialDeck = levels.find((item) => '3d-' + item.key === initial?.key);
@@ -50,12 +55,14 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
     visible.push({ ...target, id: 'lsa-focus', label: target.name, selected: true });
   }
   if (hit && !onPoint && !draft) visible.push({ ...hit, id: 'selection', label: hit.name, selected: true });
+  const material = (focus || placing) && visible.find(p => p.selected && p.height != null);
   const pick = useRef<(point: ShipHit) => void>(() => {});
   const clearPlacement = useRef(onClearPlacement);
   useEffect(() => {
     clearPlacement.current = onClearPlacement;
     pick.current = (point) => {
       setError('');
+      if (identify) { setPartName(point.name); return; }
       if (onInspect) { onInspect(point); return; }
       if (draft) {
         if (point.key !== key) setError('Placez tous les sommets sur le pont choisi.');
@@ -86,7 +93,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
     void Promise.all([loader(), import('./shipScene')]).then(([model, module]) => {
       if (disposed || !canvas.current) return;
       viewer = module.createShipScene(canvas.current, model, (point) => pick.current(point),
-        () => { clearPlacement.current?.(); setError('Cliquez sur une surface de la maquette.'); });
+        () => { clearPlacement.current?.(); setPartName(''); setError('Cliquez sur une surface de la maquette.'); });
       setLevels(model.levels);
       setScene(viewer);
     }).catch(() => { if (!disposed) setFailed(true); });
@@ -96,10 +103,12 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
   useEffect(() => { if (failed) onUnavailable?.(); }, [failed, onUnavailable]);
   useEffect(() => { if (focus) setLevel(undefined); }, [focus]);
   useEffect(() => { scene?.setLevel(level); }, [scene, level]);
+  useEffect(() => { scene?.setEquipment(equipment ?? [], !!placing); }, [scene, equipment, placing]);
   useEffect(() => { scene?.setCoverVisible(coverVisible); }, [scene, coverVisible]);
   useEffect(() => { scene?.update(visible, elements.current, zones, draft ?? []); }, [scene, visible, zones, draft]);
 
   function clearSelection(nextLevel = level) {
+    setPartName('');
     onPrepare?.({ level: nextLevel });
     setError('');
   }
@@ -135,6 +144,16 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
         onClearPlacement?.(); clearSelection(); setLevel(undefined);
       }}>Revenir au repère</button>}
       {level && levels.length > 1 && <span className="work-permits-map-legend">Coupe 3D · {deckLabel(key)}</span>}
+      {material && <>
+        <button className="secondary-button" type="button" onClick={() => {
+          scene?.frameEquipment({ ...material, name: material.label, height: material.height! });
+          setUnlabelled(material.point);
+        }}>Centrer sur le matériel</button>
+        <button className="secondary-button" type="button"
+          onClick={() => setUnlabelled(unlabelled === material.point ? undefined : material.point)}>
+          {unlabelled === material.point ? 'Afficher le repère' : 'Masquer le repère'}
+        </button>
+      </>}
       {onZones && !draft && <button type="button" disabled={!scene || zones.length >= 30} onClick={() => {
         if (!level) setLevel('main');
         setError('');
@@ -167,7 +186,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
       <Crosshair className="qhse-ship-cursor" aria-hidden="true" size={22}
         style={{ left: (cursor?.x ?? .5) * 100 + '%', top: (cursor?.y ?? .5) * 100 + '%' }} />
       {!scene && <span role="status">Chargement de la maquette…</span>}
-      {visible.map((pin) => <button key={pin.id} ref={(element) => {
+      {visible.filter(pin => pin.point !== unlabelled).map((pin) => <button key={pin.id} ref={(element) => {
         if (element) elements.current.set(pin.id, element);
         else elements.current.delete(pin.id);
       }} type="button" className="qhse-ship-pin" data-incident={pin.incident} aria-label={pin.label || 'Repère'}
@@ -186,6 +205,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
     </div>
     <div className="work-permits-map-legend" aria-live="polite">
       {placing ? 'Choisissez le pont puis touchez la surface à repérer. Au clavier, utilisez les flèches et Entrée.' : focus ? scene && !target ? 'Repère introuvable sur cette maquette.' : 'Sélectionnez un autre équipement pour consulter ses fiches LSA. Faites glisser pour pivoter ou pincez pour zoomer.' : draft ? 'Cliquez sur le pont pour placer les sommets de la zone.' : <>
+        {identify && (partName ? <strong>{partName}. </strong> : 'Sélectionnez un élément pour l’identifier. ')}
         {hit && <strong>{hit.name}{hit.name !== deckLabel(hit.key) && ' · ' + deckLabel(hit.key)}. </strong>}
         {onPrepare ? hit ? 'Choisissez un type d’évènement ou « Nouveau permis » dans le ruban.'
           : 'Cliquez sur la maquette pour localiser un évènement ou des travaux.'
@@ -195,12 +215,17 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
       </>}
     </div>
     {scene && <p className="work-permits-map-legend">
-      {levels.length === 1 ? 'Quai schématique. Vérifiez les emplacements sur site.'
+      {exteriorOnly(name) ? 'Silhouette extérieure indicative. Les aménagements intérieurs ne sont pas représentés.'
+        : levels.length === 1 ? 'Quai schématique. Vérifiez les emplacements sur site.'
         : 'Repères indicatifs. Le plan de sécurité en vigueur à bord fait foi.'}
       {fleetCatalogName(name) === 'SUROIT' && <>
         {' '}La visite du 23/09/2026 recense 8 extincteurs. Seuls 6 sont localisés sur le plan.
         Dans l’atelier, la position d’un appareil à poudre de 6 kg et d’un CO₂ de 2 kg reste à confirmer.
         Le manuel et les plans divergent sur le pont des radeaux et de la bouée arrière.
+      </>}
+      {fleetCatalogName(name) === 'ILE DE FRANCE' && <>
+        {' '}Les neuf extincteurs reprennent le plan de 2018. Trois appareils en salle des machines
+        ont un type à confirmer. Vérifiez les emplacements actuels à bord.
       </>}
     </p>}
     {visible.some((pin) => pin.approximate) && <p className="work-permits-map-legend">

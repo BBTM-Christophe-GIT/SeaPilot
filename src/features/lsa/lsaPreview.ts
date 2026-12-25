@@ -1,11 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ShipPlacement } from '../workPermits/vesselPlans';
+import type { CabinetRow } from './lsaCabinets';
 import { demoFleetVessels } from '../lifting/liftingPreview';
 import { todayLocal } from '../lifting/liftingModel';
 import { LSA_DEFAULT_DESIGNATIONS, blankLsaDraft, lsaTypeKey, numberedLsaTitle, type LsaCatalog, type LsaItem } from './lsaModel';
 
 // Synthetic inventory only: production records and files are never bundled in previews.
-export function createLsaPreviewClient(): SupabaseClient {
+export function createLsaPreviewClient(showcase = false): SupabaseClient {
+  const cabinets: CabinetRow[] = [];
   const vessels = demoFleetVessels.filter((vessel) => !vessel.name.startsWith('YARD'));
   const stamp = () => new Date().toISOString();
   const dateAt = (days: number) => {
@@ -30,10 +32,33 @@ export function createLsaPreviewClient(): SupabaseClient {
       file_name: null, storage_bucket: null, storage_path: null, file_url: null, source_label: 'Démonstration', updated_at: stamp(),
     };
   }));
+  if (showcase) {
+    for (const row of items.filter(item => item.designation_id === 2)) {
+      function add(title: string, model = '', notes = '', designation: number | null = null, number = 1) {
+        const label = numberedLsaTitle(title, number);
+        items.push({ ...row, id: 95000 + items.length, plan_positions: {}, designation_id: designation,
+          title: label, document_title: label, item_number: number, model, notes,
+          category_label: designation || title === 'Radeau de survie' ? 'Survie' : 'Incendie',
+          category_key: designation || title === 'Radeau de survie' ? lsaTypeKey(3) : 'incendie' });
+      }
+      if (row.vessel_name === 'LE ROZEL') {
+        add('Extincteurs', '', 'Ensemble de l’extinction portatif');
+        add('Radeau de survie', '', '', null, 1);
+        add('Radeau de survie', '', '', null, 2);
+      }
+      if (row.vessel_name === 'LANDEMER') {
+        add('Feu à retournement', '', '', 22);
+        const units = [['CO₂ 2 kg','passerelle'], ['Poudre 6 kg','passerelle'], ['CO₂ 2 kg','cuisine'],
+          ['Mousse 6 l','cabine avant'], ['CO₂ 5 kg','machine'], ['Poudre 9 kg','machine']];
+        units.forEach(([model, room], i) => add('Extincteurs', model, 'Extincteur ' + room, null, i+1));
+      }
+    }
+  }
   const counters = new Map(items.map((item) => [`${item.vessel_id}:${item.designation_id}`, item.item_number!]));
   return {
     from: (table: string) => {
-      const source = table === 'lsa_items' ? items : table === 'lsa_equipment_types' ? catalog.types : table === 'lsa_designations' ? catalog.designations : [];
+      const source = table === 'lsa_items' ? items : table === 'lsa_plan_cabinets' ? cabinets :
+        table === 'lsa_equipment_types' ? catalog.types : table === 'lsa_designations' ? catalog.designations : [];
       let selected = [...source] as unknown as Record<string, unknown>[];
       const chain = {
         select: () => chain,
@@ -51,6 +76,15 @@ export function createLsaPreviewClient(): SupabaseClient {
       if (name === 'lsa_available_vessels') return { data: vessels, error: null };
       if (name === 'lsa_can_add_item') return { data: vessels.some((vessel) => vessel.id === args.p_vessel_id), error: null };
       if (name === 'lsa_next_item_number') return { data: (counters.get(`${args.p_vessel_id}:${args.p_designation_id}`) || 0) + 1, error: null };
+      if (name === 'save_lsa_cabinet_position') {
+        const index = cabinets.findIndex(row => row.vessel_id === args.p_vessel_id && row.cabinet === args.p_cabinet);
+        if ((cabinets[index]?.updated_at ?? null) !== args.p_expected_updated_at) {
+          return { error: { message: 'Coffret modifié. Rechargez le registre.' } };
+        }
+        const row = { vessel_id: args.p_vessel_id, cabinet: args.p_cabinet, placement: args.p_position, updated_at: stamp() } as CabinetRow;
+        cabinets[index < 0 ? cabinets.length : index] = row;
+        return { data: row, error: null };
+      }
       if (name === 'save_lsa_plan_position') {
         const row = items.find(item => item.id === args.p_id && item.vessel_id === args.p_vessel_id);
         if (!row || row.updated_at !== args.p_expected_updated_at) return { error: { message: 'Fiche modifiée. Rechargez le registre.' } };

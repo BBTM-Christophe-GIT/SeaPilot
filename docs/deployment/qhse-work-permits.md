@@ -18,7 +18,7 @@ Les catalogues dans `src/features/workPermits/models` restent utilisables sans c
 | SUROIT | Plans Damen de la construction 518503, sécurité 518503-570-001 B et ensemble. Manuel URG 09-4-C, p. 12 et 18. Visite du 23/09/2026. | 6 extincteurs localisés, dont 2 en machine. Le certificat recense 8 appareils. Un poudre de 6 kg et un CO₂ de 2 kg supplémentaires en atelier restent sans position précise. La légende de la maquette signale cet écart. Les recharges sont distinctes des appareils. Les plans situent les 2 radeaux sur le pont principal et la bouée arrière au palier de timonerie. Le manuel indique d’autres ponts. Faire confirmer ces emplacements sur le plan à jour du bord. |
 | LANDEMER | Plan Damen 6105-570-00-001 B du 20/05/2026 et plan général 6105-000-00-001 rév. 1. | 7 extincteurs dont 2 en timonerie. Le CO₂ tribord est dégagé du meuble. La bouée à ligne est à bâbord et celle à lampe à tribord. Les deux anneaux restent visibles en coupe. |
 | LE ROZEL | Plan de sécurité 6103-1600 F du 30/05/2022, plan général 6103-0000 F, manuel de sécurité et visite du 10/12/2026. | 7 extincteurs. Les deux appareils de la timonerie et la couverture incendie partagent un renvoi tribord. Les deux bouées à ligne bâbord sont identifiables séparément de la bouée à lampe tribord. Les libellés des 9 l suivent le plan. Le certificat les désigne A3FA et ne précise pas les fixations. |
-| ÎLE DE FRANCE et quai du Havre | Plan d’ensemble Socarenam 105 A et vue en perspective du quai. | Aucun inventaire de sécurité déduit du plan d’ensemble. Le visuel du quai situe un extincteur sur le poteau près du bungalow, sans cote de pose. |
+| ÎLE DE FRANCE et quai du Havre | Plan d’ensemble Socarenam 105 A et plan de sécurité annoté des expertises de 2016 et 2018. | Les neuf extincteurs du plan historique sont distincts des fiches du registre. Leur position actuelle reste à vérifier à bord. Le visuel du quai situe un extincteur sur le poteau près du bungalow, sans cote de pose. |
 
 Une évolution des repères 3D ne déplace aucun point d’évènement, permis ou polygone déjà enregistré. Les signatures et les droits restent inchangés. Aucune migration ni configuration supplémentaire. Avant d’ajouter des positions, contrôler le plan en vigueur et les localisations à bord. Vérifier la sélection des équipements par pont avec `pnpm test src/features/workPermits`.
 
@@ -54,6 +54,12 @@ La RPC `save_lsa_plan_position` vérifie le rôle admin dans la société active
 
 La maquette GOURY utilise les limites des volumes et des portions de coque pour restreindre les calculs des supports et des intersections. Le test `gouryRaycast.test.ts` compare les faces et distances touchées à celles du moteur 3D sur la coque complète. Exécuter `pnpm test src/features/lsa src/features/workPermits` et la suite de profils sur une base isolée pour vérifier aussi le refus des autres profils.
 
+### Maquettes et objets LSA · 3.169.11
+
+Consulter le [dossier des neuf maquettes et des modèles LSA](./maquettes-lsa.md) pour les sources et les réserves. Les nouveaux modèles remplacent les symboles correspondants sur la maquette. La prévisualisation est accessible dans **Registre LSA → Modèles 3D**. Le mode administrateur permet de voir le volume à son futur emplacement avant l’enregistrement.
+
+La migration `20261225100025_fleet_single_deck_plans.sql` complète les ponts autorisés par les deux fonctions privées et ajoute le stockage distinct des positions des coffrets G2 du LANDEMER. L’appliquer avant l’ouverture des quatre nouvelles maquettes en production. Les contrôles de profil et de version restent en vigueur.
+
 ## Permis de travaux
 
 Cliquez sur le lieu des travaux sur la maquette du navire ou la vue 3D du Yard Le Havre. Choisissez **Nouveau permis** puis l’une des huit checklists. Pour délimiter une zone à bord, choisissez le pont, cliquez sur **Tracer une zone d’exclusion**, placez au moins trois sommets puis choisissez **Fermer la zone**. Un même permis peut concerner plusieurs zones sur des ponts différents. Enregistrez le permis pour conserver ces modifications.
@@ -73,7 +79,7 @@ La note **Évènements en mer** du 21 décembre 2026 (`3.155.0-qhse-events-at-se
 La migration initiale `20261105052516_qhse_work_permits.sql` crée le registre et contrôle côté serveur le périmètre de lecture et de modification, l’identité du capitaine signataire, les transitions et la conservation des archives.
 
 - Vérifier les droits avec des fixtures distinctes pour Marin, Capitaine affecté, Capitaine hors périmètre, Administration et Direction. Tester le refus de signature en l’absence d’une signature RH active et l’isolation entre entreprises.
-- Vérifier la coupe de chaque pont sur les cinq navires. Cliquer sur la maquette, ouvrir une déclaration puis déplacer le repère dans la fiche. Vérifier sa position après enregistrement et rechargement.
+- Vérifier les coupes des cinq navires détaillés et le pont principal des quatre vues extérieures. Cliquer sur la maquette, ouvrir une déclaration puis déplacer le repère dans la fiche. Vérifier sa position après enregistrement et rechargement. Vérifier aussi la saisie textuelle sur les quatre nouvelles vues.
 - Vérifier le parcours complet sur les vues 3D du GOURY et du Yard Le Havre, de la création à la clôture. Contrôler le déplacement du repère, les zones d’exclusion sur plusieurs ponts, la remise à signature d’un permis modifié, le décompte du temps de pause et l’archivage.
 - Exécuter les tests ciblés et la compilation de production, puis vérifier que Vercel a déployé le commit livré.
 
