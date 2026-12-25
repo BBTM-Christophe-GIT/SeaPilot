@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- Les générateurs des plans fournis partagent des primitives de dessin. */
 import * as THREE from 'three';
+import { hullGrey, hullRed } from './hullPaint';
 import { buildLsaModel } from '../../lsa/buildLsaModel';
 import DATA from './landemer.json';
 import { landemerTanks } from './landemerTanks';
@@ -71,8 +72,8 @@ function makeMaterials(clip) {
   let M_; const base = (color, o) => { o = Object.assign({}, o || {}); if (o.emissive != null && !o.emissive.isColor) o.emissive = C(o.emissive); return new THREE.MeshStandardMaterial(Object.assign({ color: C(color), roughness: .72, metalness: .1, envMapIntensity: .75, clippingPlanes: [clip], clipShadows: true }, o)); };
   const M0 = {
     green: base(0x2e9e5b), exit: base(0x1e9a55, { emissive: 0x0b3a1d, side: THREE.DoubleSide }), signR: base(0xc0392b, { emissive: 0x3a0a08 }),
-    hull:  base(0x7f8c98), hullIn: base(0xb9c3cb, { side: THREE.DoubleSide }), inner: base(0xc4ced6, { side: THREE.BackSide }),
-    under: base(0x8a3d36), deck: base(0xaab5be, { side: THREE.DoubleSide, roughness: .9 }),
+    hull:  base(hullGrey), hullIn: base(0xb9c3cb, { side: THREE.DoubleSide }), inner: base(0xc4ced6, { side: THREE.BackSide }),
+    under: base(hullRed), deck: base(0xaab5be, { side: THREE.DoubleSide, roughness: .9 }),
     white: base(0xeef2f4), steel: base(0x6c7a86, { metalness: .35 }), dark: base(0x2b3138), black: base(0x15181b, { metalness: .3 }),
     yellow: base(0xe9b82a), orange: base(0xe8742a), red: base(0xc0392b), glass: base(0x1f4968, { roughness: .08, metalness: .6, envMapIntensity: 1.3, transparent: true, opacity: .85 }),
     tyre: base(0x16191c, { roughness: 1 }), engine: base(0x5d7a8c, { metalness: .3 }), engineB: base(0x3f5463), item: base(0xcfd6dc), wall: base(0xe3e9ed, { side: THREE.DoubleSide }),

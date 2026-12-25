@@ -1,0 +1,53 @@
+.home-crew-details,
+.home-crew-details header > div,
+.home-crew-details li div {
+  display: grid;
+  gap: var(--sp-space-1);
+  overflow-wrap: anywhere;
+}
+
+.home-crew-details {
+  gap: var(--sp-space-3);
+  font-size: var(--sp-subtitle-size);
+  color: var(--sp-muted);
+}
+
+.home-crew-details header,
+.home-crew-details li a {
+  display: flex;
+  gap: var(--sp-space-3);
+  align-items: center;
+}
+
+.home-crew-details strong {
+  color: var(--sp-heading);
+}
+
+.home-crew-details a {
+  text-decoration: none;
+}
+
+.home-crew-details a:focus-visible {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: 2px;
+}
+
+.home-crew-details ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.home-crew-details li {
+  border-top: 1px solid var(--sp-border);
+}
+
+.home-crew-details li a {
+  padding: var(--sp-space-3) 0;
+  color: var(--sp-primary);
+}
+
+.home-crew-details li a[data-tone="danger"] { color: var(--sp-danger); }
+.home-crew-details li a[data-tone="warning"] { color: var(--sp-warning); }
+.home-crew-details li svg { flex: none; }
+.home-crew-details li a:hover strong { text-decoration: underline; }

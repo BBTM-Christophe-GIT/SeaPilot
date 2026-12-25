@@ -20,12 +20,12 @@ const orange = 0xe94c16;
 const blue = 0x16416d;
 
 function structure({ hull, select, bar, box, strip, lettering, ring }: Builder) {
-  hull(stations, 1.8, 0x596573, 0x909a9d);
+  hull(stations, 1.8, 0x909a9d);
   for (const s of sides) {
     select('main', 'Plat-bord ' + sideName(s));
     const edge: Point[] = stations.map(([x, w, , h]) => [x, h, s * w]);
     const rail: Point[] = edge.map(([x, h, z]) => [x, h + 0.15, z]);
-    strip(p.steel, edge, rail);
+    strip(p.topside, edge, rail);
     for (let i = 1; i < edge.length; i++) {
       bar(p.rubber, edge[i - 1], edge[i], 0.059);
       const [x, y, z] = rail[i];

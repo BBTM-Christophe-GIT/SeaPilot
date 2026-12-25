@@ -12,7 +12,7 @@ import { ProcessScopeSelect } from './ProcessScopeSelect';
 import { ProcessCriterionBars } from './ProcessCriterionBars';
 import { ExerciseCrewPresence } from './ExerciseCrewPresence';
 import { summarizeProcessPerformance } from './processPerformanceSummary';
-import { useHomeMaintenance } from './homeMaintenance';
+import { useHomeMaintenance, type MaintenanceNotice } from './homeMaintenance';
 import { homeKpiDetail, technicalMeasurements, useHomeKpi, useHomeMeasurements, type HomeKpi } from './homeKpi';
 import './processPerformance.css';
 
@@ -22,6 +22,7 @@ interface ProcessPerformanceRadarProps {
   personId?: number | null;
   moduleKeys?: ModuleKey[];
   allowLiveMarad?: boolean;
+  onMaintenance?: (notices: MaintenanceNotice[]) => void;
 }
 
 function tone(score: number | null): string { return score === null ? 'unknown' : score < 40 ? 'danger' : score < 75 ? 'warning' : 'success'; }
@@ -46,7 +47,7 @@ function PerformanceTask({ task }: { task: ProcessPerformanceTask }) {
 
 const readTime = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'medium' });
 
-export function ProcessPerformancePanel({ processes: companyProcesses, readAt, entities = NO_ENTITIES, scopeLabel, onRefresh, onRequestEntities, entitiesLoading = false, entitiesError = false, refreshing = false, today = performanceToday(), maradClient, kpi }: {
+export function ProcessPerformancePanel({ processes: companyProcesses, readAt, entities = NO_ENTITIES, scopeLabel, onRefresh, onRequestEntities, entitiesLoading = false, entitiesError = false, refreshing = false, today = performanceToday(), maradClient, kpi, onMaintenance }: {
   processes: ProcessPerformance[];
   readAt?: string;
   entities?: ProcessPerformanceEntity[];
@@ -58,6 +59,7 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
   refreshing?: boolean;
   today?: string;
   maradClient?: SupabaseClient;
+  onMaintenance?: ProcessPerformanceRadarProps['onMaintenance'];
   kpi?: HomeKpi | null;
 }) {
   const headingId = useId();
@@ -74,7 +76,8 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
   const entity = entities.find((item) => String(item.id) === entityId);
   const scopedProcesses = entity?.processes ?? companyProcesses;
   const maradScope = comparing || entitiesError ? [] : entityId === 'all' ? entities : entity ? [entity] : [];
-  const maintenance = useHomeMaintenance(maradClient, maradScope.filter(({ assetKind }) => assetKind === 'vessel').map(({ id }) => id));
+  const vesselIds = (units: ProcessPerformanceEntity[]) => units.filter(({ assetKind }) => assetKind === 'vessel').map(({ id }) => id);
+  const maintenance = useHomeMaintenance(maradClient, vesselIds(maradScope), vesselIds(entities), onMaintenance);
   const processes = scopedProcesses.filter((process) => process.key !== 'medicalLogbook');
   if (maradClient) processes.push(maintenance.process);
   const ranked = prioritizeProcesses(processes);
@@ -249,7 +252,7 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
   </section>;
 }
 
-export function ProcessPerformanceRadar({ client, roles, personId = null, moduleKeys, allowLiveMarad = true }: ProcessPerformanceRadarProps) {
+export function ProcessPerformanceRadar({ client, roles, personId = null, moduleKeys, allowLiveMarad = true, onMaintenance }: ProcessPerformanceRadarProps) {
   const [state, setState] = useState<{ dashboard: ProcessPerformanceDashboard | null; loading: boolean; error: boolean; contextKey: string; client: SupabaseClient | null }>({ dashboard: null, loading: true, error: false, contextKey: '', client: null });
   const [refreshToken, setRefreshToken] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -308,6 +311,7 @@ export function ProcessPerformanceRadar({ client, roles, personId = null, module
   if (state.loading || state.contextKey !== contextKey || state.client !== client || kpi === undefined) return <section className="process-performance-loading" role="status"><Radar size={23} />Lecture des processus et de leurs échéances…</section>;
   if (state.error) return <section className="process-performance-loading" role="status"><TriangleAlert size={20} />Les performances n’ont pas pu être chargées.<button onClick={() => { invalidateProcessPerformanceCache(client); setRefreshToken((value) => value + 1); }} type="button">Réessayer</button></section>;
   return <ProcessPerformancePanel key={contextKey} entities={state.dashboard?.entities} entitiesError={entitiesError} kpi={kpi}
+    onMaintenance={onMaintenance}
     maradClient={allowLiveMarad && state.dashboard?.maradAvailable ? client : undefined}
     onRequestEntities={(ids) => { setEntitiesError(false); setRequested({ contextKey, value: ids === undefined ? 'all' : ids.join(',') }); }}
     onRefresh={() => { invalidateProcessPerformanceCache(client); setRefreshing(true); setEntitiesError(false); setRefreshToken((value) => value + 1); }}

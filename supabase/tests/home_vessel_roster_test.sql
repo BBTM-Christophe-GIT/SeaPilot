@@ -1,0 +1,145 @@
+-- Synthetic authenticated users. No role-switch UI and no production data.
+begin;
+do $$
+declare
+  tenant bigint;
+  other_tenant bigint;
+  main_ship bigint;
+  empty_ship bigint;
+  excluded_ships bigint[];
+  excluded_ship bigint;
+  day_assignment bigint;
+  day_key date := (current_timestamp at time zone 'Europe/Paris')::date;
+  sailor uuid := '81830000-0000-4000-8000-000000000001';
+  captain uuid := '81830000-0000-4000-8000-000000000002';
+  unassigned uuid := '81830000-0000-4000-8000-000000000006';
+  manager uuid;
+  sailor_person bigint;
+  captain_person bigint;
+  people jsonb;
+  ids bigint[];
+begin
+  if has_function_privilege('anon', 'public.home_vessel_roster()', 'execute')
+      or has_function_privilege('anon', 'private.home_vessel_roster()', 'execute') then
+    raise exception 'anonymous roster access';
+  end if;
+  insert into public.companies(code, name) values ('roster-test', 'Home roster') returning id into tenant;
+  insert into public.companies(code, name) values ('roster-outside', 'Other company') returning id into other_tenant;
+  insert into auth.users(id, email)
+    select ('81830000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid,
+      'home-roster-' || n || '@example.invalid' from generate_series(1, 6) n;
+  insert into public.profiles(id, email, display_name, active_company_id)
+    select id, email, 'Home roster', tenant from auth.users where id::text like '81830000-0000-4000-8000-%';
+  insert into public.user_roles(user_id, company_id, role_key)
+    select id, tenant, case right(id::text, 1)
+      when '2' then 'capitaine' when '3' then 'admin' when '4' then 'direction' when '5' then 'armement' else 'marin' end
+    from public.profiles where active_company_id = tenant;
+  insert into public.vessels(company_id, name, acronym, active, asset_kind)
+    values (tenant, 'Main', 'HT1', true, 'vessel') returning id into main_ship;
+  insert into public.vessels(company_id, name, acronym, active, asset_kind)
+    values (tenant, 'Other', 'HT2', true, 'vessel') returning id into empty_ship;
+  insert into public.vessels(company_id, name, acronym, active, asset_kind) values
+    (tenant, 'Office', 'HT3', true, 'office'), (tenant, 'Retired', 'HT4', false, 'vessel'),
+    (other_tenant, 'Hidden', 'HT5', true, 'vessel');
+  -- Active records in the same fixture company must be excluded from the home
+  -- APIs even for management. These synthetic variants roll back with the test.
+  with excluded as (
+    insert into public.vessels(company_id, name, acronym, active, asset_kind) values
+      (tenant, 'BR71', 'HT6', true, 'vessel'), (tenant, 'BR 71', 'HT7', true, 'vessel'),
+      (tenant, 'BR-71', 'HT8', true, 'vessel'), (tenant, 'Alias', 'br71', true, 'vessel')
+    returning id
+  ) select array_agg(id) into excluded_ships from excluded;
+  insert into public.people(company_id, user_id, first_name, last_name, function_label, active)
+    values (tenant, sailor, 'Fixture', 'Sailor', 'Matelot', true) returning id into sailor_person;
+  insert into public.people(company_id, user_id, first_name, last_name, function_label, active)
+    values (tenant, captain, 'Fixture', 'Captain', 'Capitaine', true) returning id into captain_person;
+  insert into public.people(company_id, user_id, first_name, last_name, function_label, active)
+    values (tenant, null, 'Fixture', 'Engineer', 'Chef mécanicien', true),
+      (tenant, null, 'Fixture', 'Other watch', 'Matelot', true), (tenant, unassigned, 'Fixture', 'Off', 'Matelot', true);
+  insert into public.planning_assignments(company_id, vessel_id, crew_person_id, captain_person_id,
+    starts_on, ends_on, assignment_role, status_label, watch_group, confirmation_status)
+    select tenant, main_ship, id, case when last_name <> 'Other watch' then captain_person end,
+      day_key, day_key, function_label, 'En Mer', case when last_name = 'Other watch' then 'B' else 'A' end, 'confirmed'
+    from public.people where company_id = tenant and last_name <> 'Off';
+  select id into day_assignment from public.planning_assignments where company_id = tenant and crew_person_id = sailor_person;
+  insert into public.planning_assignments(company_id, vessel_id, crew_person_id, starts_on, ends_on,
+    assignment_role, status_label, watch_group, confirmation_status)
+    select tenant, empty_ship, p.id, day_key + a.offset_days, day_key + a.offset_days,
+      'Matelot', 'En Mer', 'A', a.status from public.people p
+      cross join (values (-1, 'confirmed'), (1, 'confirmed'), (0, 'cancelled')) a(offset_days, status)
+    where p.user_id = unassigned;
+
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+  execute 'set local role authenticated';
+  for manager in select ('81830000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid from generate_series(3, 5) n loop
+    perform set_config('request.jwt.claim.sub', manager::text, true);
+    select array_agg(id order by id) into ids from public.home_vessel_roster();
+    if ids is distinct from array[main_ship, empty_ship] then raise exception 'wrong office fleet: %', ids; end if;
+    foreach excluded_ship in array excluded_ships loop
+      begin
+        perform public.home_vessel_equipment(excluded_ship, 'machinery');
+        raise exception 'equipment visible on an excluded vessel';
+      exception when insufficient_privilege then null;
+      end;
+    end loop;
+    if (select jsonb_array_length(crew) from public.home_vessel_roster() where id = main_ship) <> 4
+        or (select crew from public.home_vessel_roster() where id = empty_ship) <> '[]'::jsonb then
+      raise exception 'wrong office roster or duplicated captain';
+    end if;
+  end loop;
+  perform public.save_planning_assignment_day_details(day_assignment, day_key, 'En Mer', '', '2nd Capitaine');
+
+  perform set_config('request.jwt.claim.sub', sailor::text, true);
+  select array_agg(id) into ids from public.home_vessel_roster();
+  select crew into people from public.home_vessel_roster() where id = main_ship;
+  if ids is distinct from array[main_ship] or jsonb_array_length(people) <> 3
+      or not people @> '[{"name":"Fixture Sailor","functionLabel":"2nd Capitaine","canOpenHr":true,"canOpenHours":true}]'
+      or not people @> '[{"name":"Fixture Captain","canOpenHr":false,"canOpenHours":false}]'
+      or people::text like '%Other watch%' or people::text like '%@%' then
+    raise exception 'Marin scope, day duties or teammate privacy incorrect: %, %', ids, people;
+  end if;
+  if exists (select 1 from public.people where id = captain_person) then raise exception 'HR RLS must remain private'; end if;
+
+  perform set_config('request.jwt.claim.sub', captain::text, true);
+  select array_agg(id) into ids from public.home_vessel_roster();
+  select crew into people from public.home_vessel_roster() where id = main_ship;
+  if ids is distinct from array[main_ship] or jsonb_array_length(people) <> 3
+      or not people @> '[{"name":"Fixture Sailor","canOpenHr":true,"canOpenHours":true}]'
+      or people::text like '%Other watch%' then
+    raise exception 'captain must see just the assigned watch: %, %', ids, people;
+  end if;
+
+  perform set_config('request.jwt.claim.sub', unassigned::text, true);
+  if exists(select from public.home_vessel_roster()) then raise exception 'past, future or cancelled assignment leaked'; end if;
+  execute 'reset role';
+
+  -- The transaction timestamp is fixed throughout the fixture. The roster
+  -- must switch at the instant of relief, even within the same Paris day.
+  update public.planning_assignments set starts_at = current_timestamp + interval '1 second',
+    ends_at = current_timestamp + interval '1 hour' where id = day_assignment;
+  perform set_config('request.jwt.claim.sub', sailor::text, true);
+  execute 'set local role authenticated';
+  if exists(select from public.home_vessel_roster()) then raise exception 'crew visible before boarding'; end if;
+  perform set_config('request.jwt.claim.sub', captain::text, true);
+  if exists(select from public.home_vessel_roster() where crew::text like '%Fixture Sailor%') then
+    raise exception 'a future watch member is already on board';
+  end if;
+  execute 'reset role';
+  update public.planning_assignments set starts_at = current_timestamp where id = day_assignment;
+  perform set_config('request.jwt.claim.sub', sailor::text, true);
+  execute 'set local role authenticated';
+  if not exists(select from public.home_vessel_roster() where id = main_ship) then raise exception 'boarding instant excluded'; end if;
+  execute 'reset role';
+  update public.planning_assignments set starts_at = current_timestamp - interval '1 hour',
+    ends_at = current_timestamp where id = day_assignment;
+  execute 'set local role authenticated';
+  if exists(select from public.home_vessel_roster()) then raise exception 'crew visible at disembarkation'; end if;
+  execute 'reset role';
+
+  update public.role_module_permissions set is_visible = false where module_key = 'home' and role_key = 'capitaine';
+  perform set_config('request.jwt.claim.sub', captain::text, true);
+  execute 'set local role authenticated';
+  if exists(select from public.home_vessel_roster()) then raise exception 'home access revoked but roster still visible'; end if;
+  execute 'reset role';
+end $$;
+rollback;

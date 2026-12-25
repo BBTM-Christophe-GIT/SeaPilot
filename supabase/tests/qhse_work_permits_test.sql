@@ -1,5 +1,9 @@
 begin;
 
+-- A separate project-files storage policy references these columns. Only
+-- mirror the hosted grants for this local transaction, as in the HR fixtures.
+grant select(bucket_name,object_path,company_id) on public.project_billing_documents to authenticated;
+
 select no_plan();
 
 create temporary table permit_test_actors(label text primary key, actor uuid, person_id bigint, company_id bigint);
@@ -331,9 +335,98 @@ select lives_ok($q$
 $q$, 'A permit can carry a 3D marker and a zone on another deck');
 select is((select point_height from public.qhse_work_permits where title = 'Essai 3D'), 3.85::double precision,
   'The marker retains its height');
+
+select set_config('test.accident', (select id::text from public.qhse_events where kind = 'accident'), true);
+select set_config('test.near_miss', (select id::text from public.qhse_events where kind = 'near_miss'), true);
+select set_config('test.hazard', (select id::text from public.qhse_events where kind = 'hazard'), true);
+select set_config('test.media_path', current_setting('test.accident') || '/' || gen_random_uuid()::text, true);
+select is((public.qhse_event_followup(current_setting('test.accident')::uuid)->>'can_close')::boolean, false,
+  'A real assigned sailor can read but cannot close the incident');
+select throws_ok($q$update public.qhse_events set treatment_status='closed'$q$, '42501', null,
+  'Incident state is not writable by client');
+select throws_ok($q$insert into public.qhse_event_updates(event_id,kind,author_name,body)
+  values(current_setting('test.accident')::uuid,'comment','Impostor','Forged comment')$q$, '42501', null,
+  'History authors cannot be forged');
+select is(public.append_qhse_event_update(current_setting('test.accident')::uuid,'comment','Direct witness')
+  ->>'treatment_status', 'untreated', 'A sailor comment does not start treatment');
+select is(public.qhse_event_followup(current_setting('test.accident')::uuid)#>>'{entries,0,author_name}',
+  'Permit fixture marin', 'Comment records the author from the crew record');
+select throws_ok($q$select public.append_qhse_event_update(current_setting('test.accident')::uuid,'closed')$q$,
+  '42501', null, 'A sailor cannot close a report');
+select lives_ok($q$insert into storage.objects(bucket_id,name,owner_id,metadata)
+  values('qhse-event-files', current_setting('test.media_path'), auth.uid()::text, '{"size":155,"mimetype":"video/mp4"}')$q$,
+  'The reporter can stage a video for an accessible incident');
+select throws_ok($q$select public.append_qhse_event_update(current_setting('test.hazard')::uuid,
+  'proof',null,'pont.mp4',current_setting('test.media_path'))$q$, '22023', null,
+  'A media file cannot be attached to a different incident');
+select throws_ok($q$select public.append_qhse_event_update(current_setting('test.accident')::uuid,
+  'media',null,'pont.mp4.exe',current_setting('test.media_path'))$q$, '22023', null,
+  'A download cannot masquerade as an executable');
+select set_config('request.jwt.claim.sub', (select actor::text from permit_test_actors where label = 'capitaine'), true);
+select throws_ok($q$select public.append_qhse_event_update(current_setting('test.accident')::uuid,
+  'media',null,'pont.mp4',current_setting('test.media_path'))$q$, '22023', null,
+  'A captain cannot claim another person’s upload');
+select set_config('request.jwt.claim.sub', (select actor::text from permit_test_actors where label = 'marin'), true);
+select is(public.append_qhse_event_update(current_setting('test.accident')::uuid,
+  'media',null,'pont.mp4',current_setting('test.media_path'))#>>'{entries,0,file_name}', 'pont.mp4',
+  'A sailor can add video evidence');
+select set_config('request.jwt.claim.sub', (select actor::text from permit_test_actors where label = 'capitaine'), true);
+select is(public.append_qhse_event_update(current_setting('test.near_miss')::uuid,'comment','Observed')
+  ->>'treatment_status', 'untreated', 'A captain comment alone does not start treatment');
+select is((public.qhse_event_followup(current_setting('test.near_miss')::uuid)->>'can_close')::boolean, true,
+  'An assigned captain can close the incident');
+select is(public.append_qhse_event_update(current_setting('test.near_miss')::uuid,'closed')->>'treatment_status',
+  'closed', 'Closure requires no proof');
+select is((select count(*) from storage.objects where name = current_setting('test.media_path')), 1::bigint,
+  'A crew member can retrieve registered evidence');
+select set_config('request.jwt.claim.sub', (select actor::text from permit_test_actors where label = 'armement'), true);
+select is(public.append_qhse_event_update(current_setting('test.accident')::uuid,'action','First action')
+  ->>'treatment_status', 'untreated', 'An action is not a management comment');
+select is(public.append_qhse_event_update(current_setting('test.accident')::uuid,'comment','Received')
+  ->>'treatment_status', 'ongoing', 'Armement starts processing with a comment');
+select is((public.qhse_event_followup(current_setting('test.accident')::uuid)->>'can_close')::boolean, true,
+  'Armement can settle an accessible incident');
+select set_config('request.jwt.claim.sub', (select actor::text from permit_test_actors where label = 'direction'), true);
+select throws_ok($q$select public.append_qhse_event_update(current_setting('test.hazard')::uuid,'comment',E' \n\t')$q$,
+  '23514', null, 'A whitespace-only management comment cannot start treatment');
+select is(public.append_qhse_event_update(current_setting('test.hazard')::uuid,'comment','Received')
+  ->>'treatment_status', 'ongoing', 'Direction starts processing with a comment');
+select set_config('test.proof_path', current_setting('test.hazard') || '/' || gen_random_uuid()::text, true);
+insert into storage.objects(bucket_id,name,owner_id,metadata)
+  values('qhse-event-files', current_setting('test.proof_path'), auth.uid()::text, '{"size":155,"mimetype":"application/pdf"}');
+select throws_ok($q$select public.append_qhse_event_update(current_setting('test.hazard')::uuid,
+  'media',null,'proof.pdf',current_setting('test.proof_path'))$q$, '22023', null,
+  'A document cannot be passed as a photo or video');
+select is(public.append_qhse_event_update(current_setting('test.hazard')::uuid,
+  'proof',null,'proof.pdf',current_setting('test.proof_path'))#>>'{entries,0,file_name}', 'proof.pdf',
+  'Direction can record documentary evidence');
+select is(public.append_qhse_event_update(current_setting('test.hazard')::uuid,'closed')->>'treatment_status',
+  'closed', 'Direction can settle the incident with proof');
+select is(public.append_qhse_event_update(current_setting('test.accident')::uuid,'action','Second action')
+  ->>'treatment_status', 'ongoing', 'Further corrective actions preserve the status');
+select set_config('request.jwt.claim.sub', (select actor::text from permit_test_actors where label = 'admin'), true);
+select is(public.append_qhse_event_update(current_setting('test.accident')::uuid,'closed')->>'treatment_status',
+  'closed', 'An administrator may settle the accident');
+select is(jsonb_array_length(public.qhse_event_followup(current_setting('test.accident')::uuid)->'entries'), 6,
+  'The full history remains available after closure');
+select throws_ok($q$select public.append_qhse_event_update(current_setting('test.accident')::uuid,'comment','Stale')$q$,
+  '55000', null, 'A stale session cannot change a closed incident');
+select throws_ok($q$insert into storage.objects(bucket_id,name,owner_id,metadata)
+  values('qhse-event-files', current_setting('test.accident') || '/' || gen_random_uuid()::text,
+    auth.uid()::text, '{"size":155,"mimetype":"image/jpeg"}')$q$,
+  '42501', null, 'A closed incident rejects new uploads');
 select set_config('request.jwt.claim.sub', (select actor::text from permit_test_actors where label = 'unassigned'), true);
 select is((select count(*) from public.qhse_events), 0::bigint, 'No access without confirmed assignment');
+select is((select count(*) from public.qhse_event_updates), 0::bigint, 'No history outside confirmed assignment');
+select throws_ok($q$select public.append_qhse_event_update(current_setting('test.accident')::uuid,'comment','Stale')$q$,
+  '42501', null, 'A provisional assignment cannot comment on an incident');
+select is((select count(*) from storage.objects where name = current_setting('test.media_path')), 0::bigint,
+  'No evidence outside confirmed assignment');
 select set_config('request.jwt.claim.sub', (select actor::text from permit_test_actors where label = 'foreign-admin'), true);
 select is((select count(*) from public.qhse_events), 0::bigint, 'Events are isolated by company');
+select is(public.qhse_event_followup(current_setting('test.hazard')::uuid), null::jsonb,
+  'Incident history is inaccessible across companies');
+select throws_ok($q$select public.append_qhse_event_update(current_setting('test.hazard')::uuid,'closed')$q$,
+  '42501', null, 'A foreign administrator cannot close an incident');
 select * from finish();
 rollback;

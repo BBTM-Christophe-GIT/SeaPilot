@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- Les générateurs des plans fournis partagent des primitives de dessin. */
 import * as THREE from 'three';
+import { hullGrey, hullRed } from './hullPaint';
 import extinguishers from './suroitSafety.json';
 import { suroitTanks } from './suroitTanks';
 import { addVesselTanks } from './vesselTankMeshes';
@@ -68,7 +69,7 @@ function makeMaterials(clip) {
   const M0 = {
     green: base(0x2e9e5b), exit: base(0x1e9a55, { emissive: 0x0b3a1d, side: THREE.DoubleSide }), signR: base(0xc0392b, { emissive: 0x3a0a08 }),
     hull:  base(0x7f8c98), hullTop: base(0x24384f), brass: base(0xb08d3a, { metalness: .7 }), hullIn: base(0xb9c3cb, { side: THREE.DoubleSide }), inner: base(0xc4ced6, { side: THREE.BackSide }),
-    under: base(0x8a3d36), deck: base(0xaab5be, { side: THREE.DoubleSide, roughness: .9 }),
+    under: base(hullRed), deck: base(0xaab5be, { side: THREE.DoubleSide, roughness: .9 }),
     white: base(0xeef2f4), steel: base(0x6c7a86, { metalness: .35 }), dark: base(0x2b3138), black: base(0x15181b, { metalness: .3 }),
     yellow: base(0xe9b82a), orange: base(0xe8742a), red: base(0xc0392b), glass: base(0x1f4968, { roughness: .08, metalness: .6, envMapIntensity: 1.3, transparent: true, opacity: .85 }),
     tyre: base(0x16191c, { roughness: 1 }), engine: base(0x5d7a8c, { metalness: .3 }), engineB: base(0x3f5463), item: base(0xcfd6dc), wall: base(0xe3e9ed, { side: THREE.DoubleSide }),
@@ -142,10 +143,10 @@ function buildHull(M) {
   { const n = xs.length - 1; for (let j = 0; j < NR; j++) { const a = R[n][j], c = R[n][j + 1], T = pick(rowSeg[j]); T.push(a, c, a + off, a + off, c, c + off); } }       // étrave tronquée
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   { const uv = []; for (let k = 0; k < pos.length; k += 3) uv.push(pos[k] / 2.4, pos[k + 1] / 2.4); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); }
-  geo.setIndex(iA.concat(iS, iC)); geo.addGroup(0, iA.length, 0); geo.addGroup(iA.length, iS.length, 1); geo.addGroup(iA.length + iS.length, iC.length, 2); geo.computeVertexNormals();
-  const mS = M.hullTop.clone(); mS.color.set(C(0x1d2c3d)); const mC = M.hullTop.clone(); mC.color.set(C(0x3a4650)); M.under.color.set(C(0x7c2026));
-  [mS, mC].forEach(m => { m.clippingPlanes = M.hull.clippingPlanes; });
-  const hull = new THREE.Mesh(geo, [M.under, mS, mC]); hull.castShadow = hull.receiveShadow = true; g.add(hull);
+  geo.setIndex(iA.concat(iS, iC)); geo.addGroup(0, iA.length, 0); geo.addGroup(iA.length, iS.length + iC.length, 1); geo.computeVertexNormals();
+  const mS = M.hullTop.clone(); mS.color.set(C(hullGrey));
+  mS.clippingPlanes = M.hull.clippingPlanes;
+  const hull = new THREE.Mesh(geo, [M.under, mS]); hull.castShadow = hull.receiveShadow = true; g.add(hull);
   const inner = new THREE.Mesh(geo, M.inner); g.add(inner);
   // pont principal (tôle) — le revêtement en bois est ajouté plus loin
   PART('Pont principal (tôle)', 'Structure', 'main'); extrude(outlineLoop(0.04), Y_MAIN - 0.05, 0.05, M.deck, g);

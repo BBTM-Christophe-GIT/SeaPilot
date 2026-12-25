@@ -112,6 +112,8 @@ const apiSessionTests = new Set([
 // These integration tests use PL/pgSQL ASSERT rather than TAP output. Running
 // the whole mixed supabase/tests directory with pg_prove would reject them.
 const assertionTests = [
+  'home_vessel_roster_test.sql',
+  'home_vessel_equipment_test.sql',
   'regulatory_library_access_test.sql',
   'assignment_vessel_read_window_test.sql',
   'lifting_ratings_lengths_captains_test.sql',

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ExternalLink, RefreshCw, Settings2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { AppDialog } from '../../components/AppDialog';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
@@ -30,10 +30,11 @@ export function MaradPage() {
 }
 
 function MaradOverview({ client, previewMode }: { client: SupabaseClient; previewMode: boolean }) {
+  const [search] = useSearchParams();
   const [portal, setPortal] = useState(MARAD_PORTAL);
   const [directory, setDirectory] = useState<MaradDirectory | { status: 'loading' }>({ status: 'loading' });
   const [directoryAttempt, setDirectoryAttempt] = useState(0);
-  const [selectedVessel, setSelectedVessel] = useState('fleet');
+  const [requestedVessel, setSelectedVessel] = useState(() => search.get('vessel') || 'fleet');
   const [readings, setReadings] = useState<MaradVesselReadings>({});
   const [loadingVessel, setLoadingVessel] = useState<MaradVessel | null>(null);
   const [pendingVesselIds, setPendingVesselIds] = useState<number[]>([]);
@@ -76,6 +77,7 @@ function MaradOverview({ client, previewMode }: { client: SupabaseClient; previe
 
   const vessels = directory.status === 'ready' ? directory.vessels : [];
   const settings = directory.status === 'ready' ? directory.settings : undefined;
+  const selectedVessel = vessels.some(({ id }) => String(id) === requestedVessel) ? requestedVessel : 'fleet';
   const fleetView = selectedVessel === 'fleet';
   const visibleVessels = useMemo(() => (
     fleetView ? vessels : vessels.filter(({ id }) => String(id) === selectedVessel)

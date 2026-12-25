@@ -17,6 +17,7 @@ export type PerformanceProcessKey = 'humanResources' | 'purchases' | 'internalAu
 export type PerformanceTaskState = 'overdue' | 'unplanned' | 'in_progress' | 'planned';
 export interface ProcessPerformanceTask {
   id: string;
+  vesselIds?: number[];
   title: string;
   context: string;
   state: PerformanceTaskState;

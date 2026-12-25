@@ -14,6 +14,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { VesselCard } from './vessels/VesselCard';
+import type { MaintenanceNotice } from './homeMaintenance';
 import { Link } from 'react-router-dom';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { RoleKey } from '../permissions/roles';
@@ -291,6 +293,7 @@ export function ManagerHomeDashboard({ client, firstName, personId, roles, modul
   const [displayedMonth, setDisplayedMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1, 12));
   const [selectedFilter, setSelectedFilter] = useState<ManagerHomeFilter>('all');
   const [selectedVessel, setSelectedVessel] = useState('all');
+  const [maintenance, setMaintenance] = useState<MaintenanceNotice[]>([]);
   const [collapsedGroups, setCollapsedGroups] = useState<Partial<Record<ManagerHomeGroupKey, boolean>>>({});
 
   useEffect(() => {
@@ -346,7 +349,9 @@ export function ManagerHomeDashboard({ client, firstName, personId, roles, modul
         <time dateTime={todayKey}>{new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now)}</time>
       </header>
 
-      <ProcessPerformanceRadar client={client} moduleKeys={moduleKeys} personId={personId} roles={roles} allowLiveMarad={allowLiveMarad} />
+      <VesselCard key={JSON.stringify([personId, roleKey, moduleKey])} client={client} roles={roles} personId={personId}
+        moduleKeys={moduleKeys} items={items} loading={isLoading} incomplete={unavailableSources.length > 0} maintenance={maintenance} />
+      <ProcessPerformanceRadar client={client} moduleKeys={moduleKeys} personId={personId} roles={roles} allowLiveMarad={allowLiveMarad} onMaintenance={setMaintenance} />
 
       <section className="manager-home-workspace" aria-labelledby="manager-home-title">
         <header className="manager-home-summary">

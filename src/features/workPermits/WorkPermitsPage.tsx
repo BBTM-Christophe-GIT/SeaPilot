@@ -1,6 +1,6 @@
 import { Ambulance, CircleAlert, TriangleAlert, Archive, CheckCircle2, FilePenLine, FileText, Pause, Play, Plus, RefreshCw, Signature, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useOutletContext } from 'react-router-dom';
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { AppDialog } from '../../components/AppDialog';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
 import { fleetDisplayName, fleetIllustration } from '../fleet/fleetDisplay';
@@ -11,7 +11,9 @@ import '../lifting/liftingNavigation.css';
 import { WorkPermitEditor } from './WorkPermitEditor';
 import type { PlanSelection } from './vesselPlans';
 import { QhsePlan } from './QhsePlan';
-import { QhseEventEditor, eventLabels } from './QhseEventEditor';
+import { QhseEventEditor } from './QhseEventEditor';
+import { IncidentDetail } from '../home/vessels/incidents/IncidentDetail';
+import { appendIncidentUpdate, incidentLabels as eventLabels, treatmentLabels } from '../home/vessels/incidents/incidentQueries';
 import { WorkPermitsTimeline } from './WorkPermitsTimeline';
 import { workPermitChecklistById } from './workPermitChecklists';
 import { saveEvent, type EventKind, type QhseEventValues, deleteWorkPermit, loadWorkPermits, saveWorkPermit, transitionWorkPermit, type PermitValues, type WorkPermit, type PermitAction } from './workPermitQueries';
@@ -44,15 +46,27 @@ export function WorkPermitsPage() {
   const [confirmAction, setConfirmAction] = useState<'sign' | 'close'>();
   const [deleteTarget, setDeleteTarget] = useState<WorkPermit>();
   const [deleteError, setDeleteError] = useState('');
+  const [params] = useSearchParams();
   useEffect(() => {
     let active = true;
     void loadWorkPermits(client).then((snapshot) => {
-      if (active) setData(snapshot);
+      if (!active) return;
+      setData(snapshot);
+      if (!refresh && params.has('vessel')) {
+        const vesselId = Number(params.get('vessel'));
+        const choice = qhseLocationChoices(snapshot.locations).find(location => location.ids.includes(vesselId));
+        if (!choice) return;
+        const record = params.has('permit')
+          ? snapshot.permits.find(row => row.id === params.get('permit') && choice.ids.includes(row.vessel_id))
+          : snapshot.events?.find(row => row.id === params.get('incident') && choice.ids.includes(row.vessel_id));
+        setSiteId(choice.id);
+        setSelectedId(record?.id);
+      }
     }).catch((cause: unknown) => {
       if (active) setError(message(cause));
     });
     return () => { active = false; };
-  }, [client, refresh]);
+  }, [client, params, refresh]);
 
   useEffect(() => {
     if (editing || report) {
@@ -121,12 +135,23 @@ export function WorkPermitsPage() {
     setConfirmAction(undefined);
   }
 
-  async function recordEvent(fields: QhseEventValues) {
+  async function recordEvent(fields: QhseEventValues, media: File[]) {
     if (!choice) return;
     setBusy(true);
     setError('');
     try {
       const row = await saveEvent(client, choice.id, fields);
+      // The declaration already exists. On a partial transfer, select it and
+      // let the reporter retry only the missing files, never the declaration.
+      const failed: string[] = [];
+      for (const file of media) {
+        try {
+          await appendIncidentUpdate(client, row.id, 'media', undefined, file);
+        } catch {
+          failed.push(file.name);
+        }
+      }
+      if (failed.length) setError('Déclaration enregistrée. Ajoutez à nouveau ces fichiers dans le suivi — ' + failed.join(', '));
       setData((current) => current && {
         ...current,
         events: [row, ...(current.events ?? [])].sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at)),
@@ -276,12 +301,10 @@ export function WorkPermitsPage() {
               })}>Rechercher ce repère dans le registre LSA</Link>}
           </section>}
           {site && currentReport && <section className="sp-panel work-permits-panel" aria-label="Déclaration sélectionnée">
-            <div className="work-permits-heading">
-              <h2>{currentReport.title}</h2>
-              <strong>{eventLabels[currentReport.kind]}</strong>
-            </div>
-            <p>{site.name} · {currentReport.zone} · {dateTime.format(new Date(currentReport.occurred_at))}</p>
-            <p className="qhse-facts">{currentReport.description}</p>
+            <IncidentDetail key={refresh} client={client} incident={currentReport} roles={roles} siteName={site.name}
+              onChange={(updated) => setData((current) => current && {
+                ...current, events: current.events.map((row) => row.id === updated.id ? updated : row),
+              })} />
           </section>}
           {selected && !inForm && <section className="sp-panel work-permits-panel" aria-label="Permis sélectionné">
             <div className="work-permits-heading"><h2>{selected.title}</h2><strong>{statusLabel[selected.status]}</strong></div>
@@ -315,7 +338,7 @@ export function WorkPermitsPage() {
                 setConfirmAction(undefined);
               }}>{item.title}</button>
               <strong>{eventLabels[item.kind]}</strong>
-              <span>{item.zone} · {dateTime.format(new Date(item.occurred_at))}</span>
+              <span>{item.zone} · {dateTime.format(new Date(item.occurred_at))} · {treatmentLabels[item.treatment_status]}</span>
             </li>)}</ul> : <p>Aucune déclaration pour cette sélection.</p>}
           </section>}
           <section className="sp-panel work-permits-panel">

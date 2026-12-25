@@ -2,6 +2,16 @@
 
 Choisissez un navire ou un site. Cliquez sur le lieu de l’évènement dans la vue 3D, puis choisissez **Accident**, **Presque accident** ou **Situation dangereuse**. Saisissez l’intitulé, la date et l’heure de Paris et les faits observés. Précisez le lieu si nécessaire. Le registre affiche les déclarations du site par date décroissante et permet de les filtrer par type. Ces déclarations sont consultables sans étape de validation. Les droits de consultation et de saisie suivent les affectations du registre des permis et le périmètre de l’entreprise.
 
+## Suivi des déclarations · 3.170.0
+
+Appliquer `20261225200004_qhse_event_followup.sql` après `20261221084000_qhse_events_plans.sql` et avant de publier le client. Les anciennes déclarations démarrent au statut **Non traité**. Le registre conserve les déclarations soldées et leur historique. Seules les déclarations non soldées apparaissent sur la carte de l’accueil.
+
+Dans la fiche, choisir **Commentaire**, **Action corrective**, **Photo ou vidéo** ou **Preuve de traitement**. La date et l’auteur de chaque entrée sont enregistrés par le serveur. Seul un commentaire d’Administration, Direction ou Armement déclenche le statut **En cours**. Ces profils et le capitaine affecté au navire peuvent choisir **Solder**, puis confirmer. Les justificatifs restent facultatifs. Après clôture, la fiche et ses pièces restent disponibles en lecture seule.
+
+Les contrôles de périmètre restent ceux du registre des permis. Les RPC `qhse_event_followup` et `append_qhse_event_update` s’appuient sur le navire, la société active et l’affectation en cours. Les commentaires, actions et preuves sont conservés dans `qhse_event_updates`. Le serveur verrouille la déclaration pendant chaque écriture. Les fichiers restent dans le compartiment privé `qhse-event-files` avec une limite de 50 Mo par fichier. Les photos et vidéos acceptées sont JPEG, PNG, WebP, HEIC, HEIF, MP4, MOV et WebM. Pour les preuves, PDF, DOCX, XLSX et TXT sont aussi acceptés. En cas d’échec de transfert à la création, la déclaration reste enregistrée et les fichiers manquants peuvent être ajoutés depuis le suivi.
+
+Vérifier les droits et l’isolation avec `supabase/tests/qhse_work_permits_test.sql` puis le parcours de consultation, de commentaire, de preuve et de clôture avec `pnpm test src/features/home/vessels/incidents src/features/workPermits`.
+
 ## Localiser un évènement
 
 Les maquettes de Goury, Suroît et Landemer utilisent les géométries des fichiers de permis fournis. Le Rozel reprend le plan de sécurité 6103-1600 F, le plan général 6103-0000 F et le dossier de stabilité v4. L’Île de France reprend le plan d’ensemble 105 A du remorqueur de 22 m. Le quai du Havre est reconstitué à partir du visuel en perspective, avec des dimensions estimées. Il s’agit de vues de repérage. Les formes des apparaux, les aménagements et certaines hauteurs sont schématiques. Les plans de sécurité en vigueur à bord restent la référence.

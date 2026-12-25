@@ -523,6 +523,8 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
   const certificateParameter = Number(searchParams.get('certificate'));
   const linkedCertificateId = Number.isSafeInteger(certificateParameter) && certificateParameter > 0 ? certificateParameter : null;
   const openedCertificateLink = useRef<number | null>(null);
+  const linkedVesselId = Number(searchParams.get('vessel'));
+  const openedVesselLink = useRef<number | null>(null);
   const effectiveClient = client || outlet?.client || supabase;
   const effectiveRoles = roles || outlet?.roles || [];
   const manager = canManage(effectiveRoles);
@@ -723,6 +725,13 @@ export function FleetCertificatesPage({ client, roles, showFleetRegistry = false
     }
     setActiveTab(certificate ? 'preview' : 'findings');
   }, [applyVesselScope, certificates, isLoading, linkedCertificateId, unified]);
+  useEffect(() => {
+    if (isLoading || linkedCertificateId || !linkedVesselId || openedVesselLink.current === linkedVesselId) return;
+    const vessel = vessels.find(item => item.id === linkedVesselId);
+    if (!vessel) return;
+    openedVesselLink.current = linkedVesselId;
+    applyVesselScope(vessel.name, vessel.id);
+  }, [applyVesselScope, isLoading, linkedCertificateId, linkedVesselId, vessels]);
   const selectedCertificate = certificates.find((item) => item.id === selectedCertificateId) || null;
   const renewalPreview = renewalPreviewTarget?.client === effectiveClient && renewalPreviewTarget.certificateId === selectedCertificateId
     ? renewalPreviewTarget : null;

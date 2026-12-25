@@ -23,14 +23,14 @@ const vessels = [
   { id: 3, name: 'Zéphyr', lengthOverall: '34,1' },
 ];
 
-function renderMarad({ urls = [vesselLink], previewMode = false }: { urls?: string[]; previewMode?: boolean } = {}) {
+function renderMarad({ urls = [vesselLink], previewMode = false, search = '' }: { urls?: string[]; previewMode?: boolean; search?: string } = {}) {
   const abortSignal = vi.fn().mockResolvedValue({ data: urls.map((url) => ({ url })), error: null });
   const from = vi.fn().mockReturnValue({ select: () => ({ or: () => ({ abortSignal }) }) });
   const getSession = vi.fn().mockResolvedValue({ data: { session: { access_token: 'fixture-token' } }, error: null });
   const client = { from, auth: { getSession } };
 
   render(
-    <MemoryRouter initialEntries={['/modules/marad']}>
+    <MemoryRouter initialEntries={['/modules/marad' + search]}>
       <Routes>
         <Route element={<Outlet context={{ client, previewMode, userId: 'fixture-user' }} />}>
           <Route path="/modules/marad" element={<MaradPage />} />
@@ -80,6 +80,13 @@ afterEach(() => {
 });
 
 describe('MaradPage', () => {
+  it.each([['2', '2'], ['77', 'fleet']])('opens a home link only within the visible vessel directory (%s)', async (id, expected) => {
+    const liveRequests = stubReadings({});
+    renderMarad({ search: '?vessel=' + id });
+    expect(await screen.findByRole('combobox', { name: 'Navire' })).toHaveValue(expected);
+    expect(liveRequests).toHaveBeenCalledTimes(1);
+  });
+
   it('shows stored history before a live read, using the visibly selected vessel scope', async () => {
     const user = userEvent.setup();
     const liveRequests = stubReadings({});

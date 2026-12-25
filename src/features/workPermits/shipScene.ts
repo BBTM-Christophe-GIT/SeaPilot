@@ -49,7 +49,8 @@ function deckOf(levels: Deck[], key: string, y: number) {
     ?? levels[levels.length - 1];
 }
 
-export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onPick: (hit: ShipHit) => void, onMiss: () => void) {
+export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onPick: (hit: ShipHit) => void, onMiss: () => void,
+  positionLabels?: (elements: HTMLElement[], width: number, height: number) => void) {
   const ship = model.buildShip();
   const levels = [...model.levels].sort((a, b) => b.y - a.y);
   const scene = new THREE.Scene();
@@ -93,6 +94,7 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
       element.style.left = (pos.x + 1) * 50 + '%';
       element.style.top = (1 - pos.y) * 50 + '%';
     }
+    if (positionLabels) positionLabels(markers.map(marker => marker.element), canvas.clientWidth, canvas.clientHeight);
   }
   function render() {
     if (!frame) frame = requestAnimationFrame(paint);
@@ -102,7 +104,8 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
     const quay = model.quay;
     const direction = top ? new THREE.Vector3(0, 1, .001)
       : quay ? new THREE.Vector3(-.65, .68, 1)
-      : active ? new THREE.Vector3(.26, 1.65, 1) : new THREE.Vector3(.58, .62, 1);
+      : active ? new THREE.Vector3(.26, 1.65, 1)
+      : model.overviewDirection ? new THREE.Vector3(...model.overviewDirection) : new THREE.Vector3(.58, .62, 1);
     // Cadre la coupe autour du pont visible, sans réserver d’espace pour la mâture masquée.
     if (active && !quay) target.y = active.y;
     const height = quay ? size.z + size.y + 1.5 : active ? size.z + size.x * .22 + 2 : size.y * .92 + size.x * .16;
@@ -167,6 +170,17 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
   canvas.addEventListener('pointerup', pointerUp);
   return {
     pickAt, view,
+    framePoint(hit: ShipHit, distance: number) {
+      const deck = levels.find(d => '3d-' + d.key === hit.key);
+      if (!deck) return;
+      const { x, y, z } = shipPosition(hit.point, deck, hit.height);
+      controls.target.set(x, y, z);
+      const direction = /^(Hélice$|Safran|Mèche de safran|Tuyère|Arbre d’hélice)/i.test(hit.name)
+        ? new THREE.Vector3(-.62, .08, 1) : new THREE.Vector3(.2, 1.4, 1);
+      camera.position.copy(controls.target).addScaledVector(direction.normalize(), distance);
+      controls.update();
+      render();
+    },
     setEquipment(objects: LsaObject[], isPlacing: boolean) {
       placing = isPlacing;
       layer.update(objects);

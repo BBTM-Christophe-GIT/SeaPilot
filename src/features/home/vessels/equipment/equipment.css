@@ -1,0 +1,61 @@
+.home-equipment,
+.home-equipment label,
+.home-equipment__group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-space-2);
+  font-size: var(--sp-subtitle-size);
+  overflow-wrap: anywhere;
+}
+
+.home-equipment label,
+.home-equipment__group {
+  gap: var(--sp-space-1);
+  font-weight: 600;
+}
+
+.home-equipment :is(select, input:not([hidden])) {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-control-radius);
+  padding-inline: var(--sp-space-2);
+  min-height: var(--sp-control-height);
+  width: 100%;
+  font: inherit;
+  font-weight: 400;
+  color: var(--sp-text);
+}
+
+.home-equipment :is(a, button, select, input):focus-visible {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: 2px;
+}
+
+.home-equipment a {
+  color: var(--sp-primary);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-space-1);
+  min-height: var(--sp-control-height);
+}
+
+.home-equipment small,
+.home-equipment [role="status"] { color: var(--sp-muted); }
+.home-equipment [role="status"]:empty { display: none; }
+.home-equipment .is-due { color: var(--sp-warning); }
+.home-equipment .is-expired,
+.home-equipment [role="alert"] { color: var(--sp-danger); }
+
+.home-equipment__group {
+  border-top: 1px solid var(--sp-border);
+  padding-block-start: var(--sp-space-2);
+}
+
+.home-equipment__group .sp-button {
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+}
+
+.home-equipment__group svg { flex: none; }

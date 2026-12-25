@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { combineMaradMaintenance, MARAD_MAINTENANCE_WEIGHTS, type MaradSnapshot } from '../marad/maradData';
 import { fetchMaradDirectory, fetchMaradSnapshot, maradSnapshotRetryAt } from '../marad/maradQueries';
 import type { ProcessPerformance } from './processPerformance';
@@ -19,6 +19,35 @@ interface SessionReadings {
   enabledIds: ReadonlySet<number> | null;
   readings: ReadonlyMap<number, MaradSnapshot | null>;
   scopes: ReadonlyMap<string, ScopeRead>;
+}
+
+export interface MaintenanceNotice {
+  vesselId: number;
+  title: string;
+  detail: string;
+  danger: boolean;
+  to: string;
+}
+
+// The home API provides counters only. Preserve that granularity and use
+// the authorized vessel as the target rather than guessing an equipment ID.
+function maintenanceNotices({ vesselId, jobs, parts }: MaradSnapshot): MaintenanceNotice[] {
+  const notices: MaintenanceNotice[] = [];
+  const to = `/modules/marad?vessel=${vesselId}`;
+  if (jobs.status === 'ready') {
+    const { overdue, criticalOverdue, aboutToExpire } = jobs.summary;
+    if (overdue) notices.push({ vesselId, to, title: 'Maintenance en retard', danger: true,
+      detail: `${overdue} tâche${overdue > 1 ? 's' : ''} · ${criticalOverdue} critique${criticalOverdue > 1 ? 's' : ''}` });
+    if (aboutToExpire) notices.push({ vesselId, to, title: 'Maintenance à prévoir', danger: false,
+      detail: `${aboutToExpire} échéance${aboutToExpire > 1 ? 's proches' : ' proche'}` });
+  }
+  if (parts.status === 'ready') {
+    const { outOfStock, belowMinimum, criticalShortages } = parts.summary;
+    if (outOfStock || belowMinimum || criticalShortages) notices.push({ vesselId, to, title: 'Stock de pièces',
+      danger: Boolean(outOfStock || criticalShortages),
+      detail: `${outOfStock} en rupture · ${belowMinimum} sous le minimum · ${criticalShortages} critique${criticalShortages > 1 ? 's' : ''}` });
+  }
+  return notices;
 }
 
 interface Pause {
@@ -44,7 +73,8 @@ function settled(readings: ReadonlyMap<number, MaradSnapshot | null>, id: number
   return reading === null || (reading !== undefined && reading.jobs.status !== 'rate_limited' && reading.parts.status !== 'rate_limited');
 }
 
-export function useHomeMaintenance(client: SupabaseClient | undefined, vesselIds: number[]) {
+export function useHomeMaintenance(client: SupabaseClient | undefined, vesselIds: number[], catalogue: number[] = vesselIds,
+  onMaintenance?: (notices: MaintenanceNotice[]) => void) {
   const [session, setSession] = useState<SessionReadings>();
   const [pause, setPause] = useState<Pause>();
   const pendingRequest = useRef<AbortController>(null);
@@ -58,6 +88,20 @@ export function useHomeMaintenance(client: SupabaseClient | undefined, vesselIds
   const result = scopedIds.length && scope?.status !== 'unavailable' ? combineMaradMaintenance(declared, scopedIds.length) : null;
   const loading = scope?.status === 'loading' && !scope.signal.aborted;
   const requiredResume = scope?.status === 'rate_limited' && (!current || !enabledIds || scopedIds.some((id) => !settled(current.readings, id)));
+
+  // The vessel card uses the whole authorized catalogue, independent of the
+  // current radar selection. Reuse readings without changing the request budget.
+  const catalogueKey = catalogue.join(',');
+  const readings = current?.readings;
+  useLayoutEffect(() => {
+    if (!onMaintenance) return;
+    const notices = catalogueKey && readings ? catalogueKey.split(',').flatMap(key => {
+      const snapshot = readings.get(Number(key));
+      return snapshot?.vesselId === Number(key) ? maintenanceNotices(snapshot) : [];
+    }) : [];
+    onMaintenance(notices);
+  }, [catalogueKey, onMaintenance, readings]);
+  useLayoutEffect(() => () => { onMaintenance?.([]); }, [onMaintenance]);
 
   async function load(automatic = false) {
     if (!client || !scopeKey || pendingRequest.current || (pause && (automatic || pause.retryAt > Date.now()))) return;

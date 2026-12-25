@@ -29,7 +29,7 @@ const stations: Station[] = [
 type Builder = ReturnType<typeof shipBuilder>;
 
 function structure({ hull, strip, select, bar, ring, box, cylinder, lettering }: Builder) {
-  hull(stations, 1.83, 0x35485a, 0x778490);
+  hull(stations, 1.83, 0x778490);
   select('hull', 'Défense de poussage');
   for (const side of sides) {
     bar(p.rubber, [18.8, 1.52, side * 0.23], [18.96, 3.55, side * 0.23], 0.24);
@@ -47,7 +47,7 @@ function structure({ hull, strip, select, bar, ring, box, cylinder, lettering }:
     const cap: Point[] = stations.map(([x, w, , y], i) =>
       [x + Math.max(0, 1.15 - x) * 0.52, y + (x < 9.7 ? 0.83 : 1.11), (w - (i === 0 ? 0.27 : 0.11)) * side]);
     const base: Point[] = edge.map(([x, y, z], i) => [x, y + (i > 3 && i < 10 ? 0.21 : 0), z]);
-    strip(0x465a6e, base, cap);
+    strip(p.topside, base, cap);
     for (let i = 1; i < cap.length; i++) {
       bar(p.dark, cap[i - 1], cap[i], 0.054);
       bar(p.rubber, edge[i - 1], edge[i], i < 10 ? 0.129 : 0.055);

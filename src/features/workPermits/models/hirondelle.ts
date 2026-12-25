@@ -7,7 +7,7 @@ import { mirror, paint as p, shipBuilder, sideName, sides, type Point, type Stat
 // views in the BBTM sheet. Cross sections and heights are visual estimates.
 export const levels = [{ key: 'main', label: 'Pont principal', y: 1.94, cut: 6.5 }];
 const orange = 0xe54c18;
-const waist = 0x82919c;
+const waterline = 0.88; // Visual estimate just below the stern platform.
 const sections: Station[] = [
   [0.86, 1.67, 0.19, 1.87], [1.32, 1.77, 0.11, 1.88], [3.4, 1.82, 0, 1.9],
   [5.26, 1.82, 0, 1.93], [6.8, 1.81, 0.03, 1.97], [8, 1.73, 0.09, 2.03],
@@ -16,20 +16,14 @@ const sections: Station[] = [
 ];
 type Builder = ReturnType<typeof shipBuilder>;
 
-function hullAndCollar({ select, strip, bar, box, plate, lettering }: Builder) {
+function hullAndCollar({ select, hullPlating, strip, bar, box, plate, lettering }: Builder) {
   for (const s of sides) {
     // The two chines run up to the narrow stem below the broad pushing face.
     const line = (height: number, width: number): Point[] => sections.map(([x, w, k, h]) =>
       [x, k + height * (h - k), w * s * width]);
     const keel = line(0, 0), bottom = line(0.27, 0.77), chine = line(0.55, 0.93), edge = line(1, 1);
     select('hull', 'Coque');
-    strip(0x46525b, keel, bottom);
-    strip(0x616d77, bottom, chine);
-    strip(waist, chine, edge);
-    for (const i of [0, sections.length - 1]) {
-      const curve = [keel[i], bottom[i], chine[i], edge[i]];
-      strip(waist, curve, curve.map(([x, y]) => [x, y, 0]));
-    }
+    hullPlating(waterline, [keel, bottom, chine, edge]);
     select('main', 'Pont principal');
     strip(p.silver, edge, line(1, 0));
     select('hull', 'Défense périphérique ' + sideName(s));

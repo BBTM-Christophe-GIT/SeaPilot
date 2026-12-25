@@ -13,6 +13,10 @@ Le dossier historique indique des creux de 3,70 m au pont principal et 5,90 m au
 
 ### Ponts et apparaux du GOURY
 
+- La tonture, l’entrée d’eau et la voûte arrière suivent le profil du plan 568-10-06 B. Le pont supérieur rejoint le gaillard sans marche. La lisse s’évase au-dessus du pont. La photo BBTM de face situe l’ancre dans l’axe, au-dessus des chaumards.
+- L’échappée est représentée par le panneau carré à tribord du guindeau sur la plage avant, avec son échelle sur la coupe du pont principal. Les détails et la couleur orange du capot sont indicatifs.
+- Sous la voûte, la tuyère est translucide pour distinguer les quatre pales de l’hélice. Le safran, sa mèche et le talon de quille restent visibles. Les proportions de ces apparaux sont des approximations graphiques.
+
 - Les six bouées sont fixées à la lisse par des attaches courtes. Le générateur de supports ne leur ajoute plus de pieds. Les anneaux restent au même emplacement.
 - Sur la coupe passerelle, le plan place la façade de la timonerie à environ 20,5 m de la poupe et le garde-corps à 22 m. Le recul de la façade et des consoles dégage une coursive continue sous la casquette, entre bâbord et tribord.
 - Sur le profil et le pont supérieur, les embases du portique jaune se trouvent à environ 3,4 m de la poupe. La traverse se décale vers l’arrière à 3,1 m et la poulie à 2,4 m. Le bras supérieur s’incline vers l’avant. Les abscisses sont déduites du plan à partir du tableau arrière et de la longueur hors tout.
