@@ -294,7 +294,8 @@ async function chooseTransit() {
 
 async function confirmSignatureReview() {
   const confirm = await screen.findByRole('button', { name: 'Confirmer et signer' });
-  expect(confirm).toBeEnabled();
+  // Saving the draught can refresh the captain's assignment after the review opens.
+  await waitFor(() => expect(confirm).toBeEnabled());
   fireEvent.click(confirm);
 }
 
@@ -1220,9 +1221,18 @@ describe('Copernicus UKC in authenticated operation forms', () => {
     vi.mocked(signSeaOperation).mockImplementation(async () => ({ ...stored, status: 'signed', canEdit: false, signedBy: captainAccount.id, signedAt: new Date().toISOString() }));
     renderAccount(captainAccount, record, 1, plannedMissions()); await openRecord(record); await decisionStep();
     await waitFor(() => expect(footerQueries().getByRole('button', { name: 'Signer la décision NO GO' })).toBeEnabled());
+    const assignment = deferred<SeaOperationPlanningContext>();
+    const date = draft.planning!.date;
+    vi.mocked(fetchSeaOperationPlanning).mockImplementation(async (_client, requested) =>
+      requested === date ? assignment.promise : { date: requested, choices: [] });
     fireEvent.click(footerQueries().getByRole('button', { name: 'Signer la décision NO GO' }));
+    const confirm = await screen.findByRole('button', { name: 'Confirmer et signer' });
+    await waitFor(() => expect(confirm).toBeDisabled());
+    fireEvent.click(confirm);
+    expect(signSeaOperation).not.toHaveBeenCalled();
+    await act(async () => { assignment.resolve({ date, choices: plannedMissions(date) }); });
     await confirmSignatureReview();
-    await waitFor(() => expect(signSeaOperation).toHaveBeenCalled());
+    await waitFor(() => expect(signSeaOperation).toHaveBeenCalledTimes(1));
     expect(stored.draft.waypoints[0]).not.toHaveProperty('ukcForecast'); expect(stored.draft.decision).toBe('NO_GO');
   });
 });
