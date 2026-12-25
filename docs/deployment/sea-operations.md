@@ -619,6 +619,13 @@ vérifie la prochaine échéance et la dernière publiée sur 200 positions
 synthétiques au large. Il contrôle le vent, la houle, la mer totale et les
 horaires, sans compte ni écriture en base.
 
+Après intégration sur la branche principale, le workflow GitHub Actions
+`meteo-france.yml` exécute ce contrôle chaque jour à 06 h 17 UTC. Il peut aussi
+être lancé manuellement. Un échec est visible dans Actions, sans bloquer la
+suite de tests hors ligne. Cette vérification porte sur la disponibilité et
+le décodage du modèle. La précision des prévisions exige une comparaison
+distincte avec les observations en mer.
+
 Les champs `WIND` / `DWI` fournissent le vent moyen à 10 m en nœuds et degrés de
 provenance. La houle utilise `SHS` / `MPS` / `MDS` (GRIB2 `10/0/8`, `10/0/9`,
 `10/0/7`). La mer totale utilise `10/0/3`, `10/0/15` et `10/0/14` pour la Hs,
