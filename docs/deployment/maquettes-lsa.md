@@ -5,9 +5,13 @@
 Ouvrir [la galerie de démonstration](/modules/lsa?preview=1&modeles=1) sur l’environnement de prévisualisation. Dans le registre courant, **Modèles 3D** ouvre le même catalogue et les navires accessibles. BR71 est exclu des maquettes. Les données de démonstration sont fictives et les déplacements disparaissent au rechargement.
 
 1. Parcourir les 37 modèles avec les flèches. Tourner, zoomer et réinitialiser la vue. Choisir **Navires**, changer d’unité et de pont et vérifier la silhouette de chaque navire. Sur le GOURY, sélectionner une plaque de caisse sous le pont principal pour lire son nom.
-2. Fermer la galerie. Sur une ligne, utiliser **Modèle 3D** puis **Voir sur le navire**. Sur LE ROZEL, choisir l’un des sept extincteurs de la fiche collective. Le sélecteur conserve le même appareil à l’ouverture du plan.
+2. Fermer la galerie. Sur une ligne, vérifier la vue de trois quarts et l’identifiant juste dessous. Ouvrir la miniature au clavier puis choisir **Voir sur le navire**. Le raccourci **Voir en 3D** se trouve aussi à gauche de **Mettre à jour**. Sur LE ROZEL, choisir l’un des sept extincteurs de la fiche collective. Le sélecteur conserve le même appareil à l’ouverture du plan.
 3. Avec le profil administrateur, déplacer l’objet et vérifier sa position à l’aide du bouton de centrage avant d’enregistrer. Annuler puis reprendre. Après enregistrement, rouvrir le plan puis retirer la position manuelle pour rétablir les indications du plan. La procédure complète figure dans [Évènements QHSE et permis](./qhse-work-permits.md).
 4. Vérifier l’accès en lecture avec les profils distincts Marin et Capitaine. Vérifier aussi le refus d’écriture côté serveur, le repli textuel sans WebGL et la disponibilité du plan quand le registre est inaccessible.
+
+## Miniatures du registre · 3.169.14
+
+La liste charge une planche WebP commune, sans lancer de moteur 3D par ligne. Après un changement des modèles ou de leur ordre, exécuter `pnpm exec node scripts/lsa/generate-thumbnails.mjs` avec Chromium Playwright installé. Vérifier les 37 modèles et le symbole de matériel non identifié avant de livrer la planche.
 
 ## Corrections après la revue de bord
 

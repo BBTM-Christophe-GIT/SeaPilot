@@ -2,7 +2,7 @@ import { deferred } from './workingTimeTestHelpers';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchWorkingTimePhasesRecommendation, type WorkingTimePhaseInput } from './workingTimeQueries';
 import { WorkingTimeEntryBoard } from './WorkingTimeEntryBoard';
@@ -258,6 +258,37 @@ describe('WorkingTimeEntryBoard', () => {
     cells[12].focus();
     await user.keyboard('{Enter}');
     expect(screen.getByText('06:00–06:30')).toBeInTheDocument();
+  });
+
+  it('keeps a drag started as soon as the day becomes editable when adding a second shift', async () => {
+    const onSubmit = vi.fn();
+    const onGesture = vi.fn();
+    function OpeningDay({ ready }: { ready: boolean }) {
+      // Start on the freshly enabled grid before React flushes the previous passive effects.
+      useLayoutEffect(() => {
+        if (ready) screen.getAllByRole('gridcell')[22].dispatchEvent(pointerEvent('pointerdown'));
+      }, [ready]);
+      return <Harness canEdit={ready} planningContextLoading={!ready} initialEnd="08:00"
+        onSubmit={onSubmit} saveDraft onTimelineGestureChange={onGesture} />;
+    }
+
+    const { rerender } = render(<OpeningDay ready={false} />);
+    rerender(<OpeningDay ready />);
+    expect(onGesture).toHaveBeenLastCalledWith(true);
+    const cells = screen.getAllByRole('gridcell');
+    fireEvent(cells[24], pointerEvent('pointerup'));
+    expect(screen.getByText('11:00–12:30')).toBeInTheDocument();
+    fireEvent(cells[30], pointerEvent('pointerdown'));
+    fireEvent(cells[36], pointerEvent('pointerup'));
+    expect(onGesture.mock.calls).toEqual([[true], [false], [true], [false]]);
+    expect(screen.getByRole('meter', { name: 'Amplitude prévue' })).toHaveAttribute('aria-valuetext', '7 h 30');
+    const save = screen.getByRole('button', { name: 'Enregistrer le brouillon' });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith([
+      { startsAt: '2026-08-03T11:00', endsAt: '2026-08-03T12:30' },
+      { startsAt: '2026-08-03T15:00', endsAt: '2026-08-03T18:30' },
+    ], 'save-draft');
   });
 
   it('selects a continuous interval by pointer drag', () => {

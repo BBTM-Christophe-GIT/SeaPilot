@@ -1,6 +1,7 @@
 import { BadgeCheck, Cog, Compass, Droplets, Ruler, UsersRound, Wrench, type LucideIcon } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { FleetCapacitySectionDetails } from './FleetCapacitySections';
+import { fleetFuelCapacityHint } from './fleetDisplay';
 import { FleetFuelDetails } from './FleetFuelFields';
 import { fleetMainFuelCapacityLiters } from './fleetFuel';
 import { getFleetLayoutSections, hasFleetFieldValue, type FleetLayout, type FleetLayoutField } from './fleetLayout';
@@ -63,11 +64,13 @@ export function FleetVesselOverview({ vessel, compact = false, plans, gear, layo
 
   const sections = getFleetLayoutSections(vessel, layout);
   const capacitySections = (vessel.capacitySections ?? []).filter(section => !compact || section.tanks.length > 0);
-  const hasFuel = !compact || fleetMainFuelCapacityLiters(vessel) !== null || vessel.dailyFuelTankCapacityLiters != null;
+  const capacityLiters = fleetMainFuelCapacityLiters(vessel);
+  const capacityHint = fleetFuelCapacityHint(vessel.id, vessel.name, capacityLiters);
+  const hasFuel = !compact || capacityLiters !== null || capacityHint !== null || vessel.dailyFuelTankCapacityLiters != null;
   const details = sections.map(section => {
     const fields = section.fields.flatMap(field => {
       if (field.id === 'fuelCapacity' && hasFuel) {
-        return [{ ...field, content: <FleetFuelDetails filledOnly={compact} hideHeading vessel={vessel} /> }];
+        return [{ ...field, content: <FleetFuelDetails filledOnly={compact} hideHeading vessel={vessel} capacityHint={capacityHint} /> }];
       }
       if (field.id === 'otherCapacities' && capacitySections.length) {
         return [{ ...field, content: <FleetCapacitySectionDetails sections={capacitySections} /> }];

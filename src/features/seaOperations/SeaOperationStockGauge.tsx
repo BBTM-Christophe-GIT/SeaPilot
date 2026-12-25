@@ -6,6 +6,7 @@ import './seaOperationStockGauge.css';
 type StockGaugeProps = {
   fuelLiters: number | null;
   capacityLiters: number | null;
+  capacityHint?: string | null;
   fill: number | null;
   level: 'unknown' | 'critical' | 'warning' | 'normal';
   volumeUnit?: FuelVolumeUnit;
@@ -14,7 +15,7 @@ type StockGaugeProps = {
 const percent = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 1 });
 const gaugeVolume = (liters: number, unit?: FuelVolumeUnit) => formatFuelVolume(liters, unit ?? (liters > 1000 ? 'm³' : 'L'));
 
-export function SeaOperationStockGauge({ fuelLiters, capacityLiters, fill, level, volumeUnit }: StockGaugeProps) {
+export function SeaOperationStockGauge({ fuelLiters, capacityLiters, capacityHint, fill, level, volumeUnit }: StockGaugeProps) {
   const position = fill === null ? undefined : Math.min(Math.max(fill, 0), 1) * 100;
   const current = fuelLiters === null ? 'Non renseigné' : gaugeVolume(fuelLiters, volumeUnit);
   const capacity = capacityLiters === null ? null : gaugeVolume(capacityLiters, volumeUnit);
@@ -37,6 +38,6 @@ export function SeaOperationStockGauge({ fuelLiters, capacityLiters, fill, level
         <span className="so-stock-gauge-marker" />
       </>}
     </div>
-    <small className="so-stock-gauge-capacity">{capacity === null ? 'Capacité à renseigner' : <>Capacité <strong>{capacity}</strong></>}</small>
+    <small className="so-stock-gauge-capacity">Capacité {capacity !== null ? <strong>{capacity}</strong> : capacityHint ?? 'à renseigner'}</small>
   </div>;
 }

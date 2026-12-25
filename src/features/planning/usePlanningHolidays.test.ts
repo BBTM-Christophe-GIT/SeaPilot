@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLANNING_HOLIDAY_PERMISSIONS } from './planningHolidayPermissions';
-import { usePlanningOfficeHolidays } from './usePlanningOfficeHolidays';
+import { usePlanningHolidays } from './usePlanningHolidays';
 
 const days = [{ date: '2026-12-25' }];
 const permissions = { ...DEFAULT_PLANNING_HOLIDAY_PERMISSIONS, allowed: true };
@@ -10,12 +10,12 @@ const loaded = (enabled: boolean) => ({ data: { ...permissions, enabled }, error
 
 function mount(rpc: ReturnType<typeof vi.fn>, preview = false) {
   const client = { rpc } as unknown as SupabaseClient;
-  return renderHook((id: string) => usePlanningOfficeHolidays(client, id, ['marin'], preview, days, []), {
+  return renderHook((id: string) => usePlanningHolidays(client, id, ['marin'], preview, days), {
     initialProps: 'first',
   });
 }
 
-describe('Personal office holiday display', () => {
+describe('Personal holiday display', () => {
   it('scopes the selection to the account even with one shared client and a late write response', async () => {
     let finish!: () => void;
     const pending = new Promise(resolve => { finish = () => resolve({ data: false, error: null }); });

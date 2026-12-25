@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { Fuel } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { AppDialog } from '../../components/AppDialog';
-import { compareFleetAssets } from '../fleet/fleetDisplay';
+import { compareFleetAssets, fleetFuelCapacityHint } from '../fleet/fleetDisplay';
 import { landemerTankVolumeLiters } from './seaOperationConsumption';
 import {
   SeaOperationFuelTankGauge, SeaOperationTankDisplayUnits, SeaOperationTankGroups, tankStabilityActionLabel, type OpenTankStability,
@@ -100,7 +100,8 @@ function initialDrafts(configuration: Configuration) {
   }));
 }
 
-function TankEntry({ field, vesselId, displayUnit, readOnly, saving, onOpenStability, onChange }: {
+function TankEntry({ field, vesselId, capacityHint, displayUnit, readOnly, saving, onOpenStability, onChange }: {
+  capacityHint?: string | null;
   field: TankField; vesselId: number; displayUnit: FuelTankDisplayUnit; readOnly: boolean; saving: boolean;
   onOpenStability?: (trigger: HTMLButtonElement) => void; onChange: (draft: Draft) => void;
 }) {
@@ -124,7 +125,8 @@ function TankEntry({ field, vesselId, displayUnit, readOnly, saving, onOpenStabi
           {displayUnit === 'm' && (displayHeight !== null ? <small>{height ? 'Hauteur relevée' : 'Hauteur calculée selon le barème'}</small>
             : liters !== null && <small>Hauteur indisponible</small>)}
           <small>{displayUnit === 'm' ? formatFuelTankHeightLimit(vesselId, field)
-            : capacityLiters === null ? 'Capacité non renseignée' : `sur ${formatFuelVolume(capacityLiters, volumeUnit)}`}</small>
+            : capacityLiters !== null ? `sur ${formatFuelVolume(capacityLiters, volumeUnit)}`
+              : capacityHint ? `Capacité indicative · ${capacityHint}` : 'Capacité non renseignée'}</small>
         </div>
       </div>
       <div className="so-soutes-tank-fields">
@@ -354,6 +356,7 @@ export function SeaOperationFuelTanksDialog({ client, vessels, preferredVesselId
             {!canEdit && <p className="so-help">Ce relevé est en consultation selon vos droits sur le navire.</p>}
             <fieldset className="so-soutes-layout" aria-label="Niveaux des soutes">
               <SeaOperationTankGroups tanks={fields} heading="h3" renderTank={field => <TankEntry field={field} vesselId={current.configuration.vesselId} displayUnit={displayUnit}
+                capacityHint={field.key === 'main-1' && vessel ? fleetFuelCapacityHint(vessel.vesselId, vessel.vesselName, vessel.capacityLiters) : null}
                 readOnly={saving || selectionChanged || !canEdit} saving={saving}
                 onOpenStability={onOpenTankStability && vesselId !== undefined ? (trigger) => onOpenTankStability(vesselId, field, trigger) : undefined}
                 onChange={draft => {

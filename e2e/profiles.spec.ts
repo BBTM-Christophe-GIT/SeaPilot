@@ -756,6 +756,19 @@ for (const profile of profiles) {
       if (isMobile) await page.reload();
       const { grid: emptyGrid } = await openWorkingTimeDay(page, isMobile ? 5 : 4);
       await expect(emptyGrid).toHaveAttribute('aria-readonly', 'false');
+      // Start immediately after permissions load. Keep the existing keyboard save
+      // independent of the two temporary mouse or touch selections.
+      for (const hour of ['11:00', '15:00']) {
+        const cell = emptyGrid.getByRole('gridcell', { name: new RegExp('^' + hour + ', repos') });
+        if (isMobile) await cell.tap();
+        else await cell.click();
+      }
+      await expect(emptyGrid.getByRole('gridcell', { name: /période à enregistrer/ })).toHaveCount(2);
+      await expect(liveMeter).toHaveAttribute('aria-valuetext', '4 h 30');
+      await board.getByRole('button', { name: 'Retirer la période 2', exact: true }).click();
+      await expect(liveMeter).toHaveAttribute('aria-valuetext', '0 h 30');
+      await board.getByRole('button', { name: 'Retirer la période 1', exact: true }).click();
+      await expect(emptyGrid.getByRole('gridcell', { name: /période à enregistrer/ })).toHaveCount(0);
       await emptyGrid.getByRole('gridcell', { name: /^08:00, repos/ }).press('Shift+ArrowRight');
       await expect(liveMeter).toHaveAttribute('aria-valuetext', '1 h 00');
       await emptyGrid.getByRole('gridcell', { name: /^08:30, repos, sélectionné/ }).press('Enter');

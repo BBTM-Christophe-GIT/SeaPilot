@@ -642,7 +642,7 @@ function createClient(options: {
 }
 
 describe('PlanningPage cockpit', () => {
-  it('shows named holidays only for offices and keeps the assignment on a holiday', async () => {
+  it('marks every row of a holiday column across views and preserves mission and status selection', async () => {
     const user = userEvent.setup();
     const office = { ...vesselRow, name: 'Armement - Cherbourg', asset_kind: 'office' };
     const { client } = createClient({
@@ -652,7 +652,9 @@ describe('PlanningPage cockpit', () => {
         { ...assignmentOverviewRow, id: 101, vessel_name: secondVesselRow.name, vessel_id: secondVesselRow.id,
           starts_on: '2026-05-01', ends_on: '2026-05-10' },
       ],
-      days: [], periods: [], projects: [],
+      days: [], periods: [],
+      projects: [{ ...planningProjectRow, primary_vessel_name: secondVesselRow.name,
+        primary_vessel_id: secondVesselRow.id, starts_on: '2026-07-14', ends_on: '2026-07-15' }],
     });
     const { container } = render(<PlanningPage client={client as never} roles={['admin']} />);
     const button = await screen.findByRole('button', { name: 'Jours fériés', pressed: false });
@@ -660,28 +662,45 @@ describe('PlanningPage cockpit', () => {
     const july = '[data-holiday-date="2026-07-14"]';
     const may = '[data-holiday-date="2026-05-08"]';
     expect(container.querySelector(july)).toBeNull();
-    const getPaul = () => Array.from(container.querySelectorAll('.is-crew')).find(
-      row => row.querySelector('.planning-row-label')?.textContent?.includes('Paul DURAND') && row.querySelector(july),
-    )!;
+    const expectHolidayColumn = () => {
+      const rows = container.querySelectorAll('.planning-timeline-row');
+      expect(rows.length).toBeGreaterThan(0);
+      const markers = container.querySelectorAll(`.planning-timeline-row > ${july}`);
+      expect(markers).toHaveLength(rows.length);
+      expect(new Set([...markers].map(marker => marker.parentElement)).size).toBe(rows.length);
+      for (const marker of markers) {
+        expect(marker).toHaveClass('planning-holiday-cell');
+        expect(marker).toHaveAttribute('aria-hidden', 'true');
+        expect(marker).toBeEmptyDOMElement();
+      }
+      expect(container.querySelector('[data-holiday-date="2026-07-15"]')).toBeNull();
+      expect(screen.getAllByText('Fête nationale')).toHaveLength(1);
+    };
     await user.click(button);
     expect(button).toHaveAttribute('aria-pressed', 'true');
-    expect(container.querySelectorAll(`.is-fleet > ${july}`)).toHaveLength(1);
-    expect(container.querySelector(`.is-fleet > ${july}`)).toBeEmptyDOMElement();
+    expectHolidayColumn();
+    expect(container.querySelector(`[data-vessel="SUROIT"] > ${july}`)).toBeInTheDocument();
+    expect(container.querySelector(`[data-vessel="Armement - Cherbourg"] > ${july}`)).toBeInTheDocument();
+    expect(container.querySelector(`.is-fleet-board > ${july}`)).toBeInTheDocument();
     const header = screen.getByRole('img', { name: 'Jour férié · Fête nationale · 14/07/2026' });
     expect(header.parentElement).toContainElement(screen.getByText('Statut collectif', { selector: '.planning-band-heading' }));
-    expect(screen.getAllByText('Fête nationale')).toHaveLength(1);
-    expect(getPaul().querySelector(july)).toHaveClass('planning-office-holiday');
-    expect(getPaul().querySelector(july)).toBeEmptyDOMElement();
-    expect(getPaul().querySelector('.planning-crew-bar')).toBeVisible();
+    const mission = screen.getByRole('button', { name: /Transit Transit Cherbourg/ });
+    await user.click(mission);
+    expect(mission).toHaveClass('is-selected');
+    const status = container.querySelector<HTMLButtonElement>('.is-crew .planning-crew-bar')!;
+    await user.click(status);
+    expect(status).toHaveClass('is-selected');
     await user.click(screen.getByRole('tab', { name: 'Équipages' }));
-    expect(getPaul().querySelector(may)).toBeNull();
-    expect(getPaul().querySelector(july)).toHaveAttribute('aria-hidden', 'true');
-    expect(screen.getByText('Fête nationale').closest('.planning-calendar-days')).toBeInTheDocument();
+    expectHolidayColumn();
+    expect(container.querySelector(`.is-crew > ${may}`)).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Projet' }));
+    expectHolidayColumn();
+    expect(container.querySelector(`.is-projects-only > ${july}`)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Transit Transit Cherbourg/ })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Jours fériés', pressed: true }));
     expect(container.querySelector('[data-holiday-date]')).toBeNull();
     expect(screen.queryByText('Fête nationale')).toBeNull();
-    await user.click(screen.getByRole('tab', { name: 'Projet' }));
-    expect(screen.queryByRole('button', { name: 'Jours fériés' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Transit Transit Cherbourg/ })).toBeVisible();
   });
 
   it('restores both states of the holiday button on reopening without writing on load', async () => {
@@ -718,10 +737,11 @@ describe('PlanningPage cockpit', () => {
 
   it('hides the holiday control for a disabled profile', async () => {
     const { client, rpc } = createClient({ holidayButton: false, holidaysEnabled: true });
-    render(<PlanningPage client={client as never} roles={['admin', 'marin']} />);
+    const { container } = render(<PlanningPage client={client as never} roles={['admin', 'marin']} />);
     await screen.findByRole('button', { name: 'Replier COTENTIN' });
     expect(rpc).toHaveBeenCalledWith('planning_holiday_permissions');
     expect(screen.queryByRole('button', { name: 'Jours fériés' })).toBeNull();
+    expect(container.querySelector('[data-holiday-date]')).toBeNull();
   });
 
   it.each(['admin', 'direction'] as const)('lets %s toggle contract departures in both personnel views', async (role) => {

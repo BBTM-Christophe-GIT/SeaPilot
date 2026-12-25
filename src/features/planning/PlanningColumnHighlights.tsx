@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { PlanningOfficeHolidayContext } from './usePlanningOfficeHolidays';
+import { PlanningHolidayContext } from './usePlanningHolidays';
 import { AppDialog } from '../../components/AppDialog';
 import type { PlanningCollectiveBand } from './planningCollectiveStatus';
 import { formatPlanningDate } from './planningDates';
@@ -28,7 +28,8 @@ export function PlanningColumnHighlights({ days, today, label, children, collect
   const [selectedDates, setSelectedDates] = useState<ReadonlySet<string>>(() => new Set());
   const drag = useRef<{ start: number; selected: boolean } | null>(null);
   const suppressClick = useRef(false);
-  const holidays = useContext(PlanningOfficeHolidayContext)?.dates ?? [];
+  const holidays = useContext(PlanningHolidayContext)?.dates ?? [];
+  const holidayDates = new Set(holidays.map(({ date }) => date));
 
   useEffect(() => {
     const finish = () => { drag.current = null; };
@@ -80,7 +81,7 @@ export function PlanningColumnHighlights({ days, today, label, children, collect
   const fills = bands.map(({ start, span }) => {
     const left = `calc(${start - 1} * var(--planning-day-width))`;
     const right = `calc(${start - 1 + span} * var(--planning-day-width))`;
-    return `linear-gradient(to right, transparent ${left}, var(--planning-band-color) ${left} ${right}, transparent ${right})`;
+    return `linear-gradient(to right, transparent ${left}, var(--planning-band-background) ${left} ${right}, transparent ${right})`;
   });
 
   return <div className={`planning-column-highlights${hasLabels ? ' has-band-heading' : ''}${bands.length ? ' has-collective-bands' : ''}`} style={{
@@ -92,7 +93,7 @@ export function PlanningColumnHighlights({ days, today, label, children, collect
       {days.map((day, index) => <button
         aria-label={`Surligner la colonne du ${formatPlanningDate(day.date)}`}
         aria-pressed={selectedDates.has(day.date)}
-        className={`planning-day-heading${day.isWeekend ? ' is-weekend' : ''}${day.date === today ? ' is-today' : ''}${selectedDates.has(day.date) ? ' is-highlighted' : ''}`}
+        className={`planning-day-heading${holidayDates.has(day.date) ? ' is-holiday' : ''}${day.isWeekend ? ' is-weekend' : ''}${day.date === today ? ' is-today' : ''}${selectedDates.has(day.date) ? ' is-highlighted' : ''}`}
         key={day.date}
         onClick={(event) => {
           if (event.detail === 0 || !suppressClick.current) toggle(day.date);

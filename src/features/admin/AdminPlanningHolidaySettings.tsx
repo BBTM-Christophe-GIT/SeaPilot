@@ -50,7 +50,7 @@ export function AdminPlanningHolidaySettings({ client, previewMode }: { client: 
       <header>
         <h2 id="admin-holidays-title">Jours fériés</h2>
         <p className="admin-section-description" id="admin-holidays-help">
-          Choisissez les profils de cette société qui peuvent afficher les jours fériés français sur les cases des bureaux.
+          Choisissez les profils de cette société qui peuvent afficher les jours fériés français sur toutes les lignes du planning.
           Chaque utilisateur peut activer ou désactiver l’affichage dans son planning. Son choix est conservé après déconnexion.
         </p>
       </header>

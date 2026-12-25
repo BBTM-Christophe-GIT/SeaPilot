@@ -15,7 +15,7 @@ async function showAutonomy(row: SeaOperationFleetFuelLevel) {
   const rpc = vi.fn().mockResolvedValue({ data: { years: [], months, costSource: 'dpr' }, error: null });
   render(<SeaOperationFleetFuel client={{ rpc } as unknown as SupabaseClient} historyRefresh={0} rows={[row]} error={undefined}
     reload={vi.fn()} averages={new Map()} onRetryAverages={vi.fn()} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Détails carburant · LANDEMER' }));
+  fireEvent.click(screen.getByRole('button', { name: `Détails carburant · ${row.vesselName}` }));
   await screen.findByText('Aucune consommation renseignée pour cette année.');
   const autonomy = within(screen.getByRole('region', { name: 'Autonomie estimée' }));
   return {
@@ -25,6 +25,15 @@ async function showAutonomy(row: SeaOperationFleetFuelLevel) {
 }
 
 describe('fleet autonomy by navigation profile', () => {
+  it('affiche l’estimation de HOLENN EUSA sans inventer de jauge ni modifier le stock', async () => {
+    await showAutonomy({ ...vessel, vesselId: 5, vesselName: 'HOLENN EUSA', capacityLiters: null, fuelLiters: 60 });
+    const stock = within(screen.getByRole('region', { name: 'Soutes' }));
+    expect(stock.getByText(/env\. 120 L/)).toBeVisible();
+    expect(stock.getByText('60 L')).toBeVisible();
+    expect(stock.queryByRole('meter')).toBeNull();
+    expect(stock.queryByText(/%/)).toBeNull();
+  });
+
   it('calculates independent distance and duration from each observed speed and fuel rate', async () => {
     const { normal, towing } = await showAutonomy({ ...vessel, navigationProfiles: {
       normal: { speedKnots: 8.54, litersPerNm: 20, sampleCount: 3 }, towing: { speedKnots: 5, litersPerNm: 42.5, sampleCount: 2 },

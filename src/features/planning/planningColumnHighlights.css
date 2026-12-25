@@ -41,7 +41,9 @@
   content: '';
   position: absolute;
   inset: 0 0 0 var(--planning-label-width);
-  z-index: 25;
+  /* The manual highlight follows the holiday background in DOM order,
+     underneath collective statuses, assignments and missions. */
+  z-index: 0;
   background-image: var(--planning-column-highlight, none);
   pointer-events: none;
 }

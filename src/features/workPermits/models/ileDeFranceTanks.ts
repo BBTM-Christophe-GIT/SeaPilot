@@ -2,9 +2,8 @@ import type { VesselTank } from './vesselTanks';
 
 const manual = 'Manuel p. 89 (impr. 83) · 166 PL 24 B';
 const spill = 'Maximum au débordement, à ne pas utiliser comme objectif de remplissage.';
-const aft = spill + ' Le plan 105 AV et la fiche SeaPilot regroupent l’arrière en un seul poste de 5 150 L.';
 const day = 'Encastrée dans la soute arrière. Le manuel répète les chiffres des soutes avant. Capacité à confirmer.';
-const heater = 'Le plan indique 150 L par ballon Thermor et la fiche technique 200 L. Capacité à confirmer.';
+const heater = 'Capacité du ballon Thermor à confirmer à bord.';
 const lubrication = 'Tableau des graissages p. 1';
 const cooling = 'Plan 166 PL 44 · expertise p. 115';
 
@@ -14,24 +13,22 @@ export const ileDeFranceTanks: VesselTank[] = [
   {
     code: 'GO1', use: 'Soute à gazole avant tribord', fluid: 'fuel', deck: 'below',
     litres: 3600, page: manual, at: [10.23, 1.58, 2.81],
-    box: [10.23, 0.37, 2.81, 6.2, 1.17, 0.62],
-    note: spill + ' Le plan 105 AV et la fiche SeaPilot indiquent 3 430 L à tribord.',
+    box: [10.23, 0.37, 2.81, 6.2, 1.17, 0.62], note: spill,
   },
   {
     code: 'GO2', use: 'Soute à gazole avant bâbord', fluid: 'fuel', deck: 'below',
     litres: 3580, page: manual, at: [10.23, 1.58, -2.81],
-    box: [10.23, 0.37, -2.81, 6.2, 1.17, 0.62],
-    note: spill + ' Le plan 105 AV et la fiche SeaPilot indiquent 3 430 L à bâbord.',
+    box: [10.23, 0.37, -2.81, 6.2, 1.17, 0.62], note: spill,
   },
   {
     code: 'GO3', plate: 'G3', use: 'Soute à gazole arrière tribord', fluid: 'fuel', deck: 'below',
     litres: 1843, page: manual, at: [6.39, 1.73, 2.77],
-    box: [6.365, 0.37, 2.77, 0.53, 1.32, 0.72], note: aft,
+    box: [6.365, 0.37, 2.77, 0.53, 1.32, 0.72], note: spill,
   },
   {
     code: 'GO4', plate: 'G4', use: 'Soute à gazole arrière bâbord', fluid: 'fuel', deck: 'below',
     litres: 1843, page: manual, at: [6.39, 1.73, -2.77],
-    box: [6.365, 0.37, -2.77, 0.53, 1.32, 0.72], note: aft,
+    box: [6.365, 0.37, -2.77, 0.53, 1.32, 0.72], note: spill,
   },
   {
     code: 'CJ1', plate: 'J1', use: 'Gazole journalier bâbord', fluid: 'fuel', deck: 'below',

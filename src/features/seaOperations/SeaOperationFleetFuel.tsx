@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { BarChart3, ChevronDown, ClipboardList, Droplets, Fuel, Gauge, Ship, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useId, useState } from 'react';
-import { compareFleetAssets, fleetIllustration, normalizeFleetName } from '../fleet/fleetDisplay';
+import { compareFleetAssets, fleetFuelCapacityHint, fleetIllustration, normalizeFleetName } from '../fleet/fleetDisplay';
 import { fleetConsumptionScale, SeaOperationVesselConsumption } from './SeaOperationFleetConsumption';
 import { SeaOperationFleetFuelHistory } from './SeaOperationFleetFuelHistory';
 import { SeaOperationTankDisplayUnits, type OpenTankStability } from './SeaOperationFuelTankVisual';
@@ -107,7 +107,8 @@ function FuelDetails({ client, vessel, averages, averagesError, scale, onRetryAv
   return <>
     <section className="so-fuel-card-metric" aria-label="Soutes">
       <h3><span><ClipboardList size={16} aria-hidden="true" /></span>Soutes</h3>
-      <SeaOperationStockGauge fuelLiters={fuelLiters} capacityLiters={capacityLiters} fill={fill} level={level} volumeUnit={selectedVolumeUnit} />
+      <SeaOperationStockGauge fuelLiters={fuelLiters} capacityLiters={capacityLiters} fill={fill} level={level} volumeUnit={selectedVolumeUnit}
+        capacityHint={fleetFuelCapacityHint(vessel.vesselId, vessel.vesselName, capacityLiters)} />
       {source && (baselineDate || measuredAt) && <small className="so-fuel-stock-source">{sourceLabel}{' · '}{baselineDate
         ? <time dateTime={baselineDate}>{referenceDate.format(new Date(`${baselineDate}T12:00:00Z`))}</time>
         : measuredAt && <time dateTime={measuredAt}>{measuredDate.format(new Date(measuredAt))}</time>}</small>}

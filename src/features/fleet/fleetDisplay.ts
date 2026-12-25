@@ -18,6 +18,11 @@ export function fleetCatalogName(name: string): string {
   return normalizeFleetName(name).replace(/^L['’] *(?=ILE DE FRANCE$)/, '');
 }
 
+// Manuel Delavergne p. 5. Cette indication reste du texte, sans effet sur la jauge ou le stock.
+export function fleetFuelCapacityHint(id: number, name: string, capacityLiters: number | null): string | null {
+  return capacityLiters === null && id === 5 && fleetCatalogName(name) === 'HOLENN EUSA' ? 'env. 120 L' : null;
+}
+
 // Fallbacks for imported records without dimensions. Source: BBTM fleet brochures.
 // A length entered in the vessel record always takes precedence.
 const BBTM_LENGTHS: Record<string, number> = {

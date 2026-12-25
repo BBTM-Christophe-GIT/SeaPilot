@@ -1,6 +1,6 @@
 import { formatPlanningCrewBalance, type PlanningCrewBalanceDays } from './planningCrewBalance';
 import { PlanningTrainingCells, type TrainingSelection } from './PlanningTrainingCells';
-import { PlanningOfficeHolidayCells } from './PlanningOfficeHolidayCells';
+import { PlanningHolidayCells } from './PlanningHolidayCells';
 import { planningTrainingLayout } from './planningTrainingLayout';
 import { AlertTriangle, CalendarCheck2, CalendarOff, ChevronDown, ChevronRight, FileText, FileWarning, Flag, Plus, Trash2, UserRoundPlus } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
@@ -552,7 +552,7 @@ function PlanningFleetTimelineRowContent({
         };
         return <button {...shared} key={day.date} />;
       })}
-      {!projectsOnly && <PlanningOfficeHolidayCells vesselId={lane.vesselId} vessel={lane.vessel} gridRow={backgroundGridRow} />}
+      <PlanningHolidayCells />
       {movePreview ? (() => {
         const placement = dateGridPlacement(movePreview.startsOn, movePreview.endsOn, days);
         return placement ? (
@@ -812,7 +812,7 @@ function PlanningFleetBoardTimelineRowContent({
           style={{ gridColumn: index + 2, gridRow: 1 }}
         />
       ))}
-      <PlanningOfficeHolidayCells vesselId={vesselId} vessel={vessel} />
+      <PlanningHolidayCells />
     </div>
   );
 }
@@ -1106,10 +1106,7 @@ function PlanningCrewTimelineRowContent({
             >{emptySelected ? <span aria-hidden="true" className={`planning-empty-cell-marker ${armementCell ? 'is-armement' : 'is-default'} is-${planningStatusTone(emptySelectedCell?.status || emptyCell?.status || 'En Mer')}`} /> : null}</button>
           : <span {...shared} aria-hidden="true" key={day.date} />;
       })}
-      <PlanningOfficeHolidayCells
-        vesselId={lane.vesselId ?? null} vessel={lane.vessel} contexts={contextsByDate}
-        events={lane.trainingSourceEvents ?? lane.events}
-      />
+      <PlanningHolidayCells />
       {movePreview ? (() => {
         const placement = dateGridPlacement(movePreview.startsOn, movePreview.endsOn, days);
         return placement ? <span aria-hidden="true" className="planning-move-preview is-crew" style={{ gridColumn: `${placement.start + 1} / span ${placement.span}`, gridRow: 1 }} /> : null;
