@@ -28,7 +28,7 @@ Depuis le registre, choisir **Voir en 3D** sur la fiche ou **Repères 3D** dans 
 
 Depuis Évènements QHSE, sélectionner un objet de la maquette puis **Rechercher ce repère dans le registre LSA**. Le lien transporte le navire, la coupe et le libellé public de l’objet 3D. Il n’embarque ni note, ni identité, ni numéro de série. Il est proposé si le module LSA est visible. Le registre ne consulte que les navires et fiches retournés par les droits LSA existants. Un navire inaccessible ou un libellé sans correspondance ne déclenche aucune ouverture de fiche.
 
-Les rapprochements de `src/features/lsa/lsaLocations.ts` sont recalculés à chaque chargement de l’inventaire. Ils ne modifient ni fiches, ni numérotation, ni historiques. Un changement de désignation ou de note peut rendre un lien caduc. Les fiches sans preuve restent dans l’inventaire. Les repères ont trois niveaux de précision.
+Les rapprochements de `src/features/lsa/lsaLocations.ts` sont recalculés à chaque chargement de l’inventaire. Ils ne modifient ni fiches, ni numérotation, ni historiques. Une note inconnue ou en contradiction avec la désignation suspend le rapprochement. Les fiches sans preuve restent dans l’inventaire. Les repères ont trois niveaux de précision.
 
 - **Équipement**. Une seule fiche concorde avec le matériel et le local. Les doublons sont écartés. Le point suit le volume de la maquette après le positionnement des supports.
 - **Zone**. Seul le local est documenté. Le point indique une zone et ne crée aucun matériel dans la scène.

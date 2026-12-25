@@ -32,7 +32,7 @@ export function LsaPlanDialog({ vessel, items, locations, initial, onClose, onOp
 
   return <AppDialog size="xl" title={'Repères LSA · ' + vessel} onClose={onClose}
     footer={<><button type="button" className="secondary-button" onClick={onClose}>Fermer</button>
-      <button type="button" className="primary-button" onClick={() => onOpenItem(item.id)}>Voir la fiche</button></>}>
+      <button type="button" className="primary-button" disabled={!!message} onClick={() => onOpenItem(item.id)}>Voir la fiche</button></>}>
     <div className="lsa-plan">
       <label>Matériel du registre
         <select value={item.id} onChange={event => select(Number(event.target.value), 0)}>
@@ -51,10 +51,10 @@ export function LsaPlanDialog({ vessel, items, locations, initial, onClose, onOp
         {location.note && <p>{location.note}</p>}
         {name === 'LANDEMER' && location.targets.some(target => /Extincteur/.test(focusName(target)) || 'zone' in target) &&
           <p>Sept appareils figurent au plan. Vérifiez toute différence d’inventaire ou de local avec le bord.</p>}
-        {message && <p>{message}</p>}
+        {message && <p>{message} <button type="button" className="secondary-button" onClick={() => setMessage('')}>Garder la sélection précédente</button></p>}
       </div>
       <VesselPlan name={vessel} focus={focus} pins={[]} zones={[]} onInspect={(hit) => {
-        if (samePart(focus, hit)) { setMessage(''); return; }
+        if (hit.key === '3d-' + focus.deck && hit.name === focusName(focus)) { setMessage(''); return; }
         for (const [id, match] of locations) {
           const index = match.targets.findIndex(t => samePart(t, hit));
           if (index >= 0) { select(id, index); return; }
@@ -62,7 +62,7 @@ export function LsaPlanDialog({ vessel, items, locations, initial, onClose, onOp
         setMessage(hit.name + ' · Aucune fiche LSA associée à cette sélection.');
       }} />
       <small>Plan de sécurité {lsaPlans.get(name)} · Le registre et le plan peuvent décrire des quantités différentes. Vérifiez la dotation à bord.</small>
-      {related.length > 1 && <div className="lsa-plan-related">
+      {!message && related.length > 1 && <div className="lsa-plan-related">
         <strong>Fiches associées à ce repère ({related.length})</strong>
         {related.map(row => <button key={row.id} type="button" className="secondary-button"
           onClick={() => onOpenItem(row.id)}>{row.document_title || row.title} · #{row.id}</button>)}

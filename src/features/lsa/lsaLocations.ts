@@ -27,8 +27,20 @@ export const samePart = (target: ShipFocus, hit: Pick<ShipHit, 'key' | 'name'>) 
 // Only explicit room indications are used. An assignee, an inventory number or
 // a sequence of serial numbers never determines a side or an individual slot.
 function gouryStorage(kind: string, note: string) {
-  if (!['brassiere solas', 'combinaison d immersion', 'lampe flash'].includes(kind)) return;
-  const place = note.match(/^(?:gilet (?:(?:avec|sans) )?lampe|combinaison(?: d essais)?|lampe flash (?:gilet|combinaison survie)|brassiere|combinaison (?:de )?survie) (passerelle|cabine capitaine|cabine tribord|cabine babord|carre)$/)?.[1];
+  const [, description, place] = note.match(/^(.+) (passerelle|cabine capitaine|cabine tribord|cabine babord|carre)$/) ?? [];
+  if (!description) return;
+  switch (kind) {
+    case 'brassiere solas':
+      if (!/^(?:gilet (?:(?:avec|sans) )?lampe|brassiere)$/.test(description)) return;
+      break;
+    case 'combinaison d immersion':
+      if (!/^combinaison(?: d essais| (?:de )?survie)?$/.test(description)) return;
+      break;
+    case 'lampe flash':
+      if (!/^(?:lampe flash (?:gilet|combinaison survie)|brassiere|combinaison (?:de )?survie)$/.test(description)) return;
+      break;
+    default: return;
+  }
   switch (place) {
     case 'passerelle':
       if (kind === 'lampe flash') return single(area('wh', 'Timonerie', 19.8, -1.35));
@@ -69,6 +81,16 @@ export const lsaPlans = new Map([
 ]);
 
 function matchLocation(vessel: string, kind: string, note: string, model: string): LsaLocation | undefined {
+  // A plan alone cannot resolve an unrecognised inventory note. Accept only
+  // documented descriptions or non-spatial battery and contents information.
+  if (note && kind !== 'extincteurs') {
+    if (vessel === 'GOURY' && ['brassiere solas', 'combinaison d immersion', 'lampe flash'].includes(kind)) {
+      return gouryStorage(kind, note);
+    }
+    const battery = kind === 'epirb' && /^(?:(?:cat1 class 2 )?batt(?:erie)?(?: exp)? \d{1,2} \d{2,4}|date de validite de la pile)$/.test(note);
+    const kit = kind === 'equipement pompier' && note === 'equipement de pompier complet casque gant veste pantalon bottes cagoule ligne de vie';
+    if (!battery && !kit) return;
+  }
   switch (vessel) {
     case 'GOURY':
       switch (kind) {
@@ -80,8 +102,8 @@ function matchLocation(vessel: string, kind: string, note: string, model: string
         case 'feu a main':
         case 'fumigene flottant': return group([part('wh', 'Fusées à main ×6 et fumigènes ×2'), ...gouryRafts], pyrotechnicsNote);
         case 'feu a retournement': return group(['bâbord', 'tribord'].map(side => part('shelter', 'Bouée de sauvetage avec lampe (pont supérieur ' + side + ')')));
-        default: return gouryStorage(kind, note);
       }
+      break;
     case 'LANDEMER':
       switch (kind) {
         case 'extincteurs': return landemerExtinguisher(model, note);

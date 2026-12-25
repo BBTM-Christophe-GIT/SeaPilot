@@ -521,7 +521,7 @@ describe('raw billing workspace integration', () => {
     render(panel(project, false));
     await ready();
     await openRaw(user);
-    expect(screen.getByLabelText('Désignation, ligne 1')).toHaveValue('Ligne conservée');
+    expect(await screen.findByLabelText('Désignation, ligne 1')).toHaveValue('Ligne conservée');
     for (const name of ['Date, ligne 1', 'Désignation, ligne 1', 'Prix unitaire HT, ligne 1', 'Quantité, ligne 1', 'Choisir dans le catalogue, ligne 1']) {
       expect(screen.getByLabelText(name)).toBeDisabled();
     }

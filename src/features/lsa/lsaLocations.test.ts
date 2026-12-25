@@ -63,6 +63,16 @@ describe('Correspondances LSA documentées', () => {
     expect(rafts.get(0)?.targets).toHaveLength(2);
     expect(rafts.get(0)).toEqual(rafts.get(1));
   });
+  it('écarte les indications contradictoires, y compris pour un appareil unique au plan', () => {
+    expect(map('GOURY', [
+      ['Combinaison d’immersion', 'Gilet + lampe (passerelle)'],
+      ['Brassière SOLAS', 'Combinaison cabine tribord'],
+      ['Lampe flash', 'Gilet sans lampe (carré)'],
+      ['EPIRB', 'Déplacée à terre'], ['SART', 'En atelier'], ['Feu à main', 'Débarqué'],
+    ]).size).toBe(0);
+    expect(map('LANDEMER', [['EPIRB', 'Batterie Exp : 06/2030']]).get(0)?.scope).toBe('equipment');
+    expect(map('LE ROZEL', [['EPIRB', 'Batterie Exp : 06/2030, en atelier']]).size).toBe(0);
+  });
   it('ne déplace pas les extincteurs du plan pour satisfaire deux fiches divergentes', () => {
     const markers = map('LANDEMER', [['Extincteurs', 'Extincteur machine', 'Poudre 6kg'], ['Extincteurs', 'Extincteur cuisine', 'Poudre 6kg']]);
     expect([...markers.values()].map(item => item.scope)).toEqual(['room', 'room']);
