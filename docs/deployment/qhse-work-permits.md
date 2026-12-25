@@ -10,7 +10,7 @@ Dans la fiche, choisir **Commentaire**, **Action corrective**, **Photo ou vidéo
 
 Les contrôles de périmètre restent ceux du registre des permis. Les RPC `qhse_event_followup` et `append_qhse_event_update` s’appuient sur le navire, la société active et l’affectation en cours. Les commentaires, actions et preuves sont conservés dans `qhse_event_updates`. Le serveur verrouille la déclaration pendant chaque écriture. Les fichiers restent dans le compartiment privé `qhse-event-files` avec une limite de 50 Mo par fichier. Les photos et vidéos acceptées sont JPEG, PNG, WebP, HEIC, HEIF, MP4, MOV et WebM. Pour les preuves, PDF, DOCX, XLSX et TXT sont aussi acceptés. En cas d’échec de transfert à la création, la déclaration reste enregistrée et les fichiers manquants peuvent être ajoutés depuis le suivi.
 
-Vérifier les droits et l’isolation avec `supabase/tests/qhse_work_permits_test.sql` puis le parcours de consultation, de commentaire, de preuve et de clôture avec `pnpm test src/features/home/vessels/incidents src/features/workPermits`.
+Appliquer également `20261225200849_qhse_event_file_gateway.sql` pour la compatibilité avec la passerelle documentaire. Vérifier les droits et l’isolation avec `supabase/tests/qhse_work_permits_test.sql` et `supabase/tests/hr_document_captain_upload_test.sql`, puis le parcours de consultation, de commentaire, de preuve et de clôture avec `pnpm test src/features/home/vessels/incidents src/features/workPermits`.
 
 ## Localiser un évènement
 

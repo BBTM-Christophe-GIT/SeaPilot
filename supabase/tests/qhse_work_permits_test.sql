@@ -377,6 +377,8 @@ select is((public.qhse_event_followup(current_setting('test.near_miss')::uuid)->
   'An assigned captain can close the incident');
 select is(public.append_qhse_event_update(current_setting('test.near_miss')::uuid,'closed')->>'treatment_status',
   'closed', 'Closure requires no proof');
+select ok(document_blob_private.storage_allowed('read', 'qhse-event-files', current_setting('test.media_path')),
+  'The document gateway can evaluate the linked media policy without an object id');
 select is((select count(*) from storage.objects where name = current_setting('test.media_path')), 1::bigint,
   'A crew member can retrieve registered evidence');
 select set_config('request.jwt.claim.sub', (select actor::text from permit_test_actors where label = 'armement'), true);
@@ -420,6 +422,8 @@ select is((select count(*) from public.qhse_events), 0::bigint, 'No access witho
 select is((select count(*) from public.qhse_event_updates), 0::bigint, 'No history outside confirmed assignment');
 select throws_ok($q$select public.append_qhse_event_update(current_setting('test.accident')::uuid,'comment','Stale')$q$,
   '42501', null, 'A provisional assignment cannot comment on an incident');
+select ok(not document_blob_private.storage_allowed('read', 'qhse-event-files', current_setting('test.media_path')),
+  'The document gateway cannot disclose media outside the current assignment');
 select is((select count(*) from storage.objects where name = current_setting('test.media_path')), 0::bigint,
   'No evidence outside confirmed assignment');
 select set_config('request.jwt.claim.sub', (select actor::text from permit_test_actors where label = 'foreign-admin'), true);

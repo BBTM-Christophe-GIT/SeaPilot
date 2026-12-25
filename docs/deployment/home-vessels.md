@@ -2,7 +2,7 @@
 
 ## Déploiement et accès
 
-Avant de publier le client, appliquer les migrations `20261225195958_home_vessel_roster.sql`, `20261225200004_qhse_event_followup.sql` et `20261225200012_home_vessel_equipment.sql` dans cet ordre.
+Avant de publier le client, appliquer les migrations `20261225195958_home_vessel_roster.sql`, `20261225200004_qhse_event_followup.sql`, `20261225200012_home_vessel_equipment.sql` et `20261225200849_qhse_event_file_gateway.sql` dans cet ordre. La dernière rend la lecture des médias compatible avec la passerelle documentaire qui évalue les droits à partir du chemin du fichier.
 
 Au-dessus de **Pilotage des processus**, les profils Administrateur, Direction et Armement voient les navires actifs de leur entreprise. Les autres profils voient uniquement les navires auxquels le planning confirme leur affectation à l’heure de consultation. Sans affectation active, la liste reste vide. BR71 est exclue de l’accueil.
 
