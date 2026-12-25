@@ -19,7 +19,9 @@ export function locateShipFocus(meshes: THREE.Mesh[], levels: Deck[], focus: Shi
   const mesh = meshes.find(node => node.userData.part?.deck === level.key && node.userData.part.name === focus.part
     && (!lamp || node.geometry.type === 'CylinderGeometry'));
   if (!mesh) return;
-  const { x, y, z } = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
+  // Le centre d’une caisse peut se trouver sous un plancher. Sa plaque
+  // reste visible et sélectionnable sur la coupe du pont correspondant.
+  const { x, y, z } = mesh.userData.part.labelAnchor ?? new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
   return { name: focus.part, key, point: planPoint(x, z), height: y };
 }
 import type { ExclusionZone, PlanPoint } from './workPermitQueries';

@@ -20,21 +20,35 @@ Le dossier historique indique des creux de 3,70 m au pont principal et 5,90 m au
 
 ### Caisses du GOURY
 
-Dans « Sous pont principal », sélectionner la plaque de la caisse pour lire son identification. Les codes 30 et 40 sont reportés sur les caillebotis, au-dessus des caisses situées sous la cale. La journalière se sélectionne sur le pont principal. Les codes P, S et C désignent respectivement bâbord, tribord et l’axe.
+Dans la galerie 3D du registre LSA, ouvrir **Localiser les 18 caisses du GOURY**. La sélection d’une ligne affiche la plaque sur la coupe correspondante. Sur la maquette, les plaques 30 et 40 se trouvent au-dessus du plancher de cale. Seule la journalière 80-P se trouve sur le pont principal. Les codes P, S et C désignent bâbord, tribord et l’axe.
 
-| Fiche navire GOURY · relevé des capacités | Repères sur le plan | Gasoil par caisse |
-|---|---|---:|
-| Caisse 1 | 25-P | 13 280 L |
-| Caisse 2 | 20-S | 16 790 L |
-| Caisses 3 et 4 | 30-P et 30-S | 11 980 L |
-| Caisses 5 et 6 | 40-P et 40-S | 13 040 L |
-| Caisses 7 et 8 | 60-P et 60-S | 11 750 L |
-| Caisses 9 et 10 | 70-P et 70-S | 6 210 L |
-| Journalière | 80-P | 2 380 L |
+L’[inspection eCMID du 26 mai 2026](https://bbtm668.sharepoint.com/sites/QHSE/Certificats%20Flotte%20BBTM/GRY%20-%20eCMID.pdf?web=1), p. 21, § 7.1, identifie le livret COPREXMA du 12 avril 2018 comme livret approuvé à bord. L’empreinte du PDF de 122 pages correspond au dossier utilisé par « Soutes » pour les extraits de jaugeage. Les capacités ci-dessous sont celles de la colonne *Volume (m³)* à 100 %, sans assiette ni gîte, multipliées par 1 000. La page 44 donne des masses en tonnes.
 
-Le relevé des capacités de la fiche est repris dans la maquette. La somme nominale des dix caisses atteint 116 030 L, ou 118 410 L avec la journalière. La fiche donne séparément une capacité globale de 110 m³. L’écart reste à clarifier avec le bord. La maquette ne déduit aucune quantité utilisable de ces valeurs et ne modifie aucun calcul de consommation.
+| Affectation | Repère | Litres par caisse | Pages du livret, dans l’ordre |
+|---|---|---:|---|
+| Gasoil, caisse 1 | 25-P | 13 280 | 47 |
+| Gasoil, caisse 2 | 20-S | 16 790 | 46 |
+| Gasoil, caisses 3 et 4 | 30-P et 30-S | 11 980 | 50 et 49 |
+| Gasoil, caisses 5 et 6 | 40-P et 40-S | 13 040 | 52 et 51 |
+| Gasoil, caisses 7 et 8 | 60-P et 60-S | 11 750 | 57 et 56 |
+| Gasoil, caisses 9 et 10 | 70-P et 70-S | 6 210 | 61 et 60 |
+| Gasoil, journalière | 80-P | 2 380 | 62 |
+| Eau douce machine | 50-P | 8 090 | 54 |
+| Eau douce machine | 50-S | 7 920 | 53 |
+| Pic avant, usage à confirmer | 10-C | 10 150 | 45 |
+| Eaux usées | 28-P | 3 510 | 48 |
+| Huile hydraulique en service | 55-S | 2 770 | 55 |
+| Réserve d’huile hydraulique | 65-P | 1 830 | 59 |
+| Réserve d’huile de lubrification moteur | 65-S | 1 830 | 58 |
 
-Le [plan de sécurité, vue sous pont principal](https://drive.google.com/file/d/1-fAWNTUOdOvxbUr1gjok4zUcLh4rtCbp/view?usp=drivesdk) distingue 25-P, 20-S et les eaux usées 28-P. La seconde 25-S de l’ancienne maquette faisait doublon. Le plan donne 50-P et 50-S pour l’eau douce de la machine, et 10-C pour l’eau douce du pic avant. Le [dossier de stabilité historique](https://drive.google.com/file/d/1hOm4SXxKi0TNuXyNR3GxrZDpvv0F1qlh/view?usp=drivesdk) mentionne aussi le ballast pour 10-C dans sa table de capacité et de l’eau douce dans son cas de chargement nº 1. L’affectation actuelle de 10-C reste à confirmer. La fiche ne précise pas les volumes d’eau par caisse.
+**Gasoil.** Les dix principales donnent 116 030 L. La journalière de 2 380 L porte la somme à 118 410 L. Les onze capacités et l’ordre de la fiche de production concordent. Les 110 m³ de la [brochure BBTM, p. 2](https://www.bbtm.fr/_fichiers/2024_-_brochure_goury.pdf#page=2) restent une valeur historique distincte. Aucune source consultée ne justifie de convertir cet écart en réserve. L’application conserve le calcul des soutes principales, le traitement séparé de la journalière, les barèmes et les sondes enregistrées.
+
+**Pic avant.** Les pages 44 et 45 classent 10-C en ballast. Le [rapport de visite DNV du 19 mai 2026](https://bbtm668.sharepoint.com/sites/QHSE/Certificats%20Flotte%20BBTM/GRY%20-%20Survey%20Statement%20-%20Certificat%20Classification%20-%202026.pdf?web=1), p. 3 et 4, mentionne le ballast du pic avant sans préciser de cubage. Les cas de chargement, notamment p. 75 et 111, emploient 10-C pour l’eau douce de fabrication de glace. Le [plan de sécurité](https://drive.google.com/file/d/1-fAWNTUOdOvxbUr1gjok4zUcLh4rtCbp/view?usp=drivesdk) indique également de l’eau douce en 10-C et montre une zone de ballast autour. La maquette ne lui attribue aucune capacité supplémentaire. Une seule 10-C est comptée, sans l’ajouter aux deux caisses d’eau de bord.
+
+**Écarts de sources.** Les pages 53 et 54 donnent 16 010 L cumulés. La page 44 affiche un sous-total de 16,00 t et le cas de départ p. 75 retient 16,140 t. Les masses des scénarios de chargement ne sont pas des capacités. Le plan de sécurité donne des valeurs arrondies de 2 400 L pour la journalière et 2 800 L pour 55-S. Le réservoir de 497 L de ce plan est visible séparément sans fluide attribué. Il ne fait pas partie des 18 tables.
+
+Les données de la maquette sont dans `models/gouryTanks.ts`. Les tests confrontent chaque code de gasoil à l’extrait source de « Soutes », vérifient les sept autres volumes, la sélection des plaques et l’inscription des volumes dans la coque. À la livraison 3.169.12, les douze couples hauteur-volume de chacune des onze caisses de gasoil ont été comparés aux barèmes de production. Les 132 valeurs concordent. La liste est en lecture seule. La sélection d’une caisse dans la galerie n’ajoute aucun point au registre LSA ou aux permis.
+
 
 Le plan des formes AR-522-020 A, pages 22 et 23 du dossier, guide l’arrondi du fond de coque et des flancs. Les sections des caisses suivent désormais la largeur disponible à chaque hauteur. La modélisation reste schématique et ne peut pas servir au jaugeage. Les puits à chaînes, le propulseur d’étrave et les éléments de cabine sont contenus dans le bordé.
 

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- Les générateurs des plans fournis partagent des primitives de dessin. */
 import * as THREE from 'three';
 import extinguishers from './gourySafety.json';
+import { gouryTankName } from './gouryTanks';
 // Géométrie adaptée de goury-permis-3d.html. Coordonnées locales en mètres.
 
 const WL = 2.95;                                                          // ligne de flottaison supposée (m au-dessus de la ligne de base)
@@ -273,9 +274,9 @@ function buildInterior(M) {
   const R = (px0, py0, px1, py1) => [Mx(px0), Mx(px1), Mz(py0), Mz(py1)];
   const bx = (nm, cat, r, y, h, mat) => { PART(nm, cat, 'main'); return box(M, r[1] - r[0], h, r[3] - r[2], (r[0] + r[1]) / 2, y0 + y, (r[2] + r[3]) / 2, g, mat || M.item); };
   bx('Machine-outil (atelier)', 'Machines', R(120, 98, 255, 132), 0, 0.95, M.engineB); bx('Établi de l’atelier', 'Machines', R(120, 130, 200, 152), 0, 0.9, M.wood);
-  const dayTank = bx('Gasoil · Caisse journalière 80-P · 2 380 L', 'Capacités', R(250, 148, 330, 190), 0, 1.15, M.orange);
+  const dayTank = bx(gouryTankName('80-P'), 'Capacités', R(250, 148, 330, 190), 0, 1.15, M.orange);
   tankPlate(g, dayTank.userData.part, '80-P', dayTank.position.x, y0 + 1.16, dayTank.position.z);
-  bx('Réservoir 497 L', 'Capacités', R(86, 142, 150, 188), 0, 0.9, M.orange);
+  bx('Réservoir 497 L · plan de sécurité, fluide non précisé', 'Capacités', R(86, 142, 150, 188), 0, 0.9, M.orange);
   [130, 153, 177].forEach((py, i) => { PART('Pompe d’assèchement n°' + (i + 1), 'Machines', 'main'); cyl(M, 0.28, 0.5, Mx(427), y0, Mz(py), g, M.engine, 22); cyl(M, 0.12, 0.28, Mx(427), y0 + 0.5, Mz(py), g, M.pipe, 14); });
   PART('Servomoteur de gouverne (local barre)', 'Propulsion', 'main'); [272, 308].forEach(py => { cyl(M, 0.18, 0.5, Mx(205), y0, Mz(py), g, M.dark, 18); box(M, 0.9, 0.12, 0.14, Mx(150), y0 + 0.35, Mz(py), g, M.steel); });
   bx('Caisson de lisse (local barre)', 'Structure', R(240, 175, 266, 405), 0, 1.0, M.floor);
@@ -330,12 +331,14 @@ function bulkheadAt(M, x, nm, g) {
 }
 // En coupe, le code reste lisible et sélectionnable même pour les quatre
 // caisses sous le plancher. La plaque renvoie à la même pièce que le volume.
-function tankPlate(g, part, code, x, y, z, water = false) {
-  const label = new THREE.Mesh(new THREE.PlaneGeometry(code === '10-C' ? .86 : 1.12, .43),
-    new THREE.MeshBasicMaterial({ map: textTex(code, 240, 92, 'bold 77px Arial', '#fff', water ? '#075786' : '#653c1d') }));
+function tankPlate(g, part, code, x, y, z, background = '#653c1d') {
+  const compact = /^(10|55|65)-/.test(code);
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(compact ? .88 : 1.12, .43),
+    new THREE.MeshBasicMaterial({ map: textTex(code, 240, 92, 'bold 77px Arial', '#fff', background) }));
   label.rotation.x = -Math.PI / 2;
   label.position.set(x, y, z);
   label.userData.part = part;
+  part.labelAnchor = { x, y, z };
   g.add(label);
 }
 // Sections longitudinales. Les limites extérieures suivent la carène à chaque
@@ -350,10 +353,11 @@ function tank(M, g, name, color, x0, x1, bottom, top, side, inner, outer) {
     const t = i / count, x = x0 + (x1 - x0) * t;
     const low = Math.max(bottom, keelY(x) + .29);
     const limit = Array.isArray(outer) ? outer[0] + (outer[1] - outer[0]) * t : outer;
+    const inset = typeof inner === 'function' ? inner(x) : inner;
     const row = [];
     for (const y of [low, (low + top) / 2, top]) {
       const w = Math.min(limit, hbAt(x, y) - .16);
-      row.push([x, y, side > 0 ? inner : -w], [x, y, side < 0 ? -inner : w]);
+      row.push([x, y, side > 0 ? inset : -w], [x, y, side < 0 ? -inset : w]);
     }
     const a = i * 6;
     for (const point of row) vertices.push(...point);
@@ -395,34 +399,46 @@ function buildBelow(M) {
   PART('Filtres & décanteurs – ' + NM, 'Machines', 'below'); [-0.8, 0, 0.8].forEach(f => cyl(M, 0.1, 0.45, cx + f, fe + 0.3, 0.88, g, M.orange, 18));
   PART('Réducteur-inverseur', 'Propulsion', 'below'); box(M, 1.25, 1.05, 1.0, 5.85, fe + 0.05, 0, g, M.engineB); cyl(M, 0.3, 0.25, 5.2, 1.5, 0, g, M.steel, 20, 'x');
   PART('Prise de force / pompes d’engrenage', 'Machines', 'below'); box(M, 1.3, 0.9, 0.95, 11.4, fe + 0.05, 0, g, M.engine); cyl(M, 0.25, 0.4, 12.2, fe + 0.5, 0, g, M.steel, 18, 'x');
-  PART('Ligne d’échappement', 'Machines', 'below'); beam(M, [7.7, fe + 1.95, -0.4], [4.1, fe + 1.95, -0.4], 0.13, M.pipe, g); beam(M, [4.1, fe + 1.95, -0.4], [4.1, 3.6, -0.4], 0.13, M.pipe, g);
+  PART('Ligne d’échappement', 'Machines', 'below');
+  beam(M, [7.7, fe + 1.95, -.4], [5.2, fe + 1.95, 0], .13, M.pipe, g);
+  beam(M, [5.2, fe + 1.95, 0], [4.1, fe + 1.95, 0], .13, M.pipe, g);
+  beam(M, [4.1, fe + 1.95, 0], [4.1, 3.6, 0], .13, M.pipe, g);
   PART('Groupe électrogène auxiliaire', 'Machines', 'below'); { const z = 2.15; box(M, 2.8, 0.2, 0.9, 8.95, fe + 0.0, z, g, M.engineB); box(M, 1.8, 0.8, 0.75, 8.5, fe + 0.2, z, g, M.engine); cyl(M, 0.32, 0.9, 9.9, fe + 0.5, z, g, M.engineB, 20, 'x'); }
-  PART('Centrale hydraulique', 'Machines', 'below'); box(M, 1.1, 1.1, 1.5, 11.85, fe + 0.02, 2.85, g, M.orange);
+  PART('Centrale hydraulique', 'Machines', 'below'); box(M, .82, .50, .85, 11.85, 1.41, 1.81, g, M.orange);
   PART('Pompe d’assèchement (machine)', 'Machines', 'below'); box(M, 0.5, 0.3, 0.4, 7.6, fe, -2.3, g, M.engineB); cyl(M, 0.14, 0.34, 7.6, fe + 0.3, -2.3, g, M.pipe, 14);
   PART('Échelle de descente machine', 'Escaliers', 'below'); for (let i = 0; i < 10; i++) box(M, 0.06, 0.04, 0.55, 5.5, fe + 0.25 + i * 0.28, -2.4, g, M.steel);
-  // Références et capacités nominales de la fiche GOURY. Le plan 568-10-06 B
-  // situe 25-P et 20-S dans le pic avant, 30 et 40 sous le plancher de cale.
-  const fuel = 0x8b5a2b, water = 0x2f7fb8;
-  const port = tank(M, g, 'Gasoil · Caisse 1 - 25-P · 13 280 L', fuel, 23, 25.32, .62, 3.48, -1, .05, 1.10);
-  const starboard = tank(M, g, 'Gasoil · Caisse 2 - 20-S · 16 790 L', fuel, 23, 25.32, .62, 3.48, 1, .05, 3.2);
+  // Le plan 568-10-06 B situe les cloisons. Les volumes, eux, sont lus dans
+  // les tables 568-10-08 B, indépendamment des dimensions graphiques.
+  const fuel = 0x8b5a2b, water = 0x2f7fb8, oil = 0xb47c24;
+  const capacity = (code, color, ...shape) => tank(M, g, gouryTankName(code), color, ...shape);
+  const port = capacity('25-P', fuel, 23, 25.32, .62, 3.48, -1, .05, 1.10);
+  const starboard = capacity('20-S', fuel, 23, 25.32, .62, 3.48, 1, .05, 3.2);
   tankPlate(g, port, '25-P', 24.16, 3.49, -.58);
   tankPlate(g, starboard, '20-S', 24.16, 3.49, 1.02);
-  tank(M, g, 'Eaux usées · 28-P', 0x6b6b6b, 23, 25.32, 2.74, 3.48, -1, 1.16, 3.2);
-  for (const [side, letter, n] of [[-1, 'P', 3], [1, 'S', 4]]) {
-    const forward = tank(M, g, `Gasoil · Caisse ${n} - 30-${letter} · 11 980 L`, fuel, 17.48, 22.82, .25, 1.38, side, .06, [3.45, 1.85]);
-    const aft = tank(M, g, `Gasoil · Caisse ${n + 2} - 40-${letter} · 13 040 L`, fuel, 12.62, 17.40, .15, 1.13, side, .06, 3.45);
-    const stern = tank(M, g, `Gasoil · Caisse ${n + 4} - 60-${letter} · 11 750 L`, fuel, 2.47, 4.9, 2.05, 3.48, side, .13, 4.05);
-    const transom = tank(M, g, `Gasoil · Caisse ${n + 6} - 70-${letter} · 6 210 L`, fuel, .10, 2.39, 2.70, 3.48, side, .13, 4.05);
-    const fresh = tank(M, g, `Eau douce · 50-${letter} (machine)`, water, 6.95, 12.4, .39, 1.39, side, 1.48, 4.05);
+  const waste = capacity('28-P', 0x6b6b6b, 23, 25.32, 2.74, 3.48, -1, 1.16, 3.2);
+  tankPlate(g, waste, '28-P', 23.88, 3.49, -1.73, '#434c59');
+  const service = capacity('55-S', oil, 11.34, 12.39, 1.41, 3.18, 1, 2.30, 3.87);
+  tankPlate(g, service, '55-S', 11.86, 3.19, 3.09, '#754710');
+  // À l’arrière, les deux réserves 65 occupent l’évidement des 60 près de l’axe.
+  const sternInset = x => x < 3.68 ? .16 : 1.05;
+  for (const [side, letter] of [[-1, 'P'], [1, 'S']]) {
+    const forward = capacity('30-' + letter, fuel, 17.48, 22.82, .25, 1.38, side, .06, [3.45, 1.85]);
+    const aft = capacity('40-' + letter, fuel, 12.62, 17.40, .15, 1.13, side, .06, 3.45);
+    const stern = capacity('60-' + letter, fuel, 2.47, 4.9, 2.05, 3.48, side, sternInset, 4.05);
+    const reserve = capacity('65-' + letter, oil, 3.98, 4.90, 1.95, 3.48, side, .16, 1.00);
+    const transom = capacity('70-' + letter, fuel, .10, 2.39, 2.70, 3.48, side, .13, 4.05);
+    const fresh = capacity('50-' + letter, water, 6.95, 12.4, .39, 1.39, side, 1.48, 4.05);
     tankPlate(g, forward, '30-' + letter, 19.75, 1.99, side * 1.1);
     tankPlate(g, aft, '40-' + letter, 15.85, 1.99, side * 1.1);
     tankPlate(g, stern, '60-' + letter, 3.70, 3.49, side * 2.1);
+    tankPlate(g, reserve, '65-' + letter, 4.44, 3.49, side * .56, '#754710');
     tankPlate(g, transom, '70-' + letter, 1.25, 3.49, side * 1.8);
-    tankPlate(g, fresh, '50-' + letter, 9.40, 1.41, side * 2.91, true);
-    tank(M, g, 'Caisse de ballast', 0x3aa17a, 25.4, 26.87, 2.58, 3.48, side, .43, 1.85);
+    tankPlate(g, fresh, '50-' + letter, 9.40, 1.41, side * 2.91, '#075786');
+    // Le plan signale du ballast autour de 10-C, sans autre jauge identifiée.
+    tank(M, g, 'Zone de ballast du plan · sans capacité distincte établie', 0x3aa17a, 25.4, 26.87, 2.58, 3.48, side, .43, 1.85);
   }
-  const peak = tank(M, g, 'Eau douce · 10-C (pic avant)', water, 25.4, 26.38, 1.0, 3.48, 0, 0, .36);
-  tankPlate(g, peak, '10-C', 25.89, 3.49, 0, true);
+  const peak = capacity('10-C', 0x36867e, 25.4, 26.38, 1.0, 3.48, 0, 0, .36);
+  tankPlate(g, peak, '10-C', 25.89, 3.49, 0, '#105c59');
   // ─ cale à poisson ─
   PART('Cale à poisson – plancher', 'Cale à poisson', 'below'); box(M, 10.2, 0.1, 5.0, 17.7, 1.5, 0, g, M.white);
   PART('Cale à poisson – parois isolées', 'Cale à poisson', 'below'); [[-2.55], [2.55]].forEach(([z]) => box(M, 10.2, 2.3, 0.1, 17.7, 1.55, z, g, M.white)); box(M, 0.1, 2.3, 5.0, 12.7, 1.55, 0, g, M.white); box(M, 0.1, 2.3, 5.0, 22.7, 1.55, 0, g, M.white);

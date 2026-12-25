@@ -1,6 +1,10 @@
 import { Box3, CylinderGeometry, PlaneGeometry, Raycaster, TorusGeometry, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as goury from './goury.js';
+import { gouryTankName, gouryTanks } from './gouryTanks';
+import { tankStabilitySources } from '../../seaOperations/seaOperationTankStabilitySources';
+import { locateShipFocus } from '../shipScene';
+import { shipPosition } from '../vesselPlans';
 import { shipTestScene } from './shipTestScene';
 import extinguishers from './gourySafety.json';
 
@@ -8,7 +12,25 @@ describe('GOURY · plan incendie et sauvetage 568-10-06 B', () => {
   let scene: ReturnType<typeof shipTestScene>;
   beforeAll(() => { scene = shipTestScene(goury); });
 
-  it('conserve les dix caisses de gasoil, la journalière et les trois identifiants d’eau de la fiche et du plan', () => {
+  it('reprend les 18 tables de capacité sans réordonner les 10 soutes ni inclure la journalière dans leur total', () => {
+    expect(gouryTanks.map(t => t.page).sort((a, b) => a - b)).toEqual(Array.from({ length: 18 }, (_, i) => 45 + i));
+    const fuel = gouryTanks.filter(t => t.fuelNumber !== undefined);
+    expect(fuel.map(t => t.fuelNumber)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0]);
+    expect(fuel.filter(t => t.fuelNumber).reduce((sum, t) => sum + t.litres, 0)).toBe(116030);
+    expect(fuel.reduce((sum, t) => sum + t.litres, 0)).toBe(118410);
+    const source = tankStabilitySources.find(s => s.vesselId === 1 && s.certificateId === 28)!;
+    for (const tank of fuel) {
+      expect(source.tanks).toContainEqual(expect.objectContaining({
+        code: tank.code.replace('-', ''), page: tank.page, capacityLiters: tank.litres,
+      }));
+    }
+    expect(gouryTanks.filter(t => t.fuelNumber === undefined).map(t => [t.code, t.litres, t.page])).toEqual([
+      ['50-P', 8090, 54], ['50-S', 7920, 53], ['10-C', 10150, 45], ['28-P', 3510, 48],
+      ['55-S', 2770, 55], ['65-P', 1830, 59], ['65-S', 1830, 58],
+    ]);
+  });
+
+  it('rend chaque plaque sélectionnable et centre son repère sur la plaque, même au-dessus de la cale', () => {
     const plates = scene.meshes.filter(m => m.userData.part?.cat === 'Capacités' && m.geometry instanceof PlaneGeometry);
     const names = plates.map(m => m.userData.part.name);
     const expected = [
@@ -19,7 +41,10 @@ describe('GOURY · plan incendie et sauvetage 568-10-06 B', () => {
     expect(names.sort()).toEqual([
       ...expected.map(([id, litres], i) => `Gasoil · Caisse ${i + 1} - ${id} · ${litres} L`),
       'Gasoil · Caisse journalière 80-P · 2 380 L',
-      'Eau douce · 50-P (machine)', 'Eau douce · 50-S (machine)', 'Eau douce · 10-C (pic avant)',
+      'Eau douce machine · 50-P · 8 090 L', 'Eau douce machine · 50-S · 7 920 L',
+      'Pic avant · ballast / eau douce à confirmer · 10-C · 10 150 L', 'Eaux usées · 28-P · 3 510 L',
+      'Huile hydraulique en service · 55-S · 2 770 L', 'Réserve d’huile hydraulique · 65-P · 1 830 L',
+      'Réserve d’huile de lubrification moteur · 65-S · 1 830 L',
     ].sort());
     for (const plate of plates) {
       const { deck, name } = plate.userData.part;
@@ -27,6 +52,12 @@ describe('GOURY · plan incendie et sauvetage 568-10-06 B', () => {
       if (name.includes('-P')) expect(z).toBeLessThan(0);
       if (name.includes('-S')) expect(z).toBeGreaterThan(0);
       expect(scene.fromAbove(x, z, deck), name).toMatchObject({ name, deck });
+      const tank = gouryTanks.find(t => gouryTankName(t.code) === name)!;
+      const marker = locateShipFocus(scene.meshes, goury.levels, { deck: tank.deck, part: name })!;
+      const centre = shipPosition(marker.point, goury.levels.find(d => d.key === deck)!, marker.height);
+      expect(centre.x).toBeCloseTo(x);
+      expect(centre.z).toBeCloseTo(z);
+      expect(centre.y).toBeCloseTo(plate.position.y);
     }
   });
 

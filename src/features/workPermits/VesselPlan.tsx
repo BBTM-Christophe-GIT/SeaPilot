@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, Minus, Plus, RotateCcw } from 'lucide-react';
 import { fleetCatalogName } from '../fleet/fleetDisplay';
+import { GouryTankList } from './GouryTankList';
+import { gouryTankName, gouryTanks, type GouryTankCode } from './models/gouryTanks';
 import type { ExclusionZone, PlanPoint } from './workPermitQueries';
 import { isValidPolygon, MAX_POLYGON_VERTICES } from './workPermitGeometry';
 import { exteriorOnly, shipLoader, type ShipFocus, type ShipHit, type PlanSelection, type ShipPin, type Deck } from './vesselPlans';
@@ -29,6 +31,8 @@ interface Props {
 
 export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, onUnavailable, onPoint, onZones, lockedKey, focus, onInspect, placing, onClearPlacement, equipment, identify }: Props) {
   const [partName, setPartName] = useState('');
+  const showTanks = identify && fleetCatalogName(name) === 'GOURY';
+  const [tankPin, setTankPin] = useState<ShipPin>();
   const canvas = useRef<HTMLCanvasElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const [scene, setScene] = useState<ReturnType<typeof createShipScene>>();
@@ -51,6 +55,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
   const [error, setError] = useState('');
   const key = '3d-' + level;
   const visible = pins.filter((pin) => !level || pin.key === key);
+  if (showTanks && tankPin && tankPin.key === key) visible.push(tankPin);
   if (target && !(placing && pins.length) && (!level || target.key === key && target.height <= (initialDeck?.cut ?? 0))) {
     visible.push({ ...target, id: 'lsa-focus', label: target.name, selected: true });
   }
@@ -62,7 +67,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
     clearPlacement.current = onClearPlacement;
     pick.current = (point) => {
       setError('');
-      if (identify) { setPartName(point.name); return; }
+      if (identify) { setTankPin(undefined); setPartName(point.name); return; }
       if (onInspect) { onInspect(point); return; }
       if (draft) {
         if (point.key !== key) setError('Placez tous les sommets sur le pont choisi.');
@@ -93,7 +98,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
     void Promise.all([loader(), import('./shipScene')]).then(([model, module]) => {
       if (disposed || !canvas.current) return;
       viewer = module.createShipScene(canvas.current, model, (point) => pick.current(point),
-        () => { clearPlacement.current?.(); setPartName(''); setError('Cliquez sur une surface de la maquette.'); });
+        () => { clearPlacement.current?.(); setTankPin(undefined); setPartName(''); setError('Cliquez sur une surface de la maquette.'); });
       setLevels(model.levels);
       setScene(viewer);
     }).catch(() => { if (!disposed) setFailed(true); });
@@ -103,14 +108,28 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
   useEffect(() => { if (failed) onUnavailable?.(); }, [failed, onUnavailable]);
   useEffect(() => { if (focus) setLevel(undefined); }, [focus]);
   useEffect(() => { scene?.setLevel(level); }, [scene, level]);
+  useEffect(() => { if (tankPin) scene?.view(true); }, [scene, tankPin]);
   useEffect(() => { scene?.setEquipment(equipment ?? [], !!placing); }, [scene, equipment, placing]);
   useEffect(() => { scene?.setCoverVisible(coverVisible); }, [scene, coverVisible]);
   useEffect(() => { scene?.update(visible, elements.current, zones, draft ?? []); }, [scene, visible, zones, draft]);
 
   function clearSelection(nextLevel = level) {
+    setTankPin(undefined);
     setPartName('');
     onPrepare?.({ level: nextLevel });
     setError('');
+  }
+
+  function showTank(code: GouryTankCode) {
+    const { deck } = gouryTanks.find(tank => tank.code === code)!;
+    const part = gouryTankName(code);
+    const point = scene?.locate({ deck, part });
+    if (!point) { setError('Plaque de caisse introuvable.'); return; }
+    setError('');
+    setLevel(deck);
+    setPartName(part);
+    setTankPin({ ...point, id: 'tank', label: code, selected: true });
+    canvas.current?.scrollIntoView({ block: 'nearest' });
   }
 
   function finish() {
@@ -214,6 +233,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
         {' '}Faites glisser pour pivoter. Utilisez la molette ou pincez pour zoomer.
       </>}
     </div>
+    {showTanks && scene && <GouryTankList selected={partName} onSelect={showTank} />}
     {scene && <p className="work-permits-map-legend">
       {exteriorOnly(name) ? 'Silhouette extérieure indicative. Les aménagements intérieurs ne sont pas représentés.'
         : levels.length === 1 ? 'Quai schématique. Vérifiez les emplacements sur site.'
