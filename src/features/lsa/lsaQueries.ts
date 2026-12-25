@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { ShipPlacement } from '../workPermits/vesselPlans';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
 import { countVesselExpiries, VESSEL_EXPIRY_ALERT_DAYS, type VesselExpiryCounts } from '../fleet/vesselExpiryAlerts';
 import type { LiftingVessel } from '../lifting/liftingModel';
@@ -78,6 +79,16 @@ export async function updateLsaItemExpiry(client: SupabaseClient, item: LsaItem,
     p_id: item.id, p_expires_on: expiresOn, p_expected_updated_at: item.updated_at,
   });
   if (error) throw error;
+}
+
+export async function saveLsaPosition(client: SupabaseClient, item: LsaItem, slot: string, position: ShipPlacement | null) {
+  const { data, error } = await client.rpc('save_lsa_plan_position', {
+    p_vessel_id: item.vessel_id, p_id: item.id, p_expected_updated_at: item.updated_at,
+    p_slot: slot, p_position: position,
+  });
+  if (error) throw error;
+  if (!data?.updated_at || !data.plan_positions) throw new Error('Enregistrement du repère non confirmé. Rechargez le registre.');
+  return data as Pick<LsaItem, 'updated_at' | 'plan_positions'>;
 }
 
 export async function deleteLsaItem(client: SupabaseClient, item: LsaItem) {

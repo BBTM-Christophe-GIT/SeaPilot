@@ -40,6 +40,35 @@ function renderPanel(projectRecord = project, workspace = false) {
 }
 
 describe('P144 Spread Antipollution monthly rule', () => {
+  it('only offers day completion after a successful response, even if the confirmed list is empty', async () => {
+    let finish!: (rows: ProjectBillingDpr[]) => void;
+    mocks.dprs.mockRejectedValueOnce(new Error('Hors ligne')).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    renderPanel(project, true);
+    const retry = await screen.findByRole('button', { name: /Réessayer le chargement/ });
+    expect(screen.queryByText(/Compléter les/)).toBeNull();
+    expect(screen.queryByText(/Tous les jours de la période/)).toBeNull();
+    fireEvent.click(retry);
+    expect(screen.getByRole('button', { name: 'Exporter le PDF' })).toBeDisabled();
+    expect(screen.queryByText(/Compléter les/)).toBeNull();
+    finish([]);
+    expect(await screen.findByRole('button', { name: /Compléter les 30 jours/ })).toBeEnabled();
+    expect(screen.queryByText(/Chargement des DPR impossible/)).toBeNull();
+  });
+  it('requires explicit approval for each partial export and omits the DPR-dependent quantity', async () => {
+    mocks.dprs.mockRejectedValueOnce(new Error('Hors ligne'));
+    renderPanel(project, true);
+    await screen.findByText(/Chargement des DPR impossible/);
+    fireEvent.click(screen.getByRole('button', { name: 'Exporter le PDF' }));
+    expect(screen.getByRole('button', { name: 'Exporter le relevé partiel' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Annuler' }));
+    expect(mocks.export).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Prévisualiser le PDF' }));
+    expect(mocks.export).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Prévisualiser le relevé partiel' }));
+    await waitFor(() => expect(mocks.export).toHaveBeenCalledWith({}, expect.objectContaining({
+      partialWithoutDprs: true, dprs: [], services: [],
+    }), [], 'pdf'));
+  });
   it('opens a fresh billing document URL at the click and closes the popup after a refusal', async () => {
     mocks.data.mockResolvedValue({ ...data, documents: [{ id: 11, billingPeriodId: 1, chargeableExpenseId: null,
       documentKind: 'client_invoice', bucketName: 'project-files', objectPath: 'projects/144/invoice.pdf',

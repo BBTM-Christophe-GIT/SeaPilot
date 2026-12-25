@@ -70,9 +70,19 @@ export async function downloadPharmacyControl(client: SupabaseClient, path: stri
   return data;
 }
 export async function fetchPharmacyNotifications(client: SupabaseClient, includeUndated = true): Promise<PharmacyNotification[]> {
-  const { data, error } = await client.rpc(includeUndated ? 'pharmacy_inventory_notifications' : 'pharmacy_notifications');
-  if (error) throw error;
-  const rows: PharmacyNotification[] = data || [];
+  const rows: PharmacyNotification[] = [];
+  const pageSize = 1000;
+  for (let start = 0; ; start += pageSize) {
+    const query = client.rpc(includeUndated ? 'pharmacy_inventory_notifications' : 'pharmacy_notifications');
+    // Local adapters may already return a single, complete promise.
+    const paged = typeof query.range === 'function';
+    const { data, error } = await (paged
+      ? query.order('expires_on', { nullsFirst: false }).order('vessel_name').order('title').order('id').range(start, start + pageSize - 1)
+      : query);
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if (!paged || (data?.length ?? 0) < pageSize) break;
+  }
   const outsideItems = new Set(rows.filter((row) => row.kind === 'outside_dotation').map((row) => row.item_id));
   return rows.filter((row) => row.kind !== 'outside_dotation' && (row.kind !== 'stock' || !outsideItems.has(row.item_id)));
 }

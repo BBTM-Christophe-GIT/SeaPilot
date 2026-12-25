@@ -40,6 +40,7 @@ import {
 import { planningStaffingBoardKey } from './planningStaffingQueries';
 import { planningEventFunctionOnDate, planningShortFunctionLabel, planningTemporaryFunctionSegments } from './planningFunctions';
 import { samePlanningLaneSelection, shallowPlanningEqual, withStablePlanningHandlers } from './planningRendering';
+import { usePlanningRowViewport } from './usePlanningRowViewport';
 import { planningCrewContextsByDate, planningTimelineDateLabels, planningTimelineDocumentsByPerson } from './planningTimelineData';
 import {
   isPlanningOutOfProject,
@@ -48,9 +49,9 @@ import {
 } from './planningOutOfProject';
 import './planningContractDepartures.css';
 
-export const PlanningFleetTimelineRow = withStablePlanningHandlers(PlanningFleetTimelineRowContent);
+const FleetRow = withStablePlanningHandlers(PlanningFleetTimelineRowContent);
 export const PlanningFleetBoardTimelineRow = withStablePlanningHandlers(PlanningFleetBoardTimelineRowContent);
-export const PlanningCrewTimelineRow = withStablePlanningHandlers(PlanningCrewTimelineRowContent, (previous, next) => {
+const CrewRow = withStablePlanningHandlers(PlanningCrewTimelineRowContent, (previous, next) => {
   if (!shallowPlanningEqual(previous.lane, next.lane)) return false;
   if (!samePlanningLaneSelection(previous.selectedGridCells, next.selectedGridCells, next.lane.key)) return false;
   const selectionInLane = (id: string | null, lane: PlanningCrewLane) => id && (
@@ -62,6 +63,18 @@ export const PlanningCrewTimelineRow = withStablePlanningHandlers(PlanningCrewTi
     { ...next, lane: null, selectedGridCells: null, selectedId: null },
   );
 });
+
+type RowViewport = ReturnType<typeof usePlanningRowViewport>;
+
+export function PlanningFleetTimelineRow(props: Omit<Parameters<typeof PlanningFleetTimelineRowContent>[0], 'viewport'>) {
+  const viewport = usePlanningRowViewport(props.dayWidth);
+  return <FleetRow {...props} dayWidth={viewport.width} viewport={viewport} />;
+}
+
+export function PlanningCrewTimelineRow(props: Omit<Parameters<typeof PlanningCrewTimelineRowContent>[0], 'viewport'>) {
+  const viewport = usePlanningRowViewport(props.dayWidth);
+  return <CrewRow {...props} dayWidth={viewport.width} viewport={viewport} />;
+}
 
 interface TimelineBaseProps {
   days: PlanningTimelineDay[];
@@ -176,6 +189,7 @@ function buildPlanningVisitStack(
 }
 
 function PlanningFleetTimelineRowContent({
+  viewport: { rowRef, visible },
   projectsOnly = false,
   referenceDate,
   lane,
@@ -208,6 +222,7 @@ function PlanningFleetTimelineRowContent({
   onSelect,
   onToggle,
 }: TimelineBaseProps & {
+  viewport: RowViewport;
   projectsOnly?: boolean;
   referenceDate?: string;
   lane: PlanningFleetLane;
@@ -248,7 +263,6 @@ function PlanningFleetTimelineRowContent({
   const [draggingVisitId, setDraggingVisitId] = useState<number | null>(null);
   const [visitMovePreview, setVisitMovePreview] = useState<{ startsOn: string; endsOn: string } | null>(null);
   const suppressClickRef = useRef(false);
-  const rowRef = useRef<HTMLDivElement>(null);
   const [projectCaptions, setProjectCaptions] = useState<ReadonlyMap<number, ProjectCaption>>(() => new Map());
   const watchGroup = 'Bordée 1';
   const canDropPerson = !projectsOnly && editable && !hasBoards && lane.vesselId !== null;
@@ -258,9 +272,10 @@ function PlanningFleetTimelineRowContent({
     return project.endsOn ? project : { ...project, endsOn: project.startsOn };
   }), [lane.projects, resizePreview]);
   const hasExpandedNames = projectCaptions.size > 0;
-  const projectStack = buildPlanningProjectStack(projectItems, days, projectCaptions);
+  const projectStack = useMemo(() => buildPlanningProjectStack(projectItems, days, projectCaptions), [projectItems, days, projectCaptions]);
 
   useLayoutEffect(() => {
+    if (!visible || !projectItems.length) return;
     const row = rowRef.current;
     const calendar = row?.closest('.planning-calendar-scroll');
     if (!row) return;
@@ -304,7 +319,7 @@ function PlanningFleetTimelineRowContent({
     row.querySelectorAll('.planning-project-title-measure, .planning-mission-caption-measure')
       .forEach((element) => observer.observe(element, { box: 'border-box' }));
     return () => observer.disconnect();
-  }, [dayWidth, days, projectItems]);
+  }, [dayWidth, days, projectItems, rowRef, visible]);
   function visitDay(event: React.MouseEvent<HTMLButtonElement>, placement: { start: number; span: number }) {
     const first = placement.start - 1;
     if (placement.span === 1 || event.detail === 0) return days[first].date;
@@ -516,7 +531,7 @@ function PlanningFleetTimelineRowContent({
           {editable && !projectsOnly ? <button aria-label={`Ajouter une visite ou un audit à ${lane.label}`} className="planning-tree-action is-visit" disabled={lane.vesselId === null} onClick={() => onCreateVisit(lane)} title="Nouvelle Visite / Audit" type="button"><CalendarCheck2 aria-hidden="true" size={14} /></button> : null}
         </div>
       </div>
-      {days.map((day, index) => {
+      {visible && days.map((day, index) => {
         const mouseDragOver = dragOver === day.date;
         const shared = {
           'aria-label': editable
@@ -770,8 +785,9 @@ function PlanningFleetBoardTimelineRowContent({
       // Ignore malformed or unrelated payloads.
     }
   }
+  const { rowRef, visible } = usePlanningRowViewport();
   return (
-    <div className="planning-calendar-grid planning-timeline-row is-fleet-board">
+    <div ref={rowRef} className="planning-calendar-grid planning-timeline-row is-fleet-board">
       <div
         className={`planning-row-label planning-tree-row is-board${personDropOver || touchPersonOver ? ' is-person-drop-target' : ''}`}
         data-planning-person-drop-vessel-id={canDropPerson ? vesselId || undefined : undefined}
@@ -788,7 +804,7 @@ function PlanningFleetBoardTimelineRowContent({
           {expanded ? <ChevronDown aria-hidden="true" size={15} /> : <ChevronRight aria-hidden="true" size={15} />}
         </button>
       </div>
-      {days.map((day, index) => (
+      {visible && days.map((day, index) => (
         <span
           aria-hidden="true"
           className={cellClass(day, { create: false, dragOver: false, drop: false }, today)}
@@ -802,6 +818,7 @@ function PlanningFleetBoardTimelineRowContent({
 }
 
 function PlanningCrewTimelineRowContent({
+  viewport: { rowRef, visible },
   lane,
   days,
   editable,
@@ -838,6 +855,7 @@ function PlanningCrewTimelineRowContent({
   onInitializeBalance,
   hierarchy = false,
 }: TimelineBaseProps & {
+  viewport: RowViewport;
   lane: PlanningCrewLane;
   conflictDatesByEvent: Map<string, Set<string>>;
   contractDeparture?: string;
@@ -990,7 +1008,7 @@ function PlanningCrewTimelineRowContent({
     ? departurePlacement.start + departurePlacement.span : null;
   const departureLabel = departureColumn ? `Fin de contrat de ${lane.label} le ${formatPlanningDate(contractDeparture)}` : '';
   return (
-    <div className={`planning-calendar-grid planning-timeline-row is-crew${hierarchy ? ' is-fleet-person' : ''}${balances ? ' has-crew-balances' : ''}${temporarySegments.length ? ' has-temporary-functions' : ''}${departurePlacement ? ' has-contract-departure' : ''}${lane.hrTrainings?.length ? ' has-hr-training' : ''}`}>
+    <div ref={rowRef} className={`planning-calendar-grid planning-timeline-row is-crew${hierarchy ? ' is-fleet-person' : ''}${balances ? ' has-crew-balances' : ''}${temporarySegments.length ? ' has-temporary-functions' : ''}${departurePlacement ? ' has-contract-departure' : ''}${lane.hrTrainings?.length ? ' has-hr-training' : ''}`}>
       <div className={`planning-row-label${onDeleteEmptyRow ? ' has-empty-row-action' : ''}`}>
         <span>
           {onReplacePerson ? <button className="planning-generic-person" type="button" onClick={onReplacePerson} aria-label={`Remplacer ${lane.label} par un marin`}>{lane.label}</button> : <strong>{lane.label}</strong>}
@@ -1013,7 +1031,7 @@ function PlanningCrewTimelineRowContent({
           <Flag aria-hidden="true" size={15} />
         </span>
       ) : null}
-      {days.map((day, index) => {
+      {visible && days.map((day, index) => {
         const occupied = laneCoverage.occupiedDates.has(day.date);
         const context = contextsByDate?.get(day.date);
         const vesselId = context?.vesselId ?? laneCoverage.vesselId;
@@ -1096,7 +1114,7 @@ function PlanningCrewTimelineRowContent({
         const placement = dateGridPlacement(movePreview.startsOn, movePreview.endsOn, days);
         return placement ? <span aria-hidden="true" className="planning-move-preview is-crew" style={{ gridColumn: `${placement.start + 1} / span ${placement.span}`, gridRow: 1 }} /> : null;
       })() : null}
-      {balances ? days.map((day, index) => {
+      {visible && balances ? days.map((day, index) => {
         const balance = balances.get(day.date);
         const label = balanceLoading ? 'Chargement du solde' : balance?.explanation || 'Solde à initialiser';
         return <span key={`balance-${day.date}`} className={`planning-crew-balance${balance?.value !== null && (balance?.value || 0) < 0 ? ' is-negative' : ''}`}

@@ -1,0 +1,22 @@
+.topbar-notification-status {
+  display: grid;
+  gap: var(--sp-space-1);
+  padding: var(--sp-space-3);
+  background: var(--sp-warning-soft);
+  color: var(--sp-text);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.topbar-notification-status strong { color: var(--sp-warning); }
+.topbar-notification-status button { justify-self: start; margin-top: var(--sp-space-1); }
+.topbar-notification-warning {
+  position: absolute;
+  inset: auto auto 0 0;
+  border-radius: 50%;
+  width: 1rem;
+  height: 1rem;
+  background: var(--sp-warning-soft);
+  color: var(--sp-warning);
+  font-weight: 700;
+  line-height: 1rem;
+}

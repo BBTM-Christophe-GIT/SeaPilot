@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { planningErrorMessage } from './planningErrors';
+import { isPlanningAccessError, planningErrorMessage } from './planningErrors';
 import { fetchPlanningHistory, fetchPlanningOverview, type PlanningOverview } from './planningQueries';
 
 export const EMPTY_PLANNING_OVERVIEW: PlanningOverview = {
@@ -118,9 +118,11 @@ export function usePlanningOverview(
       return true;
     } catch (error) {
       if (requestId !== requestIdRef.current) return false;
+      const accessDenied = isPlanningAccessError(error);
       setState((current) => ({
         ...current,
-        phase: current.hasLoaded ? 'ready' : 'error',
+        ...(accessDenied ? { hasLoaded: false, overview: EMPTY_PLANNING_OVERVIEW } : {}),
+        phase: current.hasLoaded && !accessDenied ? 'ready' : 'error',
         errorMessage: planningErrorMessage(error, 'Impossible de charger le planning.'),
         historyLoading: historyRequestId === historyRequestIdRef.current ? false : current.historyLoading,
       }));
@@ -169,12 +171,13 @@ export function usePlanningOverview(
 
   const updateOverview = useCallback((action: SetStateAction<PlanningOverview>) => {
     setState((current) => {
+      if (!current.hasLoaded) return current;
       const overview = typeof action === 'function' ? action(current.overview) : action;
       const historyChanged = overview.history !== current.overview.history;
       // Direct history updates supersede older reads; keep this updater pure
       // because React can replay functional updates before committing them.
       return {
-        ...current, overview, hasLoaded: true, phase: 'ready',
+        ...current, overview, phase: 'ready',
         historyLoading: historyChanged ? false : current.historyLoading,
         historyErrorMessage: historyChanged ? null : current.historyErrorMessage,
       };

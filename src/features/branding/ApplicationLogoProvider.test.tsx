@@ -72,11 +72,16 @@ describe('application logo shared state', () => {
     render(<ApplicationLogoProvider client={sdk} previewMode={false}><LogoControls /></ApplicationLogoProvider>);
     const image = screen.getByRole('img', { name: 'SeaPilot by BBTM' });
     await waitFor(() => expect(image).toHaveAttribute('src', expect.stringContaining(path)));
+    expect(image).not.toHaveAttribute('srcset');
     const layoutClass = image.parentElement!.className;
     expect(layoutClass).toBe('seapilot-logo');
     fireEvent.click(screen.getByRole('button', { name: 'Apply reset' }));
     expect(image).toHaveAttribute('src', DEFAULT_APPLICATION_LOGO);
+    expect(image).toHaveAttribute('srcset', '/seapilot-logo.webp');
     expect(image.parentElement!.className).toBe(layoutClass);
+    fireEvent.error(image);
+    expect(image).not.toHaveAttribute('srcset');
+    expect(image).toHaveAttribute('src', DEFAULT_APPLICATION_LOGO);
   });
 
   it('falls back to the bundled image and layout when a published custom image fails to load', async () => {

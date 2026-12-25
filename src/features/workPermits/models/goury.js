@@ -147,6 +147,7 @@ function buildHull(M) {
   geo.setIndex(iA.concat(iS, iC, iB)); geo.addGroup(0, iA.length, 0); geo.addGroup(iA.length, iS.length, 1); geo.addGroup(iA.length + iS.length, iC.length, 2); geo.addGroup(iA.length + iS.length + iC.length, iB.length, 3); geo.computeVertexNormals();
   const mS = M.hullTop.clone(); mS.color.copy(M.white.color); const mC = M.hullTop.clone(); mC.color.set(C(0x474f56)); const mU = M.hullTop.clone(); mU.color.set(C(0xb7bdc2)); M.under.color.set(C(0x7c2026)); const hull = new THREE.Mesh(geo, [M.under, mS, mC, mU]); hull.castShadow = hull.receiveShadow = true; g.add(hull);
   const inner = new THREE.Mesh(geo, M.inner); g.add(inner);
+  indexHullProbes(geo, [hull, inner]);
   // ligne de flottaison / liston
   PART('Liston de pavois', 'Structure', 'hull'); [-1, 1].forEach(sd => { let prev = null; for (let x = 0; x < LEN - 0.3; x += 0.6) { const p = [x, sheerY(x) + 0.02, sd * hbAt(x, sheerY(x) - 0.02)]; if (prev) beam(M, prev, p, 0.04, M.steel, g); prev = p; } });
   // bulbe d'étrave
@@ -684,6 +685,37 @@ function buildSafety(M, g) {
 }
 
 /* ───────────── ancrage des équipements du Safety Plan : tout élément sans appui (sol, cloison, hiérarchie) reçoit un montant jusqu'au pont ───────────── */
+// Hull triangles are already ordered by longitudinal station within each band.
+// Bound short runs without changing any indices, normals, groups or materials.
+function indexHullProbes(geometry, faces) {
+  const runs = [], vertex = new THREE.Vector3();
+  const { index, attributes: { position } } = geometry;
+  for (let start = 0; start < index.count; start += 192) {
+    const end = Math.min(start + 192, index.count), bounds = new THREE.Box3();
+    for (let i = start; i < end; i++) bounds.expandByPoint(vertex.fromBufferAttribute(position, index.getX(i)));
+    runs.push({ start, end, bounds: bounds.expandByScalar(1e-6) });
+  }
+  const inverse = new THREE.Matrix4(), local = new THREE.Ray();
+  for (const mesh of faces) {
+    const raycast = mesh.raycast;
+    mesh.raycast = function (caster, hits) {
+      local.copy(caster.ray).applyMatrix4(inverse.copy(this.matrixWorld).invert());
+      const { start, count } = geometry.drawRange;
+      try {
+        for (const run of runs) {
+          if (!local.intersectsBox(run.bounds)) continue;
+          const first = Math.max(start, run.start), end = Math.min(start + count, run.end);
+          if (end <= first) continue;
+          geometry.setDrawRange(first, end - first);
+          raycast.call(this, caster, hits);
+        }
+      } finally {
+        geometry.setDrawRange(start, count);
+      }
+    };
+  }
+}
+
 function anchorSafety(ship, safetyG, M) {
   ship.updateMatrixWorld(true); const solids = [], boxes = [];
   ship.children.forEach(c => { if (c === safetyG) return; c.traverse(o => { if (!o.isMesh) return; const m = Array.isArray(o.material) ? o.material[0] : o.material; if (m && m.transparent && m.opacity < 0.95) return; const t = o.geometry.type;
@@ -694,9 +726,22 @@ function anchorSafety(ship, safetyG, M) {
   for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) if (items[i].part === items[j].part && items[i].b.clone().expandByScalar(0.06).intersectsBox(items[j].b)) par[find(j)] = find(i);
   const cl = {}; items.forEach((it, i) => { const r = find(i); (cl[r] = cl[r] || { part: it.part, box: new THREE.Box3() }).box.union(it.b); });
   const mats = new Set(); solids.forEach(o => (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => mats.add(m))); const side0 = new Map(); mats.forEach(m => { side0.set(m, m.side); m.side = THREE.DoubleSide; });
-  const rc = new THREE.Raycaster(), hit = (o, d, far) => { rc.set(o, d); rc.far = far; return rc.intersectObjects(solids, false)[0]; };
+  // The structure stays fixed while the supports are built. Cull only solids
+  // outside the probe segment, keeping original order for coincident faces.
+  const bounds = solids.map(mesh => new THREE.Box3().setFromObject(mesh).expandByScalar(1e-6));
+  const rc = new THREE.Raycaster(), end = new THREE.Vector3(), segment = new THREE.Box3();
+  const hit = (o, d, far) => {
+    rc.set(o, d);
+    rc.far = far;
+    end.copy(o).addScaledVector(d, far);
+    segment.makeEmpty().expandByPoint(o).expandByPoint(end);
+    const candidates = solids.filter((_, i) => bounds[i].intersectsBox(segment) && rc.ray.intersectsBox(bounds[i]));
+    return rc.intersectObjects(candidates, false)[0];
+  };
   const DN = new THREE.Vector3(0, -1, 0), added = [];
-  Object.values(cl).forEach(c => { const b = c.box, mn = b.min, mx = b.max, cx = (mn.x + mx.x) / 2, cz = (mn.z + mx.z) / 2, cy = (mn.y + mx.y) / 2; let ok = boxes.some(q => q.intersectsBox(b.clone().expandByScalar(0.05)));
+  Object.values(cl).forEach(c => { const b = c.box, mn = b.min, mx = b.max, cx = (mn.x + mx.x) / 2, cz = (mn.z + mx.z) / 2, cy = (mn.y + mx.y) / 2;
+    const nearby = b.clone().expandByScalar(0.05);
+    let ok = boxes.some(q => q.intersectsBox(nearby));
     if (!ok) for (const [x, z] of [[cx, cz], [mn.x, mn.z], [mn.x, mx.z], [mx.x, mn.z], [mx.x, mx.z]]) if (hit(new THREE.Vector3(x, mn.y + 0.04, z), DN, 0.12)) { ok = true; break; }
     if (!ok) { const far = Math.hypot(mx.x - mn.x, mx.z - mn.z) / 2 + 0.1; for (let a = 0; a < 8 && !ok; a++) if (hit(new THREE.Vector3(cx, cy, cz), new THREE.Vector3(Math.cos(a * Math.PI / 4), 0, Math.sin(a * Math.PI / 4)), far)) ok = true; }
     if (ok) return;

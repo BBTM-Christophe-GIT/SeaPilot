@@ -11,6 +11,7 @@ function fixture() {
   let onAuthChange: (event: string, session: { user: { id: string } } | null) => void = () => undefined;
   const from = vi.fn((table: string) => {
     const query = {
+      range: () => query, or: () => query,
       select: () => query, order: () => query, lte: () => query, gte: () => query, neq: () => query, eq: () => query, in: () => query,
       then: (resolve: (result: unknown) => unknown) => Promise.resolve(table === 'planning_assignments' ? assignments : undefined).then(() => ({
         data: table === 'purchase_requests' ? [{ id: 1, title: 'Achat à traiter', requested_on: '2026-11-02', status: 'En attente' }] : [], error: null,
@@ -27,6 +28,39 @@ function fixture() {
 afterEach(() => { invalidateHomeReadCache(); });
 
 describe('home queue loading', () => {
+  it.each([false, true])('reads the 1001st deadline with a stable tie-breaker and rejects a partial page on error (%s)', async (fail) => {
+    const reads: { filters: string[]; order: string[]; start: number; end: number }[] = [];
+    const documents = Array.from({ length: 1001 }, (_, index) => ({
+      id: index + 1, title: 'Document ' + index, expires_on: '2026-11-03', person_name: 'Personne test',
+    }));
+    const from = (table: string) => {
+      const filters: string[] = [], order: string[] = [];
+      const query = {
+        select: () => query, lte: () => query, gte: () => query, neq: () => query, eq: () => query,
+        or: (filter: string) => { filters.push(filter); return query; },
+        order: (key: string) => { order.push(key); return query; },
+        range: (start: number, end: number) => {
+          if (table !== 'hr_documents') return Promise.resolve({ data: [], error: null });
+          reads.push({ filters, order, start, end });
+          return Promise.resolve({ data: documents.slice(start, end + 1), error: fail && start === 1000 ? { message: 'Unavailable' } : null });
+        },
+      };
+      return query;
+    };
+    const client = { from, rpc: async () => ({ data: [], error: null }) } as unknown as SupabaseClient;
+    const result = await fetchManagerHomeDashboard(client, TODAY, { roles: ['direction'], personId: 1 });
+    expect(reads).toEqual([0, 1000].map(start => ({
+      filters: ['expires_on.is.null,expires_on.lte.2027-01-31,medical_unfit.is.true'], order: ['expires_on', 'id'], start, end: start + 999,
+    })));
+    if (fail) {
+      expect(result.items).toEqual([]);
+      expect(result.unavailableSources).toEqual(['les documents RH']);
+    } else {
+      expect(result.items).toHaveLength(1001);
+      expect(result.items.some(item => item.id === 'hr-document-1001')).toBe(true);
+    }
+  });
+
   it('starts independent office sources while assignments are pending and deduplicates concurrent remounts', async () => {
     const data = fixture();
     const first = fetchManagerHomeDashboard(data.client, TODAY, { roles: ['direction', 'admin'], personId: 1 });

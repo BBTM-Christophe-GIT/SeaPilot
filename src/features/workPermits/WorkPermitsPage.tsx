@@ -272,6 +272,7 @@ export function WorkPermitsPage() {
             {selection?.hit && site.asset_kind === 'vessel' && visibleModules?.some(module => module.key === 'lsa') &&
               <Link className="secondary-button" to={'/modules/lsa?' + new URLSearchParams({
                 vessel: String(site.id), pont: selection.hit.key, repere: selection.hit.name, ...(previewMode ? { preview: '1', maquette: site.name } : {}),
+                point: [selection.hit.point.x, selection.hit.point.y, selection.hit.height].join(','),
               })}>Rechercher ce repère dans le registre LSA</Link>}
           </section>}
           {site && currentReport && <section className="sp-panel work-permits-panel" aria-label="Déclaration sélectionnée">

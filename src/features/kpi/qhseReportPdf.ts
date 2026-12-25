@@ -12,6 +12,7 @@ import { drawMaritimePdf } from './qhseMaritimePdf';
 
 
 let logoPromise: Promise<string> | null = null;
+let logoSize: { source: string; width: number; height: number } | undefined;
 const imagePromises = new Map<string, Promise<string>>();
 
 async function loadPublicImage(path: string): Promise<string> {
@@ -46,8 +47,11 @@ export function fitImageWithinBox(imageWidth: number, imageHeight: number, boxWi
 
 export function drawReportLogo(doc: JsPdfType, logo: string, x: number, y: number, boxWidth: number, boxHeight: number): void {
   if (!logo) return;
-  const properties = doc.getImageProperties(logo);
-  const size = fitImageWithinBox(properties.width, properties.height, boxWidth, boxHeight);
+  if (logoSize?.source !== logo) {
+    const { width, height } = doc.getImageProperties(logo);
+    logoSize = { source: logo, width, height };
+  }
+  const size = fitImageWithinBox(logoSize.width, logoSize.height, boxWidth, boxHeight);
   doc.addImage(logo, 'PNG', x + ((boxWidth - size.width) / 2), y + ((boxHeight - size.height) / 2), size.width, size.height, undefined, 'FAST');
 }
 

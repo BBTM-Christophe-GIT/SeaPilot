@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { dprPortDay } from '../dpr/dprPortTime';
 import type {
   ActionItemRecord, ActionPlanHseDashboard, ActionTypeCatalogRecord,
 } from '../actionPlan/actionPlanQueries';
@@ -174,6 +175,7 @@ export interface QhseSocialGovernanceData extends QhseSocialGovernanceYearData {
 interface DprReportRow {
   id: number;
   reportDate: string;
+  sourceLabel?: string;
   projectId: number | null;
   projectLabel: string;
   vesselId: number | null;
@@ -191,7 +193,7 @@ interface DprHseRow {
   stopWork: number;
 }
 interface DprExerciseRow { dprId: number; type: string }
-interface DprPortCallRow { id: number; dprId: number; portName: string; arrivalAt: string; departureAt: string; reasons: string[] }
+interface DprPortCallRow { id: number; dprId: number; portName: string; arrivalAt: string; departureAt: string; reasons: string[]; sourceLabel?: string }
 interface DprSupplyRow { dprId: number; fuelM3: number; oilLiters: number; waterM3: number; waterReported?: boolean }
 interface DprWasteRow { dprId: number; type: string; quantity: number; unit: string }
 interface DprIncidentRow { dprId: number; category: string; level: string }
@@ -369,10 +371,9 @@ async function fetchDprData(client: SupabaseClient, scope: QhseReportScope, warn
   const years = scopeYears(scope);
   const startsOn = `${years[0]}-01-01`;
   const endsOn = `${years.at(-1)}-12-31`;
-  return safeLoad('DPR', {
-    reports: [] as DprReportRow[], metrics: [] as DprMetricRow[], hseActions: [] as DprHseRow[],
-    exercises: [] as DprExerciseRow[], portCalls: [] as DprPortCallRow[], supplies: [] as DprSupplyRow[],
-    waste: [] as DprWasteRow[], incidents: [] as DprIncidentRow[],
+  type DprData = Pick<QhseReportSnapshot, 'reports' | 'metrics' | 'hseActions' | 'exercises' | 'portCalls' | 'supplies' | 'waste' | 'incidents'>;
+  return safeLoad<DprData>('DPR', {
+    reports: [], metrics: [], hseActions: [], exercises: [], portCalls: [], supplies: [], waste: [], incidents: [],
   }, warnings, async () => {
     const [projectResult, vesselResult, exerciseTypes] = await Promise.all([
       client.from('projects').select('id,project_code,title').order('project_code'),
@@ -387,7 +388,7 @@ async function fetchDprData(client: SupabaseClient, scope: QhseReportScope, warn
     if (exerciseTypes.error) warnings.push('Libellés des exercices : catalogue indisponible.');
 
     let reportQuery = client.from('dpr_reports')
-      .select('id,report_date,project_id,unlisted_project_name,vessel_id,status')
+      .select('id,report_date,project_id,unlisted_project_name,vessel_id,status,source_label')
       .gte('report_date', startsOn).lte('report_date', endsOn)
       .is('deleted_at', null).in('status', ['submitted', 'validated']);
     const vesselIds = scopeVesselIds(scope);
@@ -396,7 +397,7 @@ async function fetchDprData(client: SupabaseClient, scope: QhseReportScope, warn
     if (projectIds.length) reportQuery = reportQuery.in('project_id', projectIds);
     const reportRows = await collectQhsePages((from, to) => reportQuery.order('report_date', { ascending: true }).order('id').range(from, to));
     const reports: DprReportRow[] = reportRows.map((row) => ({
-      id: Number(row.id), reportDate: text(row.report_date), projectId: nullableNumber(row.project_id),
+      id: Number(row.id), reportDate: text(row.report_date), sourceLabel: text(row.source_label), projectId: nullableNumber(row.project_id),
       projectLabel: row.project_id ? projects.get(Number(row.project_id)) || '' : text(row.unlisted_project_name),
       vesselId: nullableNumber(row.vessel_id), vesselName: row.vessel_id ? vessels.get(Number(row.vessel_id)) || '' : '',
     }));
@@ -726,15 +727,19 @@ function buildMenuContent(snapshot: QhseReportSnapshot): QhseReportContent {
 }
 
 function buildPortCallContent(snapshot: QhseReportSnapshot, detailed: boolean): QhseReportContent {
-  const calls = snapshot.portCalls.map((call) => ({ ...call, duration: hoursBetween(call.arrivalAt, call.departureAt), report: reportMap(snapshot).get(call.dprId) }));
+  const reports = reportMap(snapshot);
+  const calls = snapshot.portCalls.map((call) => {
+    const report = reports.get(call.dprId);
+    return { ...call, arrivalDay: dprPortDay(call.arrivalAt, report?.sourceLabel ?? call.sourceLabel), duration: hoursBetween(call.arrivalAt, call.departureAt), report };
+  });
   if (detailed) {
     const target = (snapshot.contractTargets || []).find((item) => scopeYears(snapshot.scope).includes(item.year)
       && (!scopeVesselIds(snapshot.scope).length || scopeVesselIds(snapshot.scope).includes(item.vesselId)));
     const p144Calls = calls.filter((call) => normalize(call.report?.projectLabel || '').includes('p144') && (!target || call.report?.vesselId === target.vesselId));
     const categoryCalls = (key: string) => p144Calls.filter((call) => call.reasons.includes(key));
-    const sortedDates = [...new Set(p144Calls.map((call) => call.arrivalAt.slice(0, 10)).filter(Boolean))].sort();
-    const durationSeries = (key: string) => sortedDates.map((date) => categoryCalls(key).filter((call) => call.arrivalAt.startsWith(date)).reduce((sum, call) => sum + call.duration, 0) || null);
-    const maintenanceDays = new Set(categoryCalls('breakdown').map((call) => call.arrivalAt.slice(0, 10)).filter(Boolean)).size;
+    const sortedDates = [...new Set(p144Calls.map((call) => call.arrivalDay).filter(Boolean))].sort();
+    const durationSeries = (key: string) => sortedDates.map((date) => categoryCalls(key).filter((call) => call.arrivalDay === date).reduce((sum, call) => sum + call.duration, 0) || null);
+    const maintenanceDays = new Set(categoryCalls('breakdown').map((call) => call.arrivalDay).filter(Boolean)).size;
     const portCall24h = categoryCalls('port-call-24h').length;
     const unqualifiedCrewChanges = categoryCalls('crew-change').filter((call) => !call.reasons.some((reason) => ['port-call-14h', 'port-call-24h'].includes(reason))).length;
     return {
@@ -750,7 +755,7 @@ function buildPortCallContent(snapshot: QhseReportSnapshot, detailed: boolean): 
         { title: '1.2 24h Port Call', kind: 'line', labels: sortedDates.map(formatDate), series: [{ label: 'Durée réelle', values: durationSeries('port-call-24h'), color: BLUE }], unit: 'h' },
         { title: '1.3 Weather Stand-by', kind: 'line', labels: sortedDates.map(formatDate), series: [{ label: 'Durée réelle', values: durationSeries('weather-standby'), color: BLUE }], unit: 'h' },
       ],
-      tables: [{ title: '2. Suivi des escales', columns: ['Date', 'Navire', 'Projet', 'Qualification', 'Durée'], rows: p144Calls.map((call) => [formatDate(call.arrivalAt), call.report?.vesselName || '—', call.report?.projectLabel || '—', call.reasons.includes('port-call-24h') ? '24h Port Call' : call.reasons.includes('port-call-14h') ? '14h Port Call' : call.reasons.includes('weather-standby') ? 'Weather Stand-by' : 'Non qualifiée', call.duration ? `${formatNumber(call.duration, 1)} h` : 'Incomplète']) }],
+      tables: [{ title: '2. Suivi des escales', columns: ['Date', 'Navire', 'Projet', 'Qualification', 'Durée'], rows: p144Calls.map((call) => [formatDate(call.arrivalDay), call.report?.vesselName || '—', call.report?.projectLabel || '—', call.reasons.includes('port-call-24h') ? '24h Port Call' : call.reasons.includes('port-call-14h') ? '14h Port Call' : call.reasons.includes('weather-standby') ? 'Weather Stand-by' : 'Non qualifiée', call.duration ? `${formatNumber(call.duration, 1)} h` : 'Incomplète']) }],
       notes: [
         ...(unqualifiedCrewChanges ? [unavailable('Historique à qualifier', `${unqualifiedCrewChanges} Crew Change historique(s) ne possède(nt) pas encore la qualification 14h/24h dans Supabase ; aucune répartition n’a été déduite.`)] : []),
         ...(target ? [{ title: 'Objectifs contractuels', text: `${target.maintenanceDaysLimit} jours de maintenance Avarie et ${target.portCall24hLimit} escales 24h Port Call pour ${target.year}, échéance ${formatDate(target.validUntil)}.` } as QhseReportNote] : [unavailable('Objectifs contractuels absents', 'Aucun objectif P144 / GOURY n’est disponible dans Supabase pour la période sélectionnée.')]),
@@ -760,7 +765,7 @@ function buildPortCallContent(snapshot: QhseReportSnapshot, detailed: boolean): 
   }
   const total = calls.reduce((sum, call) => sum + call.duration, 0);
   const completed = calls.filter((call) => call.duration > 0);
-  const monthly = monthlyValues(completed, (call) => call.arrivalAt, (call) => call.duration);
+  const monthly = monthlyValues(completed, (call) => call.arrivalDay, (call) => call.duration);
   const byPort = countBy(completed, (call) => call.portName).map(([label]) => [label, completed.filter((call) => (call.portName || 'Non renseigné') === label).reduce((sum, call) => sum + call.duration, 0)] as [string, number]);
   return {
     summary: `Analyse des escales renseignées dans les DPR soumis ou validés — ${reportPeriodLabel(snapshot)}.`,
@@ -776,7 +781,7 @@ function buildPortCallContent(snapshot: QhseReportSnapshot, detailed: boolean): 
     tables: [{
       title: 'Détail des escales',
       columns: ['Arrivée', 'Navire', 'Port', 'Durée', 'Motif(s)'],
-      rows: rowsLimited(calls.map((call) => [formatDate(call.arrivalAt), call.report?.vesselName || '—', call.portName || '—', call.duration ? `${formatNumber(call.duration, 1)} h` : 'Incomplète', call.reasons.join(', ') || 'Non renseigné']), detailed ? 54 : 36),
+      rows: rowsLimited(calls.map((call) => [formatDate(call.arrivalDay), call.report?.vesselName || '—', call.portName || '—', call.duration ? `${formatNumber(call.duration, 1)} h` : 'Incomplète', call.reasons.join(', ') || 'Non renseigné']), detailed ? 54 : 36),
     }],
     notes: calls.length ? [] : [unavailable('Aucune escale', 'Aucune escale DPR n’est disponible sur le périmètre sélectionné.')],
     sources: ['DPR soumis/validés · escales et motifs', sourceNote()],

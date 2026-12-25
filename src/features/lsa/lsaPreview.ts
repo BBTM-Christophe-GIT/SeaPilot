@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { ShipPlacement } from '../workPermits/vesselPlans';
 import { demoFleetVessels } from '../lifting/liftingPreview';
 import { todayLocal } from '../lifting/liftingModel';
 import { LSA_DEFAULT_DESIGNATIONS, blankLsaDraft, lsaTypeKey, numberedLsaTitle, type LsaCatalog, type LsaItem } from './lsaModel';
@@ -20,6 +21,7 @@ export function createLsaPreviewClient(): SupabaseClient {
     const designation = catalog.designations.find((entry) => entry.id === id)!;
     const type = catalog.types.find((entry) => entry.id === designation.equipment_type_id)!;
     return {
+      plan_positions: {} as Record<string, ShipPlacement>,
       ...blankLsaDraft(), id: 90000 + index * 10 + offset, company_id: 1, vessel_id: vessel.id, vessel_name: vessel.name,
       category_key: lsaTypeKey(type.id), category_label: type.name, title: numberedLsaTitle(designation.name, 1),
       document_title: numberedLsaTitle(designation.name, 1), designation_id: id, item_number: 1, original_designation: null,
@@ -49,6 +51,16 @@ export function createLsaPreviewClient(): SupabaseClient {
       if (name === 'lsa_available_vessels') return { data: vessels, error: null };
       if (name === 'lsa_can_add_item') return { data: vessels.some((vessel) => vessel.id === args.p_vessel_id), error: null };
       if (name === 'lsa_next_item_number') return { data: (counters.get(`${args.p_vessel_id}:${args.p_designation_id}`) || 0) + 1, error: null };
+      if (name === 'save_lsa_plan_position') {
+        const row = items.find(item => item.id === args.p_id && item.vessel_id === args.p_vessel_id);
+        if (!row || row.updated_at !== args.p_expected_updated_at) return { error: { message: 'Fiche modifiée. Rechargez le registre.' } };
+        const positions = { ...row.plan_positions };
+        if (args.p_position) positions[String(args.p_slot)] = args.p_position as ShipPlacement;
+        else delete positions[String(args.p_slot)];
+        row.plan_positions = positions;
+        row.updated_at = stamp();
+        return { data: { plan_positions: positions, updated_at: row.updated_at }, error: null };
+      }
       if (name === 'update_lsa_item_expiry' || name === 'delete_lsa_item') {
         const index = items.findIndex((item) => item.id === args.p_id);
         const item = items[index];
@@ -85,7 +97,7 @@ export function createLsaPreviewClient(): SupabaseClient {
       if (number) counters.set(key, Math.max(counters.get(key) || 0, number));
       const changes = { ...draft, item_number: number, title, document_title: title, category_key: type ? lsaTypeKey(type.id) : existing?.category_key, category_label: type?.name || existing?.category_label, updated_at: stamp() };
       if (existing) Object.assign(existing, changes);
-      else items.push({ ...items[0], ...changes, id: Math.max(...items.map((item) => item.id)) + 1, vessel_id: vessel.id, vessel_name: vessel.name } as LsaItem);
+      else items.push({ ...items[0], ...changes, plan_positions: {}, id: Math.max(...items.map((item) => item.id)) + 1, vessel_id: vessel.id, vessel_name: vessel.name } as LsaItem);
       return { data: null, error: null };
     },
   } as unknown as SupabaseClient;

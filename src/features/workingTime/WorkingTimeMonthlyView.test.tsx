@@ -15,6 +15,21 @@ function interval(overrides: Partial<WorkingTimeInterval> = {}): WorkingTimeInte
 }
 
 describe('production monthly working-time graphs', () => {
+  it.each([
+    ['2026-06-30', '22:00–24:00', '2 h 00'],
+    ['2026-07-01', '00:00–04:00', '4 h 00'],
+    ['2026-07-02', '', '0 h 00'],
+  ])('counts only the part of a cross-month watch on %s in the day and month totals', (day, label, duration) => {
+    const watch = interval({ localWorkDate: '2026-06-30', startsAt: '2026-06-30T20:00:00Z', endsAt: '2026-07-01T02:00:00Z' });
+    render(<WorkingTimeMonthlyView calculations={[]} intervals={[watch]} nonCompliantDates={[]} onSelectDay={vi.fn()}
+      periodStart={day} periodEnd={day} policies={[]} vessels={[]} />);
+    expect(screen.getByText(duration + ' sur le mois')).toBeInTheDocument();
+    if (label) expect(screen.getByText(label, { selector: 'small' })).toBeInTheDocument();
+    else expect(screen.getByText('Aucune heure')).toBeInTheDocument();
+    expect(screen.getByText(duration)).toBeInTheDocument();
+    expect(watch.endsAt).toBe('2026-07-01T02:00:00Z');
+  });
+
   it('adds 31 hourly graphs while preserving every column, recorded totals and day navigation', async () => {
     const onSelectDay = vi.fn();
     const user = userEvent.setup();

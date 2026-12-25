@@ -1,4 +1,5 @@
 interface BillingPdfContent {
+  partialWithoutDprs?: boolean;
   documentTitle: string;
   projectLabel: string;
   monthLabel: string;
@@ -184,8 +185,9 @@ export async function renderBillingPdf(content: BillingPdfContent): Promise<Blob
     const monthSize = 23 * scale;
     const leftMetaWidth = width * 0.70 - 85 * scale - columnGap;
     const rightMetaWidth = width * 0.30 - 20 * scale;
-    const documentHeading = wrap('Éléments de facturation', leftMetaWidth, documentTitleSize, true);
+    const documentHeading = wrap(content.partialWithoutDprs ? 'Relevé partiel sans DPR' : 'Éléments de facturation', leftMetaWidth, documentTitleSize, true);
     const project = wrap(content.projectLabel, leftMetaWidth, projectSize);
+    if (content.partialWithoutDprs) project.push(...wrap('DPR indisponibles. Loyers et prestations calculées à partir des DPR exclus.', leftMetaWidth, projectSize));
     const period = wrap(content.periodLabel, rightMetaWidth, metaSize);
     const month = wrap(content.monthLabel, rightMetaWidth, monthSize, true);
     const reference = wrap('Référence client : ' + content.clientReference, rightMetaWidth, metaSize);

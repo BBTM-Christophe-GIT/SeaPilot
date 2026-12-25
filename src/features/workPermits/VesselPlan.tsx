@@ -19,10 +19,12 @@ interface Props {
   lockedKey?: string;
   onZones?: (zones: ExclusionZone[]) => void;
   focus?: ShipFocus;
+  placing?: boolean;
+  onClearPlacement?: () => void;
   onInspect?: (point: ShipHit) => void;
 }
 
-export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, onUnavailable, onPoint, onZones, lockedKey, focus, onInspect }: Props) {
+export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, onUnavailable, onPoint, onZones, lockedKey, focus, onInspect, placing, onClearPlacement }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const [scene, setScene] = useState<ReturnType<typeof createShipScene>>();
@@ -44,12 +46,14 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
   const [error, setError] = useState('');
   const key = '3d-' + level;
   const visible = pins.filter((pin) => !level || pin.key === key);
-  if (target && (!level || target.key === key && target.height <= (initialDeck?.cut ?? 0))) {
+  if (target && !(placing && pins.length) && (!level || target.key === key && target.height <= (initialDeck?.cut ?? 0))) {
     visible.push({ ...target, id: 'lsa-focus', label: target.name, selected: true });
   }
   if (hit && !onPoint && !draft) visible.push({ ...hit, id: 'selection', label: hit.name, selected: true });
   const pick = useRef<(point: ShipHit) => void>(() => {});
+  const clearPlacement = useRef(onClearPlacement);
   useEffect(() => {
+    clearPlacement.current = onClearPlacement;
     pick.current = (point) => {
       setError('');
       if (onInspect) { onInspect(point); return; }
@@ -82,7 +86,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
     void Promise.all([loader(), import('./shipScene')]).then(([model, module]) => {
       if (disposed || !canvas.current) return;
       viewer = module.createShipScene(canvas.current, model, (point) => pick.current(point),
-        () => setError('Cliquez sur une surface de la maquette.'));
+        () => { clearPlacement.current?.(); setError('Cliquez sur une surface de la maquette.'); });
       setLevels(model.levels);
       setScene(viewer);
     }).catch(() => { if (!disposed) setFailed(true); });
@@ -114,11 +118,12 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
   function deckLabel(plan: string) {
     return levels.find((item) => '3d-' + item.key === plan)?.label ?? plan;
   }
-  if (failed) return <p role="status">{focus ? 'Vue 3D indisponible sur cet appareil. Consultez le repère textuel.' : 'Vue 3D indisponible sur cet appareil. Utilisez le champ de lieu dans la fiche.'}</p>;
+  if (failed) return <p role="status">{focus || placing ? 'Vue 3D indisponible sur cet appareil. Consultez le repère textuel.' : 'Vue 3D indisponible sur cet appareil. Utilisez le champ de lieu dans la fiche.'}</p>;
   return <div className="qhse-ship" aria-label={'Maquette 3D de ' + name}>
     <div className="work-permits-actions">
       {levels.length !== 1 && <label>Pont
         <select value={level} disabled={!scene || !!draft} onChange={(event) => {
+          onClearPlacement?.();
           setLevel(event.target.value);
           clearSelection(event.target.value);
         }}>
@@ -126,7 +131,9 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
           {levels.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
         </select>
       </label>}
-      {focus && chosenLevel !== undefined && <button type="button" className="secondary-button" onClick={() => setLevel(undefined)}>Revenir au repère</button>}
+      {focus && chosenLevel !== undefined && <button type="button" className="secondary-button" onClick={() => {
+        onClearPlacement?.(); clearSelection(); setLevel(undefined);
+      }}>Revenir au repère</button>}
       {level && levels.length > 1 && <span className="work-permits-map-legend">Coupe 3D · {deckLabel(key)}</span>}
       {onZones && !draft && <button type="button" disabled={!scene || zones.length >= 30} onClick={() => {
         if (!level) setLevel('main');
@@ -178,7 +185,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
       </div>
     </div>
     <div className="work-permits-map-legend" aria-live="polite">
-      {focus ? scene && !target ? 'Repère introuvable sur cette maquette.' : 'Sélectionnez un autre équipement pour consulter ses fiches LSA. Faites glisser pour pivoter ou pincez pour zoomer.' : draft ? 'Cliquez sur le pont pour placer les sommets de la zone.' : <>
+      {placing ? 'Choisissez le pont puis touchez la surface à repérer. Au clavier, utilisez les flèches et Entrée.' : focus ? scene && !target ? 'Repère introuvable sur cette maquette.' : 'Sélectionnez un autre équipement pour consulter ses fiches LSA. Faites glisser pour pivoter ou pincez pour zoomer.' : draft ? 'Cliquez sur le pont pour placer les sommets de la zone.' : <>
         {hit && <strong>{hit.name}{hit.name !== deckLabel(hit.key) && ' · ' + deckLabel(hit.key)}. </strong>}
         {onPrepare ? hit ? 'Choisissez un type d’évènement ou « Nouveau permis » dans le ruban.'
           : 'Cliquez sur la maquette pour localiser un évènement ou des travaux.'

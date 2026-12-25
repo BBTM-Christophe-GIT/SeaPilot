@@ -15,9 +15,9 @@ import { LsaItemForm } from './LsaItemForm';
 import { LsaExpiryForm } from './LsaExpiryForm';
 import { LsaCatalogDialog } from './LsaCatalogDialog';
 import { blankLsaDraft, canAddLsaItem, canManageLsaCatalog, categorizeLsaItems, compareLsaNames, lsaTypeKey, lsaVersionStatus, matchesLsaItem, type LsaCatalog, type LsaItem } from './lsaModel';
-import { deleteLsaItem, downloadLsaDocument, fetchLsaCatalog, fetchLsaCreateAccess, fetchLsaRegister, fetchLsaVesselExpiryCounts, fetchLsaVessels, saveLsaItem, updateLsaItemExpiry } from './lsaQueries';
+import { deleteLsaItem, downloadLsaDocument, fetchLsaCatalog, fetchLsaCreateAccess, fetchLsaRegister, fetchLsaVesselExpiryCounts, fetchLsaVessels, saveLsaItem, saveLsaPosition, updateLsaItemExpiry } from './lsaQueries';
 import { createLsaPreviewClient } from './lsaPreview';
-import { lsaLocations, lsaPlans, samePart, type LsaLocation } from './lsaLocations';
+import { findLsaTarget, lsaLocations, lsaPlans, matchesLsaVessel, type LsaLocation } from './lsaLocations';
 import { LsaPlanDialog } from './LsaPlanDialog';
 import { demoFleetVessels } from '../lifting/liftingPreview';
 import { fleetCatalogName } from '../fleet/fleetDisplay';
@@ -40,7 +40,8 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
   const linkedItemId = Number.isSafeInteger(itemParameter) && itemParameter > 0 ? itemParameter : null;
   const linkedPart = searchParams.get('repere');
   const linkedDeck = searchParams.get('pont');
-  const linkKey = `${linkedVesselId || ''}:${linkedItemId || ''}:${linkedDeck || ''}:${linkedPart || ''}`;
+  const linkedPoint = searchParams.get('point');
+  const linkKey = `${linkedVesselId || ''}:${linkedItemId || ''}:${linkedDeck || ''}:${linkedPart || ''}:${linkedPoint || ''}`;
   const openedPlanLink = useRef<string | null>(null);
   const selectedVesselLink = useRef<string | null>(null);
   const openedItemLink = useRef<string | null>(null);
@@ -51,6 +52,7 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
   const profileRoles = roles || context?.roles || [];
   const canAddItem = canAddLsaItem(profileRoles);
   const canManageCatalog = canManageLsaCatalog(profileRoles);
+  const canPlace = profileRoles.includes('admin');
   const [catalog, setCatalog] = useState<LsaCatalog>({ types: [], designations: [] });
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [vessels, setVessels] = useState<LiftingVessel[]>([]);
@@ -82,7 +84,8 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
   const planAvailable = !!vessel && loadedRegisterVesselId === vessel.id && lsaPlans.has(fleetCatalogName(vessel.name));
   const locations = useMemo(() => planAvailable && vessel ? lsaLocations(vessel, items, catalog) : new Map<number, LsaLocation>(),
     [planAvailable, vessel, items, catalog]);
-  const firstLocation = locations.keys().next().value;
+  const planItems = vessel && planAvailable ? items.filter(item => matchesLsaVessel(vessel, item)) : [];
+  const firstLocation = locations.keys().next().value ?? (canPlace ? planItems[0]?.id : undefined);
   const scopes = [...locations.values()].map(entry => entry.scope);
   const groups = [...new Map([
     ...catalog.types.map((type) => [lsaTypeKey(type.id), { key: lsaTypeKey(type.id), name: type.name }] as const),
@@ -130,12 +133,11 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
     if (!linkedPart || !linkedDeck || !linkedVesselId || linkedItemId) { openedPlanLink.current = null; return; }
     if (openedPlanLink.current === linkKey || loading || vesselId !== linkedVesselId || !planAvailable) return;
     openedPlanLink.current = linkKey;
-    for (const [id, location] of locations) {
-      const index = location.targets.findIndex(target => samePart(target, { name: linkedPart, key: linkedDeck }));
-      if (index >= 0) { setPlan({ id, index }); return; }
-    }
+    const [x, y, height] = (linkedPoint ?? '').split(',').map(Number);
+    const match = findLsaTarget(locations, { name: linkedPart, key: linkedDeck, point: { x, y }, height });
+    if (match) { setPlan(match); return; }
     setNotice('Aucune fiche LSA accessible ne correspond à ce repère.');
-  }, [linkedPart, linkedDeck, linkedVesselId, linkedItemId, linkKey, loading, vesselId, planAvailable, locations]);
+  }, [linkedPart, linkedDeck, linkedPoint, linkedVesselId, linkedItemId, linkKey, loading, vesselId, planAvailable, locations]);
 
   useEffect(() => {
     if (!linkedItemId) {
@@ -223,7 +225,11 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
                     onClick={() => setPlan({ id: item.id, index: 0 })}>
                     Voir en 3D · {locations.get(item.id)?.scope === 'group' ? 'Groupe' : locations.get(item.id)?.scope === 'room' ? 'Zone' : 'Équipement'}
                   </button>
-                  : <small className="lsa-unlocated">Emplacement à confirmer</small>)}
+                  : canPlace && !matchesLsaVessel(vessel, item) ? <small className="lsa-unlocated">Nom du navire à vérifier avant placement</small>
+                  : canPlace ? <button className="secondary-button lsa-locate" type="button" disabled={busy}
+                    aria-label={'Placer en 3D ' + (item.document_title || item.title)}
+                    onClick={() => setPlan({ id: item.id, index: 0 })}>Placer en 3D</button>
+                    : <small className="lsa-unlocated">Emplacement à confirmer</small>)}
                 <details className="lsa-details" open={openItemIds.has(item.id)} onToggle={(event) => {
                   const isOpen = event.currentTarget.open;
                   setOpenItemIds((current) => {
@@ -255,7 +261,14 @@ export function LsaPage({ client, roles }: { client?: SupabaseClient; roles?: Ro
       </>}
     </div>
     {plan && vessel && planAvailable &&
-      <LsaPlanDialog vessel={vessel.name} items={items} locations={locations} initial={plan}
+      <LsaPlanDialog vessel={vessel.name} items={planItems} locations={locations} initial={plan}
+        onSave={canPlace ? async (item, slot, position) => {
+          const change = await saveLsaPosition(db, item, slot, position);
+          setRegister(current => ({
+            ...current, items: current.items.map(row => row.id === item.id && row.vessel_id === item.vessel_id
+              ? { ...row, ...change } : row),
+          }));
+        } : undefined}
         onClose={() => setPlan(undefined)} onOpenItem={(id) => {
           setPlan(undefined); setQuery(''); setCategory(''); setView('inventory');
           setOpenItemIds(current => new Set([...current, id]));

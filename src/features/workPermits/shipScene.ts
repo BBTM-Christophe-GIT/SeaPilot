@@ -6,6 +6,9 @@ export function locateShipFocus(meshes: THREE.Mesh[], levels: Deck[], focus: Shi
   const level = levels.find(item => item.key === focus.deck);
   if (!level) return;
   const key = '3d-' + level.key;
+  if ('height' in focus) return {
+    name: focus.part, key, point: { x: focus.x, y: focus.y }, height: focus.height,
+  };
   if ('zone' in focus) return {
     name: focus.zone, key, point: planPoint(focus.x, focus.z), height: level.draw?.(focus.x) ?? level.y,
   };

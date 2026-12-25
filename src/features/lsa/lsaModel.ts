@@ -1,4 +1,5 @@
 import type { RoleKey } from '../permissions/roles';
+import type { ShipPlacement } from '../workPermits/vesselPlans';
 
 export const canAddLsaItem = (roles: RoleKey[]): boolean => roles.some((role) => ['admin', 'direction', 'armement', 'capitaine', 'marin'].includes(role));
 export const canManageLsaCatalog = (roles: RoleKey[]): boolean => roles.some((role) => role === 'admin' || role === 'capitaine');
@@ -15,6 +16,7 @@ export function isLsaCategory(key: string): boolean {
 }
 
 export interface LsaItem {
+  plan_positions?: Record<string, ShipPlacement>;
   id: number; company_id: number; vessel_id: number; vessel_name: string;
   category_key: string; category_label: string; document_title: string; title: string;
   issued_on: string | null; expires_on: string | null; planned_on: string | null;

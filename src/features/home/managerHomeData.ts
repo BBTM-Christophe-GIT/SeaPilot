@@ -711,6 +711,24 @@ async function loadRows<T>(label: string, loader: () => Promise<{ data: unknown[
   }
 }
 
+// Request each page with a fresh builder, preserving scope filters and a unique
+// final sort key. A failed page invalidates the source, not the other queues.
+function loadPages<T>(label: string, page: (start: number, end: number) => PromiseLike<{
+  data: unknown[] | null; error: { message?: string } | null;
+}>) {
+  return loadRows<T>(label, async () => {
+    const data: unknown[] = [];
+    const pageSize = 1000;
+    for (let start = 0; ; start += pageSize) {
+      const result = await page(start, start + pageSize - 1);
+      if (result.error) throw result.error;
+      const rows = result.data ?? [];
+      data.push(...rows);
+      if (rows.length < pageSize) return { data, error: null };
+    }
+  });
+}
+
 export interface ManagerHomeViewer {
   roles: RoleKey[];
   personId: number | null;
@@ -744,12 +762,13 @@ async function loadManagerHomeDashboard(
     return { items: [], vessels: [], unavailableSources: [], scopeLabel: 'Aucune fiche RH liée au profil' };
   }
 
-  const assignmentsPromise = loadRows<ManagerHomeAssignmentRow>('les affectations Planning', async () => client
+  const assignmentsPromise = loadPages<ManagerHomeAssignmentRow>('les affectations Planning', (start, end) => client
     .from('planning_assignments')
     .select('vessel_id,crew_person_id,captain_person_id,watch_group,vessels(name)')
     .lte('starts_on', todayKey)
     .gte('ends_on', todayKey)
-    .neq('confirmation_status', 'cancelled'));
+    .neq('confirmation_status', 'cancelled')
+    .order('id').range(start, end));
   if (assignmentScoped) {
     const assignments = await assignmentsPromise;
     if (assignments.error) {
@@ -772,52 +791,58 @@ async function loadManagerHomeDashboard(
   // Office queues need assignments for associations, never as a prerequisite for independent reads.
   const [assignments, purchases, procedures, fleetCertificates, lsaItems, pharmacyNotifications, people, hrDocuments, workingTimeCalculations] = await Promise.all([
     assignmentsPromise,
-    loadRows<PurchaseRequestRow>('les achats', async () => {
+    loadPages<PurchaseRequestRow>('les achats', (start, end) => {
       let query = client.from('purchase_requests')
         .select('id,request_number,title,requested_on,requester_name,project_code,vessel_id,vessel_name,status,urgent,approval_status,ordered_on,expected_delivery_on,received_on')
+        .or('approval_status.is.null,approval_status.not.ilike.*refus*')
         .order('requested_on', { ascending: false });
       if (assignmentScope) query = query.in('vessel_id', assignmentScope.vesselIds);
-      return query;
+      return query.order('id').range(start, end);
     }),
-    loadRows<ProcedureReviewRow>('les revues annuelles QHSE', async () => {
+    loadPages<ProcedureReviewRow>('les revues annuelles QHSE', async (start, end) => {
       if (assignmentScope && !assignmentScope.vesselNames.length) return { data: [], error: null };
       let query = client.from(procedureTable)
         .select('id,procedure_code,title,diffusion_on,annual_review,vessel_name,project_name,status')
         .eq('annual_review', true)
+        // Keep 29 February publications whose next anniversary is 28 February.
+        .lte('diffusion_on', toLocalIsoDate(addDays(today, UPCOMING_HORIZON_DAYS - 365)))
         .order('diffusion_on', { ascending: true, nullsFirst: false });
       if (assignmentScope) query = query.in('vessel_name', assignmentScope.vesselNames);
-      return query;
+      return query.order('id').range(start, end);
     }),
-    loadRows<FleetCertificateRow>('les documents flotte', async () => {
+    loadPages<FleetCertificateRow>('les documents flotte', (start, end) => {
       let query = client.from('fleet_certificates')
         .select('id,vessel_id,vessel_name,document_title,title,status,expires_on,planned_on,workflow_status,is_active_fleet')
+        .or(`expires_on.is.null,expires_on.lte.${windowEnd}`)
         .order('expires_on', { ascending: true, nullsFirst: false });
       if (assignmentScope) query = query.in('vessel_id', assignmentScope.vesselIds);
-      return query;
+      return query.order('id').range(start, end);
     }),
-    loadRows<FleetCertificateRow>('le registre LSA', async () => {
+    loadPages<FleetCertificateRow>('le registre LSA', (start, end) => {
       let query = client.from('lsa_items')
         .select('id,vessel_id,vessel_name,document_title,title,status,expires_on,planned_on,workflow_status,is_active_fleet')
+        .lte('expires_on', windowEnd)
         .order('expires_on', { ascending: true, nullsFirst: false });
       if (assignmentScope) query = query.in('vessel_id', assignmentScope.vesselIds);
-      return query;
+      return query.order('id').range(start, end);
     }),
     loadRows<PharmacyNotification>('les échéances pharmacie', async () => ({
       data: await fetchPharmacyNotifications(client, false), error: null,
     })),
-    loadRows<PersonRow>('les ressources humaines', async () => {
+    loadPages<PersonRow>('les ressources humaines', (start, end) => {
       let query = client.from('people')
         .select('id,first_name,last_name,function_label,departed_on,active')
         .order('last_name', { ascending: true });
       if (assignmentScope) query = query.in('id', assignmentScope.personIds);
-      return query;
+      return query.order('id').range(start, end);
     }),
-    loadRows<HrDocumentRow>('les documents RH', async () => {
+    loadPages<HrDocumentRow>('les documents RH', (start, end) => {
       let query = client.from('hr_documents')
         .select('id,person_id,person_name,category_key,title,status,expires_on,medical_unfit')
+        .or(`expires_on.is.null,expires_on.lte.${windowEnd},medical_unfit.is.true`)
         .order('expires_on', { ascending: true, nullsFirst: false });
       if (assignmentScope) query = query.in('person_id', assignmentScope.personIds);
-      return query;
+      return query.order('id').range(start, end);
     }),
     loadRows<WorkingTimeCalculationRow>('les alertes de temps de travail', async () => {
       return client.rpc('working_time_coverage_alerts', {

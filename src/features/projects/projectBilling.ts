@@ -1,4 +1,5 @@
 import { projectDriveStorage } from './projectDriveStorage';
+import { dprPortClock } from '../dpr/dprPortTime';
 import { isBillingPdfAttachment, readBillingAttachment, type BillingAttachmentIssue } from './projectBillingAttachments';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { inclusivePlanningDayCount, isPlanningDate, parsePlanningDate } from '../planning/planningDates';
@@ -867,6 +868,8 @@ export async function signedProjectBillingDocumentUrl(
 }
 
 export interface BillingExportInput {
+  /** Confirmed partial export. No operation or DPR-dependent charge is included. */
+  partialWithoutDprs?: boolean;
   project: ProjectRecord;
   contract?: ProjectContractRecord;
   operations: ProjectPlanningOccurrenceRecord[];
@@ -958,14 +961,22 @@ export function countDailyOperations(dprs: ProjectBillingDpr[]): number {
     .map((dpr) => `${dpr.vesselId ?? dpr.vesselName}|${dpr.reportDate}`)).size;
 }
 
+function usesMonthlyStandby(project: Pick<ProjectRecord, 'projectCode'>, category: string) {
+  return project.projectCode.trim().toUpperCase() === 'P144'
+    && category.trim().replace(/[_\s]+/g, ' ').toUpperCase() === 'SPREAD ANTIPOLLUTION';
+}
+
+export function billingServiceUsesDprs(project: Pick<ProjectRecord, 'projectCode'>, service: Pick<ProjectBillingService, 'category' | 'quantityMode'>) {
+  return service.quantityMode === 'operations' || (service.quantityMode === undefined && usesMonthlyStandby(project, service.category));
+}
+
 export function automaticBillingServiceQuantity(
   project: Pick<ProjectRecord, 'projectCode'>,
   category: string,
   periodMonth: string,
   dprs: Pick<ProjectBillingDpr, 'reportDate' | 'operation'>[],
 ): number | null {
-  const normalizedCategory = category.trim().replace(/[_\s]+/g, ' ').toUpperCase();
-  if (project.projectCode.trim().toUpperCase() !== 'P144' || normalizedCategory !== 'SPREAD ANTIPOLLUTION') return null;
+  if (!usesMonthlyStandby(project, category)) return null;
   const month = periodMonth.slice(0, 7);
   const [year, monthNumber] = month.split('-').map(Number);
   if (!/^\d{4}-\d{2}$/.test(month) || monthNumber < 1 || monthNumber > 12) throw new Error('Le mois de facturation est invalide.');
@@ -1016,7 +1027,8 @@ export function resolveBillingServiceQuantity(
 
 export function billingExportServices(input: BillingExportInput): ProjectBillingService[] {
   if (input.period.includeBbtmInPdf === false || input.includeBbtmService === false) return [];
-  return input.services.filter((service) => service.includeInPdf !== false).map((service) => ({
+  return input.services.filter((service) => service.includeInPdf !== false
+    && !(input.partialWithoutDprs && billingServiceUsesDprs(input.project, service))).map((service) => ({
     ...service,
     quantity: resolveBillingServiceQuantity(service, {
       project: input.project, periodMonth: input.period.periodMonth, startDate: input.startDate, endDate: input.endDate,
@@ -1026,7 +1038,7 @@ export function billingExportServices(input: BillingExportInput): ProjectBilling
 }
 
 export function billingServicesTotal(services: ProjectBillingService[]): number {
-  return services.reduce((sum, service) => sum + service.unitAmountHt * service.quantity, 0);
+  return Number(services.reduce((sum, service) => sum + billingLineCents(service), 0n)) / 100;
 }
 
 export function billingExportRawLines(input: BillingExportInput): ProjectBillingRawLine[] {
@@ -1035,7 +1047,7 @@ export function billingExportRawLines(input: BillingExportInput): ProjectBilling
     .sort((left, right) => left.serviceDate.localeCompare(right.serviceDate) || left.id - right.id);
 }
 
-function billingRawLineCents(line: Pick<ProjectBillingRawLine, 'unitAmountHt' | 'quantity'>): bigint {
+function billingLineCents(line: Pick<ProjectBillingRawLine, 'unitAmountHt' | 'quantity'>): bigint {
   if (![line.unitAmountHt, line.quantity].every((value) => Number.isFinite(value) && value >= 0 && value < 1e21)) return 0n;
   const unitCents = BigInt(line.unitAmountHt.toFixed(2).replace('.', ''));
   const quantityThousandths = BigInt(line.quantity.toFixed(3).replace('.', ''));
@@ -1043,12 +1055,14 @@ function billingRawLineCents(line: Pick<ProjectBillingRawLine, 'unitAmountHt' | 
   return (unitCents * quantityThousandths + 500n) / 1_000n;
 }
 
-export function billingRawLineTotal(line: Pick<ProjectBillingRawLine, 'unitAmountHt' | 'quantity'>): number {
-  return Number(billingRawLineCents(line)) / 100;
+export function billingLineTotal(line: Pick<ProjectBillingRawLine, 'unitAmountHt' | 'quantity'>): number {
+  return Number(billingLineCents(line)) / 100;
 }
 
+export const billingRawLineTotal = billingLineTotal;
+
 export function billingRawLinesTotal(rawLines: ProjectBillingRawLine[]): number {
-  const cents = rawLines.reduce((sum, line) => sum + billingRawLineCents(line), 0n);
+  const cents = rawLines.reduce((sum, line) => sum + billingLineCents(line), 0n);
   return Number(cents) / 100;
 }
 
@@ -1158,7 +1172,8 @@ export async function fetchProjectBillingDprs(
     .order('report_date')
     .order('id');
   if (reportResult.error) throw reportResult.error;
-  const reports = (reportResult.data || []) as Array<Record<string, unknown>>;
+  if (!Array.isArray(reportResult.data)) throw new Error('Liste des DPR non reçue.');
+  const reports = reportResult.data as Array<Record<string, unknown>>;
   if (!reports.length) return [];
 
   const reportIds = reports.map((row) => number(row.id));
@@ -1175,6 +1190,7 @@ export async function fetchProjectBillingDprs(
   if (callResult.error) throw callResult.error;
   if (supplyResult.error) throw supplyResult.error;
   if (vesselResult.error) throw vesselResult.error;
+  if (![callResult.data, supplyResult.data, vesselResult.data].every(Array.isArray)) throw new Error('Détails des DPR incomplets.');
 
   const calls = new Map<number, Array<Record<string, unknown>>>();
   ((callResult.data || []) as Array<Record<string, unknown>>).forEach((row) => {
@@ -1198,12 +1214,7 @@ export async function fetchProjectBillingDprs(
     const resolvedVesselName = vesselId ? vessels.get(vesselId) || '' : '';
     if (vesselName && resolvedVesselName !== vesselName) return [];
     const reportCalls = calls.get(id) || [];
-    // Native saves cast Paris datetime-local values to timestamptz without converting
-    // the clock. Match the DPR form's slice(0, 16); SharePoint imports are true instants.
-    const normalizedCallTime = (value: unknown): string => {
-      const timestamp = text(value);
-      return row.source_label === 'sharepoint' ? timestamp : timestamp.slice(0, 16);
-    };
+    const normalizedCallTime = (value: unknown) => dprPortClock(text(value), text(row.source_label));
     const arrivalAt = firstText(source, ['Heure_x002d_NavireAccost_x00e9_a'])
       || normalizedCallTime(reportCalls.find((call) => call.arrival_at)?.arrival_at);
     const departureAt = firstText(source, ['Heure_x002d_AppareillageduPort'])
@@ -1341,8 +1352,8 @@ export async function generateBillingPdf(input: BillingExportInput): Promise<Blo
     .toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     .replace(/[\u00a0\u202f]/g, ' ') + ' ' + (currency === 'EUR' ? '€' : currency);
   const hireCurrency = currencyCode(input.contract?.hireCurrency || 'EUR');
-  const operationRows = billingOperationRows(input);
-  const includeOperationAmounts = input.period.includeOperationsInPdf !== false;
+  const operationRows = input.partialWithoutDprs ? [] : billingOperationRows(input);
+  const includeOperationAmounts = !input.partialWithoutDprs && input.period.includeOperationsInPdf !== false;
   const includeExpenses = input.period.includeExpensesInPdf !== false;
   const hiresTotal = includeOperationAmounts
     ? operationRows.reduce((sum, row) => sum + row.amountHt, 0)
@@ -1380,7 +1391,8 @@ export async function generateBillingPdf(input: BillingExportInput): Promise<Blo
   }];
   const expenseCollator = new Intl.Collator('fr-FR', { sensitivity: 'base', numeric: true });
   return renderBillingPdf({
-    documentTitle: input.project.projectCode + ' - Éléments de facturation - ' + input.period.periodMonth.slice(0, 7),
+    documentTitle: input.project.projectCode + ' - Éléments de facturation - ' + input.period.periodMonth.slice(0, 7) + (input.partialWithoutDprs ? ' - PARTIEL SANS DPR' : ''),
+    partialWithoutDprs: input.partialWithoutDprs,
     projectLabel: input.project.projectCode + ' - ' + input.project.title,
     monthLabel: formattedMonth.charAt(0).toLocaleUpperCase('fr-FR') + formattedMonth.slice(1),
     periodLabel: 'Période : ' + formatDate(input.startDate) + ' au ' + formatDate(input.endDate),
@@ -1389,7 +1401,7 @@ export async function generateBillingPdf(input: BillingExportInput): Promise<Blo
       || input.dprs.find((dpr) => dpr.vesselName)?.vesselName
       || input.project.primaryVesselName || 'Non renseigné'),
     includeOperationAmounts,
-    operationRows: includeOperationAmounts || includeBbtmService ? operationSource.map((row) => [
+    operationRows: !input.partialWithoutDprs && (includeOperationAmounts || includeBbtmService) ? operationSource.map((row) => [
       row.date, row.operation,
       ...(includeOperationAmounts ? [money(row.amountHt, hireCurrency)] : []),
       row.comments,
@@ -1402,7 +1414,7 @@ export async function generateBillingPdf(input: BillingExportInput): Promise<Blo
     )) : null,
     serviceRows: includeBbtmService ? (services.length ? services.map((service) => [
       `${service.category || 'Prestation non renseignée'}${service.clientReference?.trim() ? `\nRéf. client : ${service.clientReference.trim()}` : ''}`, money(service.unitAmountHt),
-      quantity(service.quantity), money(service.unitAmountHt * service.quantity),
+      quantity(service.quantity), money(billingLineTotal(service)),
     ]) : [['Prestation non renseignée', money(0), '0', money(0)]]) : null,
     rawRows: rawLines.map((line) => [
       formatDate(line.serviceDate), line.vesselName?.trim() || '—', line.designation,
@@ -1422,7 +1434,7 @@ export async function generateBillingPdf(input: BillingExportInput): Promise<Blo
       ...(rawLines.length ? [{
         label: 'Détail des Opérations', amounts: [money(rawLinesTotal)],
       }] : []),
-      { label: 'Total facture du mois HT', amounts: currencyAmounts(invoiceTotals), final: true },
+      { label: input.partialWithoutDprs ? 'Total partiel HT hors DPR' : 'Total facture du mois HT', amounts: currencyAmounts(invoiceTotals), final: true },
     ],
   });
 }
@@ -1456,7 +1468,7 @@ export async function generateBillingExportPackage(
     // Archive presence does not prove PDF readability; only report failures to the UI.
     const { default: JSZip } = await import('jszip');
     const zip = new JSZip();
-    zip.file('01-Elements-de-facturation.pdf', summary);
+    zip.file(input.partialWithoutDprs ? '01-Elements-de-facturation-PARTIEL-SANS-DPR.pdf' : '01-Elements-de-facturation.pdf', summary);
     attachments.forEach(({ document, blob }, index) => {
       zip.file(`${String(index + 2).padStart(2, '0')}-${safeFileName(document.fileName)}`, blob);
     });

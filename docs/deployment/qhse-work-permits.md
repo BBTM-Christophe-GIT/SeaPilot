@@ -26,7 +26,7 @@ Une évolution des repères 3D ne déplace aucun point d’évènement, permis o
 
 Depuis le registre, choisir **Voir en 3D** sur la fiche ou **Repères 3D** dans l’inventaire. La vue ouvre la coupe concernée. La liste des emplacements permet de parcourir les différents rangements, ou les sept extincteurs couverts par la fiche collective du ROZEL. Le bouton **Voir la fiche** revient aux détails. Sans WebGL, le libellé et la portée du rapprochement restent consultables.
 
-Depuis Évènements QHSE, sélectionner un objet de la maquette puis **Rechercher ce repère dans le registre LSA**. Le lien transporte le navire, la coupe et le libellé public de l’objet 3D. Il n’embarque ni note, ni identité, ni numéro de série. Il est proposé si le module LSA est visible. Le registre ne consulte que les navires et fiches retournés par les droits LSA existants. Un navire inaccessible ou un libellé sans correspondance ne déclenche aucune ouverture de fiche.
+Depuis Évènements QHSE, sélectionner un objet de la maquette puis **Rechercher ce repère dans le registre LSA**. Le lien transporte le navire, la coupe, le libellé public de l’objet 3D et les coordonnées du clic sur le modèle. Il n’embarque ni note, ni identité, ni numéro de série. Il est proposé si le module LSA est visible. Le registre ne consulte que les navires et fiches retournés par les droits LSA existants. Sur une même surface, la sélection privilégie le point manuel le plus proche à moins de 35 cm dans la maquette, puis l’objet du plan. Ce rayon facilite la sélection. Il ne représente pas une précision de pose à bord.
 
 Les rapprochements de `src/features/lsa/lsaLocations.ts` sont recalculés à chaque chargement de l’inventaire. Ils ne modifient ni fiches, ni numérotation, ni historiques. Une note inconnue ou en contradiction avec la désignation suspend le rapprochement. Les fiches sans preuve restent dans l’inventaire. Les repères ont trois niveaux de précision.
 
@@ -39,6 +39,20 @@ Les sources comprennent les plans cités plus haut, les manuels de sécurité (G
 Sur LANDEMER, le plan est conservé à sept extincteurs. Pour les deux poudres de 6 kg dont les mentions cuisine et machine ne correspondent pas aux fixations du plan, le registre n’indique que le local déclaré. Sur LE ROZEL, le transpondeur SART, les radios et la boîte de fusées de la passerelle suivent les renvois du plan 6103-1600 F. Sur GOURY, les cabines non identifiables sans ambiguïté restent à préciser. Les repères LSA n’attestent jamais de l’état opérationnel.
 
 Vérifier avec `pnpm test src/features/lsa src/features/workPermits`. Le test de géométrie reconstruit les volumes réels, textures simulées. Les comptes de test Marin et Capitaine utilisent des contextes séparés. Aucune migration LSA ni nouvelle permission.
+
+### Positionnement manuel LSA · 3.169.10
+
+Appliquer la migration `20261225083955_lsa_plan_positions.sql` avec cette version. Le champ `plan_positions` de la fiche LSA est vide par défaut. Les anciens repères déduits des plans restent disponibles. La consultation passe par les règles de lecture existantes du registre.
+
+1. Avec le profil **Administrateur**, choisir le navire dans le registre LSA. Utiliser **Placer en 3D** pour une fiche sans position, ou **Voir en 3D** puis **Déplacer le repère**. Pour la fiche collective des extincteurs du ROZEL, choisir d’abord l’appareil à déplacer.
+2. Choisir la coupe, puis toucher la surface. Les flèches déplacent la cible au clavier et Entrée sélectionne le point. Un glissement fait pivoter la vue. Contrôler le nouveau point et choisir **Enregistrer la position** ou **Annuler**.
+3. Pour rétablir les indications du plan, choisir **Retirer la position manuelle** et confirmer. Une fiche sans correspondance revient alors dans les emplacements à préciser.
+
+Le déplacement concerne le repère de la fiche, indépendamment des autres numéros de série. Les emplacements possibles d’un groupe restent disponibles après retrait de la position manuelle. Les sept appareils du ROZEL conservent des positions distinctes sur leur fiche collective. Le plan d’ensemble de l’Île de France permet le placement manuel sans déduction de dotation. Sans maquette ou sans WebGL, le registre reste consultable et la saisie graphique est indisponible.
+
+La RPC `save_lsa_plan_position` vérifie le rôle admin dans la société active, le droit d’accès au navire, la version de la fiche, le pont et les bornes du point. En cas de conflit, recharger le registre pour relire la modification. Les géométries d’origine, les évènements, les permis, les zones signées, les échéances et les documents restent intacts. La position déclarée par l’administrateur ne vaut pas validation du plan de sécurité. En démonstration, les modifications sont temporaires.
+
+La maquette GOURY utilise les limites des volumes et des portions de coque pour restreindre les calculs des supports et des intersections. Le test `gouryRaycast.test.ts` compare les faces et distances touchées à celles du moteur 3D sur la coque complète. Exécuter `pnpm test src/features/lsa src/features/workPermits` et la suite de profils sur une base isolée pour vérifier aussi le refus des autres profils.
 
 ## Permis de travaux
 

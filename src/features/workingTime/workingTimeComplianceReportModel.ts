@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { workingTimeIntervalMinutes, type WorkingTimeInterval } from './workingTimeModel';
+import { dailyWorkingIntervals, workedTimeSeconds } from './workingTimeDaily';
 import type { WorkingTimeEditablePerson, WorkingTimeVesselOption } from './workingTimeQueries';
 import { fetchWorkingTimeCoverageAlerts, workingTimeCoverageAlertDates } from './workingTimeCoverageAlerts';
 
@@ -269,10 +270,13 @@ async function fetchAllPages<T>(fetchPage: (from: number, to: number) => Promise
 
 async function fetchReportIntervals(client: SupabaseClient, filters: WorkingTimeComplianceFilters): Promise<WorkingTimeInterval[]> {
   const rows: ReportIntervalRow[] = [];
+  // A 24-hour watch can cross two local midnights if the intervening day lasts 23 hours.
+  const firstPossibleStart = addDays(filters.start, -2);
   for (const chunk of workingTimeReportDateChunks(filters.start, filters.end)) {
     const chunkRows = await fetchAllPages<ReportIntervalRow>((from, to) => {
       let query = client.from('working_time_intervals').select(REPORT_INTERVAL_SELECT)
-        .gte('local_work_date', chunk.start).lte('local_work_date', chunk.end).is('voided_at', null);
+        .gte('local_work_date', chunk.start === filters.start ? firstPossibleStart : chunk.start)
+        .lte('local_work_date', chunk.end).is('voided_at', null);
       if (filters.personIds.length) query = query.in('person_id', filters.personIds);
       if (filters.vesselIds.length) query = query.in('vessel_id', filters.vesselIds);
       if (filters.watchGroups.length) query = query.in('watch_group', filters.watchGroups);
@@ -346,11 +350,11 @@ export async function fetchWorkingTimeComplianceReport(
     reportPersonIds.length ? fetchWorkingTimeCoverageAlerts(client, filters.start, filters.end, reportPersonIds) : Promise.resolve([]),
   ]);
 
-  const intervals = reportData.intervals.filter((interval) => (
+  const intervals = dailyWorkingIntervals(reportData.intervals.filter((interval) => (
     (!filters.personIds.length || filters.personIds.includes(interval.personId))
     && (!filters.vesselIds.length || (interval.vesselId !== null && filters.vesselIds.includes(interval.vesselId)))
     && (!filters.watchGroups.length || Boolean(interval.watchGroup && filters.watchGroups.includes(interval.watchGroup)))
-  ));
+  )), filters.start, filters.end);
   const intervalScopeKeys = new Set(intervals.map((interval) => `${interval.personId}:${interval.localWorkDate}`));
   const coverageAlerts = authoritativeAlerts.filter((alert) => (
     (!filters.personIds.length || filters.personIds.includes(Number(alert.person_id)))
@@ -419,7 +423,7 @@ export async function fetchWorkingTimeComplianceReport(
     if (point) point.nonCompliantDays += 1;
   });
   const trend = Array.from(trendMap.values());
-  const workHours = intervals.reduce((sum, interval) => sum + workingTimeIntervalMinutes(interval), 0) / 60;
+  const workHours = workedTimeSeconds(intervals) / 3600;
   const peak = [...trend].sort((left, right) => right.nonCompliantDays - left.nonCompliantDays || right.workHours - left.workHours)[0];
   const methodologyLabel = methodology ? `${methodology.name} · ${methodology.version_label}` : 'Aucune méthodologie applicable';
   const analysis = [

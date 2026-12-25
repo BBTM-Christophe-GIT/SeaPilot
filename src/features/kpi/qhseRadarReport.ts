@@ -8,7 +8,7 @@ import { canReadSafetyRates, withSafetyPerformance } from '../home/safetyPerform
 import { combineMaradMaintenance } from '../marad/maradData';
 import { fetchMaradHistory, type MaradHistoryMonth } from '../marad/maradQueries';
 import { consumptionYears } from './qhseConsumption';
-import { buildKpiSafetyChart, buildKpiOverview } from './kpiOverviewData';
+import { buildKpiOverview, monthlySafetyRates } from './kpiOverviewData';
 import type { QhseReportSnapshot } from './qhseReportData';
 
 type Score = number | null;
@@ -66,8 +66,7 @@ function maintenance(month: MaradHistoryMonth | undefined, vesselIds: number[], 
 export function radarRates(snapshot: QhseReportSnapshot, today: string) {
   const options = { asOfDate: today };
   const annual = buildKpiOverview(snapshot, options).annual[0];
-  const tf = buildKpiSafetyChart(snapshot, 'tf', options).series[0].values;
-  const tg = buildKpiSafetyChart(snapshot, 'tg', options).series[0].values;
+  const { tf, tg } = monthlySafetyRates(annual, today);
   // A full-year reference may be usable on 31 December without supporting a monthly split.
   return (day: string) => {
     const month = Number(day.slice(5, 7)) - 1;

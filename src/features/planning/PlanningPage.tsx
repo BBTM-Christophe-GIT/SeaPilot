@@ -546,7 +546,19 @@ function replaceTechnicalStopRange(
   };
 }
 
-export function PlanningPage({ client, roles, assistantFeatureEnabled, predictionsFeatureEnabled }: PlanningPageProps) {
+export function PlanningPage(props: PlanningPageProps) {
+  const context = useOutletContext<AppShellOutletContext | undefined>();
+  const client = props.client ?? context?.client ?? supabase;
+  const [scope, setScope] = useState({ client, revision: 0 });
+  if (client !== scope.client) setScope({ client, revision: scope.revision + 1 });
+  // Reset the grid, selection and pending dialogs before changing accounts or
+  // switching between live planning and the published snapshot.
+  const scopeKey = JSON.stringify([scope.revision, context?.userId, context?.currentPerson?.id,
+    context?.previewMode, [...(props.roles ?? context?.roles ?? [])].sort()]);
+  return <PlanningWorkspace key={scopeKey} {...props} />;
+}
+
+function PlanningWorkspace({ client, roles, assistantFeatureEnabled, predictionsFeatureEnabled }: PlanningPageProps) {
   const outletContext = useOutletContext<AppShellOutletContext | undefined>();
   const effectiveClient = client || outletContext?.client || supabase;
   const effectiveRoles = useMemo(() => roles || outletContext?.roles || [], [outletContext?.roles, roles]);
@@ -694,6 +706,9 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
   const [vesselVisits, setVesselVisits] = useState<PlanningVesselVisit[]>(() => previewMode ? previewVisitData.visits : []);
   const previewAuditData = useMemo(() => previewOverview ? createPlanningAuditPreview(previewOverview.vessels) : EMPTY_PLANNING_AUDITS, [previewOverview]);
   const [planningAudits, setPlanningAudits] = useState<PlanningAudit[]>(() => previewAuditData);
+  const [absenceError, setAbsenceError] = useState('');
+  const [visitErrors, setVisitErrors] = useState<string[]>([]);
+  const [auditError, setAuditError] = useState('');
   const visiblePlanningAudits = previewMode ? previewAuditData : planningAudits;
   const [auditDialog, setAuditDialog] = useState<PlanningAudit | null>(null);
   const [selectedCertificateVisit, setSelectedCertificateVisit] = useState<{ key: string; visitId: number; day: string } | null>(null);
@@ -807,10 +822,12 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
       const result = await fetchPlanningAbsences(effectiveClient, isPersonalPlanningView ? currentPersonId : undefined);
       if (requestId !== absenceRequestId.current) return false;
       setAbsences(result);
+      setAbsenceError('');
       return true;
     } catch (error) {
       if (requestId !== absenceRequestId.current) return false;
-      setErrorMessage(planningErrorMessage(error, 'Impossible de charger les demandes de congés.'));
+      setAbsences([]);
+      setAbsenceError(planningErrorMessage(error, 'Impossible de charger les demandes de congés.'));
       return false;
     }
   }, [currentPersonId, effectiveClient, isPersonalPlanningView, previewAbsences, previewMode, readPermissions.canRead]);
@@ -822,20 +839,18 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
       setVesselVisits(previewMode ? previewVisitData.visits : []);
       return true;
     }
-    try {
-      const [providers, visits] = await Promise.all([
-        fetchPlanningServiceProviders(effectiveClient),
-        fetchPlanningVesselVisits(effectiveClient),
-      ]);
-      if (requestId !== vesselVisitRequestId.current) return false;
-      setServiceProviders(providers);
-      setVesselVisits(visits);
-      return true;
-    } catch (error) {
-      if (requestId !== vesselVisitRequestId.current) return false;
-      setErrorMessage(planningErrorMessage(error, 'Impossible de charger les visites, audits et prestataires.'));
-      return false;
-    }
+    const [providers, visits] = await Promise.allSettled([
+      fetchPlanningServiceProviders(effectiveClient),
+      fetchPlanningVesselVisits(effectiveClient),
+    ]);
+    if (requestId !== vesselVisitRequestId.current) return false;
+    setServiceProviders(providers.status === 'fulfilled' ? providers.value : []);
+    setVesselVisits(visits.status === 'fulfilled' ? visits.value : []);
+    const errors = [];
+    if (providers.status === 'rejected') errors.push(planningErrorMessage(providers.reason, 'Prestataires indisponibles.'));
+    if (visits.status === 'rejected') errors.push(planningErrorMessage(visits.reason, 'Visites indisponibles.'));
+    setVisitErrors(errors);
+    return !errors.length;
   }, [effectiveClient, previewMode, previewVisitData, readPermissions.canRead]);
 
   const loadPlanningAudits = useCallback(async (): Promise<boolean> => {
@@ -848,10 +863,12 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
       const audits = await fetchPlanningAudits(effectiveClient);
       if (requestId !== planningAuditRequestId.current) return false;
       setPlanningAudits(audits);
+      setAuditError('');
       return true;
     } catch (error) {
       if (requestId !== planningAuditRequestId.current) return false;
-      setErrorMessage(planningErrorMessage(error, 'Impossible de charger les audits planifiés.'));
+      setPlanningAudits([]);
+      setAuditError(planningErrorMessage(error, 'Impossible de charger les audits planifiés.'));
       return false;
     }
   }, [effectiveClient, previewMode, previewAuditData, readPermissions.canRead]);
@@ -909,6 +926,8 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
   const canEditPlanning = permissions.canEditEvents;
   const canSetCollectiveStatus = canEditPlanning && !isPersonalPlanningView;
   const latestRelease = overview.versions[0] || null;
+  const auxiliaryErrors = [absenceError, ...visitErrors, auditError].filter(Boolean);
+  const partialPlanning = Boolean(overview.unavailableSources?.length || auxiliaryErrors.length);
   const todayDate = todayPlanningDate();
   const hasContractDepartureControl = permissions.canViewContractDepartures && perspective !== 'projects';
   const officeHolidays = usePlanningOfficeHolidays(
@@ -965,6 +984,10 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
   );
   const { lanes: fleetLanes, rows: fleetRows } = useMemo(() => withPlanningAuditLanes(baseFleetLanes, baseFleetRows, visiblePlanningAudits, range, filters, certificateVisits),
     [baseFleetLanes, baseFleetRows, visiblePlanningAudits, range, filters, certificateVisits]);
+  const expandedFleetRows = useMemo(() => collapsedFleetNodes.size
+    ? fleetRows.filter((row) => row.type === 'vessel' || (!collapsedFleetNodes.has(row.vesselKey)
+      && (row.type !== 'person' || !collapsedFleetNodes.has(row.boardKey))))
+    : fleetRows, [collapsedFleetNodes, fleetRows]);
   const certificateVisitsByVessel = useMemo(() => {
     const index = new Map<number, PlanningCertificateVisit[]>();
     for (const visit of certificateVisits) {
@@ -2811,12 +2834,16 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
         </div>
       </header>
 
-      {statusMessage || errorMessage || loadErrorMessage || overview.hrTrainingsUnavailable || collective.error || officeHolidays.error || isRefreshing ? (
+      {statusMessage || errorMessage || loadErrorMessage || partialPlanning || overview.hrTrainingsUnavailable || collective.error || officeHolidays.error || isRefreshing ? (
         <div className="planning-notices" aria-live="polite">
           {isRefreshing ? <p className="admin-state">Actualisation du planning...</p> : null}
           {statusMessage ? <p className="admin-success">{statusMessage}</p> : null}
           {errorMessage ? <p className="form-error" role="alert">{errorMessage}</p> : null}
           {loadErrorMessage ? <p className="form-error" role="alert">{loadErrorMessage}</p> : null}
+          {partialPlanning && <div className="form-error" role="alert">
+            <p>Planning partiel. {overview.unavailableSources?.length ? `Données indisponibles pour les rubriques suivantes — ${overview.unavailableSources.join(', ')}. ` : ''}Actualisez le planning pour réessayer.</p>
+            {auxiliaryErrors.map((message, index) => <p key={index}>{message}</p>)}
+          </div>}
           {overview.hrTrainingsUnavailable ? <p className="form-error" role="alert">Les formations RH sont indisponibles. Actualisez le planning pour réessayer.</p> : null}
           {collective.error && <p className="form-error" role="alert">{collective.error}</p>}
           {officeHolidays.error && <p className="form-error" role="alert">{officeHolidays.error}</p>}
@@ -2868,7 +2895,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
             </>}
           </div>
         </nav>
-        {!isPersonalPlanningView ? <PlanningPublicationPanel
+        {!isPersonalPlanningView && !overview.unavailableSources?.includes('versions diffusées') ? <PlanningPublicationPanel
           canPublish={permissions.canPublishPublication}
           isSaving={isSaving}
           onPublish={handlePublishPlanning}
@@ -2997,9 +3024,7 @@ export function PlanningPage({ client, roles, assistantFeatureEnabled, predictio
             >
               {perspective === 'projects' ? projectLanes.map((lane) => renderFleetLane(lane, lane.key, true)) : null}
               {perspective === 'projects' && !projectLanes.length ? <div className="planning-calendar-empty"><p>Aucun navire ne correspond à ces filtres.</p></div> : null}
-              {perspective === 'fleet' && fleetRows.length ? fleetRows.map((row) => {
-                if (row.type !== 'vessel' && collapsedFleetNodes.has(row.vesselKey)) return null;
-                if (row.type === 'person' && collapsedFleetNodes.has(row.boardKey)) return null;
+              {perspective === 'fleet' && expandedFleetRows.length ? expandedFleetRows.map((row) => {
                 if (row.type === 'vessel') {
                   const lane = fleetLanesByVessel.get(row.vessel);
                   if (!lane) return null;
@@ -3657,6 +3682,9 @@ function PlanningSideContent({ onTrainingAlert, sideTab, historyLoading, certifi
   if (sideTab === 'history') {
     if (historyLoading && !overview.history.length) return <div className="admin-state" role="status">Chargement de l’historique…</div>;
     return <PlanningHistoryList overview={overview} />;
+  }
+  if (sideTab === 'certificates' && overview.unavailableSources?.includes('certificats de la flotte')) {
+    return <PlanningEmptySide text="Certificats de la flotte indisponibles." />;
   }
   const alerts = sideTab === 'alerts' ? hrAlerts : certificateAlerts;
   return <div className="planning-side-list">{alerts.length ? alerts.map((alert) => {

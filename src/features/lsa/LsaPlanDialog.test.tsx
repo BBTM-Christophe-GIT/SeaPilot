@@ -6,12 +6,39 @@ import { lsaLocations } from './lsaLocations';
 import type { LsaItem } from './lsaModel';
 
 vi.mock('../workPermits/VesselPlan', () => ({
-  VesselPlan: ({ onInspect }: { onInspect: (hit: ShipHit) => void }) =>
+  VesselPlan: ({ onInspect, onPoint }: { onInspect?: (hit: ShipHit) => void; onPoint?: (hit: ShipHit) => void }) =>
     ['Zone cuisine', 'Coque', 'Balise de détresse SART'].map((name, index) =>
-      <button key={name} onClick={() => onInspect({
+      <button key={name} onClick={() => (onPoint ?? onInspect)?.({
         name, key: index === 2 ? '3d-main' : '3d-below', point: { x: .5, y: .5 }, height: 1,
       })}>{name}</button>),
 }));
+
+it('prévisualise, annule, signale les conflits et exige une confirmation avant retrait', async () => {
+  const vessel = { name: 'LANDEMER', id: 8 };
+  const item = { id: 1, title: 'SART', vessel_id: vessel.id, vessel_name: vessel.name, designation_id: null } as LsaItem;
+  const positions = () => lsaLocations(vessel, [item], { types: [], designations: [] });
+  const save = vi.fn().mockRejectedValueOnce(new Error('Fiche modifiée')).mockResolvedValue(undefined);
+  const component = () => <LsaPlanDialog vessel={vessel.name} items={[item]} locations={positions()}
+    initial={{ id: 1, index: 0 }} onClose={vi.fn()} onOpenItem={vi.fn()} onSave={save} />;
+  const { rerender } = render(component());
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  click('Déplacer le repère'); click('Coque'); click('Annuler');
+  expect(save).not.toHaveBeenCalled();
+  click('Déplacer le repère'); click('Zone cuisine'); click('Enregistrer la position');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Fiche modifiée');
+  const point = { deck: 'below', part: 'Zone cuisine', x: .5, y: .5, height: 1 };
+  expect(save).toHaveBeenCalledWith(item, 'item', point);
+  click('Enregistrer la position');
+  await screen.findByText('Repère enregistré.');
+  item.plan_positions = { item: point };
+  rerender(component());
+  expect(screen.getByText('Position administrateur · Zone cuisine')).toBeVisible();
+  click('Retirer la position manuelle');
+  expect(save).toHaveBeenCalledTimes(2);
+  click('Confirmer le retrait');
+  await screen.findByText('Position manuelle retirée.');
+  expect(save).toHaveBeenLastCalledWith(item, 'item', null);
+});
 
 it('garde la fiche de la zone et évite d’ouvrir la fiche précédente après un clic sans correspondance', () => {
   const vessel = { name: 'LANDEMER', id: 8 };

@@ -9,6 +9,7 @@ export interface LsaLocation {
   scope: Scope;
   targets: ShipFocus[];
   note: string;
+  extinguisherSlots?: number[];
 }
 
 const part = (deck: string, name: string): ShipFocus => ({ deck, part: name });
@@ -21,8 +22,32 @@ const fold = (value: string | null | undefined) => (value ?? '').normalize('NFD'
   .toLowerCase().replace(/₂/g, '2').replace(/[^a-z0-9]+/g, ' ').trim();
 
 export const focusName = (focus: ShipFocus) => 'part' in focus ? focus.part : focus.zone;
-export const samePart = (target: ShipFocus, hit: Pick<ShipHit, 'key' | 'name'>) =>
-  'part' in target && target.part === hit.name && hit.key === '3d-' + target.deck;
+export function sameLsaFocus(a: ShipFocus, b: ShipFocus) {
+  if (a.deck !== b.deck || focusName(a) !== focusName(b)) return false;
+  if ('height' in a || 'height' in b) return 'height' in a && 'height' in b
+    && a.x === b.x && a.y === b.y && a.height === b.height;
+  return true;
+}
+
+// A floor or a wall can carry several unrelated markers. Resolve the closest
+// manual point on the selected surface, then fall back to a named plan object.
+export function findLsaTarget(locations: Map<number, LsaLocation>, hit: ShipHit, current?: { id: number; index: number }) {
+  let automatic: typeof current, nearest: typeof current;
+  let best = .35;
+  for (const [id, location] of locations) {
+    location.targets.forEach((target, index) => {
+      if (hit.key !== '3d-' + target.deck || hit.name !== focusName(target)) return;
+      const selected = id === current?.id && index === current.index;
+      if ('height' in target) {
+        const distance = Math.hypot((target.x - hit.point.x) * 45, (target.y - hit.point.y) * 20, target.height - hit.height);
+        if (distance < best || (selected && distance === best)) {
+          nearest = { id, index }; best = distance;
+        }
+      } else if (selected || ('part' in target && !automatic)) automatic = { id, index };
+    });
+  }
+  return nearest ?? automatic;
+}
 
 // Only explicit room indications are used. An assignee, an inventory number or
 // a sequence of serial numbers never determines a side or an individual slot.
@@ -78,6 +103,7 @@ const pyrotechnicsNote = 'Le manuel mentionne les radeaux et le plan indique un 
 export const lsaPlans = new Map([
   ['GOURY', '568-10-06 B'], ['LANDEMER', '6105-570-00-001 B'],
   ['LE ROZEL', '6103-1600 F'], ['SUROIT', '518503-570-001 B'],
+  ['ILE DE FRANCE', '105 A'],
 ]);
 
 function matchLocation(vessel: string, kind: string, note: string, model: string): LsaLocation | undefined {
@@ -133,7 +159,10 @@ function matchLocation(vessel: string, kind: string, note: string, model: string
     case 'LE ROZEL':
       switch (kind) {
         case 'extincteurs':
-          if (note === 'ensemble de l extinction portatif') return group(rozelExtinguishers.map(e => part(e.deck, e.name)), 'Fiche collective pour les appareils portatifs.');
+          if (note === 'ensemble de l extinction portatif') return {
+            ...group(rozelExtinguishers.map(e => part(e.deck, e.name)), 'Fiche collective pour les appareils portatifs.'),
+            extinguisherSlots: rozelExtinguishers.map((_, index) => index),
+          };
           break;
         case 'extinction fixe': return single(area('below', 'Compartiment CO₂ fixe', 10.04, 1.98));
         case 'epirb': return single(area('main', 'Accès arrière de la superstructure', 9.5, 0.45), 'Renvoi commun du plan. Support extérieur à confirmer.');
@@ -150,6 +179,10 @@ function matchLocation(vessel: string, kind: string, note: string, model: string
   }
 }
 
+export function matchesLsaVessel(vessel: { id: number; name: string }, item: LsaItem) {
+  return item.vessel_id === vessel.id && fleetCatalogName(item.vessel_name || '') === fleetCatalogName(vessel.name);
+}
+
 export function lsaLocations(vessel: { id: number; name: string }, items: LsaItem[], catalog: LsaCatalog) {
   const result = new Map<number, LsaLocation>();
   const name = fleetCatalogName(vessel.name);
@@ -157,7 +190,7 @@ export function lsaLocations(vessel: { id: number; name: string }, items: LsaIte
   const designations = new Map(catalog.designations.map(d => [d.id, d.name]));
   const unique = new Map<string, number[]>();
   for (const item of items) {
-    if (item.vessel_id !== vessel.id || fleetCatalogName(item.vessel_name || '') !== name) continue;
+    if (!matchesLsaVessel(vessel, item)) continue;
     const label = item.designation_id === null ? (item.document_title || item.title).replace(/\s+-\s+\d+$/, '') : designations.get(item.designation_id);
     const location = matchLocation(name, fold(label), fold(item.notes), fold(item.model));
     if (!location) continue;
@@ -169,6 +202,26 @@ export function lsaLocations(vessel: { id: number; name: string }, items: LsaIte
   }
   for (const ids of unique.values()) {
     if (ids.length > 1) for (const id of ids) result.delete(id);
+  }
+  // Apply explicit decisions after identifying ambiguous auto-matches. Moving
+  // one duplicate must never assign the remaining duplicate to its old spot.
+  for (const item of items) {
+    if (!item.plan_positions || !matchesLsaVessel(vessel, item)) continue;
+    const positions = item.plan_positions;
+    const location = result.get(item.id);
+    if (positions.item) {
+      result.set(item.id, single(positions.item));
+    } else if (location?.extinguisherSlots) {
+      location.targets = location.targets.map((target, index) => positions['ext-' + index] ?? target);
+    } else if (name === 'LE ROZEL') {
+      // Editing notes can suspend the automatic match. Keep explicit positions
+      // removable by their original slot, without inferring other apparatus.
+      const slots = rozelExtinguishers.flatMap((_, i) => positions['ext-' + i] ? [i] : []);
+      if (slots.length) result.set(item.id, {
+        ...group(slots.map(i => positions['ext-' + i]), 'La fiche collective a changé. Vérifiez les positions enregistrées.'),
+        extinguisherSlots: slots,
+      });
+    }
   }
   return result;
 }

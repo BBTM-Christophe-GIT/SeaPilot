@@ -55,6 +55,7 @@ function clientFor(sources = fixture(), failedTable?: string) {
   const from = vi.fn((table: string) => {
     let rows = (tables[table] || []) as Record<string, unknown>[];
     const query = {
+      range: () => query, or: () => query,
       select: vi.fn(() => query), order: vi.fn(() => query), limit: vi.fn(() => query),
       in: vi.fn((key: string, values: unknown[]) => { rows = rows.filter((row) => values.includes(row[key])); return query; }),
       eq: vi.fn((key: string, value: unknown) => { rows = rows.filter((row) => row[key] === value); return query; }),

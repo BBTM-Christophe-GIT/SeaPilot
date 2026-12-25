@@ -19,6 +19,22 @@ function renderLsaProfile(roles: RoleKey[], client = createLsaPreviewClient(), i
 }
 
 describe('Registre LSA', () => {
+  it.each(['marin', 'capitaine', 'direction', 'armement', 'admin'] as const)('réserve le placement à l’administrateur pour le profil %s', async role => {
+    const vessel = demoFleetVessels.find(entry => entry.name === 'LANDEMER')!;
+    renderLsaProfile([role], createLsaPreviewClient(), ['/modules/lsa?vessel=' + vessel.id]);
+    fireEvent.click(await screen.findByRole('button', { name: /Voir en 3D EPIRB/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Repères LSA · LANDEMER/ });
+    expect(!!within(dialog).queryByRole('button', { name: 'Déplacer le repère' })).toBe(role === 'admin');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const unplaced = screen.queryAllByRole('button', { name: /Placer en 3D/ });
+    expect(unplaced.length).toBe(role === 'admin' ? 2 : 0);
+    if (role === 'admin') {
+      fireEvent.click(unplaced[0]);
+      expect(await screen.findByRole('button', { name: 'Enregistrer la position' })).toBeDisabled();
+    }
+  });
+
   it.each(['marin', 'capitaine'] as const)('retrouve depuis la maquette la fiche du bon navire sans WebGL pour %s', async role => {
     const vessel = demoFleetVessels.find(entry => entry.name === 'LANDEMER')!;
     const client = createLsaPreviewClient();

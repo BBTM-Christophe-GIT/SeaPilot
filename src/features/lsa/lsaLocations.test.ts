@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { shipLoader } from '../workPermits/vesselPlans';
 import { locateShipFocus } from '../workPermits/shipScene';
 import { shipTestScene } from '../workPermits/models/shipTestScene';
-import { lsaLocations } from './lsaLocations';
+import { findLsaTarget, lsaLocations, sameLsaFocus } from './lsaLocations';
 import type { LsaItem } from './lsaModel';
 
 const catalog = { types: [], designations: [] };
@@ -32,6 +32,44 @@ const examples: Record<string, Entry[]> = {
 };
 
 describe('Correspondances LSA documentées', () => {
+  it('distingue deux points d’une même surface et refuse un clic éloigné', () => {
+    const name = 'GOURY';
+    const rows = fixture(name, ['A', 'B']);
+    const first = { deck: 'main', part: 'Pont', x: .25, y: .5, height: 3 };
+    const last = { ...first, x: .75 };
+    rows[0].plan_positions = { item: first };
+    rows[1].plan_positions = { item: last };
+    expect(sameLsaFocus(first, last)).toBe(false);
+    const locations = lsaLocations({ name, id: 1 }, rows, catalog);
+    const pick = (x: number) => findLsaTarget(locations,
+      { key: '3d-main', name: 'Pont', height: 3, point: { x, y: .5 } }, { id: 0, index: 0 });
+    expect(pick(.751)).toEqual({ id: 1, index: 0 });
+    expect(pick(.5)).toBeUndefined();
+  });
+  it('isole les repères manuels par fiche et par appareil, même en l’absence de correspondance automatique', async () => {
+    const name = 'LE ROZEL';
+    const rows = fixture(name, [['Extincteurs', "Ensemble de l'extinction portatif"], 'Autre matériel', 'Autre matériel']);
+    const point = { deck: 'bridge', part: 'Cloison', x: .42, y: .57, height: 4.12 };
+    rows[0].plan_positions = { 'ext-1': point };
+    rows[1].plan_positions = { item: point };
+    const markers = lsaLocations({ name, id: 1 }, rows, catalog);
+    expect(markers.get(0)?.targets).toHaveLength(7);
+    expect(markers.get(0)?.targets[1]).toEqual(point);
+    expect(markers.get(0)?.targets[0]).toMatchObject({ deck: 'main' });
+    expect(markers.get(1)?.targets).toEqual([point]);
+    expect(markers.has(2)).toBe(false);
+    const model = await shipLoader(name)!();
+    expect(locateShipFocus([], model.levels, point)).toEqual({
+      point: { x: .42, y: .57 }, height: 4.12, key: '3d-bridge', name: 'Cloison',
+    });
+    expect(lsaLocations({ name, id: 50 }, rows, catalog).size).toBe(0);
+    rows[0].notes = 'Fiche révisée';
+    const revised = lsaLocations({ name, id: 1 }, rows, catalog);
+    expect(revised.get(0)?.targets).toEqual([point]);
+    expect(revised.get(0)?.extinguisherSlots).toEqual([1]);
+    expect(lsaLocations({ name: 'GOURY', id: 1 }, rows, catalog).size).toBe(0);
+  });
+
   it.each(Object.keys(examples))('retrouve tous les repères de %s sur les volumes réels', async name => {
     const model = await shipLoader(name)!();
     const scene = shipTestScene(model);

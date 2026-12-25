@@ -1,6 +1,6 @@
 .lsa-page .lifting-register-filters > label:first-child { max-width: 340px; }
 .lsa-page .lifting-id { font-size: 12px; }
-.lsa-plan-summary, .lsa-plan-related, .lsa-plan .work-permits-actions {
+.lsa-plan-summary, .lsa-plan-related, .lsa-plan-actions, .lsa-plan .work-permits-actions {
   display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;
 }
 .lsa-plan-summary { justify-content: space-between; font-size: .85rem; margin-block: .75rem; }

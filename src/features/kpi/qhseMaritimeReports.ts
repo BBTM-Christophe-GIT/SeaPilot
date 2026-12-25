@@ -3,6 +3,7 @@ import { QHSE_REPORT_CATALOG, type QhseReportDefinition } from './qhseReportCata
 import { consumptionCutoff, consumptionYearSnapshot, consumptionYears, dailyEmissions } from './qhseConsumption';
 import { isPersonEmployedOn } from '../humanResources/peopleQueries';
 import { isActionClosed } from '../actionPlan/actionPlanQueries';
+import { dprPortDay } from '../dpr/dprPortTime';
 
 const BLUE: [number, number, number] = [24, 96, 174];
 const GREEN: [number, number, number] = [11, 153, 73];
@@ -264,13 +265,16 @@ function training(snapshot: QhseReportSnapshot, options: QhseReportOptions): Qhs
 
 export function portCallIndicators(snapshot: QhseReportSnapshot, options: QhseReportOptions) {
   const cutoff = consumptionCutoff(options);
+  const sources = new Map(snapshot.reports.map(report => [report.id, report.sourceLabel]));
   // DPR drafts create an empty port-call row even when no stop took place.
   const calls = snapshot.portCalls.filter((c) => c.arrivalAt || c.departureAt || c.portName || c.reasons.length).map((c) => {
     const start = Date.parse(c.arrivalAt); const end = Date.parse(c.departureAt);
-    const arrivalDay = localDay(c.arrivalAt);
-    const departureDay = localDay(c.departureAt);
+    // History groups by arrival month, which can differ from the parent DPR month.
+    const sourceLabel = sources.get(c.dprId) ?? c.sourceLabel;
+    const arrivalDay = dprPortDay(c.arrivalAt, sourceLabel);
+    const departureDay = dprPortDay(c.departureAt, sourceLabel);
     const duration = Number.isFinite(start) && Number.isFinite(end) && end >= start && departureDay <= cutoff ? (end - start) / 3_600_000 : null;
-    return { ...c, arrivalDay, duration };
+    return { ...c, sourceLabel, arrivalDay, duration };
   });
   const completed = calls.filter((c) => c.duration !== null);
   const total = completed.reduce((sum, c) => sum + c.duration!, 0);

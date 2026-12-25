@@ -138,7 +138,7 @@ export function KpiPage({ client }: { client?: SupabaseClient }) {
       policy={processes.policy} onSaved={processes.refreshPolicy} currentYear={currentYear} />}
     <div className="kpi-section" tabIndex={-1} ref={analysis}>
       <h2>Analyses et tendances</h2>
-      <KpiOverview snapshot={processes.enriched} options={options} loading={!error && !processes.enriched} onQuality={() => setDialog('quality')} />
+      <KpiOverview overview={overview} snapshot={processes.enriched} options={options} loading={!error && !processes.enriched} onQuality={() => setDialog('quality')} />
       <SocialGovernancePanel client={effectiveClient} loading={loading} onSaved={() => setRevision((value) => value + 1)} snapshot={snapshot} year={scope.year} />
     </div>
     <div className="kpi-section" tabIndex={-1} ref={composer}>

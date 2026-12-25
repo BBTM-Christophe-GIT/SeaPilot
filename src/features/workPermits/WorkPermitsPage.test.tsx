@@ -79,7 +79,7 @@ describe('registre opérationnel des permis de travaux', () => {
     setup('marin', allowed);
     fireEvent.click(await loadPlan(), { clientX: 20, clientY: 35 });
     const link = screen.queryByRole('link', { name: /registre LSA/ });
-    if (allowed) expect(link).toHaveAttribute('href', '/modules/lsa?vessel=11&pont=3d-main&repere=Treuil');
+    if (allowed) expect(link).toHaveAttribute('href', '/modules/lsa?vessel=11&pont=3d-main&repere=Treuil&point=0.2%2C0.35%2C4.12');
     else expect(link).not.toBeInTheDocument();
   });
 

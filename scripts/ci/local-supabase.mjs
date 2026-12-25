@@ -74,6 +74,7 @@ enabled = false
 `
 
 const pgTapTests = [
+  'lsa_plan_positions_test.sql',
   'projects_phase6_role_matrix_test.sql',
   'project_voyage_fuel_references_test.sql',
   'sea_operation_consumption_test.sql',
