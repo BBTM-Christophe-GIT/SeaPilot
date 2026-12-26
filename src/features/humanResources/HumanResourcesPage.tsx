@@ -37,6 +37,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FocusEvent, FormEvent, ReactNode } from 'react';
 import { useLocation, useOutletContext } from 'react-router-dom';
 import { AppContextMenu, AppContextMenuItem, type AppContextMenuPosition } from '../../components/AppContextMenu';
+import { AppDialog } from '../../components/AppDialog';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
 import { supabase } from '../../lib/supabaseClient';
 import type { AppShellOutletContext } from '../shell/AppShell';
@@ -135,6 +136,7 @@ interface HumanResourcesPageProps {
   initialDocumentId?: number | null;
   initialActions?: boolean;
   initialSectionKey?: HrDetailsSectionKey;
+  onProfileClose?: () => void;
 }
 
 type PersonFormState = UpdatePersonDetailsInput;
@@ -776,7 +778,7 @@ export function HumanResourcesRoute(props: HumanResourcesPageProps) {
   return <HumanResourcesPage key={location.key} {...props} initialPersonId={personId} initialDocumentId={documentId} initialSectionKey={section} initialActions={params.get('actions') === '1'} />;
 }
 
-export function HumanResourcesPage({ client, currentPersonId, roles, initialPersonId, initialDocumentId, initialSectionKey, initialActions }: HumanResourcesPageProps) {
+export function HumanResourcesPage({ client, currentPersonId, roles, initialPersonId, initialDocumentId, initialSectionKey, initialActions, onProfileClose }: HumanResourcesPageProps) {
   const outletContext = useOutletContext<AppShellOutletContext | undefined>();
   const effectiveClient = client || outletContext?.client || supabase;
   const effectiveRoles = roles || outletContext?.roles || [];
@@ -789,6 +791,8 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
     && !effectiveRoles.some((role) => role === 'admin' || role === 'direction' || role === 'armement');
   const isRestrictedHrView = isMarinView || isCaptainView;
   const ownPersonId = currentPersonId === undefined ? outletContext?.currentPerson?.id : currentPersonId;
+  const profileOnly = Boolean(onProfileClose);
+  const requestedPersonId = isMarinView ? ownPersonId : profileOnly ? initialPersonId ?? null : undefined;
   const [people, setPeople] = useState<PersonRecord[]>([]);
   const [documents, setDocuments] = useState<HrDocumentRecord[]>([]);
   const [documentTypes, setDocumentTypes] = useState<HrDocumentTypeOption[]>([]);
@@ -834,7 +838,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
     setHasLoadedHrData(false);
     setErrorMessage(null);
 
-    fetchHumanResourcesData(effectiveClient, { personId: isMarinView && ownPersonId !== undefined ? ownPersonId : undefined })
+    fetchHumanResourcesData(effectiveClient, { personId: requestedPersonId })
       .then((loadedData) => {
         if (isMounted) {
           const sortedPeople = sortPeople(loadedData.people);
@@ -859,7 +863,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
     return () => {
       isMounted = false;
     };
-  }, [effectiveClient, isMarinView, ownPersonId]);
+  }, [effectiveClient, isMarinView, ownPersonId, requestedPersonId]);
 
   const normalizedSearchQuery = normalizeSearch(searchQuery.trim());
   const roleVisiblePeople = useMemo(
@@ -1535,12 +1539,25 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
     setStatusMessage('Rapport KPI téléchargé au format PDF.');
   }
 
-  if (isLoading) {
-    return <div className="admin-state">Chargement du personnel RH...</div>;
-  }
+  const selectionBar = selectedDocuments.length > 0 ? (
+    <section aria-label="Selection documentaire RH" className="hr-selection-bar">
+      <span>{selectedDocuments.length} document(s) selectionne(s)</span>
+      <div className="hr-selection-actions">
+        <button disabled={isDownloading} onClick={() => setSelectedDocumentIds(new Set())} type="button">
+          Annuler la selection
+        </button>
+        <button disabled={isDownloading} onClick={handleDownloadSelectedDocuments} type="button">
+          <Download aria-hidden="true" size={16} />
+          {isDownloading ? 'Telechargement...' : 'Telecharger'}
+        </button>
+      </div>
+    </section>
+  ) : null;
 
-  return (
+  const content = isLoading ? <div className="admin-state">Chargement du personnel RH...</div>
+    : profileOnly && !selectedPerson ? <p role="alert">{errorMessage || statusMessage || 'Fiche RH inaccessible.'}</p> : (
     <section className="hr-page">
+      {!profileOnly && <>
       <header className="hr-command-header sp-module-header">
         <div>
           <h1>Ressources humaines</h1>
@@ -1629,6 +1646,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
         <FunctionDistribution groups={functionDistribution} />
         <HrAgePyramid asOf={analyticsToday} people={agePyramidPeople} />
       </div> : null}
+      </>}
 
       {statusMessage || errorMessage ? (
         <div className="admin-notices" aria-live="polite">
@@ -1637,8 +1655,8 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
         </div>
       ) : null}
 
-      <div className={`hr-master-detail-layout${isMarinView ? ' is-self-service' : ''}`}>
-        {!isMarinView ? <section className="hr-roster-panel">
+      <div className={`hr-master-detail-layout${isMarinView || profileOnly ? ' is-self-service' : ''}`}>
+        {!isMarinView && !profileOnly ? <section className="hr-roster-panel">
         <div className="hr-roster-heading">
           <div>
             <h2>Marins par fonction</h2>
@@ -1763,20 +1781,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
           ) : null}
         </div>
 
-      {selectedDocuments.length > 0 ? (
-        <section aria-label="Selection documentaire RH" className="hr-selection-bar">
-          <span>{selectedDocuments.length} document(s) selectionne(s)</span>
-          <div className="hr-selection-actions">
-            <button disabled={isDownloading} onClick={() => setSelectedDocumentIds(new Set())} type="button">
-              Annuler la selection
-            </button>
-            <button disabled={isDownloading} onClick={handleDownloadSelectedDocuments} type="button">
-              <Download aria-hidden="true" size={16} />
-              {isDownloading ? 'Telechargement...' : 'Telecharger'}
-            </button>
-          </div>
-        </section>
-      ) : null}
+        {selectionBar}
 
         {rosterGroups.length === 0 ? (
           <div className="admin-state">Aucun collaborateur à afficher.</div>
@@ -1795,6 +1800,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
         </section> : null}
 
         <div className="hr-profile-workspace">
+        {profileOnly && selectionBar}
         <PersonProfileCard
           key={`${selectedPerson?.id || 'empty'}-${selectedPerson?.id === profileSectionRequest?.personId ? profileSectionRequest?.revision : 0}`}
           canManageContracts={canManageEmploymentContracts(effectiveRoles)}
@@ -1817,7 +1823,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
             || effectiveRoles.includes('armement')
           ))}
           canEditAnnualReviewDueDate={canEditAnnualReviewDueDate}
-          canClose={!isMarinView}
+          canClose={!isMarinView && !profileOnly}
           client={effectiveClient}
           documents={selectedPersonDocuments}
           documentTypes={documentTypes}
@@ -1915,6 +1921,21 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
         />
       ) : null}
     </section>
+  );
+
+  if (!onProfileClose) return content;
+  function closeProfile() {
+    if (documentAction) setDocumentAction(null);
+    else if (renewalDocument) setRenewalDocumentId(null);
+    else if (documentCreationPerson) setDocumentCreationPersonId(null);
+    else onProfileClose?.();
+  }
+  return (
+    <AppDialog size="xl" title="Fiche RH" icon={<IdCard size={20} aria-hidden="true" />} isBusy={isBusy} onClose={closeProfile}>
+      <div onKeyDown={event => { if (event.defaultPrevented) event.stopPropagation(); }}>
+        {content}
+      </div>
+    </AppDialog>
   );
 }
 

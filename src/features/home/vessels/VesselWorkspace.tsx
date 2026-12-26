@@ -12,6 +12,7 @@ import { useShipContextMenu } from '../../workPermits/useShipContextMenu';
 import { shipLoader, type ShipHit } from '../../workPermits/vesselPlans';
 import type { ManagerHomeItem, ManagerHomeViewer } from '../managerHomeData';
 import { CrewMemberDetails, type HomeVessel } from './crew';
+import type { CrewActions } from './crew/useCrewActions';
 import { equipmentSection, type EquipmentSection } from './equipment/equipmentModel';
 import { fetchWinchPositions } from './equipment/equipmentQueries';
 import { EquipmentPanel } from './equipment/EquipmentPanel';
@@ -36,6 +37,7 @@ type Selection = { activity: string } | { group: string[] } | { person: number }
 interface Props {
   client: SupabaseClient;
   viewer: ManagerHomeViewer;
+  crewActions: CrewActions;
   vessel: HomeVessel;
   items: ManagerHomeItem[];
   activity: Activity[];
@@ -49,7 +51,7 @@ function registerUrl(layer: Register, vessel: HomeVessel) {
   return registerLink('/modules/' + layer + (layer === 'procedures' ? '' : '?vessel=' + vessel.id), vessel);
 }
 
-export default function VesselWorkspace({ client, viewer, vessel, activity, permits, items, filters, incomplete, onChange }: Props) {
+export default function VesselWorkspace({ client, viewer, vessel, activity, permits, items, filters, crewActions, incomplete, onChange }: Props) {
   const navigate = useNavigate();
   const canvas = useRef<HTMLCanvasElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
@@ -75,6 +77,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
   const [localPart, locatePart] = useState<string>();
   const lsa = useVesselLsaObjects(vessel.id, vessel.name);
   const selected = selection && 'activity' in selection ? activity.find(item => item.id === selection.activity) : undefined;
+  const alertMember = selected?.layer === 'crew' && vessel.crew.find(member => member.personId === selected.personId);
   const person = selection && 'person' in selection ? vessel.crew.find(member => member.personId === selection.person) : undefined;
   const equipment = selection && 'section' in selection ? selection : undefined;
   const visible = (layer: Layer) => station.includes(layer) && (!filters.selected.length || filters.selected.includes(layer));
@@ -117,10 +120,12 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
     if (targets?.length) focus(targets[0], item.layer === 'lsa');
     else changeDeck('');
   }
-  function clickMarker(pin: Marker) {
+  function clickMarker(pin: Marker, element: HTMLElement) {
     if (pin.personId) {
       inspect({ person: pin.personId });
       focus(pin.hit);
+      const member = vessel.crew.find(person => person.personId === pin.personId);
+      if (member) crewActions.showMenu(element, member);
       return;
     }
     if (pin.related) {
@@ -227,7 +232,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
           return <div className={'hv-marker layer-' + pin.layer + (pin.alert ? ' is-' + pin.alert.tone : '')}
             key={pin.id} data-half={half} ref={node => { if (node) elements.current.set(pin.id, node); else elements.current.delete(pin.id); }}>
             <button type="button" title={pin.label} aria-label={pin.label} className={compact ? 'is-icon' : ''} {...context.bindings(pin.hit)}
-              style={{ width: half * 2 }} onClick={() => clickMarker(pin)}>
+              style={{ width: half * 2 }} onClick={event => clickMarker(pin, event.currentTarget)}>
               <Icon size={16} />{!compact && <span>{pin.label}</span>}{!compact && pin.related && <b>×{pin.related.length}</b>}
             </button>
           </div>;
@@ -251,7 +256,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
           </div>}
         <div className="hv-list" ref={scroll}>
           {closed && <p role="status">Déclaration soldée. L’historique reste disponible dans Évènements QHSE.</p>}
-          {person && <CrewMemberDetails member={person} {...viewer} items={items} />}
+          {person && <CrewMemberDetails member={person} {...viewer} items={items} onOpen={crewActions.open} />}
           {equipment && <EquipmentPanel client={client} vesselId={vessel.id} section={equipment.section} onLocate={part => {
             locatePart(part);
             const deck = chart?.modelNames.get(part);
@@ -268,7 +273,10 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
               onChange(event);
               if (event.treatment_status === 'closed') { setClosed(true); changeDeck(''); }
             }} /> : <div className="hv-details"><small>{layers[selected.layer]}</small><h3>{selected.title}</h3>
-              <p>{selected.detail}</p><Link className="sp-button sp-button--primary" to={selected.to}>Ouvrir la fiche <ArrowUpRight size={16} /></Link></div>}
+              <p>{selected.detail}</p>{alertMember && selected.crewAction
+                ? <button type="button" className="sp-button sp-button--primary" onClick={() => crewActions.open(alertMember,
+                    selected.crewAction!, selected.to)}>Ouvrir la fiche</button>
+                : <Link className="sp-button sp-button--primary" to={selected.to}>Ouvrir la fiche <ArrowUpRight size={16} /></Link>}</div>}
           </>}
           {(grouped || (!selection && (search || tab === 'activity'))) && <>
             {incomplete && <p role="status">Certaines alertes sont indisponibles ou en cours de chargement.</p>}
@@ -284,7 +292,8 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
           </>}
           {!selection && (search || tab === 'crew') && <>
             {!search && !visibleCrew.length && <p>Aucun marin visible pour cette sélection.</p>}
-            {visibleCrew.map(member => <button type="button" className="hv-row" key={member.personId} onClick={() => {
+            {visibleCrew.map(member => <button type="button" className="hv-row" key={member.personId} onClick={event => {
+              crewActions.showMenu(event.currentTarget, member);
               inspect({ person: member.personId });
               const anchor = chart?.anchors.get('person-' + member.personId);
               if (anchor) focus(anchor);

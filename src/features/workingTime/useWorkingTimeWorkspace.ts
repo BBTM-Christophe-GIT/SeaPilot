@@ -12,8 +12,10 @@ export function useWorkingTimeWorkspace(
   enabled: boolean,
   range: WorkingTimeRange,
   refreshToken = 0,
-  scopeKey = '',
+  viewer = '',
+  focusedPersonId?: number,
 ) {
+  const scopeKey = `${viewer}:${focusedPersonId ?? 'all'}`;
   const [loaded, setLoaded] = useState<{ client: SupabaseClient; start: string; end: string; scopeKey: string; workspace: WorkingTimeWorkspace } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -28,7 +30,7 @@ export function useWorkingTimeWorkspace(
     setIsLoading(true);
     setErrorMessage(null);
     try {
-      const nextWorkspace = await fetchWorkingTimeWorkspace(client, range);
+      const nextWorkspace = await fetchWorkingTimeWorkspace(client, range, focusedPersonId);
       if (requestId.current !== currentRequestId || scopeRef.current !== scope) return false;
       setLoaded({ client, start: range.start, end: range.end, scopeKey, workspace: nextWorkspace });
       return true;
@@ -41,7 +43,7 @@ export function useWorkingTimeWorkspace(
     } finally {
       if (requestId.current === currentRequestId) setIsLoading(false);
     }
-  }, [client, enabled, range.end, range.start, scope, scopeKey]);
+  }, [client, enabled, range.end, range.start, scope, scopeKey, focusedPersonId]);
 
   useEffect(() => {
     scopeRef.current = scope;

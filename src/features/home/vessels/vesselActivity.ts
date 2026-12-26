@@ -6,6 +6,7 @@ import type { EventLocation, WorkPermit } from '../../workPermits/workPermitQuer
 import type { ManagerHomeItem, ManagerHomeViewer } from '../managerHomeData';
 import type { MaintenanceNotice } from '../homeMaintenance';
 import type { ProcessPerformance } from '../processPerformance';
+import { crewAccess, type CrewAction } from './crew/crewAccess';
 import type { HomeVessel } from './crew/roster';
 import { incidentLabels, treatmentLabels, type Incident } from './incidents/incidentQueries';
 
@@ -27,11 +28,16 @@ export interface Activity {
   detail: string;
   tone: 'danger' | 'warning' | 'info';
   to: string;
+  crewAction?: CrewAction;
   personId?: number;
   itemId?: number;
   location?: EventLocation;
   incident?: Incident;
 }
+export function visibleActivities(items: Activity[], selected: Layer[]) {
+  return items.filter(item => selected.length ? selected.includes(item.layer) : item.crewAction !== 'workingTime');
+}
+
 export function illustration(name: string) {
   const vessel = BBTM_FLEET_PHOTOS.find(item => fleetCatalogName(item.name) === fleetCatalogName(name));
   return vessel && '/vessels/models/' + vessel.slug + '.webp';
@@ -112,15 +118,14 @@ export function activities(vessel: HomeVessel, viewer: ManagerHomeViewer, source
     if (!item.vessels.some(ref => ref.key === 'vessel:' + id || (ref.key.startsWith('name:') && match(ref.name)))) continue;
     const { module, layer, params } = subject(item.to);
     if (!layer || !layers.includes(layer) || !allowed(viewer, module as ModuleKey)) continue;
-    if (layer === 'crew') {
+    const crewAction = module === 'workingTime' || module === 'humanResources' ? module : undefined;
+    if (crewAction) {
       const member = crew.find(person => person.personId === item.personId);
-      if (!member) continue;
-      const office = viewer.roles.some(role => ['admin', 'armement', 'direction'].includes(role));
-      if (!office && member.personId !== viewer.personId && (!viewer.roles.includes('capitaine')
-        || !(module === 'workingTime' ? member.canOpenHours : member.canOpenHr))) continue;
+      if (!member || !crewAccess(member, viewer)[crewAction]) continue;
     }
     const key = itemKey(layer, params, item.id);
     list.set(key, { id: key, layer, personId: item.personId, itemId: Number(params.get('item')) || undefined,
+      crewAction,
       title: item.title, detail: item.deadline, tone: item.urgent || item.tone === 'danger' ? 'danger' : 'warning', to: item.to });
   }
   // These register tasks come from the radar's shared, authorized snapshot. A

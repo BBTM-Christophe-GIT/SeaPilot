@@ -710,6 +710,7 @@ function mapValidation(row: ValidationRow): WorkingTimeValidationEvent {
 export async function fetchWorkingTimeWorkspace(
   client: SupabaseClient,
   range: WorkingTimeRange,
+  focusedPersonId?: number,
 ): Promise<WorkingTimeWorkspace> {
   const ensureResult = await client.rpc('ensure_working_time_registers_for_period', {
     p_starts_on: range.start,
@@ -724,9 +725,13 @@ export async function fetchWorkingTimeWorkspace(
   assertResult(contextResult.error, 'Impossible de déterminer le périmètre de saisie.');
 
   const context = (contextResult.data || {}) as EntryContextRow;
-  const readablePersonIds = ((context.readable_people || context.editable_people || []) as EditablePersonRow[])
+  const authorizedIds = ((context.readable_people || context.editable_people || []) as EditablePersonRow[])
     .map((person) => Number(person.person_id))
     .filter((personId) => Number.isFinite(personId) && personId > 0);
+  if (focusedPersonId !== undefined && !authorizedIds.includes(focusedPersonId)) {
+    throw new Error('Ce registre est inaccessible pour cette période.');
+  }
+  const readablePersonIds = focusedPersonId === undefined ? authorizedIds : [focusedPersonId];
   const currentPersonId = Number(context.current_person_id || 0);
   const emptyPersonScope = -1;
   // Rolling violations may end after the month, or belong to work before it.
@@ -752,8 +757,10 @@ export async function fetchWorkingTimeWorkspace(
     intervalQuery = intervalQuery.in('person_id', readablePersonIds);
     calculationQuery = calculationQuery.in('person_id', readablePersonIds);
     commentQuery = commentQuery.in('person_id', readablePersonIds);
-    signatureQuery = signatureQuery.in('person_id', readablePersonIds);
-    dayApprovalQuery = dayApprovalQuery.or([
+    const signers = focusedPersonId !== undefined && authorizedIds.includes(currentPersonId) && currentPersonId !== focusedPersonId
+      ? [focusedPersonId, currentPersonId] : readablePersonIds;
+    signatureQuery = signatureQuery.in('person_id', signers);
+    dayApprovalQuery = focusedPersonId !== undefined ? dayApprovalQuery.eq('person_id', focusedPersonId) : dayApprovalQuery.or([
       `person_id.in.(${readablePersonIds.join(',')})`,
       ...(currentPersonId > 0 ? [`approver_person_id.eq.${currentPersonId}`] : []),
     ].join(','));
@@ -806,8 +813,9 @@ export async function fetchWorkingTimeWorkspace(
     active: person.active !== false,
     isSelf: Boolean(person.is_self),
   }));
-  const editablePeople = mapPeople(context.editable_people || []);
-  const readablePeople = mapPeople(context.readable_people || context.editable_people || []);
+  const inScope = (person: { personId: number }) => focusedPersonId === undefined || person.personId === focusedPersonId;
+  const editablePeople = mapPeople(context.editable_people || []).filter(inScope);
+  const readablePeople = mapPeople(context.readable_people || context.editable_people || []).filter(inScope);
 
   return {
     currentPersonId: Number(context.current_person_id || 0),

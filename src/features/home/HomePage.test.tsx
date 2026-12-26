@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import type { RoleKey } from '../permissions/roles';
@@ -47,10 +47,30 @@ describe('HomePage', () => {
     renderHome('admin', false, <SeaPilotBetaPage />);
     expect(screen.getByRole('heading', { name: 'SeaPilot - beta' })).toBeVisible();
     expect(screen.queryByTestId('manager-home-dashboard')).not.toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: /Ouvrir GOURY en plein écran/ })).toBeVisible();
+    const goury = await screen.findByRole('button', { name: /Ouvrir GOURY en plein écran/ });
+    expect(goury).toBeVisible();
+    const roster = screen.getByRole('group', { name: 'Équipage de GOURY' });
+    expect(roster).toHaveTextContent(/Arthur DEMO.*Luc MARTIN.*Camille DURAND.*Hugo BERNARD/);
+    expect(goury).not.toHaveTextContent('à bord');
+    expect(screen.getByRole('button', { name: /Ouvrir LANDEMER en plein écran/ })).toHaveTextContent('0 à bord');
     expect(screen.getAllByRole('button', { name: /en plein écran/ })).toHaveLength(9);
     expect(screen.queryByText(/BR[ -]?71/i)).not.toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText('Lecture des alertes…')).not.toBeInTheDocument());
+  });
+
+  it('opens the two crew actions without activating the GOURY model and returns focus to the selected name', async () => {
+    renderHome('admin', false, <SeaPilotBetaPage />);
+    const roster = await screen.findByRole('group', { name: 'Équipage de GOURY' });
+    const names = within(roster).getAllByRole('button');
+    expect(names.map(button => button.title)).toEqual(['Capitaine', 'Chef mécanicien', '2nd Capitaine', 'Matelot']);
+    fireEvent.click(names[1]);
+    const menu = screen.getByRole('menu', { name: 'Luc MARTIN' });
+    expect(within(menu).getAllByRole('menuitem').map(button => button.textContent))
+      .toEqual(['Fiche RH', 'Suivi du temps de travail']);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(names[1]).toHaveFocus();
   });
 
   it('respects a disabled QHSE policy module on the home page', async () => {

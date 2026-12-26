@@ -38,7 +38,9 @@
   scroll-snap-type: x proximity;
   scrollbar-width: thin;
 }
+.hv-tile { min-width: 0; scroll-snap-align: start; }
 .hv-vessel {
+  width: 100%;
   position: relative;
   min-width: 0;
   min-height: 164px;
@@ -52,9 +54,8 @@
   color: var(--sp-heading);
   background: transparent;
   cursor: pointer;
-  scroll-snap-align: start;
 }
-.hv-vessel:only-child .hv-visual { height: 190px; }
+.hv-tile:only-child .hv-visual { height: 190px; }
 .hv-visual {
   position: relative;
   display: grid;
@@ -65,6 +66,12 @@
 .hv-visual img { position: absolute; width: 90%; height: 94%; object-fit: contain; filter: drop-shadow(0 6px 4px rgb(22 46 72 / 12%)); }
 .hv-vessel strong { font-size: .81rem; font-weight: 690; letter-spacing: .01em; }
 .hv-vessel small { display: flex; align-items: center; gap: 5px; font-size: .75rem; color: var(--sp-muted); }
+.hv-vessel:has(+ .hv-roster) { min-height: 0; padding-bottom: 2px; }
+.hv-roster { display: grid; justify-items: center; text-align: center; padding-bottom: 8px; color: var(--sp-muted); font-size: .75rem; }
+.hv-roster > * { max-width: 100%; overflow-wrap: anywhere; padding: 3px 6px; }
+.hv-roster button { background: transparent; color: var(--sp-primary); font: inherit; border: 0; border-radius: var(--sp-control-radius); cursor: pointer; }
+.hv-roster button:is(:hover, :focus-visible) { background: var(--sp-primary-soft); }
+@media (pointer: coarse) { .hv-roster button { min-height: 36px; } }
 .hv-vessel:hover, .hv-vessel:focus-visible, .hv-row:hover, .hv-resource button:hover { background: var(--sp-primary-soft); }
 .hv-vessel:focus-visible { outline-offset: -3px !important; }
 .hv-expand { position: absolute; top: 6px; right: 6px; opacity: 0; color: var(--sp-primary); }
