@@ -2,11 +2,12 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
+import { parseFleetCapacitySections } from '../../../fleet/fleetCapacityModel';
 import type { ManagerHomeViewer } from '../../managerHomeData';
 import { searchVessel } from '../searchVessel';
 import { tankActivities, visibleActivities, visibleLayers, withTankAlerts } from '../vesselActivity';
 import OnboardFuel from './OnboardFuel';
-import { previewFuelRpc } from './previewFuel';
+import { previewFuelRpc, previewWaterSections } from './previewFuel';
 import { fetchTankHistory } from './tankHistoryQuery';
 import { buildTankLevels } from './tankLocations';
 import { tankFluid } from './tankFluid';
@@ -75,6 +76,25 @@ it('distingue les caisses à gasoil, les réserves d’eau et les autres fluides
   expect(fluid('Sludges - Eau huileuse')).toBe('other');
   expect(fluid('Eaux usées')).toBe('other');
   expect(fluid('Réserve d’huile')).toBe('other');
+});
+
+it('partage les huit cuves et la réserve globale du KROKDUR entre Navires et la vue 3D en démonstration', async () => {
+  const names = ['GOURY', 'LE ROZEL', 'LANDEMER', 'SUROIT', "L'ILE DE FRANCE", 'KROKDUR', 'HOLENN EUSA',
+    'HIRONDELLE DE LA MANCHE', 'BBTM TENDER 1'];
+  const fleet = names.map((name, i) => ({ name, id: 920 + i }));
+  const client = { rpc: (name: string) => previewFuelRpc(name, {}, fleet) } as unknown as SupabaseClient;
+  const rows = (await fetchVesselTanks(client)).filter(row => tankFluid(row) === 'water');
+  expect(rows).toHaveLength(9);
+  for (const { name, id } of fleet) {
+    const { sections, error } = parseFleetCapacitySections(previewWaterSections(name));
+    expect(error).toBeNull();
+    const tanks = rows.filter(row => row.vesselId === id);
+    expect(sections?.flatMap(section => section.tanks)).toEqual(tanks.map(row => ({
+      id: row.key.slice('capacity-'.length), name: row.name, capacityLiters: row.capacityLiters, showInSoutes: true,
+    })));
+    if (name === 'KROKDUR') expect(tanks).toMatchObject([{ name: 'Réserve totale d’eau douce', capacityLiters: 150 }]);
+    expect(buildTankLevels(name, tanks).filter(level => level.liters !== null)).toHaveLength(name === 'KROKDUR' ? 0 : tanks.length);
+  }
 });
 
 it('actualise le remplissage et l’historique de l’eau sans modifier le total de gasoil en démonstration', async () => {

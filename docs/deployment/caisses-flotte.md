@@ -1,8 +1,8 @@
-# Caisses de la flotte · SeaPilot 3.169.13
+# Caisses de la flotte · SeaPilot 3.170.6
 
 Dans le registre LSA, ouvrir **Modèles 3D**, puis **Navires** et déplier la liste sous la maquette. La sélection d’une ligne localisée affiche le pont et centre le repère sur la plaque. Les plaques abrégées renvoient à la désignation complète sous le dessin. Les maquettes extérieures conservent un seul niveau. Leurs repères sont projetés sur la vue de dessus et peuvent être masqués.
 
-Les 56 repères comprennent les remplissages et les zones à vérifier. Onze équipements supplémentaires de l’ÎLE DE FRANCE sont documentés sans point inventé. Les formes sont simplifiées. Ne pas en déduire une jauge, une consigne de remplissage ou un stock. Les positions des équipements LSA, les permis, les fiches navires, les sondes et les quantités d’exploitation restent indépendants de ces données en lecture seule. Aucune migration. BR71 est exclu.
+Les 56 repères comprennent les remplissages et les zones à vérifier. Onze équipements supplémentaires de l’ÎLE DE FRANCE sont documentés sans point inventé. Les formes sont simplifiées. Ne pas en déduire une jauge, une consigne de remplissage ou un stock. Le registre LSA conserve ses repères en lecture seule. Dans [SeaPilot - beta](home-vessels.md), la coupe **Soutes** permet la saisie des cuves rattachées à la fiche du navire. BR71 est exclu.
 
 Les capacités affichées proviennent des confirmations de l’armement et des documents techniques cités ci-dessous. Les brochures commerciales sont indicatives. Les différences historiques sont consignées ici pour permettre le rapprochement des sources.
 
@@ -17,6 +17,22 @@ Les capacités affichées proviennent des confirmations de l’armement et des d
 | HIRONDELLE DE LA MANCHE | 3 | Le plan et la visite indiquent deux caisses de 800 L de gasoil, soit 1 600 L. Les repères montrent les remplissages de gasoil et d’eau douce. |
 | HOLENN EUSA | 1 | Environ 120 L de gasoil confirmés par l’armement. Repère de zone entre les couples 5 et 6. |
 | BBTM TENDER 1 | 0 | Identification et volume non documentés. |
+
+## Eau douce dans Navires
+
+Huit cuves disposent à la fois d’une capacité documentée et d’un emplacement identifiable. Les valeurs sont les volumes nominaux en litres. Elles ne renseignent ni le niveau à bord ni la potabilité de l’eau.
+
+| Navire | Repère et capacité | Source |
+| --- | --- | --- |
+| [GOURY](maquettes-goury-suroit.md) | 50-P bâbord 8 090 L, 50-S tribord 7 920 L, 10-C pic avant 10 150 L | Dossier 568-10-08 B, p. 54, 53 et 45. La table de 10-C porte la mention ballast. Le plan de sécurité et l’armement confirment l’usage en eau douce. |
+| [SUROIT](caisses-suroit-krokdur.md) | Tank 6 arrière 14 782 L | Livret Damen 518503-076-002 A, PDF p. 7. Cuve existante rendue visible. |
+| [LE ROZEL](caisses-rozel-idf.md) | FW avant 4 431 L | Stabilité v4, PDF p. 27–28, une table sur deux pages. |
+| [LANDEMER](caisses-landemer.md) | FW 2 425 L | Livret MDI MD2243-152-1 A, p. 76 imprimée (PDF p. 77). |
+| [L’ÎLE DE FRANCE](caisses-rozel-idf.md) | ED5 arrière tribord 1 000 L, ED6 arrière bâbord 1 000 L | Le plan Socarenam 105 AV confirme 1 m³ par bord au pic arrière. Le relevé du circuit 166 PL 38 du 24/07/1997 remplace le n° 4 bâbord par le n° 6. Les ballons d’eau chaude et l’hydrophore sont exclus. |
+
+Sur **KROKDUR**, la [fiche de stabilité BBTM D-5-2 du 5 juin 2021](https://drive.google.com/file/d/1pioXljXIVHMKPsi1k7hRSg5FPz-XfR0q/view?usp=drivesdk), p. 1, donne une capacité de chargement de **150 L d’eau douce** pour le navire. Le [schéma de tuyautage](https://bbtm668.sharepoint.com/sites/QHSE/Archive%20Documentaire/KROKDUR/TUYAUTAGE%20GO%20ET%20EAU%20DOUCE.pdf?web=1) 51.82.TU.12a décrit le circuit sans préciser le nombre ni l’emplacement des cuves. Renseigner la **Réserve totale d’eau douce** dans le volet Soutes. Aucun repère physique n’a été ajouté.
+
+Le remplissage de l’HIRONDELLE, le manuel de HOLENN EUSA et les pièces de BBTM TENDER 1 ne permettent pas de renseigner une capacité d’eau douce. Aucune cuve n’a été créée pour ces trois unités.
 
 ## HIRONDELLE DE LA MANCHE
 

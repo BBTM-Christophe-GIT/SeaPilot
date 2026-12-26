@@ -1,5 +1,5 @@
 import { towedShape } from '../projects/towedSchematic';
-import { previewFuelRpc } from '../home/vessels/fuel/previewFuel';
+import { previewFuelRpc, previewWaterSections } from '../home/vessels/fuel/previewFuel';
 import { ACTION_PLAN_FLEET_PREVIEW, ACTION_PLAN_PREVIEW_VESSELS } from './actionPlanFleetPreview';
 import { LIFTING_REGISTER_TITLE } from '../lifting/liftingSections';
 import { ORG_HIERARCHY_DEMO } from '../organigramme/organigrammeFixtures';
@@ -1108,9 +1108,12 @@ const PREVIEW_ROWS: Record<string, unknown[]> = {
       updated_at: '2026-07-15T11:00:00Z',
     },
   ],
-  vessels: [...ACTION_PLAN_PREVIEW_VESSELS.map((vessel) => ({ ...vessel, draft_m: vessel.id === 9210 ? 1.4 : null })),
+  vessels: [...ACTION_PLAN_PREVIEW_VESSELS.map((vessel) => ({
+    ...vessel, draft_m: vessel.id === 9210 ? 1.4 : null, capacity_sections: previewWaterSections(vessel.name),
+  })),
     {
       id: 1, company_id: 1, name: 'GOURY', acronym: 'GRY', asset_kind: 'vessel', active: true,
+      capacity_sections: previewWaterSections('GOURY'),
       type_label: 'Navire de charge', unit_type_label: 'Navire', fleet_exit_on: null,
       registration_number: '934968', imo_number: '9213870', registration_port: 'MARSEILLE',
       call_sign: 'FLBU', mmsi: '361001000', gross_tonnage: '293', max_people: 12,

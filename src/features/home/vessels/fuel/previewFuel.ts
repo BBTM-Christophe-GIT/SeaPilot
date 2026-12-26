@@ -1,3 +1,4 @@
+import type { FleetCapacitySection } from '../../../fleet/fleetCapacityModel';
 import { addPlanningDays, planningLocalDateTimeToUtc, todayPlanningDate } from '../../../planning/planningDates';
 import type { FleetFuelTankInput, SeaOperationFuelTanks } from '../../../seaOperations/seaOperationFleetFuelQuery';
 import { vesselTankCatalog } from '../../../workPermits/models/vesselTankCatalog';
@@ -28,14 +29,16 @@ function logReading(id: number, reading: Reading, author: string) {
 const sumMain = (tanks: Reading['tanks']) =>
   tanks.reduce((sum, tank) => sum + (tank.key.startsWith('main-') ? tank.liters : 0), 0);
 
-function demoConfiguration(name: string) {
-  const config: Array<{ key: string; name: string; capacityLiters: number; sectionName?: string }> = [];
+type DemoTank = { key: string; name: string; capacityLiters: number; sectionName?: string };
+
+function demoConfiguration(name: string): DemoTank[] {
+  const config: DemoTank[] = [];
   for (const tank of vesselTankCatalog(name)?.entries ?? []) {
     if (!tank.part || !tank.litres) continue;
     if (tank.fluid === 'water') {
       config.push({ key: 'capacity-00000000-0000-4000-8000-' + String(config.length).padStart(12, '0'),
         capacityLiters: tank.litres, sectionName: 'Eau douce',
-        name: name === 'SUROIT' ? 'Tank ' + tank.code : tank.use + ' ' + tank.code });
+        name: name === 'SUROIT' ? 'Tank ' + tank.code : tank.code === 'Fresh Water' ? tank.use : tank.use + ' ' + tank.code });
     } else if (tank.fluid === 'fuel' && !tank.code.startsWith('CJ')) {
       const number = tank.fuelNumber ?? config.filter(row => row.key.startsWith('main-')).length + 1;
       const label = tank.fuelNumber !== undefined ? (number ? 'Caisse ' + number + ' - ' : 'Caisse journalière ') + tank.code
@@ -45,11 +48,25 @@ function demoConfiguration(name: string) {
       config.push({ key: number ? 'main-' + number : 'day', capacityLiters: tank.litres, name: label });
     }
   }
+  // BBTM D-5-2 gives a total for KROKDUR without a position on the plan.
+  if (name === 'KROKDUR') config.push({
+    key: 'capacity-00000000-0000-4000-8000-000000000002', sectionName: 'Eau douce',
+    name: 'Réserve totale d’eau douce', capacityLiters: 150,
+  });
   if (config.length) return config;
   const small = /TENDER|KROKDUR/.test(name);
   return (small ? ['Cuve principale'] : ['Cuve bâbord', 'Cuve tribord']).map((label, index) => ({
     key: 'main-' + (index + 1), name: label, capacityLiters: small ? 100 : 6000,
   }));
+}
+
+export function previewWaterSections(name: string): FleetCapacitySection[] {
+  const tanks = demoConfiguration(name)
+    .filter(row => row.sectionName === 'Eau douce')
+    .map(({ key, name, capacityLiters }) => ({
+      id: key.slice('capacity-'.length), name, capacityLiters, showInSoutes: true,
+    }));
+  return tanks.length ? [{ name: 'Eau douce', tanks }] : [];
 }
 
 function history({ id, name }: Vessel) {

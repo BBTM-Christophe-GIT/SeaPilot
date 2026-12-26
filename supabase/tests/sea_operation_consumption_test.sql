@@ -486,7 +486,8 @@ create function pg_temp.fuel_row(p_key text) returns jsonb language sql stable a
   where (row_data->>'vesselId')::bigint = pg_temp.fuel_vessel(p_key);
 $$;
 
-update public.vessels set fuel_tank_capacities_liters = array[6000,5000]::numeric[], daily_fuel_tank_capacity_liters = 300,
+-- The legacy full-sounding fixtures below use fuel tanks only.
+update public.vessels set capacity_sections = '[]', fuel_tank_capacities_liters = array[6000,5000]::numeric[], daily_fuel_tank_capacity_liters = 300,
   max_speed_knots = 12 where id = pg_temp.fuel_vessel('goury_other');
 select is((select fuel_capacity_m3 from public.vessels where id = pg_temp.fuel_vessel('goury_other')), 10::numeric,
   'detailed configuration preserves the legacy fuel capacity');
@@ -888,7 +889,7 @@ select is(sea_operation_private.landemer_tank_liters(100), 12357::numeric, 'each
 
 with landemer as (
   update public.vessels vessel
-  set registration_number = '941334', fuel_tank_capacities_liters = array[12357, 12357]::numeric[]
+  set registration_number = '941334', capacity_sections = '[]', fuel_tank_capacities_liters = array[12357, 12357]::numeric[]
   from public.companies company where vessel.company_id = company.id and company.code = 'bbtm' and vessel.imo_number = '9059262'
   returning vessel.id
 )
