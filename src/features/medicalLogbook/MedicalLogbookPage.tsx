@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { useOutletContext } from 'react-router-dom';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { Archive, Download, FileText, HeartPulse, History, Pencil, RefreshCw, RotateCcw, Search } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
@@ -54,7 +54,8 @@ export function MedicalLogbookPage({ client, roles, previewMode }: { client?: Su
   const accessScope = `${context?.userId || ''}:${currentRoles.join('|')}:${context?.currentPerson?.id || ''}`;
   const [fleetState, setFleetState] = useState<{ accessScope: string; vessels: MedicalVessel[] }>({ accessScope, vessels: [] });
   const vessels = fleetState.accessScope === accessScope ? fleetState.vessels : EMPTY_VESSELS;
-  const [vesselId, setVesselId] = useState(context?.liftingVesselId || 0);
+  const [searchParams] = useSearchParams();
+  const [vesselId, setVesselId] = useState(() => Number(searchParams.get('vessel')) || context?.liftingVesselId || 0);
   const [register, setRegister] = useState<{ vesselId: number; accessScope: string; entries: MedicalEntry[] }>({ vesselId: 0, accessScope, entries: [] });
   const [fleetLoading, setFleetLoading] = useState(true);
   const [entriesLoading, setEntriesLoading] = useState(false);

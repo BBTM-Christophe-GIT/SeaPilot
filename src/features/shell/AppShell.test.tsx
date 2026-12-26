@@ -220,7 +220,7 @@ describe('AppShell', () => {
     );
 
     expect(await screen.findByRole('img', { name: 'SeaPilot by BBTM' })).toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent(/seapilot/i);
+    expect(screen.queryByText(/^SeaPilot$/i)).not.toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'SeaPilot by BBTM' })).toHaveAttribute('src', '/seapilot-logo.png');
     expect(screen.getByText('Projets')).toBeInTheDocument();
     const qhseButton = screen.getByRole('button', { name: 'QHSE' });
@@ -237,6 +237,10 @@ describe('AppShell', () => {
     expect(screen.queryByRole('button', { name: 'Facturation' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Éléments de facturation' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Navires' })).not.toBeInTheDocument();
+    const home = screen.getByRole('link', { name: 'Accueil' });
+    const beta = screen.getByRole('link', { name: 'SeaPilot - beta' });
+    expect(home.nextElementSibling).toBe(beta);
+    expect(beta).toHaveAttribute('href', '/seapilot-beta');
     expect(qhseButton.closest('section')).toContainElement(screen.getByRole('link', { name: 'Certificats flotte' }));
     expect(screen.getByRole('link', { name: 'Suivi du Temps de travail' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Levage' })).not.toBeInTheDocument();

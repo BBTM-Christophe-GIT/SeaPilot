@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- Les générateurs des plans fournis partagent des primitives de dessin. */
 import * as THREE from 'three';
+import { hullGrey, hullRed } from './hullPaint';
 import extinguishers from './gourySafety.json';
 import { gouryTankName } from './gouryTanks';
 // Géométrie adaptée de goury-permis-3d.html. Coordonnées locales en mètres.
@@ -31,14 +32,36 @@ function interp(tab, x) {
 /* Contours relevés sur les plans (px → m) */
 const HBM = [[70,190],[100,215],[130,235],[170,246],[1200,248],[1250,238],[1300,225],[1350,207],[1400,185],[1450,165],[1500,138],[1550,95],[1600,45],[1650,13],[1680,0]].map(([p, h]) => [Mx(p), h * 0.01752]);   // demi-largeur au pont principal
 const HBS = [[28,150],[40,170],[60,176.5],[925,176.5],[1000,175],[1071,170],[1140,155],[1214,131],[1250,105],[1279,70],[1290,35],[1296,0]].map(([p, h]) => [Sx(p), h * 0.02415]);                                // demi-largeur au pont supérieur
-const KEEL = [[0,1.3],[0.7,-0.2],[2.2,-0.42],[4.4,-0.47],[6.65,-0.4],[8.9,-0.31],[11.1,-0.22],[13.3,-0.13],[15.6,-0.07],[17.8,0.02],[20,0.11],[22.2,0.2],[24.5,0.38],[25.6,0.65],[26.8,1.5],[27.9,2.65],[28.6,3.7]];   // quille (profil)
+const KEEL = [[0,3.04],[1.6,2.95],[2.95,2.79],[3.25,2.5],[3.75,1.0],[4.25,.04],[4.85,-.44],[6.65,-0.4],[8.9,-0.31],[11.1,-0.22],[13.3,-0.13],[15.6,-0.07],[17.8,0.02],[20,0.11],[22.2,0.2],[24.5,0.38],[25.6,0.65],[26.8,1.5],[27.9,2.65],[28.6,3.7]];   // quille (profil)
 const Y_MAIN = 3.69, Y_SH = 6.47, Y_WD = 8.6, Y_WR = 11.2;                // pont principal · pont supérieur (shelter) · pont passerelle · toit de timonerie
-const SHEER = [[0,7.0],[12,6.92],[22,6.98],[26,7.22],[30.62,7.58]], SHD = [[0,6.47],[18,6.5],[24,6.8],[30.62,7.15]];
+// Profil et pont supérieur COPREXMA 568-10-06 B, dans le repère des
+// maquettes. Le bord du gaillard rentre sous la lisse évasée de 1,20 m.
+const SHEER = [[0,7.0],[12,6.92],[18,7.06],[22,7.49],[26,7.73],[LEN,8.24]];
+const SHD = [[0,Y_SH],[22,Y_SH],[25.7,6.73],[29.42,7.12]];
+const STEM = [[WL,27.32],[3.4,27.43],[3.7,27.56],[4.4,27.92],[5.3,28.5],[6.2,28.98],[7.12,29.42],[8.24,LEN]];
+const stemX = y => interp(STEM, y);
+const stationX = (x, y) => x <= 22 ? x : 22 + (x - 22) * (stemX(y) - 22) / (LEN - 22);
+function stationY(x, height) {
+  let y = height(x);
+  for (let n = 0; n < 4; n++) y = height(stationX(x, y));
+  return y;
+}
 const bAt = x => interp(HBS, x), keelY = x => interp(KEEL, x), sheerY = x => interp(SHEER, x), shdY = x => interp(SHD, x);
 const FL_ER = 0.9;                                                         // plancher de la salle des machines
 const FRAME = [[0, 0], [.1, .52], [.2, .78], [.3, .88], [.4, .94], [.5, .97], [.7, .995], [1, 1]];
 const FULLNESS = [[0, 0], [3, 0], [5, .42], [6.5, .88], [9, 1], [19, 1], [22.9, .8], [26, 0]];
 function hbAt(x, h) {                                                      // demi-largeur de la coque à la hauteur h
+  if (x > 22) {
+    // L'étrave se resserre sur l'axe à chaque hauteur. Le pavois s'évase
+    // entre le contour intérieur du pont et le contour extérieur de la lisse.
+    const u = clamp((x - 22) / (stemX(h) - 22), 0, 1);
+    const lower = (1 - u ** 1.45) ** .86;
+    const deck = Math.sqrt(1 - u ** 1.57);
+    const rim = Math.sqrt(1 - u ** 2.85);
+    const t = clamp((h - Y_MAIN) / (shdY(x) - Y_MAIN), 0, 1);
+    const flare = clamp((h - shdY(x)) / (sheerY(x) - shdY(x)), 0, 1);
+    return hbAt(22, h) * (lower * (1 - t) + deck * t + (rim - deck) * flare);
+  }
   const m = interp(HBM, x), s = interp(HBS, x), ky = keelY(x);
   if (h >= Y_MAIN) { const t = clamp((h - Y_MAIN) / (Y_SH - Y_MAIN), 0, 1); return m + (s - m) * t; }
   // Le plan des formes AR-522-020 A (p. 22) présente un fond relativement
@@ -80,7 +103,7 @@ function makeMaterials(clip) {
   const M0 = {
     green: base(0x2e9e5b), exit: base(0x1e9a55, { emissive: 0x0b3a1d, side: THREE.DoubleSide }), signR: base(0xc0392b, { emissive: 0x3a0a08 }),
     hull:  base(0x7f8c98), hullTop: base(0x24384f), brass: base(0xb08d3a, { metalness: .7 }), hullIn: base(0xb9c3cb, { side: THREE.DoubleSide }), inner: base(0xc4ced6, { side: THREE.BackSide }),
-    under: base(0x8a3d36), deck: base(0xaab5be, { side: THREE.DoubleSide, roughness: .9 }),
+    under: base(hullRed), deck: base(0xaab5be, { side: THREE.DoubleSide, roughness: .9 }),
     white: base(0xeef2f4), steel: base(0x6c7a86, { metalness: .35 }), dark: base(0x2b3138), black: base(0x15181b, { metalness: .3 }),
     yellow: base(0xe9b82a), orange: base(0xe8742a), red: base(0xc0392b), glass: base(0x1f4968, { roughness: .08, metalness: .6, envMapIntensity: 1.3, transparent: true, opacity: .85 }),
     tyre: base(0x16191c, { roughness: 1 }), engine: base(0x5d7a8c, { metalness: .3 }), engineB: base(0x3f5463), item: base(0xcfd6dc), wall: base(0xe3e9ed, { side: THREE.DoubleSide }),
@@ -132,36 +155,194 @@ function mergeGroup(tg, mat) {                                           // fusi
 }
 /* ───────────────────────── coque (tracée à partir du profil et des contours des 3 plans) ───────────────────────── */
 function halfWidthAt(x, y) { return hbAt(Math.max(x, 0.02), y); }
+// Photo de face BBTM et plan de profil. L'ancre est à poste dans l'axe,
+// au-dessus des deux chaumards latéraux, sur la partie évasée du pavois.
+function buildBowFittings(M, g) {
+  PART('Ancre d’étrave', 'Mouillage & amarrage', 'hull');
+  const y = 7.84, x = stemX(y);
+  const recess = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), M.dark);
+  recess.position.set(x + .01, y, 0);
+  recess.rotation.z = -.79;
+  recess.scale.set(.12, .32, .44);
+  g.add(recess);
+  cyl(M, .13, 1.08, x + .14, y, 0, g, M.black, 16, 'z');
+  for (const sd of [-1, 1]) {
+    PART('Ancre d’étrave', 'Mouillage & amarrage', 'hull');
+    beam(M, [x + .16, y, sd * .46], [x - .14, y - .41, sd * .36], .09, M.black, g);
+    box(M, .19, .23, .21, x - .12, y - .44, sd * .38, g, M.black).rotation.z = .61;
+    PART('Chaumards avant ' + (sd < 0 ? 'bâbord' : 'tribord'), 'Mouillage & amarrage', 'hull');
+    for (const [cx, cy] of [[24.44, 7.14], [28.43, 7.42]]) {
+      const points = [], indices = [], vertices = [cx, cy, sd * (hbAt(cx, cy) + .035)];
+      for (let i = 0; i < 20; i++) {
+        const a = i * Math.PI / 10;
+        const px = cx + .215 * Math.cos(a), py = cy + .135 * Math.sin(a);
+        const p = new THREE.Vector3(px, py, sd * (hbAt(px, py) + .045));
+        points.push(p);
+        vertices.push(...p.toArray());
+        indices.push(0, i + 1, (i + 1) % 20 + 1);
+      }
+      const face = new THREE.BufferGeometry();
+      face.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+      face.setIndex(indices);
+      face.computeVertexNormals();
+      const dark = M.dark.clone();
+      dark.side = THREE.DoubleSide;
+      g.add(new THREE.Mesh(face, dark));
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, true), 20, .04, 6, true), M.white));
+    }
+  }
+}
+
+function buildForedeck(M, g) {
+  const x = 25.02, y = shdY(x);
+  PART('Guindeau', 'Mouillage & amarrage', 'shelter');
+  box(M, 1.05, .18, 1.46, x, y - .03, -.22, g, M.steel);
+  cyl(M, .095, 1.66, x, y + .55, -.22, g, M.dark, 16, 'z');
+  for (const s of [-1, 1]) {
+    box(M, .68, .47, .12, x, y + .14, -.22 + s * .43, g, M.engineB);
+    cyl(M, .31, .23, x, y + .55, -.22 + s * .63, g, M.steel, 20, 'z');
+    cyl(M, .37, .055, x, y + .55, -.22 + s * .76, g, M.dark, 20, 'z');
+  }
+  cyl(M, .32, .36, x, y + .55, 0, g, M.dark, 20, 'z');
+  // Carré d'accès à tribord du guindeau sur les deux vues en plan.
+  const hatchX = 25.8, hatchZ = .76, seat = shdY(hatchX);
+  PART('Échappée de la plage avant', 'Écoutilles', 'shelter');
+  box(M, .8, .47, .78, hatchX, seat - .05, hatchZ, g, M.white);
+  box(M, .89, .055, .87, hatchX, seat + .42, hatchZ, g, M.dark);
+  box(M, .87, .08, .85, hatchX, seat + .475, hatchZ, g, M.orange);
+  for (const dz of [-.21, .21]) {
+    cyl(M, .048, .17, hatchX + .43, seat + .5, hatchZ + dz, g, M.steel, 12, 'z');
+    box(M, .065, .18, .07, hatchX - .42, seat + .32, hatchZ + dz, g, M.dark);
+  }
+  for (const dz of [-.125, .125]) cyl(M, .018, .075, hatchX - .15, seat + .55, hatchZ + dz, g, M.steel);
+  cyl(M, .021, .28, hatchX - .15, seat + .625, hatchZ, g, M.steel, 12, 'z');
+  PART('Échelle de l’échappée avant', 'Escaliers', 'main');
+  for (const dz of [-.24, .24]) cyl(M, .025, seat - Y_MAIN, hatchX + .27, Y_MAIN, hatchZ + dz, g, M.steel);
+  for (let i = 1; i <= 10; i++) cyl(M, .022, .48, hatchX + .27, Y_MAIN + i * .29, hatchZ, g, M.steel, 12, 'z');
+  PART('Ligne de mouillage avant', 'Mouillage & amarrage', 'shelter');
+  beam(M, [x, y + .84, 0], [29.93, 7.78, 0], .046, M.black, g);
+  box(M, .29, .45, .32, 28.9, shdY(28.9) - .02, 0, g, M.dark);
+  cyl(M, .14, .42, 28.9, 7.61, 0, g, M.steel, 16, 'z');
+  for (const sd of [-1, 1]) {
+    const side = sd < 0 ? 'bâbord' : 'tribord';
+    PART('Bitte double avant ' + side, 'Mouillage & amarrage', 'shelter');
+    const z = sd * 1.81;
+    box(M, 1.14, .11, .38, 26, shdY(26) - .05, z, g, M.black).rotation.z = .09;
+    for (const bx of [25.61, 26.39]) {
+      cyl(M, .12, .44, bx, shdY(bx), z, g, M.dark, 14);
+      cyl(M, .15, .045, bx, shdY(bx) + .44, z, g, M.black, 14);
+    }
+    PART('Renforts de pavois avant ' + side, 'Structure', 'shelter');
+    for (const bx of [22.9, 23.8, 24.9, 26, 27, 27.8, 28.5]) {
+      const base = shdY(bx), head = sheerY(bx) - .06;
+      beam(M, [bx, base, sd * (hbAt(bx, base) - .11)], [bx, head, sd * (hbAt(bx, head) - .06)], .046, M.steel, g);
+    }
+  }
+}
+
+// Profil COPREXMA 568-10-06 B ramené dans le repère du bordé. Le brion
+// remonte depuis le fond, passe par le nez puis revient sous l'étrave.
+// Chaque ligne donne l'abscisse axiale, sa hauteur et l'arrondi du couple.
+const bulbProfile = [
+  [26.15, .78, 0], [26.61, .91, .16], [27.06, 1.07, .37],
+  [27.48, 1.24, .58], [27.85, 1.43, .76], [28.14, 1.61, .92],
+  [28.36, 1.82, 1], [28.49, 2.02, 1], [28.53, 2.22, .97],
+  [28.49, 2.38, .90], [28.39, 2.51, .79], [28.23, 2.60, .65],
+  [28.01, 2.65, .49], [27.75, 2.66, .32], [27.45, 2.64, .18],
+  [27.35, 2.79, .08], [stemX(WL), WL, 0],
+];
+const bulbRows = bulbProfile.length - 1;
+function bowSection(x, row) {
+  const u = (x - 22) / (LEN - 22);
+  const [tip, height, round] = bulbProfile[row];
+  const px = 22 + (tip - 22) * u;
+  const root = keelY(22) + (WL - keelY(22)) * row / bulbRows;
+  // Raccord progressif du fond à la quille, sans rupture entre les deux peaux.
+  const y = root + (height - root) * u ** 2.4;
+  const z = hbAt(22, root) * (1 - u ** 1.45) ** .86
+    + round * 1.16 * u ** 2 * Math.sqrt(1 - u * u);
+  return [px, y, z];
+}
+
 function buildHull(M) {
   PART('Coque', 'Structure', 'hull'); const g = new PartGroup(), xs = [];
-  for (let x = 0; x < LEN - 0.01; x += (x < 1.5 || x > 26 ? 0.25 : 0.5)) xs.push(x); xs.push(LEN - 0.001);
+  for (let x = 0; x < LEN; x += (x < 1.5 || x > 26 ? 0.25 : 0.5)) xs.push(x);
+  xs.push(2.95, 3.25, 3.75, 4.25, 4.85, 29.95, 30.15, 30.31, 30.43, 30.53, 30.59, LEN);
   xs.push(5.4); xs.sort((p, q) => p - q);
-  const SEG = [10, 1, 14, 1, 2], NR = SEG.reduce((p, q) => p + q, 0), R = [], pos = [], iA = [], iS = [], iC = [], iB = [], rowSeg = [];
+  const SEG = [bulbRows, 4, 1, 14, 1, 2], NR = SEG.reduce((p, q) => p + q, 0), R = [], pos = [], iA = [], iBulb = [], iS = [], iC = [], iB = [], rowSeg = [];
   SEG.forEach((n, k) => { for (let t = 0; t < n; t++) rowSeg.push(k); });
-  const bandH = x => x < 5.4 ? 1.15 : 0.72;                                 // bande haute : pavois blanc nervuré à l'arrière, liston gris clair ensuite
-  const tiers = x => { const ky = keelY(x), sh = sheerY(x), c = v => clamp(v, ky, sh), b1 = c(WL + 0.75), b2 = Math.max(b1, c(WL + 1.0)), b4 = Math.max(b2, c(sh - bandH(x))), b3 = Math.max(b2, b4 - 0.07); return [ky, b1, b2, b3, b4, sh]; };
-  xs.forEach((x, i) => { const T = tiers(x); R[i] = []; let j = 0;
-    SEG.forEach((n, k) => { for (let t = 0; t < n; t++, j++) { const y = T[k] + (T[k + 1] - T[k]) * t / n; R[i][j] = pos.length / 3; pos.push(x, y, hbAt(x, y)); } });
-    R[i][j] = pos.length / 3; pos.push(x, T[5], hbAt(x, T[5])); });
+  const tiers = x => {
+    const ky = keelY(Math.min(x, 22));
+    const sh = stationY(x, sheerY);
+    const deckEdge = stationY(x, shdY);
+    const band = x < 5.4 ? sh - 1.15 : x <= 18 ? sh - .72 : x >= 22 ? deckEdge : sh - .72 - (x - 18) * .075;
+    return [ky, Math.max(WL, ky + .05), WL + .75, WL + 1, band - .07, band, sh];
+  };
+  xs.forEach((x, i) => {
+    const T = tiers(x);
+    R[i] = [];
+    function add(y) {
+      const px = stationX(x, y);
+      R[i].push(pos.length / 3);
+      pos.push(px, y, hbAt(px, y));
+    }
+    SEG.forEach((n, k) => {
+      for (let t = 0; t < n; t++) {
+        if (x > 22 && k === 0) {
+          R[i].push(pos.length / 3);
+          pos.push(...bowSection(x, t));
+        } else add(T[k] + (T[k + 1] - T[k]) * t / n);
+      }
+    });
+    add(T[SEG.length]);
+  });
   const off = pos.length / 3; for (let k = 0; k < off; k++) pos.push(pos[3 * k], pos[3 * k + 1], -pos[3 * k + 2]);
-  const pick = (k, x) => k === 0 ? iA : (k === 1 || k === 3) ? iS : k === 2 ? iC : (x < 5.4 ? iS : iB);
+  const pick = (k, x) => k === 0 && x > 22 ? iBulb : k <= 1 ? iA : (k === 2 || k === 4) ? iS : k === 3 ? iC : (x < 5.4 ? iS : iB);
   for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < NR; j++) {
     const a = R[i][j], b = R[i + 1][j], c = R[i][j + 1], d = R[i + 1][j + 1], T = pick(rowSeg[j], (xs[i] + xs[i + 1]) / 2);
     T.push(a, b, c, b, d, c); T.push(a + off, c + off, b + off, b + off, c + off, d + off); }
-  for (let i = 0; i < xs.length - 1; i++) iA.push(R[i][0], R[i][0] + off, R[i + 1][0], R[i][0] + off, R[i + 1][0] + off, R[i + 1][0]);       // fond
-  for (let j = 0; j < NR; j++) { const a = R[0][j], c = R[0][j + 1], T = pick(rowSeg[j], 0); T.push(a, a + off, c, a + off, c + off, c); }      // tableau arrière
+  for (let i = 0; i < xs.length - 1; i++) pick(0, xs[i + 1]).push(R[i][0], R[i][0] + off, R[i + 1][0], R[i][0] + off, R[i + 1][0] + off, R[i + 1][0]);       // fond
+  for (let j = 0; j < NR; j++) { const a = R[0][j], c = R[0][j + 1], T = pick(rowSeg[j], 0); T.push(a, c, a + off, a + off, c, c + off); }      // tableau arrière
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   { const uv = []; for (let k = 0; k < pos.length; k += 3) uv.push(pos[k] / 2.4, pos[k + 1] / 2.4); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); }
-  geo.setIndex(iA.concat(iS, iC, iB)); geo.addGroup(0, iA.length, 0); geo.addGroup(iA.length, iS.length, 1); geo.addGroup(iA.length + iS.length, iC.length, 2); geo.addGroup(iA.length + iS.length + iC.length, iB.length, 3); geo.computeVertexNormals();
-  const mS = M.hullTop.clone(); mS.color.copy(M.white.color); const mC = M.hullTop.clone(); mC.color.set(C(0x474f56)); const mU = M.hullTop.clone(); mU.color.set(C(0xb7bdc2)); M.under.color.set(C(0x7c2026)); const hull = new THREE.Mesh(geo, [M.under, mS, mC, mU]); hull.castShadow = hull.receiveShadow = true; g.add(hull);
-  const inner = new THREE.Mesh(geo, M.inner); g.add(inner);
-  indexHullProbes(geo, [hull, inner]);
-  // ligne de flottaison / liston
-  PART('Liston de pavois', 'Structure', 'hull'); [-1, 1].forEach(sd => { let prev = null; for (let x = 0; x < LEN - 0.3; x += 0.6) { const p = [x, sheerY(x) + 0.02, sd * hbAt(x, sheerY(x) - 0.02)]; if (prev) beam(M, prev, p, 0.04, M.steel, g); prev = p; } });
-  // bulbe d'étrave
-  PART('Bulbe d’étrave', 'Structure', 'hull'); { const b = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), M.under); b.scale.set(1.5, 0.66, 0.55); b.position.set(27.3, 2.05, 0); b.castShadow = true; g.add(b); }
-  // ancres (écubiers)
-  [-1, 1].forEach(sd => { PART('Ancre ' + (sd < 0 ? 'bâbord' : 'tribord'), 'Mouillage & amarrage', 'hull'); const x = 29.0, y = 6.0, z = sd * hbAt(x, y) * 0.92; box(M, 0.5, 0.5, 0.22, x, y, z, g, M.black); cyl(M, 0.05, 0.9, x + 0.1, y - 0.4, z + sd * 0.1, g, M.black, 8); box(M, 0.05, 0.05, 0.7, x + 0.1, y - 0.45, z + sd * 0.1, g, M.black); });
+  // Les normales sont communes à la coque et au bulbe, qui reste sélectionnable.
+  const hullFaces = iA.concat(iS, iC, iB);
+  geo.setIndex(hullFaces.concat(iBulb));
+  geo.computeVertexNormals();
+  const skin = (faces) => {
+    const mesh = new THREE.BufferGeometry();
+    const vertices = [...new Set(faces)];
+    const ids = new Map(vertices.map((v, index) => [v, index]));
+    for (const key of ['position', 'normal', 'uv']) {
+      const attrib = geo.getAttribute(key);
+      const data = new Float32Array(vertices.length * attrib.itemSize);
+      vertices.forEach((v, i) => data.set(attrib.array.subarray(v * attrib.itemSize, (v + 1) * attrib.itemSize), i * attrib.itemSize));
+      mesh.setAttribute(key, new THREE.BufferAttribute(data, attrib.itemSize));
+    }
+    mesh.setIndex(faces.map(i => ids.get(i)));
+    return mesh;
+  };
+  const nose = skin(iBulb), shell = skin(hullFaces);
+  geo.dispose();
+  shell.addGroup(0, iA.length, 0); shell.addGroup(iA.length, iS.length, 1); shell.addGroup(iA.length + iS.length, iC.length, 2); shell.addGroup(iA.length + iS.length + iC.length, iB.length, 3);
+  const mS = M.hullTop.clone(); mS.color.copy(M.white.color); const mC = M.hullTop.clone(); mC.color.set(C(hullGrey)); const mU = M.hullTop.clone(); mU.color.set(C(0xb7bdc2)); const hull = new THREE.Mesh(shell, [M.under, mS, mC, mU]); hull.castShadow = hull.receiveShadow = true; g.add(hull);
+  const inner = new THREE.Mesh(shell, M.inner); g.add(inner);
+  indexHullProbes(shell, [hull, inner]);
+  // Les deux lisses suivent les mêmes couples que le bordé. Le bulbe
+  // arrondi rejoint le brion en retrait sous le départ de l'étrave.
+  PART('Liston de pavois', 'Structure', 'hull');
+  for (const sd of [-1, 1]) {
+    const pts = R.map(row => {
+      const v = row[NR] * 3;
+      return new THREE.Vector3(pos[v], pos[v + 1] + .02, sd * pos[v + 2]);
+    });
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 78, .045, 6), M.dark));
+  }
+  PART('Bulbe d’étrave', 'Structure', 'hull');
+  const bulb = new THREE.Mesh(nose, M.under);
+  bulb.castShadow = true;
+  g.add(bulb);
+  buildBowFittings(M, g);
   // nervures du pavois arrière (tôle ondulée blanche)
   PART('Pavois arrière (nervures)', 'Structure', 'hull'); [-1, 1].forEach(sd => { for (let x = 0.4; x < 5.3; x += 0.42) { const yc = sheerY(x) - 0.58; box(M, 0.07, 1.1, 0.045, x, yc - 0.55, sd * (hbAt(x, yc) + 0.02), g, M.steel); } });
   // bande jaune verticale (repère d’embarquement) de part et d’autre, vers x = 9,9 m
@@ -193,12 +374,34 @@ function plate(M, pts, y, th, holes, mat, parent) {                       // pla
 function buildDecks(M) {
   const g = { main: new PartGroup(), shelter: new PartGroup(), wh: new PartGroup(), below: new PartGroup(), fore: new PartGroup() };
   const mk = (pts) => pts.map(p => [p[0], p[1] * 0.985]);
-  PART('Pont principal (tôle de pont)', 'Structure', 'main'); plate(M, mk(outlinePts(HBM, 0, 28.15, 0.45)), Y_MAIN - 0.1, 0.1, [[12.93, 14.28, -0.68, 0.68], [5.1, 6.0, -3.2, -1.7]], M.deck, g.main);
+  const mainOutline = HBM.filter(([x]) => x < 22);
+  for (let i = 0; i <= 30; i++) {
+    const x = 22 + i * (stemX(Y_MAIN) - 22) / 30;
+    mainOutline.push([x, hbAt(x, Y_MAIN)]);
+  }
+  PART('Pont principal (tôle de pont)', 'Structure', 'main'); plate(M, mk(outlinePts(mainOutline, 0, stemX(Y_MAIN), 0.32)), Y_MAIN - 0.1, 0.1, [[12.93, 14.28, -0.68, 0.68], [5.1, 6.0, -3.2, -1.7]], M.deck, g.main);
   PART('Pont supérieur (tôle de pont)', 'Structure', 'shelter'); plate(M, mk(outlinePts(HBS, 0, 22.0, 0.45)), Y_SH - 0.1, 0.1, [[12.95, 14.45, -0.75, 0.75], [4.1, 5.9, -2.0, 2.0]], M.deck, g.shelter);
-  PART('Gaillard / pont de la plage avant', 'Structure', 'shelter'); { const pos = [], idx = []; for (let x = 22.0, n = 0; x <= LEN - 0.05; x += 0.5, n++) { const y = shdY(x) - 0.05, w = Math.max(interp(HBS, x) - 0.03, 0.02); pos.push(x, y, -w, x, y, w); }
-    for (let i = 0; i < pos.length / 6 - 1; i++) { const o = i * 2; idx.push(o, o + 2, o + 1, o + 1, o + 2, o + 3); }
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); { const uv = []; for (let i = 0; i < pos.length; i += 3) uv.push(pos[i] / 1.6, pos[i + 2] / 1.6); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); } geo.setIndex(idx); geo.computeVertexNormals();
-    const m = new THREE.Mesh(geo, M.deck); m.receiveShadow = m.castShadow = true; g.fore.add(m); }
+  PART('Gaillard / pont de la plage avant', 'Structure', 'shelter');
+  // Même courbe sur la rive du pont et sur la base du pavois.
+  const positions = [], indices = [], uv = [];
+  for (let i = 0; i <= 40; i++) {
+    const x = 22 + 7.42 * Math.sin(i * Math.PI / 80);
+    const y = shdY(x), width = hbAt(x, y);
+    for (const z of [-width, width]) {
+      positions.push(x, y, z);
+      uv.push(x / 1.6, z / 1.6);
+    }
+    const a = i * 2;
+    if (i) indices.push(a - 2, a - 1, a, a - 1, a + 1, a);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  const surface = new THREE.Mesh(geo, M.deck);
+  surface.receiveShadow = surface.castShadow = true;
+  g.fore.add(surface);
   PART('Pont passerelle (toit des emménagements)', 'Structure', 'wh'); plate(M, mk(outlinePts(HBS, 14.9, 20.55, 0.4)), Y_WD - 0.1, 0.1, [[17.7, 18.7, 2.5, 3.7]], M.deck, g.wh);
   // Le plan distingue la façade de timonerie, la casquette et le bord
   // du pont. La coursive relie les deux passavants devant les vitrages.
@@ -383,12 +586,52 @@ function tank(M, g, name, color, x0, x1, bottom, top, side, inner, outer) {
 function buildBelow(M) {
   const g = new PartGroup(), fe = FL_ER;
   [4.99, 12.48, 22.9].forEach((x, i) => bulkheadAt(M, x, ['Cloison étanche A-60 – arrière machine', 'Cloison étanche A-60 – machine / cale', 'Cloison étanche – cale / pic avant'][i], g));
-  // ─ ligne d'arbre, hélice, tuyère & safran (arrière) ─
-  PART('Arbre d’hélice', 'Propulsion', 'below'); cyl(M, 0.13, 3.9, 3.9, 1.5, 0, g, M.steel, 20, 'x');
-  PART('Hélice', 'Propulsion', 'below'); { const hub = cyl(M, 0.2, 0.5, 2.2, 1.5, 0, g, M.prop, 20, 'x'); for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 0.35), M.prop); b.position.set(2.2, 1.5, 0); const piv = new PartGroup(); piv.position.set(2.2, 1.5, 0); piv.rotation.x = k * Math.PI / 2 + 0.3; b.position.set(0, 0.62, 0); b.rotation.x = 0.35; piv.add(b); g.add(piv); } }
-  PART('Tuyère Kort', 'Propulsion', 'below'); { const t = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.0, 1.1, 32, 1, true), M.dark); t.material = M.dark; t.rotation.z = Math.PI / 2; t.position.set(2.2, 1.5, 0); t.material.side = THREE.DoubleSide; g.add(t); }
-  PART('Safran', 'Propulsion', 'below'); box(M, 0.22, 3.0, 1.9, 0.75, -0.4, 0, g, M.dark);
-  PART('Mèche de safran', 'Propulsion', 'below'); cyl(M, 0.1, 3.0, 0.75, 0.6, 0, g, M.steel, 14);
+  // Ligne d'arbre dégagée sous la voûte, d'après le profil 568-10-06 B.
+  const shaftY = 1.32, shaftX = 2.28;
+  PART('Arbre d’hélice', 'Propulsion', 'below');
+  cyl(M, .145, 3.58, 4.07, shaftY, 0, g, M.steel, 20, 'x');
+  cyl(M, .28, 1.08, 3.43, shaftY, 0, g, M.under, 20, 'x');
+  PART('Hélice', 'Propulsion', 'below');
+  cyl(M, .245, .59, shaftX, shaftY, 0, g, M.prop, 24, 'x');
+  const blade = new THREE.Shape();
+  blade.moveTo(.12, -.08);
+  blade.bezierCurveTo(.68, -.42, 1.15, -.26, 1.19, .08);
+  blade.bezierCurveTo(1.2, .38, 1.01, .58, .77, .44);
+  blade.bezierCurveTo(.55, .32, .35, .15, .12, .09);
+  blade.closePath();
+  const vane = new THREE.ExtrudeGeometry(blade, { depth: .055, bevelEnabled: false, curveSegments: 8 });
+  vane.rotateY(Math.PI / 2);
+  vane.rotateZ(.61);
+  for (let i = 0; i < 4; i++) {
+    const mesh = new THREE.Mesh(vane, M.prop);
+    mesh.position.set(shaftX, shaftY, 0);
+    mesh.rotation.x = i * Math.PI / 2 + .47;
+    g.add(mesh);
+  }
+  // Les deux lèvres et la virole translucide laissent les pales lisibles
+  // de profil sans masquer le diamètre de la tuyère.
+  PART('Tuyère Kort', 'Propulsion', 'below');
+  const sleeve = M.under.clone();
+  Object.assign(sleeve, { side: THREE.DoubleSide, transparent: true, opacity: .20, depthWrite: false });
+  const duct = new THREE.Mesh(new THREE.CylinderGeometry(1.32, 1.3, .92, 40, 1, true), sleeve);
+  duct.rotation.z = Math.PI / 2;
+  duct.position.set(shaftX, shaftY, 0);
+  g.add(duct);
+  for (const side of [-1, 1]) {
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(1.31, .06, 8, 40), M.under);
+    rim.rotation.y = Math.PI / 2;
+    rim.position.set(shaftX + side * .46, shaftY, 0);
+    g.add(rim);
+  }
+  box(M, 1.14, .3, .34, shaftX, 2.65, 0, g, M.under);
+  PART('Safran', 'Propulsion', 'below');
+  extrude([[.15,-.035],[1.1,-.15],[1.46,-.08],[1.52,0],[1.46,.08],[1.1,.15],[.15,.035]], -.16, 2.66, M.under, g);
+  box(M, 1.19, .08, .26, .85, 2.5, 0, g, M.under);
+  PART('Mèche de safran', 'Propulsion', 'below');
+  cyl(M, .14, .64, 1.08, 2.5, 0, g, M.steel, 16);
+  PART('Talon de quille', 'Structure', 'below');
+  beam(M, [.92, -.28, 0], [4.85, -.39, 0], .105, M.under, g);
+  cyl(M, .155, .18, 1.08, -.3, 0, g, M.dark, 16);
   // ─ moteur principal ─
   const NM = 'moteur principal', cx = 8.5, L = 3.2, W = 1.5, h = 1.15;
   PART('Châssis – ' + NM, 'Machines', 'below'); box(M, L, 0.28, W + 0.2, cx, fe + 0.02, 0, g, M.engineB);
@@ -566,10 +809,7 @@ function buildShelter(M) {
   // treuils d'amarrage / de pont (portique transversal)
   [[-2.45, 'bâbord'], [0, 'central'], [2.45, 'tribord']].forEach(([z, nm]) => { PART('Treuil de pont ' + nm, 'Apparaux de pont', 'shelter'); const x = 21.0; box(M, 1.3, 0.55, 1.1, x, y, z, g, M.engineB); cyl(M, 0.38, 1.0, x, y + 0.55, z, g, M.orange, 24, 'z'); cyl(M, 0.5, 0.06, x, y + 0.55, z - 0.55, g, M.steel, 24, 'z'); cyl(M, 0.5, 0.06, x, y + 0.55, z + 0.55, g, M.steel, 24, 'z'); });
   PART('Poutre transversale des treuils', 'Apparaux de pont', 'shelter'); cyl(M, 0.1, 5.6, 21.0, y + 0.45, 0, g, M.steel, 12, 'z');
-  PART('Guindeau', 'Mouillage & amarrage', 'shelter'); { const x = 25.0, z = -0.34, yy = shdY(x); box(M, 1.5, 0.5, 1.9, x, yy, z, g, M.engineB); [-1, 1].forEach(s => cyl(M, 0.35, 0.3, x, yy + 0.5, z + s * 0.7, g, M.steel, 20, 'z')); cyl(M, 0.2, 0.7, x, yy + 0.5, z, g, M.orange, 16, 'x'); }
-  PART('Écoutille du puits à chaînes', 'Écoutilles', 'shelter'); box(M, 0.8, 0.12, 0.8, 25.85, shdY(25.85), 0.75, g, M.steel);
-  [-1, 1].forEach(sd => { PART('Bitte double avant ' + (sd < 0 ? 'bâbord' : 'tribord'), 'Mouillage & amarrage', 'shelter'); const x = 25.8, z = sd * 1.95, yy = shdY(x); box(M, 0.6, 0.08, 0.4, x, yy, z, g, M.black); cyl(M, 0.12, 0.5, x - 0.15, yy, z, g, M.black, 14); cyl(M, 0.12, 0.5, x + 0.15, yy, z, g, M.black, 14); });
-  PART('Étrave – chaume d’étrave', 'Mouillage & amarrage', 'shelter'); box(M, 0.5, 0.3, 0.5, 29.9, shdY(29.9) - 0.1, 0, g, M.black);
+  buildForedeck(M, g);
   return g;
 }
 // Profil COPREXMA 568-10-06 B et vue BBTM de face. L'inclinaison commence
@@ -720,8 +960,7 @@ function buildSafety(M, g) {
   const GR = ['#1e9a55', '#ffffff'], RD = ['#c0212b', '#ffffff'], WH = ['#ffffff', '#c0212b'];
   const sign = (x, y, z, txt, col, s, flat, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(s || 0.22, s || 0.22), plate(txt, col[0], col[1])); m.position.set(x, y, z);
     if (flat) m.rotation.x = -Math.PI / 2; else m.rotation.y = ry != null ? ry : (z > 0 ? Math.PI : 0); g.add(m); return m; };
-  const pole = (x, y, z, h) => cyl(M, 0.012, h, x, y, z, g, M.steel, 6);
-  const post = (x, y, z, txt, col, h) => { pole(x, y, z, h || 1.1); sign(x, y + (h || 1.1) + 0.11, z, txt, col); };      // pictogramme sur potence
+  const post = (x, y, z, txt, col, h) => { sign(x, y + (h || 1.1) + 0.11, z, txt, col); };
   const arrow = (x, y, z, ang, dashed) => { const s = new THREE.Shape(), L = dashed ? 0.5 : 0.85; if (dashed) { s.moveTo(-0.25, -0.06); s.lineTo(-0.1, -0.06); s.lineTo(-0.1, 0.06); s.lineTo(-0.25, 0.06); s.lineTo(-0.25, -0.06); const h = new THREE.Path(); }
     else { s.moveTo(-L / 2, -0.07); s.lineTo(L / 2 - 0.2, -0.07); s.lineTo(L / 2 - 0.2, -0.17); s.lineTo(L / 2 + 0.05, 0); s.lineTo(L / 2 - 0.2, 0.17); s.lineTo(L / 2 - 0.2, 0.07); s.lineTo(-L / 2, 0.07); s.lineTo(-L / 2, -0.07); }
     const geos = [new THREE.ShapeGeometry(s)]; if (dashed) { const s2 = new THREE.Shape(); s2.moveTo(0.0, -0.06); s2.lineTo(0.1, -0.06); s2.lineTo(0.1, 0.06); s2.lineTo(0.0, 0.06); const s3 = new THREE.Shape(); s3.moveTo(0.2, -0.16); s3.lineTo(0.42, 0); s3.lineTo(0.2, 0.16); geos.push(new THREE.ShapeGeometry(s2), new THREE.ShapeGeometry(s3)); }
@@ -837,13 +1076,11 @@ function buildSafety(M, g) {
     box(M, 0.1, 0.1, 0.1, x + 0.1, base + 0.2, z, g, M.red);
     const top = Math.min(base + 0.9, LEVELS[deck].cut - 0.14);
     sign(x, top, z, 'W', GR, 0.2);
-    pole(x, base + 0.4, z, top - base - 0.5);
   };
   const hose = (name, deck, x, base, z) => {
     PART('Manche à incendie avec lance (' + name + ')', I, deck);
     const center = Math.min(base + 1.0, LEVELS[deck].cut - 0.34);
     cyl(M, 0.26, 0.12, x, center, z, g, M.red, 22, 'z');
-    pole(x, base, z, center - base - 0.2);
     sign(x, center, z + 0.065, 'HOSE', RD, 0.2);
   };
   hydrant('pont supérieur arrière bâbord', 'shelter', 9.55, y, -3.88);
@@ -905,7 +1142,6 @@ function buildSafety(M, g) {
     box(M, 0.6, 0.3, 0.4, x, 2.52, -3.39, g, M.engineB);
     cyl(M, 0.15, 0.35, x, 2.82, -3.39, g, M.red, 18);
     sign(x, 3.32, -3.39, '<', RD, 0.2);
-    pole(x, 3.17, -3.39, 0.05);
   }
 
   /* ═══ cheminements d’évacuation et éclairages de secours ═══ */
@@ -922,7 +1158,6 @@ function buildSafety(M, g) {
   for (const { name, x, y, z, deck, kind } of extinguishers) ext(name, x, y, z, deck, kind);
 }
 
-/* ───────────── ancrage des équipements du Safety Plan : tout élément sans appui (sol, cloison, hiérarchie) reçoit un montant jusqu'au pont ───────────── */
 // Hull triangles are already ordered by longitudinal station within each band.
 // Bound short runs without changing any indices, normals, groups or materials.
 function indexHullProbes(geometry, faces) {
@@ -954,61 +1189,21 @@ function indexHullProbes(geometry, faces) {
   }
 }
 
-function anchorSafety(ship, safetyG, M) {
-  ship.updateMatrixWorld(true); const solids = [], boxes = [];
-  ship.children.forEach(c => { if (c === safetyG) return; c.traverse(o => { if (!o.isMesh) return; const m = Array.isArray(o.material) ? o.material[0] : o.material; if (m && m.transparent && m.opacity < 0.95) return; const t = o.geometry.type;
-    if (t === 'PlaneGeometry' || t === 'ShapeGeometry') return; solids.push(o); if (t === 'BoxGeometry' || t === 'CylinderGeometry') { const e = o.matrixWorld.elements; const al = [0, 4, 8].every(i => { const v = [e[i], e[i + 1], e[i + 2]], n = Math.hypot(...v); return Math.max(...v.map(Math.abs)) / n > 0.985; }); if (al) boxes.push(new THREE.Box3().setFromObject(o)); } }); });
-  const items = [], partOf = o => { let q = o; while (q && !(q.userData && q.userData.part)) q = q.parent; return q && q.userData.part; };
-  safetyG.traverse(o => { if (!o.isMesh) return; const b = new THREE.Box3().setFromObject(o); if (b.isEmpty()) return; items.push({ o, b, part: partOf(o), id: items.length }); });
-  const par = items.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i]));
-  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) if (items[i].part === items[j].part && items[i].b.clone().expandByScalar(0.06).intersectsBox(items[j].b)) par[find(j)] = find(i);
-  const cl = {}; items.forEach((it, i) => { const r = find(i); (cl[r] = cl[r] || { part: it.part, box: new THREE.Box3() }).box.union(it.b); });
-  const mats = new Set(); solids.forEach(o => (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => mats.add(m))); const side0 = new Map(); mats.forEach(m => { side0.set(m, m.side); m.side = THREE.DoubleSide; });
-  // The structure stays fixed while the supports are built. Cull only solids
-  // outside the probe segment, keeping original order for coincident faces.
-  const bounds = solids.map(mesh => new THREE.Box3().setFromObject(mesh).expandByScalar(1e-6));
-  const rc = new THREE.Raycaster(), end = new THREE.Vector3(), segment = new THREE.Box3();
-  const hit = (o, d, far) => {
-    rc.set(o, d);
-    rc.far = far;
-    end.copy(o).addScaledVector(d, far);
-    segment.makeEmpty().expandByPoint(o).expandByPoint(end);
-    const candidates = solids.filter((_, i) => bounds[i].intersectsBox(segment) && rc.ray.intersectsBox(bounds[i]));
-    return rc.intersectObjects(candidates, false)[0];
-  };
-  const DN = new THREE.Vector3(0, -1, 0), added = [];
-  Object.values(cl).forEach(c => { const b = c.box, mn = b.min, mx = b.max, cx = (mn.x + mx.x) / 2, cz = (mn.z + mx.z) / 2, cy = (mn.y + mx.y) / 2;
-    if (c.part?.railMounted) return;
-    const nearby = b.clone().expandByScalar(0.05);
-    let ok = boxes.some(q => q.intersectsBox(nearby));
-    if (!ok) for (const [x, z] of [[cx, cz], [mn.x, mn.z], [mn.x, mx.z], [mx.x, mn.z], [mx.x, mx.z]]) if (hit(new THREE.Vector3(x, mn.y + 0.04, z), DN, 0.12)) { ok = true; break; }
-    if (!ok) { const far = Math.hypot(mx.x - mn.x, mx.z - mn.z) / 2 + 0.1; for (let a = 0; a < 8 && !ok; a++) if (hit(new THREE.Vector3(cx, cy, cz), new THREE.Vector3(Math.cos(a * Math.PI / 4), 0, Math.sin(a * Math.PI / 4)), far)) ok = true; }
-    if (ok) return;
-    const rod = (A, B, r) => { const d = new THREE.Vector3().subVectors(B, A), L = d.length(); if (L < 0.04) return; const m = new THREE.Mesh(new THREE.CylinderGeometry(r || 0.03, r || 0.03, L, 8), M.steel); m.position.copy(safetyG.worldToLocal(A.clone().add(B).multiplyScalar(0.5))); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); m.castShadow = true; m.userData.part = c.part; safetyG.add(m); added.push(c.part && c.part.name); };
-    const dx = mx.x - mn.x, dz = mx.z - mn.z, g0 = hit(new THREE.Vector3(cx, mn.y + 0.03, cz), DN, 15), h0 = g0 ? mn.y - g0.point.y : 99;
-    if (h0 > 1.7) {                                                              // élément en hauteur : tige jusqu'au plafond (pont du dessus), sinon console jusqu'à la cloison la plus proche
-      const up = hit(new THREE.Vector3(cx, mx.y - 0.03, cz), new THREE.Vector3(0, 1, 0), 4); if (up) { rod(new THREE.Vector3(cx, mx.y - 0.05, cz), new THREE.Vector3(cx, up.point.y + 0.02, cz), 0.02); return; }
-      let best = null; for (let a = 0; a < 8; a++) { const d = new THREE.Vector3(Math.cos(a * Math.PI / 4), 0, Math.sin(a * Math.PI / 4)), h = hit(new THREE.Vector3(cx, cy, cz), d, 3); if (h && (!best || h.distance < best.distance)) best = h; }
-      if (best) { rod(new THREE.Vector3(cx, cy, cz), best.point.clone().add(new THREE.Vector3(0, 0, 0)), 0.025); return; } }
-    const pts = dx > 0.8 ? [[mn.x + dx * 0.25, cz], [mn.x + dx * 0.75, cz]] : dz > 0.8 ? [[cx, mn.z + dz * 0.25], [cx, mn.z + dz * 0.75]] : [[cx, cz]];
-    pts.forEach(([x, z]) => { const h = hit(new THREE.Vector3(x, mn.y + 0.03, z), DN, 15); if (!h) return; const gy = h.point.y, hh = mn.y + 0.05 - gy; if (hh < 0.04) return;
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, hh, 8), M.steel); p.position.copy(safetyG.worldToLocal(new THREE.Vector3(x, gy + hh / 2, z))); p.castShadow = true; p.userData.part = c.part; safetyG.add(p); added.push(c.part && c.part.name); }); });
-  side0.forEach((v, m) => { m.side = v; }); return added;
-}
-
 
 function buildDecals(M) {                                                 // « GOURY » sur les bordés avant (tribord, bâbord) et sur le tableau arrière
   const g = new PartGroup(), tex = textTex('GOURY', 1024, 200, '700 150px "Inter", Arial, sans-serif', '#15181b', null), tex2 = textTex('GOURY\nLE HAVRE', 1024, 320, '700 120px "Inter", Arial, sans-serif', '#f4f7fa', null);
-  const mat = () => new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: .6, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, clippingPlanes: M.hull.clippingPlanes });
-  [[1, 'tribord'], [-1, 'bâbord']].forEach(([sd]) => { PART('Nom du navire (' + (sd > 0 ? 'tribord' : 'bâbord') + ')', 'Structure', 'hull'); const x0 = 22.6, x1 = 27.0, hh = 0.5, N = 10, pos = [], uv = [], idx = [];
-    for (let i = 0; i <= N; i++) { const x = x0 + (x1 - x0) * i / N, u = sd > 0 ? i / N : 1 - i / N; [[sheerY(x) - 0.38 - hh / 2, 0], [sheerY(x) - 0.38 + hh / 2, 1]].forEach(([yy, v]) => { pos.push(x, yy, sd * (hbAt(x, yy) + 0.02)); uv.push(u, v); }); }
-    for (let i = 0; i < N; i++) { const o = i * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
+  const mat = () => new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: .6, side: THREE.FrontSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, clippingPlanes: M.hull.clippingPlanes });
+  [[1, 'tribord'], [-1, 'bâbord']].forEach(([sd]) => { PART('Nom du navire (' + (sd > 0 ? 'tribord' : 'bâbord') + ')', 'Structure', 'hull'); const x0 = 24.64, x1 = 27.15, hh = 0.53, N = 10, pos = [], uv = [], idx = [];
+    for (let i = 0; i <= N; i++) { const x = x0 + (x1 - x0) * i / N, u = sd > 0 ? i / N : 1 - i / N; [[sheerY(x) - 0.49 - hh / 2, 0], [sheerY(x) - 0.49 + hh / 2, 1]].forEach(([yy, v]) => { pos.push(x, yy, sd * (hbAt(x, yy) + 0.02)); uv.push(u, v); }); }
+    for (let i = 0; i < N; i++) { const o = i * 2; if (sd < 0) idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2);
+      else idx.push(o, o + 2, o + 1, o + 1, o + 2, o + 3); }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals(); const m = new THREE.Mesh(geo, mat()); m.renderOrder = 3; g.add(m); });
   PART('Nom et port d’attache (tableau arrière)', 'Structure', 'hull'); { const m = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.9), new THREE.MeshStandardMaterial({ map: textTex('GOURY · LE HAVRE', 1024, 270, '700 100px "Inter", Arial, sans-serif', '#f4f7fa', null), transparent: true, roughness: .6, side: THREE.DoubleSide, depthWrite: false, clippingPlanes: M.hull.clippingPlanes })); m.rotation.y = -Math.PI / 2; m.position.set(-0.03, Y_MAIN + 1.7, 0); g.add(m); }
   return g;
 }
 
 
+export const overviewDirection = [-.34, .27, 1];
 export const levels = Object.entries(LEVELS).filter(([key]) => key !== 'full')
   .map(([key, { label, cut, pick, draw }]) => ({ key, label: label.split(' (')[0], cut, y: pick, draw }));
 
@@ -1019,7 +1214,7 @@ export function buildShip() {
   const hull = buildHull(M), decks = buildDecks(M), inter = buildInterior(M), below = buildBelow(M), shelter = buildShelter(M), bridge = buildBridge(M), mast = buildMast(M), rafts = buildLiferafts(M), safetyG = new PartGroup();
   buildSafety(M, safetyG);
   ship.add(hull, decks.main, decks.shelter, decks.wh, decks.fore, decks.below, inter.main, inter.shelter, inter.stairs, below, shelter, bridge, mast, rafts, safetyG);
-  anchorSafety(ship, safetyG, M);
+  ship.updateMatrixWorld(true);
 
   ship.add(buildDecals(M));
   CUR = null;

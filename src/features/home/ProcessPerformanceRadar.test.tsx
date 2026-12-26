@@ -235,6 +235,47 @@ describe('MARAD on the Home radar', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: label }));
   }
 
+  it('shares authorized maintenance summaries with the fleet card without duplicate requests or stale account data', async () => {
+    const onMaintenance = vi.fn();
+    vi.mocked(fetchProcessPerformanceDashboard).mockReset()
+      .mockResolvedValueOnce({ processes: [process()], scopeLabel: 'Bordée A', entities: radarCatalogue, maradAvailable: true })
+      .mockResolvedValue({ processes: [process()], scopeLabel: 'Bordée B', entities: radarCatalogue, maradAvailable: false });
+    vi.mocked(fetchMaradDirectory).mockResolvedValue({ status: 'ready', vessels: [maradVessel(1), maradVessel(9)] });
+    vi.mocked(fetchMaradSnapshot).mockResolvedValue(maradSnapshot(1));
+    const view = (personId: number) => <MemoryRouter><ProcessPerformanceRadar client={maradClient} roles={['marin']}
+      personId={personId} moduleKeys={['marad']} onMaintenance={onMaintenance} /></MemoryRouter>;
+    const { rerender } = render(view(1));
+    await advance(0);
+    await advance(400);
+    expect(onMaintenance).toHaveBeenLastCalledWith([
+      { vesselId: 1, title: 'Maintenance en retard', detail: '2 tâches · 1 critique', danger: true, to: '/modules/marad?vessel=1' },
+      { vesselId: 1, title: 'Maintenance à prévoir', detail: '1 échéance proche', danger: false, to: '/modules/marad?vessel=1' },
+      { vesselId: 1, title: 'Stock de pièces', detail: '3 en rupture · 3 sous le minimum · 1 critique', danger: true, to: '/modules/marad?vessel=1' },
+    ]);
+    rerender(view(2));
+    expect(onMaintenance).toHaveBeenLastCalledWith([]);
+    await advance(400);
+    expect(onMaintenance).toHaveBeenLastCalledWith([]);
+    expect(fetchMaradDirectory).toHaveBeenCalledTimes(1);
+    expect(fetchMaradSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps only catalogued vessels with available counters and clears their notices on unmount', async () => {
+    const report = vi.fn();
+    vi.mocked(fetchMaradDirectory).mockResolvedValue({ status: 'ready', vessels: [maradVessel(1), maradVessel(2)] });
+    vi.mocked(fetchMaradSnapshot).mockResolvedValueOnce({ ...maradSnapshot(1), parts: { status: 'unavailable' } })
+      .mockResolvedValueOnce({ ...maradSnapshot(2), jobs: { status: 'unavailable' } });
+    const view = (entities: ProcessPerformanceEntity[]) => <MemoryRouter><ProcessPerformancePanel processes={[process()]}
+      entities={entities} maradClient={maradClient} onMaintenance={report} /></MemoryRouter>;
+    const { rerender, unmount } = render(view(radarCatalogue));
+    await advance(400);
+    expect(report.mock.lastCall?.[0]).toHaveLength(3);
+    rerender(view([radarCatalogue[1]]));
+    expect(report).toHaveBeenLastCalledWith([expect.objectContaining({ vesselId: 2, title: 'Stock de pièces' })]);
+    unmount();
+    expect(report).toHaveBeenLastCalledWith([]);
+  });
+
   it('only exposes Maintenance to the current account with MARAD module access', async () => {
     vi.mocked(fetchProcessPerformanceDashboard).mockReset().mockResolvedValue({ processes: [process()], scopeLabel: 'Périmètre compagnie', entities: [...radarCatalogue] });
     render(<MemoryRouter><ProcessPerformanceRadar client={maradClient} roles={['marin']} personId={1} moduleKeys={['humanResources']} /></MemoryRouter>);

@@ -6,8 +6,9 @@ import { APP_MODULES } from '../permissions/moduleAccess';
 import { previewSupabaseClient } from '../preview/previewSupabaseClient';
 import type { AppShellOutletContext } from '../shell/AppShell';
 import { HomePage } from './HomePage';
+import SeaPilotBetaPage from './vessels/SeaPilotBetaPage';
 
-function renderHome(role: RoleKey, policyHidden = false) {
+function renderHome(role: RoleKey, policyHidden = false, page = <HomePage />) {
   const context: AppShellOutletContext = {
     roles: [role],
     client: previewSupabaseClient,
@@ -27,7 +28,7 @@ function renderHome(role: RoleKey, policyHidden = false) {
     <MemoryRouter>
       <Routes>
         <Route element={<Outlet context={context} />}>
-          <Route index element={<HomePage />} />
+          <Route index element={page} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -42,6 +43,16 @@ async function waitForHomeData() {
 }
 
 describe('HomePage', () => {
+  it('keeps the vessel map and the dashboard on separate pages', async () => {
+    renderHome('admin', false, <SeaPilotBetaPage />);
+    expect(screen.getByRole('heading', { name: 'SeaPilot - beta' })).toBeVisible();
+    expect(screen.queryByTestId('manager-home-dashboard')).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Ouvrir GOURY en plein écran/ })).toBeVisible();
+    expect(screen.getAllByRole('button', { name: /en plein écran/ })).toHaveLength(9);
+    expect(screen.queryByText(/BR[ -]?71/i)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('Lecture des alertes…')).not.toBeInTheDocument());
+  });
+
   it('respects a disabled QHSE policy module on the home page', async () => {
     renderHome('marin', true);
     expect(screen.queryByRole('region', { name: 'Politique QHSE' })).not.toBeInTheDocument();
@@ -54,6 +65,7 @@ describe('HomePage', () => {
       renderHome(role);
 
       expect(screen.getByRole('heading', { name: 'Bonjour Arthur' })).toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: /Flotte en 3D|À bord/ })).not.toBeInTheDocument();
       const policy = screen.getByRole('region', { name: 'Politique QHSE' });
       expect(policy.compareDocumentPosition(screen.getByRole('heading', { name: 'Bonjour Arthur' })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
       expect(screen.getByRole('heading', { name: 'Objectifs de la politique' })).toBeInTheDocument();

@@ -32,6 +32,7 @@ const ChemicalsPage = lazy(() => import('./features/chemicals/ChemicalsPage').th
 const EmergencyExercisesPage = lazy(() => import('./features/emergencyExercises/EmergencyExercisesPage').then((module) => ({ default: module.EmergencyExercisesPage })));
 const PlanningPage = lazy(() => import('./features/planning/PlanningPage').then((module) => ({ default: module.PlanningPage })));
 const KpiPage = lazy(() => import('./features/kpi/KpiPage').then((module) => ({ default: module.KpiPage })));
+const SeaPilotBetaPage = lazy(() => import('./features/home/vessels/SeaPilotBetaPage'));
 const HomePage = lazy(() => import('./features/home/HomePage').then((module) => ({ default: module.HomePage })));
 const WorkPermitsPage = lazy(() => import('./features/workPermits/WorkPermitsPage').then((module) => ({ default: module.WorkPermitsPage })));
 const QhsePolicyPage = lazy(() => import('./features/qhsePolicy/QhsePolicyPage').then((module) => ({ default: module.QhsePolicyPage })));
@@ -113,6 +114,7 @@ function ApplicationRoutes({ preview }: { preview?: PreviewClients }) {
           }
         >
           <Route index element={<Suspense fallback={<div className="admin-state" role="status">Chargement de votre accueil…</div>}><HomePage /></Suspense>} />
+          <Route path="seapilot-beta" element={<Suspense fallback={<div className="admin-state" role="status">Chargement des navires…</div>}><SeaPilotBetaPage /></Suspense>} />
           <Route path="manual/:moduleKey?" element={<Suspense fallback={<div className="admin-state" role="status">Chargement du manuel…</div>}><UserManualPage /></Suspense>} />
           {LIFTING_SECTIONS.map((section) => <Route key={section.key} path={`modules/lifting/${section.path}`} element={<Suspense fallback={<div className="admin-state" role="status">Chargement du registre de levage…</div>}><LiftingPage section={section.key} /></Suspense>} />)}
           <Route path="modules/projects/devis?" element={<Suspense fallback={<div className="admin-state" role="status">Chargement des projets…</div>}><ProjectsRoute preview={preview} /></Suspense>} />

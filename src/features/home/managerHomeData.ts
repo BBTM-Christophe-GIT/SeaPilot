@@ -14,6 +14,7 @@ export type ManagerHomeFilter = 'all' | 'urgent' | 'week' | 'purchases' | 'docum
 
 export interface ManagerHomeItem {
   id: string;
+  personId?: number;
   group: ManagerHomeGroupKey;
   tags: ManagerHomeFilter[];
   title: string;
@@ -542,6 +543,7 @@ function hrDocumentItems(rows: HrDocumentRow[], people: PersonRow[], today: Date
 
     return [{
       id: `hr-document-${row.id}`,
+      personId: targetPersonId ?? undefined,
       vessels: vessels.forPerson(person?.id ?? row.person_id),
       group: 'humanResources',
       tags: ['documents', 'humanResources'],
@@ -573,6 +575,7 @@ function contractItems(rows: PersonRow[], today: Date, vessels: ManagerHomeVesse
 
     return [{
       id: `contract-${person.id}`,
+      personId: person.id,
       vessels: vessels.forPerson(person.id),
       group: 'humanResources',
       tags: ['humanResources'],
@@ -626,6 +629,7 @@ function workingTimeItems(rows: WorkingTimeCalculationRow[], people: PersonRow[]
 
     return [{
       id: `working-time-${row.id}`,
+      personId: row.person_id,
       vessels: vessels.forPerson(row.person_id),
       group: 'workingTime',
       tags: ['workingTime'],

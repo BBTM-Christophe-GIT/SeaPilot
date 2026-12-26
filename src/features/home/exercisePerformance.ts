@@ -149,6 +149,7 @@ export function buildExercisePerformance(snapshot: ExercisePerformanceSnapshot, 
       const period = obligation.firstMonth === obligation.lastMonth ? String(obligation.firstMonth).padStart(2, '0')
         : String(obligation.firstMonth).padStart(2, '0') + '–' + String(obligation.lastMonth).padStart(2, '0');
       tasks.push({ id: 'exercise-' + type.key + '-' + obligation.personId + '-' + obligation.firstMonth,
+        vesselIds: [...obligation.vesselIds],
         title: type.label + ' · ' + period + '/' + snapshot.year,
         context: obligation.personName + ' · ' + [...obligation.vesselIds].map((vesselId) => vesselNames.get(vesselId)).join(' / '),
         state: isClosed ? 'overdue' : 'unplanned', dueOn, scheduledOn: '', location: '', to: '/modules/emergencyExercises?' + query,

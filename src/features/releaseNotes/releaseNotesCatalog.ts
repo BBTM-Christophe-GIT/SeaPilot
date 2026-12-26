@@ -176,6 +176,17 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
       'Dans la fiche, cliquez à nouveau sur la maquette pour déplacer le repère. Pour un permis, vous retrouvez les huit checklists, le tracé des zones d’exclusion et la signature du Capitaine.',
     ],
   },
+  {
+    id: '3.170.0-seapilot-beta',
+    version: '3.170.0',
+    publishedOn: '2026-12-26',
+    title: 'SeaPilot - beta, vos navires en 3D',
+    changes: [
+      'Sous Accueil, ouvrez « SeaPilot - beta ». Cette page préfigure la prochaine grande mise à jour de SeaPilot. Nous voulons supprimer des menus et simplifier vos tâches quotidiennes en les rendant accessibles directement depuis le navire.',
+      'Sélectionnez un navire pour consulter ses alertes et retrouver son équipage, ses registres ou ses équipements. La recherche et les filtres vous aident à les localiser.',
+      'Sur la maquette, faites un clic droit à l’endroit concerné pour saisir un permis de travail ou déclarer un accident, un quasi-accident ou une situation dangereuse. Les actions disponibles dépendent de vos droits.',
+    ],
+  },
 ];
 
 export function chronologicalNotes(notes: readonly ReleaseNote[]): ReleaseNote[] {

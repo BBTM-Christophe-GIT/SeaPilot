@@ -16,7 +16,7 @@ export function useVesselLsaObjects(vesselId: number, name: string) {
     && lsaPlans.has(fleetCatalogName(name));
   const scope = JSON.stringify([vesselId, name, context?.userId, context?.roles, !!enabled]);
   const [snapshot, setSnapshot] = useState<{
-    scope: string; client: typeof client; items?: LsaObject[]; cabinetsUnavailable?: boolean;
+    scope: string; client: typeof client; items?: LsaObject[]; locations?: ReturnType<typeof lsaLocations>; cabinetsUnavailable?: boolean;
   }>();
 
   useEffect(() => {
@@ -43,7 +43,7 @@ export function useVesselLsaObjects(vesselId: number, name: string) {
       const cabinets = await fetchCabinets(client!, vessel).catch(() => null);
       const entries = [...items, ...(cabinets ?? [])];
       const locations = lsaLocations(vessel, entries, catalog);
-      if (active) setSnapshot({ scope, client, items: lsaObjects(entries, locations, catalog), cabinetsUnavailable: cabinets === null });
+      if (active) setSnapshot({ scope, client, items: lsaObjects(entries, locations, catalog), locations, cabinetsUnavailable: cabinets === null });
     }
     void read().catch(() => { if (active) setSnapshot({ scope, client }); });
     return () => { active = false; };

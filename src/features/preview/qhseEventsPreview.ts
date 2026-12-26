@@ -24,6 +24,7 @@ function planKeys(name: string) {
     case 'YARD LE HAVRE': case 'YARD DU HAVRE': return ['yard-3d', '3d-main'];
     case 'SUROIT': case 'LE ROZEL': return ['3d-top', '3d-bridge', '3d-main', '3d-below'];
     case 'LANDEMER': case 'ILE DE FRANCE': return ['3d-top', '3d-main', '3d-below'];
+    case 'KROKDUR': case 'HIRONDELLE DE LA MANCHE': case 'HOLENN EUSA': case 'BBTM TENDER 1': return ['3d-main'];
     default: return [];
   }
 }
@@ -32,6 +33,22 @@ function planKeys(name: string) {
 export function createQhseEventsPreview(rows: (table: string) => Row[], certificateVessels: Row[]) {
   const permits: Row[] = [];
   const events: Row[] = [];
+  const updates: Row[] = [];
+  const files = new Map<string, Blob>();
+  const storage = {
+    upload: async (path: string, file: Blob) => {
+      if (files.has(path) || !events.some(event => event.id === path.split('/')[0] && event.treatment_status !== 'closed')) {
+        return failure('Téléversement impossible.');
+      }
+      files.set(path, file);
+      return success({ path });
+    },
+    download: async (path: string) => files.has(path) ? { data: files.get(path), error: null } : failure('Fichier indisponible.'),
+    remove: async (paths: string[]) => {
+      for (const path of paths) if (!updates.some(item => item.storage_path === path)) files.delete(path);
+      return success([]);
+    },
+  };
   const captain = () => rows('people').find(person => person.user_id === actor && person.active && person.function_label === 'Capitaine');
 
   function locations() {
@@ -42,7 +59,8 @@ export function createQhseEventsPreview(rows: (table: string) => Row[], certific
       && String(a.starts_on) <= today && today <= String(a.ends_on)).map(a => a.vessel_id));
     const assets = new Map<number, PermitLocation>();
     // The certificate catalogue includes LANDEMER and L'ILE DE FRANCE, absent from the demo vessel table.
-    for (const vessel of [...certificateVessels, ...rows('vessels')]) {
+    const tender: Row = { id: 14, name: 'BBTM TENDER 1', overall_length_m: '4.20 m' };
+    for (const vessel of [...certificateVessels, tender, ...rows('vessels')]) {
       if (vessel.asset_kind && !['vessel', 'quay'].includes(String(vessel.asset_kind))) continue;
       const id = Number(vessel.id), name = String(vessel.name);
       const length = vessel.length_overall || vessel.overall_length_m || (vessel.acronym === 'IDF' ? 22 : fleetLength({ name }));
@@ -55,6 +73,27 @@ export function createQhseEventsPreview(rows: (table: string) => Row[], certific
 
   function rpc(name: string, args: Row): Result | null {
     if (name === 'list_work_permit_locations_with_lengths' || name === 'list_work_permit_locations') return success(locations());
+    if (name === 'qhse_event_followup' || name === 'append_qhse_event_update') {
+      const event = events.find(item => item.id === args.p_event_id);
+      if (!event) return failure('Déclaration inaccessible.');
+      if (name === 'append_qhse_event_update') {
+        if (event.treatment_status === 'closed') return failure('Cette déclaration est déjà soldée.');
+        const kind = String(args.p_kind);
+        const path = String(args.p_storage_path);
+        if (!['comment','action','proof','media','closed'].includes(kind)
+          || (['comment','action'].includes(kind) && !validText(args.p_body, 5000))
+          || (['proof','media'].includes(kind) && (!files.has(path) || path.split('/')[0] !== event.id))) {
+          return failure('Suivi incorrect.');
+        }
+        updates.unshift({ id: crypto.randomUUID(), event_id: event.id, kind, created_at: new Date().toISOString(),
+          author_name: rows('profiles').find(profile => profile.id === actor)?.display_name,
+          body: args.p_body, file_name: args.p_file_name, storage_path: args.p_storage_path });
+        if (kind === 'closed') event.treatment_status = 'closed';
+        if (kind === 'comment') event.treatment_status = 'ongoing';
+      }
+      return success({ treatment_status: event.treatment_status, can_close: event.treatment_status !== 'closed',
+        entries: updates.filter(item => item.event_id === event.id) });
+    }
     const action = /^(sign|pause|resume|close|delete)_work_permit$/.exec(name)?.[1];
     if (!action) return null;
     const permit = permits.find(item => item.id === args.p_permit_id);
@@ -94,12 +133,14 @@ export function createQhseEventsPreview(rows: (table: string) => Row[], certific
     const isPermit = table === 'qhse_work_permits';
     const records = isPermit ? permits : events;
     const filters = new Map<string, unknown>();
+    const predicates: ((row: Row) => boolean)[] = [];
     const order: [string, number][] = [];
     let start = 0, end = Infinity, single = false;
     let insertion: Row | undefined, patch: Row | undefined;
 
     function run(): Result {
-      const selected = records.filter(record => [...filters].every(([key, value]) => record[key] === value));
+      const selected = records.filter(record => [...filters].every(([key, value]) => record[key] === value)
+        && predicates.every(matches => matches(record)));
       if (!insertion && !patch) {
         selected.sort((a, b) => {
           for (const [key, direction] of order) {
@@ -120,7 +161,7 @@ export function createQhseEventsPreview(rows: (table: string) => Row[], certific
       const defaults = isPermit
         ? { ...unsigned, ends_at: null, closed_at: null, paused_at: null, paused_seconds: 0, pause_history: [],
           checklist_answers: {}, closing_answers: {}, exclusion_zones: [] }
-        : { description: '' };
+        : { description: '', treatment_status: 'untreated' };
       const record: Row = { ...pointDefaults, ...defaults, zone: '', created_at: now, id: crypto.randomUUID(), ...previous, ...values };
       const location = locations().find(site => site.id === record.vessel_id);
       if (!location) return failure('Lieu inaccessible.');
@@ -157,6 +198,8 @@ export function createQhseEventsPreview(rows: (table: string) => Row[], certific
       insert: (row: Row) => { insertion = structuredClone(row); return query; },
       update: (row: Row) => { patch = structuredClone(row); return query; },
       eq: (key: string, value: unknown) => { filters.set(key, value); return query; },
+      neq: (key: string, value: unknown) => { predicates.push(row => row[key] !== value); return query; },
+      in: (key: string, values: readonly unknown[]) => { predicates.push(row => values.includes(row[key])); return query; },
       order: (key: string, options?: { ascending?: boolean }) => { order.push([key, options?.ascending === false ? -1 : 1]); return query; },
       range: (first: number, last: number) => { start = first; end = last + 1; return query; },
       single: () => { single = true; return query; },
@@ -166,5 +209,5 @@ export function createQhseEventsPreview(rows: (table: string) => Row[], certific
     return query;
   }
 
-  return { from, rpc };
+  return { from, rpc, storage };
 }

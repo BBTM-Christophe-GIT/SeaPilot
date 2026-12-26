@@ -7,6 +7,7 @@ import type { ExclusionZone, PlanPoint } from './workPermitQueries';
 import { isValidPolygon, MAX_POLYGON_VERTICES } from './workPermitGeometry';
 import { exteriorOnly, shipLoader, type ShipFocus, type ShipHit, type PlanSelection, type ShipPin, type Deck } from './vesselPlans';
 import type { createShipScene } from './shipScene';
+import { useShipContextMenu, type ShipDraft } from './useShipContextMenu';
 import type { LsaObject } from '../lsa/lsaEquipment';
 import './vesselPlan.css';
 
@@ -18,6 +19,7 @@ interface Props {
   onSelect?: (id: string) => void;
   selection?: PlanSelection;
   onPrepare?: (selection: PlanSelection) => void;
+  onCreate?: (draft: ShipDraft) => void;
   onUnavailable?: () => void;
   onPoint?: (point: ShipHit) => void;
   lockedKey?: string;
@@ -29,7 +31,7 @@ interface Props {
   onInspect?: (point: ShipHit) => void;
 }
 
-export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, onUnavailable, onPoint, onZones, lockedKey, focus, onInspect, placing, onClearPlacement, equipment, identify }: Props) {
+export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, onCreate, onUnavailable, onPoint, onZones, lockedKey, focus, onInspect, placing, onClearPlacement, equipment, identify }: Props) {
   const [partName, setPartName] = useState('');
   const catalog = identify ? vesselTankCatalog(name) : undefined;
   const [tankPin, setTankPin] = useState<ShipPin>();
@@ -40,6 +42,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
   const [coverVisible, setCoverVisible] = useState(true);
   const [failed, setFailed] = useState(false);
   const [cursor, setCursor] = useState<PlanPoint>();
+  const context = useShipContextMenu(onCreate, scene?.hitTest, levels);
   const [initialPin] = useState(() => pins.find((pin) => pin.selected));
   const [chosenLevel, setLevel] = useState<string>();
   const [unlabelled, setUnlabelled] = useState<PlanPoint>();
@@ -186,7 +189,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
       </>}
     </div>
     <div className="qhse-ship-stage" data-drawing={!!draft}>
-      <canvas ref={canvas} aria-label={'Plan 3D interactif de ' + name} tabIndex={0}
+      <canvas ref={canvas} aria-label={'Plan 3D interactif de ' + name} tabIndex={0} {...context.bindings(undefined, cursor)}
         onBlur={() => setCursor(undefined)}
         onPointerDown={() => setCursor(undefined)}
         onKeyDown={(event) => {
@@ -210,6 +213,8 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
         if (element) elements.current.set(pin.id, element);
         else elements.current.delete(pin.id);
       }} type="button" className="qhse-ship-pin" data-incident={pin.incident} aria-label={pin.label || 'Repère'}
+        {...(pin.height == null || pin.approximate ? {} : context.bindings(
+          { key: pin.key, point: pin.point, height: pin.height, name: deckLabel(pin.key) }))}
         title={pin.label + ' · ' + deckLabel(pin.key)} aria-pressed={!!pin.selected}
         onClick={() => {
           clearSelection();
@@ -223,6 +228,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
         <button type="button" title="Vue en perspective" aria-label="Vue en perspective" onClick={() => scene?.view(false)}><RotateCcw size={18}/></button>
       </div>
     </div>
+    {context.menu}
     <div className="work-permits-map-legend" aria-live="polite">
       {placing ? 'Choisissez le pont puis touchez la surface à repérer. Au clavier, utilisez les flèches et Entrée.' : focus ? scene && !target ? 'Repère introuvable sur cette maquette.' : 'Sélectionnez un autre équipement pour consulter ses fiches LSA. Faites glisser pour pivoter ou pincez pour zoomer.' : draft ? 'Cliquez sur le pont pour placer les sommets de la zone.' : <>
         {identify && (partName ? <strong>{partName}. </strong> : 'Sélectionnez un élément pour l’identifier. ')}
@@ -231,6 +237,7 @@ export function VesselPlan({ name, pins, zones, onSelect, selection, onPrepare, 
           : 'Cliquez sur la maquette pour localiser un évènement ou des travaux.'
           : onPoint && (lockedKey && key !== lockedKey ? 'Repère modifiable uniquement sur le pont signé.'
             : 'Cliquez sur la maquette pour placer ou déplacer le repère.')}
+        {onCreate && ' Clic droit ou Maj + F10 pour déclarer à cet emplacement.'}
         {' '}Faites glisser pour pivoter. Utilisez la molette ou pincez pour zoomer.
       </>}
     </div>

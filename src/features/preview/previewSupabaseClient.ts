@@ -23,7 +23,8 @@ import { emptyVesselGearForm, type VesselGearForm } from '../fleet/vesselGear';
 import { FLEET_CERTIFICATE_CATEGORY_CATALOG } from '../fleetCertificates/fleetCertificateCategories';
 import { parseProjectLocationPlan } from '../projects/projectLocation';
 import { DEFAULT_PROJECT_DOCUMENT_CATEGORIES, validateProjectDocumentCategories } from '../projects/projectDocumentCategories';
-import { configurePerformancePreviewAssets, performancePreviewRpc, performancePreviewTable, resolvePerformancePreviewDashboardLinks } from './previewProcessPerformanceFixtures';
+import { fleetCatalogName } from '../fleet/fleetDisplay';
+import { configurePerformancePreviewAssets, performancePreviewRpc, performancePreviewTable, previewHomeRegisterIds, resolvePerformancePreviewDashboardLinks } from './previewProcessPerformanceFixtures';
 import { createEmploymentContractPreview } from './employmentContractPreview';
 import { createQhseEventsPreview } from './qhseEventsPreview';
 import { previewWorkingTimeRpc } from './workingTimePreview';
@@ -2833,6 +2834,10 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     previewVesselGear.set(id, form);
     return createPreviewQuery({ data: structuredClone(form), error: null });
   }
+  if (['home_vessel_equipment', 'home_place_line', 'home_add_equipment_file', 'home_read_equipment_file'].includes(functionName)) {
+    return import('../home/vessels/equipment/equipmentPreview').then(({ previewEquipmentRpc }) =>
+      previewEquipmentRpc(previewSupabaseClient, functionName, args, previewVesselGear.get(Number(args.p_vessel_id))));
+  }
   if (functionName === 'radar_safety_scores') {
     // The demonstration ledger has exposure on GOURY only and no lost-time injuries.
     const today = todayPlanningDate();
@@ -2845,6 +2850,28 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
       if (ids.includes(row.vessel_id)) data[String(row.vessel_id)] = data.scope;
     }
     return createPreviewQuery({ data, error: null });
+  }
+  if (functionName === 'working_time_coverage_alerts') {
+    const data = previewRows('working_time_calculation_windows').filter(row =>
+      !row.is_compliant && String(row.local_window_end_date) >= String(args.p_starts_on)
+      && String(row.local_window_end_date) <= String(args.p_ends_on)
+      && (!Array.isArray(args.p_person_ids) || args.p_person_ids.includes(row.person_id)));
+    return createPreviewQuery({ data, error: null });
+  }
+  if (functionName === 'home_vessel_roster') {
+    // Isolated four-person duty example for the GOURY scene.
+    const duties = new Map([[9301, 'Capitaine'], [9302, '2nd Capitaine'], [9303, 'Chef mécanicien'], [9304, 'Matelot']]);
+    const gouryCrew = previewRows('people').filter(p => p.active && duties.has(Number(p.id))).map(p => ({
+      personId: p.id, name: [p.first_name, p.last_name].join(' '),
+      functionLabel: duties.get(Number(p.id)), canOpenHours: true, canOpenHr: true,
+    }));
+    // Keep the vessel IDs used by the demo certificate, permit and QHSE records.
+    // Tender 1 (fleet item 14) has no certificate fixture.
+    const data = [...PREVIEW_CERTIFICATE_VESSELS, { id: 14, name: 'BBTM TENDER 1', overall_length_m: '4.20 m' }]
+      .map(({ id, name, overall_length_m }) => ({ id, name, length_overall: overall_length_m, crew: id === 1 ? gouryCrew : [] }));
+    return previewHomeRegisterIds().then(index => ({
+      data: data.map(row => ({ ...row, demoRegisterIds: index.get(fleetCatalogName(row.name)) })), error: null,
+    }));
   }
   if (functionName === 'vessel_radar_scores') {
     // The isolated demo has no SQL server. Project its fictional all-crew
@@ -4259,6 +4286,7 @@ export const previewSupabaseClient = {
   },
   storage: {
     from: (bucket: string) => bucket === FLEET_CAPACITY_PLANS_BUCKET ? previewCapacityPlanStorage
+      : bucket === 'qhse-event-files' ? qhseEventsPreview.storage
       : employmentContractPreview.storage(bucket) || ({
       createSignedUrl: (path: string) => Promise.resolve(!seaOperationPreviewDocumentLocationVisible(bucket, path)
         ? { data: null, error: { code: '42501', message: 'Document de démonstration supprimé.' } } : {

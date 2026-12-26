@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- Les générateurs des plans fournis partagent des primitives de dessin. */
 import * as THREE from 'three';
+import { hullGrey, hullRed } from './hullPaint';
 import extinguishers from './suroitSafety.json';
 import { suroitTanks } from './suroitTanks';
 import { addVesselTanks } from './vesselTankMeshes';
@@ -68,7 +69,7 @@ function makeMaterials(clip) {
   const M0 = {
     green: base(0x2e9e5b), exit: base(0x1e9a55, { emissive: 0x0b3a1d, side: THREE.DoubleSide }), signR: base(0xc0392b, { emissive: 0x3a0a08 }),
     hull:  base(0x7f8c98), hullTop: base(0x24384f), brass: base(0xb08d3a, { metalness: .7 }), hullIn: base(0xb9c3cb, { side: THREE.DoubleSide }), inner: base(0xc4ced6, { side: THREE.BackSide }),
-    under: base(0x8a3d36), deck: base(0xaab5be, { side: THREE.DoubleSide, roughness: .9 }),
+    under: base(hullRed), deck: base(0xaab5be, { side: THREE.DoubleSide, roughness: .9 }),
     white: base(0xeef2f4), steel: base(0x6c7a86, { metalness: .35 }), dark: base(0x2b3138), black: base(0x15181b, { metalness: .3 }),
     yellow: base(0xe9b82a), orange: base(0xe8742a), red: base(0xc0392b), glass: base(0x1f4968, { roughness: .08, metalness: .6, envMapIntensity: 1.3, transparent: true, opacity: .85 }),
     tyre: base(0x16191c, { roughness: 1 }), engine: base(0x5d7a8c, { metalness: .3 }), engineB: base(0x3f5463), item: base(0xcfd6dc), wall: base(0xe3e9ed, { side: THREE.DoubleSide }),
@@ -142,10 +143,10 @@ function buildHull(M) {
   { const n = xs.length - 1; for (let j = 0; j < NR; j++) { const a = R[n][j], c = R[n][j + 1], T = pick(rowSeg[j]); T.push(a, c, a + off, a + off, c, c + off); } }       // étrave tronquée
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   { const uv = []; for (let k = 0; k < pos.length; k += 3) uv.push(pos[k] / 2.4, pos[k + 1] / 2.4); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); }
-  geo.setIndex(iA.concat(iS, iC)); geo.addGroup(0, iA.length, 0); geo.addGroup(iA.length, iS.length, 1); geo.addGroup(iA.length + iS.length, iC.length, 2); geo.computeVertexNormals();
-  const mS = M.hullTop.clone(); mS.color.set(C(0x1d2c3d)); const mC = M.hullTop.clone(); mC.color.set(C(0x3a4650)); M.under.color.set(C(0x7c2026));
-  [mS, mC].forEach(m => { m.clippingPlanes = M.hull.clippingPlanes; });
-  const hull = new THREE.Mesh(geo, [M.under, mS, mC]); hull.castShadow = hull.receiveShadow = true; g.add(hull);
+  geo.setIndex(iA.concat(iS, iC)); geo.addGroup(0, iA.length, 0); geo.addGroup(iA.length, iS.length + iC.length, 1); geo.computeVertexNormals();
+  const mS = M.hullTop.clone(); mS.color.set(C(hullGrey));
+  mS.clippingPlanes = M.hull.clippingPlanes;
+  const hull = new THREE.Mesh(geo, [M.under, mS]); hull.castShadow = hull.receiveShadow = true; g.add(hull);
   const inner = new THREE.Mesh(geo, M.inner); g.add(inner);
   // pont principal (tôle) — le revêtement en bois est ajouté plus loin
   PART('Pont principal (tôle)', 'Structure', 'main'); extrude(outlineLoop(0.04), Y_MAIN - 0.05, 0.05, M.deck, g);
@@ -481,8 +482,7 @@ function buildSafety(M, g) {
   const GR = ['#1e9a55', '#ffffff'], RD = ['#c0212b', '#ffffff'], WH = ['#ffffff', '#c0212b'], BL = ['#1d4ed8', '#ffffff'], BK = ['#15181b', '#ffffff'];
   const sign = (x, y, z, txt, col, s, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(s || 0.22, s || 0.22), plate(txt, col[0], col[1])); m.position.set(x, y, z); m.rotation.y = ry || 0; g.add(m); return m; };
   const FACE = { '+z': [0, 1, 0], '-z': [0, -1, Math.PI], '+x': [1, 0, Math.PI / 2], '-x': [-1, 0, -Math.PI / 2] };
-  const pole = (x, y, z, h) => cyl(M, 0.012, h, x, y, z, g, M.steel, 6);
-  const post = (x, y, z, txt, col, h, ry) => { pole(x, y, z, h || 1.1); sign(x, y + (h || 1.1) + 0.11, z, txt, col, 0.22, ry != null ? ry : 0); };
+  const post = (x, y, z, txt, col, h, ry) => { sign(x, y + (h || 1.1) + 0.11, z, txt, col, 0.22, ry != null ? ry : 0); };
   const U = (name, cat, deck, cx, y, cz, w, h, d, mat, txt, col, face) => { PART(name, cat, deck); box(M, w, h, d, cx, y, cz, g, mat); const f = FACE[face || '+z'], s = Math.min(0.26, h * 0.8, (f[0] ? d : w) * 0.9);
     sign(cx + f[0] * (w / 2 + 0.004), y + h * 0.55, cz + f[1] * (d / 2 + 0.004), txt, col, s, f[2]); };
   const ARR = (x, y, z, ang) => { const s = new THREE.Shape(), L = 0.85; s.moveTo(-L / 2, -0.07); s.lineTo(L / 2 - 0.2, -0.07); s.lineTo(L / 2 - 0.2, -0.17); s.lineTo(L / 2 + 0.05, 0); s.lineTo(L / 2 - 0.2, 0.17); s.lineTo(L / 2 - 0.2, 0.07); s.lineTo(-L / 2, 0.07); s.lineTo(-L / 2, -0.07);
@@ -507,11 +507,11 @@ function buildSafety(M, g) {
   U('Trousse de secours type A', E, 'main', 8.0, Y + 1.3, HZ0 - 0.02 - 0.1, 0.45, 0.32, 0.2, M.white, '+', GR, '-z');
   U('Armoire à pharmacie (cuisine)', E, 'main', 8.1, Y + 1.2, HZ1 - 0.15, 0.5, 0.55, 0.25, M.white, '+', GR, '+z');
   U('Bouton d’alarme manuel (extérieur bâbord)', I, 'main', 7.45, Y + 1.25, HZ0 - 0.02 - 0.05, 0.16, 0.2, 0.08, M.red, 'MCP', RD, '-z');
-  PART('Cloche d’alarme', I, 'main'); { pole(16.8, Y, -2.4, 1.0); const c = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.15, 0.2, 18, 1, true), M.brass || M.yellow); c.position.set(16.8, Y + 1.1, -2.4); c.material = (M.brass || M.yellow).clone(); c.material.side = THREE.DoubleSide; c.material.clippingPlanes = CP; g.add(c); { const sp = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), M.black); sp.position.set(16.8, Y + 1.0, -2.4); g.add(sp); } sign(16.8, Y + 1.5, -2.4, 'BELL', RD, 0.2, 0); }
+  PART('Cloche d’alarme', I, 'main'); { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.15, 0.2, 18, 1, true), M.brass || M.yellow); c.position.set(16.8, Y + 1.1, -2.4); c.material = (M.brass || M.yellow).clone(); c.material.side = THREE.DoubleSide; c.material.clippingPlanes = CP; g.add(c); { const sp = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), M.black); sp.position.set(16.8, Y + 1.0, -2.4); g.add(sp); } sign(16.8, Y + 1.5, -2.4, 'BELL', RD, 0.2, 0); }
   U('Local batterie CO₂ (2 × 45 kg)', I, 'main', AX1 + 0.35, Y, -1.95, 0.55, 1.2, 0.95, M.red, 'CO₂\n2×45kg', WH, '+x');
   PART('Station de déclenchement CO₂', I, 'main'); box(M, 0.12, 0.3, 0.25, AX1 + 0.63, Y + 0.5, -1.2, g, M.red); sign(AX1 + 0.695, Y + 0.65, -1.2, 'CO₂', RD, 0.2, Math.PI / 2);
   PART('Vanne de section CO₂', I, 'main'); { cyl(M, 0.05, 0.25, AX1 + 0.2, Y + 1.2, -1.3, g, M.steel, 10); box(M, 0.28, 0.06, 0.06, AX1 + 0.2, Y + 1.43, -1.3, g, M.red); beam(M, [AX1 + 0.05, Y + 1.25, -1.3], [AX1 + 0.2, Y + 1.25, -1.3], 0.03, M.steel, g); }
-  PART('Étui du plan de sécurité', E, 'main'); { pole(12.0, Y, -3.45, 1.1); box(M, 0.34, 0.24, 0.04, 12.0, Y + 1.0, -3.45, g, M.black); sign(12.0, Y + 1.12, -3.426, 'SAFETY\nPLAN', ['#ffffff', '#15181b'], 0.2, Math.PI); }
+  PART('Étui du plan de sécurité', E, 'main'); { box(M, 0.34, 0.24, 0.04, 12.0, Y + 1.0, -3.45, g, M.black); sign(12.0, Y + 1.12, -3.426, 'SAFETY\nPLAN', ['#ffffff', '#15181b'], 0.2, Math.PI); }
   PART('Trappe étanche — évacuation (peak arrière)', E, 'main'); post(0.4, Y, -1.0, 'WT', GR, 1.0);
   PART('Trappe étanche — évacuation (tribord arrière)', E, 'main'); post(3.4, Y, 2.75, 'WT', GR, 1.0);
   PART('Trappe étanche — évacuation (local équipage)', E, 'main'); post(12.95, YW, -1.35, 'WT', GR, 1.0);
@@ -567,35 +567,6 @@ function buildSafety(M, g) {
 }
 function buildLiferafts(M) { return new PartGroup(); }
 
-/* ───────────── ancrage des équipements du Safety Plan : tout élément sans appui (sol, cloison, hiérarchie) reçoit un montant jusqu'au pont ───────────── */
-function anchorSafety(ship, safetyG, M) {
-  ship.updateMatrixWorld(true); const solids = [], boxes = [];
-  ship.children.forEach(c => { if (c === safetyG) return; c.traverse(o => { if (!o.isMesh) return; const m = Array.isArray(o.material) ? o.material[0] : o.material; if (m && m.transparent && m.opacity < 0.95) return; const t = o.geometry.type;
-    if (t === 'PlaneGeometry' || t === 'ShapeGeometry') return; solids.push(o); if (t === 'BoxGeometry' || t === 'CylinderGeometry') { const e = o.matrixWorld.elements; const al = [0, 4, 8].every(i => { const v = [e[i], e[i + 1], e[i + 2]], n = Math.hypot(...v); return Math.max(...v.map(Math.abs)) / n > 0.985; }); if (al) boxes.push(new THREE.Box3().setFromObject(o)); } }); });
-  const items = [], partOf = o => { let q = o; while (q && !(q.userData && q.userData.part)) q = q.parent; return q && q.userData.part; };
-  safetyG.traverse(o => { if (!o.isMesh) return; const b = new THREE.Box3().setFromObject(o); if (b.isEmpty()) return; items.push({ o, b, part: partOf(o), id: items.length }); });
-  const par = items.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i]));
-  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) if (items[i].part === items[j].part && items[i].b.clone().expandByScalar(0.06).intersectsBox(items[j].b)) par[find(j)] = find(i);
-  const cl = {}; items.forEach((it, i) => { const r = find(i); (cl[r] = cl[r] || { part: it.part, box: new THREE.Box3() }).box.union(it.b); });
-  const mats = new Set(); solids.forEach(o => (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => mats.add(m))); const side0 = new Map(); mats.forEach(m => { side0.set(m, m.side); m.side = THREE.DoubleSide; });
-  const rc = new THREE.Raycaster(), hit = (o, d, far) => { rc.set(o, d); rc.far = far; return rc.intersectObjects(solids, false)[0]; };
-  const DN = new THREE.Vector3(0, -1, 0), added = [];
-  Object.values(cl).forEach(c => { const b = c.box, mn = b.min, mx = b.max, cx = (mn.x + mx.x) / 2, cz = (mn.z + mx.z) / 2, cy = (mn.y + mx.y) / 2; let ok = boxes.some(q => q.intersectsBox(b.clone().expandByScalar(0.05)));
-    if (!ok) for (const [x, z] of [[cx, cz], [mn.x, mn.z], [mn.x, mx.z], [mx.x, mn.z], [mx.x, mx.z]]) if (hit(new THREE.Vector3(x, mn.y + 0.04, z), DN, 0.12)) { ok = true; break; }
-    if (!ok) { const far = Math.hypot(mx.x - mn.x, mx.z - mn.z) / 2 + 0.1; for (let a = 0; a < 8 && !ok; a++) if (hit(new THREE.Vector3(cx, cy, cz), new THREE.Vector3(Math.cos(a * Math.PI / 4), 0, Math.sin(a * Math.PI / 4)), far)) ok = true; }
-    if (ok) return;
-    const rod = (A, B, r) => { const d = new THREE.Vector3().subVectors(B, A), L = d.length(); if (L < 0.04) return; const m = new THREE.Mesh(new THREE.CylinderGeometry(r || 0.03, r || 0.03, L, 8), M.steel); m.position.copy(safetyG.worldToLocal(A.clone().add(B).multiplyScalar(0.5))); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); m.castShadow = true; m.userData.part = c.part; safetyG.add(m); added.push(c.part && c.part.name); };
-    const dx = mx.x - mn.x, dz = mx.z - mn.z, g0 = hit(new THREE.Vector3(cx, mn.y + 0.03, cz), DN, 15), h0 = g0 ? mn.y - g0.point.y : 99;
-    if (h0 > 1.7) {                                                              // élément en hauteur : tige jusqu'au plafond (pont du dessus), sinon console jusqu'à la cloison la plus proche
-      const up = hit(new THREE.Vector3(cx, mx.y - 0.03, cz), new THREE.Vector3(0, 1, 0), 4); if (up) { rod(new THREE.Vector3(cx, mx.y - 0.05, cz), new THREE.Vector3(cx, up.point.y + 0.02, cz), 0.02); return; }
-      let best = null; for (let a = 0; a < 8; a++) { const d = new THREE.Vector3(Math.cos(a * Math.PI / 4), 0, Math.sin(a * Math.PI / 4)), h = hit(new THREE.Vector3(cx, cy, cz), d, 3); if (h && (!best || h.distance < best.distance)) best = h; }
-      if (best) { rod(new THREE.Vector3(cx, cy, cz), best.point.clone().add(new THREE.Vector3(0, 0, 0)), 0.025); return; } }
-    const pts = dx > 0.8 ? [[mn.x + dx * 0.25, cz], [mn.x + dx * 0.75, cz]] : dz > 0.8 ? [[cx, mn.z + dz * 0.25], [cx, mn.z + dz * 0.75]] : [[cx, cz]];
-    pts.forEach(([x, z]) => { const h = hit(new THREE.Vector3(x, mn.y + 0.03, z), DN, 15); if (!h) return; const gy = h.point.y, hh = mn.y + 0.05 - gy; if (hh < 0.04) return;
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, hh, 8), M.steel); p.position.copy(safetyG.worldToLocal(new THREE.Vector3(x, gy + hh / 2, z))); p.castShadow = true; p.userData.part = c.part; safetyG.add(p); added.push(c.part && c.part.name); }); });
-  side0.forEach((v, m) => { m.side = v; }); return added;
-}
-
 
 function buildMast(M) { return buildRoof(M); }
 function buildDecals(M) {                                                 // « SUROIT » sur les bordés et sur le tableau arrière
@@ -616,7 +587,7 @@ export function buildShip() {
   const hull = buildHull(M), decks = buildDecks(M), house = buildHouse(M), bridge = buildBridge(M), mast = buildMast(M), crane = buildCrane(M), below = buildBelow(M), safetyG = new PartGroup();
   buildSafety(M, safetyG);
   ship.add(hull, decks.main, house, bridge, mast, crane, below, safetyG);
-  anchorSafety(ship, safetyG, M);
+  ship.updateMatrixWorld(true);
 
   ship.add(buildDecals(M));
   CUR = null;

@@ -1,0 +1,44 @@
+.incident-panel, .incident-panel form, .incident-panel ol, .incident-panel li, .incident-close {
+  display: grid;
+  min-width: 0;
+  gap: var(--sp-space-2);
+  margin: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.incident-panel :is(h2,h3,p) { margin: 0; white-space: pre-wrap; }
+.incident-panel h2 { font-size: 1.125rem; }
+.incident-panel h3 { margin-top: var(--sp-space-2); font-size: 1rem; }
+.incident-panel :is(time,small,.incident-meta) { font-size: .8125rem; color: var(--sp-muted); }
+.incident-panel :is(form,li,.incident-close) {
+  border-top: 1px solid var(--sp-border);
+  padding-top: var(--sp-space-3);
+}
+.incident-panel li { gap: var(--sp-space-1); }
+.incident-summary, .incident-actions, .incident-panel [role="alert"] {
+  display: flex;
+  gap: var(--sp-space-2);
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.incident-panel [role="alert"] { color: var(--sp-danger); }
+.incident-summary { font-size: .875rem; }
+.incident-state.is-untreated { color: var(--sp-warning); }
+.incident-state.is-ongoing { color: var(--sp-primary); }
+.incident-state.is-closed { color: var(--sp-success); }
+.incident-panel :is(input,textarea,select) {
+  min-width: 0;
+  width: 100%;
+  min-height: var(--sp-control-height);
+  padding: var(--sp-space-2);
+  color: var(--sp-text);
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-control-radius);
+  font: inherit;
+  box-sizing: border-box;
+}
+.incident-panel textarea { resize: vertical; }
+.incident-panel li .sp-button { justify-self: start; white-space: normal; max-width: 100%; }
+.incident-panel :focus-visible { outline: 2px solid var(--sp-focus); outline-offset: 2px; }

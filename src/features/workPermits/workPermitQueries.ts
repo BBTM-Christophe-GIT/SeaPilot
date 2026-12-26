@@ -59,15 +59,18 @@ export interface QhseEventValues extends EventLocation {
 export interface QhseEvent extends QhseEventValues {
   id: string;
   vessel_id: number;
+  treatment_status: 'untreated' | 'ongoing' | 'closed';
 }
 
-const eventColumns = 'id,vessel_id,title,kind,description,occurred_at,zone,plan_key,point_x,point_y,point_height';
+const eventColumns = 'id,vessel_id,title,kind,description,occurred_at,zone,plan_key,point_x,point_y,point_height,treatment_status';
 
-async function loadEvents(client: SupabaseClient) {
+export async function loadEvents(client: SupabaseClient, openOnVessels?: readonly number[]) {
   const events: QhseEvent[] = [];
+  if (openOnVessels?.length === 0) return events;
   for (let offset = 0; ; offset += 500) {
-    const { data, error } = await client.from('qhse_events').select(eventColumns)
-      .order('occurred_at', { ascending: false }).order('id').range(offset, offset + 499);
+    const query = client.from('qhse_events').select(eventColumns);
+    if (openOnVessels) query.in('vessel_id', openOnVessels).neq('treatment_status', 'closed');
+    const { data, error } = await query.order('occurred_at', { ascending: false }).order('id').range(offset, offset + 499);
     if (error) throw new Error(error.message);
     events.push(...(data ?? []) as QhseEvent[]);
     if (!data || data.length < 500) return events;
@@ -81,7 +84,7 @@ export async function saveEvent(client: SupabaseClient, vesselId: number, values
   return data as QhseEvent;
 }
 
-async function loadLocations(client: SupabaseClient): Promise<PermitLocation[]> {
+export async function loadPermitLocations(client: SupabaseClient): Promise<PermitLocation[]> {
   const { data, error } = await client.rpc('list_work_permit_locations_with_lengths');
   if (error) throw new Error(error.message);
   const locations = (data ?? []) as PermitLocation[];
@@ -99,7 +102,7 @@ async function loadLocations(client: SupabaseClient): Promise<PermitLocation[]> 
 
 export async function loadWorkPermits(client: SupabaseClient) {
   const [locations, permits, events] = await Promise.all([
-    loadLocations(client),
+    loadPermitLocations(client),
     client.from('qhse_work_permits').select(columns).order('starts_at').order('id').range(0, 499),
     loadEvents(client),
   ]);

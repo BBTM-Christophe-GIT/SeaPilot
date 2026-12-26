@@ -2,11 +2,11 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createChemicalPreviewClient } from '../chemicals/chemicalPreview';
 import { createExercisePreviewClient } from '../emergencyExercises/emergencyExercisesPreview';
 import { createInternalAuditPreviewData } from '../internalAudits/internalAuditPreview';
-import { createLiftingPreviewClient } from '../lifting/liftingPreview';
+import { createLiftingPreviewClient, demoFleetVessels } from '../lifting/liftingPreview';
 import { createLsaPreviewClient } from '../lsa/lsaPreview';
 import { createPharmacyPreviewClient } from '../pharmacy/pharmacyPreview';
 import { todayPlanningDate } from '../planning/planningDates';
-import { normalizeFleetName } from '../fleet/fleetDisplay';
+import { fleetCatalogName, normalizeFleetName } from '../fleet/fleetDisplay';
 
 type Row = Record<string, unknown>;
 type ReadResult = { data: unknown; error: { message: string; code?: string } | null };
@@ -26,6 +26,24 @@ const VESSEL_RPC: Record<Register, string> = {
   lifting: 'lifting_available_vessels', lsa: 'lsa_available_vessels', pharmacy: 'pharmacy_available_vessels',
 };
 let dashboardAssets: () => Row[] = () => [];
+
+// Register screens in the isolated demo use different identities for the
+// same vessel. Translate links only, never the canonical dashboard rows.
+export async function previewHomeRegisterIds() {
+  const index = new Map<string, Record<string, number>>();
+  function add(name: string, key: string, id: number) {
+    const ref = fleetCatalogName(name);
+    index.set(ref, { ...index.get(ref), [key]: id });
+  }
+  for (const vessel of demoFleetVessels) {
+    for (const key of ['lsa', 'lifting', 'medicalLogbook']) add(vessel.name, key, vessel.id);
+  }
+  for (const [kind, key] of [['exercise','emergencyExercises'], ['pharmacy','pharmacy']] as const) {
+    const { data } = await registerClient(kind).rpc(VESSEL_RPC[kind]);
+    for (const item of (kind === 'exercise' ? data.vessels : data)) add(item.name, key, item.id);
+  }
+  return index;
+}
 
 /** Bind to existing public preview units; never rewrite a module's own fixtures. */
 export function configurePerformancePreviewAssets(readAssets: () => Row[]): void {

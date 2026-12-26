@@ -4,17 +4,14 @@ import { pointFields, usePlanPlacement } from './workPermitPlans';
 import type { PlanSelection } from './vesselPlans';
 import { QhsePlan } from './QhsePlan';
 import type { EventKind, PermitLocation, QhseEventValues } from './workPermitQueries';
-
-export const eventLabels: Record<EventKind, string> = {
-  accident: 'Accident', near_miss: 'Presque accident', hazard: 'Situation dangereuse',
-};
+import { incidentLabels, mediaTypes, validateIncidentFile } from '../home/vessels/incidents/incidentQueries';
 
 interface Props {
   kind: EventKind;
   site: PermitLocation;
   selection?: PlanSelection;
   busy: boolean;
-  onSave: (values: QhseEventValues) => Promise<void>;
+  onSave: (values: QhseEventValues, media: File[]) => Promise<void>;
   onCancel: () => void;
 }
 
@@ -26,6 +23,7 @@ export function QhseEventEditor({ kind, site, selection, busy, onSave, onCancel 
   const { requiresPoint, onUnavailable } = usePlanPlacement(site.name);
   const needsPoint = requiresPoint && values.point_x === null;
   const [error, setError] = useState('');
+  const [media, setMedia] = useState<File[]>([]);
   function update(patch: Partial<QhseEventValues>) {
     if (patch.point_x != null) setError('');
     setValues((current) => ({ ...current, ...patch }));
@@ -38,7 +36,8 @@ export function QhseEventEditor({ kind, site, selection, busy, onSave, onCancel 
     try {
       const title = values.title.trim(), zone = values.zone.trim(), description = values.description.trim();
       if (!title || !zone || !description) throw new Error('Précisez l’intitulé, le lieu et les faits observés.');
-      await onSave({ ...values, title, description, zone, occurred_at: planningLocalDateTimeToUtc(values.occurred_at) });
+      for (const file of media) validateIncidentFile('media', file);
+      await onSave({ ...values, title, description, zone, occurred_at: planningLocalDateTimeToUtc(values.occurred_at) }, media);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Impossible d’enregistrer la déclaration.');
     }
@@ -46,7 +45,7 @@ export function QhseEventEditor({ kind, site, selection, busy, onSave, onCancel 
 
   return <form className="sp-panel work-permits-panel work-permits-editor" onSubmit={(event) => void submit(event)}>
     <div className="work-permits-heading">
-      <h2>{eventLabels[kind]} · {site.name}</h2>
+      <h2>{incidentLabels[kind]} · {site.name}</h2>
       <button type="button" disabled={busy} onClick={onCancel}>Annuler</button>
     </div>
     <fieldset disabled={busy}>
@@ -57,6 +56,9 @@ export function QhseEventEditor({ kind, site, selection, busy, onSave, onCancel 
       </div>
       <label className="qhse-description">Faits observés
         <textarea required rows={4} maxLength={5000} value={values.description} onChange={(event) => update({ description: event.target.value })} />
+      </label>
+      <label className="qhse-description">Photos ou vidéos (facultatif, 50 Mo par fichier)
+        <input type="file" multiple accept={mediaTypes.join(',')} onChange={event => setMedia(Array.from(event.target.files ?? []))} />
       </label>
       <QhsePlan vesselId={site.id} selection={selection} onUnavailable={onUnavailable} name={site.name} records={[{ ...values, id: 'report' }]} selectedId="report" onChange={update} />
       {error && <p role="alert">{error}</p>}

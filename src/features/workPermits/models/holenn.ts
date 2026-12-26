@@ -6,6 +6,7 @@ import { mirror, paint as p, shipBuilder, sideName, sides, type Point, type Stat
 // HOLENN EUSA. Open aluminium workboat. LOA includes the pushing pads.
 // The steering station, benches and waterjet fairing are schematic.
 const sole = 0.62;
+const waterline = 0.43; // Visual estimate above the waterjet axis.
 export const levels = [{ key: 'main', label: 'Pont principal', y: sole, cut: 2.95 }];
 const aluminium = 0xa2adb2;
 const blue = 0x21a8c1;
@@ -16,19 +17,14 @@ const sections: Station[] = [
 ];
 type Builder = ReturnType<typeof shipBuilder>;
 
-function shell({ select, strip, plate, box, bar, lettering }: Builder) {
+function shell({ select, hullPlating, strip, plate, box, bar, lettering }: Builder) {
   const rim: Point[] = [];
   for (const s of sides) {
     select('hull', 'Coque');
     const keel: Point[] = sections.map(([x, , k]) => [x, k, 0]);
     const chine: Point[] = sections.map(([x, w, k, h]) => [x, k + (h - k) * 0.33, 0.86 * w * s]);
     const edge: Point[] = sections.map(([x, w, , h]) => [x, h, w * s]);
-    strip(0x54636e, keel, chine);
-    strip(0x78838c, chine, edge);
-    for (const i of [0, sections.length - 1]) {
-      const curve = [keel[i], chine[i], edge[i]];
-      strip(0x66747f, curve, curve.map(([x, y]) => [x, y, 0]));
-    }
+    hullPlating(waterline, [keel, chine, edge]);
     select('main', 'Plat-bord ' + sideName(s));
     const inner: Point[] = edge.map(([x, y, z]) => [x, y, z - s * 0.12]);
     const toe: Point[] = inner.map(([x, , z]) => [x, x > 5.15 ? 0.95 : sole, z - s * 0.035]);
@@ -41,7 +37,7 @@ function shell({ select, strip, plate, box, bar, lettering }: Builder) {
   }
   select('main', 'Tableau arrière');
   bar(p.silver, rim[0], rim[1], 0.025);
-  box(aluminium, [0.33, sole, 0], [0.2, 0.25, 2]);
+  box(p.topside, [0.33, sole, 0], [0.2, 0.25, 2]);
   select('main', 'Plage avant');
   plate(aluminium, mirror([[5.14, 1], [5.66, 0.91], [6.08, 0.73], [6.38, 0.52]]), 0.86, 0.158);
   box(p.steel, [5.21, sole, 0], [0.14, 0.25, 1.93]);

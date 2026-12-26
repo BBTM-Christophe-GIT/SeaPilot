@@ -12,6 +12,7 @@ export interface Deck {
 
 export interface ShipModel {
   quay?: boolean;
+  overviewDirection?: [number, number, number];
   levels: Deck[];
   buildShip(): Group;
 }

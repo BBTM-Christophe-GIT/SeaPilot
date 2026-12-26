@@ -73,6 +73,7 @@ import {
   type HrDocumentExpiryNotification,
 } from '../humanResources/hrDocumentNotifications';
 import { APP_MODULES, TOWING_PLAN_ROUTE, fleetWorkspaceNavigation, type AppModule, type ModuleKey } from '../permissions/moduleAccess';
+import { isSeaPilotLocalPreview } from '../preview/previewMode';
 import { fetchVisibleModulesForRoles, getDefaultVisibleModules } from '../permissions/navigationPermissions';
 import { ROLE_KEYS, ROLE_LABELS, type RoleKey } from '../permissions/roles';
 import { fetchCurrentPersonSummary, fetchCurrentUserRoles, type CurrentPersonSummary } from '../profiles/profileQueries';
@@ -419,10 +420,12 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
   const incompleteNotifications = failures.length > 0 || personUnavailable;
   const loadingNotifications = notificationSources.some(source => source.loading) || !previewMode && !notificationScope;
 
+  const betaPath = previewMode && isSeaPilotLocalPreview(window.location.hostname, location.search) ? '/seapilot-beta?preview=1' : '/seapilot-beta';
+  const isSeaPilotBeta = useMatch('/seapilot-beta') !== null;
   const isTowingPlan = useMatch(TOWING_PLAN_ROUTE.path) !== null;
   const requestedModule = isTowingPlan
     ? APP_MODULES.find((module) => module.key === TOWING_PLAN_ROUTE.permission)
-    : getRequestedModule(location.pathname);
+    : getRequestedModule(isSeaPilotBeta ? '/' : location.pathname);
   const liftingSection = requestedModule?.key === 'lifting' ? LIFTING_SECTIONS.find((section) => location.pathname.replace(/\/+$/, '').endsWith(`/${section.path}`)) : undefined;
   const isManualPage = location.pathname === '/manual' || location.pathname.startsWith('/manual/');
   const activeVisibleModules = useMemo(() => fleetWorkspaceNavigation(visibleModules), [visibleModules]);
@@ -626,6 +629,13 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
                     <span className="navigation-link-label">{directModule.label}</span>
                     <ChevronRight aria-hidden="true" className="navigation-direct-chevron" size={17} />
                   </NavLink>
+                  {directModule.key === 'home' && (
+                    <NavLink aria-label="SeaPilot - beta" className="navigation-direct-link" title="SeaPilot - beta" to={betaPath}>
+                      <span className="navigation-icon-tile"><Ship aria-hidden="true" size={20} /></span>
+                      <span className="navigation-link-label">SeaPilot - beta</span>
+                      <ChevronRight aria-hidden="true" className="navigation-direct-chevron" size={17} />
+                    </NavLink>
+                  )}
                 </section>
               );
             }
@@ -695,6 +705,13 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
                           <span className="navigation-link-label">{module.label}</span>
                         </NavLink>
                       );
+                      if (module.key === 'home') return [
+                        moduleLink,
+                        <NavLink key="seapilot-beta" aria-label="SeaPilot - beta" title="SeaPilot - beta" to={betaPath}>
+                          <Ship aria-hidden="true" size={16} />
+                          <span className="navigation-link-label">SeaPilot - beta</span>
+                        </NavLink>,
+                      ];
                       if (module.key === TOWING_PLAN_ROUTE.permission && canOpenTowingPlan) return [
                         moduleLink,
                         <NavLink key="towing-plan" end aria-label={TOWING_PLAN_ROUTE.label} title={TOWING_PLAN_ROUTE.label}
@@ -754,7 +771,7 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
             </button>
             <span>{isManualPage ? 'Aide' : requestedModule?.family || 'BBTM'}</span>
             <ChevronRight aria-hidden="true" size={16} />
-            <strong>{isManualPage ? 'Manuel d’utilisation' : isTowingPlan ? TOWING_PLAN_ROUTE.label : liftingSection?.title || requestedModule?.label || 'Accueil'}</strong>
+            <strong>{isSeaPilotBeta ? 'SeaPilot - beta' : isManualPage ? 'Manuel d’utilisation' : isTowingPlan ? TOWING_PLAN_ROUTE.label : liftingSection?.title || requestedModule?.label || 'Accueil'}</strong>
             {previewMode ? <span className="preview-mode-badge">Préversion · données de démonstration</span> : null}
           </div>
 

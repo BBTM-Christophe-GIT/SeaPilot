@@ -29,7 +29,7 @@ const stations: Station[] = [
 type Builder = ReturnType<typeof shipBuilder>;
 
 function structure({ hull, select, strip, bar, plate, box, cylinder, lettering }: Builder) {
-  hull(stations, 1.04, blue, deck);
+  hull(stations, 1.04, deck);
   for (const s of sides) {
     select('main', 'Pavois ' + sideName(s));
     const base: Point[] = stations.map(([x, w]) => [x, 2, s * w]);
@@ -37,14 +37,14 @@ function structure({ hull, select, strip, bar, plate, box, cylinder, lettering }
       x + Math.max(0, 2 - x) * 0.23 - Math.max(0, x - 19) * 0.19,
       x > 16.9 ? 2.78 : 2.89, s * w * 0.97,
     ]);
-    strip(blue, base, cap);
+    strip(p.topside, base, cap);
     for (let i = 1; i < cap.length; i++) {
-      bar(blue, cap[i - 1], cap[i], 0.046);
-      if (i > 3 && i < 17) bar(blue, base[i], cap[i], 0.047);
+      bar(p.topside, cap[i - 1], cap[i], 0.046);
+      if (i > 3 && i < 17) bar(p.topside, base[i], cap[i], 0.047);
     }
     for (let i = 0; i < 14; i++) {
       const x = 2.8 + i * 0.94;
-      bar(blue, [x, 1.4, 3.59 * s], [x + 0.27, 1.95, 3.68 * s], 0.052);
+      bar(p.topside, [x, 1.4, 3.59 * s], [x + 0.27, 1.95, 3.68 * s], 0.052);
     }
     lettering('L’ÎLE DE FRANCE', [17.83, 2.41, 3.29 * s], 2.22, 0.26, s < 0 ? Math.PI - 0.25 : 0.25);
     // Recesses visible on the forward bulwark in the Brigade fluviale view.
@@ -53,7 +53,7 @@ function structure({ hull, select, strip, bar, plate, box, cylinder, lettering }
       const centre = (k: number) => (base[i][k] + base[i + 1][k] + cap[i][k] + cap[i + 1][k]) / 4;
       const angle = Math.atan2(Math.abs(base[i][2] - base[i + 1][2]), base[i + 1][0] - base[i][0]);
       const at = (out: number): Point => [centre(0) + Math.sin(angle) * out, centre(1) + 0.04, centre(2) + s * Math.cos(angle) * out];
-      bar(blue, at(-0.04), at(0.055), 0.122);
+      bar(p.topside, at(-0.04), at(0.055), 0.122);
       bar(p.rubber, at(0.055), at(0.059), 0.085);
     }
     // Plan 105 AV, end elevations. The rubber belt follows both quarters,
@@ -74,7 +74,7 @@ function structure({ hull, select, strip, bar, plate, box, cylinder, lettering }
     }
   }
   select('main', 'Pavois arrière');
-  strip(blue, [[0.125, 2, -1.1], [0.125, 2, 1.1]], [[0.557, 2.89, -1.067], [0.557, 2.89, 1.067]]);
+  strip(p.topside, [[0.125, 2, -1.1], [0.125, 2, 1.1]], [[0.557, 2.89, -1.067], [0.557, 2.89, 1.067]]);
   select('hull', 'Défense de tableau');
   box(p.rubber, [0.07, 1.46, 0], [0.14, 0.64, 2.2]);
   select('hull', 'Patin de poussage avant');
@@ -324,7 +324,7 @@ const firePlan = [
   { place: 'magasin avant', deck: 'below', at: [17.22, 0.43, -0.92], model: 'powder' },
 ] as const;
 
-function fireEquipment({ ship, select, box }: Builder) {
+function fireEquipment({ ship }: Builder) {
   const templates = new Map<string, ReturnType<typeof buildLsaModel>>();
   for (const { place, deck, at, model } of firePlan) {
     const body = templates.get(model)?.clone() ?? buildLsaModel(model);
@@ -334,12 +334,6 @@ function fireEquipment({ ship, select, box }: Builder) {
     const [x, y, z] = at;
     body.position.set(x, y, z);
     ship.add(body);
-    if (deck === 'below' && z > 3) {
-      // Outboard mounts above the turn of the bilge, clear of the hull.
-      select(deck, 'Support de l’extincteur (' + place + ')', 'Sécurité incendie');
-      box(p.steel, [x, y - 0.035, z + 0.03], [0.3, 0.035, 0.24]);
-      box(p.steel, [x, y, z + 0.12], [0.19, 0.37, 0.03]);
-    }
   }
 }
 

@@ -8,7 +8,7 @@ const deck = .68, graphite = 0x4c4a4b, shell = 0x839295;
 type Builder = ReturnType<typeof shipBuilder>;
 export const levels = [{ key: 'main', label: 'Pont principal', y: deck, cut: 2.25 }];
 
-function rigidHull({ select, strip, box }: Builder) {
+function rigidHull({ select, hullPlating, strip, box }: Builder) {
   const sections: Station[] = [
     [.57, .76, .25, deck], [1.32, .76, .23, deck], [2.4, .76, .22, deck],
     [3.05, .76, .27, deck], [3.39, .70, .32, deck], [3.67, .56, .42, deck],
@@ -19,17 +19,12 @@ function rigidHull({ select, strip, box }: Builder) {
       [x, k + rise * (h - k), s * w * breadth]);
     const keel = row(0, 0), chine = row(.88, .53), edge = row(1, 1);
     select('hull', 'Coque rigide en V');
-    strip(0x546365, keel, chine);
-    strip(0x637274, chine, edge);
-    for (const i of [0, sections.length - 1]) {
-      const curve = [keel[i], chine[i], edge[i]];
-      strip(shell, curve, curve.map(([x, y]) => [x, y, 0]));
-    }
+    hullPlating(.60, [keel, chine, edge]);
     select('main', 'Pont principal');
     strip(shell, edge, row(0, 1));
   }
   select('main', 'Tableau arrière');
-  box(shell, [.61, deck, 0], [.085, .23, 1.15]);
+  box(p.topside, [.61, deck, 0], [.085, .23, 1.15]);
   box(p.dark, [.61, .91, 0], [.094, .02, .44]);
 }
 

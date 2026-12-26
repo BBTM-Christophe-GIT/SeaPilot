@@ -49,7 +49,8 @@ function deckOf(levels: Deck[], key: string, y: number) {
     ?? levels[levels.length - 1];
 }
 
-export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onPick: (hit: ShipHit) => void, onMiss: () => void) {
+export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onPick: (hit: ShipHit) => void, onMiss: () => void,
+  positionLabels?: (elements: HTMLElement[], width: number, height: number) => void) {
   const ship = model.buildShip();
   const levels = [...model.levels].sort((a, b) => b.y - a.y);
   const scene = new THREE.Scene();
@@ -93,6 +94,7 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
       element.style.left = (pos.x + 1) * 50 + '%';
       element.style.top = (1 - pos.y) * 50 + '%';
     }
+    if (positionLabels) positionLabels(markers.map(marker => marker.element), canvas.clientWidth, canvas.clientHeight);
   }
   function render() {
     if (!frame) frame = requestAnimationFrame(paint);
@@ -102,7 +104,8 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
     const quay = model.quay;
     const direction = top ? new THREE.Vector3(0, 1, .001)
       : quay ? new THREE.Vector3(-.65, .68, 1)
-      : active ? new THREE.Vector3(.26, 1.65, 1) : new THREE.Vector3(.58, .62, 1);
+      : active ? new THREE.Vector3(.26, 1.65, 1)
+      : model.overviewDirection ? new THREE.Vector3(...model.overviewDirection) : new THREE.Vector3(.58, .62, 1);
     // Cadre la coupe autour du pont visible, sans réserver d’espace pour la mâture masquée.
     if (active && !quay) target.y = active.y;
     const height = quay ? size.z + size.y + 1.5 : active ? size.z + size.x * .22 + 2 : size.y * .92 + size.x * .16;
@@ -137,7 +140,12 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
   let start: PointerEvent | undefined;
   const ray = new THREE.Raycaster();
   function pointerDown(event: PointerEvent) {
-    start = event.isPrimary && event.button === 0 ? event : undefined;
+    start = event.isPrimary && event.button === 0 && !event.ctrlKey ? event : undefined;
+  }
+  // A long touch can fire a native contextmenu before pointerup. Never run
+  // the primary equipment action as well when the finger is released.
+  function cancelPick() {
+    start = undefined;
   }
   function pointerUp(event: PointerEvent) {
     if (!start || start.pointerId !== event.pointerId || Math.hypot(start.clientX - event.clientX, start.clientY - event.clientY) > 5) return;
@@ -149,24 +157,44 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
     for (let node: THREE.Object3D | null = object; node; node = node.parent) if (!node.visible) return false;
     return point.y <= section.constant;
   }
-  function pickAt(x: number, y: number) {
+  // Return the same clipped surface for primary selection and QHSE context
+  // actions. Looking up the latter must not trigger the primary navigation.
+  function hitTest(x: number, y: number): ShipHit | undefined {
     ray.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), camera);
     const targets = placing || !layer.root.children.length ? meshes : [...meshes, ...layer.root.children];
     const hit = ray.intersectObjects(targets, false).find(visibleHit);
-    if (!hit) return onMiss();
+    if (!hit) return;
     if (placing && hit.object.userData.sharedRaft) {
       const { name, deck } = hit.object.userData.part;
-      return onPick(hitAt(hit.object.position, name, deck));
+      return hitAt(hit.object.position, name, deck);
     }
     const equipment = layer.hit(hit.object);
-    if (equipment) return onPick(equipment);
+    if (equipment) return equipment;
     const part = hit.object.userData.part;
-    onPick(hitAt(hit.point, part?.name ?? active?.label ?? 'Coque', part?.deck));
+    return hitAt(hit.point, part?.name ?? active?.label ?? 'Coque', part?.deck);
+  }
+  function pickAt(x: number, y: number) {
+    const hit = hitTest(x, y);
+    if (hit) onPick(hit);
+    else onMiss();
   }
   canvas.addEventListener('pointerdown', pointerDown);
   canvas.addEventListener('pointerup', pointerUp);
+  canvas.addEventListener('contextmenu', cancelPick);
+  canvas.addEventListener('pointercancel', cancelPick);
   return {
-    pickAt, view,
+    pickAt, hitTest, view,
+    framePoint(hit: ShipHit, distance: number) {
+      const deck = levels.find(d => '3d-' + d.key === hit.key);
+      if (!deck) return;
+      const { x, y, z } = shipPosition(hit.point, deck, hit.height);
+      controls.target.set(x, y, z);
+      const direction = /^(Hélice$|Safran|Mèche de safran|Tuyère|Arbre d’hélice)/i.test(hit.name)
+        ? new THREE.Vector3(-.62, .08, 1) : new THREE.Vector3(.2, 1.4, 1);
+      camera.position.copy(controls.target).addScaledVector(direction.normalize(), distance);
+      controls.update();
+      render();
+    },
     setEquipment(objects: LsaObject[], isPlacing: boolean) {
       placing = isPlacing;
       layer.update(objects);
@@ -280,6 +308,8 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
       cancelAnimationFrame(frame);
       canvas.removeEventListener('pointerdown', pointerDown);
       canvas.removeEventListener('pointerup', pointerUp);
+      canvas.removeEventListener('contextmenu', cancelPick);
+      canvas.removeEventListener('pointercancel', cancelPick);
       controls.dispose();
       layer.dispose();
       disposeTree(scene);

@@ -44,6 +44,16 @@ describe('QHSE demo client', () => {
     await expect(saveEvent(client, 2, event)).rejects.toThrow('inaccessible');
   });
 
+  it('accepts a pin on the main deck of each exterior-only ship, including Tender 1', async () => {
+    const { locations } = await loadWorkPermits(client);
+    for (const name of ['KROKDUR', 'HIRONDELLE DE LA MANCHE', 'HOLENN EUSA', 'BBTM TENDER 1']) {
+      const location = locations.find(site => site.name === name);
+      expect(location).toBeDefined();
+      await expect(saveEvent(client, location!.id, event)).resolves.toMatchObject({ plan_key: '3d-main' });
+      await expect(saveEvent(client, location!.id, { ...event, plan_key: '3d-below' })).rejects.toThrow('plan');
+    }
+  });
+
   it('persists 3D pins through edits, rejects stale saves and reserves signatures to the assigned captain', async () => {
     const draft = await saveWorkPermit(client, 1, { ...work, ...point });
     expect(draft).toMatchObject({ ...point, status: 'draft', paused_seconds: 0 });

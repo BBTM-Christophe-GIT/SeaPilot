@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hullGrey, hullRed } from './hullPaint';
 
 export type Point = [x: number, y: number, z: number];
 export type PlanPoint = [x: number, z: number];
@@ -8,7 +9,7 @@ type Deck = 'hull' | 'below' | 'main' | 'bridge' | 'top';
 export const paint = {
   ivory: 0xd3cfc5, white: 0xe7edf1, steel: 0x788791, silver: 0xa2b1b8, dark: 0x263646,
   rubber: 0x1e232b, glass: 0x275674, red: 0xd83930, gold: 0xdbab5b, yellow: 0xf5b71f,
-  engine: 0x418c8b, floor: 0x687d8b, base: 0x923c32, room: 0x83939a,
+  engine: 0x418c8b, floor: 0x687d8b, base: hullRed, topside: hullGrey, room: 0x83939a,
 };
 export const sides = [-1, 1];
 export const sideName = (side: number) => side < 0 ? 'bâbord' : 'tribord';
@@ -31,13 +32,14 @@ export function shipBuilder() {
   function add(shape: THREE.BufferGeometry, color: number, position: Point) {
     if (!materials.has(color)) {
       const glazed = color === paint.glass;
+      const plating = color === hullGrey || color === hullRed;
       // Keep sunlit horizontal surfaces legible under the shared three-light rig.
       const albedo = new THREE.Color(color).convertSRGBToLinear();
       const peak = Math.max(albedo.r, albedo.g, albedo.b);
       if (peak > 0.41) albedo.multiplyScalar(0.41 / peak);
       materials.set(color, new THREE.MeshStandardMaterial({
-        color: albedo, side: THREE.DoubleSide, roughness: glazed ? 0.18 : 0.76,
-        metalness: color === paint.steel ? 0.35 : 0.06,
+        color: albedo, side: THREE.DoubleSide, roughness: plating ? 0.55 : glazed ? 0.18 : 0.76,
+        metalness: plating ? 0.25 : color === paint.steel ? 0.35 : 0.06,
       }));
     }
     const mesh = new THREE.Mesh(shape, materials.get(color)!);
@@ -105,7 +107,57 @@ export function shipBuilder() {
     add(shape, color, [0, 0, 0]);
   }
 
-  function hull(stations: Station[], waterline: number, hullColor: number, deckColor: number) {
+  // Clip each original triangle at a constant height, including the end plates.
+  // The keel and chines can rise above the waterline near the stem or transom.
+  // Keep the hard chines and batch each half-shell into just two draw calls.
+  function hullPlating(waterline: number, rows: Point[][], railTop?: Point[]) {
+    const panels = rows.slice(1).map((row, i) => [rows[i], row]);
+    for (const i of [0, rows[0].length - 1]) {
+      const edge = rows.map(row => row[i]);
+      if (railTop) edge.push(railTop[i]);
+      panels.push([edge, edge.map(([x, y]): Point => [x, y, 0])]);
+    }
+    for (const color of [hullRed, hullGrey]) {
+      const positions: number[] = [];
+      const indices: number[] = [];
+      for (const [a, b] of panels) {
+        const shared = new Map<string, number>();
+        function vertex(point: Point) {
+          const key = point.join('/');
+          const known = shared.get(key);
+          if (known !== undefined) return known;
+          const index = positions.length / 3;
+          positions.push(...point);
+          shared.set(key, index);
+          return index;
+        }
+        function triangle(...points: Point[]) {
+          const face: number[] = [];
+          for (let i = 0; i < 3; i++) {
+            const p = points[i], q = points[(i + 1) % 3];
+            if (color === hullRed ? p[1] <= waterline : p[1] >= waterline) face.push(vertex(p));
+            if ((p[1] - waterline) * (q[1] - waterline) < 0) {
+              const t = (waterline - p[1]) / (q[1] - p[1]);
+              face.push(vertex([p[0] + t * (q[0] - p[0]), waterline, p[2] + t * (q[2] - p[2])]));
+            }
+          }
+          for (let i = 2; i < face.length; i++) indices.push(face[0], face[i - 1], face[i]);
+        }
+        for (let i = 1; i < a.length; i++) {
+          triangle(a[i - 1], a[i], b[i - 1]);
+          triangle(b[i - 1], a[i], b[i]);
+        }
+      }
+      if (!indices.length) continue;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setIndex(indices);
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geometry.computeVertexNormals();
+      add(geometry, color, [0, 0, 0]);
+    }
+  }
+
+  function hull(stations: Station[], waterline: number, deckColor: number) {
     for (const side of sides) {
       const line = (height: number, breadth: number): Point[] =>
         stations.map(([x, beam, keel, y]) => [x, keel + (y - keel) * height, side * beam * breadth]);
@@ -114,16 +166,9 @@ export function shipBuilder() {
         [x, Math.max(waterline, keel + (y - keel) * 0.25), side * beam * 0.944]);
       const rubRail = line(0.9, 0.995);
       select('hull', 'Coque');
-      strip(paint.base, bottom, chine);
-      strip(paint.base, chine, boot);
-      strip(hullColor, boot, rubRail);
+      hullPlating(waterline, [bottom, chine, boot, rubRail], top);
+      select('hull', 'Défense longitudinale ' + sideName(side));
       strip(paint.rubber, rubRail, top);
-      for (const i of [0, stations.length - 1]) {
-        const half = [bottom[i], chine[i], boot[i], rubRail[i], top[i]];
-        const axis = half.map(([x, y]): Point => [x, y, 0]);
-        strip(paint.base, half.slice(0, 3), axis.slice(0, 3));
-        strip(hullColor, half.slice(2), axis.slice(2));
-      }
       select('main', 'Pont principal');
       strip(deckColor, top, line(1, 0));
     }
@@ -201,5 +246,5 @@ export function shipBuilder() {
     mesh.rotation.y = yaw;
   }
 
-  return { ship, select, box, cylinder, bar, ring, plate, wall, strip, hull, windows, bollards, hatch, stairs, engine, lettering };
+  return { ship, select, box, cylinder, bar, ring, plate, wall, strip, hullPlating, hull, windows, bollards, hatch, stairs, engine, lettering };
 }
