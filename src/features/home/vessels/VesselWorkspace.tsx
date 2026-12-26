@@ -360,7 +360,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
             </div>}
           </div>}
         <div className="hv-list" ref={scroll}>
-          {bmsZone && <BmsPanel id={bmsZone} />}
+          {bmsZone && <BmsPanel id={bmsZone} vesselName={vessel.name} />}
           {showFuel && fuel && <Suspense fallback={<p role="status">Lecture des soutes…</p>}>
             <OnboardFuel client={client} vessel={vessel} fuel={fuel} tankKey={tankKey}
               selectTank={key => inspect({ fuel: true, tankKey: key })} />

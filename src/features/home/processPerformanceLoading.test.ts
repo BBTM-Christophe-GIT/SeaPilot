@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchProcessPerformance, fetchProcessPerformanceDashboard, invalidateProcessPerformanceCache } from './processPerformanceQueries';
+import { fetchProcessPerformance, fetchProcessPerformanceDashboard, fetchVesselProcesses, invalidateProcessPerformanceCache } from './processPerformanceQueries';
 import { HOME_READ_CACHE_TTL_MS } from './homeReadCache';
 import { loadRegisterPerformance } from './processPerformanceRegisters';
 
@@ -54,6 +54,40 @@ const modules = () => [...MODULES];
 afterEach(() => { invalidateProcessPerformanceCache(); vi.clearAllMocks(); vi.useRealTimers(); });
 
 describe('progressive performance reads', () => {
+  it('can show the vessel alerts while the global HR dashboard is still loading', async () => {
+    const people = deferred();
+    const data = fixture({ people: people.promise });
+    const full = fetchProcessPerformance(data.client, ['admin'], TODAY, 99, ['humanResources', 'internalAudits']);
+    await vi.waitFor(() => expect(data.count('people')).toBe(1));
+    try {
+      const notices = await fetchVesselProcesses(data.client, ['admin'], TODAY, 99, ['internalAudits', 'humanResources']);
+      expect(notices.map(item => item.key)).toEqual(['internalAudits']);
+      expect(data.count('internal_audit_sites')).toBe(1);
+      expect(loadRegisterPerformance).toHaveBeenCalledTimes(1);
+      await fetchVesselProcesses(data.client, ['admin'], TODAY, 99, ['internalAudits']);
+      expect(data.count('internal_audit_sites')).toBe(2);
+      expect(await fetchVesselProcesses(data.client, ['admin'], TODAY, 99, [])).toEqual([]);
+      expect(data.count('internal_audit_sites')).toBe(2);
+    } finally { people.resolve(); }
+    expect((await full).map(item => item.key)).toEqual(['humanResources', 'internalAudits']);
+  });
+
+  it('discards partial vessel reads and explicitly rejects results from a previous session', async () => {
+    const gate = deferred();
+    const data = fixture({ internal_audit_sites: gate.promise });
+    const read = () => fetchVesselProcesses(data.client, ['admin'], TODAY, 99, ['internalAudits']);
+    const pending = expect(read()).rejects.toThrow('Le contexte de lecture a changé');
+    await vi.waitFor(() => expect(data.count('internal_audit_sites')).toBe(1));
+    data.auth('SIGNED_OUT');
+    gate.resolve();
+    await pending;
+    data.failures.add('internal_audit_sites');
+    expect((await read())[0].unavailableSources).toContain('Sites ISM');
+    data.failures.clear();
+    expect((await read())[0].unavailableSources).toEqual([]);
+    expect(data.count('internal_audit_sites')).toBe(3);
+  });
+
   it('loads global and catalogue first, then only the requested unit, and reuses sources for comparison', async () => {
     const data = fixture();
     const initial = await fetchProcessPerformanceDashboard(data.client, ['admin'], TODAY, 99, modules(), { includeEntities: false });

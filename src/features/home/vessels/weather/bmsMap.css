@@ -1,0 +1,51 @@
+.hv-bms-map {
+  margin: 0;
+  display: grid;
+  gap: var(--sp-space-1);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-control-radius);
+  overflow: hidden;
+  font-size: .79rem;
+}
+.hv-bms-map svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: color-mix(in srgb, var(--sp-primary) 8%, var(--sp-primary-soft));
+  stroke-linejoin: round;
+}
+.hv-bms-land { fill: var(--sp-surface-subtle); stroke: var(--sp-border-strong); }
+.hv-bms-sector { fill: var(--sp-shell-purchasing); fill-opacity: .55; stroke: var(--sp-warning); stroke-width: 1.5; }
+.hv-bms-position { fill: var(--sp-primary); }
+.hv-bms-cities, .hv-bms-orientation {
+  fill: var(--sp-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+.hv-bms-map text {
+  stroke: var(--sp-surface);
+  stroke-width: 3px;
+  paint-order: stroke;
+}
+.hv-bms-orientation { font-size: 10px; }
+.hv-bms-map figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-1) var(--sp-space-3);
+  padding: var(--sp-space-1) var(--sp-space-2) var(--sp-space-2);
+}
+.hv-bms-map figcaption span::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--sp-space-1);
+  background: var(--sp-primary);
+  border-radius: 50%;
+}
+.hv-bms-map figcaption span + span::before {
+  background: var(--sp-shell-purchasing);
+  border: 1px solid var(--sp-warning);
+  border-radius: 0;
+}
+.hv-bms-map small { flex-basis: 100%; font-variant-numeric: tabular-nums; }

@@ -27,7 +27,7 @@ function Ship({ name, position }: { name: string; position?: typeof dieppe }) {
   const [id, open] = useState('');
   return <BmsProvider position={position}>
     <BmsButtons name={name} onOpen={open} selected={id} />
-    {id && <BmsPanel id={id} />}
+    {id && <BmsPanel id={id} vesselName={name} />}
     <BmsCoverage />
   </BmsProvider>;
 }

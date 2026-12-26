@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
-import { fetchProcessPerformanceDetails, fetchProcessPerformanceDashboard } from './processPerformanceQueries';
+import { fetchProcessPerformance, fetchProcessPerformanceDetails, fetchProcessPerformanceDashboard, fetchVesselProcesses } from './processPerformanceQueries';
+import { activities } from './vessels/vesselActivity';
+import type { ModuleKey } from '../permissions/moduleAccess';
 
 const TODAY = '2026-11-02';
 type Row = Record<string, unknown>;
@@ -46,6 +48,54 @@ const assignment = (id: number, vessel: number, crew: number, captain: number | 
   id, vessel_id: vessel, crew_person_id: crew, captain_person_id: captain, watch_group: 'Bleu',
   starts_on: '2026-11-01', ends_on: '2026-11-30', confirmation_status: 'confirmed',
   vessels: { name: assets.find((row) => row.id === vessel)?.name }, ...extra,
+});
+
+describe('ship alerts without the full radar', () => {
+  const grants: ModuleKey[] = ['humanResources', 'annualReviews', 'procedures', 'purchaseRequests', 'certificates',
+    'internalAudits', 'emergencyExercises', 'lifting'];
+  const counts = { fireCount: 0, abandonCount: 0, counts: { 'fire-protection': 0, 'abandon-ship': 0 }, tbtCount: 0, presenceDays: 2 };
+
+  it.each(['marin', 'capitaine', 'armement', 'direction', 'admin'] as const)('keeps the same vessel and crew alerts for %s', async role => {
+    const personId = role === 'marin' ? 11 : 12;
+    const data = fixture({
+      planning_assignments: [assignment(1, 1, 11, 12), assignment(2, 2, 13)],
+      internal_audit_sites: assets.slice(0, 2).map(asset => ({ id: 'site-' + asset.id, kind: 'vessel', vessel_id: asset.id, name: asset.name })),
+      people: [person(11), person(12)],
+      purchase_requests: [{ id: 8, title: 'Commande', vessel_id: 1, vessel_name: 'SUROIT', requested_on: '2026-01-01', status: 'submitted' }],
+      fleet_certificates: [{ id: 3, vessel_id: 1, vessel_name: 'SUROIT', status: 'expired', expires_on: '2025-01-01' }],
+    });
+    const scope = role === 'marin' ? 'self' : role === 'capitaine' ? 'watch' : 'fleet';
+    data.rpc.mockImplementation(async (name: string) => {
+      if (name === 'assigned_vessel_read_scope') return { data: [1] };
+      if (name === 'lifting_available_vessels') return { data: assets.slice(0, 2) };
+      if (name !== 'emergency_exercises_performance') throw new Error(name);
+      return { data: {
+        schemaVersion: 2, year: 2026, asOf: TODAY, scope, vessels: assets.slice(0, 2), crewDays: [],
+        exerciseTypes: [{ key: 'fire-protection', label: 'Incendie', cadenceMonths: 1 },
+          { key: 'abandon-ship', label: 'Abandon', cadenceMonths: 1 }],
+        personMonths: [11, 12, 13].map(id => ({ ...counts, month: 10, personId: id, personName: 'Marin ' + id,
+          units: [{ ...counts, vesselId: id === 13 ? 2 : 1 }] })),
+      } };
+    });
+    const processes = await fetchVesselProcesses(data.client, [role], TODAY, personId, grants);
+    expect(processes.map(p => p.key)).toEqual(['internalAudits', 'emergencyExercises', 'lifting']);
+    expect(data.calls.map(c => c.table)).not.toContain('people');
+    expect(data.calls.every(c => c.table.startsWith('internal_audit') || ['lifting_inventory', 'planning_assignments'].includes(c.table))).toBe(true);
+    const reads = data.calls.length, rpcCount = data.rpc.mock.calls.length;
+    const full = await fetchProcessPerformance(data.client, [role], TODAY, personId, grants);
+    expect(full.some(p => p.key === 'humanResources')).toBe(true);
+    expect(data.calls.slice(reads).every(c => !c.table.startsWith('internal_audit') && c.table !== 'lifting_inventory')).toBe(true);
+    expect(data.rpc).toHaveBeenCalledTimes(rpcCount);
+    const vessel = { id: 1, name: 'SUROIT', lengthOverall: 18.6, crew: [11, 12].map(id =>
+      ({ personId: id, name: 'Marin ' + id, station: 'aft' as const, functionLabel: 'Matelot' })) };
+    const alerts = (list: typeof processes) => activities(vessel, { roles: [role], personId, moduleKeys: grants },
+      { processes: list, items: [], incidents: [], permits: [], maintenance: [] }, '2026');
+    expect(alerts(processes)).toEqual(alerts(full));
+    expect(alerts(processes).map(a => a.layer)).toEqual(expect.arrayContaining(['internalAudits', 'emergencyExercises', 'winch']));
+    expect(new Set(alerts(processes).filter(a => a.layer === 'emergencyExercises').map(a => a.personId)))
+      .toEqual(new Set(scope === 'self' ? [11] : [11, 12]));
+    if (scope !== 'fleet') expect(processes.flatMap(p => p.tasks).some(task => task.location === 'GOURY' || task.to.includes('person=13'))).toBe(false);
+  });
 });
 
 describe('authorized entity radar comparisons', () => {

@@ -1,4 +1,5 @@
 import { SeaPilotLogo } from '../../components/SeaPilotLogo';
+import { preloadBeta } from '../home/vessels/loadBeta';
 import { UserAvatar } from '../../components/UserAvatar';
 import { PersonalPlanningCalendar } from '../planning/PersonalPlanningCalendar';
 import { useMenuPreference } from './useMenuPreference';
@@ -707,7 +708,8 @@ export function AppShell({ rolesOverride, client = supabase, previewMode = false
                       );
                       if (module.key === 'home') return [
                         moduleLink,
-                        <NavLink key="seapilot-beta" aria-label="SeaPilot - beta" title="SeaPilot - beta" to={betaPath}>
+                        <NavLink key="seapilot-beta" aria-label="SeaPilot - beta" title="SeaPilot - beta" to={betaPath}
+                          onPointerEnter={preloadBeta} onFocus={preloadBeta} onTouchStart={preloadBeta}>
                           <Ship aria-hidden="true" size={16} />
                           <span className="navigation-link-label">SeaPilot - beta</span>
                         </NavLink>,

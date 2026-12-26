@@ -1,5 +1,6 @@
 import placesJson from './mapData/places.json?raw';
 import { formatProjectPort, PROJECT_PORTS, type ProjectPort } from '../projects/projectPorts';
+import { normalizeSeaPortName as normalize } from './seaPortName';
 import type { SeaOperationRouteMapGeometry, RouteMapPosition } from './seaOperationRouteMapGeometry';
 
 export interface SeaOperationMapLocation {
@@ -22,7 +23,6 @@ export interface SeaOperationMapPortIssue {
 interface City { id: string; name: string; longitude: number; latitude: number; rank: number; population: number }
 interface Label extends RouteMapPosition { anchor: 'start' | 'end' }
 interface Box { west: number; east: number; north: number; south: number }
-const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const wrapped = (longitude: number) => ((longitude + 180) % 360 + 360) % 360 - 180;
 const data = JSON.parse(placesJson) as { ports: Array<['sandre' | 'wpi', string, string, string, string, string, number, number, string]>;
   cities: Array<[string, string, number, number, number, number]> };
@@ -143,6 +143,17 @@ export function resolveSeaOperationMapPorts(departurePort?: string, arrivalPort?
   }
   return { ports, issues };
 }
+
+/** Offline export for the DPR weather lookup. Preserve every ambiguity and missing position. */
+export function seaOperationPortPositionIndex() {
+  const index: Record<string, [number, number]> = {};
+  for (const name of new Set([...catalogByFullName.keys(), ...catalogByName.keys()])) {
+    const point = resolveSeaOperationMapPorts(undefined, name).ports[0]?.location;
+    if (point) index[name] = [point.latitude, point.longitude];
+  }
+  return index;
+}
+
 export const SEA_OPERATION_MAP_PORT_COVERAGE = {
   france: { total: SEA_OPERATION_MAP_PORT_CATALOG.filter(item => item.port.country === 'France').length,
     located: SEA_OPERATION_MAP_PORT_CATALOG.filter(item => item.port.country === 'France' && item.location).length },
