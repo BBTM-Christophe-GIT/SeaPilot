@@ -1,4 +1,4 @@
-# SeaPilot - beta · Navires en 3D · 3.170.2
+# SeaPilot - beta · Navires en 3D · 3.170.3
 
 ## Déploiement et accès
 
@@ -25,6 +25,10 @@ Les neuf coques reprennent les teintes de [GOURY](./maquettes-goury-suroit.md). 
 
 ## Retrouver un élément
 
+Les alertes d’exercices de sécurité suivent le marin dans son affectation du jour. Cliquer sur le compteur à côté de son nom pour consulter ses échéances. La maquette repère le marin à son poste. Le compteur général du navire exclut ces alertes. Si le marin est à terre, ses échéances restent consultables dans son carnet individuel.
+
+Le 1er janvier à minuit, heure de Paris, les alertes d’exercices de l’année écoulée quittent les compteurs individuels, les repères et le volet **Activité**. La carte se met à jour même si elle reste ouverte ou si l’onglet sort de veille. Les échéances de la nouvelle année apparaissent selon le planning. Le registre conserve l’historique et les autres alertes restent suivies.
+
 - À l’ouverture, seules les alertes localisées portent un repère rouge ou orange. Un compteur regroupe celles qui partagent le même point. **Activité** détaille les alertes autorisées, y compris celles sans position, les relevés MARAD par navire, les permis ouverts ou en pause et les événements QHSE non soldés.
 - Combiner plusieurs filtres dans **Modules**. La recherche par mots-clés ignore la casse et les accents. Elle couvre les activités, lieux, descriptions, noms, fonctions, registres et équipements chargés dans le périmètre filtré. Elle ne lit pas le contenu des fichiers.
 - Les alertes de suivi du temps de travail sont masquées par défaut dans les compteurs, sur la maquette et dans **Activité**. Pour les afficher, sélectionner **Modules → Équipage**. **Effacer** rétablit la vue par défaut. Les alertes des documents RH restent visibles.
@@ -33,7 +37,9 @@ Les neuf coques reprennent les teintes de [GOURY](./maquettes-goury-suroit.md). 
 
 ## Intervenir à bord
 
-Sur la maquette, le clic droit ou **Maj + F10** propose **Permis de travail**, **Accident**, **Quasi-accident** et **Situation dangereuse** si le registre QHSE autorise le navire. Le lieu sélectionné est repris dans le formulaire. Le glisser avec le bouton droit déplace la vue. Les repères LSA restent sélectionnables sans pied de présentation.
+Sur la maquette, le clic droit ou **Maj + F10** propose **Permis de travail**, **Accident**, **Quasi-accident** et **Situation dangereuse** si le registre QHSE autorise le navire. Le formulaire s’ouvre dans le volet de droite, sous la maquette sur un écran étroit. Le lieu sélectionné est prérempli. Cliquer sur la même maquette pour déplacer le repère ou tracer une zone d’exclusion. Le glisser avec le bouton droit déplace la vue. Les repères LSA restent sélectionnables sans pied de présentation.
+
+**Annuler** ou **Échap** ferme la saisie et conserve la vue du navire. Une déclaration enregistrée rejoint le suivi des événements. Un permis reste en attente de signature du capitaine dans le registre avant de rejoindre les permis ouverts.
 
 Les gestionnaires du registre des remorques peuvent placer une remorque active du même navire sur un treuil libre. Chaque remorque occupe au plus un treuil.
 

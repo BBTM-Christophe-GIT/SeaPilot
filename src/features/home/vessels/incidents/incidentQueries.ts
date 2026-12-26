@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { loadEvents, type EventKind, type QhseEvent } from '../../../workPermits/workPermitQueries';
+import { loadEvents, saveEvent, type EventKind, type QhseEvent, type QhseEventValues } from '../../../workPermits/workPermitQueries';
 
 export type Incident = QhseEvent;
 export const incidentLabels: Record<EventKind, string> = {
@@ -28,6 +28,22 @@ export interface IncidentHistory {
 
 export function loadOpenIncidents(client: SupabaseClient, vesselIds: readonly number[]) {
   return loadEvents(client, vesselIds);
+}
+
+export async function saveIncidentWithMedia(
+  client: SupabaseClient, vesselId: number, fields: QhseEventValues, media: File[],
+) {
+  const row = await saveEvent(client, vesselId, fields);
+  // The declaration already exists. Only failed files need to be retried.
+  const failed: string[] = [];
+  for (const file of media) {
+    try {
+      await appendIncidentUpdate(client, row.id, 'media', undefined, file);
+    } catch {
+      failed.push(file.name);
+    }
+  }
+  return { row, failed };
 }
 
 export async function loadIncidentHistory(client: SupabaseClient, eventId: string): Promise<IncidentHistory> {

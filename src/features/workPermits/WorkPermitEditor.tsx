@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { planningLocalDateTimeToUtc, utcToPlanningLocalDateTime } from '../planning/planningDates';
 import { workPermitChecklistById, workPermitChecklists } from './workPermitChecklists';
-import { pointFields, usePlanPlacement } from './workPermitPlans';
+import { pointFields, usePlacedValues, usePlanPlacement, type EmbeddedPlan } from './workPermitPlans';
 import type { PlanSelection } from './vesselPlans';
 import { QhsePlan } from './QhsePlan';
 import type { PermitAnswers, PermitLocation, PermitValues, WorkPermit } from './workPermitQueries';
@@ -9,6 +9,7 @@ import type { PermitAnswers, PermitLocation, PermitValues, WorkPermit } from './
 interface Props {
   location: PermitLocation;
   selection?: PlanSelection;
+  plan?: EmbeddedPlan;
   permit?: WorkPermit;
   busy: boolean;
   onSave: (location: number, fields: PermitValues) => Promise<void>;
@@ -66,12 +67,12 @@ function Checklist({ type, phase, values, onChange }: {
   </>;
 }
 
-export function WorkPermitEditor({ location, selection, permit, busy, onSave, onCancel }: Props) {
+export function WorkPermitEditor({ location, selection, plan, permit, busy, onSave, onCancel }: Props) {
   const { requiresPoint, onUnavailable } = usePlanPlacement(location.name);
   const [start, setStart] = useState(() => utcToPlanningLocalDateTime(permit?.starts_at ?? new Date().toISOString()));
-  const [values, setValues] = useState<PermitValues>(() => permit ?? ({
-    title: '', permit_type: workPermitChecklists[0].id, ...pointFields(selection?.hit), starts_at: '', checklist_answers: {}, closing_answers: {}, exclusion_zones: [],
-  }));
+  const [values, setValues] = usePlacedValues<PermitValues>(() => permit ?? ({
+    title: '', permit_type: workPermitChecklists[0].id, ...pointFields(plan?.hit ?? selection?.hit), starts_at: '', checklist_answers: {}, closing_answers: {}, exclusion_zones: [],
+  }), plan);
   const [error, setError] = useState('');
   const needsPoint = !permit && requiresPoint && values.point_x === null;
   const readOnly = permit?.status === 'closed';
@@ -85,7 +86,7 @@ export function WorkPermitEditor({ location, selection, permit, busy, onSave, on
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || plan?.drawing) return;
     if (needsPoint) return setError('Cliquez sur la maquette 3D à l’emplacement des travaux.');
     setError('');
     try {
@@ -95,7 +96,7 @@ export function WorkPermitEditor({ location, selection, permit, busy, onSave, on
         title: values.title.trim(), permit_type: values.permit_type, zone: values.zone.trim(),
         plan_key: values.plan_key, point_x: values.point_x, point_y: values.point_y, point_height: values.point_height ?? null,
         starts_at: startsAt, checklist_answers: values.checklist_answers, closing_answers: values.closing_answers,
-        exclusion_zones: values.exclusion_zones,
+        exclusion_zones: plan?.zones ?? values.exclusion_zones,
       });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Impossible d’enregistrer le permis.');
@@ -106,7 +107,7 @@ export function WorkPermitEditor({ location, selection, permit, busy, onSave, on
     <form className="sp-panel work-permits-panel work-permits-editor" onSubmit={(event) => void submit(event)}>
       <div className="work-permits-heading">
         <h2>{readOnly ? 'Permis clôturé' : permit ? 'Fiche du permis' : 'Nouveau permis'} · {location.name}</h2>
-        <button type="button" onClick={onCancel}>{readOnly ? 'Fermer la fiche' : 'Annuler'}</button>
+        <button type="button" disabled={busy} onClick={onCancel}>{readOnly ? 'Fermer la fiche' : 'Annuler'}</button>
       </div>
       <fieldset disabled={busy}>
         <div className="work-permits-fields">
@@ -123,9 +124,9 @@ export function WorkPermitEditor({ location, selection, permit, busy, onSave, on
           </label>
           {permit?.ends_at && <p>Fin enregistrée le {new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Paris' }).format(new Date(permit.ends_at))}</p>}
         </div>
-        <QhsePlan vesselId={location.id} selection={selection} onUnavailable={onUnavailable} name={location.name} records={[{ ...values, id: 'permit' }]} selectedId="permit"
+        {plan ? plan.controls : <QhsePlan vesselId={location.id} selection={selection} onUnavailable={onUnavailable} name={location.name} records={[{ ...values, id: 'permit' }]} selectedId="permit"
           zones={values.exclusion_zones} onChange={readOnly ? undefined : update} locked={lockedScope}
-          onZones={lockedScope ? undefined : (zones) => update({ exclusion_zones: zones })} />
+          onZones={lockedScope ? undefined : (zones) => update({ exclusion_zones: zones })} />}
         {!readOnly && lockedScope && <p>Le périmètre signé est verrouillé depuis la première pause.</p>}
         {permit?.status === 'open' && !lockedScope && <p>Une modification du périmètre des travaux exige une nouvelle signature du Capitaine.</p>}
         <h3>Checklist d’ouverture</h3>
@@ -137,7 +138,7 @@ export function WorkPermitEditor({ location, selection, permit, busy, onSave, on
             onChange={readOnly ? undefined : (answers) => update({ closing_answers: answers })} />
         </>}
         {error && <p role="alert">{error}</p>}
-        {!readOnly && <button className="work-permits-primary" type="submit">Enregistrer le permis</button>}
+        {!readOnly && <button className="work-permits-primary" type="submit" disabled={plan?.drawing}>Enregistrer le permis</button>}
       </fieldset>
     </form>
   );

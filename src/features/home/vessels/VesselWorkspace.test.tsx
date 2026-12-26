@@ -1,0 +1,104 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { expect, it, vi } from 'vitest';
+import { createQhseEventsPreview } from '../../preview/qhseEventsPreview';
+import type { ShipHit } from '../../workPermits/vesselPlans';
+import { loadWorkPermits } from '../../workPermits/workPermitQueries';
+import VesselWorkspace from './VesselWorkspace';
+
+vi.mock('../../lsa/useVesselLsaObjects', () => ({ useVesselLsaObjects: () => undefined }));
+vi.mock('./onboardObjects', () => ({ buildOnboardObjects: () => ({ anchors: new Map(), modelNames: new Map() }) }));
+vi.mock('../../workPermits/shipScene', () => ({
+  createShipScene: (canvas: HTMLCanvasElement, _: unknown, onPick: (hit: ShipHit) => void) => {
+    const hitTest = (x: number, y: number) => ({ name: x === .7 ? 'Coursive' : 'Treuil arrière', key: '3d-main', point: { x, y }, height: 4.12 });
+    const pick = (event: MouseEvent) => onPick(hitTest(event.clientX / 100, event.clientY / 100));
+    canvas.addEventListener('click', pick);
+    return { hitTest, update: vi.fn(), setEquipment: vi.fn(), setLevel: vi.fn(), framePoint: vi.fn(),
+      dispose: () => canvas.removeEventListener('click', pick) };
+  },
+}));
+
+async function workspace(assigned = true) {
+  const vessel = { id: 8, name: 'GOURY', lengthOverall: 30.62, crew: [] };
+  const records = createQhseEventsPreview(() => [], [vessel]);
+  const client = (assigned ? records : { ...records, rpc: async () => ({ data: [], error: null }) }) as unknown as SupabaseClient;
+  const onChange = vi.fn();
+  const router = createMemoryRouter([{ path: '*', element: <VesselWorkspace client={client} vessel={vessel}
+    viewer={{ roles: ['marin'], personId: 2, moduleKeys: ['workPermits'] }}
+    filters={{ available: ['permits', 'accident', 'near_miss', 'hazard'], selected: [], onSelect: vi.fn() }}
+    crewActions={{ showMenu: vi.fn(), open: vi.fn() }} activity={[]} permits={[]} items={[]} incomplete={false} onChange={onChange} /> }],
+  { initialEntries: ['/seapilot-beta'] });
+  render(<RouterProvider router={router} />);
+  await screen.findByLabelText('Pont affiché');
+  const canvas = screen.getByLabelText('Maquette 3D de GOURY');
+  vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 20, 100, 100));
+  if (assigned) await waitFor(() => expect(canvas).toHaveAttribute('aria-haspopup', 'menu'));
+  fireEvent.contextMenu(canvas, { clientX: 30, clientY: 72 });
+  const checkView = () => {
+    expect(router.state.location.pathname).toBe('/seapilot-beta');
+    expect(document.querySelectorAll('canvas')).toHaveLength(1);
+    expect(document.querySelector('canvas')).toBe(canvas);
+  };
+  return { client, onChange, checkView, canvas };
+}
+
+it.each([
+  ['Permis de travail', 'permit'], ['Accident', 'accident'],
+  ['Quasi-accident', 'near_miss'], ['Situation dangereuse', 'hazard'],
+])('saisit et enregistre %s dans le volet du navire', async (action, kind) => {
+  const { client, onChange, checkView, canvas } = await workspace();
+  fireEvent.click(screen.getByRole('menuitem', { name: action }));
+  const panel = within(screen.getByLabelText('Détail du navire'));
+  expect(await panel.findByLabelText(/^Lieu précis/)).toHaveValue('Treuil arrière');
+  checkView();
+  fireEvent.change(panel.getByLabelText('Intitulé'), { target: { value: 'Contrôle du treuil' } });
+  if (kind === 'permit') {
+    fireEvent.click(panel.getByRole('button', { name: /Tracer une zone/ }));
+    expect(panel.getByRole('button', { name: 'Enregistrer le permis' })).toBeDisabled();
+    for (const [clientX, clientY] of [[10, 10], [50, 10], [50, 70]]) fireEvent.click(canvas, { clientX, clientY });
+    fireEvent.click(panel.getByRole('button', { name: /Fermer la zone/ }));
+  } else fireEvent.change(panel.getByLabelText('Faits observés'), { target: { value: 'Câble détendu' } });
+  fireEvent.click(panel.getByRole('button', { name: /^Enregistrer (le permis|la déclaration)$/ }));
+  await waitFor(() => expect(panel.queryByLabelText('Intitulé')).not.toBeInTheDocument());
+  const { permits, events } = await loadWorkPermits(client);
+  const point = { vessel_id: 8, title: 'Contrôle du treuil', zone: 'Treuil arrière', plan_key: '3d-main', point_x: .2, point_y: .52, point_height: 4.12 };
+  if (kind === 'permit') {
+    expect(permits).toMatchObject([{ ...point, status: 'draft', exclusion_zones: [
+      { planKey: '3d-main', points: [{ x: .1, y: .1 }, { x: .5, y: .1 }, { x: .5, y: .7 }] },
+    ] }]);
+  } else {
+    expect(events).toMatchObject([{ ...point, kind, description: 'Câble détendu', treatment_status: 'untreated' }]);
+    expect(onChange).toHaveBeenCalledWith(events[0]);
+  }
+  checkView();
+});
+
+it('déplace le repère sur la même maquette sans perdre les champs saisis', async () => {
+  const { client, checkView, canvas } = await workspace();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Accident' }));
+  fireEvent.change(await screen.findByLabelText('Intitulé'), { target: { value: 'Chute' } });
+  fireEvent.change(screen.getByLabelText('Faits observés'), { target: { value: 'Sol glissant' } });
+  fireEvent.click(canvas, { clientX: 70, clientY: 40 });
+  expect(screen.getByLabelText('Lieu précis')).toHaveValue('Coursive');
+  fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la déclaration' }));
+  await waitFor(() => expect(screen.queryByLabelText('Intitulé')).not.toBeInTheDocument());
+  expect((await loadWorkPermits(client)).events).toMatchObject([{
+    title: 'Chute', description: 'Sol glissant', zone: 'Coursive', point_x: .7, point_y: .4, plan_key: '3d-main',
+  }]);
+  checkView();
+});
+
+it('annule une saisie sans quitter la maquette ni écrire dans le registre', async () => {
+  const { client, checkView } = await workspace();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Accident' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Annuler' }));
+  expect(screen.queryByLabelText('Intitulé')).not.toBeInTheDocument();
+  expect((await loadWorkPermits(client)).events).toEqual([]);
+  checkView();
+});
+
+it('masque la création lorsque le navire ne fait pas partie des sites QHSE autorisés', async () => {
+  await workspace(false);
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+});

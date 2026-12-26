@@ -16,6 +16,13 @@ export interface ShipDraft {
   hit?: ShipHit;
 }
 
+// Keep virtual crew names, equipment IDs and home-only keys out of a report.
+export function reportHit(hit: ShipHit | undefined, levels: Deck[]): ShipHit | undefined {
+  const deck = levels.find(level => '3d-' + level.key === hit?.key);
+  const name = hit?.name.startsWith('home/') ? deck?.label : hit?.name;
+  return hit && name ? { name, key: hit.key, height: hit.height, point: hit.point } : undefined;
+}
+
 export function readShipDraft(state: unknown, vesselId: number) {
   const draft = (state as { shipDraft?: ShipDraft & { vesselId: number } } | null)?.shipDraft;
   if (!draft || draft.vesselId !== vesselId || !actions.some(action => action.kind === draft.kind)) return;
@@ -53,10 +60,7 @@ export function useShipContextMenu(
 
   function open(element: HTMLElement, position: AppContextMenuPosition, hit?: ShipHit) {
     trigger.current = element;
-    // Keep virtual crew names, equipment IDs and home-only keys out of a report.
-    const deck = levels.find(level => '3d-' + level.key === hit?.key);
-    const name = hit?.name.startsWith('home/') ? deck?.label : hit?.name;
-    setMenu({ position, hit: hit && name ? { name, key: hit.key, height: hit.height, point: hit.point } : undefined });
+    setMenu({ position, hit: reportHit(hit, levels) });
   }
 
   function measure(event: PointerEvent<HTMLElement>) {

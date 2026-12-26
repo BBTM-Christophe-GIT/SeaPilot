@@ -14,10 +14,10 @@ import { readShipDraft, type ShipDraft } from './useShipContextMenu';
 import { QhsePlan } from './QhsePlan';
 import { QhseEventEditor } from './QhseEventEditor';
 import { IncidentDetail } from '../home/vessels/incidents/IncidentDetail';
-import { appendIncidentUpdate, incidentLabels as eventLabels, treatmentLabels } from '../home/vessels/incidents/incidentQueries';
+import { incidentLabels as eventLabels, saveIncidentWithMedia, treatmentLabels } from '../home/vessels/incidents/incidentQueries';
 import { WorkPermitsTimeline } from './WorkPermitsTimeline';
 import { workPermitChecklistById } from './workPermitChecklists';
-import { saveEvent, type EventKind, type QhseEventValues, deleteWorkPermit, loadWorkPermits, saveWorkPermit, transitionWorkPermit, type PermitValues, type WorkPermit, type PermitAction } from './workPermitQueries';
+import { type EventKind, type QhseEventValues, deleteWorkPermit, loadWorkPermits, saveWorkPermit, transitionWorkPermit, type PermitValues, type WorkPermit, type PermitAction } from './workPermitQueries';
 import './workPermits.css';
 import './workPermitsNavigation.css';
 
@@ -166,17 +166,7 @@ export function WorkPermitsPage() {
     setBusy(true);
     setError('');
     try {
-      const row = await saveEvent(client, choice.id, fields);
-      // The declaration already exists. On a partial transfer, select it and
-      // let the reporter retry only the missing files, never the declaration.
-      const failed: string[] = [];
-      for (const file of media) {
-        try {
-          await appendIncidentUpdate(client, row.id, 'media', undefined, file);
-        } catch {
-          failed.push(file.name);
-        }
-      }
+      const { row, failed } = await saveIncidentWithMedia(client, choice.id, fields, media);
       if (failed.length) setError('Déclaration enregistrée. Ajoutez à nouveau ces fichiers dans le suivi — ' + failed.join(', '));
       setData((current) => current && {
         ...current,
