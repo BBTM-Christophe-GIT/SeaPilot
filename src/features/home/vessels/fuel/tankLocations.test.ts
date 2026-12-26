@@ -13,6 +13,8 @@ type Case = [key: string, name: string, capacity: number | null, plate: string, 
 const paired = (port: string, starboard: string, left: number, right = left): Case[] => [
   ['main-1', 'Cuve Bâbord', left, port], ['main-2', 'Cuve Tribord', right, starboard],
 ];
+const freshWater = (name: string, capacity: number, plate: string, id: number): Case =>
+  ['capacity-00000000-0000-4000-8000-' + String(id).padStart(12, '0'), name, capacity, plate, 'Eau douce'];
 const fleet: [string, Case[]][] = [
   ['GOURY', [
     ['main-1', 'Caisse 1 - 25-P', 13280, '25-P'], ['main-2', 'Caisse 2 - 20-S', 16790, '20-S'],
@@ -21,18 +23,24 @@ const fleet: [string, Case[]][] = [
     ['main-7', 'Tank 60P', 11750, '60-P'], ['main-8', 'Tank 60S', 11750, '60-S'],
     ['main-9', 'Cuve 9', 6210, '70-P'], ['main-10', 'Cuve 10', 6210, '70-S'],
     ['day', 'Caisse journalière 80-P', 2380, '80-P'],
+    freshWater('Eau douce machine 50-P', 8090, '50-P', 1),
+    freshWater('Eau douce machine 50-S', 7920, '50-S', 2),
+    freshWater('Eau douce du pic avant 10-C', 10150, '10-C', 3),
   ]],
-  ['LANDEMER', paired('Fuel Oil Prt', 'Fuel Oil Stb', 12357)],
-  ['LE ROZEL', paired('MDO-P', 'MDO-S', 8377, 8192)],
+  ['LANDEMER', [...paired('Fuel Oil Prt', 'Fuel Oil Stb', 12357), freshWater('Eau douce', 2425, 'Fresh Water', 4)]],
+  ['LE ROZEL', [...paired('MDO-P', 'MDO-S', 8377, 8192), freshWater('Eau douce avant FW', 4431, 'FW', 5)]],
   ['HIRONDELLE DE LA MANCHE', paired('GO bâbord', 'GO tribord', 800)],
   ['HOLENN EUSA', [['main-1', 'Cuve', null, 'C5–6']]],
   ['L’ÎLE DE FRANCE', [
     ['main-1', 'GO1 - Avant tribord', 3600, 'GO1'], ['main-2', 'GO2 - Avant bâbord', 3580, 'GO2'],
     ['main-3', 'GO3 - Arrière tribord', 1843, 'GO3'], ['main-4', 'GO4 - Arrière bâbord', 1843, 'GO4'],
+    freshWater('Caisse à eau douce arrière tribord ED5', 1000, 'ED5', 6),
+    freshWater('Caisse à eau douce arrière bâbord ED6', 1000, 'ED6', 7),
   ]],
   ['SUROÎT', [
     ['main-1', 'Cuve principale - Tank 4', 7546, '4'], ['main-2', 'Cuve secondaire - Tank 3', 18865, '3'],
     ['capacity-test', 'Sludges - Tank 2', 27740, '2', 'Sludges - Eau huileuse'],
+    freshWater('Tank 6', 14782, '6', 8),
   ]],
 ];
 
@@ -43,8 +51,13 @@ it.each(fleet)('%s · relie chaque cuve à une plaque distincte et sélectionnab
   const scene = shipTestScene({ ...model, buildShip: () => buildOnboardObjects(model, vessel, layers).ship });
   const parts = new Set<string>();
   const apply = createTankLevelLayer(scene.meshes);
-  const levels = buildTankLevels(name, tanks.map(([key, name, capacityLiters,, sectionName]) =>
-    ({ key, name, capacityLiters, sectionName, liters: capacityLiters === null ? 40 : capacityLiters / 2 })));
+  const rows = tanks.map(([key, name, capacityLiters,, sectionName]) =>
+    ({ key, name, capacityLiters, sectionName, liters: capacityLiters === null ? 40 : capacityLiters / 2 }));
+  const before = buildTankLevels(name, rows.filter(row => row.sectionName !== 'Eau douce'));
+  const added = buildTankLevels(name, rows.map(row => row.sectionName === 'Eau douce' ? { ...row, liters: null } : row));
+  expect(added).toEqual(before);
+  expect(added.filter(level => level.fluid === 'water').every(level => level.fraction === null && level.liters === null)).toBe(true);
+  const levels = buildTankLevels(name, rows);
   for (const [key, tankName, capacityLiters, code, sectionName] of tanks) {
     const focus = tankPart(name, { key, name: tankName, capacityLiters, sectionName })!;
     const plate = vesselTankCatalog(name)!.entries.find(entry => entry.code === code)!;
@@ -52,10 +65,17 @@ it.each(fleet)('%s · relie chaque cuve à une plaque distincte et sélectionnab
     const hit = locateShipFocus(scene.meshes, model.levels, focus)!;
     const deck = model.levels.find(level => level.key === focus.deck)!;
     const { x, z } = shipPosition(hit.point, deck, hit.height);
-    expect(scene.fromAbove(x, z, deck.key)).toMatchObject({ name: focus.part, deck: focus.deck });
+    expect(scene.fromAbove(x, z, deck.key), code).toMatchObject({ name: focus.part, deck: focus.deck });
     apply(levels, deck.key);
-    expect(scene.fromAbove(x, z, deck.key)).toMatchObject({ name: focus.part, deck: focus.deck });
+    for (const mesh of scene.meshes) if (mesh.userData.part?.cat === 'Capacités') mesh.updateMatrixWorld();
+    const picked = scene.fromAbove(x, z, deck.key);
+    expect(picked, code).toMatchObject({ name: focus.part, deck: focus.deck });
+    expect(rows.filter(row => tankPart(name, row)?.part === picked.name).map(row => row.key)).toEqual([key]);
     const body = scene.meshes.find(mesh => mesh.userData.part?.name === focus.part && !(mesh.geometry instanceof PlaneGeometry));
+    if (sectionName === 'Eau douce') {
+      expect(body, code).toBeDefined();
+      expect(levels.find(level => level.part === focus.part)).toMatchObject({ fluid: 'water', fraction: .5, code: plate.plate ?? code });
+    }
     if (body) {
       const { geometry } = body.children[0] as Mesh;
       expect(Array.from(geometry.getAttribute('position').array).every(Number.isFinite)).toBe(true);
@@ -70,6 +90,26 @@ it.each(fleet)('%s · relie chaque cuve à une plaque distincte et sélectionnab
   }
   apply(undefined);
   expect(parts.size).toBe(tanks.length);
+});
+
+it('garde les mesures ED5 et ED6 sur le bon bord après réorganisation des cuves de même capacité', () => {
+  const name = "L'ILE DE FRANCE";
+  const right = { key: 'capacity-right', name: 'Caisse à eau douce arrière tribord ED5', sectionName: 'Eau douce', capacityLiters: 1000, liters: 724 };
+  const left = { ...right, key: 'capacity-left', name: 'Caisse à eau douce arrière bâbord ED6', liters: 0 };
+  const levels = buildTankLevels(name, [left, right]);
+  expect(levels.find(level => level.code === 'ED5')).toMatchObject({ fluid: 'water', liters: 724, fraction: .724 });
+  expect(levels.find(level => level.code === 'ED6')).toMatchObject({ fluid: 'water', liters: 0, fraction: 0 });
+  expect(levels.find(level => level.code === 'EU')).toMatchObject({ fluid: 'other', liters: null });
+  expect(tankPart(name, { ...left, name: 'Eau douce' })).toBeUndefined();
+  expect(tankPart(name, { ...left, name: 'Caisse à eau douce arrière bâbord ED5' })).toBeUndefined();
+  expect(tankPart(name, { ...right, name: 'Caisse à eau douce arrière tribord ED6' })).toBeUndefined();
+});
+
+it('reconnaît la plaque FW du LANDEMER et refuse une capacité non conforme ou inconnue', () => {
+  const water = { key: 'capacity-water', name: 'FW', sectionName: 'Eau douce', capacityLiters: 2425 };
+  expect(tankPart('LANDEMER', water)).toEqual(tankPart('LANDEMER', { ...water, name: 'Eau douce' }));
+  expect(tankPart('LANDEMER', { ...water, capacityLiters: 4431 })).toBeUndefined();
+  expect(tankPart('HIRONDELLE DE LA MANCHE', { ...water, name: 'Eau douce' })).toBeUndefined();
 });
 
 it('ne devine pas le bord ou la position si le registre et le plan ne permettent pas une liaison fiable', () => {

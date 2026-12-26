@@ -77,6 +77,12 @@ et importer plusieurs plans PDF, JPEG, PNG ou WebP de 25 Mo chacun. La case
 sous-sections personnalisées. Les cuves de carburant existantes sont cochées par
 défaut. Cocher les nouvelles cuves des sous-sections pour les ajouter au relevé.
 
+Depuis la version 3.170.6, les [huit cuves d’eau douce et la réserve globale du KROKDUR](caisses-flotte.md#eau-douce-dans-navires)
+sont cochées et demandées à chaque nouveau relevé complet des navires concernés.
+Un relevé antérieur à la modification de la liste reste consultable. Si sa
+sélection de cuves diffère, enregistrer le nouveau relevé à une autre heure.
+Pour mettre à jour une seule cuve, utiliser **SeaPilot - beta → Soutes**.
+
 **Soutes**, dans le même ruban, enregistre plusieurs relevés par navire et par
 jour, à des heures distinctes. Choisir une heure dans **Relevés de la journée**
 pour consulter ou corriger ce relevé. Choisir **Nouveau relevé** pour ajouter

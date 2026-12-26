@@ -1,4 +1,4 @@
-# SeaPilot - beta · Navires en 3D · 3.170.4
+# SeaPilot - beta · Navires en 3D · 3.170.6
 
 ## Déploiement et accès
 
@@ -36,6 +36,8 @@ Le 1er janvier à minuit, heure de Paris, les alertes d’exercices de l’anné
 - Dans **Registres et matériel**, le livre vert ouvre le registre de pharmacie. Les deux autres livres donnent accès au registre des exercices et au registre médical. Le classeur bleu ouvre les procédures QHSE autorisées. Sélectionner le rangement des produits chimiques pour ouvrir leur registre. HOLENN et TENDER n’ont pas d’armoire des certificats.
 
 ## Soutes et météo marine
+
+La migration `20261226123359_fleet_fresh_water_tanks.sql` renseigne les [capacités d’eau douce de six navires BBTM](caisses-flotte.md#eau-douce-dans-navires) dans **Navires → Capacités**. Elle complète uniquement les fiches prévues dont les sous-sections sont vides et réactive le Tank 6 du SUROIT sous son identifiant existant. Elle n’ajoute aucun relevé. Les huit cuves localisées se sélectionnent sur la coupe **Soutes**. La réserve totale du KROKDUR se saisit dans le même volet, sans position présumée. Ces capacités sont aussi incluses dans les prochains [relevés complets](sea-operation-consumption.md).
 
 Appliquer `20261226101738_home_vessel_tanks.sql` avant de publier la version 3.170.4. La lecture `home_vessel_tanks()` et la saisie `home_save_vessel_tank` vérifient le même périmètre que la carte à chaque appel. Les changements sont datés et attribués au compte connecté. Le contrôle de version interdit d’écraser une modification concurrente. La table privée n’est pas accessible directement aux profils applicatifs.
 

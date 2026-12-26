@@ -165,7 +165,8 @@ begin
 
   sounding := public.sea_operation_fuel_tanks(goury_id, reading_day, null);
   assert (select array_agg(tank->>'soundingCode' order by position)
-    from jsonb_array_elements(sounding->'tanks') with ordinality as tanks(tank, position))
+    from jsonb_array_elements(sounding->'tanks') with ordinality as tanks(tank, position)
+    where tank->>'key' like 'main-%' or tank->>'key' = 'day')
     = array['25P', '20S', '30P', '30S', '40P', '40S', '60P', '60S', '70P', '70S', '80P'],
     'The eleven Goury tank calibrations match their physical tank identifiers';
   goury_tank := sounding #> '{tanks,1}';

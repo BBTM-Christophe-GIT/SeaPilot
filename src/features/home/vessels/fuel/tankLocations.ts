@@ -39,7 +39,14 @@ function plateCode(vessel: string, tank: Tank, entries: TankEntry[]) {
       if (entry.fuelNumber !== undefined || !entry.part || !entry.litres) return false;
       const code = normalizeFleetName(entry.code);
       const plate = code.replace(/^(\d+) ([PSC])$/, '$1$2');
-      return name === normalizeFleetName(entry.use) || /[A-Z]/.test(code)
+      const use = normalizeFleetName(entry.use);
+      // ED5 and ED6 hold the same amount. A conflicting side makes a
+      // renamed tank unsafe to edit from the corresponding 3D plate.
+      if (entry.fluid === 'water') {
+        if (use.includes('TRIBORD') && name.includes('BABORD') || use.includes('BABORD') && name.includes('TRIBORD')) return false;
+        if (entry.plate && name === normalizeFleetName(entry.plate)) return true;
+      }
+      return name === use || /[A-Z]/.test(code)
         && (name === code || name.endsWith(' ' + code) || name === plate || name.endsWith(' ' + plate));
     });
     if (matches.length === 1) return matches[0].code;
