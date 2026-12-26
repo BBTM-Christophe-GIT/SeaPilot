@@ -56,7 +56,7 @@ it('opens each demo crew member’s monthly register and keeps it available afte
   openPreview();
   const roster = within(await screen.findByRole('navigation', { name: 'Registres accessibles' }));
   const search = roster.getByRole('searchbox', { name: 'Rechercher un marin' });
-  for (const name of ['Luc MARTIN', 'Hugo BERNARD', 'Arthur DEMO']) {
+  for (const name of ['Luc MARTIN', 'Camille DURAND', 'Hugo BERNARD', 'Arthur DEMO']) {
     fireEvent.change(search, { target: { value: name } });
     await user.click(await roster.findByRole('button', { name: new RegExp(`^${name}`, 'i') }));
     await screen.findByRole('heading', { name: new RegExp(`^${name} ·`, 'i') });
