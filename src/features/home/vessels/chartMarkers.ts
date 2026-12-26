@@ -4,6 +4,7 @@ import type { Deck, ShipHit } from '../../workPermits/vesselPlans';
 import { planPins } from '../../workPermits/workPermitPlans';
 import type { HomeVessel } from './crew/roster';
 import { equipmentLabel, equipmentSection } from './equipment/equipmentModel';
+import { tankPart } from './fuel/tankLocations';
 import type { buildOnboardObjects } from './onboardObjects';
 import { layers, registers, type Activity, type Layer } from './vesselActivity';
 
@@ -23,6 +24,11 @@ export interface Marker {
 }
 
 export function markerHits(chart: Chart, item: Activity, lsa?: Map<number, LsaLocation>, lines?: Map<number, string>): ShipHit[] {
+  if (item.tank) {
+    const part = tankPart(item.tank.vessel, item.tank.row);
+    const hit = part && chart.scene.locate(part);
+    return hit ? [hit] : [];
+  }
   const pos = item.location;
   if (pos) {
     const [pin] = planPins([{ ...pos, id: item.id }]);

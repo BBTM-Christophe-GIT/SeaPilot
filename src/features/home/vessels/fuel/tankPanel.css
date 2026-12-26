@@ -1,0 +1,88 @@
+.hv-tank-list, .hv-tank-editor {
+  font-size: .82rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.hv-tank-card, .hv-tank-alerts label { --level-color: var(--sp-muted); }
+.hv-tank-card[data-alert=warning], .hv-tank-alerts [data-alert=warning] { --level-color: var(--sp-warning); }
+.hv-tank-card[data-alert=danger], .hv-tank-alerts [data-alert=danger] { --level-color: var(--sp-danger); }
+.hv-tank-card {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-space-2);
+  width: 100%;
+  height: 100%;
+  padding: var(--sp-space-3);
+  background: var(--sp-surface-subtle);
+  color: var(--sp-text);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-panel-radius);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.hv-tank-card:not([data-alert=none]) {
+  border-color: color-mix(in srgb, var(--level-color) 45%, var(--sp-border));
+  background-color: color-mix(in srgb, var(--level-color) 5%, var(--sp-surface));
+}
+.hv-tank-card:hover { background-color: var(--sp-primary-soft); }
+.hv-tank-name, .hv-tank-editor header, .hv-tank-level {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-space-2);
+}
+.hv-tank-name { color: var(--sp-heading); font-weight: 600; }
+.hv-tank-name svg { flex: none; color: var(--level-color); }
+.hv-tank-level { justify-content: start; }
+.hv-tank-editor header { flex-wrap: wrap; }
+.hv-tank-editor h4 { margin: 0; color: var(--sp-heading); font-size: .9rem; }
+.hv-tank-card small, .hv-tank-editor small { display: block; color: var(--sp-muted); font-size: .75rem; }
+.hv-tank-card > small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.hv-tank-fields { display: grid; grid-template-columns: minmax(0, 1fr) 6rem; gap: var(--sp-space-2); }
+.hv-tank-fields label, .hv-tank-editor > label { display: grid; gap: var(--sp-space-1); }
+.hv-tank-editor label, .hv-tank-editor legend { font-weight: 600; }
+.hv-tank-editor textarea {
+  width: 100%;
+  resize: vertical;
+  padding: var(--sp-space-2);
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-control-radius);
+  color: var(--sp-text);
+  font: inherit;
+  font-weight: 400;
+}
+.hv-tank-fields label :is(input, select) { font-weight: 400; }
+.hv-tank-editor fieldset, .hv-tank-editor legend { margin: 0; border: 0; padding: 0; min-width: 0; }
+.hv-tank-alerts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: var(--sp-space-1);
+  margin-top: var(--sp-space-1);
+  border-radius: var(--sp-control-radius);
+  background: var(--sp-control-fill);
+}
+.hv-tank-alerts label {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-1);
+  align-items: center;
+  justify-content: center;
+  min-height: var(--sp-control-height);
+  border-radius: var(--sp-control-radius);
+  color: var(--level-color);
+  cursor: pointer;
+}
+.hv-tank-alerts input[type=radio] { position: absolute; inset: 0; height: 100%; width: 100%; opacity: 0; margin: 0; cursor: pointer; }
+.hv-tank-alerts label:has(:checked) { background: var(--sp-surface); box-shadow: var(--sp-segment-shadow); }
+.hv-tank-alerts label:has(:focus-visible), .hv-tank-editor :is(input, textarea, select):focus-visible {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: 2px;
+}
+@container (max-width: 300px) {
+  .hv-tank-list :is(.so-soutes-sides, .so-soutes-center) { grid-template-columns: minmax(0, 1fr); }
+  .hv-tank-list :is(.so-soutes-port, .so-soutes-starboard):empty { display: none; }
+  .hv-tank-alerts label { flex-direction: column; font-size: .75rem; }
+}

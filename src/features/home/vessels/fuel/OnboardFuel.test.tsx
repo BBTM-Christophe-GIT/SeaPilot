@@ -51,7 +51,7 @@ describe('Soutes à bord', () => {
     await waitFor(() => expect(result.current.forVessel(vessel)?.level).toBeDefined());
     render(<OnboardFuel client={client} vessel={vessel} fuel={result.current.forVessel(vessel)!} />);
     expect(screen.getByRole('meter', { name: 'Stock de carburant' })).toHaveAttribute('aria-valuenow', '37.5');
-    expect(Boolean(screen.queryByRole('button', { name: 'Mettre à jour les soutes' }))).toBe(canEdit);
+    expect(Boolean(screen.queryByRole('button', { name: 'Relevé complet des soutes' }))).toBe(canEdit);
     expect(rpc).toHaveBeenCalledTimes(1);
   });
 
@@ -65,14 +65,14 @@ describe('Soutes à bord', () => {
 
   it('enregistre dans le même volet, recharge la flotte et respecte le contrôle de version', async () => {
     vi.setSystemTime(new Date('2026-12-26T14:30:00Z'));
-    const rpc = vi.fn(async (name: string, args: Record<string, unknown> = {}) => previewFuelRpc(name, args, [vessel, other]));
+    const rpc = vi.fn(async (name: string, args: Record<string, unknown> = {}) => previewFuelRpc(name, args, [{ ...vessel, name: 'NAVIRE TEST' }, other]));
     const client = clientWith(rpc);
     function Panel() {
       const fuel = useVesselFuel(client, admin, day, [vessel, other]);
       return <OnboardFuel client={client} vessel={vessel} fuel={fuel.forVessel(vessel)!} />;
     }
     render(<Panel />);
-    const edit = () => screen.getByRole('button', { name: 'Mettre à jour les soutes' });
+    const edit = () => screen.getByRole('button', { name: 'Relevé complet des soutes' });
     await screen.findByRole('region', { name: 'Dernier relevé Soutes' });
     fireEvent.click(edit());
     expect(screen.queryByRole('dialog')).toBeNull();

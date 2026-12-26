@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { ArrowLeft, ArrowUpRight, Bell, Book, BookOpen, ClipboardCheck, Crosshair, FileText, FolderClosed, HeartPulse, LifeBuoy,
+import { ArrowLeft, ArrowUpRight, Bell, Book, BookOpen, ClipboardCheck, Crosshair, FileText, FolderClosed, Fuel, HeartPulse, LifeBuoy,
   MapPin, Minus, Plus, RotateCcw, Search, Ship, UserRound, Users, Warehouse, Wrench } from 'lucide-react';
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -13,6 +13,7 @@ import type { ManagerHomeItem, ManagerHomeViewer } from '../managerHomeData';
 import { CrewMemberDetails, type HomeVessel } from './crew';
 import type { CrewActions } from './crew/useCrewActions';
 import type { VesselFuel } from './fuel/useVesselFuel';
+import { tankPart } from './fuel/tankLocations';
 import { FuelButton } from './FuelButton';
 import { VesselWeather } from './weather/VesselWeather';
 import { equipmentSection, type EquipmentSection } from './equipment/equipmentModel';
@@ -25,12 +26,12 @@ import { chartMarkers, markerHits, positionLabels, type Chart, type Marker } fro
 import { buildOnboardObjects } from './onboardObjects';
 import { searchVessel } from './searchVessel';
 import { ModuleFilters, type Filters } from './VesselCard';
-import { illustration, layers, registerLink, registers, type Activity, type Layer, type OpenPermit, type Register } from './vesselActivity';
+import { illustration, layers, registerLink, registers, tankActivities, type Activity, type Layer, type OpenPermit, type Register } from './vesselActivity';
 
 const VesselDeclaration = lazy(() => import('./incidents/VesselDeclaration'));
 const OnboardExercises = lazy(() => import('./crew/OnboardExercises'));
 const OnboardFuel = lazy(() => import('./fuel/OnboardFuel'));
-const icons = { pharmacy: Book, emergencyExercises: BookOpen, medicalLogbook: HeartPulse, procedures: FolderClosed,
+const icons = { tanks: Fuel, pharmacy: Book, emergencyExercises: BookOpen, medicalLogbook: HeartPulse, procedures: FolderClosed,
   chemicals: Warehouse, certificates: FileText, lsa: LifeBuoy, crew: UserRound, winch: Wrench, machinery: Wrench };
 const sections = { activity: 'Activité', crew: 'Équipage', resources: 'Registres et matériel' };
 type Tab = keyof typeof sections;
@@ -39,7 +40,7 @@ function tabForFilters(keys: Layer[]): Tab {
   if (keys.every(key => key === 'crew')) return 'crew';
   return keys.every(key => key === 'machinery' || key === 'winch' || registers.some(reg => reg === key)) ? 'resources' : 'activity';
 }
-type Selection = { activity: string } | { group: string[] } | { person: number } | { section: EquipmentSection; name?: string } | { fuel: true };
+type Selection = { activity: string } | { group: string[] } | { person: number } | { section: EquipmentSection; name?: string } | { fuel: true; tankKey?: string };
 interface Props {
   client: SupabaseClient;
   viewer: ManagerHomeViewer;
@@ -104,16 +105,25 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
     || ('group' in requested && !activity.some(item => requested.group.includes(item.id)))) ? undefined : requested;
   const alertMember = selected?.personId ? vessel.crew.find(member => member.personId === selected.personId) : undefined;
   const showFuel = selection && 'fuel' in selection;
+  const tankKey = showFuel ? selection.tankKey : undefined;
+  const tanks = fuel?.tanks ?? [];
+  const tankRows = tankActivities(vessel, tanks);
+  const currentTank = tankRows.find(item => item.tank?.row.key === tankKey);
+  const tankMode = !!(showFuel || filters.selected.includes('tanks'));
+  const tankDeck = tankMode && tanks.map(row => tankPart(vessel.name, row)?.deck).find(Boolean);
   const equipment = selection && 'section' in selection ? selection : undefined;
   const visible = (layer: Layer) => station.includes(layer) && (!filters.selected.length || filters.selected.includes(layer));
   const modelNames = [...(chart?.modelNames.keys() || [])];
-  const search = !selection && query.trim() ? searchVessel(query, activity, vessel.crew, station.filter(visible), modelNames) : null;
+  const search = !selection && query.trim() ? searchVessel(query, [...activity.filter(item => !item.tank), ...tankRows],
+    vessel.crew, station.filter(visible), modelNames) : null;
   const visibleRegisters = search?.books ?? registers.filter(visible);
   const mapped: Layer[] = search ? station.filter(visible) : person ? ['crew'] : filters.selected.length || selected ? filters.selected
     : tab === 'crew' ? ['crew'] : tab === 'resources' ? visibleRegisters : [];
   const grouped = selection && 'group' in selection ? selection.group : undefined;
   const rows = grouped ? activity.filter(item => grouped.includes(item.id)) : search?.results ?? activity;
-  const markers = draft ? (editor.marker ? [editor.marker] : []) : chart && !showFuel ? chartMarkers(chart, vessel, rows, mapped, level, selected?.id, lsa?.locations, lines ?? undefined, localPart)
+  const markers = draft ? (editor.marker ? [editor.marker] : []) : chart && showFuel
+    ? chartMarkers(chart, vessel, tankRows.filter(item => currentTank || item.tone !== 'info'), ['tanks'], level, currentTank?.id)
+    : chart ? chartMarkers(chart, vessel, rows, mapped, level, selected?.id, lsa?.locations, lines ?? undefined, localPart)
     .filter(pin => {
       if (person) return pin.personId === person.personId;
       if (!search || pin.alert) return true;
@@ -143,8 +153,15 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
   }
   function changeDeck(key: string) {
     setLevel(key);
-    chart?.scene.setLevel(key);
+    chart?.scene.setLevel(key, !!key && !!fuel?.tanks?.length);
+    if (key && tankMode) chart?.scene.view(true);
   }
+  const showTankDeck = useEffectEvent((deck: string) => changeDeck(deck));
+  const tankFocus = currentTank?.tank && tankPart(vessel.name, currentTank.tank.row);
+  const targetDeck = tankKey ? tankFocus?.deck : showFuel || filters.selected.length === 1 ? tankDeck : undefined;
+  useEffect(() => {
+    if (chart && targetDeck) showTankDeck(targetDeck);
+  }, [chart, targetDeck, tankKey]);
   function focus(hit: ShipHit, close = false) {
     const deck = chart?.decks.find(d => '3d-' + d.key === hit.key);
     if (!deck || !chart) return;
@@ -153,6 +170,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
     else chart.scene.framePoint(hit, Math.min(12, Math.max(4, (vessel.lengthOverall || 16) / 2)));
   }
   function showActivity(item: Activity) {
+    if (item.tank) return inspect({ fuel: true, tankKey: item.tank.row.key });
     inspect({ activity: item.id });
     if (item.layer === 'emergencyExercises') return;
     const targets = chart && markerHits(chart, item, lsa?.locations, lines ?? undefined);
@@ -180,6 +198,8 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
   }
   const picked = useEffectEvent((hit: ShipHit) => {
     if (draft) return editor.pick(hit);
+    const matches = tanks.filter(tank => tankPart(vessel.name, tank)?.part === hit.name);
+    if (matches.length === 1) return inspect({ fuel: true, tankKey: matches[0].key });
     if (showFuel) return;
     if (hit.name.startsWith('home/')) {
       const key = hit.name.slice(5);
@@ -320,7 +340,8 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
           </div>}
         <div className="hv-list" ref={scroll}>
           {showFuel && fuel && <Suspense fallback={<p role="status">Lecture des soutes…</p>}>
-            <OnboardFuel client={client} vessel={vessel} fuel={fuel} />
+            <OnboardFuel client={client} vessel={vessel} fuel={fuel} tankKey={tankKey}
+              selectTank={key => inspect({ fuel: true, tankKey: key })} />
           </Suspense>}
           {notice && <p className="hv-saved" role="status">{notice}</p>}
           {closed && <p role="status">Déclaration soldée. L’historique reste disponible dans Évènements QHSE.</p>}
@@ -358,7 +379,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
             {!search && !grouped && visible('permits') && <Link className="hv-text" to={registerLink('/modules/workPermits?vessel=' + vessel.id, vessel)}>Permis et déclarations QHSE <ArrowUpRight size={15} /></Link>}
             {!search && !activity.length && !incomplete && <p>Aucune alerte ni permis pour cette sélection.</p>}
             {rows.slice(0, limit).map(item => <button type="button" key={item.id} className={'hv-row is-' + item.tone} onClick={() => showActivity(item)}>
-              {item.layer === 'permits' ? <ClipboardCheck size={17} /> : <Bell size={16} />}
+              {item.layer === 'permits' ? <ClipboardCheck size={17} /> : item.tank && item.tone === 'info' ? <Fuel size={17} /> : <Bell size={16} />}
               <span><strong>{item.title}</strong><small>{layers[item.layer]} · {item.detail}</small></span>
               {!!(chart && markerHits(chart, item, lsa?.locations, lines ?? undefined).length) && <MapPin size={15} />}
             </button>)}

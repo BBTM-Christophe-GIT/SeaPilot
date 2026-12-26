@@ -11,10 +11,11 @@ import { crewAccess } from './crew/crewAccess';
 import { fetchHomeVessels, type HomeVessel } from './crew/roster';
 import { useCrewActions } from './crew/useCrewActions';
 import { useVesselFuel } from './fuel/useVesselFuel';
+import { useVesselTanks } from './fuel/useVesselTanks';
 import { FuelButton } from './FuelButton';
 import { loadOpenIncidents, type Incident } from './incidents/incidentQueries';
 import { useVesselDay } from './useVesselDay';
-import { activities, allowed, fetchOpenPermits, illustration, layers, visibleActivities, visibleLayers, type Layer, type OpenPermit } from './vesselActivity';
+import { activities, allowed, fetchOpenPermits, illustration, layers, tankActivities, visibleActivities, visibleLayers, withTankAlerts, type Layer, type OpenPermit } from './vesselActivity';
 import './vessels.css';
 
 const VesselWorkspace = lazy(() => import('./VesselWorkspace'));
@@ -97,6 +98,7 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
 
   const fleet = snapshot?.fleet;
   const fuel = useVesselFuel(client, viewer, day, fleet);
+  const tankFleet = useVesselTanks(client, viewer, day, fleet);
   const vesselIds = fleet?.map(vessel => vessel.id) ?? [];
   const marad = useHomeMaintenance(allowLiveMarad && allowed(viewer, 'marad') ? client : undefined, vesselIds, vesselIds, setMaintenance);
   useEffect(() => {
@@ -123,9 +125,11 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
   const overview = useMemo(() => snapshot?.fleet.map(vessel => ({
     vessel, all: activities(vessel, viewer, { ...snapshot, maintenance }, exerciseYear),
   })) ?? [], [snapshot, maintenance, viewer, exerciseYear]);
-  const views = overview.map(({ vessel, all }) => ({
-    vessel, visible: visibleActivities(all, selection),
-  }));
+  const views = overview.map(({ vessel, all }) => {
+    const stock = tankFleet.forVessel(vessel, fuel.forVessel(vessel));
+    const combined = withTankAlerts(all, tankActivities(vessel, stock?.tanks), selection.includes('tanks'));
+    return { vessel, stock, visible: visibleActivities(combined, selection) };
+  });
   const selected = views.find(view => view.vessel.id === vesselId);
   const title = roles.some(role => ['admin', 'armement', 'direction'].includes(role)) ? 'Flotte en 3D' : 'À bord';
   const columns = views.length <= 4 ? views.length : Math.ceil(views.length / 2);
@@ -141,10 +145,9 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
     {!snapshot ? <p role="status">Lecture des navires…</p> : !views.length && !snapshot.missing.length ?
       <p>Aucune affectation active aujourd’hui.</p> : null}
     {!!views.length && <div className="hv-fleet" ref={grid} style={{ gridTemplateColumns: 'repeat(' + columns + ', minmax(156px, 1fr))' }}>
-      {views.map(({ vessel, visible }) => {
+      {views.map(({ vessel, visible, stock }) => {
         const image = illustration(vessel.name);
         const showRoster = vessel.crew.length > 0;
-        const stock = fuel.forVessel(vessel);
         const alarms = visible.filter(item => item.tone !== 'info' && item.layer !== 'emergencyExercises');
         const permits = selection.includes('permits') ? visible.filter(item => item.layer === 'permits').length : 0;
         return <div key={vessel.id} className="hv-tile">
@@ -186,6 +189,9 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
       {pending ? 'Lecture des alertes…' : 'Lecture incomplète · ' + snapshot?.missing.join(', ')}
       {!!snapshot?.missing.length && <button type="button" className="hv-text" onClick={() => setRetry(n => n + 1)}>Réessayer</button>}
     </div>}
+    {tankFleet.failed && <div className="hv-notice" role="status">Alertes de soutes indisponibles.
+      <button className="hv-text" type="button" onClick={tankFleet.refresh}>Réessayer</button>
+    </div>}
     {marad.needsResume && <div className="hv-notice" role="status">
       {marad.process.summary}
       <button className="hv-text" type="button" disabled={marad.disabled} onClick={() => void marad.load()}>{marad.label}</button>
@@ -194,7 +200,7 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
       <Suspense fallback={<p role="status">Ouverture du navire…</p>}>
         <VesselWorkspace client={client} viewer={viewer} vessel={selected.vessel} items={snapshot!.items} activity={selected.visible}
           filters={filters} crewActions={crewActions} onChange={updateIncident} permits={snapshot!.permits.filter(item => item.vessel_id === vesselId)}
-          fuel={fuel.forVessel(selected.vessel)} initialFuel={opened?.fuel} initialExercise={opened?.exercise}
+          fuel={selected.stock} initialFuel={opened?.fuel} initialExercise={opened?.exercise}
           preview={preview} incomplete={incomplete || pending} />
       </Suspense>
     </AppDialog>, document.body)}

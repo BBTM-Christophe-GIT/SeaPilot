@@ -14,7 +14,7 @@ export function searchVessel(query: string, activity: Activity[], crew: HomeVess
     return keywords.every(word => text.includes(word));
   };
   const names = new Map(crew.map(member => [member.personId, member.name]));
-  const results = activity.filter(item => available.includes(item.layer) && matches(layers[item.layer], item.title, item.detail,
+  const results = activity.filter(item => available.includes(item.layer) && matches(layers[item.layer], item.title, item.detail, item.tank && 'tank cuve caisse',
     item.personId ? names.get(item.personId) : '', item.location?.zone, item.incident?.description));
   const people = available.includes('crew') ? crew.filter(member => matches(layers.crew, member.name, member.functionLabel)) : [];
   const books = registers.filter(layer => available.includes(layer) && matches(layers[layer]));

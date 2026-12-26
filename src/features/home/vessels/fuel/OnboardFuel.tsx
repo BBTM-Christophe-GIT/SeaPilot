@@ -7,14 +7,17 @@ import { SeaOperationStockGauge } from '../../../seaOperations/SeaOperationStock
 import { fuelVolumeUnit, type FuelTankDisplayUnit } from '../../../seaOperations/seaOperationFuelVolume';
 import { tankLevel } from '../../../seaOperations/useSeaOperationFleetFuel';
 import type { HomeVessel } from '../crew/roster';
-import type { VesselFuel } from './useVesselFuel';
+import TankPanel from './TankPanel';
+import { tankPart } from './tankLocations';
+import { vesselStock, type VesselFuel } from './useVesselFuel';
 import './onboardFuel.css';
 
 const paris = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' });
 const sources = { baseline: 'Stock de référence', operation: 'Arrivée', refuel: 'Avitaillement' };
 
-export default function OnboardFuel({ client, vessel, fuel }: {
+export default function OnboardFuel({ client, vessel, fuel, tankKey, selectTank }: {
   client: SupabaseClient; vessel: HomeVessel; fuel: VesselFuel;
+  tankKey?: string; selectTank?: (key?: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -22,23 +25,31 @@ export default function OnboardFuel({ client, vessel, fuel }: {
   const panel = useRef<HTMLElement>(null);
   const update = useRef<HTMLButtonElement>(null);
   useEffect(() => {
+    if (tankKey) return;
     if (editing) panel.current?.querySelector('input')?.focus({ preventScroll: true });
     else update.current?.focus({ preventScroll: true });
     panel.current?.scrollIntoView?.({ block: 'start' });
-  }, [editing]);
+  }, [editing, tankKey]);
 
   const row = fuel.level;
-  if (fuel.error) return <div className="hv-fuel-panel">
-    <p role="alert">{saved && 'Relevé enregistré. '}Le stock de carburant est indisponible.</p>
-    <button className="sp-button sp-button--secondary" type="button" onClick={fuel.refresh}>Réessayer</button>
-  </div>;
-  if (!row || row.vesselId !== vessel.id) return <p role="status">Lecture des soutes…</p>;
-
-  const { fuelLiters, capacityLiters, latestTankReading, source, measuredAt, baselineDate } = row;
+  const { tanks, tankSaved } = fuel;
+  const tank = tanks?.find(item => item.key === tankKey);
+  const { fuelLiters, capacityLiters, derived, partial } = vesselStock(fuel);
+  const { latestTankReading, source, measuredAt, baselineDate } = row ?? {};
   const { fill, level } = tankLevel(fuelLiters, capacityLiters);
+  const panelTanks = tanks && tankSaved && selectTank && <TankPanel client={client} tanks={tanks} tankKey={tankKey}
+    onSelect={key => { setSaved(false); selectTank(key); if (!key) fuel.refreshTanks?.(); }}
+    onSaved={item => { tankSaved(item); setSaved(true); selectTank(); }} />;
   return <section className="hv-fuel-panel" ref={panel} aria-label="Soutes">
     <h3>Soutes · {vessel.name}</h3>
-    {editing && row.canSetBaseline ? <>
+    {(fuel.tankError || fuel.error) && <>
+      <p role="alert">{fuel.tankError ? 'Les cuves sont indisponibles.' : 'Le stock du registre est indisponible.'}</p>
+      <button className="hv-text" type="button" onClick={fuel.refresh}>Réessayer</button>
+    </>}
+    {tankKey ? <>
+      {tank && !tankPart(vessel.name, tank) && <small>Position non établie sur la maquette.</small>}
+      {panelTanks}
+    </> : editing && row?.canSetBaseline ? <>
       <small>Relevé en heure de Paris</small>
       <SeaOperationFuelTanksDialog key={vessel.id} client={client} vessels={[row]} embedded
         onClose={() => setEditing(false)} onSaved={() => {
@@ -48,16 +59,17 @@ export default function OnboardFuel({ client, vessel, fuel }: {
         }} />
     </> : <>
       {saved && <p role="status">Relevé de soutes enregistré.</p>}
-      <SeaOperationStockGauge fuelLiters={fuelLiters} capacityLiters={capacityLiters} fill={fill} level={level}
-        volumeUnit={fuelVolumeUnit(capacityLiters)} capacityHint={fleetFuelCapacityHint(row.vesselId, row.vesselName, capacityLiters)} />
-      {source && <small>{sources[source]}
+      {!!(row || derived) && <SeaOperationStockGauge fuelLiters={fuelLiters} capacityLiters={capacityLiters} fill={fill} level={level}
+        volumeUnit={fuelVolumeUnit(capacityLiters)} capacityHint={fleetFuelCapacityHint(vessel.id, vessel.name, capacityLiters)} />}
+      {derived ? <small>Somme des dernières mesures des cuves principales</small> : source && <small>{sources[source]}
         {baselineDate ? ' · ' + baselineDate.split('-').reverse().join('/') : measuredAt ? ' · ' + paris.format(new Date(measuredAt)) : ''}
       </small>}
-      {row.canSetBaseline ? <button className="sp-button sp-button--primary" ref={update} type="button"
-        onClick={() => { setSaved(false); setEditing(true); }}>Mettre à jour les soutes</button>
-        : <small>Soutes en lecture seule.</small>}
-      {latestTankReading ? <SeaOperationLatestTankReading client={client} vesselId={row.vesselId} reading={latestTankReading}
-        displayUnit={displayUnit} onDisplayUnitChange={setDisplayUnit} /> : <small>Aucun relevé détaillé.</small>}
+      {partial && <small>Mesures partielles. Le total des cuves reste à compléter.</small>}
+      {row?.canSetBaseline && <button className="sp-button sp-button--secondary" ref={update} type="button"
+        onClick={() => { setSaved(false); setEditing(true); }}>Relevé complet des soutes</button>}
+      {panelTanks ?? (selectTank ? !fuel.tankError && <p role="status">Lecture des cuves…</p>
+        : latestTankReading ? <SeaOperationLatestTankReading client={client} vesselId={vessel.id} reading={latestTankReading}
+          displayUnit={displayUnit} onDisplayUnitChange={setDisplayUnit} /> : <small>Aucun relevé détaillé.</small>)}
     </>}
   </section>;
 }
