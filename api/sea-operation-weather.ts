@@ -1,7 +1,9 @@
 import { createClient } from '@supabase/supabase-js';
 import { missingSeaForecast, isSeaOperationTransitRequestContext, loadSeaOperationForecast, sameSeaOperationTransitContext, SEA_WEATHER_BATCH_MAX, seaWeatherHour,
+  SEA_METEO_FRANCE_SOURCE_URL, seaOperationEtaUtc,
   validateSeaOperationWeatherInput, type SeaOperationTransitRequestContext, type SeaOperationWaypointWeather } from '../src/features/seaOperations/seaOperationWeatherModel.js';
 import { loadMeteoFranceForecast, loadMeteoFranceForecasts } from '../server/seaOperationMeteoFrance.js';
+import { createSkyReader } from '../server/seaOperationSky.js';
 
 type Json = Record<string, unknown>;
 interface Backend { user: () => Promise<string | null>; authorize: (projectId: string, transit?: SeaOperationTransitRequestContext) => Promise<void> }
@@ -32,6 +34,7 @@ function parseRequest(text: string) {
 /** Per-instance limits bound cost; no caller may supply provider hosts or API credentials. */
 export function createSeaOperationWeatherGateway(deps: Dependencies) {
   const now = deps.now ?? Date.now;
+  const readSky = createSkyReader(deps.fetcher);
   const cache = new Map<string, { expires: number; result: SeaOperationWaypointWeather }>();
   const users = new Map<string, { expires: number; count: number }>();
   let running = 0;
@@ -85,8 +88,14 @@ export function createSeaOperationWeatherGateway(deps: Dependencies) {
         results[index] = { ...cached.result, pointId: item.pointId };
         return [];
       });
+      if (missing.length && running >= 4) throw new WeatherError(503, 'WEATHER_BUSY');
+      // Only a current, single vessel request may opt into the sky illustration.
+      // Authorization, quotas and marine cache keys remain identical to the register.
+      const instant = now();
+      const sky = !batch && point.transit && new URL(request.url).searchParams.get('sky') === '1'
+        && Math.abs(Date.parse(seaOperationEtaUtc(point.eta)) - instant) < 3_600_000 && !request.signal.aborted
+        ? readSky(point.latitude, point.longitude, instant) : undefined;
       if (missing.length) {
-        if (running >= 4) throw new WeatherError(503, 'WEATHER_BUSY');
         running += 1;
         const options = { fetcher: deps.fetcher, now: now(), signal: request.signal };
         try {
@@ -102,9 +111,19 @@ export function createSeaOperationWeatherGateway(deps: Dependencies) {
               if (cache.size > SEA_WEATHER_BATCH_MAX) cache.delete(cache.keys().next().value!);
             }
           });
+        } catch (error) {
+          const conditions = await sky;
+          if (!conditions || request.signal.aborted) throw error;
+          // A sky-only response must never be stored as a successful marine forecast.
+          const message = 'Prévision marine indisponible.';
+          return response({ pointId: point.pointId, latitude: point.latitude, longitude: point.longitude,
+            etaUtc: seaOperationEtaUtc(point.eta), fetchedAt: new Date(instant).toISOString(), sky: conditions,
+            wind: null, waves: null, windMessage: message, wavesMessage: message,
+            attribution: provider === 'meteo-france' ? 'Météo-France' : 'Open-Meteo',
+            sourceUrl: provider === 'meteo-france' ? SEA_METEO_FRANCE_SOURCE_URL : 'https://open-meteo.com/en/docs/marine-weather-api' });
         } finally { running -= 1; }
       }
-      return response(batch ? { results } : results[0]);
+      return response(batch ? { results } : sky ? { ...results[0], sky: await sky } : results[0]);
     } catch (error) {
       return response({ error: error instanceof WeatherError ? error.message : 'WEATHER_SERVICE_UNAVAILABLE' }, error instanceof WeatherError ? error.status : 502);
     }

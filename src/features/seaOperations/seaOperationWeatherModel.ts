@@ -32,6 +32,8 @@ export interface SeaOperationWaypointWeather {
   longitude: number;
   etaUtc: string;
   fetchedAt: string;
+  /** Optional current-hour conditions for the ship view only. */
+  sky?: { symbol: string; time: string };
   wind: { time: string; speedKnots: number | null; gustKnots: number | null; directionDegrees: number | null; grid?: SeaOperationForecastGrid } | null;
   /** Swell remains the component used for the vessel's weather matrix. */
   waves: SeaOperationWaveForecast<'swell'> | null;
@@ -109,6 +111,9 @@ export function isSeaOperationWaypointWeather(value: unknown): value is SeaOpera
     && (record.wind === null || component(record.wind, ['speedKnots', 'gustKnots', 'directionDegrees'], 20_016))
     && (record.waves === null || wave(record.waves, 'swell'))
     && (record.seaState === undefined || wave(record.seaState, 'total'))
+    && (record.sky === undefined || !!record.sky && typeof record.sky === 'object'
+      && 'symbol' in record.sky && typeof record.sky.symbol === 'string' && /^[a-z_]{1,60}$/.test(record.sky.symbol)
+      && 'time' in record.sky && timestamp(record.sky.time))
     && typeof record.windMessage === 'string' && typeof record.wavesMessage === 'string'
     && (record.attribution === 'Open-Meteo' && record.sourceUrl === 'https://open-meteo.com/en/docs/marine-weather-api'
       || record.attribution === 'Météo-France' && record.sourceUrl === SEA_METEO_FRANCE_SOURCE_URL)

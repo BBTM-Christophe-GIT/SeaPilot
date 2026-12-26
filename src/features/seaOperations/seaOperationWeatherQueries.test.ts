@@ -14,6 +14,20 @@ function fixture() {
 }
 
 describe('sea operation weather queries', () => {
+  it('only requests sky conditions for an explicit vessel query and validates the returned symbol', async () => {
+    const { client } = fixture();
+    const input = { ...point, projectId: '', transit: { date: '2026-10-22', vesselId: '2' } };
+    const sky = { symbol: 'fair_day', time: '2026-10-22T10:00:00Z' };
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ ...result, sky }))
+      .mockResolvedValueOnce(Response.json({ ...result, sky: { ...sky, symbol: 'bad-input' } }))
+      .mockResolvedValueOnce(Response.json(result));
+    vi.stubGlobal('fetch', fetcher);
+    expect(await fetchSeaOperationWaypointWeather(client, input, { sky: true })).toMatchObject({ sky });
+    expect(fetcher.mock.calls[0][0]).toBe('/api/sea-operation-weather?sky=1');
+    await expect(fetchSeaOperationWaypointWeather(client, input, { sky: true })).rejects.toThrow('correspond pas');
+    await fetchSeaOperationWaypointWeather(client, point, { sky: true });
+    expect(fetcher.mock.calls[2][0]).toBe('/api/sea-operation-weather');
+  });
   it('sends one request per hour and rejects shifted positions, incomplete batches and account changes', async () => {
     const { client, getSession } = fixture();
     const points = [point, { ...point, pointId: 'p2', latitude: 49.8 }];

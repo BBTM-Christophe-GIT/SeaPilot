@@ -10,7 +10,7 @@ vi.mock('../../../seaOperations/seaOperationWeatherQueries', () => ({ fetchSeaOp
 const fetchForecast = vi.mocked(fetchSeaOperationWaypointWeather);
 const captain: ManagerHomeViewer = { roles: ['capitaine'], personId: 1 };
 const sailor: ManagerHomeViewer = { roles: ['marin'], personId: 2 };
-const vessel: HomeVessel = { id: 8, name: 'GOURY', lengthOverall: 30.62, crew: [
+const vessel: HomeVessel = { id: 8, name: 'LANDEMER', lengthOverall: 19, crew: [
   { personId: 1, station: 'bridge', name: 'Capitaine', functionLabel: 'Capitaine' },
   { personId: 2, station: 'aft', name: 'Matelot', functionLabel: 'Matelot' },
 ] };
@@ -56,6 +56,18 @@ describe('Météo à la dernière position prévue du navire', () => {
     fetchForecast.mockReset().mockResolvedValue(forecast);
   });
   afterEach(() => { vi.useRealTimers(); });
+
+  it('uses the wind farm centre for GOURY even without a GO, with the same vessel authorization', async () => {
+    const { client, requests } = fixture([]);
+    fetchForecast.mockResolvedValueOnce({ ...forecast, seaState: undefined, waves: null, wind: null, sky: { symbol: 'cloudy', time: now } });
+    const { result } = renderHook(() => useVesselWeather(client, { ...vessel, name: 'GOURY' }, sailor, true));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.position).toMatchObject({ source: 'reference', latitude: expect.closeTo(50.149727, 5), longitude: expect.closeTo(1.128467, 5) });
+    expect(fetchForecast).toHaveBeenCalledWith(client, expect.objectContaining({
+      transit: { date: '2026-12-26', vesselId: '8' }, latitude: expect.closeTo(50.149727, 5), longitude: expect.closeTo(1.128467, 5),
+    }), expect.objectContaining({ sky: true }));
+    expect(requests).toHaveLength(0);
+  });
 
   it.each([captain, sailor])('uses the last elapsed waypoint and current forecast for $roles', async viewer => {
     const { client, requests } = fixture();

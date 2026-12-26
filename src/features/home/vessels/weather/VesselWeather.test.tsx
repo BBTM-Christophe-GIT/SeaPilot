@@ -21,8 +21,9 @@ it('distinguishes total Hs from swell and shows wind origin, force and the sched
   expect(bar).not.toHaveTextContent('1,13 m');
   expect(bar).toHaveTextContent('18 nd · 5 Bft');
   expect(bar).toHaveTextContent('SO 225°');
-  expect(bar).toHaveTextContent('Prévision 15:00 · Point GO prévu le 23/12/2026 13:00');
-  expect(container.querySelector('.hv-marine')).toHaveAttribute('data-sea', 'true');
+  expect(bar).toHaveTextContent('Venteux · 15:00 · Point GO prévu le 23/12/2026 13:00');
+  expect(container.querySelector('.hv-marine')).toHaveAttribute('data-windy', 'true');
+  expect(container.querySelector('.hv-marine')).not.toHaveAttribute('data-sky');
   fireEvent.click(bar);
   expect(screen.getByText(/Point prévu.*WP 2.*23\/12\/2026/)).toBeVisible();
   expect(screen.getByText(/Hs houle · 1,13 m/)).toBeVisible();
@@ -30,6 +31,30 @@ it('distinguishes total Hs from swell and shows wind origin, force and the sched
   expect(refresh).toHaveBeenCalledOnce();
   fireEvent.keyDown(bar, { key: 'Escape' });
   expect(container.querySelector('details')).not.toHaveAttribute('open');
+});
+
+it.each([
+  ['clearsky_day', 'clear', 'Ensoleillé'], ['clearsky_night', 'clear', 'Nuit claire'],
+  ['partlycloudy_day', 'partly', 'Éclaircies'], ['cloudy', 'cloudy', 'Nuageux'], ['heavyrain', 'rain', 'Pluvieux'],
+  ['lightrainshowersandthunder_day', 'thunder', 'Orageux'], ['fog', 'fog', 'Brouillard'], ['snow', 'snow', 'Neige'],
+])('uses %s on GOURY and keeps wind direction out of the picture', (symbol, kind, label) => {
+  const project = { latitude: 50.149727, longitude: 1.128467, label: 'Dieppe – Le Tréport', source: 'project' as const };
+  const data = { ...forecast, sky: { symbol, time } };
+  const { container, rerender } = render(<MarineWeather status="ready" position={project} forecast={data} refresh={vi.fn()} />);
+  const bar = container.querySelector('summary')!;
+  expect(bar).toHaveTextContent(label);
+  expect(bar).toHaveTextContent('Dieppe – Le Tréport');
+  expect(bar).not.toHaveTextContent('Point GO');
+  expect(bar).toHaveTextContent('SO 225°');
+  const backdrop = container.querySelector('.hv-marine')!;
+  expect(backdrop).toHaveAttribute('data-sky', kind);
+  const html = backdrop.outerHTML;
+  rerender(<MarineWeather status="ready" position={project} forecast={{ ...data, wind: { ...data.wind!, directionDegrees: 90 } }} refresh={vi.fn()} />);
+  expect(container.querySelector('.hv-marine')!.outerHTML).toEqual(html);
+  expect(bar).toHaveTextContent('E 90°');
+  fireEvent.click(bar);
+  expect(screen.getByText('Centre de la zone de travaux du projet')).toBeVisible();
+  expect(screen.getByText('MET Norway')).toBeVisible();
 });
 
 it('preserves zero, labels swell-only coverage and clears stale weather when no position is available', () => {

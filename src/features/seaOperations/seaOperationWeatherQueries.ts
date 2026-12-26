@@ -22,13 +22,15 @@ export class WeatherRequestError extends Error {
   }
 }
 
+interface WeatherOptions { signal?: AbortSignal; preview?: boolean; sky?: boolean }
+
 export async function fetchSeaOperationWaypointWeather(client: SupabaseClient, input: SeaOperationWeatherInput,
-  options: { signal?: AbortSignal; preview?: boolean } = {}): Promise<SeaOperationWaypointWeather> {
+  options: WeatherOptions = {}): Promise<SeaOperationWaypointWeather> {
   return (await fetchSeaOperationWeatherBatch(client, [input], options))[0];
 }
 
 export async function fetchSeaOperationWeatherBatch(client: SupabaseClient, inputs: SeaOperationWeatherInput[],
-  options: { signal?: AbortSignal; preview?: boolean } = {}): Promise<SeaOperationWaypointWeather[]> {
+  options: WeatherOptions = {}): Promise<SeaOperationWaypointWeather[]> {
   const points = inputs.map(validateSeaOperationWeatherInput);
   const batch = points.length > 1;
   options.signal?.throwIfAborted();
@@ -48,7 +50,10 @@ export async function fetchSeaOperationWeatherBatch(client: SupabaseClient, inpu
     jwt = session.data.session?.access_token;
     if (session.error || !jwt || !actorId) throw new Error(messages.WEATHER_AUTHENTICATION_REQUIRED);
   }
-  const response = await fetch(`/api/sea-operation-weather${options.preview ? '?preview=1' : ''}`, { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+  const search = new URLSearchParams();
+  if (options.preview) search.set('preview', '1');
+  if (options.sky && !batch && points[0].transit) search.set('sky', '1');
+  const response = await fetch('/api/sea-operation-weather' + (search.size ? '?' + search : ''), { method: 'POST', credentials: 'same-origin', cache: 'no-store',
     headers: { ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}), 'Content-Type': 'application/json' },
     body: JSON.stringify(batch ? { points } : points[0]), signal: options.signal });
   let data: Record<string, unknown>;

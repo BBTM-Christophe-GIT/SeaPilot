@@ -10,6 +10,7 @@ import { assertHomeReadRevision, homeReadContext, homeReadRevision } from '../..
 import type { ManagerHomeViewer } from '../../managerHomeData';
 import type { HomeVessel } from '../crew/roster';
 import { allowed } from '../vesselActivity';
+import { gouryWeatherPosition } from './gouryWeatherPosition';
 
 export interface VesselWeatherPosition extends SeaPosition {
   /** Scheduled passage in UTC. A GO is a plan, never a live GPS fix. */
@@ -19,7 +20,7 @@ export interface VesselWeatherPosition extends SeaPosition {
 
 export interface VesselWeather {
   status: 'hidden' | 'loading' | 'no-position' | 'unavailable' | 'ready';
-  position?: VesselWeatherPosition;
+  position?: VesselWeatherPosition | Awaited<ReturnType<typeof gouryWeatherPosition>>;
   forecast?: SeaOperationWaypointWeather;
   refresh: () => void;
 }
@@ -89,7 +90,9 @@ const REFRESH = 15 * MINUTE;
 
 async function readWeather(client: SupabaseClient, id: number, name: string, preview: boolean, signal: AbortSignal): Promise<WeatherReading> {
   const revision = homeReadRevision(client);
-  const position = await operationPosition(client, id, name, preview, signal);
+  const position = fleetCatalogName(name) === fleetCatalogName('GOURY')
+    ? await gouryWeatherPosition(client, preview, signal)
+    : await operationPosition(client, id, name, preview, signal);
   signal.throwIfAborted();
   assertHomeReadRevision(client, revision);
   if (!position) return { status: 'no-position' };
@@ -102,8 +105,8 @@ async function readWeather(client: SupabaseClient, id: number, name: string, pre
       projectId: '', transit: { date: utcToPlanningLocalDateTime(new Date(now).toISOString()).slice(0, 10), vesselId: String(id) },
       pointId: 'vessel-' + id, latitude: position.latitude, longitude: position.longitude,
       eta: utcToPlanningLocalDateTime(new Date(slot).toISOString()),
-    }, { preview, signal });
-    const available = forecast.wind?.speedKnots != null || forecast.wind?.directionDegrees != null
+    }, { preview, signal, sky: true });
+    const available = !!forecast.sky || forecast.wind?.speedKnots != null || forecast.wind?.directionDegrees != null
       || forecast.seaState?.heightMeters != null || forecast.waves?.heightMeters != null;
     return { status: available ? 'ready' : 'unavailable', position, forecast };
   } catch {
