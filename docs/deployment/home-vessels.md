@@ -1,4 +1,4 @@
-# SeaPilot - beta · Navires en 3D · 3.170.1
+# SeaPilot - beta · Navires en 3D · 3.170.2
 
 ## Déploiement et accès
 
@@ -8,7 +8,9 @@ Ouvrir **SeaPilot - beta** sous **Accueil** dans la barre latérale. Cette page 
 
 Les profils Administrateur, Direction et Armement voient les navires actifs de leur entreprise. Les autres profils voient uniquement les navires auxquels le planning confirme leur affectation à l’heure de consultation. Sans affectation active, la liste reste vide. BR71 est exclue de la carte.
 
-Pour la version 3.170.1, appliquer ensuite `20261226063829_home_vessel_roster_employment_periods.sql`. Le calcul de l’équipage tient compte de toutes les périodes d’emploi couvrant la date du jour à Paris. Les heures de relève et les droits de chaque bordée restent applicables. Sous GOURY, les prénoms et noms remplacent le compteur et suivent l’ordre des fonctions du jour. Les autres navires conservent leur compteur.
+Pour la version 3.170.1, appliquer ensuite `20261226063829_home_vessel_roster_employment_periods.sql`. Le calcul de l’équipage tient compte de toutes les périodes d’emploi couvrant la date du jour à Paris. Les heures de relève et les droits de chaque bordée restent applicables.
+
+Depuis la version 3.170.2, chaque vignette affiche les prénoms et noms des marins affectés au navire, dans l’ordre des fonctions du jour. La mention « 0 à bord » reste visible lorsqu’aucun marin n’est affecté.
 
 Les vignettes WebP occupent deux lignes au maximum. Un clic charge la maquette du navire choisi en plein écran. Les positions des marins et du mobilier sont indicatives. Les plans à jour du bord font référence.
 
@@ -26,7 +28,7 @@ Les neuf coques reprennent les teintes de [GOURY](./maquettes-goury-suroit.md). 
 - À l’ouverture, seules les alertes localisées portent un repère rouge ou orange. Un compteur regroupe celles qui partagent le même point. **Activité** détaille les alertes autorisées, y compris celles sans position, les relevés MARAD par navire, les permis ouverts ou en pause et les événements QHSE non soldés.
 - Combiner plusieurs filtres dans **Modules**. La recherche par mots-clés ignore la casse et les accents. Elle couvre les activités, lieux, descriptions, noms, fonctions, registres et équipements chargés dans le périmètre filtré. Elle ne lit pas le contenu des fichiers.
 - Les alertes de suivi du temps de travail sont masquées par défaut dans les compteurs, sur la maquette et dans **Activité**. Pour les afficher, sélectionner **Modules → Équipage**. **Effacer** rétablit la vue par défaut. Les alertes des documents RH restent visibles.
-- Cliquer sur un nom sous GOURY, sur la maquette ou dans **Équipage** pour choisir **Fiche RH** ou **Suivi du temps de travail** selon ses droits. Fermer la fenêtre pour retrouver la même vue du navire. Les alertes du marin ouvrent le document ou la journée concernés. Un marin accède uniquement à ses propres données RH et horaires.
+- Cliquer sur un nom sous un navire, sur la maquette ou dans **Équipage** pour choisir **Fiche RH** ou **Suivi du temps de travail** selon ses droits. Fermer la fenêtre pour retrouver la même vue du navire. Les alertes du marin ouvrent le document ou la journée concernés. Un marin accède uniquement à ses propres données RH et horaires.
 - Dans **Registres et matériel**, le livre vert ouvre le registre de pharmacie. Les deux autres livres donnent accès au registre des exercices et au registre médical. Le classeur bleu ouvre les procédures QHSE autorisées. Sélectionner le rangement des produits chimiques pour ouvrir leur registre. HOLENN et TENDER n’ont pas d’armoire des certificats.
 
 ## Intervenir à bord
