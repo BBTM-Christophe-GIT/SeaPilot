@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
+import { loadBeta, preloadBeta } from './features/home/vessels/loadBeta';
 import { matchPath, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { LoginPage } from './features/auth/LoginPage';
 import { PasswordUpdatePage } from './features/auth/PasswordUpdatePage';
@@ -32,7 +33,7 @@ const ChemicalsPage = lazy(() => import('./features/chemicals/ChemicalsPage').th
 const EmergencyExercisesPage = lazy(() => import('./features/emergencyExercises/EmergencyExercisesPage').then((module) => ({ default: module.EmergencyExercisesPage })));
 const PlanningPage = lazy(() => import('./features/planning/PlanningPage').then((module) => ({ default: module.PlanningPage })));
 const KpiPage = lazy(() => import('./features/kpi/KpiPage').then((module) => ({ default: module.KpiPage })));
-const SeaPilotBetaPage = lazy(() => import('./features/home/vessels/SeaPilotBetaPage'));
+const SeaPilotBetaPage = lazy(loadBeta);
 const HomePage = lazy(() => import('./features/home/HomePage').then((module) => ({ default: module.HomePage })));
 const WorkPermitsPage = lazy(() => import('./features/workPermits/WorkPermitsPage').then((module) => ({ default: module.WorkPermitsPage })));
 const QhsePolicyPage = lazy(() => import('./features/qhsePolicy/QhsePolicyPage').then((module) => ({ default: module.QhsePolicyPage })));
@@ -78,6 +79,8 @@ interface AppProps {
 }
 
 export default function App({ previewModeOverride }: AppProps) {
+  const beta = !!useMatch('/seapilot-beta');
+  useEffect(() => { if (beta) preloadBeta(); }, [beta]);
   // This route always requires a real session, including on a public preview deployment.
   const isTowingPlan = useMatch(TOWING_PLAN_ROUTE.path) !== null;
   const loginFrom = useLocation().state?.from?.pathname;

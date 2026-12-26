@@ -6,7 +6,7 @@ import { AppDialog } from '../../../components/AppDialog';
 import { fetchManagerHomeDashboard, type ManagerHomeItem, type ManagerHomeViewer } from '../managerHomeData';
 import { useHomeMaintenance, type MaintenanceNotice } from '../homeMaintenance';
 import type { ProcessPerformance } from '../processPerformance';
-import { fetchProcessPerformance } from '../processPerformanceQueries';
+import { fetchVesselProcesses } from '../processPerformanceQueries';
 import { crewAccess } from './crew/crewAccess';
 import { fetchHomeVessels, type HomeVessel } from './crew/roster';
 import { useCrewActions } from './crew/useCrewActions';
@@ -77,22 +77,32 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
   useEffect(() => {
     let active = true;
     const run = async () => {
-      const deadlines = fetchManagerHomeDashboard(client, new Date(), viewer, { forceRefresh: retry > 0 }).catch(() => null);
-      const processes = fetchProcessPerformance(client, viewer.roles, day, viewer.personId, viewer.moduleKeys).catch(() => null);
       const fleet = await fetchHomeVessels(client, viewer);
       if (!active) return;
-      setSnapshot(previous => previous ? { ...previous, fleet, pending: true }
-        : { fleet, items: [], permits: [], incidents: [], processes: [], missing: [], pending: true });
       const ids = fleet.map(vessel => vessel.id);
-      const qhse = allowed(viewer, 'workPermits') && ids.length > 0;
-      const [permits, incidents, radar, dashboard] = await Promise.all([
-        qhse ? fetchOpenPermits(client, ids).catch(() => null) : [],
-        qhse ? loadOpenIncidents(client, ids).catch(() => null) : [], processes, deadlines,
+      setSnapshot(previous => previous && ids.length ? { ...previous, fleet, pending: true }
+        : { fleet, items: [], permits: [], incidents: [], processes: [], missing: [], pending: !!ids.length });
+      if (!ids.length) return;
+      const qhse = allowed(viewer, 'workPermits');
+      // Prioritize the roster and let each independent source populate the
+      // mounted vessels without waiting for the slowest register.
+      const missing: string[] = [];
+      function publish(part: Partial<Snapshot>) {
+        if (active) setSnapshot(previous => previous && { ...previous, ...part });
+      }
+      await Promise.all([
+        qhse && fetchOpenPermits(client, ids).then(permits => publish({ permits }), () => missing.push('permis')),
+        qhse && loadOpenIncidents(client, ids).then(incidents => publish({ incidents }), () => missing.push('évènements')),
+        fetchManagerHomeDashboard(client, new Date(), viewer, { forceRefresh: retry > 0 }).then(dashboard => {
+          if (dashboard.unavailableSources.length) missing.push('échéances');
+          publish({ items: dashboard.items });
+        }, () => missing.push('échéances')),
+        fetchVesselProcesses(client, viewer.roles, day, viewer.personId, viewer.moduleKeys).then(processes => {
+          missing.push(...processes.filter(process => process.unavailableSources.length).map(process => process.shortLabel));
+          publish({ processes });
+        }, () => missing.push('registres')),
       ]);
-      if (!active) return;
-      const missing = [(!dashboard || dashboard.unavailableSources.length > 0) && 'échéances', !permits && 'permis', !incidents && 'évènements', !radar && 'registres',
-        ...(radar || []).filter(process => process.unavailableSources.length).map(process => process.shortLabel)];
-      setSnapshot({ fleet, items: dashboard?.items ?? [], permits: permits || [], incidents: incidents || [], processes: radar || [], missing: missing.filter(Boolean) as string[] });
+      publish({ missing, pending: false });
     };
     void run().catch(() => {
       if (active) setSnapshot({ fleet: [], items: [], permits: [], incidents: [], processes: [], missing: ['navires et équipages'] });
@@ -156,7 +166,7 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
         const alarms = visible.filter(item => item.tone !== 'info' && item.layer !== 'emergencyExercises');
         const permits = selection.includes('permits') ? visible.filter(item => item.layer === 'permits').length : 0;
         const weatherId = 'hv-weather-' + vessel.id;
-        return <VesselWeatherProvider key={vessel.id} client={client} viewer={viewer} vessel={vessel} preview={!!preview}>
+        return <VesselWeatherProvider key={vessel.id} client={client} viewer={viewer} vessel={vessel} fleet={fleet} preview={!!preview}>
           <div className="hv-tile">
             <button type="button" className="hv-vessel" onClick={() => open({ id: vessel.id })}
               aria-describedby={weatherId}

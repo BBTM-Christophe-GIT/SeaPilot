@@ -91,6 +91,13 @@ Plusieurs entrées partageant le même point source partagent un point bleu dont
 
 ### Association au catalogue Projets
 
+SeaPilot - beta utilise un index local de ces mêmes points pour les ports
+d’arrivée des DPR. Après une modification de ces données, du catalogue ou de
+la résolution des noms, exécuter `pnpm exec node scripts/prepare-dpr-ports.mjs`
+depuis la racine pour régénérer `dprPortLocations.json`. Le test
+`dprPorts.test.ts` contrôle que chaque correspondance reste identique à la carte.
+Les libellés ambigus et les ports sans coordonnées sont exclus.
+
 Le modèle importe directement **`PROJECT_PORTS`** ; il ne maintient pas une liste
 séparée de grands ports. Chaque entrée conserve son objet, ses codes, sa commune,
 ses éventuels rattachements et son libellé `formatProjectPort`. Seules des identités

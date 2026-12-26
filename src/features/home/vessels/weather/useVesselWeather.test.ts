@@ -22,34 +22,24 @@ const forecast: SeaOperationWaypointWeather = {
   waves: { component: 'swell', time: now, heightMeters: .75, periodSeconds: 9, directionDegrees: 110 }, wavesMessage: '',
   attribution: 'Open-Meteo', sourceUrl: 'https://open-meteo.com/en/docs/marine-weather-api',
 };
-const draft = {
-  decision: 'GO', vessel: { id: '8', etd: '2026-12-25T22:00', eta: '2026-12-26T15:00' },
-  waypoints: [
-    { number: '1', latitude: '49', longitude: '0', eta: '22:10' },
-    { number: '2', latitude: '49° 45′ N', longitude: '001° 30′ W', eta: '10:55', weather: { fetchedAt: '2026-12-25' } },
-    { number: '3', latitude: '50', longitude: '0', eta: '13:00' },
-  ],
-};
+const arrival = { vessel_id: 8, report_date: '2026-12-24', port_name: 'Port du Havre' };
+const port = { source: 'dpr', label: arrival.port_name, latitude: 49.486858, longitude: 0.115342, reportDate: arrival.report_date };
 
-function fixture(records = [{ status: 'signed', draft, superseded_by_id: null as string | null }]) {
-  const requests: URL[] = [];
+function fixture(records = [arrival]) {
+  const requests: number[][] = [];
   const client = createClient('https://example.test', 'local-fixture', {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: async (url, init) => {
       const request = new URL(String(url));
-      requests.push(request);
-      if (request.pathname === '/rest/v1/rpc/sea_operation_detail') return Response.json(records[JSON.parse(String(init?.body)).p_id]);
-      if (request.pathname === '/rest/v1/rpc/sea_operations_overview') return Response.json({ vessels: [vessel], records });
-      if (request.pathname === '/rest/v1/sea_operations') return Response.json(records.map(({ draft }, index) => ({
-        id: String(index), departure: draft.vessel.etd, arrival: draft.vessel.eta,
-      })));
-      throw new Error('Lecture inattendue');
+      if (request.pathname !== '/rest/v1/rpc/home_vessel_dpr_arrivals') throw new Error('Lecture inattendue');
+      requests.push(JSON.parse(String(init?.body)).p_vessel_ids);
+      return Response.json(records);
     } },
   });
   return { client, requests };
 }
 
-describe('Météo à la dernière position prévue du navire', () => {
+describe('Météo au centre de P144 ou au dernier port DPR', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(now));
@@ -84,31 +74,38 @@ describe('Météo à la dernière position prévue du navire', () => {
     expect(requests).toHaveLength(0);
   });
 
-  it.each([captain, sailor])('uses the last elapsed waypoint and current forecast for $roles', async viewer => {
+  it.each([captain, sailor])('uses the last reported port and current forecast for $roles', async viewer => {
     const { client, requests } = fixture();
     const { result } = renderHook(() => useVesselWeather(client, vessel, viewer, false));
     await waitFor(() => expect(result.current.status).toBe('ready'));
-    expect(Object.fromEntries(requests[0].searchParams)).toMatchObject({
-      vessel_id: 'eq.8', status: 'eq.signed', 'draft->>decision': 'eq.GO',
-    });
-    expect(result.current.position).toEqual({ latitude: 49.75, longitude: -1.5, at: '2026-12-26T09:55:00.000Z', label: 'WP 2' });
+    expect(requests).toEqual([[8]]);
+    expect(result.current.position).toEqual(port);
     expect(fetchForecast).toHaveBeenCalledWith(client, {
-      latitude: 49.75, longitude: -1.5, pointId: 'vessel-8', projectId: '',
+      latitude: port.latitude, longitude: port.longitude, pointId: 'vessel-8', projectId: '',
       transit: { date: '2026-12-26', vesselId: '8' }, eta: '2026-12-26T11:05',
     }, expect.objectContaining({ preview: false }));
     expect(result.current.forecast).toEqual(forecast);
-    expect(requests).toHaveLength(2);
   });
 
-  it('refuses unauthorized, missing, superseded, NO GO and unconfirmed routes', async () => {
-    const { client, requests } = fixture([
-      { status: 'signed', draft, superseded_by_id: 'new' },
-      { status: 'draft', draft, superseded_by_id: null },
-      { status: 'signed', draft: { ...draft, decision: 'NO_GO' }, superseded_by_id: null },
-      { status: 'signed', draft: { ...draft, vessel: { ...draft.vessel, id: '9' } }, superseded_by_id: null },
-      { status: 'signed', draft: { ...draft, waypoints: draft.waypoints.slice(-1) }, superseded_by_id: null },
-    ]);
-    const disabled: ManagerHomeViewer = { ...sailor, moduleKeys: [] };
+  it('shares one scoped port lookup, excludes GOURY and exposes positions before receiving forecasts', async () => {
+    const { client, requests } = fixture([arrival, { ...arrival, vessel_id: 3, port_name: 'Port de Cherbourg' }]);
+    const fleet = [vessel, { ...vessel, name: 'SUROIT', id: 3 }, { ...vessel, name: 'GOURY', id: 1 },
+      { ...vessel, name: 'KROKDUR', id: 4, crew: [] }];
+    const complete: Array<(value: SeaOperationWaypointWeather) => void> = [];
+    fetchForecast.mockImplementation(() => new Promise(resolve => complete.push(resolve)));
+    const a = renderHook(() => useVesselWeather(client, fleet[0], captain, false, fleet));
+    const b = renderHook(() => useVesselWeather(client, fleet[1], captain, false, fleet));
+    await waitFor(() => expect(fetchForecast).toHaveBeenCalledTimes(2));
+    expect(requests).toEqual([[8, 3]]);
+    expect(a.result.current).toMatchObject({ status: 'loading', position: port });
+    expect(b.result.current.position).toMatchObject({ label: 'Port de Cherbourg', latitude: 49.646288 });
+    await act(async () => { complete.forEach(resolve => resolve(forecast)); });
+    expect(b.result.current.status).toBe('ready');
+  });
+
+  it('ignores unauthorized DPR reads, other vessels and unlocatable ports', async () => {
+    const { client, requests } = fixture([{ ...arrival, vessel_id: 2 }, { ...arrival, port_name: 'Site indéterminé' }]);
+    const disabled: ManagerHomeViewer = { ...sailor, moduleKeys: ['seaOperations'] };
     const { result, rerender } = renderHook((viewer: ManagerHomeViewer) => useVesselWeather(client, vessel, viewer, false),
       { initialProps: disabled });
     expect(result.current.status).toBe('hidden');
@@ -120,25 +117,21 @@ describe('Météo à la dernière position prévue du navire', () => {
     expect(fetchForecast).not.toHaveBeenCalled();
   });
 
-  it('chooses by elapsed waypoint time across overlapping voyages and skips unnecessary details', async () => {
-    const crossing = { ...draft, vessel: { ...draft.vessel, eta: '2026-12-26T14:00' },
-      waypoints: [{ ...draft.waypoints[1], number: '3', eta: '2026-12-26T11:01' }] };
-    const { client, requests } = fixture([draft, crossing, { ...draft, vessel: { ...draft.vessel, eta: '2026-12-26T08:00' } }]
-      .map(payload => ({ status: 'signed', draft: payload, superseded_by_id: null })));
+  it('does not infer an arrival for a vessel without a port', async () => {
+    const { client } = fixture([]);
     const { result } = renderHook(() => useVesselWeather(client, vessel, { roles: ['armement'], personId: null }, false));
-    await waitFor(() => expect(result.current.status).toBe('ready'));
-    expect(result.current.position).toMatchObject({ label: 'WP 3', at: '2026-12-26T10:01:00.000Z' });
-    expect(requests).toHaveLength(3);
-    expect(fetchForecast).toHaveBeenCalledOnce();
+    await waitFor(() => expect(result.current.status).toBe('no-position'));
+    expect(result.current.position).toBeUndefined();
+    expect(fetchForecast).not.toHaveBeenCalled();
   });
 
-  it('keeps the operation position when the provider fails, retries and clears it on a change of access', async () => {
+  it('keeps the DPR position when the provider fails, retries and clears it on a change of access', async () => {
     const { client } = fixture();
     fetchForecast.mockRejectedValueOnce(new Error('Unreachable'));
     const { result, rerender } = renderHook((viewer: ManagerHomeViewer) => useVesselWeather(client, vessel, viewer, false),
       { initialProps: captain });
     await waitFor(() => expect(result.current.status).toBe('unavailable'));
-    expect(result.current.position?.label).toBe('WP 2');
+    expect(result.current.position?.label).toBe(arrival.port_name);
     act(() => result.current.refresh());
     await waitFor(() => expect(result.current.status).toBe('ready'));
     const signal = fetchForecast.mock.calls[1][2]?.signal;
@@ -148,11 +141,4 @@ describe('Météo à la dernière position prévue du navire', () => {
     expect(result.current.forecast).toBeUndefined();
   });
 
-  it('matches the fictional vessel catalogue by name only in preview', async () => {
-    const { client, requests } = fixture();
-    const { result } = renderHook(() => useVesselWeather(client, { ...vessel, id: 1 }, sailor, true));
-    await waitFor(() => expect(result.current.status).toBe('ready'));
-    expect(requests.map(request => request.pathname)).toEqual(['/rest/v1/rpc/sea_operations_overview']);
-    expect(fetchForecast.mock.calls[0][2]?.preview).toBe(true);
-  });
 });

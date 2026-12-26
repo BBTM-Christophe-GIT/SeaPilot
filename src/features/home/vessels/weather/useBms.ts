@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { bmsZones } from './bmsZones';
-import type { BmsZone } from './bmsCatalog';
+import { bmsZones, portBmsZones, type VesselZone } from './bmsZones';
 import type { VesselWeather } from './useVesselWeather';
 
 interface Bulletin {
@@ -11,7 +10,7 @@ interface Bulletin {
   text: string;
 }
 interface Report { zone: string; checkedAt: string; bulletin: Bulletin | null }
-type Reading = { zone: BmsZone; report?: Report | null };
+type Reading = { zone: VesselZone; report?: Report | null };
 const minute = 60_000;
 const shared = new Map<string, { until: number; promise: Promise<Report> }>();
 
@@ -34,7 +33,7 @@ async function fetchReport(id: string) {
 
 // One public request per zone across all tiles, including simultaneous reads.
 // A failed or expired reading must never be treated as an all-clear.
-async function read(zone: BmsZone): Promise<Reading> {
+async function read(zone: VesselZone): Promise<Reading> {
   const now = Date.now();
   let item = shared.get(zone.id);
   if (!item || item.until <= now) {
@@ -53,8 +52,10 @@ async function read(zone: BmsZone): Promise<Reading> {
 
 export function useBms(position: VesselWeather['position']) {
   const lat = position?.latitude, lon = position?.longitude;
-  const zones = useMemo(() => lat == null || lon == null ? [] : bmsZones(lat, lon), [lat, lon]);
-  const [snapshot, setSnapshot] = useState<{ zones: BmsZone[]; readings: Reading[] }>();
+  const port = position?.source === 'dpr';
+  const zones = useMemo<VesselZone[]>(() => lat == null || lon == null ? []
+    : port ? portBmsZones(lat, lon) : bmsZones(lat, lon), [lat, lon, port]);
+  const [snapshot, setSnapshot] = useState<{ zones: VesselZone[]; readings: Reading[] }>();
   useEffect(() => {
     if (!zones.length) return;
     let active = true;

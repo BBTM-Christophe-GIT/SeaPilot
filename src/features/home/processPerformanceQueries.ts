@@ -114,6 +114,7 @@ interface PerformanceSnapshot {
   revision: number;
   context: Promise<SnapshotContext>;
   base: Promise<BaseSnapshot | null>;
+  vesselBase: Promise<BaseSnapshot | null>;
   catalogue?: Promise<ProcessPerformanceAsset[]>;
   entityProcesses: Map<number, Promise<ProcessPerformance[]>>;
   loadedEntities: Map<number, ProcessPerformance[]>;
@@ -137,9 +138,27 @@ function buildSnapshotProcesses(base: BaseSnapshot, scope: ProcessPerformanceSco
   return [...core, ...registers].map((process) => ({ ...process, scopeLabel: scope.label }));
 }
 
-async function loadBaseSnapshot(client: SupabaseClient, context: SnapshotContext, registerCache: RegisterPerformanceCache): Promise<BaseSnapshot | null> {
-  const { moduleKeys, office, scope, roles, today } = context;
-  if (!moduleKeys.length) return null;
+// VesselCard obtains crew, purchase, certificate and SMS deadlines from the
+// manager dashboard. Only audits and register tasks are located by the radar.
+const vesselModules: ModuleKey[] = ['internalAudits', 'chemicals', 'emergencyExercises', 'lsa', 'pharmacy', 'lifting'];
+
+async function loadVesselSources(client: SupabaseClient, context: SnapshotContext, registerCache: RegisterPerformanceCache) {
+  const { moduleKeys, office, scope, today } = context;
+  const audits = moduleKeys.includes('internalAudits');
+  const [auditResult, registers, annualAuditVesselIds] = await Promise.all([
+    audits ? loadAudits(client, office, scope.vesselIds, scope.vesselNames).catch(() => ({ auditSites: null, audits: null, findings: null })) : Promise.resolve({ auditSites: [], audits: [], findings: [] }),
+    loadRegisterPerformance(client, moduleKeys, scope, today, registerCache),
+    // A site may be readable through a single finding. Only the vessel read window
+    // guarantees access to the whole campaign. Resolve it once per snapshot.
+    !office && audits && scope.vesselIds.length
+      ? fetchAssignedVesselReadScope(client).catch(() => [])
+      : office ? undefined : [],
+  ]);
+  return { auditResult, registers, annualAuditVesselIds };
+}
+
+async function loadBaseSnapshot(client: SupabaseClient, context: SnapshotContext, vesselSources: ReturnType<typeof loadVesselSources>): Promise<BaseSnapshot> {
+  const { moduleKeys, office, scope, roles } = context;
   const has = (key: ModuleKey) => moduleKeys.includes(key);
   const hr = has('humanResources');
   // Non-sensitive projections can start immediately. Hidden HR surfaces wait for their visibility rules.
@@ -165,15 +184,9 @@ async function loadBaseSnapshot(client: SupabaseClient, context: SnapshotContext
       office ? {} : { ids: { column: 'vessel_name', values: scope.vesselNames } }) : skip(),
   };
   const keys = Object.keys(tasks) as Array<keyof typeof tasks>;
-  const [results, auditResult, registers, rules, annualAuditVesselIds] = await Promise.all([
+  const [results, { auditResult, registers, annualAuditVesselIds }, rules] = await Promise.all([
     Promise.allSettled(keys.map((key) => tasks[key])),
-    has('internalAudits') ? loadAudits(client, office, scope.vesselIds, scope.vesselNames).catch(() => ({ auditSites: null, audits: null, findings: null })) : Promise.resolve({ auditSites: [], audits: [], findings: [] }),
-    loadRegisterPerformance(client, moduleKeys, scope, today, registerCache), rulesPromise,
-    // A site may be readable through a single finding. Only the vessel read window
-    // guarantees access to the whole campaign. Resolve it once per snapshot.
-    !office && has('internalAudits') && scope.vesselIds.length
-      ? fetchAssignedVesselReadScope(client).catch(() => [])
-      : office ? undefined : [],
+    vesselSources, rulesPromise,
   ]);
   const raw = { ...Object.fromEntries(keys.map((key, index) => {
     const result = results[index];
@@ -200,17 +213,30 @@ function createSnapshot(client: SupabaseClient, roles: RoleKey[], personId: numb
       };
     });
   const registerCache = createRegisterPerformanceCache();
+  // Both projections share the exact same grants, membership, audited sites
+  // and register reads. Opening the fleet alone never starts the full radar.
+  let vesselSources: ReturnType<typeof loadVesselSources> | undefined;
+  const load = (vesselsOnly: boolean) => context.then(value => {
+    const selected = vesselsOnly ? { ...value, moduleKeys: value.moduleKeys.filter(key => vesselModules.includes(key)) } : value;
+    if (!selected.moduleKeys.length) return null;
+    vesselSources ??= loadVesselSources(client, selected, registerCache);
+    return loadBaseSnapshot(client, selected, vesselSources);
+  });
+  let base: PerformanceSnapshot['base'] | undefined;
+  let vesselBase: PerformanceSnapshot['vesselBase'] | undefined;
   return { readAt: new Date().toISOString(), revision: homeReadRevision(client), context, registerCache,
-    base: context.then((value) => loadBaseSnapshot(client, value, registerCache)),
+    get base() { return base ??= load(false); },
+    get vesselBase() { return vesselBase ??= load(true); },
     entityProcesses: new Map(), loadedEntities: new Map(),
   };
 }
 
-function snapshotFor(client: SupabaseClient, roles: RoleKey[], personId: number | null, moduleKeys: ModuleKey[] | undefined, today: string): PerformanceSnapshot {
+function snapshotFor(client: SupabaseClient, roles: RoleKey[], personId: number | null, moduleKeys: ModuleKey[] | undefined, today: string, vesselsOnly = false): PerformanceSnapshot {
   const key = homeReadContext('process-performance', roles, personId, moduleKeys, today);
   const snapshot = cachedHomeRead(client, key, () => createSnapshot(client, roles, personId, moduleKeys, today));
   // Errors and partial snapshots can be retried immediately; they never poison the short cache.
-  void snapshot.base.then((base) => {
+  const pending = vesselsOnly ? snapshot.vesselBase : snapshot.base;
+  void pending.then((base) => {
     if (base?.processes.some((process) => process.unavailableSources.length)) discardHomeRead(client, key, snapshot);
   }, () => discardHomeRead(client, key, snapshot));
   return snapshot;
@@ -249,6 +275,14 @@ export async function fetchProcessPerformance(client: SupabaseClient, roles: Rol
   if (!roles.length || authorizedModuleKeys?.length === 0) return [];
   const snapshot = snapshotFor(client, roles, personId, authorizedModuleKeys, today);
   const base = await snapshot.base;
+  assertHomeReadRevision(client, snapshot.revision);
+  return base?.processes || [];
+}
+
+export async function fetchVesselProcesses(client: SupabaseClient, roles: RoleKey[], today = performanceToday(), personId: number | null = null, authorizedModuleKeys?: ModuleKey[]): Promise<ProcessPerformance[]> {
+  if (!roles.length || (authorizedModuleKeys && !authorizedModuleKeys.some(key => vesselModules.includes(key)))) return [];
+  const snapshot = snapshotFor(client, roles, personId, authorizedModuleKeys, today, true);
+  const base = await snapshot.vesselBase;
   assertHomeReadRevision(client, snapshot.revision);
   return base?.processes || [];
 }

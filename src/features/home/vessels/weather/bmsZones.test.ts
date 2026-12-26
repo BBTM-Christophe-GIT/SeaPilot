@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { BMS_ZONES } from './bmsCatalog';
 import geometry from './bmsGeometry.json';
-import { bmsZones } from './bmsZones';
+import { bmsZones, portBmsZones } from './bmsZones';
+import { dprPortPosition } from './dprPorts';
 
 it('conserve les bulletins côte et large pour GOURY au centre du parc de Dieppe – Le Tréport', () => {
   expect(bmsZones(50.149727, 1.128467)).toEqual([
@@ -11,6 +12,24 @@ it('conserve les bulletins côte et large pour GOURY au centre du parc de Dieppe
     },
     { id: 'BMSLARGE-02-04', name: 'Antifer', path: '/meteo-marine/large/antifer/BMSLARGE-02-04' },
   ]);
+});
+
+it.each([
+  ['Port de Cherbourg', ['BMSCOTE-01-02', 'BMSLARGE-02-04']],
+  ['Port de Caen-Ouistreham', ['BMSCOTE-01-02', 'BMSLARGE-02-04']],
+  ['Port du Havre', ['BMSCOTE-01-02', 'BMSLARGE-02-04']],
+  ['Port de Brest', ['BMSCOTE-01-03', 'BMSLARGE-01-03']],
+] as const)('rattache le port au secteur côtier proche et au large (%s)', (name, expected) => {
+  const { latitude, longitude } = dprPortPosition(name)!;
+  expect(bmsZones(latitude, longitude)).toEqual([]);
+  const zones = portBmsZones(latitude, longitude);
+  expect(zones.map(item => item.id)).toEqual(expected);
+  expect(zones.every(item => item.nearby)).toBe(true);
+});
+
+it('conserve les correspondances directes et refuse les ports trop loin en amont', () => {
+  expect(portBmsZones(50.149727, 1.128467)).toEqual(bmsZones(50.149727, 1.128467));
+  expect(portBmsZones(49.44, 1.10)).toEqual([]);
 });
 
 it.each([

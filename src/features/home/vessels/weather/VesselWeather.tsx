@@ -37,8 +37,9 @@ export function MarineWeather({ status, position, forecast, refresh, tileId }: R
   const shown = hs ?? swell;
   const sky = skyCondition(forecast?.sky?.symbol);
   const windy = force != null && force >= 5;
-  const place = position && ('at' in position ? 'Point GO prévu le ' + display(position.at) : position.label);
-  const message = status === 'no-position' ? 'Aucun point de route GO disponible'
+  const place = position?.source === 'dpr'
+    ? position.label + ' · DPR du ' + position.reportDate.split('-').reverse().join('/') : position?.label;
+  const message = status === 'no-position' ? 'Aucun port d’arrivée DPR localisable'
     : status === 'loading' ? 'Lecture de la météo…' : 'Météo indisponible';
   const backdrop = ready && <MarineBackdrop kind={sky?.kind} night={sky?.night} windy={windy} />;
   const values = <>
@@ -54,7 +55,7 @@ export function MarineWeather({ status, position, forecast, refresh, tileId }: R
       title={ready ? [sky?.label, windy && 'Venteux', validAt && display(validAt), place].filter(Boolean).join(' · ') : message}>
       {ready ? <><span className="hv-weather-description">{description}</span>
         {sky && <span className="hv-tile-sky" aria-hidden="true">{sky.label}</span>}{values}</>
-        : status === 'no-position' ? 'Sans point GO' : message}
+        : status === 'no-position' ? 'Sans port DPR' : message}
     </span>
   </>;
   return <>
@@ -78,11 +79,11 @@ export function MarineWeather({ status, position, forecast, refresh, tileId }: R
           <BmsCoverage />
           <strong>Météo marine · heure de Paris</strong>
           {position && <>
-            {'at' in position ? <>
-              <span>Point prévu · GO/NO GO · {position.label} · {display(position.at)}</span>
-              <small>Position prévue sur la route validée. La position réelle peut différer.</small>
+            {position.source === 'dpr' ? <>
+              <span>{place}</span>
+              <small>Dernier port d’arrivée renseigné dans un DPR validé. La position actuelle peut différer.</small>
             </> : <>
-              <span>Parc éolien de Dieppe – Le Tréport</span>
+              <span>P144 · Parc éolien de Dieppe – Le Tréport</span>
               <small>{position.source === 'project' ? 'Centre de la zone de travaux du projet' : 'Centre de référence de la zone de travaux'}</small>
             </>}
             <span>{formatSeaPosition(position)}</span>
@@ -112,10 +113,10 @@ export function MarineWeather({ status, position, forecast, refresh, tileId }: R
 // authorized forecast, timer and manual refresh for this vessel.
 const WeatherContext = createContext<Reading | null>(null);
 
-export function VesselWeatherProvider({ client, viewer, vessel, preview, children }: {
-  client: SupabaseClient; viewer: ManagerHomeViewer; vessel: HomeVessel; preview: boolean; children: ReactNode;
+export function VesselWeatherProvider({ client, viewer, vessel, fleet, preview, children }: {
+  client: SupabaseClient; viewer: ManagerHomeViewer; vessel: HomeVessel; fleet?: HomeVessel[]; preview: boolean; children: ReactNode;
 }) {
-  const reading = useVesselWeather(client, vessel, viewer, preview);
+  const reading = useVesselWeather(client, vessel, viewer, preview, fleet);
   return <WeatherContext.Provider value={reading}>
     <BmsProvider position={reading.status === 'hidden' ? undefined : reading.position} loading={reading.status === 'loading'}>
       {children}

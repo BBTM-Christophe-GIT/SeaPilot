@@ -2862,6 +2862,18 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
       && (!Array.isArray(args.p_person_ids) || args.p_person_ids.includes(row.person_id)));
     return createPreviewQuery({ data, error: null });
   }
+  if (functionName === 'home_vessel_dpr_arrivals') {
+    // Isolated demonstration of the dashboard RPC, using its own vessel IDs.
+    const ports: Record<string, string> = {
+      LANDEMER: 'Port du Havre', 'LE ROZEL': 'Port de Brest', SUROIT: 'Port de Cherbourg',
+      'HIRONDELLE DE LA MANCHE': 'Port de Caen-Ouistreham',
+    };
+    const data = PREVIEW_CERTIFICATE_VESSELS.filter(row => ports[row.name] && Array.isArray(args.p_vessel_ids)
+      && args.p_vessel_ids.includes(row.id)).map(row => ({
+      vessel_id: row.id, port_name: ports[row.name], report_date: '2026-09-12',
+    }));
+    return createPreviewQuery({ data, error: null });
+  }
   if (functionName === 'home_vessel_roster') {
     // Isolated four-person duty example for the GOURY scene.
     const duties = new Map([[9301, 'Capitaine'], [9302, '2nd Capitaine'], [9303, 'Chef mécanicien'], [9304, 'Matelot']]);

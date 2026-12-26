@@ -9,7 +9,7 @@ import type { VesselWeather as Reading } from './useVesselWeather';
 vi.mock('../../../seaOperations/seaOperationWeatherQueries', () => ({ fetchSeaOperationWaypointWeather: vi.fn() }));
 
 const time = '2026-12-26T14:00:00Z';
-const position = { latitude: 49.75, longitude: -1.6, at: '2026-12-23T12:00:00Z', label: 'WP 2' };
+const position = { latitude: 49.646288, longitude: -1.616874, source: 'dpr' as const, reportDate: '2026-12-23', label: 'Port de Cherbourg' };
 const forecast: NonNullable<Reading['forecast']> = {
   ...position, pointId: 'vessel-1', etaUtc: time, fetchedAt: time,
   wind: { time, speedKnots: 18, directionDegrees: 225, gustKnots: null }, windMessage: '',
@@ -47,7 +47,7 @@ it('partage le ciel et les mesures de la vignette avec le navire ouvert et révo
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
-it('distinguishes total Hs from swell and shows wind origin, force and the scheduled position', () => {
+it('distinguishes total Hs from swell and shows wind origin, force and the last reported port', () => {
   const refresh = vi.fn();
   const { container } = render(<MarineWeather status="ready" position={position} forecast={forecast} refresh={refresh} />);
   const bar = container.querySelector('summary')!;
@@ -55,11 +55,11 @@ it('distinguishes total Hs from swell and shows wind origin, force and the sched
   expect(bar).not.toHaveTextContent('1,13 m');
   expect(bar).toHaveTextContent('18 nd · 5 Bft');
   expect(bar).toHaveTextContent('SO 225°');
-  expect(bar).toHaveTextContent('Venteux · 15:00 · Point GO prévu le 23/12/2026 13:00');
+  expect(bar).toHaveTextContent('Venteux · 15:00 · Port de Cherbourg · DPR du 23/12/2026');
   expect(container.querySelector('.hv-marine')).toHaveAttribute('data-windy', 'true');
   expect(container.querySelector('.hv-marine')).not.toHaveAttribute('data-sky');
   fireEvent.click(bar);
-  expect(screen.getByText(/Point prévu.*WP 2.*23\/12\/2026/)).toBeVisible();
+  expect(screen.getByText(/Dernier port d’arrivée renseigné/)).toBeVisible();
   expect(screen.getByText(/Hs houle · 1,13 m/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Actualiser' }));
   expect(refresh).toHaveBeenCalledOnce();
@@ -98,7 +98,7 @@ it('preserves zero, labels swell-only coverage and clears stale weather when no 
   expect(container.querySelector('summary')).toHaveTextContent('0 nd · 0 Bft');
   rerender(<MarineWeather status="no-position" refresh={vi.fn()} />);
   expect(container.querySelector('.hv-marine')).toBeNull();
-  expect(container.querySelector('summary')).toHaveTextContent('Aucun point de route GO disponible');
+  expect(container.querySelector('summary')).toHaveTextContent('Aucun port d’arrivée DPR localisable');
   rerender(<MarineWeather status="hidden" refresh={vi.fn()} />);
   expect(container).toBeEmptyDOMElement();
 });

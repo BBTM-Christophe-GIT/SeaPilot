@@ -52,6 +52,19 @@ begin
     from generate_series(1, 1300);
   insert into public.dpr_daily_metrics(company_id, dpr_id, fuel_consumed_liters)
     select report.company_id, report.id, 1 from public.dpr_reports report where report.company_id = company;
+  update public.dpr_reports r set status = 'validated', dpr_number = 40000 + r.id,
+    submitted_by = actor, submitted_at = now(), validated_by = actor, validated_at = now()
+  where r.id in (select id from dpr_scope_reports where label in ('assigned-colleague','hidden-colleague'));
+  insert into public.dpr_port_calls(company_id, dpr_id, port_name, arrival_at, departure_at)
+    select company, s.id, f.name, f.arrival, f.departure
+    from dpr_scope_reports s cross join (values
+      ('Brest', now() - interval '20 hours', null::timestamptz),
+      ('Le Havre', now() - interval '5 hours', null),
+      ('Port futur', now() + interval '2 days', null),
+      ('Départ seul', null, now()),
+      (' ', now() - interval '1 hour', null)
+    ) f(name, arrival, departure)
+    where s.label in ('assigned-colleague','hidden-colleague');
 end $$;
 
 set local role authenticated;
@@ -63,6 +76,8 @@ declare fixture_label text; report_id bigint; allowed bigint[]; saved public.dpr
 begin
   assert (select count(*) from public.dpr_reports) = 1306, 'Marin dashboard lost ownership, vessel grace or dated Captain visibility';
   assert (select count(*) from public.dpr_daily_metrics) = 1306, 'Child scope differs from the visible report scope';
+  assert (select array_agg(port_name) from public.home_vessel_dpr_arrivals(array(select id from dpr_scope_ships))) = array['Le Havre'],
+    'Only the last eligible arrival on the visible vessel should be returned to Marin';
   allowed := public.dpr_manageable_report_ids();
   assert cardinality(allowed) = 2, 'Marin management must stay limited to a recent own report and the dated Captain report';
   foreach fixture_label in array array['own-recent', 'own-old', 'assigned-colleague', 'preparation-colleague', 'temporary-captain', 'outside-captain-date', 'hidden-colleague', 'foreign'] loop
@@ -82,6 +97,9 @@ end $$;
 select set_config('request.jwt.claim.sub', 'd9a00000-0000-4000-8000-000000000002', true);
 do $$ begin
   assert (select count(*) from public.dpr_reports) = 1308, 'Capitaine must retain company DPR history';
+  assert (select count(*) from public.home_vessel_dpr_arrivals(array(select id from dpr_scope_ships))) = 2,
+    'Capitaine retains the two visible arrival ports';
+  assert not exists(select 1 from public.home_vessel_dpr_arrivals('{}')), 'Empty fleet returned other vessels';
   assert cardinality(public.dpr_manageable_report_ids()) = 1308, 'Capitaine management scope narrowed';
   assert not exists(select 1 from public.dpr_reports where id = (select id from dpr_scope_reports where label = 'foreign')), 'Foreign company report leaked';
 end $$;
@@ -91,12 +109,14 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', 'd9a00000-0000-4000-8000-000000000001', true);
 do $$ begin
   assert not exists(select 1 from public.dpr_reports), 'Disabled DPR module still readable';
+  assert not exists(select 1 from public.home_vessel_dpr_arrivals(array(select id from dpr_scope_ships))), 'Disabled DPR module exposed a port';
   assert public.dpr_manageable_report_ids() = '{}'::bigint[], 'Disabled module still manageable';
 end $$;
 reset role;
 set local role anon;
 do $$ begin
   begin perform public.dpr_manageable_report_ids(); raise exception 'Anonymous RPC callable'; exception when insufficient_privilege then null; end;
+  begin perform public.home_vessel_dpr_arrivals('{}'); raise exception 'Anonymous arrivals callable'; exception when insufficient_privilege then null; end;
   begin perform private.dpr_report_access_scope(false); raise exception 'Anonymous private helper callable'; exception when insufficient_privilege then null; end;
 end $$;
 reset role;
