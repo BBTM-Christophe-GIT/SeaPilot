@@ -1,5 +1,6 @@
 -- Synthetic authenticated users. No role-switch UI and no production data.
 begin;
+set local time zone 'UTC';
 do $$
 declare
   tenant bigint;
@@ -20,6 +21,9 @@ declare
   people jsonb;
   ids bigint[];
   fix record;
+  observation jsonb := jsonb_build_object('mmsi', '228001001', 'provider', 'shiptrail',
+    'latitude', 49.891, 'longitude', 0.3, 'observed_at', statement_timestamp() - interval '1 minute');
+  invalid jsonb;
 begin
   if has_function_privilege('anon', 'public.home_vessel_roster()', 'execute')
       or has_function_privilege('anon', 'private.home_vessel_roster()', 'execute') then
@@ -31,6 +35,19 @@ begin
       or has_column_privilege('authenticated', 'sea_operation_private.vessel_positions', 'changed_by', 'insert,select')
       or has_column_privilege('authenticated', 'sea_operation_private.vessel_positions', 'changed_at', 'insert') then
     raise exception 'position history or observation metadata exposed';
+  end if;
+  if has_function_privilege('anon', 'public.sea_operation_vessel_positions_with_ais(bigint[])', 'execute')
+      or has_function_privilege('anon', 'sea_operation_private.visible_ais_vessels(bigint[])', 'execute')
+      or not (select relrowsecurity from pg_class where oid = 'sea_operation_private.ais_positions'::regclass)
+      or has_function_privilege('anon', 'public.fleet_ais_targets(text)', 'execute')
+      or has_function_privilege('anon', 'public.fleet_ais_store(text,jsonb)', 'execute')
+      or has_function_privilege('authenticated', 'public.fleet_ais_targets(text)', 'execute')
+      or has_function_privilege('authenticated', 'public.fleet_ais_store(text,jsonb)', 'execute')
+      or has_function_privilege('authenticated', 'sea_operation_private.ais_vessels(text)', 'execute')
+      or has_table_privilege('authenticated', 'sea_operation_private.ais_positions', 'insert,update,delete,truncate')
+      or has_any_column_privilege('authenticated', 'sea_operation_private.ais_positions', 'select,insert,update')
+      or has_any_column_privilege('anon', 'sea_operation_private.ais_positions', 'select,insert,update') then
+    raise exception 'AIS ingestion or target list exposed';
   end if;
   insert into public.companies(code, name) values ('roster-test', 'Home roster') returning id into tenant;
   insert into public.companies(code, name) values ('roster-outside', 'Other company') returning id into other_tenant;
@@ -59,6 +76,47 @@ begin
       (tenant, 'BR-71', 'HT8', true, 'vessel'), (tenant, 'Alias', 'br71', true, 'vessel')
     returning id
   ) select array_agg(id) into excluded_ships from excluded;
+  -- The company boundary, the active vessel filter and exact MMSI matching
+  -- all apply before contacting the provider, as well as when saving reports.
+  update public.vessels set mmsi = case
+    when id = main_ship then '228001001'
+    when id = empty_ship then ' 228001002 '
+    when id = foreign_ship then '228001003'
+    else (228100000 + id)::text end
+  where company_id in (tenant, other_tenant);
+  execute 'set local role service_role';
+  if (select array_agg(mmsi order by mmsi) from public.fleet_ais_targets('roster-test'))
+      is distinct from array['228001001','228001002'] or exists (select from public.fleet_ais_targets('unknown-code')) then
+    raise exception 'invalid polling scope';
+  end if;
+  for invalid in select value from jsonb_array_elements('[
+      {"latitude":0,"longitude":0}, {"latitude":91}, {"longitude":181}, {"latitude":"49.5"},
+      {"longitude":null}, {"mmsi":"228001003"}, {"mmsi":228001001}, {"provider":"other"},
+      {"observed_at":"2025-02-31T12:00:00Z"}, {"observed_at":"infinity"}]'::jsonb)
+    union all select jsonb_build_object('observed_at',statement_timestamp() + interval '61 seconds')
+    union all select jsonb_build_object('observed_at',statement_timestamp() - interval '7 days 1 second')
+  loop
+    if public.fleet_ais_store('roster-test', jsonb_build_array(observation || invalid)) <> 0 then
+      raise exception 'accepted invalid AIS report %', invalid;
+    end if;
+  end loop;
+  if public.fleet_ais_store('roster-test', jsonb_build_array(
+    observation || jsonb_build_object('observed_at', statement_timestamp() - interval '5 days'),
+    observation, observation || '{"latitude":"bad"}'::jsonb,
+    observation || jsonb_build_object('mmsi','228001002','provider','vesselfinder',
+      'observed_at', statement_timestamp() - interval '4 days'))) <> 2 then
+    raise exception 'valid AIS reports missing';
+  end if;
+  if public.fleet_ais_store('roster-test', jsonb_build_array(observation,
+    observation || jsonb_build_object('observed_at',statement_timestamp() - interval '1 day'))) <> 0 then
+    raise exception 'old or duplicate reports replaced current AIS';
+  end if;
+  if public.fleet_ais_store('roster-test', jsonb_build_array(observation ||
+      jsonb_build_object('observed_at',statement_timestamp(), 'latitude', 49.95))) <> 1
+      or public.fleet_ais_store('roster-outside', jsonb_build_array(observation || '{"mmsi":"228001003"}'::jsonb)) <> 1 then
+    raise exception 'missing new AIS report';
+  end if;
+  execute 'reset role';
   insert into public.people(company_id, user_id, first_name, last_name, function_label, active)
     values (tenant, sailor, 'Fixture', 'Sailor', 'Matelot', true) returning id into sailor_person;
   insert into public.people(company_id, user_id, first_name, last_name, function_label, active)
@@ -96,6 +154,14 @@ begin
       from public.sea_operation_vessel_positions(ids || excluded_ships || foreign_ship)
       where can_edit and version = 0 and latitude is null and longitude is null and changed_at is null;
     if ids is distinct from array[main_ship, empty_ship] then raise exception 'wrong initial position scope: %', ids; end if;
+    select array_agg(vessel_id order by vessel_id) into ids
+      from public.sea_operation_vessel_positions_with_ais(ids || excluded_ships || foreign_ship)
+      where can_edit and version = 0 and latitude is null and longitude is null and changed_at is null
+        and ((ais_provider = 'shiptrail' and ais_mmsi = '228001001' and ais_latitude = 49.95 and ais_longitude = 0.3)
+          or (ais_provider = 'vesselfinder' and ais_mmsi = '228001002' and ais_observed_at = statement_timestamp() - interval '4 days'));
+    if ids is distinct from array[main_ship, empty_ship] then
+      raise exception 'wrong office AIS scope or report';
+    end if;
     foreach excluded_ship in array excluded_ships loop
       begin
         perform public.home_vessel_equipment(excluded_ship, 'machinery');
@@ -144,6 +210,15 @@ begin
   if fix.vessel_id <> main_ship or not fix.can_edit or fix.latitude <> 49.5 or fix.longitude <> 0.1 or fix.version <> 1 then
     raise exception 'wrong sailor position or scope';
   end if;
+  select * into strict fix from public.sea_operation_vessel_positions_with_ais(array[main_ship, empty_ship, foreign_ship]);
+  if fix.vessel_id <> main_ship or fix.version <> 1 or fix.latitude <> 49.5 or fix.ais_mmsi is distinct from '228001001' then
+    raise exception 'wrong sailor AIS scope';
+  end if;
+  begin
+    perform mmsi from sea_operation_private.ais_positions;
+    raise exception 'direct cache read bypassed vessel scope';
+  exception when insufficient_privilege then null;
+  end;
   begin
     perform public.sea_operation_save_vessel_position(empty_ship, 50, 1, 0);
     raise exception 'unassigned position accepted';
@@ -173,6 +248,10 @@ begin
   if fix.vessel_id <> main_ship or not fix.can_edit or fix.latitude <> 50 or fix.longitude <> -1 or fix.version <> 2 then
     raise exception 'wrong captain position or scope';
   end if;
+  select * into strict fix from public.sea_operation_vessel_positions_with_ais(array[main_ship, empty_ship, foreign_ship]);
+  if fix.vessel_id <> main_ship or fix.version <> 2 or fix.ais_latitude is distinct from 49.95::double precision then
+    raise exception 'wrong captain AIS scope';
+  end if;
   begin
     perform public.sea_operation_save_vessel_position(main_ship, 49, 0, 1);
     raise exception 'stale change accepted';
@@ -186,6 +265,7 @@ begin
   perform set_config('request.jwt.claim.sub', unassigned::text, true);
   if exists(select from public.home_vessel_roster()) then raise exception 'past, future or cancelled assignment leaked'; end if;
   if exists(select from public.sea_operation_vessel_positions(array[main_ship, empty_ship]))
+    or exists(select from public.sea_operation_vessel_positions_with_ais(array[main_ship, empty_ship]))
     or exists(select from sea_operation_private.vessel_positions) then raise exception 'unassigned position leak'; end if;
   execute 'reset role';
   if (select count(*) from sea_operation_private.vessel_positions where vessel_id = main_ship) <> 3
@@ -197,6 +277,7 @@ begin
   perform set_config('request.jwt.claim.sub', captain::text, true);
   execute 'set local role authenticated';
   if exists(select from public.sea_operation_vessel_positions(array[main_ship]))
+    or exists(select from public.sea_operation_vessel_positions_with_ais(array[main_ship]))
     or exists(select from sea_operation_private.vessel_positions) then raise exception 'position visible after loss of module'; end if;
   begin
     perform public.sea_operation_save_vessel_position(main_ship, 50, 1, 3);
@@ -227,6 +308,7 @@ begin
   execute 'set local role authenticated';
   if exists(select from public.home_vessel_roster()) then raise exception 'crew visible at disembarkation'; end if;
   if exists(select from public.sea_operation_vessel_positions(array[main_ship]))
+    or exists(select from public.sea_operation_vessel_positions_with_ais(array[main_ship]))
     or exists(select from sea_operation_private.vessel_positions) then raise exception 'position leak at disembarkation'; end if;
   execute 'reset role';
 
@@ -234,6 +316,48 @@ begin
   perform set_config('request.jwt.claim.sub', captain::text, true);
   execute 'set local role authenticated';
   if exists(select from public.home_vessel_roster()) then raise exception 'home access revoked but roster still visible'; end if;
+  execute 'reset role';
+
+  -- The cache must stop matching immediately when the catalogue changes.
+  update public.vessels set mmsi = '228001001' where id = empty_ship;
+  execute 'set local role service_role';
+  if exists (select from public.fleet_ais_targets('roster-test'))
+      or public.fleet_ais_store('roster-test', jsonb_build_array(observation ||
+        jsonb_build_object('observed_at', statement_timestamp() + interval '1 second'))) <> 0 then
+    raise exception 'ambiguous radio identity accepted';
+  end if;
+  execute 'reset role';
+  perform set_config('request.jwt.claim.sub', '81830000-0000-4000-8000-000000000003', true);
+  execute 'set local role authenticated';
+  if exists (select from public.sea_operation_vessel_positions_with_ais(array[main_ship,empty_ship]) where ais_mmsi is not null)
+    then raise exception 'duplicate MMSI still visible'; end if;
+  execute 'reset role';
+  update public.vessels set mmsi = case when id = main_ship then '002280010' else '22800100X' end
+    where id in (main_ship,empty_ship);
+  execute 'set local role service_role';
+  if exists (select from public.fleet_ais_targets('roster-test')) then raise exception 'invalid polling MMSI'; end if;
+  execute 'reset role';
+  execute 'set local role authenticated';
+  if exists (select from public.sea_operation_vessel_positions_with_ais(array[main_ship,empty_ship]) where ais_mmsi is not null)
+    then raise exception 'invalid MMSI still visible'; end if;
+  execute 'reset role';
+  update public.vessels set mmsi = case when id = main_ship then '228001004' else '228001002' end
+    where id in (main_ship,empty_ship);
+  update sea_operation_private.ais_positions set observed_at = statement_timestamp() - interval '8 days' where vessel_id = empty_ship;
+  execute 'set local role authenticated';
+  if (select array_agg(ais_mmsi order by vessel_id) from public.sea_operation_vessel_positions_with_ais(array[main_ship, empty_ship])
+        where ais_latitude is null and ais_longitude is null and ais_observed_at is null and ais_provider is null)
+          is distinct from array['228001004','228001002'] then
+    raise exception 'active radio missing, old identity or expired report leaked';
+  end if;
+  execute 'reset role';
+  delete from sea_operation_private.ais_positions where vessel_id = empty_ship;
+  execute 'set local role authenticated';
+  select * into strict fix from public.sea_operation_vessel_positions_with_ais(array[empty_ship]);
+  if fix.ais_mmsi is distinct from '228001002' or fix.ais_observed_at is not null
+      or fix.ais_latitude is not null or fix.ais_longitude is not null or fix.ais_provider is not null then
+    raise exception 'the current MMSI must be visible even before the first observation';
+  end if;
   execute 'reset role';
 end $$;
 rollback;

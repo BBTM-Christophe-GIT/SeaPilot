@@ -3,10 +3,11 @@ import { clipLand, dimensions, routeMapFrame, type RouteMapPosition, type RouteM
 import coast from '../weather/bmsMapData.json';
 import geography from '../weather/vigilanceGeometry.json';
 import { seine } from './seine';
+import type { FleetSignal } from './fleetSignals';
 
 type Point = RouteMapPosition;
 type Box = Point & { width: number; height: number };
-export type Marker = SeaPosition & { id: number; name: string };
+export type Marker = SeaPosition & { id: number; name: string; signal?: FleetSignal };
 export type Frame = 'fleet' | 'france' | RouteMapViewport;
 
 export function fleetGeometry(width: number, height: number, frame: Frame, points: SeaPosition[]) {
@@ -102,7 +103,8 @@ export function fleetLabels(map: SeaOperationRouteMapGeometry, points: Marker[])
   const layout = new Map<number, Box>();
   const others = [...visible].sort((a, b) => b.name.length - a.name.length);
   for (const ship of others) {
-    const w = Math.min(width - 14, Math.max(116, ship.name.length * 7.6 + 42));
+    const minWidth = !ship.signal ? 116 : ship.signal.fresh ? 133 : 184;
+    const w = Math.min(width - 14, Math.max(minWidth, ship.name.length * 7.6 + 42));
     const h = 44;
     let box: Box | undefined;
     let best = Infinity;

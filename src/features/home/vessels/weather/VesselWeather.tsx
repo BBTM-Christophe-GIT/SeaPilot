@@ -8,6 +8,7 @@ import type { HomeVessel } from '../crew/roster';
 import { useVesselWeather, type VesselWeather as Reading } from './useVesselWeather';
 import type { FleetLocation } from '../map/useFleetPositions';
 import { MarineBackdrop, skyCondition } from './MarineBackdrop';
+import { beaufort } from './beaufort';
 import { BmsCoverage, BmsProvider } from './Bms';
 import { LocalWarning, LocalWarningDetails, useLocalVigilance } from './Vigilance';
 import './vesselWeather.css';
@@ -18,10 +19,6 @@ const hour = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', timeSt
 const knots = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
 const height = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const directions = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
-// Lower bounds in whole knots, https://weather.metoffice.gov.uk/guides/coast-and-sea/beaufort-scale
-function beaufort(speed: number) {
-  return [1, 4, 7, 11, 17, 22, 28, 34, 41, 48, 56, 64].filter(min => Math.round(speed) >= min).length;
-}
 
 export function MarineWeather({ status, position, forecast, refresh, tileId }: Reading & { tileId?: string }) {
   const info = useRef<HTMLDetailsElement>(null);

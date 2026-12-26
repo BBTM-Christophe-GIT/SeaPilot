@@ -5,6 +5,7 @@
   "outputDirectory": "dist",
   "functions": {
     "api/documents.ts": { "regions": ["cdg1"] },
+    "api/fleet-ais.ts": { "regions": ["cdg1"], "maxDuration": 45 },
     "api/marad-collection.ts": { "regions": ["cdg1"], "maxDuration": 280 },
     "api/planning-document-signature.ts": { "regions": ["cdg1"] },
     "api/regulatory-pdf.ts": { "regions": ["cdg1"], "maxDuration": 35 },
@@ -16,6 +17,7 @@
     "api/bms.ts": { "regions": ["cdg1"], "maxDuration": 35, "includeFiles": "node_modules/.pnpm/@sparticuz+chromium@*/node_modules/@sparticuz/chromium/bin/**" }
   },
   "crons": [
+    { "path": "/api/fleet-ais", "schedule": "*/5 * * * *" },
     { "path": "/api/sea-operation-weather-observations", "schedule": "30 9 * * *" },
     { "path": "/api/marad-collection", "schedule": "15 4 * * *" }
   ],

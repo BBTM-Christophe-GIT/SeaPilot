@@ -6,7 +6,7 @@ import { useFleetForecast } from './fleetForecast';
 const point = { date: '2026-12-26', latitude: 50.149727, longitude: 1.128467 };
 const days = [{ ...point, confidential: 'Ne pas transmettre' }, { ...point, date: '2026-12-27' }];
 const row = { date: point.date, time: point.date + 'T11:00:00Z', temperature: 8,
-  symbol: 'rain', direction: 0, windKnots: 17 };
+  symbol: 'rain', direction: 0, windKnots: 17, hsMeters: 1.5 };
 const reply = (results = [row]) => Response.json({ results });
 function fixture() {
   const session = { data: { session: { user: { id: 'alice' }, access_token: 'fixture' } } };
@@ -81,4 +81,12 @@ it('ne transforme pas une erreur du service en prévision et permet de réessaye
   const next = renderHook(() => useFleetForecast(client, 1, days, false));
   await waitFor(() => expect(next.result.current.status).toBe('ready'));
   expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it('préserve les données atmosphériques quand la hauteur manque ou est invalide', async () => {
+  const { client } = fixture();
+  vi.stubGlobal('fetch', vi.fn(async () => reply([{ ...row, hsMeters: -1 }])));
+  const { result } = renderHook(() => useFleetForecast(client, 1, [point], false));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  expect(result.current.byDate.get(point.date)).toEqual({ ...row, hsMeters: null });
 });
