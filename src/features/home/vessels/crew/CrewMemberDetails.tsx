@@ -1,9 +1,7 @@
 import { BadgeCheck, Clock3, TriangleAlert } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { UserAvatar } from '../../../../components/UserAvatar';
-import { canAccessModule } from '../../../permissions/moduleAccess';
 import type { ManagerHomeItem, ManagerHomeViewer } from '../../managerHomeData';
-import { performanceToday } from '../../processPerformance';
+import { crewAccess, type OpenCrewAction } from './crewAccess';
 import { crewMemberAlerts, type HomeCrewMember } from './roster';
 import './crew.css';
 
@@ -12,15 +10,11 @@ const stations = { bridge: 'Timonerie', aft: 'Plage arrière', engine: 'Salle de
 interface Props extends ManagerHomeViewer {
   member: HomeCrewMember;
   items: readonly ManagerHomeItem[];
+  onOpen: OpenCrewAction;
 }
 
-export function CrewMemberDetails({ member, roles, personId, moduleKeys, items }: Props) {
-  const office = roles.some(role => role === 'admin' || role === 'direction' || role === 'armement');
-  const self = member.personId === personId;
-  const captain = roles.includes('capitaine');
-  const allowed = (key: 'humanResources' | 'workingTime') => moduleKeys?.includes(key) ?? canAccessModule(roles, key);
-  const showHr = allowed('humanResources') && (self || office || (captain && member.canOpenHr));
-  const showHours = allowed('workingTime') && (self || office || (captain && member.canOpenHours));
+export function CrewMemberDetails({ member, items, onOpen, ...viewer }: Props) {
+  const { humanResources: showHr, workingTime: showHours } = crewAccess(member, viewer);
   const alerts = crewMemberAlerts(member, items).filter(item => item.group === 'humanResources' ? showHr : showHours);
   const initials = member.name.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
 
@@ -34,23 +28,24 @@ export function CrewMemberDetails({ member, roles, personId, moduleKeys, items }
         </div>
       </header>
       {showHours && (
-        <Link className="sp-button sp-button--primary" to={`/modules/workingTime?person=${member.personId}&date=${performanceToday()}`}>
-          <Clock3 size={17} aria-hidden="true" />Saisir le temps de travail
-        </Link>
+        <button type="button" className="sp-button sp-button--primary" onClick={() => onOpen(member, 'workingTime')}>
+          <Clock3 size={17} aria-hidden="true" />Suivi du temps de travail
+        </button>
       )}
       {showHr && (
-        <Link className="sp-button sp-button--secondary" to={`/modules/humanResources?person=${member.personId}`}>
-          <BadgeCheck size={17} aria-hidden="true" />Fiche RH et brevets
-        </Link>
+        <button type="button" className="sp-button sp-button--secondary" onClick={() => onOpen(member, 'humanResources')}>
+          <BadgeCheck size={17} aria-hidden="true" />Fiche RH
+        </button>
       )}
       {alerts.length > 0 ? (
         <ul aria-label="Alertes du marin">
           {alerts.map(alert => (
             <li key={alert.id}>
-              <Link to={alert.to} data-tone={alert.queueTone}>
+              <button type="button" data-tone={alert.queueTone}
+                onClick={() => onOpen(member, alert.group === 'workingTime' ? 'workingTime' : 'humanResources', alert.to)}>
                 <TriangleAlert size={16} aria-hidden="true" />
                 <div><strong>{alert.title}</strong><span>{alert.deadline}</span></div>
-              </Link>
+              </button>
             </li>
           ))}
         </ul>

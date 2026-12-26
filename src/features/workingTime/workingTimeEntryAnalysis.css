@@ -148,6 +148,12 @@
 .working-time-workflow .working-time-preview-graph-summary em { color: #9d2638; font-style: normal; font-weight: 700; }
 .working-time-workflow .working-time-preview-graph-summary > .working-time-preview-rule-alert { padding: 6px 10px; border-left: 3px solid #d43f55; color: #9d2638; background: #fff0f2; }
 @media (min-width: 1320px) { .working-time-workflow .working-time-register-detail:not(.is-monthly) { grid-template-columns: minmax(0, 1fr) 290px; } }
+.working-time-onboard { min-width: 0; }
+@media (max-width: 1050px) {
+  .working-time-onboard .working-time-register-detail { grid-template-columns: minmax(0, 1fr); }
+  .working-time-onboard .working-time-register-detail > .working-time-intervals { grid-row: 2; }
+  .working-time-onboard .working-time-register-detail > .working-time-signatures { grid-row: 3; }
+}
 @media (pointer: coarse) { .working-time-workflow .working-time-live-policy button { min-height: 44px; } }
 .working-time-workflow .working-time-timeline::after { content: none; }
 .working-time-workflow .working-time-timeline .working-time-end-hour { position: absolute; top: 6px; right: -13px; left: auto; color: #536b79; font-size: .56rem; font-weight: 750; }

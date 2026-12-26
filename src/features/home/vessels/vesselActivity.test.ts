@@ -5,7 +5,7 @@ import type { ProcessPerformance, ProcessPerformanceTask } from '../processPerfo
 import type { HomeVessel } from './crew/roster';
 import type { Incident } from './incidents/incidentQueries';
 import { searchVessel } from './searchVessel';
-import { activities, fetchOpenPermits, hasCabinet, illustration, visibleLayers, type ActivitySources, type OpenPermit } from './vesselActivity';
+import { activities, fetchOpenPermits, hasCabinet, illustration, visibleActivities, visibleLayers, type ActivitySources, type OpenPermit } from './vesselActivity';
 
 // Dedicated profile fixtures, independent of the admin demo. The mixed input
 // deliberately contains other watches and vessels to exercise the UI guards.
@@ -56,6 +56,18 @@ describe('Vessel activity permissions', () => {
     expect(people('humanResources')).toEqual(hr);
     expect(people('workingTime')).toEqual(hours);
     expect(visibleLayers(viewer).includes('medicalLogbook')).toBe(medical);
+  });
+
+  it.each([marin, capitaine, armement])('hides only working time by default for $roles and restores it with the crew filter', viewer => {
+    const all = activities(ship, viewer, { ...signals, items: crewItems });
+    const hours = all.filter(item => item.to.startsWith('/modules/workingTime'));
+    const defaults = visibleActivities(all, []);
+    expect(hours.length).toBeGreaterThan(0);
+    expect(defaults).toEqual(all.filter(item => !hours.includes(item)));
+    expect(defaults.some(item => item.layer === 'crew')).toBe(true);
+    expect(visibleActivities(all, ['crew'])).toEqual(all.filter(item => item.layer === 'crew'));
+    expect(visibleActivities(all, ['crew', 'accident'])).toEqual(expect.arrayContaining([...hours, expect.objectContaining({ id: incident.id })]));
+    expect(visibleActivities(all, [])).toEqual(defaults);
   });
 
   it('respects disabled modules even for crew with active day permissions', () => {

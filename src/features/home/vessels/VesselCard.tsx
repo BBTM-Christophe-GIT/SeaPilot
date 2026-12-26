@@ -3,13 +3,16 @@ import { AlertTriangle, ChevronLeft, ChevronRight, ClipboardCheck, Expand, ListF
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AppDialog } from '../../../components/AppDialog';
+import { fleetCatalogName } from '../../fleet/fleetDisplay';
 import { fetchManagerHomeDashboard, type ManagerHomeItem, type ManagerHomeViewer } from '../managerHomeData';
 import { useHomeMaintenance, type MaintenanceNotice } from '../homeMaintenance';
 import type { ProcessPerformance } from '../processPerformance';
 import { fetchProcessPerformance } from '../processPerformanceQueries';
+import { crewAccess } from './crew/crewAccess';
 import { fetchHomeVessels, type HomeVessel } from './crew/roster';
+import { useCrewActions } from './crew/useCrewActions';
 import { loadOpenIncidents, type Incident } from './incidents/incidentQueries';
-import { activities, allowed, fetchOpenPermits, illustration, layers, visibleLayers, type Layer, type OpenPermit } from './vesselActivity';
+import { activities, allowed, fetchOpenPermits, illustration, layers, visibleActivities, visibleLayers, type Layer, type OpenPermit } from './vesselActivity';
 import './vessels.css';
 
 const VesselWorkspace = lazy(() => import('./VesselWorkspace'));
@@ -52,6 +55,7 @@ export function ModuleFilters({ available, selected, onSelect }: Filters) {
 export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad }: Props) {
   // The parent keys this component on account, roles and grants, including a change to an empty list.
   const [viewer] = useState(() => ({ roles, personId, moduleKeys }));
+  const crewActions = useCrewActions(viewer);
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [maintenance, setMaintenance] = useState<MaintenanceNotice[]>([]);
   const [retry, setRetry] = useState(0);
@@ -112,7 +116,7 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
     vessel, all: activities(vessel, viewer, { ...snapshot, maintenance }),
   })) ?? [], [snapshot, maintenance, viewer]);
   const views = overview.map(({ vessel, all }) => ({
-    vessel, visible: selection.length ? all.filter(item => selection.includes(item.layer)) : all,
+    vessel, visible: visibleActivities(all, selection),
   }));
   const selected = views.find(view => view.vessel.id === vesselId);
   const title = roles.some(role => ['admin', 'armement', 'direction'].includes(role)) ? 'Flotte en 3D' : 'À bord';
@@ -131,21 +135,33 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
     {!!views.length && <div className="hv-fleet" ref={grid} style={{ gridTemplateColumns: 'repeat(' + columns + ', minmax(156px, 1fr))' }}>
       {views.map(({ vessel, visible }) => {
         const image = illustration(vessel.name);
+        const showRoster = fleetCatalogName(vessel.name) === 'GOURY' && vessel.crew.length > 0;
         const alarms = visible.filter(item => item.tone !== 'info');
         const permits = selection.includes('permits') ? visible.length - alarms.length : 0;
-        return <button key={vessel.id} type="button" className="hv-vessel" onClick={() => open(vessel.id)}
-          aria-label={'Ouvrir ' + vessel.name + ' en plein écran, ' + alarms.length + ' alertes' + (permits ? ', ' + permits + ' permis' : '')}>
-          <span className="hv-visual">
-            {image ? <img src={image} alt="" /> : <Ship size={48} />}
-            <Expand className="hv-expand" size={16} aria-hidden="true" />
-            <span className="hv-badges">
-              {!!alarms.length && <span className={'hv-count is-' + alarms[0].tone}><AlertTriangle size={13} />{alarms.length}</span>}
-              {permits > 0 && <span className="hv-count is-info"><ClipboardCheck size={13} />{permits}</span>}
+        return <div key={vessel.id} className="hv-tile">
+          <button type="button" className="hv-vessel" onClick={() => open(vessel.id)}
+            aria-label={'Ouvrir ' + vessel.name + ' en plein écran, ' + alarms.length + ' alertes' + (permits ? ', ' + permits + ' permis' : '')}>
+            <span className="hv-visual">
+              {image ? <img src={image} alt="" /> : <Ship size={48} />}
+              <Expand className="hv-expand" size={16} aria-hidden="true" />
+              <span className="hv-badges">
+                {!!alarms.length && <span className={'hv-count is-' + alarms[0].tone}><AlertTriangle size={13} />{alarms.length}</span>}
+                {permits > 0 && <span className="hv-count is-info"><ClipboardCheck size={13} />{permits}</span>}
+              </span>
             </span>
-          </span>
-          <strong>{vessel.name}</strong>
-          <small><Users size={13} />{vessel.crew.length} à bord</small>
-        </button>;
+            <strong>{vessel.name}</strong>
+            {!showRoster && <small><Users size={13} />{vessel.crew.length} à bord</small>}
+          </button>
+          {showRoster && <div className="hv-roster" role="group" aria-label={'Équipage de ' + vessel.name}>
+            {vessel.crew.map(member => {
+              const access = crewAccess(member, viewer);
+              return access.humanResources || access.workingTime
+                ? <button type="button" key={member.personId} title={member.functionLabel} aria-haspopup="menu"
+                    onClick={event => crewActions.showMenu(event.currentTarget, member)}>{member.name}</button>
+                : <span key={member.personId} title={member.functionLabel}>{member.name}</span>;
+            })}
+          </div>}
+        </div>;
       })}
     </div>}
     {(incomplete || pending) && <div className="hv-notice" role="status">
@@ -159,9 +175,10 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
     {selected && createPortal(<AppDialog size="fullscreen" title={selected.vessel.name} icon={<Ship size={21} />} onClose={() => open(undefined)}>
       <Suspense fallback={<p role="status">Ouverture du navire…</p>}>
         <VesselWorkspace client={client} viewer={viewer} vessel={selected.vessel} items={snapshot!.items} activity={selected.visible}
-          filters={filters} onChange={updateIncident} permits={snapshot!.permits.filter(item => item.vessel_id === vesselId)}
+          filters={filters} crewActions={crewActions} onChange={updateIncident} permits={snapshot!.permits.filter(item => item.vessel_id === vesselId)}
           incomplete={incomplete || pending} />
       </Suspense>
     </AppDialog>, document.body)}
+    {crewActions.overlay}
   </section>;
 }

@@ -56,10 +56,17 @@ begin
   insert into public.people(company_id, user_id, first_name, last_name, function_label, active)
     values (tenant, null, 'Fixture', 'Engineer', 'Chef mécanicien', true),
       (tenant, null, 'Fixture', 'Other watch', 'Matelot', true), (tenant, unassigned, 'Fixture', 'Off', 'Matelot', true);
+  -- The latest period is in the future, but the sailor is employed today.
+  -- Both the watch lookup and the list shown to others need all periods.
+  update public.people set employment_periods = jsonb_build_array(
+    jsonb_build_object('hiredOn', day_key - 10, 'departedOn', day_key + 1, 'contractType', '', 'departureReason', ''),
+    jsonb_build_object('hiredOn', day_key + 6, 'departedOn', day_key + 40, 'contractType', '', 'departureReason', '')
+  ) where id = sailor_person;
   insert into public.planning_assignments(company_id, vessel_id, crew_person_id, captain_person_id,
     starts_on, ends_on, assignment_role, status_label, watch_group, confirmation_status)
     select tenant, main_ship, id, case when last_name <> 'Other watch' then captain_person end,
-      day_key, day_key, function_label, 'En Mer', case when last_name = 'Other watch' then 'B' else 'A' end, 'confirmed'
+      day_key, day_key, case when last_name = 'Engineer' then 'Équipage' else function_label end,
+      'En Mer', case when last_name = 'Other watch' then 'B' else 'A' end, 'confirmed'
     from public.people where company_id = tenant and last_name <> 'Off';
   select id into day_assignment from public.planning_assignments where company_id = tenant and crew_person_id = sailor_person;
   insert into public.planning_assignments(company_id, vessel_id, crew_person_id, starts_on, ends_on,
@@ -82,7 +89,9 @@ begin
       exception when insufficient_privilege then null;
       end;
     end loop;
-    if (select jsonb_array_length(crew) from public.home_vessel_roster() where id = main_ship) <> 4
+    select crew into people from public.home_vessel_roster() where id = main_ship;
+    if jsonb_array_length(people) <> 4
+        or not people @> '[{"name":"Fixture ENGINEER","functionLabel":"Chef mécanicien"}]'
         or (select crew from public.home_vessel_roster() where id = empty_ship) <> '[]'::jsonb then
       raise exception 'wrong office roster or duplicated captain';
     end if;
@@ -93,9 +102,10 @@ begin
   select array_agg(id) into ids from public.home_vessel_roster();
   select crew into people from public.home_vessel_roster() where id = main_ship;
   if ids is distinct from array[main_ship] or jsonb_array_length(people) <> 3
-      or not people @> '[{"name":"Fixture Sailor","functionLabel":"2nd Capitaine","canOpenHr":true,"canOpenHours":true}]'
-      or not people @> '[{"name":"Fixture Captain","canOpenHr":false,"canOpenHours":false}]'
-      or people::text like '%Other watch%' or people::text like '%@%' then
+      or not people @> '[{"name":"Fixture SAILOR","functionLabel":"2nd Capitaine","canOpenHr":true,"canOpenHours":true}]'
+      or not people @> '[{"name":"Fixture CAPTAIN","canOpenHr":false,"canOpenHours":false}]'
+      or not people @> '[{"name":"Fixture ENGINEER","functionLabel":"Équipage","canOpenHr":false}]'
+      or people::text ilike '%Other watch%' or people::text like '%@%' then
     raise exception 'Marin scope, day duties or teammate privacy incorrect: %, %', ids, people;
   end if;
   if exists (select 1 from public.people where id = captain_person) then raise exception 'HR RLS must remain private'; end if;
@@ -104,8 +114,8 @@ begin
   select array_agg(id) into ids from public.home_vessel_roster();
   select crew into people from public.home_vessel_roster() where id = main_ship;
   if ids is distinct from array[main_ship] or jsonb_array_length(people) <> 3
-      or not people @> '[{"name":"Fixture Sailor","canOpenHr":true,"canOpenHours":true}]'
-      or people::text like '%Other watch%' then
+      or not people @> '[{"name":"Fixture SAILOR","canOpenHr":true,"canOpenHours":true}]'
+      or people::text ilike '%Other watch%' then
     raise exception 'captain must see just the assigned watch: %, %', ids, people;
   end if;
 
@@ -121,7 +131,7 @@ begin
   execute 'set local role authenticated';
   if exists(select from public.home_vessel_roster()) then raise exception 'crew visible before boarding'; end if;
   perform set_config('request.jwt.claim.sub', captain::text, true);
-  if exists(select from public.home_vessel_roster() where crew::text like '%Fixture Sailor%') then
+  if exists(select from public.home_vessel_roster() where crew::text ilike '%Fixture Sailor%') then
     raise exception 'a future watch member is already on board';
   end if;
   execute 'reset role';

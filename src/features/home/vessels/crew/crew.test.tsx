@@ -1,6 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { buildManagerHomeItems } from '../../managerHomeData';
 import { performanceToday } from '../../processPerformance';
@@ -71,24 +70,30 @@ describe('Accueil · équipage au poste du jour', () => {
     const [vessel] = await fetchHomeVessels(client, { roles: ['marin'], personId: 4 });
     const self = vessel.crew.find(m => m.personId === 4)!;
     expect(crewMemberAlerts(self, items).map(alert => alert.id).sort()).toEqual(['hr-document-4', 'working-time-7']);
-    const { rerender } = render(<MemoryRouter><CrewMemberDetails member={self} items={items} roles={['marin']} personId={4} /></MemoryRouter>);
-    expect(screen.getByRole('link', { name: /Saisir/ })).toHaveAttribute('href', '/modules/workingTime?person=4&date=' + performanceToday());
-    expect(screen.getByRole('link', { name: /Fiche RH/ })).toHaveAttribute('href', '/modules/humanResources?person=4');
-    expect(screen.getByRole('link', { name: /Brevet 4/ })).toHaveAttribute('href', '/modules/humanResources?person=4&document=4');
-    rerender(<MemoryRouter><CrewMemberDetails member={vessel.crew[0]} items={items} roles={['marin']} personId={4} /></MemoryRouter>);
-    expect(screen.queryAllByRole('link')).toHaveLength(0);
+    const onOpen = vi.fn();
+    const view = (member: typeof self) => <CrewMemberDetails member={member} items={items} roles={['marin']} personId={4} onOpen={onOpen} />;
+    const { rerender } = render(view(self));
+    fireEvent.click(screen.getByRole('button', { name: 'Suivi du temps de travail' }));
+    expect(onOpen).toHaveBeenLastCalledWith(self, 'workingTime');
+    fireEvent.click(screen.getByRole('button', { name: 'Fiche RH' }));
+    expect(onOpen).toHaveBeenLastCalledWith(self, 'humanResources');
+    fireEvent.click(screen.getByRole('button', { name: /Brevet 4/ }));
+    expect(onOpen).toHaveBeenLastCalledWith(self, 'humanResources', '/modules/humanResources?person=4&document=4');
+    fireEvent.click(screen.getByRole('button', { name: /Repos insuffisant/ }));
+    expect(onOpen).toHaveBeenLastCalledWith(self, 'workingTime', '/modules/workingTime?person=4&date=' + performanceToday());
+    rerender(view(vessel.crew[0]));
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
     expect(screen.getByText('Marin 1')).toBeVisible();
   });
 
   it('requires both the captain day permission and module access for another sailor', () => {
     const member = { ...crew[3], station: 'aft' as const, canOpenHr: true, canOpenHours: false };
-    const view = (canOpenHours: boolean) => <MemoryRouter>
-      <CrewMemberDetails member={{ ...member, canOpenHours }} items={items} roles={['capitaine']} personId={1} moduleKeys={['workingTime']} />
-    </MemoryRouter>;
+    const view = (canOpenHours: boolean) => <CrewMemberDetails member={{ ...member, canOpenHours }} items={items}
+      roles={['capitaine']} personId={1} moduleKeys={['workingTime']} onOpen={vi.fn()} />;
     const { rerender } = render(view(false));
-    expect(screen.queryAllByRole('link')).toHaveLength(0);
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
     rerender(view(true));
-    expect(screen.getByRole('link', { name: /Saisir/ })).toHaveAttribute('href', '/modules/workingTime?person=4&date=' + performanceToday());
+    expect(screen.getByRole('button', { name: 'Suivi du temps de travail' })).toBeVisible();
     expect(screen.queryByText(/Brevet 4/)).not.toBeInTheDocument();
   });
 });

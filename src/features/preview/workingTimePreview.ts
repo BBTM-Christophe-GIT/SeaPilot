@@ -8,6 +8,7 @@ const crew = [
   { person_id: 9301, first_name: 'Arthur', last_name: 'DEMO', function_label: 'Capitaine', is_self: true },
   { person_id: 9303, first_name: 'Luc', last_name: 'MARTIN', function_label: 'Chef mécanicien', is_self: false },
   { person_id: 9304, first_name: 'Hugo', last_name: 'BERNARD', function_label: 'Matelot', is_self: false },
+  { person_id: 9302, first_name: 'Camille', last_name: 'DURAND', function_label: '2nd Capitaine', is_self: false },
 ];
 
 function assignmentFor(rows: Rows, person: number, date: string) {
@@ -38,8 +39,8 @@ function prepareMonth(rows: Rows, date: string) {
     created++;
     if (today < start) return;
     const anchor = today <= end ? today : end;
-    const from = ['07:00', '06:00', '08:00'][index];
-    const until = ['12:00', '11:00', '12:00'][index];
+    const from = ['07:00', '06:00', '08:00', '08:00'][index];
+    const until = ['12:00', '11:00', '12:00', '12:00'][index];
     for (let offset = 0; offset < 3; offset++) {
       const day = addPlanningDays(anchor, -offset);
       if (day < start) break;

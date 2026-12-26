@@ -2,7 +2,9 @@ import { deferred } from './workingTimeTestHelpers';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import OnboardWorkingTime from '../home/vessels/crew/OnboardWorkingTime';
 import type { WorkingTimeEntryRecommendation, WorkingTimeWorkspace } from './workingTimeQueries';
 import {
   discardWorkingTimeDraft,
@@ -367,6 +369,65 @@ describe('WorkingTimeWorkflowPanel', () => {
       personId: 20, localWorkDate: '2026-08-19',
       registerId: 100,
     }));
+  });
+
+  function openOnboard(role: 'marin' | 'capitaine', data: WorkingTimeWorkspace, personId: number) {
+    const person = role === 'marin' ? { ...currentPerson, functionLabel: 'Matelot' } : currentPerson;
+    vi.mocked(useWorkingTimeWorkspace).mockReturnValue({ workspace: data, isLoading: false, errorMessage: null, reload });
+    const onClose = vi.fn();
+    render(<MemoryRouter initialEntries={['/seapilot-beta']}>
+      <Routes>
+        <Route element={<Outlet context={{ client, roles: [role], currentPerson: person, previewMode: false }} />}>
+          <Route path="/seapilot-beta" element={<OnboardWorkingTime date="2026-08-03" personId={personId} onClose={onClose} />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>);
+    return onClose;
+  }
+
+  it('opens only the selected sailor and day for the Captain in the vessel dialog', async () => {
+    const data = workspace('draft', 20);
+    const close = openOnboard('capitaine', data, 20);
+    const dialog = screen.getByRole('dialog', { name: 'Suivi du temps de travail' });
+    expect(await within(dialog).findByRole('heading', { name: /Alex MARIN/ })).toBeVisible();
+    expect(within(dialog).getByRole('heading', { name: 'Lundi 03 août 2026' })).toBeVisible();
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+    expect(fetchWorkingTimeDayContext).toHaveBeenCalledOnce();
+    expect(fetchWorkingTimeDayContext).toHaveBeenCalledWith(client, {
+      personId: 20, registerId: 100, localWorkDate: '2026-08-03',
+    });
+    expect(getOrCreateWorkingTimeRegister).not.toHaveBeenCalled();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('never falls back to another register if the targeted sailor is unavailable', async () => {
+    openOnboard('capitaine', workspace('draft'), 99);
+    expect(await screen.findByText(/Ce registre est inaccessible/)).toBeVisible();
+    expect(screen.queryByText(/Camille CAPITAINE/)).not.toBeInTheDocument();
+    expect(fetchWorkingTimeDayContext).not.toHaveBeenCalled();
+    expect(fetchWorkingTimeAssignmentAnalysis).not.toHaveBeenCalled();
+  });
+
+  it('blocks another sailor’s register before any request from a Marin', () => {
+    openOnboard('marin', workspace('draft', 20), 20);
+    expect(screen.getByRole('alert')).toHaveTextContent('Vous n’avez pas accès à ce registre.');
+    expect(useWorkingTimeWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('lets a Marin save their own draft from the vessel dialog', async () => {
+    const data = workspace('draft');
+    data.intervals = [];
+    vi.mocked(fetchWorkingTimeDayContext).mockResolvedValue({ ...defaultDayContext, canEdit: true });
+    openOnboard('marin', data, 10);
+    const save = await screen.findByRole('button', { name: 'Enregistrer le brouillon' });
+    const cells = screen.getAllByRole('gridcell');
+    fireEvent.pointerDown(cells[32]);
+    fireEvent.pointerUp(cells[32]);
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(saveWorkingTimePhases).toHaveBeenCalledWith(client, expect.objectContaining({ registerId: 100 })));
+    expect(screen.getByRole('dialog')).toBeVisible();
   });
 
   it('lets an unlinked administrator browse the catalogue while keeping mutations protected', () => {

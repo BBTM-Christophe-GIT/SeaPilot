@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
+import OnboardHr from '../home/vessels/crew/OnboardHr';
 import { HumanResourcesPage, HumanResourcesRoute } from './HumanResourcesPage';
 import { connectHrDrive, readHrDriveFile, writeHrDriveFile } from './hrDocumentDrive';
 vi.mock('../documents/documentBlobStorage', async original => ({ ...await original<typeof import('../documents/documentBlobStorage')>(), hasDocumentBlobFile: vi.fn().mockResolvedValue(false) }));
@@ -286,6 +287,55 @@ describe('HumanResourcesPage', () => {
     vi.setSystemTime(new Date('2026-07-24T12:00:00Z'));
   });
   afterEach(() => { vi.useRealTimers(); });
+
+  it.each([
+    { role: 'marin', ownId: 1, editable: true },
+    { role: 'capitaine', ownId: 3, editable: false },
+    { role: 'admin', ownId: 3, editable: true },
+  ])('opens just the authorized onboard profile and document for $role', async ({ role, ownId, editable }) => {
+    const user = userEvent.setup();
+    const client = createClient([activePerson], documents);
+    const onClose = vi.fn();
+    const context = { roles: [role], currentPerson: { id: ownId }, client };
+    render(<MemoryRouter initialEntries={['/seapilot-beta']}><Routes>
+      <Route element={<Outlet context={context} />}>
+        <Route path="/seapilot-beta" element={<OnboardHr personId={1} documentId={11} onClose={onClose} />} />
+      </Route>
+    </Routes></MemoryRouter>);
+    const dialog = within(screen.getByRole('dialog', { name: 'Fiche RH' }));
+    const profile = await dialog.findByRole('complementary', { name: 'Fiche RH de Jean MARTIN' });
+    expect(dialog.queryByText('Marins par fonction')).toBeNull();
+    expect(dialog.queryByText('Ressources humaines')).toBeNull();
+    expect(dialog.queryByRole('button', { name: 'Fermer la fiche RH' })).toBeNull();
+    expect(Boolean(dialog.queryByRole('button', { name: 'Modifier la fiche RH' }))).toBe(editable);
+    await waitFor(() => expect(within(profile).getByRole('checkbox', { name: /Capitaine 200/ })).toBeChecked());
+    const table = (name: string) => client.from.mock.results[client.from.mock.calls.findIndex(([key]) => key === name)].value;
+    expect(table('people').select().order().order().eq).toHaveBeenCalledWith('id', 1);
+    expect(table('hr_documents').select().order().eq).toHaveBeenCalledWith('person_id', 1);
+    await user.click(dialog.getByRole('button', { name: 'Identité et poste' }));
+    expect(dialog.getByText('Informations principales')).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: 'Autres actions' }));
+    fireEvent.keyDown(dialog.getByRole('menu'), { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(dialog.getByRole('button', { name: 'Fermer' }), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { role: 'marin', blocked: true },
+    { role: 'capitaine', blocked: false },
+    { role: 'armement', blocked: true },
+  ])('does not fall back to another profile when onboard access is denied for $role', async ({ role, blocked }) => {
+    const client = createClient([], []);
+    const context = { roles: [role], currentPerson: { id: 1 }, client, visibleModules: role === 'armement' ? [] : undefined };
+    render(<MemoryRouter><Routes><Route element={<Outlet context={context} />}>
+      <Route index element={<OnboardHr personId={99} onClose={vi.fn()} />} />
+    </Route></Routes></MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Fiche RH inaccessible.');
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+    if (blocked) expect(client.from).not.toHaveBeenCalled();
+    else expect(client.from).toHaveBeenCalledWith('people');
+  });
 
   it('opens a fresh document URL on each click with a popup created before signing', async () => {
     const user = userEvent.setup();

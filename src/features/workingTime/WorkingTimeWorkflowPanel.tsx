@@ -79,6 +79,7 @@ interface WorkingTimeWorkflowPanelProps {
   roles: RoleKey[];
   currentPerson: CurrentPersonSummary | null;
   range: WorkingTimeRange;
+  focusedPersonId?: number;
   navigationTarget?: { personId: number; date: string } | null;
   previewMode?: boolean;
   refreshToken?: number;
@@ -285,6 +286,7 @@ export function WorkingTimeWorkflowPanel({
   roles,
   currentPerson,
   range,
+  focusedPersonId,
   navigationTarget,
   previewMode = false,
   refreshToken = 0,
@@ -300,12 +302,17 @@ export function WorkingTimeWorkflowPanel({
   const demoRegisters = previewMode && 'workingTimeDemo' in client && client.workingTimeDemo === true;
   const enabled = Boolean((currentPerson || canBrowseWithoutProfile) && range.start && range.end && range.start <= range.end);
   const workspaceScope = `${currentPerson?.id || 0}:${[...roles].sort().join(',')}:${previewMode}`;
-  const { workspace, isLoading, errorMessage, reload } = useWorkingTimeWorkspace(client, enabled, range, refreshToken, workspaceScope);
+  const { workspace, isLoading, errorMessage, reload } = useWorkingTimeWorkspace(client, enabled, range, refreshToken, workspaceScope, focusedPersonId);
   const selectedRangeLoaded = Boolean(workspace && !isLoading && !errorMessage);
-  const [selectedPersonId, setSelectedPersonId] = useState<number | null>(currentPerson?.id || null);
+  const [catalogPersonId, setSelectedPersonId] = useState<number | null>(currentPerson?.id || null);
+  const focused = focusedPersonId !== undefined;
+  // A vessel opens a single person's register. Never fall back to the signed-in
+  // account or the first accessible record while that register is loading.
+  const selectedPersonId = !focused ? catalogPersonId
+    : workspace?.readablePeople.some(person => person.personId === focusedPersonId) ? focusedPersonId : null;
   const [registerSearch, setRegisterSearch] = useState('');
   const localToday = useMemo(() => referenceDate || todayPlanningDate(), [referenceDate]);
-  const [selectedDay, setSelectedDay] = useState(() => workingTimeInitialDay(range, localToday));
+  const [selectedDay, setSelectedDay] = useState(() => workingTimeInitialDay(range, focused && navigationTarget ? navigationTarget.date : localToday));
   const [entryDrafts, setEntryDrafts] = useState<Record<string, EntryDraft>>({});
   const entryKey = `${selectedPersonId}:${selectedDay}`;
   const [timelineGestureKey, setTimelineGestureKey] = useState<string | null>(null);
@@ -575,11 +582,12 @@ export function WorkingTimeWorkflowPanel({
   );
   const pendingApprovals = useMemo(() => workspace?.dayApprovals
     .filter((approval) => approval.status === 'submitted'
+      && (focusedPersonId === undefined || approval.personId === focusedPersonId)
       && ((hasCaptainRole && approval.approverPersonId === currentPersonId)
         || (currentPersonId > 0 && currentPersonId !== approval.personId
           && (hasManagementValidationRole || (hasDirectionRole && approval.approverPersonId === null)))))
     .sort((left, right) => left.localWorkDate.localeCompare(right.localWorkDate)) || [],
-  [currentPersonId, hasCaptainRole, hasDirectionRole, hasManagementValidationRole, workspace?.dayApprovals]);
+  [currentPersonId, focusedPersonId, hasCaptainRole, hasDirectionRole, hasManagementValidationRole, workspace?.dayApprovals]);
   const legacyCanEdit = Boolean(selectedRegister
     && selectedDayApproval?.status !== 'validated'
     && (
@@ -665,7 +673,7 @@ export function WorkingTimeWorkflowPanel({
   useEffect(() => { setEntryDrafts({}); }, [client, workspaceScope]);
 
   useEffect(() => {
-    if (!workspace) return;
+    if (!workspace || focused) return;
     setSelectedPersonId((current) => {
       if (current
         && visibleReadablePeople.some((person) => person.personId === current)
@@ -678,14 +686,14 @@ export function WorkingTimeWorkflowPanel({
         || visibleReadablePeople[0]?.personId
         || null;
     });
-  }, [currentPerson?.id, monthlyRegisterByPerson, monthlyRegisters, navigationTarget, visibleEditablePeople, visibleReadablePeople, workspace]);
+  }, [currentPerson?.id, focused, monthlyRegisterByPerson, monthlyRegisters, navigationTarget, visibleEditablePeople, visibleReadablePeople, workspace]);
 
   useEffect(() => {
-    if (!workspace || !catalogPeople.length) return;
+    if (focused || !workspace || !catalogPeople.length) return;
     setSelectedPersonId((current) => current && catalogPeople.some((person) => person.personId === current)
       ? current
       : catalogPeople[0].personId);
-  }, [catalogPeople, workspace]);
+  }, [catalogPeople, focused, workspace]);
 
   useEffect(() => {
     const selectedPerson = catalogPeople.find((person) => person.personId === selectedPersonId);
@@ -695,9 +703,9 @@ export function WorkingTimeWorkflowPanel({
   }, [catalogPeople, groupedPeople, selectedPersonId]);
 
   useEffect(() => {
-    const initialDay = workingTimeInitialDay(range, localToday);
+    const initialDay = workingTimeInitialDay(range, focused && navigationTarget ? navigationTarget.date : localToday);
     setSelectedDay(initialDay);
-  }, [localToday, range.end, range.start]);
+  }, [focused, localToday, navigationTarget?.date, range.end, range.start]);
 
   useEffect(() => {
     if (!navigationTarget || !workspace || isLoading
@@ -760,6 +768,7 @@ export function WorkingTimeWorkflowPanel({
 
   useEffect(() => {
     if (!workspace || !currentPerson || isAutoCreatingRegister || isLoading) return;
+    if (focusedPersonId !== undefined && currentPerson.id !== focusedPersonId) return;
     if (!roles.some((role) => role === 'marin' || role === 'capitaine')) return;
     if (monthlyRegisterByPerson.has(currentPerson.id)) return;
     const attemptKey = `${currentPerson.id}:${range.start}`;
@@ -773,7 +782,7 @@ export function WorkingTimeWorkflowPanel({
     }).then(() => reload()).catch((reason) => {
       setActionError(workingTimeErrorMessage(reason));
     }).finally(() => setIsAutoCreatingRegister(false));
-  }, [autoRegisterAttempt, client, currentPerson, isAutoCreatingRegister, isLoading, monthlyRegisterByPerson, range.start, reload, roles, workspace]);
+  }, [autoRegisterAttempt, client, currentPerson, focusedPersonId, isAutoCreatingRegister, isLoading, monthlyRegisterByPerson, range.start, reload, roles, workspace]);
 
   useEffect(() => {
     if (previewMode || !workspace) {
@@ -957,7 +966,7 @@ export function WorkingTimeWorkflowPanel({
 
   return (
     <section aria-labelledby="working-time-registers-title" className="working-time-workflow">
-      <nav aria-label="Actions du suivi du temps de travail" className="working-time-command-bar">
+      {!focused && <nav aria-label="Actions du suivi du temps de travail" className="working-time-command-bar">
         <div className="working-time-command-group">
           <span>Aide à la décision</span>
           <div>
@@ -985,7 +994,7 @@ export function WorkingTimeWorkflowPanel({
             {onOpenReport ? <button onClick={onOpenReport} type="button"><FileChartColumn aria-hidden="true" size={21} /><small>Rapport de conformité</small></button> : null}
           </div>
         </div>
-      </nav>
+      </nav>}
       {errorMessage ? <p className="working-time-message is-error" role="alert">{errorMessage}</p> : null}
       {errorMessage || actionError ? <button disabled={isLoading || isSaving} onClick={() => void reload()} type="button">Recharger le suivi</button> : null}
       {actionError ? <p className="working-time-message is-error" role="alert">{actionError}</p> : null}
@@ -997,8 +1006,8 @@ export function WorkingTimeWorkflowPanel({
         <>
           {!visibleEditablePeople.length ? <p className="working-time-message is-warning">Aucune fiche RH n’est accessible en saisie pour votre rôle et cette période.</p> : null}
 
-          <div className="working-time-workspace-grid">
-            <nav aria-label="Registres accessibles" className="working-time-register-list">
+          <div className={focused ? 'working-time-onboard' : 'working-time-workspace-grid'}>
+            {!focused && <nav aria-label="Registres accessibles" className="working-time-register-list">
               <div className="working-time-roster-title"><h3>Équipage</h3><button aria-expanded={filterOpen} onClick={() => setFilterOpen((open) => !open)} type="button"><SlidersHorizontal aria-hidden="true" size={16} />Filtrer</button></div>
               <label className="working-time-register-search">
                 <span><Search aria-hidden="true" size={16} /><input aria-label="Rechercher un marin" onChange={(event) => setRegisterSearch(event.target.value)} placeholder="Rechercher un marin…" type="search" value={registerSearch} /></span>
@@ -1033,7 +1042,7 @@ export function WorkingTimeWorkflowPanel({
                   })}</div> : null}
                 </section>;
               }) : <p>Aucun marin ne correspond à la recherche.</p>}
-            </nav>
+            </nav>}
 
             {selectedRegister ? (
               <article className={`working-time-register-detail ${registerView === 'monthly' ? 'is-monthly' : ''}`}>
@@ -1247,8 +1256,8 @@ export function WorkingTimeWorkflowPanel({
             ) : (
               <div className="working-time-register-detail working-time-empty">
                 <div>
-                  <h3>{selectedCatalogPerson ? formatPerson(selectedCatalogPerson.firstName, selectedCatalogPerson.lastName) : 'Aucun marin sélectionné'}</h3>
-                  <p>{!selectedCatalogPerson ? 'Sélectionnez un marin dans le catalogue.'
+                  <h3>{selectedCatalogPerson ? formatPerson(selectedCatalogPerson.firstName, selectedCatalogPerson.lastName) : focused ? 'Registre indisponible' : 'Aucun marin sélectionné'}</h3>
+                  <p>{!selectedCatalogPerson ? (focused ? 'Ce registre est inaccessible pour cette période.' : 'Sélectionnez un marin dans le catalogue.')
                     : isLoading || (isAutoCreatingRegister && selectedPersonId === currentPerson?.id)
                       ? `Préparation du registre de ${displayedMonthLabel}…`
                       : `Aucun registre disponible pour ${displayedMonthLabel}.`}</p>

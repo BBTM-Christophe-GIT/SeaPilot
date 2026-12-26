@@ -108,6 +108,27 @@ function workspaceClient() {
 }
 
 describe('working-time workflow queries', () => {
+  it('restricts vessel queries to the readable target and retains the approver signature', async () => {
+    const { client, queryCalls } = workspaceClient();
+    vi.mocked(client.rpc).mockResolvedValue({
+      data: { current_person_id: 9, readable_people: [{ person_id: 42 }, { person_id: 9 }] },
+      success: true, error: null, status: 200, statusText: 'OK', count: null,
+    });
+    const result = await fetchWorkingTimeWorkspace(client, { start: '2026-08-01', end: '2026-08-31' }, 42);
+    expect(result.readablePeople.map(person => person.personId)).toEqual([42]);
+    for (const table of ['working_time_registers', 'working_time_intervals', 'working_time_calculation_windows', 'working_time_day_comments']) {
+      expect(queryCalls).toContainEqual({ table, method: 'in', args: ['person_id', [42]] });
+    }
+    expect(queryCalls).toContainEqual({ table: 'working_time_profile_signatures', method: 'in', args: ['person_id', [42, 9]] });
+    expect(queryCalls).toContainEqual({ table: 'working_time_day_approvals', method: 'eq', args: ['person_id', 42] });
+  });
+
+  it('fails closed before reading registers when the selected person is outside the authorized scope', async () => {
+    const { client } = workspaceClient();
+    await expect(fetchWorkingTimeWorkspace(client, { start: '2026-08-01', end: '2026-08-31' }, 99)).rejects.toThrow('inaccessible');
+    expect(client.from).not.toHaveBeenCalled();
+  });
+
   it('retains server violation codes including calculation-day and future codes without changing the verdict', async () => {
     const { client, rows } = workspaceClient();
     rows.working_time_calculation_windows = [{
