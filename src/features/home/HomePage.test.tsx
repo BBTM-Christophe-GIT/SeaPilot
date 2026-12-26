@@ -51,8 +51,9 @@ describe('HomePage', () => {
     expect(goury).toBeVisible();
     const roster = screen.getByRole('group', { name: 'Équipage de GOURY' });
     expect(roster).toHaveTextContent(/Arthur DEMO.*Luc MARTIN.*Camille DURAND.*Hugo BERNARD/);
-    expect(goury).not.toHaveTextContent('à bord');
-    expect(screen.getByRole('button', { name: /Ouvrir LANDEMER en plein écran/ })).toHaveTextContent('0 à bord');
+    expect(goury.closest('.hv-tile')).not.toHaveTextContent('à bord');
+    expect(screen.getByRole('button', { name: /Ouvrir LANDEMER en plein écran/ }).closest('.hv-tile')).toHaveTextContent('0 à bord');
+    expect(screen.getAllByRole('button', { name: /^Soutes de .*Gasoil.*Eau douce/ })).toHaveLength(9);
     expect(screen.getAllByRole('button', { name: /en plein écran/ })).toHaveLength(9);
     expect(screen.queryByText(/BR[ -]?71/i)).not.toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText('Lecture des alertes…')).not.toBeInTheDocument());

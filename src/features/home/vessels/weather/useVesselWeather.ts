@@ -132,10 +132,14 @@ async function readWeather(client: SupabaseClient, id: number, name: string, pre
   }
 }
 
+export function canViewVesselWeather(vessel: HomeVessel, viewer: ManagerHomeViewer) {
+  const office = viewer.roles.some(role => ['admin', 'armement', 'direction'].includes(role));
+  return allowed(viewer, 'seaOperations') && (office || vessel.crew.some(member => member.personId === viewer.personId));
+}
+
 export function useVesselWeather(client: SupabaseClient, vessel: HomeVessel, viewer: ManagerHomeViewer, preview: boolean): VesselWeather {
   const { id, name } = vessel;
-  const office = viewer.roles.some(role => ['admin', 'armement', 'direction'].includes(role));
-  const enabled = allowed(viewer, 'seaOperations') && (office || vessel.crew.some(member => member.personId === viewer.personId));
+  const enabled = canViewVesselWeather(vessel, viewer);
   const scope = homeReadContext('vessel-weather', viewer.roles, viewer.personId, viewer.moduleKeys, JSON.stringify([id, name, preview]));
   const [attempt, refresh] = useReducer(value => value + 1, 0);
   const [snapshot, setSnapshot] = useState<{ client: SupabaseClient; scope: string; attempt: number; reading: WeatherReading }>();

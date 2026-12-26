@@ -1,4 +1,4 @@
-.hv-scene { container-type: inline-size; }
+.hv-scene { container-type: size; }
 .hv-marine {
   --sky: var(--sp-shell-regulatory);
   --horizon: var(--sp-primary-soft);
@@ -111,7 +111,7 @@
 .hv-weather details[open] summary > svg { transform: rotate(180deg); }
 .hv-weather-meta {
   display: grid; padding: 10px 12px; border-top: 1px solid var(--sp-border); gap: 5px;
-  overflow: auto; max-height: min(28dvh, 360px); max-width: 360px; overscroll-behavior: contain;
+  overflow: auto; max-height: clamp(72px, 100cqh - 158px, min(28dvh, 360px)); max-width: 360px; overscroll-behavior: contain;
 }
 .hv-weather-meta small { color: var(--sp-muted); font-size: .74rem; }
 .hv-weather-meta a { color: var(--sp-primary); }

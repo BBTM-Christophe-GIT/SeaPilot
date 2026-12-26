@@ -66,7 +66,7 @@
 }
 .hv-visual img { position: absolute; width: 90%; height: 94%; object-fit: contain; filter: drop-shadow(0 6px 4px rgb(22 46 72 / 12%)); }
 .hv-vessel strong { font-size: .81rem; font-weight: 690; letter-spacing: .01em; }
-.hv-vessel small { display: flex; align-items: center; gap: 5px; font-size: .75rem; color: var(--sp-muted); }
+.hv-empty-crew { display: flex; align-items: center; justify-content: center; padding: 3px 0 8px; gap: 5px; font-size: .75rem; color: var(--sp-muted); }
 .hv-vessel:has(+ .hv-roster, + .hv-fuel) { min-height: 0; padding-bottom: 2px; }
 .hv-fuel {
   display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 5px;
@@ -81,8 +81,6 @@
 .hv-fuel:disabled { cursor: default; }
 .hv-fuel .hv-count { padding: 3px 4px; box-shadow: none; }
 .hv-fuel[data-level] .hv-count svg { color: inherit; }
-.hv-tile > .hv-fuel { margin: 0 auto; max-width: 100%; font-size: .73rem; }
-@container (max-width: 1000px) { .hv-tile > .hv-fuel span { display: none; } }
 .hv-roster { display: grid; justify-items: center; text-align: center; padding-bottom: 8px; color: var(--sp-muted); font-size: .75rem; }
 .hv-duty { display: flex; align-items: center; max-width: 100%; overflow-wrap: anywhere; }
 .hv-duty > :first-child { padding: 3px 6px; min-width: 0; }

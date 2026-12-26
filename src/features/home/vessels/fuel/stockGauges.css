@@ -1,0 +1,55 @@
+.hv-fuel.hv-stock {
+  container: hv-stock / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 320px);
+  margin: 0 auto;
+  padding: 6px;
+  gap: var(--sp-space-2);
+  color: var(--sp-muted);
+  font-size: .75rem;
+  line-height: 1.2;
+}
+.hv-stock-row {
+  --hv-stock-color: var(--sp-shell-selected);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 3.75em;
+  align-items: center;
+  gap: 3px var(--sp-space-1);
+}
+.hv-stock-row[data-fluid=water] { --hv-stock-color: var(--sp-shell-operations); }
+.hv-stock-head, .hv-stock-head > span {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-space-1);
+}
+.hv-stock-head { justify-content: space-between; flex-wrap: wrap; }
+.hv-stock-head > span { font-weight: 500; }
+.hv-stock-head svg { color: var(--hv-stock-color); }
+.hv-stock-row[data-fluid=water] svg { color: var(--sp-primary); fill: var(--hv-stock-color); }
+.hv-stock-percent { text-align: right; }
+.hv-stock-track {
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: var(--sp-control-radius);
+  background: var(--sp-control-fill);
+}
+.hv-stock-track > span { display: block; height: 100%; border-radius: inherit; background: var(--hv-stock-color); }
+.hv-stock-track:empty {
+  background: repeating-linear-gradient(120deg, var(--sp-border) 0 2px, var(--sp-canvas) 2px 6px);
+}
+.hv-stock-row:has(.hv-stock-track:empty) strong { color: var(--sp-muted); font-weight: 400; }
+.hv-stock-row[data-level=critical] :is(svg, strong) { color: var(--sp-danger); }
+.hv-stock-row[data-level=warning] :is(svg, strong) { color: var(--sp-warning); }
+.hv-stock > .hv-count { justify-self: center; }
+@container hv-stock (min-width: 240px) {
+  .hv-stock > .hv-count { grid-area: 1 / 2 / 3 / 3; }
+}
+@container hv-stock (max-width: 239px) {
+  .hv-stock > .hv-count { margin-top: -4px; padding-block: 1px; }
+}
+@container hv-stock (max-width: 199px) {
+  .hv-stock-row { row-gap: 0; }
+  .hv-stock-head { grid-column: 1 / -1; }
+  .hv-stock-track { grid-area: 2 / 1; }
+}

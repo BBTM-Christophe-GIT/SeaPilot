@@ -1,4 +1,4 @@
-# SeaPilot - beta · Navires en 3D · 3.170.6
+# SeaPilot - beta · Navires en 3D · 3.170.7
 
 ## Déploiement et accès
 
@@ -34,6 +34,22 @@ Le 1er janvier à minuit, heure de Paris, les alertes d’exercices de l’anné
 - Les alertes de suivi du temps de travail sont masquées par défaut dans les compteurs, sur la maquette et dans **Activité**. Pour les afficher, sélectionner **Modules → Équipage**. **Effacer** rétablit la vue par défaut. Les alertes des documents RH restent visibles.
 - Cliquer sur un nom sous un navire, sur la maquette ou dans **Équipage** pour choisir **Fiche RH** ou **Suivi du temps de travail** selon ses droits. Fermer la fenêtre pour retrouver la même vue du navire. Les alertes du marin ouvrent le document ou la journée concernés. Un marin accède uniquement à ses propres données RH et horaires.
 - Dans **Registres et matériel**, le livre vert ouvre le registre de pharmacie. Les deux autres livres donnent accès au registre des exercices et au registre médical. Le classeur bleu ouvre les procédures QHSE autorisées. Sélectionner le rangement des produits chimiques pour ouvrir leur registre. HOLENN et TENDER n’ont pas d’armoire des certificats.
+
+## Jauges de la flotte
+
+Chaque vignette affiche le **Gasoil** en bleu foncé et l’**Eau douce** en bleu clair. Cliquer sur les jauges ouvre le volet **Soutes** du navire. Le gasoil reprend le stock des cuves principales, hors journalière. L’eau douce comprend les réserves visibles dans Soutes, dont le Tank 6 du SUROIT et la réserve globale du KROKDUR. Les eaux de cale, les eaux usées et le ballast restent exclus.
+
+Le pourcentage correspond à la somme des volumes restants divisée par la somme des capacités pour le fluide considéré. Les données proviennent des lectures existantes de la flotte. Une barre hachurée distingue une valeur à relever, un relevé partiel, une capacité à configurer ou une lecture indisponible. Une mesure de zéro affiche 0 %. Un volume connu sans capacité reste visible sans pourcentage.
+
+## Vigilance Météo-France
+
+Le bouton **Vigilance Météo-France** donne accès aux vigilances jaunes, orange et rouges en France métropolitaine pour aujourd’hui et demain. Quand le point météo du navire se trouve dans un département ou une zone littorale couverte, la vignette présente le phénomène en cours ou son heure de début. Ouvrir la pastille pour lire toutes les périodes, les couleurs, la zone, la date d’émission et le lien vers les [consignes officielles](https://vigilance.meteofrance.fr/fr). Les horaires sont ceux de Paris. Ces informations figurent aussi dans le détail météo de la vue 3D.
+
+Le rattachement utilise le même point que la météo du navire, y compris le centre du parc de Dieppe – Le Tréport pour GOURY. Les zones littorales donnent accès aux phénomènes départementaux et aux vigilances vagues-submersion correspondantes. Un navire sans position ou hors de ces contours conserve l’accès à la liste nationale sans attribution locale. La position issue du GO est prévisionnelle. Pour les avis de vent en mer, consulter aussi les [bulletins marine de Météo-France](https://meteofrance.com/meteo-marine).
+
+La route publique `GET /api/vigilance` lit la dernière [carte Météo-France publiée](https://www.data.gouv.fr/datasets/vigilance-meteorologique-archivee) au format `CDP_CARTE_EXTERNE.json` (Licence Ouverte 2.0). Elle ne reçoit aucun identifiant ni aucune coordonnée de navire. Une seule lecture dessert la page et le navire ouvert. Le serveur partage la lecture pendant cinq minutes au maximum, le CDN pendant une minute. La page interroge le service toutes les cinq minutes quand elle est visible et tient compte des débuts et fins de période. Une carte expirée, future, vieille de 16 heures ou invalide entraîne un état indisponible et une nouvelle tentative après une minute. Aucun seuil de vent ni aucune couleur de vigilance ne sont déduits des prévisions.
+
+Les limites géographiques sont chargées à la demande. Les données dérivées des [contours administratifs IGN ADMIN EXPRESS diffusés par data.gouv.fr](https://www.data.gouv.fr/datasets/contours-administratifs) (départements 2025 simplifiés à 1 km) sont fournies sous [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). Les [25 périmètres littoraux Météo-France du 25 juin 2025](https://www.data.gouv.fr/api/1/datasets/r/306ed3be-382a-467b-8d7d-e405c01ab902) relèvent de la [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/). Pour régénérer `vigilanceGeometry.json` avec les sources et empreintes de référence, utiliser `pnpm exec node scripts/prepare-vigilance-geometry.mjs`.
 
 ## Soutes et météo marine
 
