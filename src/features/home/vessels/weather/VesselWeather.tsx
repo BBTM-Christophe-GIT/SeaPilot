@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ChevronUp, RefreshCw, Waves, Wind } from 'lucide-react';
-import { useRef } from 'react';
+import { createContext, useContext, useRef, type ReactNode } from 'react';
 import { formatSeaPosition } from '../../../seaOperations/seaOperationCoordinates';
 import { forecastSourceLinks } from '../../../seaOperations/seaOperationWeatherPresentation';
 import type { ManagerHomeViewer } from '../../managerHomeData';
@@ -20,7 +20,7 @@ function beaufort(speed: number) {
   return [1, 4, 7, 11, 17, 22, 28, 34, 41, 48, 56, 64].filter(min => Math.round(speed) >= min).length;
 }
 
-export function MarineWeather({ status, position, forecast, refresh }: Reading) {
+export function MarineWeather({ status, position, forecast, refresh, tileId }: Reading & { tileId?: string }) {
   const info = useRef<HTMLDetailsElement>(null);
   if (status === 'hidden') return null;
   const ready = status === 'ready' && !!forecast;
@@ -37,8 +37,25 @@ export function MarineWeather({ status, position, forecast, refresh }: Reading) 
   const place = position && ('at' in position ? 'Point GO prévu le ' + display(position.at) : position.label);
   const message = status === 'no-position' ? 'Aucun point de route GO disponible'
     : status === 'loading' ? 'Lecture de la météo…' : 'Météo indisponible';
+  const backdrop = ready && <MarineBackdrop kind={sky?.kind} night={sky?.night} windy={windy} />;
+  const values = <>
+    <span className="hv-tile-height"><Waves size={16} />{hs == null && swell != null ? 'Hs houle' : 'Hs'} <b>{shown == null ? '—' : height.format(shown) + ' m'}</b></span>
+    <span><Wind size={16} /><b>{speed == null ? 'Vent —' : knots.format(speed) + ' nd'}</b>{force != null && ' · ' + force + ' Bft'}</span>
+    {direction != null && <span aria-label={'Vent venant de ' + origin}>{origin}</span>}
+  </>;
+  const description = ready && validAt && <>{sky?.label || 'Prévision'}{windy && ' · Venteux'} · {hour.format(new Date(validAt))}
+    {place && ' · ' + place}</>;
+  if (tileId) return <>
+    {backdrop}
+    <span className="hv-tile-weather" id={tileId} data-state={status}
+      title={ready ? [sky?.label, windy && 'Venteux', validAt && display(validAt), place].filter(Boolean).join(' · ') : message}>
+      {ready ? <><span className="hv-weather-description">{description}</span>
+        {sky && <span className="hv-tile-sky" aria-hidden="true">{sky.label}</span>}{values}</>
+        : status === 'no-position' ? 'Sans point GO' : message}
+    </span>
+  </>;
   return <>
-    {ready && <MarineBackdrop kind={sky?.kind} night={sky?.night} windy={windy} />}
+    {backdrop}
     <div className="hv-weather">
       <details ref={info} onKeyDown={event => {
         if (event.key === 'Escape' && info.current?.open) {
@@ -48,16 +65,9 @@ export function MarineWeather({ status, position, forecast, refresh }: Reading) 
         }
       }}>
         <summary title="Météo du jour et position de référence">
-          {ready ? <>
-            <span><Waves size={16} />{hs == null && swell != null ? 'Hs houle' : 'Hs'} <b>{shown == null ? '—' : height.format(shown) + ' m'}</b></span>
-            <span><Wind size={16} /><b>{speed == null ? 'Vent —' : knots.format(speed) + ' nd'}</b>{force != null && ' · ' + force + ' Bft'}</span>
-            {direction != null && <span aria-label={'Vent venant de ' + origin}>
-              {origin}
-            </span>}
-          </> : <span><Wind size={16} />{message}</span>}
+          {ready ? values : <span><Wind size={16} />{message}</span>}
           <ChevronUp size={14} />
-          {ready && validAt && <small>{sky?.label || 'Prévision'}{windy && ' · Venteux'} · {hour.format(new Date(validAt))}
-            {place && ' · ' + place}</small>}
+          {description && <small>{description}</small>}
         </summary>
         <div className="hv-weather-meta">
           <strong>Météo marine · heure de Paris</strong>
@@ -92,9 +102,18 @@ export function MarineWeather({ status, position, forecast, refresh }: Reading) 
   </>;
 }
 
-export function VesselWeather({ client, viewer, vessel, preview }: {
-  client: SupabaseClient; viewer: ManagerHomeViewer; vessel: HomeVessel; preview: boolean;
+// The dialog is a React portal of its tile. Both surfaces share a single
+// authorized forecast, timer and manual refresh for this vessel.
+const WeatherContext = createContext<Reading | null>(null);
+
+export function VesselWeatherProvider({ client, viewer, vessel, preview, children }: {
+  client: SupabaseClient; viewer: ManagerHomeViewer; vessel: HomeVessel; preview: boolean; children: ReactNode;
 }) {
   const reading = useVesselWeather(client, vessel, viewer, preview);
-  return <MarineWeather {...reading} />;
+  return <WeatherContext.Provider value={reading}>{children}</WeatherContext.Provider>;
+}
+
+export function VesselWeather({ tileId }: { tileId?: string }) {
+  const reading = useContext(WeatherContext);
+  return reading && <MarineWeather {...reading} tileId={tileId} />;
 }

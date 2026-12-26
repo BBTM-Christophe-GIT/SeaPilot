@@ -1,4 +1,4 @@
-.hv-tank-list, .hv-tank-editor {
+.hv-tank-list, .hv-tank-editor, .hv-tank-history {
   font-size: .82rem;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -35,6 +35,8 @@
 .hv-tank-name { color: var(--sp-heading); font-weight: 600; }
 .hv-tank-name svg { flex: none; color: var(--level-color); }
 .hv-tank-level { justify-content: start; }
+.hv-tank-level[data-fluid=diesel] .so-soutes-tank-visual span { background: var(--sp-shell-selected); }
+.hv-tank-level[data-fluid=water] .so-soutes-tank-visual span { background: var(--sp-shell-operations); }
 .hv-tank-editor header { flex-wrap: wrap; }
 .hv-tank-editor h4 { margin: 0; color: var(--sp-heading); font-size: .9rem; }
 .hv-tank-card small, .hv-tank-editor small { display: block; color: var(--sp-muted); font-size: .75rem; }
@@ -81,6 +83,24 @@
   outline: 2px solid var(--sp-focus);
   outline-offset: 2px;
 }
+.hv-tank-history { border-top: 1px solid var(--sp-border); padding-top: var(--sp-space-3); }
+.hv-tank-history h4, .hv-tank-history li > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-space-1) var(--sp-space-2);
+}
+.hv-tank-history h4 { margin: 0 0 var(--sp-space-2); color: var(--sp-heading); font-size: .9rem; }
+.hv-tank-history ol { margin: 0; padding: 0; list-style: none; }
+.hv-tank-history li { display: grid; padding: var(--sp-space-2) 0; gap: var(--sp-space-1); }
+.hv-tank-history li + li { border-top: 1px solid var(--sp-border); }
+.hv-tank-history small, .hv-tank-history time { font-size: .75rem; font-weight: 400; color: var(--sp-muted); }
+.hv-tank-history h4 small, .hv-tank-history li > div > time { margin-left: auto; }
+.hv-tank-history [data-alert] { color: var(--sp-muted); font-weight: 600; }
+.hv-tank-history [data-alert=warning] { color: var(--sp-warning); }
+.hv-tank-history [data-alert=danger] { color: var(--sp-danger); }
+.hv-tank-history p { white-space: pre-wrap; }
+.hv-tank-history button { min-height: var(--sp-control-height); }
 @container (max-width: 300px) {
   .hv-tank-list :is(.so-soutes-sides, .so-soutes-center) { grid-template-columns: minmax(0, 1fr); }
   .hv-tank-list :is(.so-soutes-port, .so-soutes-starboard):empty { display: none; }

@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { MAX_BASELINE_FUEL_LITERS_WITHOUT_CAPACITY } from '../../../seaOperations/seaOperationFleetFuelQuery';
 import { SeaOperationFuelTankGauge, SeaOperationTankGroups } from '../../../seaOperations/SeaOperationFuelTankVisual';
 import { formatFuelVolume, fuelVolumeUnit, type FuelVolumeUnit } from '../../../seaOperations/seaOperationFuelVolume';
+import { tankFluid } from './tankFluid';
+import { TankHistory } from './TankHistory';
 import { saveVesselTank, type VesselTankStatus } from './vesselTanks';
 import './tankPanel.css';
 
@@ -17,18 +19,21 @@ type Props = {
 };
 
 const date = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' });
+const percent = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 1 });
 const levels = [
   { value: 'none', label: 'Aucune', Icon: CircleCheck },
   { value: 'warning', label: 'Orange', Icon: TriangleAlert },
   { value: 'danger', label: 'Rouge', Icon: OctagonAlert },
 ] as const;
 
-function TankLevel({ liters, capacityLiters }: Pick<VesselTankStatus, 'liters' | 'capacityLiters'>) {
+function TankLevel({ tank, liters }: { tank: VesselTankStatus; liters: number | null }) {
+  const { capacityLiters } = tank;
   const unit = fuelVolumeUnit(capacityLiters);
-  return <span className="hv-tank-level">
+  return <span className="hv-tank-level" data-fluid={tankFluid(tank)}>
     <SeaOperationFuelTankGauge liters={liters} capacityLiters={capacityLiters} />
     <span><strong>{liters === null ? 'Non renseigné' : formatFuelVolume(liters, unit)}</strong>
       <small>{capacityLiters === null ? 'Capacité inconnue' : 'sur ' + formatFuelVolume(capacityLiters, unit)}</small>
+      {liters !== null && capacityLiters !== null && capacityLiters > 0 && <small>{percent.format(liters / capacityLiters)}</small>}
     </span>
   </span>;
 }
@@ -87,7 +92,7 @@ function TankEditor({ client, tank, onSelect, onSaved }: Omit<Props, 'tanks' | '
         {measured && <small>Niveau du {date.format(new Date(measured))}</small>}
         {annotated && <small>Note du {date.format(new Date(annotated))}</small>}
       </div>
-      <TankLevel liters={level.liters} capacityLiters={capacity} />
+      <TankLevel tank={original} liters={level.liters} />
     </header>
     <div className="hv-tank-fields">
       <label>Niveau
@@ -133,7 +138,10 @@ function TankEditor({ client, tank, onSelect, onSaved }: Omit<Props, 'tanks' | '
 export default function TankPanel({ client, tanks, tankKey, onSelect, onSaved }: Props) {
   if (tankKey) {
     const tank = tanks.find(item => item.key === tankKey);
-    return tank ? <TankEditor key={tank.vesselId + ':' + tank.key} client={client} tank={tank} onSelect={onSelect} onSaved={onSaved} />
+    return tank ? <>
+      <TankEditor key={tank.vesselId + ':' + tank.key} client={client} tank={tank} onSelect={onSelect} onSaved={onSaved} />
+      <TankHistory key={tank.vesselId + ':' + tank.key + ':' + tank.version} client={client} vesselId={tank.vesselId} tankKey={tank.key} />
+    </>
       : <><p role="alert">Cette cuve n’est plus disponible.</p><button className="hv-text" type="button" onClick={() => onSelect()}>Voir les cuves</button></>;
   }
   if (!tanks.length) return <p>Aucune cuve configurée pour ce navire.</p>;
@@ -145,7 +153,7 @@ export default function TankPanel({ client, tanks, tankKey, onSelect, onSaved }:
         <span className="hv-tank-name">{tank.name}
           {tank.alert !== 'none' && <status.Icon size={17} aria-label={'Alerte ' + status.label.toLowerCase()} role="img" />}
         </span>
-        <TankLevel liters={tank.liters} capacityLiters={tank.capacityLiters} />
+        <TankLevel tank={tank} liters={tank.liters} />
         {tank.comment && <small>{tank.comment}</small>}
       </button>;
     }} />

@@ -13,7 +13,7 @@ import type { ManagerHomeItem, ManagerHomeViewer } from '../managerHomeData';
 import { CrewMemberDetails, type HomeVessel } from './crew';
 import type { CrewActions } from './crew/useCrewActions';
 import type { VesselFuel } from './fuel/useVesselFuel';
-import { tankPart } from './fuel/tankLocations';
+import { buildTankLevels, tankPart } from './fuel/tankLocations';
 import { FuelButton } from './FuelButton';
 import { VesselWeather } from './weather/VesselWeather';
 import { equipmentSection, type EquipmentSection } from './equipment/equipmentModel';
@@ -31,6 +31,7 @@ import { illustration, layers, registerLink, registers, tankActivities, type Act
 const VesselDeclaration = lazy(() => import('./incidents/VesselDeclaration'));
 const OnboardExercises = lazy(() => import('./crew/OnboardExercises'));
 const OnboardFuel = lazy(() => import('./fuel/OnboardFuel'));
+const fillPercent = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 1 });
 const icons = { tanks: Fuel, pharmacy: Book, emergencyExercises: BookOpen, medicalLogbook: HeartPulse, procedures: FolderClosed,
   chemicals: Warehouse, certificates: FileText, lsa: LifeBuoy, crew: UserRound, winch: Wrench, machinery: Wrench };
 const sections = { activity: 'Activité', crew: 'Équipage', resources: 'Registres et matériel' };
@@ -51,7 +52,6 @@ interface Props {
   initialExercise?: string;
   fuel?: VesselFuel;
   initialFuel?: boolean;
-  preview?: boolean;
   filters: Filters;
   incomplete: boolean;
   onChange: (report: Incident) => void;
@@ -62,7 +62,7 @@ function registerUrl(layer: Register, vessel: HomeVessel) {
   return registerLink('/modules/' + layer + (layer === 'procedures' ? '' : '?vessel=' + vessel.id), vessel);
 }
 
-export default function VesselWorkspace({ client, viewer, vessel, activity, initialExercise, fuel, initialFuel, preview,
+export default function VesselWorkspace({ client, viewer, vessel, activity, initialExercise, fuel, initialFuel,
   permits, items, filters, crewActions, incomplete, onChange }: Props) {
   const navigate = useNavigate();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -125,6 +125,8 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
     ? chartMarkers(chart, vessel, tankRows.filter(item => currentTank || item.tone !== 'info'), ['tanks'], level, currentTank?.id)
     : chart ? chartMarkers(chart, vessel, rows, mapped, level, selected?.id, lsa?.locations, lines ?? undefined, localPart)
     .filter(pin => {
+      // The plates already identify each unselected tank on a cutaway.
+      if (level && !search && pin.alert?.tank && pin.alert.tone === 'info') return false;
       if (person) return pin.personId === person.personId;
       if (!search || pin.alert) return true;
       if (pin.personId) return search.people.some(member => member.personId === pin.personId);
@@ -253,6 +255,10 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
   }, [client, station, vessel.id, revision]);
 
   useEffect(() => { chart?.scene.setEquipment(lsa?.items || [], false); }, [chart, lsa?.items]);
+  const displayTanks = level && !draft ? fuel?.tanks : undefined;
+  useEffect(() => {
+    chart?.scene.setTankLevels(displayTanks?.length ? buildTankLevels(vessel.name, displayTanks) : undefined, tankMode);
+  }, [chart, displayTanks, vessel.name, tankMode]);
   useEffect(() => {
     chart?.scene.update(markers.map(pin => ({ ...pin.hit, id: pin.id, label: pin.label })), elements.current,
       draft ? editor.plan.zones : selected?.layer === 'permits' || mapped.includes('permits')
@@ -283,8 +289,8 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
       {fuel && <FuelButton vessel={vessel} fuel={fuel} disabled={showFuel} onClick={() => inspect({ fuel: true })} />}
     </div>}
     <div className="hv-split">
-      <section className="hv-scene" aria-label="Plan interactif du navire" data-placing={!!draft}>
-        <VesselWeather client={client} viewer={viewer} vessel={vessel} preview={!!preview} />
+      <section className="hv-scene" aria-label="Plan interactif du navire" data-placing={!!draft} data-levels={!!displayTanks?.length}>
+        <VesselWeather />
         {failed ? <div className="hv-offline">{image ? <img src={image} alt={vessel.name} /> : <Ship size={54} />}
           <span>Plan interactif indisponible. Les fiches restent accessibles.</span></div> :
           <canvas key={modelKey} ref={canvas} aria-label={'Maquette 3D de ' + vessel.name} {...context.bindings()}
@@ -304,13 +310,17 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
           const compact = !draft && !pin.personId && (pin.alert ? !selected && index >= 4 :
             !localPart && (search ? index >= 4 : !filters.selected.length || pin.layer === 'machinery'));
           const exercise = pin.personId && rows.find(row => row.layer === 'emergencyExercises' && row.personId === pin.personId);
-          const half = compact ? 16 : Math.min(96, 23 + pin.label.length * 3.5 + (pin.related ? 13 : 0)) + (exercise ? 15 : 0);
+          const tank = pin.alert?.tank?.row;
+          const fill = tank && !pin.related && tank.liters !== null && tank.capacityLiters
+            ? fillPercent.format(tank.liters / tank.capacityLiters) : undefined;
+          const label = fill ? pin.label + ' · ' + fill : pin.label;
+          const half = compact ? 16 : Math.min(fill ? 125 : 96, 23 + label.length * 3.5 + (pin.related ? 13 : 0)) + (exercise ? 15 : 0);
           return <div className={'hv-marker layer-' + pin.layer + (pin.alert ? ' is-' + pin.alert.tone : '')}
             key={pin.id} data-half={half} ref={node => { if (node) elements.current.set(pin.id, node); else elements.current.delete(pin.id); }}>
             <div className="hv-pin" style={{ width: half * 2 }}>
-              <button type="button" disabled={!!draft} title={pin.label} aria-label={pin.label} className={compact ? 'is-icon' : ''} {...context.bindings(pin.hit)}
+              <button type="button" disabled={!!draft} title={label} aria-label={label} className={compact ? 'is-icon' : ''} {...context.bindings(pin.hit)}
                 onClick={event => clickMarker(pin, event.currentTarget)}>
-                <Icon size={16} />{!compact && <span>{pin.label}</span>}{!compact && pin.related && <b>×{pin.related.length}</b>}
+                <Icon size={16} />{!compact && <span>{pin.label}</span>}{!compact && fill && <b>{fill}</b>}{!compact && pin.related && <b>×{pin.related.length}</b>}
               </button>
               {exercise && <button type="button" className={'hv-count is-' + exercise.tone} title={exercise.title}
                 aria-label={'Alerte d’exercices de ' + pin.label} onClick={() => showActivity(exercise)}><Bell size={15} /></button>}

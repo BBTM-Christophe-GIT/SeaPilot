@@ -55,12 +55,13 @@
   background: transparent;
   cursor: pointer;
 }
-.hv-tile:only-child .hv-visual { height: 190px; }
+.hv-tile:only-child .hv-visual { --model-height: 190px; }
 .hv-visual {
+  --model-height: clamp(110px, 11cqw, 158px);
   position: relative;
   display: grid;
   place-items: center;
-  height: clamp(110px, 11cqw, 158px);
+  height: var(--model-height);
   width: 100%;
 }
 .hv-visual img { position: absolute; width: 90%; height: 94%; object-fit: contain; filter: drop-shadow(0 6px 4px rgb(22 46 72 / 12%)); }
@@ -180,6 +181,11 @@
 .hv-marker::before { width: var(--line); height: 1.5px; transform-origin: left center; transform: rotate(var(--angle)); }
 .hv-marker::after { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--sp-surface); transform: translate(-50%,-50%); }
 .hv-marker.layer-crew::after { display: none; }
+.hv-scene[data-levels=true] .hv-marker.layer-tanks::after { display: none; }
+.hv-scene[data-levels=true] .hv-marker.layer-tanks::before {
+  width: max(0px, calc(var(--line) - 16px)); transform: rotate(var(--angle)) translateX(16px);
+}
+.hv-marker.layer-tanks b { white-space: nowrap; }
 .hv-marker.layer-crew::before { width: max(0px, calc(var(--line) - 6px)); transform: rotate(var(--angle)) translateX(6px); }
 .hv-pin {
   display: flex; transform: translate(calc(var(--dx) - 50%),calc(var(--dy) - 50%));

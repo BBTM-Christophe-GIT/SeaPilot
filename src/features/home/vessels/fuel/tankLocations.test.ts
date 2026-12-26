@@ -1,11 +1,13 @@
-import { expect, it } from 'vitest';
+import { Mesh, MeshBasicMaterial, PlaneGeometry, Raycaster, Vector3 } from 'three';
+import { expect, it, vi } from 'vitest';
+import { createTankLevelLayer } from '../../../workPermits/models/shipTankLevels';
 import { shipTestScene } from '../../../workPermits/models/shipTestScene';
 import { vesselTankCatalog } from '../../../workPermits/models/vesselTankCatalog';
 import { locateShipFocus } from '../../../workPermits/shipScene';
 import { shipLoader, shipPosition } from '../../../workPermits/vesselPlans';
 import { buildOnboardObjects } from '../onboardObjects';
 import { visibleLayers } from '../vesselActivity';
-import { tankPart } from './tankLocations';
+import { buildTankLevels, tankPart } from './tankLocations';
 
 type Case = [key: string, name: string, capacity: number | null, plate: string, section?: string];
 const paired = (port: string, starboard: string, left: number, right = left): Case[] => [
@@ -40,6 +42,9 @@ it.each(fleet)('%s · relie chaque cuve à une plaque distincte et sélectionnab
   const layers = visibleLayers({ roles: ['admin'], personId: null });
   const scene = shipTestScene({ ...model, buildShip: () => buildOnboardObjects(model, vessel, layers).ship });
   const parts = new Set<string>();
+  const apply = createTankLevelLayer(scene.meshes);
+  const levels = buildTankLevels(name, tanks.map(([key, name, capacityLiters,, sectionName]) =>
+    ({ key, name, capacityLiters, sectionName, liters: capacityLiters === null ? 40 : capacityLiters / 2 })));
   for (const [key, tankName, capacityLiters, code, sectionName] of tanks) {
     const focus = tankPart(name, { key, name: tankName, capacityLiters, sectionName })!;
     const plate = vesselTankCatalog(name)!.entries.find(entry => entry.code === code)!;
@@ -48,8 +53,22 @@ it.each(fleet)('%s · relie chaque cuve à une plaque distincte et sélectionnab
     const deck = model.levels.find(level => level.key === focus.deck)!;
     const { x, z } = shipPosition(hit.point, deck, hit.height);
     expect(scene.fromAbove(x, z, deck.key)).toMatchObject({ name: focus.part, deck: focus.deck });
+    apply(levels, deck.key);
+    expect(scene.fromAbove(x, z, deck.key)).toMatchObject({ name: focus.part, deck: focus.deck });
+    const body = scene.meshes.find(mesh => mesh.userData.part?.name === focus.part && !(mesh.geometry instanceof PlaneGeometry));
+    if (body) {
+      const { geometry } = body.children[0] as Mesh;
+      expect(Array.from(geometry.getAttribute('position').array).every(Number.isFinite)).toBe(true);
+      expect(Array.from(geometry.getAttribute('normal').array).every(Number.isFinite)).toBe(true);
+      body.geometry.computeBoundingBox();
+      const { min, max } = body.geometry.boundingBox!;
+      expect(geometry.boundingBox!.min.y).toBeCloseTo(min.y);
+      expect(geometry.boundingBox!.max.y).toBeLessThanOrEqual(max.y + .00001);
+      if (!body.geometry.userData.tankSections) expect(geometry.boundingBox!.max.y).toBeCloseTo((min.y + max.y) / 2);
+    }
     parts.add(focus.part);
   }
+  apply(undefined);
   expect(parts.size).toBe(tanks.length);
 });
 
@@ -62,4 +81,114 @@ it('ne devine pas le bord ou la position si le registre et le plan ne permettent
   expect(tankPart('GOURY', { key: 'main-5', name: 'Tank 40S', capacityLiters: 13040 })).toBeUndefined();
   expect(tankPart('GOURY', { key: 'capacity-test', name: 'Tank 40S', capacityLiters: 13040 })).toBeUndefined();
   expect(tankPart('SUROIT', { key: 'capacity-test', name: 'Sludges - Tank 2', capacityLiters: 27740 })).toBeUndefined();
+});
+
+it('sépare les caisses d’eau, les eaux usées et les boues, sans déduire le niveau des volumes du plan', () => {
+  const water = { key: 'capacity-water', name: 'Tank 6', sectionName: 'Eau douce', liters: 7391, capacityLiters: 14782 };
+  const levels = buildTankLevels('SUROIT', [
+    water,
+    { key: 'capacity-sewage', name: 'Tank 10', sectionName: 'Sewage - Eaux usées', liters: 0, capacityLiters: 958 },
+    { key: 'capacity-sludge', name: 'Sludges - Tank 2', sectionName: 'Sludges - Eau huileuse', liters: 6935, capacityLiters: 27740 },
+  ]);
+  expect(levels.find(tank => tank.code === '6')).toMatchObject({ fraction: .5, fluid: 'water' });
+  expect(levels.find(tank => tank.code === '10')).toMatchObject({ fraction: 0, fluid: 'other' });
+  expect(levels.find(tank => tank.code === '2')).toMatchObject({ fraction: .25, fluid: 'other' });
+  expect(levels.find(tank => tank.code === '4')).toMatchObject({ fraction: null, liters: null, fluid: 'diesel' });
+  const duplicate = buildTankLevels('SUROIT', [water, { ...water, key: 'capacity-other' }]);
+  expect(duplicate.find(tank => tank.code === '6')).toMatchObject({ fraction: null, liters: null });
+  const single = buildTankLevels('HOLENN EUSA', [{ key: 'main-1', name: 'Cuve', capacityLiters: null, liters: 40 }]);
+  expect(single[0]).toMatchObject({ fraction: null, liters: 40 });
+});
+
+it('garde la couleur du fluide du plan pour les repères sans saisie ou sans section explicite', () => {
+  const unknown = buildTankLevels('GOURY', []);
+  expect(unknown.find(level => level.code === '50-P')).toMatchObject({ fluid: 'water', fraction: null });
+  expect(unknown.find(level => level.code === '25-P')).toMatchObject({ fluid: 'diesel', fraction: null });
+  expect(unknown.find(level => level.code === '28-P')).toMatchObject({ fluid: 'other', fraction: null });
+  const generic = { key: 'capacity-test', sectionName: 'Autres', name: 'Caisse 50P', liters: 809, capacityLiters: 8090 };
+  expect(buildTankLevels('GOURY', [generic]).find(level => level.code === '50-P')).toMatchObject({ fluid: 'water', fraction: .1 });
+  expect(buildTankLevels('SUROIT', [{ ...generic, name: 'Tank 6', liters: 7391, capacityLiters: 14782 }])
+    .find(level => level.code === '6')).toMatchObject({ fluid: 'water', fraction: .5 });
+});
+
+it.each([-1, 13281, Infinity, NaN])('ignore une valeur hors des limites de la caisse (%s L)', liters => {
+  const levels = buildTankLevels('GOURY', [{ key: 'main-1', name: '25-P', capacityLiters: 13280, liters }]);
+  expect(levels.find(level => level.code === '25-P')).toMatchObject({ liters: null, fraction: null });
+});
+
+it('retire la cale du GOURY pour sélectionner les quatre volumes remplis et la rétablit hors des soutes', async () => {
+  const { meshes } = shipTestScene(await shipLoader('GOURY')!());
+  const levels = buildTankLevels('GOURY', fleet[0][1].map(([key, name, capacityLiters]) =>
+    ({ key, name, capacityLiters, liters: capacityLiters! / 2 })));
+  const apply = createTankLevelLayer(meshes);
+  // Away from each plaque, the first visible surface must be the tank itself.
+  const bodyAt = (x: number, z: number) => new Raycaster(new Vector3(x, 3.5, z), new Vector3(0, -1, 0))
+    .intersectObjects(meshes, false).find(hit => hit.object.visible)!.object;
+  const cover = bodyAt(14, -1.1);
+  expect(cover.userData.part.cat).toBe('Cale à poisson');
+  apply(levels, 'below');
+  for (const [x, code] of [[14, '40'], [18, '30']] as const) {
+    for (const [z, side] of [[-1.1, '-P'], [1.1, '-S']] as const) {
+      const tank = bodyAt(x, z);
+      expect(tank.userData.part.name).toBe(levels.find(level => level.code === code + side)!.part);
+      expect(tank.children).toHaveLength(1);
+    }
+  }
+  apply(levels, 'main');
+  expect(bodyAt(14, -1.1)).toBe(cover);
+  apply(levels, 'below');
+  apply(undefined);
+  expect(bodyAt(14, -1.1)).toBe(cover);
+});
+
+it('remplit la carène de GOURY jusqu’au niveau saisi et restitue les matériaux et les plaques après usage', async () => {
+  const { meshes } = shipTestScene(await shipLoader('GOURY')!());
+  const fuel = { key: 'main-1', name: 'Caisse 1 - 25-P', capacityLiters: 13280, liters: 6640 };
+  const water = { key: 'capacity-water', name: 'Eau douce machine 50-P', sectionName: 'Eau douce', liters: 2022.5, capacityLiters: 8090 };
+  const levels = buildTankLevels('GOURY', [
+    fuel, water, { ...water, key: 'capacity-right', name: 'Eau douce machine 50-S', capacityLiters: 7920, liters: 0 },
+    { ...water, key: 'capacity-peak', name: 'Eau douce du pic avant 10-C', capacityLiters: 10150, liters: 10150 },
+  ]);
+  expect(levels).toHaveLength(18);
+  const apply = createTankLevelLayer(meshes);
+  const find = (code: string, plate = false) => meshes.find(mesh =>
+    mesh.userData.part?.name === levels.find(level => level.code === code)!.part && (mesh.geometry instanceof PlaneGeometry) === plate)!;
+  const body = find('25-P');
+  const plate = find('25-P', true);
+  const original = [body.material, plate.material];
+  const scale = plate.scale.clone();
+  const fillText = vi.fn();
+  const context = { fillRect: vi.fn(), fillText };
+  vi.stubGlobal('CanvasRenderingContext2D', class {});
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D);
+  try {
+    apply(levels, 'below');
+    const texts = fillText.mock.calls.map(call => call[0].replace(/\s/g, ''));
+    expect(texts).toEqual(expect.arrayContaining(['25-P', '50%', '50-P', '25%', '50-S', '0%', '10-C', '100%', '—']));
+    expect(find('50-S').children).toHaveLength(0);
+    expect(find('30-P').children).toHaveLength(0);
+    expect(find('80-P').children).toHaveLength(0);
+    const diesel = body.children[0] as Mesh;
+    const fresh = find('50-P').children[0] as Mesh;
+    expect((diesel.material as MeshBasicMaterial).color.b).toBeLessThan((fresh.material as MeshBasicMaterial).color.b);
+    body.geometry.computeBoundingBox();
+    const { min, max } = body.geometry.boundingBox!;
+    expect(diesel.geometry.boundingBox!.min.y).toBeCloseTo(min.y);
+    expect(diesel.geometry.boundingBox!.max.y).toBeCloseTo((min.y + max.y) / 2);
+    const geometry = vi.spyOn(diesel.geometry, 'dispose');
+    const texture = vi.spyOn((plate.material as MeshBasicMaterial).map!, 'dispose');
+    apply(levels, 'below');
+    expect(body.children[0]).toBe(diesel);
+    expect(texture).not.toHaveBeenCalled();
+    apply(buildTankLevels('GOURY', [{ ...fuel, liters: 0 }, water]), 'below');
+    expect(body.children).toHaveLength(0);
+    expect(find('50-P').children[0]).toBe(fresh);
+    expect(texture).toHaveBeenCalledOnce();
+    expect(geometry).toHaveBeenCalledOnce();
+    apply(levels, 'main');
+    expect(body.material).toBe(original[0]);
+    expect(plate.material).toBe(original[1]);
+    expect(plate.scale).toEqual(scale);
+    apply(undefined);
+  } finally { canvas.mockRestore(); vi.unstubAllGlobals(); }
 });

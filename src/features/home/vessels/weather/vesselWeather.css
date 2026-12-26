@@ -40,6 +40,58 @@
 }
 .hv-marine[data-sky=fog]::after { transform: scale(1.4, 4); transform-origin: 50% 25%; }
 .hv-scene:has(.hv-marine[data-night=true]) .hv-caption { color: var(--sp-surface); }
+.hv-visual:has(.hv-tile-weather) {
+  --weather-height: 40px;
+  container-type: inline-size;
+  height: calc(var(--model-height) + var(--weather-height));
+  border-radius: var(--sp-control-radius);
+  overflow: hidden;
+}
+.hv-visual:has(.hv-tile-weather) > :is(img, svg:not(.hv-expand)) {
+  position: absolute;
+  top: 3%;
+  max-height: calc(94% - var(--weather-height));
+}
+.hv-visual .hv-sun { left: 72%; top: 8%; width: clamp(24px, 13cqw, 48px); }
+.hv-visual .hv-clouds { height: 59%; }
+.hv-visual .hv-marine { --water: var(--sp-primary-soft); }
+.hv-visual .hv-marine ~ .hv-expand { background: var(--sp-surface); border-radius: var(--sp-control-radius); padding: 2px; }
+.hv-tile-weather {
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  max-width: calc(100% - 8px);
+  padding: 3px 6px;
+  font: 500 .71rem/1.35 var(--sp-font);
+  font-variant-numeric: tabular-nums;
+  color: var(--sp-muted);
+}
+.hv-tile-weather[data-state=ready] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 1px 7px;
+  border-radius: var(--sp-control-radius);
+  background: color-mix(in srgb, var(--sp-surface) 92%, transparent);
+  color: var(--sp-heading);
+}
+.hv-tile-weather > span { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
+.hv-tile-weather svg { color: var(--sp-primary); width: 13px; height: 13px; }
+.hv-tile-weather .hv-weather-description {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+.hv-tile-weather .hv-tile-sky { margin-right: auto; font-weight: 600; }
+@container (max-width: 365px) {
+  .hv-tile-weather[data-state=ready] { display: grid; grid-template-columns: 1fr auto; justify-items: end; }
+  .hv-tile-weather .hv-tile-height { grid-column: 2; }
+}
+@container (max-width: 185px) {
+  .hv-tile-weather { padding: 3px 4px; font-size: .68rem; }
+  .hv-tile-weather[data-state=ready] { column-gap: 4px; }
+  .hv-tile-weather svg { display: none; }
+  .hv-tile-weather .hv-tile-sky { max-width: 54px; white-space: normal; line-height: 1; }
+}
 .hv-weather {
   position: absolute; z-index: 4; right: 12px; bottom: 8px; max-width: min(360px, 100% - 24px);
   color: var(--sp-heading); font-size: .79rem; font-variant-numeric: tabular-nums;

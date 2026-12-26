@@ -17,7 +17,7 @@ vi.mock('../../workPermits/shipScene', () => ({
     const hitTest = (x: number, y: number) => ({ name: x === .7 ? 'Coursive' : 'Treuil arrière', key: '3d-main', point: { x, y }, height: 4.12 });
     const pick = (event: MouseEvent) => onPick(hitTest(event.clientX / 100, event.clientY / 100));
     canvas.addEventListener('click', pick);
-    return { hitTest, update: vi.fn(), setEquipment: vi.fn(), setLevel: vi.fn(), framePoint: vi.fn(),
+    return { hitTest, update: vi.fn(), setEquipment: vi.fn(), setLevel: vi.fn(), setTankLevels: vi.fn(), framePoint: vi.fn(),
       dispose: () => canvas.removeEventListener('click', pick) };
   },
 }));

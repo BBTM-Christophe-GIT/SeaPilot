@@ -88,6 +88,22 @@ async function operationPosition(client: SupabaseClient, id: number, name: strin
 const MINUTE = 60_000;
 const REFRESH = 15 * MINUTE;
 
+// Keep one of the gateway's four slots free for interactive GO/NO GO work.
+const waiting: Array<() => void> = [];
+let pending = 0;
+async function queuedWeather(client: SupabaseClient, id: number, name: string, preview: boolean, signal: AbortSignal) {
+  if (pending >= 3) await new Promise<void>(resolve => waiting.push(resolve));
+  else pending++;
+  try {
+    signal.throwIfAborted();
+    return await readWeather(client, id, name, preview, signal);
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else pending--;
+  }
+}
+
 async function readWeather(client: SupabaseClient, id: number, name: string, preview: boolean, signal: AbortSignal): Promise<WeatherReading> {
   const revision = homeReadRevision(client);
   const position = fleetCatalogName(name) === fleetCatalogName('GOURY')
@@ -131,7 +147,7 @@ export function useVesselWeather(client: SupabaseClient, vessel: HomeVessel, vie
     const commit = (reading: WeatherReading) => {
       if (!controller.signal.aborted) setSnapshot({ client, scope, attempt, reading });
     };
-    void readWeather(client, id, name, preview, controller.signal).then(commit, () => commit({ status: 'unavailable' }));
+    void queuedWeather(client, id, name, preview, controller.signal).then(commit, () => commit({ status: 'unavailable' }));
     const resume = () => {
       if (!document.hidden && Date.now() - started >= REFRESH) refresh();
     };

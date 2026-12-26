@@ -2973,7 +2973,8 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     // another assignment inside the calendar-month reading window.
     return createPreviewQuery({ data: [9201, 9202], error: null });
   }
-  if (functionName.startsWith('sea_operation') || functionName === 'home_vessel_tanks' || functionName === 'home_save_vessel_tank') {
+  if (functionName.startsWith('sea_operation') || functionName === 'home_vessel_tanks' || functionName === 'home_save_vessel_tank'
+    || functionName === 'home_vessel_tank_history') {
     const fuel = previewFuelRpc(functionName, args, [...PREVIEW_CERTIFICATE_VESSELS, { id: 14, name: 'BBTM TENDER 1' }]);
     if (fuel) return createPreviewQuery(fuel);
     // Explicit aliases preserve the independent, fictional Planning IDs.
