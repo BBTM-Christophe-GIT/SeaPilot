@@ -14,6 +14,7 @@ import { useVesselFuel } from './fuel/useVesselFuel';
 import { useVesselTanks } from './fuel/useVesselTanks';
 import { StockButton } from './FuelButton';
 import { loadOpenIncidents, type Incident } from './incidents/incidentQueries';
+import { useFleetPositions } from './map/useFleetPositions';
 import { useVesselDay } from './useVesselDay';
 import { BmsButtons } from './weather/Bms';
 import { canViewVesselWeather } from './weather/useVesselWeather';
@@ -23,6 +24,7 @@ import { activities, allowed, fetchOpenPermits, illustration, layers, tankActivi
 import './vessels.css';
 
 const VesselWorkspace = lazy(() => import('./VesselWorkspace'));
+const FleetMap = lazy(() => import('./map/FleetMap'));
 interface Props extends ManagerHomeViewer {
   client: SupabaseClient;
   allowLiveMarad: boolean;
@@ -111,6 +113,7 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
   }, [client, viewer, retry, day]);
 
   const fleet = snapshot?.fleet;
+  const positions = useFleetPositions(client, fleet, viewer, !!preview, day);
   const fuel = useVesselFuel(client, viewer, day, fleet);
   const tankFleet = useVesselTanks(client, viewer, day, fleet);
   const vesselIds = fleet?.map(vessel => vessel.id) ?? [];
@@ -166,7 +169,7 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
         const alarms = visible.filter(item => item.tone !== 'info' && item.layer !== 'emergencyExercises');
         const permits = selection.includes('permits') ? visible.filter(item => item.layer === 'permits').length : 0;
         const weatherId = 'hv-weather-' + vessel.id;
-        return <VesselWeatherProvider key={vessel.id} client={client} viewer={viewer} vessel={vessel} fleet={fleet} preview={!!preview}>
+        return <VesselWeatherProvider key={vessel.id} client={client} viewer={viewer} vessel={vessel} location={positions.locate(vessel)} preview={!!preview}>
           <div className="hv-tile">
             <button type="button" className="hv-vessel" onClick={() => open({ id: vessel.id })}
               aria-describedby={weatherId}
@@ -228,5 +231,8 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
     </div>}
     {crewActions.overlay}
   </section>
+  {positions.fleet.length > 0 && <Suspense fallback={<p role="status">Ouverture de la carte…</p>}>
+    <FleetMap key={day} positions={positions} client={client} day={day} />
+  </Suspense>}
   </VigilanceProvider>;
 }

@@ -6,6 +6,7 @@ declare
   other_tenant bigint;
   main_ship bigint;
   empty_ship bigint;
+  foreign_ship bigint;
   excluded_ships bigint[];
   excluded_ship bigint;
   day_assignment bigint;
@@ -18,10 +19,18 @@ declare
   captain_person bigint;
   people jsonb;
   ids bigint[];
+  fix record;
 begin
   if has_function_privilege('anon', 'public.home_vessel_roster()', 'execute')
       or has_function_privilege('anon', 'private.home_vessel_roster()', 'execute') then
     raise exception 'anonymous roster access';
+  end if;
+  if has_function_privilege('anon', 'public.sea_operation_vessel_positions(bigint[])', 'execute')
+      or has_function_privilege('anon', 'public.sea_operation_save_vessel_position(bigint,double precision,double precision,bigint)', 'execute')
+      or has_table_privilege('authenticated', 'sea_operation_private.vessel_positions', 'update,delete')
+      or has_column_privilege('authenticated', 'sea_operation_private.vessel_positions', 'changed_by', 'insert,select')
+      or has_column_privilege('authenticated', 'sea_operation_private.vessel_positions', 'changed_at', 'insert') then
+    raise exception 'position history or observation metadata exposed';
   end if;
   insert into public.companies(code, name) values ('roster-test', 'Home roster') returning id into tenant;
   insert into public.companies(code, name) values ('roster-outside', 'Other company') returning id into other_tenant;
@@ -41,6 +50,7 @@ begin
   insert into public.vessels(company_id, name, acronym, active, asset_kind) values
     (tenant, 'Office', 'HT3', true, 'office'), (tenant, 'Retired', 'HT4', false, 'vessel'),
     (other_tenant, 'Hidden', 'HT5', true, 'vessel');
+  select id into strict foreign_ship from public.vessels where company_id = other_tenant and name = 'Hidden';
   -- Active records in the same fixture company must be excluded from the home
   -- APIs even for management. These synthetic variants roll back with the test.
   with excluded as (
@@ -82,6 +92,10 @@ begin
     perform set_config('request.jwt.claim.sub', manager::text, true);
     select array_agg(id order by id) into ids from public.home_vessel_roster();
     if ids is distinct from array[main_ship, empty_ship] then raise exception 'wrong office fleet: %', ids; end if;
+    select array_agg(vessel_id order by vessel_id) into ids
+      from public.sea_operation_vessel_positions(ids || excluded_ships || foreign_ship)
+      where can_edit and version = 0 and latitude is null and longitude is null and changed_at is null;
+    if ids is distinct from array[main_ship, empty_ship] then raise exception 'wrong initial position scope: %', ids; end if;
     foreach excluded_ship in array excluded_ships loop
       begin
         perform public.home_vessel_equipment(excluded_ship, 'machinery');
@@ -96,6 +110,23 @@ begin
       raise exception 'wrong office roster or duplicated captain';
     end if;
   end loop;
+  begin
+    perform public.sea_operation_save_vessel_position(foreign_ship, 49, 0, 0);
+    raise exception 'cross-company position accepted';
+  exception when insufficient_privilege then null;
+  end;
+  select * into strict fix from public.sea_operation_save_vessel_position(main_ship, 49.5, 0.1, 0);
+  if fix.version <> 1 or fix.vessel_id <> main_ship or fix.changed_at is null then raise exception 'missing position'; end if;
+  begin
+    perform public.sea_operation_save_vessel_position(main_ship, 49, null, 1);
+    raise exception 'partial coordinates accepted';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.sea_operation_save_vessel_position(main_ship, 'NaN', 0, 1);
+    raise exception 'invalid coordinates accepted';
+  exception when invalid_parameter_value then null;
+  end;
   perform public.save_planning_assignment_day_details(day_assignment, day_key, 'En Mer', '', '2nd Capitaine');
 
   perform set_config('request.jwt.claim.sub', sailor::text, true);
@@ -109,6 +140,26 @@ begin
     raise exception 'Marin scope, day duties or teammate privacy incorrect: %, %', ids, people;
   end if;
   if exists (select 1 from public.people where id = captain_person) then raise exception 'HR RLS must remain private'; end if;
+  select * into strict fix from public.sea_operation_vessel_positions(array[main_ship, empty_ship]);
+  if fix.vessel_id <> main_ship or not fix.can_edit or fix.latitude <> 49.5 or fix.longitude <> 0.1 or fix.version <> 1 then
+    raise exception 'wrong sailor position or scope';
+  end if;
+  begin
+    perform public.sea_operation_save_vessel_position(empty_ship, 50, 1, 0);
+    raise exception 'unassigned position accepted';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into sea_operation_private.vessel_positions(vessel_id, latitude, longitude, version) values (empty_ship, 50, 1, 1);
+    raise exception 'unauthorized position insert bypassed RLS';
+  exception when insufficient_privilege then null;
+  end;
+  perform public.sea_operation_save_vessel_position(main_ship, 50, -1, 1);
+  begin
+    insert into sea_operation_private.vessel_positions(vessel_id, latitude, longitude, version) values (main_ship, 50, 1, 4);
+    raise exception 'forged revision accepted';
+  exception when foreign_key_violation then null;
+  end;
 
   perform set_config('request.jwt.claim.sub', captain::text, true);
   select array_agg(id) into ids from public.home_vessel_roster();
@@ -118,9 +169,40 @@ begin
       or people::text ilike '%Other watch%' then
     raise exception 'captain must see just the assigned watch: %, %', ids, people;
   end if;
+  select * into strict fix from public.sea_operation_vessel_positions(array[main_ship, empty_ship]);
+  if fix.vessel_id <> main_ship or not fix.can_edit or fix.latitude <> 50 or fix.longitude <> -1 or fix.version <> 2 then
+    raise exception 'wrong captain position or scope';
+  end if;
+  begin
+    perform public.sea_operation_save_vessel_position(main_ship, 49, 0, 1);
+    raise exception 'stale change accepted';
+  exception when serialization_failure then null;
+  end;
+  select * into strict fix from public.sea_operation_save_vessel_position(main_ship, null, null, 2);
+  if fix.version <> 3 or fix.latitude is not null or fix.longitude is not null or fix.changed_at is null then
+    raise exception 'position source not reset';
+  end if;
 
   perform set_config('request.jwt.claim.sub', unassigned::text, true);
   if exists(select from public.home_vessel_roster()) then raise exception 'past, future or cancelled assignment leaked'; end if;
+  if exists(select from public.sea_operation_vessel_positions(array[main_ship, empty_ship]))
+    or exists(select from sea_operation_private.vessel_positions) then raise exception 'unassigned position leak'; end if;
+  execute 'reset role';
+  if (select count(*) from sea_operation_private.vessel_positions where vessel_id = main_ship) <> 3
+    or not exists(select from sea_operation_private.vessel_positions where vessel_id = main_ship and version = 2 and changed_by = sailor) then
+    raise exception 'missing observation history';
+  end if;
+
+  update public.role_module_permissions set is_visible = false where module_key = 'seaOperations' and role_key = 'capitaine';
+  perform set_config('request.jwt.claim.sub', captain::text, true);
+  execute 'set local role authenticated';
+  if exists(select from public.sea_operation_vessel_positions(array[main_ship]))
+    or exists(select from sea_operation_private.vessel_positions) then raise exception 'position visible after loss of module'; end if;
+  begin
+    perform public.sea_operation_save_vessel_position(main_ship, 50, 1, 3);
+    raise exception 'position editable after loss of module';
+  exception when insufficient_privilege then null;
+  end;
   execute 'reset role';
 
   -- The transaction timestamp is fixed throughout the fixture. The roster
@@ -144,6 +226,8 @@ begin
     ends_at = current_timestamp where id = day_assignment;
   execute 'set local role authenticated';
   if exists(select from public.home_vessel_roster()) then raise exception 'crew visible at disembarkation'; end if;
+  if exists(select from public.sea_operation_vessel_positions(array[main_ship]))
+    or exists(select from sea_operation_private.vessel_positions) then raise exception 'position leak at disembarkation'; end if;
   execute 'reset role';
 
   update public.role_module_permissions set is_visible = false where module_key = 'home' and role_key = 'capitaine';

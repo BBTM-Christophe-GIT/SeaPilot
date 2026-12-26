@@ -6,6 +6,7 @@ import { forecastSourceLinks } from '../../../seaOperations/seaOperationWeatherP
 import type { ManagerHomeViewer } from '../../managerHomeData';
 import type { HomeVessel } from '../crew/roster';
 import { useVesselWeather, type VesselWeather as Reading } from './useVesselWeather';
+import type { FleetLocation } from '../map/useFleetPositions';
 import { MarineBackdrop, skyCondition } from './MarineBackdrop';
 import { BmsCoverage, BmsProvider } from './Bms';
 import { LocalWarning, LocalWarningDetails, useLocalVigilance } from './Vigilance';
@@ -79,7 +80,7 @@ export function MarineWeather({ status, position, forecast, refresh, tileId }: R
           <BmsCoverage />
           <strong>Météo marine · heure de Paris</strong>
           {position && <>
-            {position.source === 'dpr' ? <>
+            {position.source === 'manual' ? <span>{position.label} · Opération en mer</span> : position.source === 'dpr' ? <>
               <span>{place}</span>
               <small>Dernier port d’arrivée renseigné dans un DPR validé. La position actuelle peut différer.</small>
             </> : <>
@@ -113,10 +114,10 @@ export function MarineWeather({ status, position, forecast, refresh, tileId }: R
 // authorized forecast, timer and manual refresh for this vessel.
 const WeatherContext = createContext<Reading | null>(null);
 
-export function VesselWeatherProvider({ client, viewer, vessel, fleet, preview, children }: {
-  client: SupabaseClient; viewer: ManagerHomeViewer; vessel: HomeVessel; fleet?: HomeVessel[]; preview: boolean; children: ReactNode;
+export function VesselWeatherProvider({ client, viewer, vessel, location, preview, children }: {
+  client: SupabaseClient; viewer: ManagerHomeViewer; vessel: HomeVessel; location: FleetLocation; preview: boolean; children: ReactNode;
 }) {
-  const reading = useVesselWeather(client, vessel, viewer, preview, fleet);
+  const reading = useVesselWeather(client, vessel, viewer, preview, location);
   return <WeatherContext.Provider value={reading}>
     <BmsProvider position={reading.status === 'hidden' ? undefined : reading.position} loading={reading.status === 'loading'}>
       {children}

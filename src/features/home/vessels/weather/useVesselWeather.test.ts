@@ -1,10 +1,17 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchSeaOperationWaypointWeather, type SeaOperationWaypointWeather } from '../../../seaOperations/seaOperationWeatherQueries';
 import type { ManagerHomeViewer } from '../../managerHomeData';
 import type { HomeVessel } from '../crew/roster';
-import { useVesselWeather } from './useVesselWeather';
+import { useVesselWeather as useForecast } from './useVesselWeather';
+import { useFleetPositions } from '../map/useFleetPositions';
+
+function useVesselWeather(client: SupabaseClient, ship: HomeVessel, viewer: ManagerHomeViewer,
+  preview: boolean, fleet = [ship]) {
+  const positions = useFleetPositions(client, fleet, viewer, preview, '2026-12-26');
+  return useForecast(client, ship, viewer, preview, positions.locate(ship));
+}
 
 vi.mock('../../../seaOperations/seaOperationWeatherQueries', () => ({ fetchSeaOperationWaypointWeather: vi.fn() }));
 const fetchForecast = vi.mocked(fetchSeaOperationWaypointWeather);
@@ -31,6 +38,7 @@ function fixture(records = [arrival]) {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: async (url, init) => {
       const request = new URL(String(url));
+      if (request.pathname === '/rest/v1/rpc/sea_operation_vessel_positions') return Response.json([]);
       if (request.pathname !== '/rest/v1/rpc/home_vessel_dpr_arrivals') throw new Error('Lecture inattendue');
       requests.push(JSON.parse(String(init?.body)).p_vessel_ids);
       return Response.json(records);
