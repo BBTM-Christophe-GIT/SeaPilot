@@ -3,7 +3,6 @@ import { AlertTriangle, ChevronLeft, ChevronRight, ClipboardCheck, Expand, ListF
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AppDialog } from '../../../components/AppDialog';
-import { fleetCatalogName } from '../../fleet/fleetDisplay';
 import { fetchManagerHomeDashboard, type ManagerHomeItem, type ManagerHomeViewer } from '../managerHomeData';
 import { useHomeMaintenance, type MaintenanceNotice } from '../homeMaintenance';
 import type { ProcessPerformance } from '../processPerformance';
@@ -135,7 +134,7 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
     {!!views.length && <div className="hv-fleet" ref={grid} style={{ gridTemplateColumns: 'repeat(' + columns + ', minmax(156px, 1fr))' }}>
       {views.map(({ vessel, visible }) => {
         const image = illustration(vessel.name);
-        const showRoster = fleetCatalogName(vessel.name) === 'GOURY' && vessel.crew.length > 0;
+        const showRoster = vessel.crew.length > 0;
         const alarms = visible.filter(item => item.tone !== 'info');
         const permits = selection.includes('permits') ? visible.length - alarms.length : 0;
         return <div key={vessel.id} className="hv-tile">
@@ -150,7 +149,7 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
               </span>
             </span>
             <strong>{vessel.name}</strong>
-            {!showRoster && <small><Users size={13} />{vessel.crew.length} à bord</small>}
+            {!showRoster && <small><Users size={13} />0 à bord</small>}
           </button>
           {showRoster && <div className="hv-roster" role="group" aria-label={'Équipage de ' + vessel.name}>
             {vessel.crew.map(member => {
