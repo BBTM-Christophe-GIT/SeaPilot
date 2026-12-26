@@ -5,6 +5,8 @@ import type { SeaPosition } from '../../../seaOperations/seaOperationNavigation'
 import { moveRouteMapViewport, routeMapPositionAt, zoomRouteMapViewport } from '../../../seaOperations/seaOperationMapProjection';
 import { baseLayers, fleetGeometry, fleetLabels, projectPoint, type Frame, type Marker } from './fleetMapModel';
 import { seineCredit, seineSource } from './seine';
+// Share the small week view with the chart chunk. Its forecast hook only runs on selection.
+export { default as FleetWeek } from './FleetWeek';
 
 const WorldLand = lazy(() => import('./WorldLand'));
 

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { LocateFixed, Map as MapIcon, MapPin, RotateCcw, Users, X } from 'lucide-react';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { fleetCatalogName } from '../../../fleet/fleetDisplay';
 import { fetchLatestVesselOperation, type LatestVesselOperation } from '../../../seaOperations/latestVesselOperation';
 import { formatSeaPosition } from '../../../seaOperations/seaOperationCoordinates';
@@ -12,9 +12,6 @@ import { fetchFleetSchedule, type FleetDay } from './fleetProjects';
 import type { Frame } from './fleetMapModel';
 import type { FleetPoint, FleetPositions } from './useFleetPositions';
 import './fleetMap.css';
-
-const FleetChart = lazy(() => import('./FleetChart'));
-const FleetWeek = lazy(() => import('./FleetWeek'));
 
 interface Props extends CrewMenuProps {
   positions: FleetPositions;
@@ -58,6 +55,9 @@ export default function FleetMap({ positions, client, day, preview, viewer, crew
   const container = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [loadChart, setLoadChart] = useState(false);
+  const [chart, setChart] = useState<typeof import('./FleetChart') | null>();
+  const FleetChart = chart?.default;
+  const FleetWeek = chart?.FleetWeek;
   const ship = fleet.find(v => v.id === selected);
   const location = ship && locate(ship);
   const point = location?.point;
@@ -82,6 +82,9 @@ export default function FleetMap({ positions, client, day, preview, viewer, crew
   useEffect(() => {
     let active = true;
     if (!loadChart) return;
+    // Load the regional map and schedule concurrently. Publish the module as soon as it
+    // is ready, without waiting for a second suspense boundary when opening a watch.
+    void import('./FleetChart').then(module => { if (active) setChart(module); }, () => { if (active) setChart(null); });
     void fetchFleetSchedule(client, ids.split(',').map(Number), day).then(
       result => { if (active) setSchedule(result); }, () => { if (active) setSchedule(null); });
     return () => { active = false; };
@@ -150,10 +153,9 @@ export default function FleetMap({ positions, client, day, preview, viewer, crew
       <small>{pending ? 'Lecture des positions…' : markers.length + ' / ' + fleet.length + ' localisés'}</small>
     </header>
     <div className="hv-map-layout">
-      <Suspense fallback={<p role="status">Ouverture de la carte…</p>}>
-        {loadChart ? <FleetChart markers={markers} selected={selected} project={project} frame={frame} onFrame={setFrame}
-          draft={draft} onSelect={choose} onPlace={edit && !edit.reset ? place : undefined} /> : <div />}
-      </Suspense>
+      {FleetChart ? <FleetChart markers={markers} selected={selected} project={project} frame={frame} onFrame={setFrame}
+        draft={draft} onSelect={choose} onPlace={edit && !edit.reset ? place : undefined} /> :
+        <div className="hv-chart" role="status">{chart === null ? 'Carte indisponible.' : 'Ouverture de la carte…'}</div>}
       {ship && <aside className="hv-map-panel" aria-label={'Bordée de ' + ship.name}>
         <div className="hv-map-title">
           <div><strong>{ship.name}</strong><small>{project(ship.id)}</small></div>
@@ -162,11 +164,10 @@ export default function FleetMap({ positions, client, day, preview, viewer, crew
         </div>
         {!edit && <>
           <Watch ship={ship} viewer={viewer} crewActions={crewActions} />
-          {schedule === null ? <p>Planning indisponible.</p> : !schedule ? <p role="status">Lecture du planning…</p> :
-            <Suspense fallback={<p role="status">Ouverture de la semaine…</p>}>
+          {schedule === null || chart === null ? <p>Planning indisponible.</p> :
+            !schedule || !FleetWeek ? <p role="status">Lecture du planning…</p> :
               <FleetWeek key={ship.id} client={client} vesselId={ship.id} preview={preview} days={schedule.get(ship.id) ?? []}
-                point={point} />
-            </Suspense>}
+                point={point} />}
         </>}
         {!edit && <div className="hv-map-point">
           {point ? <><span>{referenceLabel(point)}</span><small>{formatSeaPosition(point)}</small></>
@@ -219,8 +220,8 @@ export default function FleetMap({ positions, client, day, preview, viewer, crew
         {v.name}{projectToday(v.id) && ' · ' + project(v.id)}
       </button>)}
     </div>}
-    {(errors.length > 0 || schedule === null) && <div className="hv-notice" role="status">
-      Lecture incomplète · {[...errors, ...(schedule === null ? ['projets'] : [])].join(', ')}
+    {(errors.length > 0 || schedule === null || chart === null) && <div className="hv-notice" role="status">
+      Lecture incomplète · {[...errors, ...(schedule === null ? ['projets'] : []), ...(chart === null ? ['carte'] : [])].join(', ')}
       <button type="button" className="hv-text" onClick={() => { positions.refresh(); setRetry(n => n + 1); }}>Réessayer</button>
     </div>}
   </section>;
