@@ -578,6 +578,8 @@ function tank(M, g, name, color, x0, x1, bottom, top, side, inner, outer) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
+  // Pairs of edges at bottom, middle and top of each longitudinal section.
+  geo.userData.tankSections = true;
   g.add(new THREE.Mesh(geo, mat));
   g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 28),
     new THREE.LineBasicMaterial({ color: C(color), clippingPlanes: M.hull.clippingPlanes })));
@@ -683,9 +685,13 @@ function buildBelow(M) {
   const peak = capacity('10-C', water, 25.4, 26.38, 1.0, 3.48, 0, 0, .36);
   tankPlate(g, peak, '10-C', 25.89, 3.49, 0, '#075786');
   // ─ cale à poisson ─
-  PART('Cale à poisson – plancher', 'Cale à poisson', 'below'); box(M, 10.2, 0.1, 5.0, 17.7, 1.5, 0, g, M.white);
-  PART('Cale à poisson – parois isolées', 'Cale à poisson', 'below'); [[-2.55], [2.55]].forEach(([z]) => box(M, 10.2, 2.3, 0.1, 17.7, 1.55, z, g, M.white)); box(M, 0.1, 2.3, 5.0, 12.7, 1.55, 0, g, M.white); box(M, 0.1, 2.3, 5.0, 22.7, 1.55, 0, g, M.white);
-  PART('Cale à poisson – bacs / caillebotis', 'Cale à poisson', 'below'); for (let i = 0; i < 5; i++) for (let k = 0; k < 2; k++) box(M, 1.8, 0.35, 1.9, 13.9 + i * 1.95, 1.62, -1.1 + k * 2.2, g, M.item);
+  PART('Cale à poisson – plancher', 'Cale à poisson', 'below').coversTanks = true;
+  box(M, 10.2, 0.1, 5.0, 17.7, 1.5, 0, g, M.white);
+  PART('Cale à poisson – parois isolées', 'Cale à poisson', 'below').coversTanks = true;
+  for (const z of [-2.55, 2.55]) box(M, 10.2, 2.3, 0.1, 17.7, 1.55, z, g, M.white);
+  for (const x of [12.7, 22.7]) box(M, 0.1, 2.3, 5.0, x, 1.55, 0, g, M.white);
+  PART('Cale à poisson – bacs / caillebotis', 'Cale à poisson', 'below').coversTanks = true;
+  for (let i = 0; i < 5; i++) for (let k = 0; k < 2; k++) box(M, 1.8, 0.35, 1.9, 13.9 + i * 1.95, 1.62, -1.1 + k * 2.2, g, M.item);
   // ─ pic avant : ancre / chaînes ─
   PART('Puits à chaînes', 'Mouillage & amarrage', 'below');
   for (const side of [-1, 1]) cyl(M, .15, .81, 26.73, 2.69, side * .21, g, M.dark, 18);

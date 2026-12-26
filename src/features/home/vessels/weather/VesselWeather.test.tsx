@@ -1,17 +1,51 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { createClient } from '@supabase/supabase-js';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createPortal } from 'react-dom';
 import { expect, it, vi } from 'vitest';
-import { MarineWeather } from './VesselWeather';
-import type { VesselWeather } from './useVesselWeather';
+import { fetchSeaOperationWaypointWeather } from '../../../seaOperations/seaOperationWeatherQueries';
+import { MarineWeather, VesselWeather, VesselWeatherProvider } from './VesselWeather';
+import type { VesselWeather as Reading } from './useVesselWeather';
+
+vi.mock('../../../seaOperations/seaOperationWeatherQueries', () => ({ fetchSeaOperationWaypointWeather: vi.fn() }));
 
 const time = '2026-12-26T14:00:00Z';
 const position = { latitude: 49.75, longitude: -1.6, at: '2026-12-23T12:00:00Z', label: 'WP 2' };
-const forecast: NonNullable<VesselWeather['forecast']> = {
+const forecast: NonNullable<Reading['forecast']> = {
   ...position, pointId: 'vessel-1', etaUtc: time, fetchedAt: time,
   wind: { time, speedKnots: 18, directionDegrees: 225, gustKnots: null }, windMessage: '',
   seaState: { component: 'total', time, heightMeters: 1.48, periodSeconds: 11, directionDegrees: 227 },
   waves: { component: 'swell', time, heightMeters: 1.13, periodSeconds: 9, directionDegrees: 221 }, wavesMessage: '',
   attribution: 'Open-Meteo', sourceUrl: 'https://open-meteo.com/en/docs/marine-weather-api',
 };
+
+it('partage le ciel et les mesures de la vignette avec le navire ouvert et révoque les deux vues ensemble', async () => {
+  const client = createClient('https://example.test', 'fixture', { auth: { persistSession: false } });
+  const fetch = vi.mocked(fetchSeaOperationWaypointWeather).mockResolvedValueOnce({ ...forecast, sky: { symbol: 'rain', time } })
+    .mockResolvedValueOnce({ ...forecast, sky: { symbol: 'clearsky_day', time }, wind: null, seaState: undefined });
+  const vessel = { name: 'GOURY', id: 1, crew: [], lengthOverall: 30.62 };
+  const view = (opened: boolean, enabled = true) => <VesselWeatherProvider client={client} vessel={vessel} preview
+    viewer={{ roles: ['direction'], personId: null, moduleKeys: enabled ? ['seaOperations'] : [] }}>
+    <button aria-label="Ouvrir GOURY" aria-describedby="meteo"><VesselWeather tileId="meteo" /></button>
+    {opened && createPortal(<VesselWeather />, document.body)}
+  </VesselWeatherProvider>;
+  const { rerender } = render(view(false));
+  const button = screen.getByRole('button', { name: 'Ouvrir GOURY' });
+  await waitFor(() => expect(button).toHaveAccessibleDescription(/Pluvieux.*Dieppe.*1,48 m.*18 nd.*5 Bft.*SO 225°/));
+  expect(button.querySelector('summary, button, details, a')).toBeNull();
+  expect(button.querySelector('.hv-marine')).toHaveAttribute('data-sky', 'rain');
+  rerender(view(true));
+  expect(document.querySelectorAll('.hv-marine[data-sky=rain]')).toHaveLength(2);
+  expect(document.querySelector('summary')).toHaveTextContent('1,48 m');
+  expect(fetch).toHaveBeenCalledOnce();
+  fireEvent.click(document.querySelector('summary')!);
+  fireEvent.click(screen.getByRole('button', { name: 'Actualiser' }));
+  await waitFor(() => expect(document.querySelectorAll('.hv-marine[data-sky=clear]')).toHaveLength(2));
+  expect(button).toHaveTextContent('Hs houle 1,13 m');
+  expect(button).not.toHaveTextContent('225°');
+  rerender(view(true, false));
+  expect(document.querySelector('.hv-tile-weather, .hv-marine, .hv-weather')).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
 
 it('distinguishes total Hs from swell and shows wind origin, force and the scheduled position', () => {
   const refresh = vi.fn();

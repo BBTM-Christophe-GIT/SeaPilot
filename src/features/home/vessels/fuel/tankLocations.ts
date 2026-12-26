@@ -1,5 +1,7 @@
 import { fleetCatalogName, normalizeFleetName } from '../../../fleet/fleetDisplay';
+import type { ShipTankLevel } from '../../../workPermits/models/shipTankLevels';
 import { vesselTankCatalog, type TankEntry } from '../../../workPermits/models/vesselTankCatalog';
+import { tankFluid } from './tankFluid';
 import type { VesselTankStatus } from './vesselTanks';
 
 type Tank = Pick<VesselTankStatus, 'key' | 'name' | 'capacityLiters' | 'sectionName'>;
@@ -23,10 +25,24 @@ function plateCode(vessel: string, tank: Tank, entries: TankEntry[]) {
     if (code && plate?.code !== code[1] + '-' + code[2]) return;
     return plate?.code;
   }
-  if (vessel === 'SUROIT' && tank.key.startsWith('capacity-')) {
-    // The historical plan has the compartment but leaves its usage open.
-    if (name === 'SLUDGES TANK 2' && normalizeFleetName(tank.sectionName ?? '') === 'SLUDGES EAU HUILEUSE'
-      && tank.capacityLiters === 27740) return '2';
+  if (tank.key.startsWith('capacity-')) {
+    // Custom sections carry no ordinal. Require an unambiguous plate or use
+    // on this ship, with a matching capacity checked below.
+    if (vessel === 'SUROIT') {
+      // The historical plan leaves the use of compartment 2 open.
+      if (name === 'SLUDGES TANK 2' && normalizeFleetName(tank.sectionName ?? '') === 'SLUDGES EAU HUILEUSE'
+        && tank.capacityLiters === 27740) return '2';
+      const code = /(?:^| )TANK (\d+)$/.exec(name)?.[1];
+      if (code === '6' || code === '10') return code;
+    }
+    const matches = entries.filter(entry => {
+      if (entry.fuelNumber !== undefined || !entry.part || !entry.litres) return false;
+      const code = normalizeFleetName(entry.code);
+      const plate = code.replace(/^(\d+) ([PSC])$/, '$1$2');
+      return name === normalizeFleetName(entry.use) || /[A-Z]/.test(code)
+        && (name === code || name.endsWith(' ' + code) || name === plate || name.endsWith(' ' + plate));
+    });
+    if (matches.length === 1) return matches[0].code;
     return;
   }
   if (!main) return;
@@ -48,4 +64,30 @@ export function tankPart(vesselName: string, tank: Tank): { deck: string; part: 
   if (entry.litres !== null && entry.litres !== tank.capacityLiters
     && !(entry.approximateVolume && tank.capacityLiters === null)) return;
   return { deck: entry.deck, part: entry.part };
+}
+
+/** Unlinked or ambiguous plates retain their identities but show no invented measurement. */
+export function buildTankLevels(vesselName: string, tanks: readonly (Tank & { liters: number | null })[]): ShipTankLevel[] {
+  const rows = new Map<string, typeof tanks[number] | undefined>();
+  for (const tank of tanks) {
+    const target = tankPart(vesselName, tank);
+    if (target) rows.set(target.part, rows.has(target.part) ? undefined : tank);
+  }
+  const levels: ShipTankLevel[] = [];
+  for (const entry of vesselTankCatalog(vesselName)?.entries ?? []) {
+    if (!entry.part) continue;
+    const row = rows.get(entry.part);
+    const capacity = row?.capacityLiters ?? null;
+    const value = row?.liters ?? null;
+    const liters = value !== null && Number.isFinite(value) && value >= 0
+      && (capacity === null || Number.isFinite(capacity) && capacity > 0 && value <= capacity) ? value : null;
+    const fraction = liters !== null && capacity !== null ? liters / capacity : null;
+    const fluid = entry.fluid === 'fuel' ? 'diesel' : entry.fluid === 'water' ? 'water'
+      : entry.fluid === 'other' && row ? tankFluid(row) : 'other';
+    levels.push({
+      part: entry.part, code: entry.plate ?? entry.code, deck: entry.deck,
+      fluid, liters, fraction,
+    });
+  }
+  return levels;
 }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createLsaLayer } from '../lsa/lsaLayer';
 import type { LsaObject } from '../lsa/lsaEquipment';
+import { createTankLevelLayer, type ShipTankLevel } from './models/shipTankLevels';
 import { planPoint, shipPosition, type Deck, type ShipFocus, type ShipHit, type ShipModel, type ShipPin } from './vesselPlans';
 
 export function locateShipFocus(meshes: THREE.Mesh[], levels: Deck[], focus: ShipFocus): ShipHit | undefined {
@@ -81,6 +82,9 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
   });
   const layer = createLsaLayer(meshes, levels);
   scene.add(layer.root);
+  let tankLayer: ReturnType<typeof createTankLevelLayer> | undefined;
+  let tankLevels: readonly ShipTankLevel[] | undefined;
+  let inspectTanks = false;
   let placing = false;
   let active: Deck | undefined;
   let markers: { element: HTMLElement; position: THREE.Vector3 }[] = [];
@@ -162,7 +166,11 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
   function hitTest(x: number, y: number): ShipHit | undefined {
     ray.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), camera);
     const targets = placing || !layer.root.children.length ? meshes : [...meshes, ...layer.root.children];
-    const hit = ray.intersectObjects(targets, false).find(visibleHit);
+    const hits = ray.intersectObjects(targets, false);
+    const tanks = tankLevels && active ? hits.filter(hit => hit.object.userData.part?.cat === 'Capacités'
+      && hit.object.userData.part.deck === active?.key && visibleHit(hit)) : [];
+    const plate = tanks.find(hit => hit.object instanceof THREE.Mesh && hit.object.geometry instanceof THREE.PlaneGeometry);
+    const hit = plate ?? (inspectTanks ? tanks[0] : undefined) ?? hits.find(visibleHit);
     if (!hit) return;
     if (placing && hit.object.userData.sharedRaft) {
       const { name, deck } = hit.object.userData.part;
@@ -244,6 +252,13 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
       if (cover) cover.visible = visible;
       render();
     },
+    setTankLevels(values?: readonly ShipTankLevel[], inspect = false) {
+      tankLevels = values;
+      inspectTanks = inspect && !!values;
+      if (values) tankLayer ??= createTankLevelLayer(meshes);
+      tankLayer?.(values, active?.key, inspectTanks);
+      render();
+    },
     setLevel(key: string, identify = false) {
       active = levels.find((item) => item.key === key);
       section.constant = active?.cut ?? 40;
@@ -251,6 +266,7 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
         if (group.userData.overlay) group.visible = group.userData.overlay === key;
         if (group.userData.tankOverlay) group.visible = identify && group.userData.tankOverlay === key;
       });
+      tankLayer?.(tankLevels, active?.key, inspectTanks);
       view();
     },
     zoom(factor: number) {
@@ -312,6 +328,7 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
       canvas.removeEventListener('pointercancel', cancelPick);
       controls.dispose();
       layer.dispose();
+      tankLayer?.(undefined);
       disposeTree(scene);
       renderer.dispose();
       renderer.forceContextLoss();

@@ -8,7 +8,7 @@ import { rozelTanks } from './rozelTanks';
 import { suroitTanks } from './suroitTanks';
 import { vesselTankName, type VesselTank } from './vesselTanks';
 
-export interface TankEntry extends Pick<VesselTank, 'code' | 'use' | 'litres' | 'page' | 'note' | 'deck' | 'plate' | 'approximateVolume'> {
+export interface TankEntry extends Pick<VesselTank, 'code' | 'use' | 'litres' | 'fluid' | 'page' | 'note' | 'deck' | 'plate' | 'approximateVolume'> {
   part?: string;
   fuelNumber?: number;
 }
@@ -30,6 +30,7 @@ const catalog: Record<string, TankCatalog> = {
     source: 'Dossier de stabilité 568-10-08 B, tables à 100 %.',
     entries: gouryTanks.map(tank => ({
       ...tank, part: gouryTankName(tank.code), page: 'p. ' + tank.page,
+      fluid: tank.fuelNumber !== undefined ? 'fuel' : tank.use.startsWith('Eau douce') ? 'water' : tank.code === '28-P' ? 'waste' : 'oil',
       note: tank.code === '10-C' ? 'L’armement confirme que le pic avant sert à stocker de l’eau douce.' : undefined,
     })),
   },

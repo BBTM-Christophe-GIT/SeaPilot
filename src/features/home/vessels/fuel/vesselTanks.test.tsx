@@ -6,6 +6,10 @@ import type { ManagerHomeViewer } from '../../managerHomeData';
 import { searchVessel } from '../searchVessel';
 import { tankActivities, visibleActivities, visibleLayers, withTankAlerts } from '../vesselActivity';
 import OnboardFuel from './OnboardFuel';
+import { previewFuelRpc } from './previewFuel';
+import { fetchTankHistory } from './tankHistoryQuery';
+import { buildTankLevels } from './tankLocations';
+import { tankFluid } from './tankFluid';
 import { useVesselTanks } from './useVesselTanks';
 import { fuelSummary, vesselStock } from './useVesselFuel';
 import { fetchVesselTanks, saveVesselTank, type VesselTankStatus } from './vesselTanks';
@@ -24,6 +28,7 @@ it.each(['marin', 'capitaine', 'direction', 'armement', 'admin'] as const)('le p
   let current = tank;
   const rpc = vi.fn(async (name: string) => {
     if (name === 'home_vessel_tanks') return { data: [other, current, day] };
+    if (name === 'home_vessel_tank_history') return { data: [] };
     if (name !== 'home_save_vessel_tank') throw new Error('RPC inattendue');
     current = saved;
     return { data: saved };
@@ -38,6 +43,9 @@ it.each(['marin', 'capitaine', 'direction', 'armement', 'admin'] as const)('le p
   render(<View />);
   const label = /Caisse 1 - 25-P/;
   fireEvent.click(await screen.findByRole('button', { name: label }));
+  await waitFor(() => expect(rpc).toHaveBeenCalledWith('home_vessel_tank_history', expect.objectContaining({
+    p_vessel_id: vessel.id, p_key: tank.key,
+  })));
   expect(screen.queryByText('Autre navire')).toBeNull();
   expect(screen.queryByText('Relevé complet des soutes')).toBeNull();
   fireEvent.change(screen.getByLabelText('Niveau'), { target: { value: '6500' } });
@@ -56,6 +64,37 @@ it.each(['marin', 'capitaine', 'direction', 'armement', 'admin'] as const)('le p
   expect(visibleActivities(alerts, ['crew'])).toEqual([]);
   expect(searchVessel('tank verifier', alerts, [], visibleLayers(viewer), []).results).toEqual(alerts);
   expect(vesselStock({ tanks: [saved, day], refresh: vi.fn() })).toMatchObject({ fuelLiters: 6500, capacityLiters: 13280 });
+});
+
+it('distingue les caisses à gasoil, les réserves d’eau et les autres fluides', () => {
+  expect([tank, day].map(tankFluid)).toEqual(['diesel', 'diesel']);
+  const fluid = (sectionName: string) => tankFluid({ key: 'capacity-1', sectionName, name: 'Tank 6' });
+  expect(fluid('Eau Douce')).toBe('water');
+  expect(fluid('Fresh water')).toBe('water');
+  expect(fluid('Gasoil')).toBe('diesel');
+  expect(fluid('Sludges - Eau huileuse')).toBe('other');
+  expect(fluid('Eaux usées')).toBe('other');
+  expect(fluid('Réserve d’huile')).toBe('other');
+});
+
+it('actualise le remplissage et l’historique de l’eau sans modifier le total de gasoil en démonstration', async () => {
+  const demo = { ...vessel, id: 901 };
+  const client = { rpc: (name: string, args: Record<string, unknown> = {}) => previewFuelRpc(name, args, [demo]) } as unknown as SupabaseClient;
+  const before = await fetchVesselTanks(client);
+  const water = before.find(row => row.name.endsWith('50-P'))!;
+  const full = await saveVesselTank(client, water, { liters: 8090, alert: 'warning', comment: 'Plein' });
+  await saveVesselTank(client, full, { liters: 8090, alert: 'none', comment: 'Vérifié' });
+  const after = await fetchVesselTanks(client);
+  expect(buildTankLevels(vessel.name, after).find(level => level.code === '50-P')).toMatchObject({ fluid: 'water', fraction: 1 });
+  const rows = await fetchTankHistory(client, demo.id, water.key, 0);
+  expect(rows).toMatchObject([
+    { source: 'individual', alert: 'none', liters: null, levelChanged: false, comment: 'Vérifié' },
+    { source: 'individual', alert: 'warning', liters: 8090, levelChanged: true, comment: 'Plein' },
+    { source: 'register', alert: null, levelChanged: true },
+  ]);
+  expect((await fetchTankHistory(client, demo.id, water.key, 2))).toEqual(rows.slice(-1));
+  expect(vesselStock({ tanks: after, refresh: vi.fn() })).toEqual(vesselStock({ tanks: before, refresh: vi.fn() }));
+  expect(vesselStock({ tanks: after, refresh: vi.fn() }).capacityLiters).toBe(116030);
 });
 
 it('n’invente aucun niveau si une cuve principale est inconnue ou masquée', () => {

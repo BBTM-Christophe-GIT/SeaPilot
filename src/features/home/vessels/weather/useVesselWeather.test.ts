@@ -57,6 +57,21 @@ describe('Météo à la dernière position prévue du navire', () => {
   });
   afterEach(() => { vi.useRealTimers(); });
 
+  it('limite les appels de la flotte et ignore les vignettes fermées dans la file', async () => {
+    const { client } = fixture([]);
+    const inflight: Array<(value: SeaOperationWaypointWeather) => void> = [];
+    fetchForecast.mockImplementation(() => new Promise(resolve => inflight.push(resolve)));
+    const views = Array.from({ length: 5 }, (_, i) => renderHook(() =>
+      useVesselWeather(client, { ...vessel, id: i + 1, name: 'GOURY' }, sailor, true)));
+    await waitFor(() => expect(fetchForecast).toHaveBeenCalledTimes(3));
+    views[3].unmount();
+    await act(async () => { inflight.shift()!(forecast); });
+    await waitFor(() => expect(fetchForecast).toHaveBeenCalledTimes(4));
+    expect(fetchForecast.mock.calls[3][1].pointId).toBe('vessel-5');
+    await act(async () => { inflight.forEach(resolve => resolve(forecast)); });
+    await waitFor(() => expect(views[4].result.current.status).toBe('ready'));
+  });
+
   it('uses the wind farm centre for GOURY even without a GO, with the same vessel authorization', async () => {
     const { client, requests } = fixture([]);
     fetchForecast.mockResolvedValueOnce({ ...forecast, seaState: undefined, waves: null, wind: null, sky: { symbol: 'cloudy', time: now } });

@@ -114,6 +114,7 @@ const apiSessionTests = new Set([
 const assertionTests = [
   'home_vessel_roster_test.sql',
   'home_vessel_tanks_test.sql',
+  'home_vessel_tank_history_test.sql',
   'home_vessel_equipment_test.sql',
   'regulatory_library_access_test.sql',
   'assignment_vessel_read_window_test.sql',

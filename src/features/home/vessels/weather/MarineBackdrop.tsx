@@ -26,7 +26,7 @@ export const MarineBackdrop = memo(function MarineBackdrop({ kind, night, windy 
   const wet = kind === 'rain' || kind === 'thunder' || kind === 'sleet';
   const overcast = kind && !bright && kind !== 'fog';
   const clouds = overcast || kind === 'partly' || kind === 'fair';
-  return <div className="hv-marine" aria-hidden="true" data-sky={kind} data-night={night} data-windy={windy} data-overcast={!!overcast}>
+  return <span className="hv-marine" aria-hidden="true" data-sky={kind} data-night={night} data-windy={windy} data-overcast={!!overcast}>
     {bright && <span className="hv-sun" />}
     {clouds && <svg className="hv-clouds" viewBox="0 0 1000 300" preserveAspectRatio="none">
       <defs>
@@ -56,5 +56,5 @@ export const MarineBackdrop = memo(function MarineBackdrop({ kind, night, windy 
       </pattern></defs>
       <rect width="100%" height="100%" fill={'url(#' + id + '-drops)'} />
     </svg>}
-  </div>;
+  </span>;
 });

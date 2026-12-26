@@ -15,6 +15,7 @@ import { useVesselTanks } from './fuel/useVesselTanks';
 import { FuelButton } from './FuelButton';
 import { loadOpenIncidents, type Incident } from './incidents/incidentQueries';
 import { useVesselDay } from './useVesselDay';
+import { VesselWeather, VesselWeatherProvider } from './weather/VesselWeather';
 import { activities, allowed, fetchOpenPermits, illustration, layers, tankActivities, visibleActivities, visibleLayers, withTankAlerts, type Layer, type OpenPermit } from './vesselActivity';
 import './vessels.css';
 
@@ -130,7 +131,6 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
     const combined = withTankAlerts(all, tankActivities(vessel, stock?.tanks), selection.includes('tanks'));
     return { vessel, stock, visible: visibleActivities(combined, selection) };
   });
-  const selected = views.find(view => view.vessel.id === vesselId);
   const title = roles.some(role => ['admin', 'armement', 'direction'].includes(role)) ? 'Flotte en 3D' : 'À bord';
   const columns = views.length <= 4 ? views.length : Math.ceil(views.length / 2);
   return <section className="hv-card" aria-label={title}>
@@ -150,39 +150,51 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
         const showRoster = vessel.crew.length > 0;
         const alarms = visible.filter(item => item.tone !== 'info' && item.layer !== 'emergencyExercises');
         const permits = selection.includes('permits') ? visible.filter(item => item.layer === 'permits').length : 0;
-        return <div key={vessel.id} className="hv-tile">
-          <button type="button" className="hv-vessel" onClick={() => open({ id: vessel.id })}
-            aria-label={'Ouvrir ' + vessel.name + ' en plein écran, ' + alarms.length + ' alertes' + (permits ? ', ' + permits + ' permis' : '')}>
-            <span className="hv-visual">
-              {image ? <img src={image} alt="" /> : <Ship size={48} />}
-              <Expand className="hv-expand" size={16} aria-hidden="true" />
-              <span className="hv-badges">
-                {!!alarms.length && <span className={'hv-count is-' + alarms[0].tone}><AlertTriangle size={13} />{alarms.length}</span>}
-                {permits > 0 && <span className="hv-count is-info"><ClipboardCheck size={13} />{permits}</span>}
+        const weatherId = 'hv-weather-' + vessel.id;
+        return <VesselWeatherProvider key={vessel.id} client={client} viewer={viewer} vessel={vessel} preview={!!preview}>
+          <div className="hv-tile">
+            <button type="button" className="hv-vessel" onClick={() => open({ id: vessel.id })}
+              aria-describedby={weatherId}
+              aria-label={'Ouvrir ' + vessel.name + ' en plein écran, ' + alarms.length + ' alertes' + (permits ? ', ' + permits + ' permis' : '')}>
+              <span className="hv-visual">
+                <VesselWeather tileId={weatherId} />
+                {image ? <img src={image} alt="" /> : <Ship size={48} />}
+                <Expand className="hv-expand" size={16} aria-hidden="true" />
+                <span className="hv-badges">
+                  {!!alarms.length && <span className={'hv-count is-' + alarms[0].tone}><AlertTriangle size={13} />{alarms.length}</span>}
+                  {permits > 0 && <span className="hv-count is-info"><ClipboardCheck size={13} />{permits}</span>}
+                </span>
               </span>
-            </span>
-            <strong>{vessel.name}</strong>
-            {!showRoster && <small><Users size={13} />0 à bord</small>}
-          </button>
-          {stock && <FuelButton fuel={stock} vessel={vessel} onClick={() => open({ id: vessel.id, fuel: true })} />}
-          {showRoster && <div className="hv-roster" role="group" aria-label={'Équipage de ' + vessel.name}>
-            {vessel.crew.map(member => {
-              const access = crewAccess(member, viewer);
-              const exercises = visible.filter(item => item.layer === 'emergencyExercises' && item.personId === member.personId);
-              return <div key={member.personId} className="hv-duty">
-                {access.humanResources || access.workingTime
-                ? <button type="button" title={member.functionLabel} aria-haspopup="menu"
-                    onClick={event => crewActions.showMenu(event.currentTarget, member)}>{member.name}</button>
-                : <span title={member.functionLabel}>{member.name}</span>}
-                {exercises.length > 0 && <button type="button" className={'hv-count is-' + exercises[0].tone}
-                  aria-label={exercises.length + (exercises.length === 1 ? ' alerte' : ' alertes') + ' d’exercices'}
-                  title={'Exercices de ' + member.name} onClick={() => open({ id: vessel.id, exercise: exercises[0].id })}>
-                  <AlertTriangle size={12} />{exercises.length}
-                </button>}
-              </div>;
-            })}
-          </div>}
-        </div>;
+              <strong>{vessel.name}</strong>
+              {!showRoster && <small><Users size={13} />0 à bord</small>}
+            </button>
+            {stock && <FuelButton fuel={stock} vessel={vessel} onClick={() => open({ id: vessel.id, fuel: true })} />}
+            {showRoster && <div className="hv-roster" role="group" aria-label={'Équipage de ' + vessel.name}>
+              {vessel.crew.map(member => {
+                const access = crewAccess(member, viewer);
+                const exercises = visible.filter(item => item.layer === 'emergencyExercises' && item.personId === member.personId);
+                return <div key={member.personId} className="hv-duty">
+                  {access.humanResources || access.workingTime
+                  ? <button type="button" title={member.functionLabel} aria-haspopup="menu"
+                      onClick={event => crewActions.showMenu(event.currentTarget, member)}>{member.name}</button>
+                  : <span title={member.functionLabel}>{member.name}</span>}
+                  {exercises.length > 0 && <button type="button" className={'hv-count is-' + exercises[0].tone}
+                    aria-label={exercises.length + (exercises.length === 1 ? ' alerte' : ' alertes') + ' d’exercices'}
+                    title={'Exercices de ' + member.name} onClick={() => open({ id: vessel.id, exercise: exercises[0].id })}>
+                    <AlertTriangle size={12} />{exercises.length}
+                  </button>}
+                </div>;
+              })}
+            </div>}
+          </div>
+          {vesselId === vessel.id && createPortal(<AppDialog size="fullscreen" title={vessel.name} icon={<Ship size={21} />} onClose={() => open(undefined)}>
+            <Suspense fallback={<p role="status">Ouverture du navire…</p>}>
+              <VesselWorkspace client={client} viewer={viewer} vessel={vessel} items={snapshot!.items} activity={visible}
+                filters={filters} crewActions={crewActions} onChange={updateIncident} permits={snapshot!.permits.filter(item => item.vessel_id === vesselId)}
+                fuel={stock} initialFuel={opened?.fuel} initialExercise={opened?.exercise} incomplete={incomplete || pending} />
+            </Suspense>
+          </AppDialog>, document.body)}
+        </VesselWeatherProvider>;
       })}
     </div>}
     {(incomplete || pending) && <div className="hv-notice" role="status">
@@ -196,14 +208,6 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
       {marad.process.summary}
       <button className="hv-text" type="button" disabled={marad.disabled} onClick={() => void marad.load()}>{marad.label}</button>
     </div>}
-    {selected && createPortal(<AppDialog size="fullscreen" title={selected.vessel.name} icon={<Ship size={21} />} onClose={() => open(undefined)}>
-      <Suspense fallback={<p role="status">Ouverture du navire…</p>}>
-        <VesselWorkspace client={client} viewer={viewer} vessel={selected.vessel} items={snapshot!.items} activity={selected.visible}
-          filters={filters} crewActions={crewActions} onChange={updateIncident} permits={snapshot!.permits.filter(item => item.vessel_id === vesselId)}
-          fuel={selected.stock} initialFuel={opened?.fuel} initialExercise={opened?.exercise}
-          preview={preview} incomplete={incomplete || pending} />
-      </Suspense>
-    </AppDialog>, document.body)}
     {crewActions.overlay}
   </section>;
 }
