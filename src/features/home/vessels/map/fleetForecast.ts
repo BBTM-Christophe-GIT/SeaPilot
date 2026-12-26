@@ -11,6 +11,7 @@ export interface FleetForecastDay {
   time: string;
   symbol: string | null;
   windKnots: number | null;
+  hsMeters: number | null;
   direction: number | null;
   temperature: number | null;
 }
@@ -33,7 +34,7 @@ async function load(client: SupabaseClient, vesselId: number, days: ForecastPoin
   if (preview && isSeaPilotLocalPreview(window.location.hostname, window.location.search)) {
     const symbols = ['partlycloudy_day', 'cloudy', 'rain', 'fair_day', 'clearsky_day', 'lightrain', 'fog'];
     return new Map(days.map(({ date }, i) => [date, { date, time: seaOperationEtaUtc(date + 'T12:00'),
-      symbol: symbols[i], temperature: 10 + i, windKnots: 9 + i, direction: 200 + i * 10 }]));
+      symbol: symbols[i], temperature: 10 + i, windKnots: 9 + i, direction: 200 + i * 10, hsMeters: 1 + i * .2 }]));
   }
   const session = preview ? null : await client.auth.getSession();
   const actor = session?.data.session?.user.id;
@@ -58,7 +59,7 @@ async function load(client: SupabaseClient, vesselId: number, days: ForecastPoin
         || !(row.symbol === null || typeof row.symbol === 'string' && /^[a-z_]{1,60}$/.test(row.symbol))
         || !valid(row.temperature, -100, 70) || !valid(row.windKnots, 0, 300) || !valid(row.direction, 0, 360)
         || (row.symbol === null && row.temperature === null && row.windKnots === null)) continue;
-      byDate.set(row.date, row);
+      byDate.set(row.date, { ...row, hsMeters: valid(row.hsMeters, 0, 100) ? row.hsMeters : null });
     }
     if (!byDate.size) throw new Error('Aucune prévision disponible.');
     return byDate;

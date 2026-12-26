@@ -2881,11 +2881,17 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     return createPreviewQuery({ data: [{ id: 99, label: 'P144 - Parc éolien', starts_on: day, ends_on: day,
       vessels: [{ id: 1, name: 'GOURY', phone: '', email: '' }], departure_port: '', arrival_port: '' }], error: null });
   }
-  if (functionName === 'sea_operation_vessel_positions') {
+  if (functionName === 'sea_operation_vessel_positions_with_ais' || functionName === 'sea_operation_vessel_positions') {
     const ids = [...PREVIEW_CERTIFICATE_VESSELS.map(row => row.id), 14];
+    const sample = (id: number) => {
+      if (functionName !== 'sea_operation_vessel_positions_with_ais' || (id !== 1 && id !== 5)) return {};
+      return { ais_mmsi: id === 1 ? '228467700' : '228505800', ais_provider: 'shiptrail',
+        ais_latitude: id === 1 ? 50.135 : 49.49, ais_longitude: id === 1 ? 1.13 : 0.1,
+        ais_observed_at: new Date(Date.now() - (id === 1 ? 6 : 186) * 60_000).toISOString() };
+    };
     return createPreviewQuery({ data: ids.filter(id => Array.isArray(args.p_vessel_ids) && args.p_vessel_ids.includes(id))
-      .map(id => previewVesselFixes.get(id) ?? { vessel_id: id, latitude: null, longitude: null,
-        changed_at: null, version: 0, can_edit: true }), error: null });
+      .map(id => ({ ...sample(id), ...(previewVesselFixes.get(id) ?? { vessel_id: id, latitude: null, longitude: null,
+        changed_at: null, version: 0, can_edit: true }) })), error: null });
   }
   if (functionName === 'sea_operation_save_vessel_position') {
     const id = Number(args.p_vessel_id);

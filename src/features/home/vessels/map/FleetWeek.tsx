@@ -3,6 +3,7 @@ import { CalendarDays, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain,
 import { useState } from 'react';
 import { formatSeaPosition } from '../../../seaOperations/seaOperationCoordinates';
 import { skyCondition } from '../weather/MarineBackdrop';
+import { beaufort } from '../weather/beaufort';
 import { useFleetForecast, type FleetForecastDay } from './fleetForecast';
 import type { FleetDay, FleetProject } from './fleetProjects';
 import type { FleetPoint } from './useFleetPositions';
@@ -19,6 +20,7 @@ interface Props {
 const weekday = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'short' });
 const shortDate = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 const clock = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' });
+const height = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const icons = { clear: Sun, fair: CloudSun, partly: CloudSun, cloudy: Cloud, rain: CloudRain,
   snow: Snowflake, sleet: CloudDrizzle, thunder: CloudLightning, fog: CloudFog };
 
@@ -39,9 +41,10 @@ function blocks(days: FleetDay[]) {
 
 function weatherLabel(row: FleetForecastDay) {
   const sky = skyCondition(row.symbol ?? undefined);
-  const wind = row.windKnots == null ? '' : 'Vent ' + Math.round(row.windKnots) + ' nd'
+  const wind = row.windKnots == null ? '' : 'Vent ' + Math.round(row.windKnots) + ' nd (' + beaufort(row.windKnots) + ' Bft)'
     + (row.direction != null && row.windKnots > 0 ? ' · ' + Math.round(row.direction) + '°' : '');
-  return [clock.format(new Date(row.time)), sky?.label, row.temperature != null && Math.round(row.temperature) + ' °C', wind]
+  const sea = row.hsMeters == null ? 'Hs indisponible' : 'Hs ' + height.format(row.hsMeters) + ' m';
+  return [clock.format(new Date(row.time)) + ' (Paris)', sky?.label, row.temperature != null && Math.round(row.temperature) + ' °C', wind, sea]
     .filter(Boolean).join(' · ');
 }
 
@@ -76,6 +79,8 @@ export default function FleetWeek({ client, vesselId, days, point, preview }: Pr
             {Icon ? <Icon size={18} aria-hidden="true" /> : <span aria-hidden="true">{status === 'loading' && locations[index] ? '…' : '—'}</span>}
             <span>{row?.temperature == null ? '—' : Math.round(row.temperature) + '°'}</span>
             <small>{row?.windKnots == null ? '—' : Math.round(row.windKnots) + ' nd'}</small>
+            <small>{row?.windKnots == null ? '—' : beaufort(row.windKnots) + ' Bft'}</small>
+            <small className="hv-week-hs">Hs {row?.hsMeters == null ? '—' : height.format(row.hsMeters) + ' m'}</small>
           </button>;
         })}
         {blocks(days).map((group, i) => <span key={i} style={{ gridColumn: 'span ' + group.length }}
@@ -84,7 +89,7 @@ export default function FleetWeek({ client, vesselId, days, point, preview }: Pr
     </div>
     <div aria-live="polite" className="hv-week-details">
       <strong>{active.projects.map(projectName).join(' / ') || 'Sans projet'}</strong>
-      <span>{reading ? weatherLabel(reading) + ' · heure de Paris' : missing(selected)}</span>
+      <span>{reading ? weatherLabel(reading) : missing(selected)}</span>
       {source && <small title={formatSeaPosition(source)}>
         {source.site ? 'Zone de mission' : 'Position du navire'}
         {reading && <> · <a href="https://www.met.no/en" target="_blank" rel="noreferrer">MET Norway</a>

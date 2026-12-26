@@ -9,6 +9,7 @@ import { PositionConflict, type VesselFix } from '../../../seaOperations/seaOper
 import { CrewName, type CrewMenuProps } from '../crew/CrewName';
 import type { HomeVessel } from '../crew/roster';
 import { fetchFleetSchedule, type FleetDay } from './fleetProjects';
+import { useFleetSignals } from './fleetSignals';
 import type { Frame } from './fleetMapModel';
 import type { FleetPoint, FleetPositions } from './useFleetPositions';
 import './fleetMap.css';
@@ -47,6 +48,8 @@ export default function FleetMap({ positions, client, day, preview, viewer, crew
   const [schedule, setSchedule] = useState<Map<number, FleetDay[]> | null>();
   const [retry, setRetry] = useState(0);
   const [frame, setFrame] = useState<Frame>('fleet');
+  const [aisOnly, setAisOnly] = useState(false);
+  const signals = useFleetSignals(fleet, locate);
   const [selected, select] = useState<number>();
   const [edit, setEdit] = useState<Edit>();
   const nextLookup = useRef(0);
@@ -61,14 +64,21 @@ export default function FleetMap({ positions, client, day, preview, viewer, crew
   const ship = fleet.find(v => v.id === selected);
   const location = ship && locate(ship);
   const point = location?.point;
+  const signal = ship && signals.get(ship.id);
   const fix = location?.fix;
+  const mmsi = fix?.ais_mmsi && /^[2-7]\d{8}$/.test(fix.ais_mmsi) ? fix.ais_mmsi : null;
   const automatic = ship && fleetCatalogName(ship.name) === 'GOURY' ? 'P144' : 'la position DPR';
   const draft = edit && !edit.reset ? seaWaypointPosition(edit) : null;
+  // AIS is for the fleet map only. Keep the confirmed reference for forecasts, warnings and voyage planning.
   const markers = useMemo(() => fleet.flatMap(v => {
-    const p = locate(v).point;
-    return p ? [{ id: v.id, name: v.name, latitude: p.latitude, longitude: p.longitude }] : [];
-  }), [fleet, locate]);
-  const missing = fleet.filter(v => !locate(v).point);
+    const reference = locate(v).point;
+    const reading = signals.get(v.id);
+    const display = aisOnly || (reading?.fresh && reference?.source !== 'manual') ? reading : undefined;
+    const p = display ?? (aisOnly ? undefined : reference);
+    return p ? [{ id: v.id, name: v.name, latitude: p.latitude, longitude: p.longitude, signal: display }] : [];
+  }), [fleet, locate, signals, aisOnly]);
+  const missing = fleet.filter(v => !markers.some(m => m.id === v.id));
+  const showingSignal = !!markers.find(m => m.id === selected)?.signal;
 
   useEffect(() => {
     if (!window.IntersectionObserver) return setLoadChart(true);
@@ -137,6 +147,7 @@ export default function FleetMap({ positions, client, day, preview, viewer, crew
     try {
       await positions.save(edit.fix, draft);
       setEdit(undefined);
+      setAisOnly(false);
       setFrame('fleet');
       setMessage(edit.reset ? 'Position automatique rétablie.' : 'Position enregistrée. Actualisation de la météo lancée.');
     } catch (error) {
@@ -150,10 +161,11 @@ export default function FleetMap({ positions, client, day, preview, viewer, crew
   }}>
     <header>
       <h2><MapIcon size={20} />Position de la flotte</h2>
-      <small>{pending ? 'Lecture des positions…' : markers.length + ' / ' + fleet.length + ' localisés'}</small>
+      <small>{pending ? 'Lecture des positions…' : markers.length + ' / ' + fleet.length + (aisOnly ? ' avec signal AIS' : ' localisés')}</small>
     </header>
     <div className="hv-map-layout">
       {FleetChart ? <FleetChart markers={markers} selected={selected} project={project} frame={frame} onFrame={setFrame}
+        aisOnly={aisOnly} onToggleAis={edit ? undefined : () => { setAisOnly(!aisOnly); setFrame('fleet'); }}
         draft={draft} onSelect={choose} onPlace={edit && !edit.reset ? place : undefined} /> :
         <div className="hv-chart" role="status">{chart === null ? 'Carte indisponible.' : 'Ouverture de la carte…'}</div>}
       {ship && <aside className="hv-map-panel" aria-label={'Bordée de ' + ship.name}>
@@ -170,7 +182,17 @@ export default function FleetMap({ positions, client, day, preview, viewer, crew
                 point={point} />}
         </>}
         {!edit && <div className="hv-map-point">
-          {point ? <><span>{referenceLabel(point)}</span><small>{formatSeaPosition(point)}</small></>
+          {mmsi ? <div className="hv-signal" data-recent={!!signal?.fresh}>
+            {signal ? <>
+              <strong>{signal.fresh ? 'Signal AIS' : 'Ancien signal AIS'} · {signal.label} (Paris)</strong>
+              <small>{formatSeaPosition(signal)} · <a href={signal.url} target="_blank" rel="noreferrer">{signal.provider}</a></small>
+              {!showingSignal && <small>Ce signal ne déplace pas le repère.</small>}
+            </> : <small>Aucun signal AIS disponible sur les 7 derniers jours.</small>}
+            <small>MMSI {mmsi} · <a href={'https://www.marinetraffic.com/fr/ais/details/ships/mmsi:' + mmsi}
+              target="_blank" rel="noreferrer">Voir sur MarineTraffic</a></small>
+          </div> : <small>{fix ? 'MMSI à vérifier dans Navires.' : 'Lecture AIS indisponible.'}</small>}
+          {point ? <><span>{showingSignal && 'Météo · '}{referenceLabel(point)}</span><small>{formatSeaPosition(point)}</small></>
+            : signal ? <small>Aucune position de référence pour la météo.</small>
             : <span>Aucune position connue.</span>}
           {fix?.can_edit && <button type="button" className="sp-button sp-button--secondary"
             onClick={() => beginPlacement(fix)}>
@@ -178,11 +200,11 @@ export default function FleetMap({ positions, client, day, preview, viewer, crew
           </button>}
           {fix?.can_edit && point?.source === 'manual' && <button type="button" className="hv-text"
             onClick={() => { setMessage(''); setEdit({ fix, latitude: '', longitude: '', reset: true }); }}>
-            <RotateCcw size={14} />Revenir à {automatic}
+            <RotateCcw size={14} />{signal?.fresh ? 'Revenir au suivi automatique' : 'Revenir à ' + automatic}
           </button>}
         </div>}
         {edit && <form className="hv-map-edit" onSubmit={event => { event.preventDefault(); void submit(); }}>
-          {edit.reset ? <p>Revenir à {automatic} pour la carte et la météo de {ship.name} ?</p> : <>
+          {edit.reset ? <p>Réactiver le positionnement automatique de {ship.name} et revenir à {automatic} pour la météo ?</p> : <>
             <div className="hv-last-operation" role="status">
               <strong>Dernière opération en mer</strong>
               {edit.operation === undefined ? <small>Recherche du dernier GO signé…</small>
@@ -214,7 +236,7 @@ export default function FleetMap({ positions, client, day, preview, viewer, crew
       </aside>}
     </div>
     {!pending && missing.length > 0 && <div className="hv-map-missing">
-      <span>Sans position</span>
+      <span>{aisOnly ? 'Sans signal AIS sur 7 jours' : 'Sans position'}</span>
       {missing.map(v => <button key={v.id} type="button" data-vessel={v.id}
         aria-pressed={selected === v.id} disabled={!!edit} onClick={() => choose(v.id)}>
         {v.name}{projectToday(v.id) && ' · ' + project(v.id)}

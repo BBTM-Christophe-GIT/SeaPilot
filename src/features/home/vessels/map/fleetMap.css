@@ -81,6 +81,14 @@
 .hv-watch li button:hover { text-decoration: underline; }
 .hv-map-point, .hv-map-edit, .hv-map-edit label { display: grid; gap: 10px; }
 .hv-map-point { margin-top: auto; font-size: .8rem; }
+.hv-map-tools .hv-ais-toggle { border: 1px solid var(--sp-border); }
+.hv-map-tools .hv-ais-toggle[aria-pressed=true] { color: var(--sp-primary); background: var(--sp-primary-soft); border-color: currentColor; }
+.hv-map-label[data-older=true] { border-style: dashed; }
+.hv-map-label[data-older=true][aria-pressed=false] small { color: var(--sp-warning); }
+.hv-ais-credit { padding-top: 0; }
+.hv-signal { display: grid; gap: 4px; padding: 8px 10px; border-radius: var(--sp-control-radius); background: var(--sp-primary-soft); }
+.hv-signal[data-recent=false] { background: var(--sp-canvas); }
+.hv-signal a { color: var(--sp-primary); text-underline-offset: 2px; }
 .hv-map-edit label { font-size: .8rem; font-weight: 550; gap: 3px; }
 .hv-map-edit input {
   border-radius: var(--sp-control-radius); border: 1px solid var(--sp-border-strong); height: var(--sp-control-height);

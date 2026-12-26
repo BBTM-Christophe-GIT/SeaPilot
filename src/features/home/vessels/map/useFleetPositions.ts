@@ -137,7 +137,9 @@ export function useFleetPositions(client: SupabaseClient, fleet: readonly HomeVe
       assertHomeReadRevision(client, revision);
       setSnapshot(previous => {
         if (previous?.client !== client || previous.scope !== scope || (previous.fixes.get(updated.vessel_id)?.version ?? 0) > updated.version) return previous;
-        return { ...previous, fixes: new Map(previous.fixes).set(updated.vessel_id, updated) };
+        // A manual save returns only the report. Keep the independent AIS observation.
+        const merged = { ...previous.fixes.get(updated.vessel_id), ...updated };
+        return { ...previous, fixes: new Map(previous.fixes).set(updated.vessel_id, merged) };
       });
     } catch (error) {
       if (error instanceof PositionConflict) refresh();
