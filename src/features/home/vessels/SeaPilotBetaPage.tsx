@@ -12,6 +12,6 @@ export default function SeaPilotBetaPage() {
       <h1 id="hv-title">SeaPilot - beta</h1>
       <p>Sélectionnez un navire pour consulter les alertes, l’équipage et les registres.</p>
     </header>
-    <VesselCard key={scope} client={client} personId={personId} roles={roles} moduleKeys={moduleKeys} allowLiveMarad={!previewMode} />
+    <VesselCard key={scope} client={client} personId={personId} roles={roles} moduleKeys={moduleKeys} allowLiveMarad={!previewMode} preview={previewMode} />
   </section>;
 }

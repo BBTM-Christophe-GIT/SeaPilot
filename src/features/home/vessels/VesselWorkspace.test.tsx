@@ -8,7 +8,10 @@ import { loadWorkPermits } from '../../workPermits/workPermitQueries';
 import VesselWorkspace from './VesselWorkspace';
 
 vi.mock('../../lsa/useVesselLsaObjects', () => ({ useVesselLsaObjects: () => undefined }));
-vi.mock('./onboardObjects', () => ({ buildOnboardObjects: () => ({ anchors: new Map(), modelNames: new Map() }) }));
+vi.mock('./onboardObjects', () => ({ buildOnboardObjects: () => ({
+  anchors: new Map([['person-7', { name: 'home/person-7', key: '3d-main', point: { x: .6, y: .5 }, height: 2 }]]),
+  modelNames: new Map(),
+}) }));
 vi.mock('../../workPermits/shipScene', () => ({
   createShipScene: (canvas: HTMLCanvasElement, _: unknown, onPick: (hit: ShipHit) => void) => {
     const hitTest = (x: number, y: number) => ({ name: x === .7 ? 'Coursive' : 'Treuil arrière', key: '3d-main', point: { x, y }, height: 4.12 });
@@ -42,6 +45,46 @@ async function workspace(assigned = true) {
   };
   return { client, onChange, checkView, canvas };
 }
+
+it('ouvre le registre individuel depuis Activité et revient à la liste sans changer de vue 3D', async () => {
+  const member = { personId: 7, name: 'Lou MARTIN', station: 'aft' as const, functionLabel: 'Matelot' };
+  const vessel = { id: 8, name: 'GOURY', lengthOverall: 30.62, crew: [member] };
+  const rpc = vi.fn().mockResolvedValue({ data: {
+    person: { id: member.personId, name: member.name }, year: 2025, vessel: null,
+    counts: [{ exercise_key: 'abandon-ship', exercise_name: 'Évacuation et abandon du navire', month: 3, count: 2 }],
+  }, error: null });
+  const client = { rpc } as unknown as SupabaseClient;
+  const router = createMemoryRouter([{ path: '*', element: <VesselWorkspace client={client} vessel={vessel}
+    viewer={{ roles: ['capitaine'], personId: 3, moduleKeys: ['emergencyExercises'] }}
+    filters={{ available: ['crew', 'emergencyExercises'], selected: [], onSelect: vi.fn() }}
+    crewActions={{ showMenu: vi.fn(), open: vi.fn() }} permits={[]} items={[]} incomplete={false} onChange={vi.fn()}
+    activity={[{ id: '2025-exercise-abandon-ship-7-1', layer: 'emergencyExercises', personId: 7,
+      title: 'Évacuation et abandon du navire · 01/2025', detail: 'Lou MARTIN · En retard · 31/01/2025',
+      to: '/modules/emergencyExercises?year=2025&person=7', tone: 'danger' }]} /> }],
+  { initialEntries: ['/seapilot-beta'] });
+  render(<RouterProvider router={router} />);
+  await screen.findByLabelText('Pont affiché');
+  const canvas = screen.getByLabelText('Maquette 3D de GOURY');
+  const location = router.state.location;
+  const panel = within(screen.getByLabelText('Détail du navire'));
+  const alarm = () => panel.getByRole('button', { name: /Évacuation et abandon du navire/ });
+  fireEvent.click(alarm());
+  const register = within(await panel.findByRole('region', { name: 'Registre des exercices' }));
+  expect(await register.findByText('2 exercices en 2025')).toBeVisible();
+  expect(register.getByText('Lou MARTIN')).toBeVisible();
+  expect(rpc).toHaveBeenCalledWith('emergency_exercises_report', {
+    target_person_id: 7, target_year: 2025, target_vessel_id: null, target_population: 'current',
+  });
+  expect(router.state.location).toEqual(location);
+  expect(screen.getByLabelText('Maquette 3D de GOURY')).toBe(canvas);
+  fireEvent.click(panel.getByRole('button', { name: 'Retour au navire' }));
+  expect(alarm()).toBeVisible();
+  expect(panel.queryByRole('region', { name: 'Registre des exercices' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Alerte d’exercices de Lou MARTIN' }));
+  expect(await panel.findByText('2 exercices en 2025')).toBeVisible();
+  expect(router.state.location).toEqual(location);
+  expect(screen.getByLabelText('Maquette 3D de GOURY')).toBe(canvas);
+});
 
 it.each([
   ['Permis de travail', 'permit'], ['Accident', 'accident'],

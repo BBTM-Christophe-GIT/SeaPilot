@@ -199,9 +199,10 @@ function PreviousReading({ reading, tanks, selectionChanged, canEdit }: {
   </div>;
 }
 
-export function SeaOperationFuelTanksDialog({ client, vessels, preferredVesselId, onClose, onSaved, onOpenTankStability }: {
+export function SeaOperationFuelTanksDialog({ client, vessels, preferredVesselId, onClose, onSaved, onOpenTankStability, embedded = false }: {
   client: SupabaseClient; vessels: readonly SeaOperationFleetFuelLevel[]; preferredVesselId?: number; onClose: () => void; onSaved: () => void;
   onOpenTankStability?: OpenTankStability;
+  embedded?: boolean;
 }) {
   const candidates = vessels.map(vessel => ({ ...vessel, name: vessel.vesselName, assetKind: 'vessel' as const })).sort(compareFleetAssets);
   const [selection, setSelection] = useState<number>();
@@ -304,22 +305,19 @@ export function SeaOperationFuelTanksDialog({ client, vessels, preferredVesselId
     }
   }
 
-  return <AppDialog size="md" title="Soutes" eyebrow="Niveaux des cuves" icon={<Fuel size={21} aria-hidden="true" />}
-    description={canEdit ? 'Renseignez les niveaux mesurés à la date et à l’heure de Paris choisies.' : 'Consultez les niveaux de soutes des navires accessibles.'}
-    isBusy={saving} onClose={onClose} onSubmit={event => void submit(event)}
-    footer={<div className="app-dialog__actions"><button type="button" className="sp-button sp-button--secondary" onClick={onClose} disabled={saving}>
+  const footer = <div className="app-dialog__actions"><button type="button" className="sp-button sp-button--secondary" onClick={onClose} disabled={saving}>
       {canEdit ? 'Annuler' : 'Fermer'}
     </button>
       {canEdit && <button type="submit" className="sp-button sp-button--primary" disabled={saving || conflict || !valid}>
         {saving ? 'Enregistrement…' : 'Enregistrer les niveaux'}
-      </button>}</div>}>
-    <div className="so-soutes-dialog">
+      </button>}</div>;
+  const content = <div className="so-soutes-dialog">
       <fieldset className="so-soutes-selectors" disabled={saving || !candidates.length}>
-        <label className="so-field so-soutes-vessel"><span className="so-field-label">Navire</span><select value={vesselId ?? ''}
+        {!embedded && <label className="so-field so-soutes-vessel"><span className="so-field-label">Navire</span><select value={vesselId ?? ''}
           onChange={event => chooseVessel(Number(event.target.value))}>
           {!candidates.length && <option value="">Aucun navire disponible</option>}
           {candidates.map(vessel => <option key={vessel.vesselId} value={vessel.vesselId}>{vessel.vesselName}</option>)}
-        </select></label>
+        </select></label>}
         <label className="so-field"><span className="so-field-label">Date de référence</span><input type="date" min={earliestDate} max={today}
           value={date} onChange={event => { setSelection(vesselId); chooseReading(null, event.target.value); }} /></label>
         {canEdit && <label className="so-field"><span className="so-field-label">Heure du relevé</span><input type="time" step={60} max={latestTime}
@@ -370,6 +368,11 @@ export function SeaOperationFuelTanksDialog({ client, vessels, preferredVesselId
       {saveError && <div className="so-soutes-status"><p className="so-alert so-danger" role="alert">{saveError}</p>
         {conflict && <button type="button" className="sp-button sp-button--secondary" onClick={reload}>Recharger le relevé</button>}
       </div>}
-    </div>
-  </AppDialog>;
+    </div>;
+  if (embedded) return <form aria-label="Relevé de soutes" aria-busy={saving} onSubmit={event => void submit(event)}>
+    {content}{footer}
+  </form>;
+  return <AppDialog size="md" title="Soutes" eyebrow="Niveaux des cuves" icon={<Fuel size={21} aria-hidden="true" />}
+    description={canEdit ? 'Renseignez les niveaux mesurés à la date et à l’heure de Paris choisies.' : 'Consultez les niveaux de soutes des navires accessibles.'}
+    isBusy={saving} onClose={onClose} onSubmit={event => void submit(event)} footer={footer}>{content}</AppDialog>;
 }

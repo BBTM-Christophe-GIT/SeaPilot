@@ -113,6 +113,7 @@ export function chartMarkers(chart: Chart, vessel: HomeVessel, activity: Activit
 // orbiting. Keep the leader attached even when a label has to move sideways.
 export function positionLabels(elements: HTMLElement[], width: number, height: number) {
   const occupied: { x: number; y: number; half: number }[] = [];
+  const weather = elements[0]?.parentElement?.querySelector('.hv-weather');
   const heads = elements.filter(el => !el.hidden && el.classList.contains('layer-crew'))
     .map(el => ({ x: parseFloat(el.style.left) * width / 100, y: parseFloat(el.style.top) * height / 100, half: Number(el.dataset.half) }));
   for (const element of elements) {
@@ -139,6 +140,7 @@ export function positionLabels(elements: HTMLElement[], width: number, height: n
       if (py < 66 || py > height - 34) continue;
       for (const place of places) {
         const px = clamp(place);
+        if (weather && py > height - 76 && px + half > width - 390) continue;
         if (heads.some(head => Math.abs(px - head.x) < half + 9 && py > head.y - 24 && py < head.y + 42)) continue;
         if (occupied.some(box => Math.abs(py-box.y) < 34 && Math.abs(px-box.x) < half+box.half+5)) continue;
         occupied.push({ x: px, y: py, half });

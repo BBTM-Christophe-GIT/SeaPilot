@@ -1,0 +1,42 @@
+.hv-fuel-panel, .hv-fuel-panel form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-space-3);
+  min-width: 0;
+}
+.hv-fuel-panel { container-type: inline-size; }
+.hv-fuel-panel h3, .hv-fuel-panel p { margin: 0; }
+.hv-fuel-panel h3 { font-size: 1rem; color: var(--sp-heading); }
+.hv-fuel-panel > small, .hv-fuel-panel .so-help { font-size: .78rem; color: var(--sp-muted); }
+.hv-fuel-panel [role="alert"] { color: var(--sp-danger); }
+.hv-fuel-panel .so-field {
+  display: grid;
+  min-width: 0;
+  gap: var(--sp-space-1);
+  font-size: .8rem;
+}
+.hv-fuel-panel .so-field-label { font-weight: 600; }
+.hv-fuel-panel :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--sp-control-height);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-control-radius);
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  padding-inline: var(--sp-space-2);
+  font: inherit;
+}
+.hv-fuel-panel .so-soutes-selectors { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
+.hv-fuel-panel .so-soutes-day-readings { max-width: none; }
+.hv-fuel-panel .so-soutes-tank-fields { grid-template-columns: 4.5rem minmax(0, 1fr); }
+.hv-fuel-panel .app-dialog__actions { display: flex; flex-wrap: wrap; }
+.hv-fuel-panel .app-dialog__actions button { flex-grow: 1; white-space: normal; }
+@container (max-width: 460px) {
+  .hv-fuel-panel .so-soutes-dialog :is(.so-soutes-sides, .so-soutes-center) { grid-template-columns: minmax(0, 1fr); }
+  .hv-fuel-panel .so-soutes-dialog :is(.so-soutes-port, .so-soutes-starboard):empty { display: none; }
+  .hv-fuel-panel .so-soutes-dialog :is(.so-soutes-day, .so-soutes-center) > :only-child { width: 100%; }
+}
+@container (max-width: 285px) {
+  .hv-fuel-panel .so-latest-tank-reading :is(.so-soutes-sides, .so-soutes-center) { grid-template-columns: minmax(0, 1fr); }
+}

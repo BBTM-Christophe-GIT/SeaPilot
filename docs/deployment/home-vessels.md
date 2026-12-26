@@ -1,4 +1,4 @@
-# SeaPilot - beta · Navires en 3D · 3.170.3
+# SeaPilot - beta · Navires en 3D · 3.170.4
 
 ## Déploiement et accès
 
@@ -25,7 +25,7 @@ Les neuf coques reprennent les teintes de [GOURY](./maquettes-goury-suroit.md). 
 
 ## Retrouver un élément
 
-Les alertes d’exercices de sécurité suivent le marin dans son affectation du jour. Cliquer sur le compteur à côté de son nom pour consulter ses échéances. La maquette repère le marin à son poste. Le compteur général du navire exclut ces alertes. Si le marin est à terre, ses échéances restent consultables dans son carnet individuel.
+Les alertes d’exercices de sécurité suivent le marin dans son affectation du jour. Cliquer sur le compteur à côté de son nom, la cloche sur la maquette ou une alerte dans **Activité** ouvre son registre dans le volet de droite. Le registre affiche l’année et l’exercice concernés et regroupe les exercices du marin sur tous ses navires. On peut consulter une autre année et exporter le carnet en PDF. Le compteur général du navire exclut ces alertes. Si le marin est à terre, ses échéances restent consultables dans son carnet individuel.
 
 Le 1er janvier à minuit, heure de Paris, les alertes d’exercices de l’année écoulée quittent les compteurs individuels, les repères et le volet **Activité**. La carte se met à jour même si elle reste ouverte ou si l’onglet sort de veille. Les échéances de la nouvelle année apparaissent selon le planning. Le registre conserve l’historique et les autres alertes restent suivies.
 
@@ -34,6 +34,14 @@ Le 1er janvier à minuit, heure de Paris, les alertes d’exercices de l’anné
 - Les alertes de suivi du temps de travail sont masquées par défaut dans les compteurs, sur la maquette et dans **Activité**. Pour les afficher, sélectionner **Modules → Équipage**. **Effacer** rétablit la vue par défaut. Les alertes des documents RH restent visibles.
 - Cliquer sur un nom sous un navire, sur la maquette ou dans **Équipage** pour choisir **Fiche RH** ou **Suivi du temps de travail** selon ses droits. Fermer la fenêtre pour retrouver la même vue du navire. Les alertes du marin ouvrent le document ou la journée concernés. Un marin accède uniquement à ses propres données RH et horaires.
 - Dans **Registres et matériel**, le livre vert ouvre le registre de pharmacie. Les deux autres livres donnent accès au registre des exercices et au registre médical. Le classeur bleu ouvre les procédures QHSE autorisées. Sélectionner le rangement des produits chimiques pour ouvrir leur registre. HOLENN et TENDER n’ont pas d’armoire des certificats.
+
+## Soutes et météo marine
+
+La version 3.170.4 réutilise les droits et les services d’[Opérations en mer](./sea-operations.md). Elle ne nécessite aucune nouvelle migration.
+
+- **Soutes** indique sur chaque vignette autorisée la quantité de carburant et, quand la capacité est connue, le pourcentage de remplissage. « Non renseigné » signale l’absence de stock connu. Sélectionner la jauge pour consulter le dernier relevé dans le volet du navire. Les administrateurs, la direction, l’armement et les capitaines habilités peuvent y saisir ou corriger les niveaux par cuve avec la date et l’heure de Paris. L’enregistrement actualise aussi la vignette. Le marin dispose de la lecture seule dans son périmètre.
+- **Météo marine** utilise le dernier point de route dont l’heure de passage prévue est écoulée parmi les GO signés accessibles, hors révisions remplacées. Il s’agit d’une position planifiée qui peut être ancienne. La date du point est distincte de l’heure de prévision. Il n’y a aucun suivi GPS. Sans point exploitable, la maquette garde son fond neutre.
+- La prévision est demandée à l’ouverture du navire et actualisée toutes les quinze minutes quand la page est visible. Le fond représente la mer et le vent, sans ajouter de pluie ou de couverture nuageuse au modèle marin. Le bandeau indique la hauteur significative de la mer totale (Hs) en mètres, la vitesse en nœuds, la [force Beaufort](https://weather.metoffice.gov.uk/guides/coast-and-sea/beaufort-scale) et la provenance du vent en degrés. La flèche indique le sens du souffle. Si seule la houle est disponible, le libellé devient « Hs houle ». Déplier le bandeau pour consulter les coordonnées, les horaires de Paris et la source ou pour actualiser les données.
 
 ## Intervenir à bord
 

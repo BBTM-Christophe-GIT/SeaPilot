@@ -12,6 +12,9 @@ import { shipLoader, type ShipHit, type ShipModel } from '../../workPermits/vess
 import type { ManagerHomeItem, ManagerHomeViewer } from '../managerHomeData';
 import { CrewMemberDetails, type HomeVessel } from './crew';
 import type { CrewActions } from './crew/useCrewActions';
+import type { VesselFuel } from './fuel/useVesselFuel';
+import { FuelButton } from './FuelButton';
+import { VesselWeather } from './weather/VesselWeather';
 import { equipmentSection, type EquipmentSection } from './equipment/equipmentModel';
 import { fetchWinchPositions } from './equipment/equipmentQueries';
 import { EquipmentPanel } from './equipment/EquipmentPanel';
@@ -25,6 +28,8 @@ import { ModuleFilters, type Filters } from './VesselCard';
 import { illustration, layers, registerLink, registers, type Activity, type Layer, type OpenPermit, type Register } from './vesselActivity';
 
 const VesselDeclaration = lazy(() => import('./incidents/VesselDeclaration'));
+const OnboardExercises = lazy(() => import('./crew/OnboardExercises'));
+const OnboardFuel = lazy(() => import('./fuel/OnboardFuel'));
 const icons = { pharmacy: Book, emergencyExercises: BookOpen, medicalLogbook: HeartPulse, procedures: FolderClosed,
   chemicals: Warehouse, certificates: FileText, lsa: LifeBuoy, crew: UserRound, winch: Wrench, machinery: Wrench };
 const sections = { activity: 'Activité', crew: 'Équipage', resources: 'Registres et matériel' };
@@ -34,7 +39,7 @@ function tabForFilters(keys: Layer[]): Tab {
   if (keys.every(key => key === 'crew')) return 'crew';
   return keys.every(key => key === 'machinery' || key === 'winch' || registers.some(reg => reg === key)) ? 'resources' : 'activity';
 }
-type Selection = { activity: string } | { group: string[] } | { person: number } | { section: EquipmentSection; name?: string };
+type Selection = { activity: string } | { group: string[] } | { person: number } | { section: EquipmentSection; name?: string } | { fuel: true };
 interface Props {
   client: SupabaseClient;
   viewer: ManagerHomeViewer;
@@ -42,7 +47,10 @@ interface Props {
   vessel: HomeVessel;
   items: ManagerHomeItem[];
   activity: Activity[];
-  initialPersonId?: number;
+  initialExercise?: string;
+  fuel?: VesselFuel;
+  initialFuel?: boolean;
+  preview?: boolean;
   filters: Filters;
   incomplete: boolean;
   onChange: (report: Incident) => void;
@@ -53,7 +61,8 @@ function registerUrl(layer: Register, vessel: HomeVessel) {
   return registerLink('/modules/' + layer + (layer === 'procedures' ? '' : '?vessel=' + vessel.id), vessel);
 }
 
-export default function VesselWorkspace({ client, viewer, vessel, activity, initialPersonId, permits, items, filters, crewActions, incomplete, onChange }: Props) {
+export default function VesselWorkspace({ client, viewer, vessel, activity, initialExercise, fuel, initialFuel, preview,
+  permits, items, filters, crewActions, incomplete, onChange }: Props) {
   const navigate = useNavigate();
   const canvas = useRef<HTMLCanvasElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
@@ -67,7 +76,8 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
   const [lines, setLines] = useState<Map<number, string> | null>();
   const [revision, refresh] = useState(0);
   const [tab, setTab] = useState<Tab>(() => tabForFilters(filters.selected));
-  const [requested, setSelection] = useState<Selection | undefined>(initialPersonId ? { person: initialPersonId } : undefined);
+  const [requested, setSelection] = useState<Selection | undefined>(() => initialFuel ? { fuel: true }
+    : initialExercise ? { activity: initialExercise } : undefined);
   const [closed, setClosed] = useState(false);
   const [limit, setLimit] = useState(35);
   const [query, setQuery] = useState('');
@@ -90,8 +100,10 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
   // Return to the list when the watch or the exercise year changes.
   const selection = requested && (('activity' in requested && !selected && !closed)
     || ('person' in requested && !person)
+    || ('fuel' in requested && !fuel)
     || ('group' in requested && !activity.some(item => requested.group.includes(item.id)))) ? undefined : requested;
-  const alertMember = selected?.layer === 'crew' && vessel.crew.find(member => member.personId === selected.personId);
+  const alertMember = selected?.personId ? vessel.crew.find(member => member.personId === selected.personId) : undefined;
+  const showFuel = selection && 'fuel' in selection;
   const equipment = selection && 'section' in selection ? selection : undefined;
   const visible = (layer: Layer) => station.includes(layer) && (!filters.selected.length || filters.selected.includes(layer));
   const modelNames = [...(chart?.modelNames.keys() || [])];
@@ -101,7 +113,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
     : tab === 'crew' ? ['crew'] : tab === 'resources' ? visibleRegisters : [];
   const grouped = selection && 'group' in selection ? selection.group : undefined;
   const rows = grouped ? activity.filter(item => grouped.includes(item.id)) : search?.results ?? activity;
-  const markers = draft ? (editor.marker ? [editor.marker] : []) : chart ? chartMarkers(chart, vessel, rows, mapped, level, selected?.id, lsa?.locations, lines ?? undefined, localPart)
+  const markers = draft ? (editor.marker ? [editor.marker] : []) : chart && !showFuel ? chartMarkers(chart, vessel, rows, mapped, level, selected?.id, lsa?.locations, lines ?? undefined, localPart)
     .filter(pin => {
       if (person) return pin.personId === person.personId;
       if (!search || pin.alert) return true;
@@ -142,6 +154,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
   }
   function showActivity(item: Activity) {
     inspect({ activity: item.id });
+    if (item.layer === 'emergencyExercises') return;
     const targets = chart && markerHits(chart, item, lsa?.locations, lines ?? undefined);
     if (targets?.length) focus(targets[0], item.layer === 'lsa');
     else changeDeck('');
@@ -167,6 +180,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
   }
   const picked = useEffectEvent((hit: ShipHit) => {
     if (draft) return editor.pick(hit);
+    if (showFuel) return;
     if (hit.name.startsWith('home/')) {
       const key = hit.name.slice(5);
       if (key.startsWith('person-') && visible('crew')) return inspect({ person: Number(key.slice(7)) });
@@ -244,9 +258,13 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
     {draft ? <div className="hv-filter hv-placement"><MapPin size={16} />
       {editor.points ? 'Cliquez sur le pont pour placer les sommets de la zone.'
         : draft.hit ? 'Cliquez sur la maquette pour déplacer le repère.' : 'Cliquez sur la maquette pour préciser le lieu.'}
-    </div> : <ModuleFilters {...filters} available={station} onSelect={changeFilters} />}
+    </div> : <div className="hv-actions">
+      <ModuleFilters {...filters} available={station} onSelect={changeFilters} />
+      {fuel && <FuelButton vessel={vessel} fuel={fuel} disabled={showFuel} onClick={() => inspect({ fuel: true })} />}
+    </div>}
     <div className="hv-split">
       <section className="hv-scene" aria-label="Plan interactif du navire" data-placing={!!draft}>
+        <VesselWeather client={client} viewer={viewer} vessel={vessel} preview={!!preview} />
         {failed ? <div className="hv-offline">{image ? <img src={image} alt={vessel.name} /> : <Ship size={54} />}
           <span>Plan interactif indisponible. Les fiches restent accessibles.</span></div> :
           <canvas key={modelKey} ref={canvas} aria-label={'Maquette 3D de ' + vessel.name} {...context.bindings()}
@@ -265,13 +283,18 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
           const Icon = icons[pin.layer as keyof typeof icons] || MapPin;
           const compact = !draft && !pin.personId && (pin.alert ? !selected && index >= 4 :
             !localPart && (search ? index >= 4 : !filters.selected.length || pin.layer === 'machinery'));
-          const half = compact ? 16 : Math.min(96, 23 + pin.label.length * 3.5 + (pin.related ? 13 : 0));
+          const exercise = pin.personId && rows.find(row => row.layer === 'emergencyExercises' && row.personId === pin.personId);
+          const half = compact ? 16 : Math.min(96, 23 + pin.label.length * 3.5 + (pin.related ? 13 : 0)) + (exercise ? 15 : 0);
           return <div className={'hv-marker layer-' + pin.layer + (pin.alert ? ' is-' + pin.alert.tone : '')}
             key={pin.id} data-half={half} ref={node => { if (node) elements.current.set(pin.id, node); else elements.current.delete(pin.id); }}>
-            <button type="button" disabled={!!draft} title={pin.label} aria-label={pin.label} className={compact ? 'is-icon' : ''} {...context.bindings(pin.hit)}
-              style={{ width: half * 2 }} onClick={event => clickMarker(pin, event.currentTarget)}>
-              <Icon size={16} />{!compact && <span>{pin.label}</span>}{!compact && pin.related && <b>×{pin.related.length}</b>}
-            </button>
+            <div className="hv-pin" style={{ width: half * 2 }}>
+              <button type="button" disabled={!!draft} title={pin.label} aria-label={pin.label} className={compact ? 'is-icon' : ''} {...context.bindings(pin.hit)}
+                onClick={event => clickMarker(pin, event.currentTarget)}>
+                <Icon size={16} />{!compact && <span>{pin.label}</span>}{!compact && pin.related && <b>×{pin.related.length}</b>}
+              </button>
+              {exercise && <button type="button" className={'hv-count is-' + exercise.tone} title={exercise.title}
+                aria-label={'Alerte d’exercices de ' + pin.label} onClick={() => showActivity(exercise)}><Bell size={15} /></button>}
+            </div>
           </div>;
         })}
         {context.menu}
@@ -296,6 +319,9 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
             </div>}
           </div>}
         <div className="hv-list" ref={scroll}>
+          {showFuel && fuel && <Suspense fallback={<p role="status">Lecture des soutes…</p>}>
+            <OnboardFuel client={client} vessel={vessel} fuel={fuel} />
+          </Suspense>}
           {notice && <p className="hv-saved" role="status">{notice}</p>}
           {closed && <p role="status">Déclaration soldée. L’historique reste disponible dans Évènements QHSE.</p>}
           {person && <CrewMemberDetails member={person} {...viewer} items={items} onOpen={crewActions.open}
@@ -308,7 +334,11 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
             if (hit) focus(hit);
           }}
             pickedName={equipment.name} modelNames={modelNames} onChangeWinch={() => refresh(value => value + 1)} />}
-          {selected && <>
+          {selected?.layer === 'emergencyExercises' ? alertMember
+            ? <Suspense fallback={<p role="status">Lecture du registre des exercices…</p>}>
+              <OnboardExercises client={client} member={alertMember} alert={selected} />
+            </Suspense> : <p role="alert">Ce marin ne figure plus dans l’équipage.</p>
+            : selected && <>
             {target.length > 0 ? <div className="hv-locate">{target.map((hit, index) =>
               <button type="button" className="hv-text" key={index} onClick={() => focus(hit, selected.layer === 'lsa')}>
                 <Crosshair size={16} />{hit.name.startsWith('home/') ? layers[selected.layer] : hit.name || 'Localiser'}
