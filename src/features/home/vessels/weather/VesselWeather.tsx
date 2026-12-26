@@ -7,6 +7,7 @@ import type { ManagerHomeViewer } from '../../managerHomeData';
 import type { HomeVessel } from '../crew/roster';
 import { useVesselWeather, type VesselWeather as Reading } from './useVesselWeather';
 import { MarineBackdrop, skyCondition } from './MarineBackdrop';
+import { LocalWarning, LocalWarningDetails, useLocalVigilance } from './Vigilance';
 import './vesselWeather.css';
 
 const time = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' });
@@ -22,6 +23,7 @@ function beaufort(speed: number) {
 
 export function MarineWeather({ status, position, forecast, refresh, tileId }: Reading & { tileId?: string }) {
   const info = useRef<HTMLDetailsElement>(null);
+  const local = useLocalVigilance(status === 'hidden' || tileId ? undefined : position);
   if (status === 'hidden') return null;
   const ready = status === 'ready' && !!forecast;
   const hs = forecast?.seaState?.heightMeters;
@@ -67,9 +69,11 @@ export function MarineWeather({ status, position, forecast, refresh, tileId }: R
         <summary title="Météo du jour et position de référence">
           {ready ? values : <span><Wind size={16} />{message}</span>}
           <ChevronUp size={14} />
+          <LocalWarning local={local} />
           {description && <small>{description}</small>}
         </summary>
         <div className="hv-weather-meta">
+          <LocalWarningDetails local={local} />
           <strong>Météo marine · heure de Paris</strong>
           {position && <>
             {'at' in position ? <>
@@ -116,4 +120,10 @@ export function VesselWeatherProvider({ client, viewer, vessel, preview, childre
 export function VesselWeather({ tileId }: { tileId?: string }) {
   const reading = useContext(WeatherContext);
   return reading && <MarineWeather {...reading} tileId={tileId} />;
+}
+
+export function VesselVigilance({ name }: { name: string }) {
+  const reading = useContext(WeatherContext);
+  const local = useLocalVigilance(reading?.status === 'hidden' ? undefined : reading?.position);
+  return <LocalWarning local={local} name={name} />;
 }

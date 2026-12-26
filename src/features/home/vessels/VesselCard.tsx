@@ -12,10 +12,12 @@ import { fetchHomeVessels, type HomeVessel } from './crew/roster';
 import { useCrewActions } from './crew/useCrewActions';
 import { useVesselFuel } from './fuel/useVesselFuel';
 import { useVesselTanks } from './fuel/useVesselTanks';
-import { FuelButton } from './FuelButton';
+import { StockButton } from './FuelButton';
 import { loadOpenIncidents, type Incident } from './incidents/incidentQueries';
 import { useVesselDay } from './useVesselDay';
-import { VesselWeather, VesselWeatherProvider } from './weather/VesselWeather';
+import { canViewVesselWeather } from './weather/useVesselWeather';
+import { NationalVigilance, VigilanceProvider } from './weather/Vigilance';
+import { VesselVigilance, VesselWeather, VesselWeatherProvider } from './weather/VesselWeather';
 import { activities, allowed, fetchOpenPermits, illustration, layers, tankActivities, visibleActivities, visibleLayers, withTankAlerts, type Layer, type OpenPermit } from './vesselActivity';
 import './vessels.css';
 
@@ -133,13 +135,15 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
   });
   const title = roles.some(role => ['admin', 'armement', 'direction'].includes(role)) ? 'Flotte en 3D' : 'À bord';
   const columns = views.length <= 4 ? views.length : Math.ceil(views.length / 2);
-  return <section className="hv-card" aria-label={title}>
+  return <VigilanceProvider enabled={!!fleet?.some(vessel => canViewVesselWeather(vessel, viewer))}>
+  <section className="hv-card" aria-label={title}>
     <header>
       <h2><Ship size={20} />{title}</h2>
       {scrollable && <div className="hv-scroll">{[-1, 1].map(side => <button type="button" key={side}
         aria-label={side < 0 ? 'Navires précédents' : 'Navires suivants'}
         onClick={() => grid.current?.scrollBy({ left: side * Math.max(160, grid.current.clientWidth - 60) })}>
         {side < 0 ? <ChevronLeft size={17} /> : <ChevronRight size={17} />}</button>)}</div>}
+      <NationalVigilance />
       <ModuleFilters {...filters} />
     </header>
     {!snapshot ? <p role="status">Lecture des navires…</p> : !views.length && !snapshot.missing.length ?
@@ -166,9 +170,10 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
                 </span>
               </span>
               <strong>{vessel.name}</strong>
-              {!showRoster && <small><Users size={13} />0 à bord</small>}
             </button>
-            {stock && <FuelButton fuel={stock} vessel={vessel} onClick={() => open({ id: vessel.id, fuel: true })} />}
+            {stock && <StockButton fuel={stock} vessel={vessel} onClick={() => open({ id: vessel.id, fuel: true })} />}
+            <VesselVigilance name={vessel.name} />
+            {!showRoster && <small className="hv-empty-crew"><Users size={13} />0 à bord</small>}
             {showRoster && <div className="hv-roster" role="group" aria-label={'Équipage de ' + vessel.name}>
               {vessel.crew.map(member => {
                 const access = crewAccess(member, viewer);
@@ -209,5 +214,6 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
       <button className="hv-text" type="button" disabled={marad.disabled} onClick={() => void marad.load()}>{marad.label}</button>
     </div>}
     {crewActions.overlay}
-  </section>;
+  </section>
+  </VigilanceProvider>;
 }

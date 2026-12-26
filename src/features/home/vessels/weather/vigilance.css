@@ -1,0 +1,50 @@
+.hv-vigilance-tile {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+  border: none;
+  padding: 4px 6px;
+  border-radius: var(--sp-control-radius);
+  background: transparent;
+  cursor: pointer;
+  font: 600 .73rem/1.35 var(--sp-font);
+}
+.hv-vigilance-tile:is(:hover, :focus-visible) { background: var(--sp-control-fill); }
+.hv-vigilance-tile:focus-visible { outline: 2px solid var(--sp-focus); }
+.hv-vigilance-tone, .hv-weather summary .hv-vigilance-tone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  max-width: 100%;
+  white-space: normal;
+  gap: var(--sp-space-1);
+  padding: 3px 7px;
+  border-radius: var(--sp-control-radius);
+  color: var(--sp-heading);
+  font-weight: 650;
+}
+.hv-weather summary .hv-vigilance-tone svg, .hv-vigilance-tone svg { flex: none; color: inherit; }
+.hv-vigilance-tone[data-color=yellow] { background: var(--sp-shell-planning); }
+.hv-vigilance-tone[data-color=orange] { background: var(--sp-shell-purchasing); }
+.hv-vigilance-tone[data-color=red] { background: var(--sp-danger); color: var(--sp-surface); }
+.hv-vigilance-list, .hv-vigilance-detail { display: grid; gap: var(--sp-space-2); }
+.hv-vigilance-detail { padding-bottom: 10px; margin-bottom: 4px; border-bottom: 1px solid var(--sp-border); }
+.hv-weather:has(.hv-vigilance-detail) .hv-weather-meta { box-sizing: border-box; }
+.hv-vigilance-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-space-1) var(--sp-space-2);
+  border-top: 1px solid var(--sp-border);
+  padding: var(--sp-space-2) 0;
+  font-size: .83rem;
+}
+.hv-vigilance-list small { flex-basis: 100%; color: var(--sp-muted); font-size: .76rem; }
+.hv-vigilance-source { display: inline-flex; align-items: center; gap: var(--sp-space-1); color: var(--sp-primary); font-size: .83rem; }
+@media (pointer: coarse) {
+  .hv-vigilance-tile { min-height: var(--sp-control-height); }
+}
+@container (max-width: 520px) {
+  .hv-vigilance-national.sp-button { order: 1; width: 100%; }
+}
