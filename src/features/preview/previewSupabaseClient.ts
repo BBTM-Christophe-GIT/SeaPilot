@@ -2887,7 +2887,7 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
       if (functionName !== 'sea_operation_vessel_positions_with_ais' || (id !== 1 && id !== 5)) return {};
       return { ais_mmsi: id === 1 ? '228467700' : '228505800', ais_provider: 'shiptrail',
         ais_latitude: id === 1 ? 50.135 : 49.49, ais_longitude: id === 1 ? 1.13 : 0.1,
-        ais_observed_at: new Date(Date.now() - (id === 1 ? 6 : 186) * 60_000).toISOString() };
+        ais_observed_at: new Date(Date.now() - (id === 1 ? 6 : 9 * 24 * 60) * 60_000).toISOString() };
     };
     return createPreviewQuery({ data: ids.filter(id => Array.isArray(args.p_vessel_ids) && args.p_vessel_ids.includes(id))
       .map(id => ({ ...sample(id), ...(previewVesselFixes.get(id) ?? { vessel_id: id, latitude: null, longitude: null,

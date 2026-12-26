@@ -103,7 +103,7 @@ export function fleetLabels(map: SeaOperationRouteMapGeometry, points: Marker[])
   const layout = new Map<number, Box>();
   const others = [...visible].sort((a, b) => b.name.length - a.name.length);
   for (const ship of others) {
-    const minWidth = !ship.signal ? 116 : ship.signal.fresh ? 133 : 184;
+    const minWidth = !ship.signal ? 116 : ship.signal.fresh ? 133 : 210;
     const w = Math.min(width - 14, Math.max(minWidth, ship.name.length * 7.6 + 42));
     const h = 44;
     let box: Box | undefined;

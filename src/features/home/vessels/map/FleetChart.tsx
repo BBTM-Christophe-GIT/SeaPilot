@@ -71,7 +71,7 @@ export default function FleetChart({ markers, project, selected, onSelect, frame
         <button type="button" aria-pressed={frame === 'france'} onClick={() => onFrame('france')}>France</button>
       </div>
       <button type="button" aria-pressed={!!aisOnly} className="hv-ais-toggle" disabled={!onToggleAis}
-        aria-label="Derniers signaux AIS" title="Derniers signaux AIS des 7 derniers jours" onClick={onToggleAis}>AIS</button>
+        aria-label="Derniers signaux AIS" title="Afficher uniquement les navires avec une position AIS" onClick={onToggleAis}>AIS</button>
       {selectedShip && <button type="button" aria-label={'Centrer sur ' + selectedShip.name} title={'Centrer sur ' + selectedShip.name}
         onClick={() => onFrame({ centerLatitude: selectedShip.latitude, centerLongitude: selectedShip.longitude, longitudeSpan: .25 })}>
         <Ship size={16} /><span>Centrer</span>
@@ -143,7 +143,7 @@ export default function FleetChart({ markers, project, selected, onSelect, frame
           style={{ left: box.x, top: box.y, width: box.width, height: box.height }}
           onClick={() => onSelect(ship.id)}>
           <Ship size={17} /><span><strong>{ship.name}</strong><small>
-            {ship.signal && (ship.signal.fresh ? 'AIS · ' : 'Ancien · ' + ship.signal.date + ' · ')}{project(ship.id)}
+            {ship.signal && (ship.signal.fresh ? 'AIS · ' : 'AIS ancien · ' + ship.signal.date + ' · ')}{project(ship.id)}
           </small></span>
         </button>)}
         {!onPlace && labels.map(({ ship }) => <button key={ship.id} type="button" tabIndex={-1}
@@ -159,7 +159,7 @@ export default function FleetChart({ markers, project, selected, onSelect, frame
         <a href={credit.dataUrl} target="_blank" rel="noreferrer">© {credit.data}</a></>}
     </div>
     {(aisOnly || markers.some(m => m.signal)) && <div className="hv-map-credit hv-ais-credit">
-      {aisOnly ? 'AIS sur 7 jours · Les signaux de plus de 30 min sont anciens.' : 'AIS de moins de 30 min.'}
+      Dernier signal AIS connu · Mention « ancien » à partir de 30 min.
       {markers.some(m => m.signal?.provider === 'Shiptrail') && <a href="https://shiptrail.io/" target="_blank" rel="noreferrer">Shiptrail</a>}
       {markers.some(m => m.signal?.provider === 'VesselFinder') && <a href="https://www.vesselfinder.com/" target="_blank" rel="noreferrer">VesselFinder</a>}
       <span>Ne pas utiliser pour naviguer ou prendre une décision de sécurité.</span>

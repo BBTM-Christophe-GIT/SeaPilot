@@ -189,22 +189,26 @@ it('affiche automatiquement un point AIS récent et conserve P144 pour les alert
   fireEvent.click(button('Enregistrer'));
   await waitFor(() => expect(screen.getByLabelText('Météo')).toHaveTextContent('manual ready'));
   expect(button('GOURY · P144')).not.toHaveAccessibleDescription(/Signal AIS du/);
-  expect(screen.getByText(/Ce signal ne déplace pas/)).toBeVisible();
-  fireEvent.click(button('Derniers signaux AIS'));
+  expect(screen.getByText(/temporairement le relevé manuel/)).toBeVisible();
+  fireEvent.click(button('Revenir au dernier signal AIS'));
   expect(button('GOURY · P144')).toHaveAccessibleDescription(/Signal AIS du/);
   expect(screen.getByLabelText('Météo')).toHaveTextContent('manual ready');
 });
 
-it('isole les anciens signaux et permet de revenir à la position habituelle sans requête', async () => {
-  const { client, rpc } = example(false, { ...radio, ais_observed_at: new Date(Date.now() - 86400_000).toISOString() });
+it('place le navire au dernier signal même ancien dès l’ouverture et garde le relevé météo sans écriture', async () => {
+  const { client, rpc } = example(false, { ...radio, ...observed, ais_observed_at: new Date(Date.now() - 25 * 86400_000).toISOString() });
   render(<Fixture client={client} viewer={{ roles: ['marin'], personId: 2 }} />);
   await open();
-  expect(button('GOURY · P144')).not.toHaveAccessibleDescription(/AIS/);
+  expect(button('GOURY · P144')).toHaveAccessibleDescription(/Ancien signal AIS/);
+  expect(button('GOURY · P144')).toHaveTextContent(/AIS ancien/);
+  expect(screen.getByText(/^Météo · Relevé du/)).toBeVisible();
   expect(screen.getByText(/^Ancien signal AIS/)).toBeVisible();
+  fireEvent.click(button('Voir le relevé manuel sur la carte'));
+  expect(button('GOURY · P144')).not.toHaveAccessibleDescription(/AIS/);
   fireEvent.click(button('Derniers signaux AIS'));
   expect(button('GOURY · P144')).toHaveAccessibleDescription(/Ancien signal AIS/);
   fireEvent.click(button('Derniers signaux AIS'));
-  expect(button('GOURY · P144')).not.toHaveAccessibleDescription(/AIS/);
+  expect(button('GOURY · P144')).toHaveAccessibleDescription(/Ancien signal AIS/);
   expect(rpc).toHaveBeenCalledOnce();
 });
 
@@ -212,7 +216,7 @@ it('garde le lien de consultation par MMSI sans signal récent, sans embarquer d
   const { client } = example(false, { ...original, ais_mmsi: radio.ais_mmsi });
   render(<Fixture client={client} viewer={{ roles: ['marin'], personId: 2 }} />);
   await open();
-  expect(screen.getByText(/Aucun signal AIS disponible/)).toBeVisible();
+  expect(screen.getByText(/Aucun signal AIS enregistré/)).toBeVisible();
   const link = screen.getByRole('link', { name: 'Voir sur MarineTraffic' });
   expect(link).toHaveAttribute('target', '_blank');
   expect(link).toHaveAttribute('rel', 'noreferrer');
