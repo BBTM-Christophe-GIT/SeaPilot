@@ -7,6 +7,7 @@ select ok(not has_table_privilege('anon','public.sea_operations','SELECT,INSERT,
 select ok(not has_table_privilege('authenticated','public.sea_operations','INSERT,UPDATE,DELETE'),'direct writes cannot forge identities or signatures');
 select ok(not has_function_privilege('anon','public.sea_operations_overview()','EXECUTE'),'anonymous users cannot call the overview');
 select ok(not has_function_privilege('anon','public.sea_operation_sign(uuid,integer,text,boolean)','EXECUTE'),'anonymous users cannot sign');
+select ok(not has_function_privilege('anon','public.sea_operation_latest_route(bigint)','EXECUTE'),'anonymous users cannot read route suggestions');
 select is((select count(*)::integer from public.role_module_permissions where module_key = 'seaOperations' and is_visible),5,'the module is seeded for all five real profiles');
 
 insert into public.companies(code,name) values ('sea-operation-other','Sea operation other company');
@@ -208,6 +209,57 @@ select throws_ok($$select public.sea_operation_sign((select id from sea_fixture 
   '22023','Coordonnées invalides au point n° 1.','GO requires valid coordinates through the signing RPC');
 select is((public.sea_operation_detail((select id from sea_fixture where kind = 'bad-coordinates'))->>'status'),'draft','a failed check leaves the saved draft unsigned');
 
+-- A suggestion depends on the authenticated watch and a current signed GO.
+-- The vessel departs yesterday, crosses midnight, and has a future last point.
+select is_empty($$select * from public.sea_operation_latest_route((select (payload#>>'{vessel,id}')::bigint from sea_fixture where kind = 'go'))$$,
+  'an unsigned draft cannot supply the latest route');
+insert into sea_fixture(kind, payload)
+select 'map-go', jsonb_set(jsonb_set(jsonb_set(payload,
+  '{vessel,etd}', to_jsonb((d - 1)::text || 'T23:58')), '{vessel,eta}', to_jsonb((d + 1)::text || 'T08:30')),
+  '{waypoints}', jsonb_build_array(
+    payload#>'{waypoints,0}' || jsonb_build_object('eta', (d - 1)::text || 'T23:59'),
+    payload#>'{waypoints,0}' || jsonb_build_object('id','w2','number','2','eta',d::text || 'T00:00','latitude','49°30 N','longitude','0'),
+    payload#>'{waypoints,0}' || jsonb_build_object('id','w3','number','3','eta',(d + 1)::text || 'T08:00')))
+from sea_fixture, (select (current_timestamp at time zone 'Europe/Paris')::date d) day
+where kind = 'go';
+update sea_fixture set id = (public.sea_operation_save(null,null,payload)->>'id')::uuid where kind = 'map-go';
+select lives_ok($$select public.sea_operation_sign((select id from sea_fixture where kind = 'map-go'),1,'Sea Test 4',true)$$,
+  'the confirmed captain signs the route spanning midnight');
+insert into sea_fixture(kind, payload)
+select 'map-future', jsonb_set(jsonb_set(payload, '{vessel,etd}', to_jsonb(d::text || 'T08:00')),
+  '{vessel,eta}', to_jsonb(d::text || 'T18:00'))
+from sea_fixture, (select (current_timestamp at time zone 'Europe/Paris')::date + 1 d) day
+where kind = 'go';
+update sea_fixture set id = (public.sea_operation_save(null,null,payload)->>'id')::uuid where kind = 'map-future';
+select lives_ok($$select public.sea_operation_sign((select id from sea_fixture where kind = 'map-future'),1,'Sea Test 4',true)$$,
+  'another signed GO exists for tomorrow');
+insert into sea_fixture(kind, id)
+select 'map-nogo',(public.sea_operation_save(null,null,jsonb_set(jsonb_set(payload,'{decision}','"NO_GO"'),
+  '{risks}','"Opération annulée"'))->>'id')::uuid from sea_fixture where kind = 'map-go';
+select lives_ok($$select public.sea_operation_sign((select id from sea_fixture where kind = 'map-nogo'),1,'Sea Test 4',true)$$,
+  'a more recent NO GO with waypoints cannot imply that the vessel sailed');
+select results_eq($$select point_number,latitude,longitude from public.sea_operation_latest_route(
+  (select (payload#>>'{vessel,id}')::bigint from sea_fixture where kind = 'go'))$$,
+  $$values ('2'::text,49.5::double precision,0::double precision)$$,
+  'the assigned captain receives only the last elapsed waypoint, with maritime coordinates decoded');
+select set_config('request.jwt.claim.sub','a6300000-0000-0000-0000-000000000005',true);
+select is_empty($$select * from public.sea_operation_latest_route((select (payload#>>'{vessel,id}')::bigint from sea_fixture where kind = 'go'))$$,
+  'an unassigned Marin cannot use the route even if they can consult the register');
+reset role;
+insert into public.planning_assignments(company_id,vessel_id,crew_person_id,starts_on,ends_on,assignment_role,confirmation_status,source_label)
+select person.company_id,vessel.id,person.id,(now() at time zone 'Europe/Paris')::date,(now() at time zone 'Europe/Paris')::date,
+  'Matelot','confirmed','sea-operation-test'
+from public.people person join public.vessels vessel on vessel.company_id = person.company_id and vessel.name = 'SEA-OPERATION-TEST'
+where person.user_id = 'a6300000-0000-0000-0000-000000000005';
+set local role authenticated;
+select is((select point_number from public.sea_operation_latest_route((select (payload#>>'{vessel,id}')::bigint from sea_fixture where kind = 'go'))),
+  '2','assigned Marin receives the same waypoint as their captain');
+select set_config('request.jwt.claim.sub','a6300000-0000-0000-0000-000000000001',true);
+select lives_ok($$select public.sea_operation_revise((select id from sea_fixture where kind = 'map-go'),2)$$,
+  'admin supersedes the current GO without rewriting its signed form');
+select is_empty($$select * from public.sea_operation_latest_route((select (payload#>>'{vessel,id}')::bigint from sea_fixture where kind = 'go'))$$,
+  'superseded GO, future departure and signed NO GO are all excluded');
+select set_config('request.jwt.claim.sub','a6300000-0000-0000-0000-000000000004',true);
 select lives_ok($$select public.sea_operation_sign((select id from sea_fixture where kind = 'record'),4,'Sea Test 4',true)$$,'complete GO is signed by the actual assigned captain');
 select lives_ok($$select public.sea_operation_sign((select id from sea_fixture where kind = 'dapaq-client'),1,'Sea Test 4',true)$$,
   'the actual assigned Captain signs GO with a client-prepared DAPAQ');
@@ -222,6 +274,8 @@ select lives_ok($$select public.sea_operation_sign((select id from sea_fixture w
 
 select set_config('request.jwt.claim.sub','a6300000-0000-0000-0000-000000000009',true);
 select is((select count(*)::integer from public.sea_operations),0,'another company cannot read records through RLS');
+select is_empty($$select * from public.sea_operation_latest_route((select (payload#>>'{vessel,id}')::bigint from sea_fixture where kind = 'go'))$$,
+  'a foreign company cannot read the latest waypoint of a known vessel');
 select is(jsonb_array_length(public.sea_operations_overview()->'records'),0,'another company overview contains no leaked records');
 select throws_ok($$select public.sea_operation_detail((select id from sea_fixture where kind = 'record'))$$,'42501',null,'foreign detail IDs do not bypass company access');
 select throws_ok($$select public.sea_operation_save((select id from sea_fixture where kind = 'record'),5,(select payload from sea_fixture where kind = 'go'))$$,'42501',null,'foreign company cannot update a known record ID');

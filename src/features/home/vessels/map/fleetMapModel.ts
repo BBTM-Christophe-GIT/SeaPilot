@@ -1,5 +1,5 @@
 import type { SeaPosition } from '../../../seaOperations/seaOperationNavigation';
-import { buildSeaOperationRouteMap, type RouteMapPosition, type RouteMapViewport, type SeaOperationRouteMapGeometry } from '../../../seaOperations/seaOperationRouteMapGeometry';
+import { clipLand, dimensions, routeMapFrame, type RouteMapPosition, type RouteMapViewport, type SeaOperationRouteMapGeometry } from '../../../seaOperations/seaOperationMapProjection';
 import coast from '../weather/bmsMapData.json';
 import geography from '../weather/vigilanceGeometry.json';
 import { seine } from './seine';
@@ -10,17 +10,19 @@ export type Marker = SeaPosition & { id: number; name: string };
 export type Frame = 'fleet' | 'france' | RouteMapViewport;
 
 export function fleetGeometry(width: number, height: number, frame: Frame, points: SeaPosition[]) {
-  if (typeof frame === 'object') return buildSeaOperationRouteMap([], width, height, frame);
+  ({ width, height } = dimensions(width, height));
+  const project = (view?: RouteMapViewport) => routeMapFrame(width, height, view, points).result;
+  if (typeof frame === 'object') return project(frame);
   const france = frame === 'france' || !points.length;
-  if (france) return buildSeaOperationRouteMap([], width, height, {
+  if (france) return project({
     centerLatitude: 46.25, centerLongitude: 2.25,
     longitudeSpan: Math.max(16.8, 11.6 * width / (height * Math.cos(46.25 * Math.PI / 180))),
   });
-  const map = buildSeaOperationRouteMap([], width, height, undefined, points);
+  const map = project();
   // A single ship or several ships at the same berth still need coastal context.
   const minimum = Math.max(1.3, 0.85 * width / height);
   if (map.viewport && map.viewport.longitudeSpan < minimum) {
-    return buildSeaOperationRouteMap([], width, height, { ...map.viewport, longitudeSpan: minimum });
+    return project({ ...map.viewport, longitudeSpan: minimum });
   }
   return map;
 }
@@ -36,7 +38,29 @@ export function path(points: Point[]) {
   return 'M' + points.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join('L');
 }
 
-const river = seine.map(([x, y]) => ({ x, y }));
+// The BMS layer already contains the Natural Earth coastlines for the fleet's usual area.
+function regionalLand(map: SeaOperationRouteMapGeometry) {
+  const projection = map.projection!;
+  const dx = map.width / (2 * projection.longitudePixelsPerDegree), dy = map.height / (2 * projection.latitudePixelsPerDegree);
+  const w = projection.centerLongitude - dx, e = projection.centerLongitude + dx;
+  const s = projection.centerLatitude - dy, n = projection.centerLatitude + dy;
+  if (w < -20 || e > 21 || s < 30 || n > 57) return null;
+  const source = w >= -15 && e <= 12 && s >= 40 ? 'europe' : 'world';
+  const lines = [];
+  for (const { code, bounds, rings } of coast.polygons) {
+    if (code !== source || bounds[0] > e * coast.scale || bounds[1] > n * coast.scale ||
+      bounds[2] < w * coast.scale || bounds[3] < s * coast.scale) continue;
+    const ring = rings[0], points = [];
+    let lon = 0, lat = 0;
+    for (let i = 0; i < ring.length; i += 2) {
+      lon += ring[i]; lat += ring[i + 1];
+      points.push(projectPoint(map, lon / coast.scale, lat / coast.scale));
+    }
+    const visible = clipLand(points, map.width, map.height);
+    if (visible.length >= 3) lines.push(path(visible) + 'Z');
+  }
+  return lines.join('');
+}
 export function baseLayers(map: SeaOperationRouteMapGeometry) {
   const { scale, polygons } = geography.land;
   const departments: string[] = [];
@@ -56,9 +80,9 @@ export function baseLayers(map: SeaOperationRouteMapGeometry) {
     }
   }
   return {
-    land: map.land.map(points => path(points) + 'Z').join(''),
+    land: regionalLand(map),
     departments: departments.join(''),
-    seine: Math.abs(map.projection!.centerLongitude) < 120 ? path(river.map(p => projectPoint(map, p.x, p.y))) : '',
+    seine: Math.abs(map.projection!.centerLongitude) < 120 ? path(seine.map(([x, y]) => projectPoint(map, x, y))) : '',
   };
 }
 

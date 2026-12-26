@@ -1,35 +1,55 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { addPlanningDays } from '../../../planning/planningDates';
+import type { SeaPosition } from '../../../seaOperations/seaOperationNavigation';
 
-interface Assignment {
-  label: string;
-  starts_on: string;
-  ends_on: string;
-  vessels: { id: number }[];
+export interface FleetProject {
+  code: string;
+  name: string;
+  position?: SeaPosition;
+}
+export interface FleetDay {
+  date: string;
+  projects: FleetProject[];
 }
 
-/** The itinerary RPC reads live planning for office roles and the latest
- * published, assigned vessels for field roles. It also excludes cancellations
- * and archived projects. Limit its five-day window to the roster's Paris day. */
-export async function fetchFleetProjects(client: SupabaseClient, ids: number[], day: string): Promise<Map<number, string>> {
-  const projects = new Map<number, string>();
-  const visible = new Set(ids);
-  if (!visible.size) return projects;
+interface Assignment {
+  vessel_id: number;
+  day: string;
+  project_code: string;
+  project_name: string;
+  latitude: number | null;
+  longitude: number | null;
+}
 
-  const { data, error } = await client.rpc('port_call_projects')
-    .select('label,starts_on,ends_on,vessels')
-    .lte('starts_on', day).gte('ends_on', day)
-    .order('starts_on', { ascending: false }).order('id', { ascending: false });
-  if (error || !Array.isArray(data)) throw new Error('Projets du planning indisponibles.');
-
-  for (const row of data as Assignment[]) {
-    if (day < row.starts_on || day > row.ends_on) continue;
-    const title = row.label.trim();
-    if (!title) continue;
-    const label = /^P\d+\b/i.exec(title)?.[0].toUpperCase() ?? title;
-    for (const { id } of row.vessels) {
-      // On a changeover day keep the operation which started most recently.
-      if (visible.has(id) && !projects.has(id)) projects.set(id, label);
-    }
+function projectOf(row: Assignment): FleetProject | undefined {
+  const title = row.project_name.trim();
+  const code = row.project_code.trim() || /^P\d+\b/i.exec(title)?.[0].toUpperCase() || '';
+  const name = code && title.toUpperCase().startsWith(code.toUpperCase()) && !/[a-z\d]/i.test(title[code.length] ?? '')
+    ? title.slice(code.length).replace(/^[\s:–—-]+/, '') : title;
+  if (!name && !code) return;
+  const { latitude, longitude } = row;
+  const project: FleetProject = { code, name: name || code };
+  if (latitude != null && longitude != null && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180) {
+    project.position = { latitude, longitude };
   }
-  return projects;
+  return project;
+}
+
+/** One bounded read for today's map labels and all seven days of the side panel.
+ * The server checks each assignment day and orders overlapping projects newest first. */
+export async function fetchFleetSchedule(client: SupabaseClient, ids: number[], day: string): Promise<Map<number, FleetDay[]>> {
+  const schedule = new Map<number, FleetDay[]>();
+  if (!ids.length) return schedule;
+  const dates = Array.from({ length: 7 }, (_, i) => addPlanningDays(day, i));
+  for (const id of ids) schedule.set(id, dates.map(date => ({ date, projects: [] })));
+
+  const { data, error } = await client.rpc('home_vessel_schedule', { p_vessel_ids: [...schedule.keys()] });
+  if (error || !Array.isArray(data)) throw new Error('Projets du planning indisponibles.');
+  for (const row of data as Assignment[]) {
+    const entry = schedule.get(row.vessel_id)?.[dates.indexOf(row.day)];
+    if (!entry) continue;
+    const project = projectOf(row);
+    if (project && !entry.projects.some(p => p.code === project.code && p.name === project.name)) entry.projects.push(project);
+  }
+  return schedule;
 }

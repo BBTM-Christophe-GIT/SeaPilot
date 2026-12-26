@@ -8,7 +8,7 @@ import { PRIMARY_ORG_CHART, type OrgChart, type OrgData, type OrgRank, type OrgS
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { PREVIEW_LINK_CATEGORIES, PREVIEW_USEFUL_LINKS } from '../usefulLinks/usefulLinksPreview';
 import { createPlanningPreviewOverview } from '../planning/planningPreviewData';
-import { isPlanningDate, todayPlanningDate } from '../planning/planningDates';
+import { addPlanningDays, isPlanningDate, todayPlanningDate } from '../planning/planningDates';
 import { PLANNING_OUT_OF_PROJECT_SOURCE, planningOutOfProjectTitle } from '../planning/planningOutOfProject';
 import { calculatePlanningSedentaryLeaveAccrued, getPlanningLeaveRightsRange, validatePlanningLeaveCounterPeriod, validatePlanningLeaveRightsPeriod, validatePlanningSedentaryLeavePeriod } from '../planning/planningAbsenceBalance';
 import { QHSE_POLICY_ATTACHMENT_MIME_TYPES } from '../qhsePolicy/qhsePolicyAttachments';
@@ -2862,6 +2862,18 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
       !row.is_compliant && String(row.local_window_end_date) >= String(args.p_starts_on)
       && String(row.local_window_end_date) <= String(args.p_ends_on)
       && (!Array.isArray(args.p_person_ids) || args.p_person_ids.includes(row.person_id)));
+    return createPreviewQuery({ data, error: null });
+  }
+  if (functionName === 'home_vessel_schedule') {
+    const today = todayPlanningDate();
+    const data = Array.isArray(args.p_vessel_ids) && args.p_vessel_ids.includes(1)
+      ? Array.from({ length: 5 }, (_, i) => ({ day: addPlanningDays(today, i), vessel_id: 1, project_code: 'P144',
+        project_name: 'Parc éolien de Dieppe – Le Tréport', latitude: 50.149727, longitude: 1.128467 })) : [];
+    return createPreviewQuery({ data, error: null });
+  }
+  if (functionName === 'sea_operation_latest_route') {
+    const data = args.p_vessel_id === 1 ? [{ vessel_id: 1, latitude: 50.06936, longitude: 1.11585, point_number: '2',
+      eta: addPlanningDays(todayPlanningDate(), -1) + 'T09:30' }] : [];
     return createPreviewQuery({ data, error: null });
   }
   if (functionName === 'port_call_projects') {

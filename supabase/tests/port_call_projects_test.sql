@@ -60,8 +60,10 @@ select vessel.company_id,fixture.title,project.id,vessel.id,secondary.id,
   case when fixture.cancelled then now() end,'operation','Validé','port-call-test'
 from (values
   ('Escale en cours','Escale affecté','Escale non affecté',-2,1,false),
-  ('Escale jour 5','Escale affecté',null,4,4,false),
+  ('Escale jour 5','Escale affecté',null,4,6,false),
   ('Escale jour 6','Escale affecté',null,5,5,false),
+  ('Escale jour 7','Escale affecté',null,6,6,false),
+  ('Escale jour 8','Escale affecté',null,7,7,false),
   ('Escale terminée','Escale affecté',null,-2,-1,false),
   ('Escale annulée','Escale affecté',null,0,1,true),
   ('Escale hors affectation','Escale non affecté',null,0,1,false),
@@ -85,8 +87,36 @@ select company_id,'Escale brouillon',id,(now() at time zone 'Europe/Paris')::dat
   (now() at time zone 'Europe/Paris')::date,'operation','Brouillon','port-call-test'
 from public.vessels where name = 'Escale affecté';
 
+-- A deliberately off-centre extra vertex distinguishes an area centroid from
+-- a vertex average. A second zone must not pull the weather point into the buffer.
+update public.projects set location_plan = '{
+  "version":1,"etd":"","charts":"","includeInPdf":false,"points":[],"waypoints":[],
+  "zones":[
+    {"id":"buffer","name":"Zone tampon","vertices":[]},
+    {"id":"work","name":"Zone de Travaux","vertices":[
+      {"latitude":"49","longitude":"1"},{"latitude":"49","longitude":"1,2"},
+      {"latitude":"49","longitude":"3"},{"latitude":"50","longitude":"3"},{"latitude":"50","longitude":"1"}
+    ]}
+  ]
+}'::jsonb where project_code = 'P90064' and sharepoint_list_id = 'port-call-ci';
+
+create temporary table schedule_scope as
+select array_agg(id) as ids, min(id) filter (where name = 'Escale affecté') as ship,
+  (now() at time zone 'Europe/Paris')::date as first_day
+from public.vessels where name in ('Escale affecté','Escale non affecté','Escale autre compagnie');
+grant select on schedule_scope to authenticated;
+
 do $$
 begin
+  assert not has_function_privilege('anon','public.home_vessel_schedule(bigint[])','EXECUTE')
+    and not has_function_privilege('anon','private.home_vessel_schedule(bigint[])','EXECUTE'), 'Anonymous fleet schedule';
+  assert private.home_project_position('{"zones":[],"points":[{"latitude":"49","longitude":"0"}],"waypoints":[]}'::jsonb)
+    = array[49,0]::numeric[], 'Single site lost';
+  assert private.home_project_position('{"zones":[{"name":"A"},{"name":"B"}]}'::jsonb) is null,
+    'Ambiguous project location should not produce a weather point';
+  assert private.home_project_position('{"zones":[{"name":"Zone de travaux","vertices":[
+    {"latitude":"49","longitude":"0"},{"latitude":"50","longitude":"1"},{"latitude":"invalid","longitude":"1"}
+  ]}]}'::jsonb) is null, 'Incomplete geometry should not produce a weather point';
   assert not has_function_privilege('anon','public.port_call_projects()','EXECUTE'), 'Anonymous users can run the itinerary query';
   assert not has_function_privilege('anon','private.port_call_projects()','EXECUTE'), 'Anonymous users can run the private itinerary query';
 end $$;
@@ -104,6 +134,11 @@ begin
   assert jsonb_array_length(project.vessels) = 1 and project.vessels #>> '{0,email}' = 'vessel-1@example.invalid',
     'Marin received contacts for another vessel or lost assigned contact';
   assert not exists(select 1 from public.projects where project_code = 'P90064'), 'Itinerary RPC opened the catalogue';
+  assert (select array_agg(day - scope.first_day order by day) from schedule_scope scope
+    cross join lateral public.home_vessel_schedule(scope.ids) s) = array[0,1,4], 'Marin sees draft or unassigned dates';
+  assert not exists(select 1 from schedule_scope scope cross join lateral public.home_vessel_schedule(scope.ids) s
+    where s.vessel_id <> scope.ship or s.project_code is distinct from 'P90064'
+      or s.latitude is distinct from 49.5 or s.longitude is distinct from 2), 'Marin weather position or roster scope';
 end $$;
 
 select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000002',true);
@@ -111,12 +146,17 @@ do $$
 begin
   assert (select array_agg(label order by starts_on) from public.port_call_projects()) =
     array['P90064 — Escale en cours','P90064 — Escale jour 5'], 'Capitaine scope leaked drafts or lost the published itinerary';
+  assert (select array_agg(project_name order by day) from schedule_scope scope
+    cross join lateral public.home_vessel_schedule(scope.ids) s)
+    = array['Escale en cours','Escale en cours','Escale jour 5'], 'Captain received draft schedule or days after relief';
 end $$;
 
 select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000003',true);
 do $$
 begin
   assert not exists(select 1 from public.port_call_projects()), 'Unassigned Marin can read a project itinerary';
+  assert not exists(select 1 from schedule_scope scope cross join lateral public.home_vessel_schedule(scope.ids)),
+    'Unassigned sailor can read a fleet schedule';
 end $$;
 
 select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000004',true);
@@ -127,12 +167,21 @@ begin
     'Administrator did not receive only the current company scheduled projects in the five-day window';
   assert (select jsonb_array_length(vessels) from public.port_call_projects() where label = 'P90064 — Escale en cours') = 2,
     'Administrator lost a participating vessel';
+  assert (select array_agg(day - scope.first_day order by day) from schedule_scope scope
+    cross join lateral public.home_vessel_schedule(array[scope.ship]) s) = array[0,0,1,4,5,5,6,6],
+    'Office missed the last day or an overlapping occurrence, or leaked another date or vessel';
+  assert (select count(*) from schedule_scope scope cross join lateral public.home_vessel_schedule(scope.ids) s
+    where project_name = 'Escale en cours') = 4, 'Secondary vessel missing from fleet schedule';
+  assert not exists(select 1 from schedule_scope scope cross join lateral public.home_vessel_schedule(scope.ids) s
+    where project_name = 'Escale société distante'), 'Cross-company schedule';
 end $$;
 
 select set_config('request.jwt.claim.sub','ae5ca1e0-0000-4000-8000-000000000005',true);
 do $$
 begin
   assert (select array_agg(label) from public.port_call_projects()) = array['Escale société distante'], 'A foreign actor can read other-company projects';
+  assert not exists(select 1 from schedule_scope scope cross join lateral public.home_vessel_schedule(array[scope.ship])),
+    'Foreign actor can read a fleet schedule';
 end $$;
 
 reset role;

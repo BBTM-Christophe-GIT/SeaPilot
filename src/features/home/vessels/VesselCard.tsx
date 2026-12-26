@@ -7,7 +7,7 @@ import { fetchManagerHomeDashboard, type ManagerHomeItem, type ManagerHomeViewer
 import { useHomeMaintenance, type MaintenanceNotice } from '../homeMaintenance';
 import type { ProcessPerformance } from '../processPerformance';
 import { fetchVesselProcesses } from '../processPerformanceQueries';
-import { crewAccess } from './crew/crewAccess';
+import { CrewName } from './crew/CrewName';
 import { fetchHomeVessels, type HomeVessel } from './crew/roster';
 import { useCrewActions } from './crew/useCrewActions';
 import { useVesselFuel } from './fuel/useVesselFuel';
@@ -15,6 +15,7 @@ import { useVesselTanks } from './fuel/useVesselTanks';
 import { StockButton } from './FuelButton';
 import { loadOpenIncidents, type Incident } from './incidents/incidentQueries';
 import { useFleetPositions } from './map/useFleetPositions';
+import FleetMap from './map/FleetMap';
 import { useVesselDay } from './useVesselDay';
 import { BmsButtons } from './weather/Bms';
 import { canViewVesselWeather } from './weather/useVesselWeather';
@@ -24,7 +25,6 @@ import { activities, allowed, fetchOpenPermits, illustration, layers, tankActivi
 import './vessels.css';
 
 const VesselWorkspace = lazy(() => import('./VesselWorkspace'));
-const FleetMap = lazy(() => import('./map/FleetMap'));
 interface Props extends ManagerHomeViewer {
   client: SupabaseClient;
   allowLiveMarad: boolean;
@@ -191,13 +191,9 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
             {!showRoster && <small className="hv-empty-crew"><Users size={13} />0 à bord</small>}
             {showRoster && <div className="hv-roster" role="group" aria-label={'Équipage de ' + vessel.name}>
               {vessel.crew.map(member => {
-                const access = crewAccess(member, viewer);
                 const exercises = visible.filter(item => item.layer === 'emergencyExercises' && item.personId === member.personId);
                 return <div key={member.personId} className="hv-duty">
-                  {access.humanResources || access.workingTime
-                  ? <button type="button" title={member.functionLabel} aria-haspopup="menu"
-                      onClick={event => crewActions.showMenu(event.currentTarget, member)}>{member.name}</button>
-                  : <span title={member.functionLabel}>{member.name}</span>}
+                  <CrewName member={member} viewer={viewer} crewActions={crewActions} />
                   {exercises.length > 0 && <button type="button" className={'hv-count is-' + exercises[0].tone}
                     aria-label={exercises.length + (exercises.length === 1 ? ' alerte' : ' alertes') + ' d’exercices'}
                     title={'Exercices de ' + member.name} onClick={() => open({ id: vessel.id, exercise: exercises[0].id })}>
@@ -231,8 +227,7 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
     </div>}
     {crewActions.overlay}
   </section>
-  {positions.fleet.length > 0 && <Suspense fallback={<p role="status">Ouverture de la carte…</p>}>
-    <FleetMap key={day} positions={positions} client={client} day={day} />
-  </Suspense>}
+  {positions.fleet.length > 0 && <FleetMap key={day} positions={positions} client={client} day={day}
+    viewer={viewer} crewActions={crewActions} preview={!!preview} />}
   </VigilanceProvider>;
 }

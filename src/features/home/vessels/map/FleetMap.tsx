@@ -2,21 +2,25 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { LocateFixed, Map as MapIcon, MapPin, RotateCcw, Users, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { fleetCatalogName } from '../../../fleet/fleetDisplay';
+import { fetchLatestVesselOperation, type LatestVesselOperation } from '../../../seaOperations/latestVesselOperation';
 import { formatSeaPosition } from '../../../seaOperations/seaOperationCoordinates';
 import { seaWaypointPosition, type SeaPosition } from '../../../seaOperations/seaOperationNavigation';
 import { PositionConflict, type VesselFix } from '../../../seaOperations/seaOperationVesselPositions';
+import { CrewName, type CrewMenuProps } from '../crew/CrewName';
 import type { HomeVessel } from '../crew/roster';
-import { fetchFleetProjects } from './fleetProjects';
+import { fetchFleetSchedule, type FleetDay } from './fleetProjects';
 import type { Frame } from './fleetMapModel';
 import type { FleetPoint, FleetPositions } from './useFleetPositions';
 import './fleetMap.css';
 
 const FleetChart = lazy(() => import('./FleetChart'));
+const FleetWeek = lazy(() => import('./FleetWeek'));
 
-interface Props {
+interface Props extends CrewMenuProps {
   positions: FleetPositions;
   client: SupabaseClient;
   day: string;
+  preview: boolean;
 }
 
 function referenceLabel(point: FleetPoint) {
@@ -24,25 +28,31 @@ function referenceLabel(point: FleetPoint) {
   return point.source === 'manual' ? point.label : 'P144 · ' + point.label;
 }
 
-function Watch({ ship }: { ship: HomeVessel }) {
+function Watch({ ship, viewer, crewActions }: CrewMenuProps & { ship: HomeVessel }) {
   return <section className="hv-watch">
     <h3><Users size={16}/>Bordée · {ship.crew.length}</h3>
     {ship.crew.length ? <ul>{ship.crew.map(member => <li key={member.personId}>
-      <strong>{member.name}</strong><small>{member.functionLabel}</small>
+      <CrewName member={member} viewer={viewer} crewActions={crewActions} /><small>{member.functionLabel}</small>
     </li>)}</ul> : <p>Aucun marin affecté aujourd’hui.</p>}
   </section>;
 }
 
-type Edit = { fix: VesselFix; latitude: string; longitude: string; reset?: boolean };
+type Edit = {
+  fix: VesselFix; latitude: string; longitude: string; reset?: boolean;
+  lookup?: number; operation?: LatestVesselOperation | null | 'error'; touched?: boolean;
+};
 
-export default function FleetMap({ positions, client, day }: Props) {
+const coordinates = (point: SeaPosition) => ({ latitude: point.latitude.toFixed(6), longitude: point.longitude.toFixed(6) });
+
+export default function FleetMap({ positions, client, day, preview, viewer, crewActions }: Props) {
   const { fleet, locate, errors, pending } = positions;
   const ids = fleet.map(vessel => vessel.id).join(',');
-  const [projects, setProjects] = useState<Map<number, string> | null>();
+  const [schedule, setSchedule] = useState<Map<number, FleetDay[]> | null>();
   const [retry, setRetry] = useState(0);
   const [frame, setFrame] = useState<Frame>('fleet');
   const [selected, select] = useState<number>();
   const [edit, setEdit] = useState<Edit>();
+  const nextLookup = useRef(0);
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const container = useRef<HTMLElement>(null);
@@ -72,12 +82,17 @@ export default function FleetMap({ positions, client, day }: Props) {
   useEffect(() => {
     let active = true;
     if (!loadChart) return;
-    void fetchFleetProjects(client, ids.split(',').map(Number), day).then(
-      result => { if (active) setProjects(result); }, () => { if (active) setProjects(null); });
+    void fetchFleetSchedule(client, ids.split(',').map(Number), day).then(
+      result => { if (active) setSchedule(result); }, () => { if (active) setSchedule(null); });
     return () => { active = false; };
   }, [client, day, ids, retry, loadChart]);
 
-  const project = (id: number) => projects === null ? 'Indisponible' : projects?.get(id) ?? (projects ? 'Sans projet' : 'Projet…');
+  const projectToday = (id: number) => schedule?.get(id)?.[0]?.projects[0];
+  const project = (id: number) => {
+    const current = projectToday(id);
+    if (current) return current.code || current.name;
+    return schedule === null ? 'Indisponible' : schedule ? 'Sans projet' : 'Projet…';
+  };
   useEffect(() => {
     if (selected) closeButton.current?.focus();
   }, [selected]);
@@ -95,9 +110,21 @@ export default function FleetMap({ positions, client, day }: Props) {
     select(undefined);
     container.current?.querySelector<HTMLButtonElement>('[data-vessel="' + selected + '"]')?.focus();
   }
+  function beginPlacement(current: VesselFix) {
+    const lookup = ++nextLookup.current;
+    setMessage('');
+    setEdit({ fix: current, latitude: '', longitude: '', lookup });
+    void fetchLatestVesselOperation(client, current.vessel_id).catch(() => 'error' as const).then(operation => {
+      // Never replace a hand-placed point, or a more recent edit, when an RPC is slow.
+      setEdit(previous => previous?.lookup === lookup ? {
+        ...previous, operation,
+        ...(operation && operation !== 'error' && !previous.touched ? coordinates(operation) : {}),
+      } : previous);
+    });
+  }
   function place(p: SeaPosition) {
     if (!edit || saving) return;
-    setEdit({ fix: edit.fix, latitude: p.latitude.toFixed(6), longitude: p.longitude.toFixed(6) });
+    setEdit({ ...edit, touched: true, ...coordinates(p) });
     setMessage('');
   }
   async function submit() {
@@ -133,12 +160,19 @@ export default function FleetMap({ positions, client, day }: Props) {
           <button type="button" ref={closeButton} aria-label="Fermer la bordée" disabled={saving}
             onClick={() => dismiss(true)}><X size={17} /></button>
         </div>
-        {!edit && <Watch ship={ship} />}
+        {!edit && <>
+          <Watch ship={ship} viewer={viewer} crewActions={crewActions} />
+          {schedule === null ? <p>Planning indisponible.</p> : !schedule ? <p role="status">Lecture du planning…</p> :
+            <Suspense fallback={<p role="status">Ouverture de la semaine…</p>}>
+              <FleetWeek key={ship.id} client={client} vesselId={ship.id} preview={preview} days={schedule.get(ship.id) ?? []}
+                point={point} />
+            </Suspense>}
+        </>}
         {!edit && <div className="hv-map-point">
           {point ? <><span>{referenceLabel(point)}</span><small>{formatSeaPosition(point)}</small></>
             : <span>Aucune position connue.</span>}
           {fix?.can_edit && <button type="button" className="sp-button sp-button--secondary"
-            onClick={() => { setMessage(''); setEdit({ fix, latitude: '', longitude: '' }); }}>
+            onClick={() => beginPlacement(fix)}>
             <MapPin size={16} />{point ? 'Repositionner' : 'Placer sur la carte'}
           </button>}
           {fix?.can_edit && point?.source === 'manual' && <button type="button" className="hv-text"
@@ -148,10 +182,20 @@ export default function FleetMap({ positions, client, day }: Props) {
         </div>}
         {edit && <form className="hv-map-edit" onSubmit={event => { event.preventDefault(); void submit(); }}>
           {edit.reset ? <p>Revenir à {automatic} pour la carte et la météo de {ship.name} ?</p> : <>
+            <div className="hv-last-operation" role="status">
+              <strong>Dernière opération en mer</strong>
+              {edit.operation === undefined ? <small>Recherche du dernier GO signé…</small>
+                : edit.operation === 'error' ? <small>Lecture de l’opération indisponible.</small>
+                : !edit.operation ? <small>Aucun point de passage disponible.</small>
+                : <><small>{edit.operation.label} · {edit.operation.date.split('-').reverse().join('/')} à {edit.operation.eta.slice(11)} (Paris)</small>
+                  {edit.touched ? <button className="hv-text" type="button" disabled={saving} onClick={() => {
+                    if (edit.operation && edit.operation !== 'error') setEdit({ ...edit, touched: false, ...coordinates(edit.operation) });
+                  }}>Reprendre le point prévu</button> : <small>Vérifiez la position avant de la confirmer.</small>}</>}
+            </div>
             <p>Choisissez un point sur la carte ou saisissez les coordonnées.</p>
             {(['latitude', 'longitude'] as const).map(axis => <label key={axis}>{axis === 'latitude' ? 'Latitude' : 'Longitude'}
               <input value={edit[axis]} placeholder={axis === 'latitude' ? '49,42 ou 49° 25,2′ N' : '0,12 ou 000° 07,2′ E'}
-                onChange={event => { setEdit({ ...edit, [axis]: event.target.value }); setMessage(''); }} disabled={saving} />
+                onChange={event => { setEdit({ ...edit, touched: true, [axis]: event.target.value }); setMessage(''); }} disabled={saving} />
             </label>)}
             {draft ? <button type="button" className="hv-text" onClick={() => setFrame({
               centerLatitude: draft.latitude, centerLongitude: draft.longitude, longitudeSpan: .25,
@@ -172,11 +216,11 @@ export default function FleetMap({ positions, client, day }: Props) {
       <span>Sans position</span>
       {missing.map(v => <button key={v.id} type="button" data-vessel={v.id}
         aria-pressed={selected === v.id} disabled={!!edit} onClick={() => choose(v.id)}>
-        {v.name}{projects?.has(v.id) && ' · ' + project(v.id)}
+        {v.name}{projectToday(v.id) && ' · ' + project(v.id)}
       </button>)}
     </div>}
-    {(errors.length > 0 || projects === null) && <div className="hv-notice" role="status">
-      Lecture incomplète · {[...errors, ...(projects === null ? ['projets'] : [])].join(', ')}
+    {(errors.length > 0 || schedule === null) && <div className="hv-notice" role="status">
+      Lecture incomplète · {[...errors, ...(schedule === null ? ['projets'] : [])].join(', ')}
       <button type="button" className="hv-text" onClick={() => { positions.refresh(); setRetry(n => n + 1); }}>Réessayer</button>
     </div>}
   </section>;

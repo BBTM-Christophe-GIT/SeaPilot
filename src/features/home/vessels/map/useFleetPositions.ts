@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { useEffect, useReducer, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
 import { fleetCatalogName } from '../../../fleet/fleetDisplay';
 import { utcToPlanningLocalDateTime } from '../../../planning/planningDates';
 import type { SeaPosition } from '../../../seaOperations/seaOperationNavigation';
@@ -65,7 +65,7 @@ const interval = 2 * 60_000;
 
 export function useFleetPositions(client: SupabaseClient, fleet: readonly HomeVessel[] | undefined,
   viewer: ManagerHomeViewer, preview: boolean, day: string) {
-  const visible = fleet?.filter(v => canLocateVessel(v, viewer)) ?? [];
+  const visible = useMemo(() => fleet?.filter(v => canLocateVessel(v, viewer)) ?? [], [fleet, viewer]);
   const goury = visible.find(v => fleetCatalogName(v.name) === 'GOURY')?.id;
   const dpr = allowed(viewer, 'dpr');
   const ids = visible.map(v => v.id).join(',');
@@ -119,7 +119,7 @@ export function useFleetPositions(client: SupabaseClient, fleet: readonly HomeVe
     };
   }, [client, ids, scope, attempt, preview, goury, dpr]);
 
-  function locate(vessel: HomeVessel): FleetLocation {
+  const locate = useCallback((vessel: HomeVessel): FleetLocation => {
     if (!canLocateVessel(vessel, viewer)) return { status: 'hidden' };
     if (!state?.references.has(vessel.id)) return { status: !dpr && vessel.id !== goury ? 'hidden' : 'loading' };
     const fix = state.fixes.get(vessel.id);
@@ -127,7 +127,7 @@ export function useFleetPositions(client: SupabaseClient, fleet: readonly HomeVe
     const point = currentPoint(fix, state.references.get(vessel.id));
     if (!point && !dpr && vessel.id !== goury && !fix) return { status: 'hidden' };
     return { point, fix, status: point ? 'ready' : state.errors.length ? 'unavailable' : 'no-position' };
-  }
+  }, [dpr, goury, state, viewer]);
 
   async function save(fix: VesselFix, point: SeaPosition | null) {
     if (!fix.can_edit || !state?.fixes.get(fix.vessel_id)?.can_edit) throw new Error('Modification indisponible.');
