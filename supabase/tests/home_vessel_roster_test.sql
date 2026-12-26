@@ -21,6 +21,9 @@ declare
   people jsonb;
   ids bigint[];
   fix record;
+  gps_code text;
+  gps_digest text;
+  old_digest text;
   observation jsonb := jsonb_build_object('mmsi', '228001001', 'provider', 'shiptrail',
     'latitude', 49.891, 'longitude', 0.3, 'observed_at', statement_timestamp() - interval '1 minute');
   invalid jsonb;
@@ -48,6 +51,16 @@ begin
       or has_any_column_privilege('authenticated', 'sea_operation_private.ais_positions', 'select,insert,update')
       or has_any_column_privilege('anon', 'sea_operation_private.ais_positions', 'select,insert,update') then
     raise exception 'AIS ingestion or target list exposed';
+  end if;
+  if has_function_privilege('anon','public.sea_operation_vessel_positions_with_gps(bigint[])','execute')
+      or has_function_privilege('anon','public.fleet_gps_pair(bigint,boolean)','execute')
+      or has_function_privilege('anon','public.fleet_gps_store(text,double precision,double precision,timestamptz)','execute')
+      or has_function_privilege('authenticated','public.fleet_gps_store(text,double precision,double precision,timestamptz)','execute')
+      or has_function_privilege('authenticated','sea_operation_private.store_gps(text,double precision,double precision,timestamptz)','execute')
+      or has_any_column_privilege('authenticated','sea_operation_private.vessel_gps','select,insert,update')
+      or has_any_column_privilege('anon','sea_operation_private.vessel_gps','select,insert,update')
+      or not (select relrowsecurity from pg_class where oid = 'sea_operation_private.vessel_gps'::regclass) then
+    raise exception 'GPS access exposed';
   end if;
   insert into public.companies(code, name) values ('roster-test', 'Home roster') returning id into tenant;
   insert into public.companies(code, name) values ('roster-outside', 'Other company') returning id into other_tenant;
@@ -162,6 +175,53 @@ begin
     if ids is distinct from array[main_ship, empty_ship] then
       raise exception 'wrong office AIS scope or report';
     end if;
+    if right(manager::text, 1) = '3' then
+      foreach excluded_ship in array excluded_ships || foreign_ship loop
+        begin
+          perform public.fleet_gps_pair(excluded_ship, false);
+          raise exception 'out-of-scope GPS pairing accepted';
+        exception when insufficient_privilege then null;
+        end;
+      end loop;
+      select * into strict fix from public.sea_operation_vessel_positions_with_gps(array[main_ship,foreign_ship]);
+      if fix.gps_paired is distinct from false then raise exception 'GPS not configurable'; end if;
+      gps_code := public.fleet_gps_pair(main_ship, false);
+      if gps_code is null or gps_code !~ '^[0-9a-f]{64}$' then raise exception 'invalid GPS code'; end if;
+      gps_digest := encode(sha256(convert_to(gps_code, 'UTF8')), 'hex');
+      execute 'reset role';
+      execute 'set local role service_role';
+      if public.fleet_gps_store(gps_code, 49, 1, statement_timestamp())
+        or public.fleet_gps_store(gps_digest, 49, 1, statement_timestamp() - interval '121 seconds')
+        or public.fleet_gps_store(gps_digest, 49, 1, statement_timestamp() + interval '1 second')
+        or public.fleet_gps_store(gps_digest, 'NaN', 1, statement_timestamp())
+        or public.fleet_gps_store(gps_digest, 0, 0, statement_timestamp())
+        or public.fleet_gps_store(gps_digest, 49, null, statement_timestamp())
+        or public.fleet_gps_store(gps_digest, 49, 1, null)
+        or public.fleet_gps_store(gps_digest, 49, 181, statement_timestamp()) then
+        raise exception 'invalid GPS sample accepted';
+      end if;
+      if not public.fleet_gps_store(gps_digest, 49, 1, statement_timestamp() - interval '120 seconds')
+        or not public.fleet_gps_store(gps_digest, 49.8, 1.6, statement_timestamp())
+        or not public.fleet_gps_store(gps_digest, 51, 2, statement_timestamp())
+        or not public.fleet_gps_store(gps_digest, 51, 2, statement_timestamp() - interval '15 seconds') then
+        raise exception 'failed valid GPS upload or retry';
+      end if;
+      execute 'reset role';
+      execute 'set local role authenticated';
+    else
+      begin
+        perform public.fleet_gps_pair(main_ship, false);
+        raise exception 'non-admin office user paired GPS';
+      exception when insufficient_privilege then null;
+      end;
+    end if;
+    select * into strict fix from public.sea_operation_vessel_positions_with_gps(array[main_ship,foreign_ship] || excluded_ships);
+    if fix.vessel_id <> main_ship or fix.gps_latitude is distinct from 49.8::double precision
+      or fix.gps_longitude is distinct from 1.6::double precision or fix.gps_observed_at is distinct from statement_timestamp()
+      or fix.gps_paired is distinct from (case when right(manager::text, 1) = '3' then true end)
+      or fix.version <> 0 or fix.latitude is not null or fix.ais_latitude is distinct from 49.95::double precision then
+      raise exception 'wrong office GPS scope, sample or position isolation';
+    end if;
     foreach excluded_ship in array excluded_ships loop
       begin
         perform public.home_vessel_equipment(excluded_ship, 'machinery');
@@ -214,6 +274,14 @@ begin
   if fix.vessel_id <> main_ship or fix.version <> 1 or fix.latitude <> 49.5 or fix.ais_mmsi is distinct from '228001001' then
     raise exception 'wrong sailor AIS scope';
   end if;
+  select * into strict fix from public.sea_operation_vessel_positions_with_gps(array[main_ship, empty_ship, foreign_ship]);
+  if fix.vessel_id <> main_ship or fix.version <> 1 or fix.gps_paired is not null
+    or fix.gps_latitude is distinct from 49.8::double precision then raise exception 'wrong sailor GPS scope'; end if;
+  begin
+    perform public.fleet_gps_pair(main_ship, true);
+    raise exception 'sailor revoked GPS';
+  exception when insufficient_privilege then null;
+  end;
   begin
     perform mmsi from sea_operation_private.ais_positions;
     raise exception 'direct cache read bypassed vessel scope';
@@ -252,6 +320,14 @@ begin
   if fix.vessel_id <> main_ship or fix.version <> 2 or fix.ais_latitude is distinct from 49.95::double precision then
     raise exception 'wrong captain AIS scope';
   end if;
+  select * into strict fix from public.sea_operation_vessel_positions_with_gps(array[main_ship, empty_ship, foreign_ship]);
+  if fix.vessel_id <> main_ship or fix.version <> 2 or fix.gps_paired is not null
+    or fix.gps_latitude is distinct from 49.8::double precision then raise exception 'wrong captain GPS scope'; end if;
+  begin
+    perform public.fleet_gps_pair(main_ship, false);
+    raise exception 'captain paired GPS';
+  exception when insufficient_privilege then null;
+  end;
   begin
     perform public.sea_operation_save_vessel_position(main_ship, 49, 0, 1);
     raise exception 'stale change accepted';
@@ -266,6 +342,7 @@ begin
   if exists(select from public.home_vessel_roster()) then raise exception 'past, future or cancelled assignment leaked'; end if;
   if exists(select from public.sea_operation_vessel_positions(array[main_ship, empty_ship]))
     or exists(select from public.sea_operation_vessel_positions_with_ais(array[main_ship, empty_ship]))
+    or exists(select from public.sea_operation_vessel_positions_with_gps(array[main_ship, empty_ship]))
     or exists(select from sea_operation_private.vessel_positions) then raise exception 'unassigned position leak'; end if;
   execute 'reset role';
   if (select count(*) from sea_operation_private.vessel_positions where vessel_id = main_ship) <> 3
@@ -278,6 +355,7 @@ begin
   execute 'set local role authenticated';
   if exists(select from public.sea_operation_vessel_positions(array[main_ship]))
     or exists(select from public.sea_operation_vessel_positions_with_ais(array[main_ship]))
+    or exists(select from public.sea_operation_vessel_positions_with_gps(array[main_ship]))
     or exists(select from sea_operation_private.vessel_positions) then raise exception 'position visible after loss of module'; end if;
   begin
     perform public.sea_operation_save_vessel_position(main_ship, 50, 1, 3);
@@ -309,6 +387,7 @@ begin
   if exists(select from public.home_vessel_roster()) then raise exception 'crew visible at disembarkation'; end if;
   if exists(select from public.sea_operation_vessel_positions(array[main_ship]))
     or exists(select from public.sea_operation_vessel_positions_with_ais(array[main_ship]))
+    or exists(select from public.sea_operation_vessel_positions_with_gps(array[main_ship]))
     or exists(select from sea_operation_private.vessel_positions) then raise exception 'position leak at disembarkation'; end if;
   execute 'reset role';
 
@@ -379,6 +458,42 @@ begin
       or fix.ais_latitude is not null or fix.ais_longitude is not null or fix.ais_provider is not null then
     raise exception 'the current MMSI must be visible even before the first observation';
   end if;
+  old_digest := gps_digest;
+  gps_digest := encode(sha256(convert_to(public.fleet_gps_pair(main_ship, false), 'UTF8')), 'hex');
+  select * into strict fix from public.sea_operation_vessel_positions_with_gps(array[main_ship]);
+  if fix.gps_paired is distinct from true or fix.gps_observed_at is not null then
+    raise exception 'GPS replacement retained previous sample';
+  end if;
   execute 'reset role';
+  execute 'set local role service_role';
+  if public.fleet_gps_store(old_digest, 48, 1, statement_timestamp())
+      or not public.fleet_gps_store(gps_digest, 48, 1, statement_timestamp()) then
+    raise exception 'GPS replacement failed';
+  end if;
+  execute 'reset role';
+  update public.vessels set mmsi = null where id = empty_ship;
+  execute 'set local role authenticated';
+  if public.fleet_gps_pair(main_ship, true) is not null then raise exception 'revocation returned a code'; end if;
+  select * into strict fix from public.sea_operation_vessel_positions_with_gps(array[main_ship]);
+  if fix.gps_paired is distinct from false or fix.gps_observed_at is not null then raise exception 'revoked GPS visible'; end if;
+  old_digest := gps_digest;
+  gps_digest := encode(sha256(convert_to(public.fleet_gps_pair(empty_ship, false), 'UTF8')), 'hex');
+  execute 'reset role';
+  execute 'set local role service_role';
+  if public.fleet_gps_store(old_digest, 48, 1, statement_timestamp())
+      or not public.fleet_gps_store(gps_digest, 50, 1, statement_timestamp()) then
+    raise exception 'revoked GPS accepted or GPS with no MMSI rejected';
+  end if;
+  execute 'reset role';
+  execute 'set local role authenticated';
+  select * into strict fix from public.sea_operation_vessel_positions_with_gps(array[empty_ship]);
+  if fix.gps_latitude is distinct from 50::double precision or fix.ais_mmsi is not null then
+    raise exception 'GPS requires a radio';
+  end if;
+  execute 'reset role';
+  update public.vessels set active = false where id = empty_ship;
+  if exists (select from sea_operation_private.vessel_gps where vessel_id in (main_ship,empty_ship)) then
+    raise exception 'withdrawn vessel GPS retained';
+  end if;
 end $$;
 rollback;

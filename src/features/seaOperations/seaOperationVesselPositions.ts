@@ -13,10 +13,14 @@ export interface VesselFix {
   ais_observed_at?: string | null;
   ais_provider?: 'shiptrail' | 'vesselfinder' | null;
   ais_mmsi?: string | null;
+  gps_latitude?: number | null;
+  gps_longitude?: number | null;
+  gps_observed_at?: string | null;
+  gps_paired?: boolean | null;
 }
 
 export async function fetchVesselFixes(client: SupabaseClient, ids: number[]): Promise<VesselFix[]> {
-  const { data, error } = await client.rpc('sea_operation_vessel_positions_with_ais', { p_vessel_ids: ids });
+  const { data, error } = await client.rpc('sea_operation_vessel_positions_with_gps', { p_vessel_ids: ids });
   if (error || !Array.isArray(data)) throw new Error('Relevés de position indisponibles.');
   return data;
 }

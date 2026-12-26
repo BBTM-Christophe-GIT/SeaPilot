@@ -38,7 +38,7 @@ function fixture(records = [arrival]) {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: async (url, init) => {
       const request = new URL(String(url));
-      if (request.pathname === '/rest/v1/rpc/sea_operation_vessel_positions_with_ais') return Response.json([]);
+      if (request.pathname === '/rest/v1/rpc/sea_operation_vessel_positions_with_gps') return Response.json([]);
       if (request.pathname !== '/rest/v1/rpc/home_vessel_dpr_arrivals') throw new Error('Lecture inattendue');
       requests.push(JSON.parse(String(init?.body)).p_vessel_ids);
       return Response.json(records);

@@ -7,19 +7,42 @@ const earliestReport = Date.UTC(2000, 0, 1);
 const clock = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' });
 const shortDate = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: '2-digit' });
 
-export function vesselSignal(fix: VesselFix | undefined, now: number) {
-  if (!fix) return;
-  const { ais_observed_at: at, ais_mmsi: id, ais_provider: source, ais_latitude: latitude, ais_longitude: longitude } = fix;
-  if (!at || !id || !/^[2-7]\d{8}$/.test(id) || (source !== 'shiptrail' && source !== 'vesselfinder')
-    || typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude)
+// MarineTraffic sometimes redirects a MMSI lookup to the world map. Never match by vessel name.
+const marineTrafficIds: Record<string, number> = {
+  '228467700': 402837, '228098070': 7096179, '228505800': 190052, '227779340': 9002132,
+  '227485930': 4927515, '227008930': 6684995, '227906620': 8468813,
+};
+
+export function marineTrafficUrl(mmsi: string) {
+  if (!/^[2-7]\d{8}$/.test(mmsi)) return;
+  const shipId = marineTrafficIds[mmsi];
+  return shipId ? 'https://www.marinetraffic.com/en/ais/home/shipid:' + shipId + '/zoom:14'
+    : 'https://www.marinetraffic.com/fr/ais/details/ships/mmsi:' + mmsi;
+}
+
+function observation(at: string | null | undefined, latitude: number | null | undefined,
+  longitude: number | null | undefined, now: number) {
+  if (!at || typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude)
     || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || (!latitude && !longitude)) return;
   const instant = Date.parse(at);
   if (!Number.isFinite(instant) || instant > now || instant < earliestReport) return;
-  const fresh = now - instant < recent;
+  return { latitude, longitude, at, instant, fresh: now - instant < recent,
+    label: clock.format(instant), date: shortDate.format(instant), freshUntil: instant + recent };
+}
+
+export function vesselSignal(fix: VesselFix | undefined, now: number) {
+  if (!fix) return;
+  const { ais_mmsi: id, ais_provider: source } = fix;
+  const gps = observation(fix.gps_observed_at, fix.gps_latitude, fix.gps_longitude, now);
+  const radio = id && /^[2-7]\d{8}$/.test(id) && (source === 'shiptrail' || source === 'vesselfinder')
+    ? observation(fix.ais_observed_at, fix.ais_latitude, fix.ais_longitude, now) : undefined;
+  if (gps && (!radio || gps.instant > radio.instant)) {
+    return { ...gps, kind: 'GPS', provider: 'GPS du bord', url: undefined, aisLabel: radio?.label } as const;
+  }
+  if (!radio) return;
   const provider = source === 'shiptrail' ? 'Shiptrail' : 'VesselFinder';
   const url = source === 'shiptrail' ? 'https://shiptrail.io/vessel/' + id : 'https://www.vesselfinder.com/vessels/details/' + id;
-  return { latitude, longitude, at, provider, url, fresh, label: clock.format(instant), date: shortDate.format(instant),
-    freshUntil: instant + recent };
+  return { ...radio, kind: 'AIS', provider, url } as const;
 }
 
 export type FleetSignal = NonNullable<ReturnType<typeof vesselSignal>>;

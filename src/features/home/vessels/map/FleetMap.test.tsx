@@ -33,7 +33,7 @@ const observed = { ...original, latitude: 49.42, longitude: 0, changed_at: '2026
 function example(conflict = false, initial = original) {
   let fix = initial;
   const rpc = vi.fn(async (name: string, args: Record<string, number | null>) => {
-    if (name === 'sea_operation_vessel_positions_with_ais') return { data: [fix] };
+    if (name === 'sea_operation_vessel_positions_with_gps') return { data: [fix] };
     if (name === 'sea_operation_latest_route') return { data: [
       { vessel_id: 1, latitude: 50.08, longitude: 1.15, point_number: '3', eta: '2025-01-05T05:30' },
     ] };
@@ -50,13 +50,13 @@ function example(conflict = false, initial = original) {
   return { client: { rpc } as unknown as SupabaseClient, rpc };
 }
 
-function Fixture({ client, viewer }: { client: SupabaseClient; viewer: ManagerHomeViewer }) {
+function Fixture({ client, viewer, preview = true }: { client: SupabaseClient; viewer: ManagerHomeViewer; preview?: boolean }) {
   const positions = useFleetPositions(client, [ship, other], viewer, true, day);
   const crewActions = useCrewActions(viewer);
   const weather = useVesselWeather(client, ship, viewer, true, positions.locate(ship));
   return <>
     <output aria-label="Météo">{weather.position?.source} {weather.status}</output>
-    <FleetMap positions={positions} client={client} day={day} viewer={viewer} crewActions={crewActions} preview />
+    <FleetMap positions={positions} client={client} day={day} viewer={viewer} crewActions={crewActions} preview={preview} />
     {crewActions.overlay}
   </>;
 }
@@ -83,7 +83,7 @@ it.each(['capitaine', 'marin'] as const)('limite la carte au navire affecté au 
   weather.mockClear();
   const { unmount } = render(<Fixture client={client} viewer={viewer} />);
   await open();
-  expect(rpc).toHaveBeenCalledWith('sea_operation_vessel_positions_with_ais', { p_vessel_ids: [1] });
+  expect(rpc).toHaveBeenCalledWith('sea_operation_vessel_positions_with_gps', { p_vessel_ids: [1] });
   expect(screen.queryByText(/SUROIT/)).toBeNull();
   const watch = within(screen.getByRole('complementary', { name: 'Bordée de GOURY' }));
   expect(watch.getByText('Camille TEST')).toBeVisible();
@@ -171,6 +171,30 @@ it('conserve les coordonnées déjà modifiées pendant la recherche du dernier 
 });
 
 const radio = { ...original, ais_mmsi: '228000001', ais_provider: 'shiptrail' as const, ais_latitude: 49.9, ais_longitude: 1.12 };
+const onboard = { ...original, gps_paired: true, gps_latitude: 50.09, gps_longitude: 1.02 };
+
+it.each(['capitaine', 'marin'] as const)('montre le GPS sans MMSI au %s de la bordée sans gestion de clé', async role => {
+  const { client, rpc } = example(false, { ...onboard, gps_observed_at: new Date(Date.now() - 70_000).toISOString() });
+  render(<Fixture client={client} viewer={{ roles: [role], personId: role === 'capitaine' ? 1 : 2 }} preview={false} />);
+  await open();
+  expect(button('GOURY · P144')).toHaveAccessibleDescription(/Signal GPS du/);
+  expect(screen.getByText(/^Signal GPS du bord/)).toBeVisible();
+  expect(screen.getByText(/^Météo · P144/)).toBeVisible();
+  expect(screen.queryByText(/Clé active/)).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Voir sur MarineTraffic' })).toBeNull();
+  expect(rpc).toHaveBeenCalledOnce();
+});
+
+it('propose la liaison du bord uniquement à un administrateur autorisé et conserve la date AIS', async () => {
+  const { client } = example(false, { ...radio, ...onboard, ais_mmsi: '228467700',
+    gps_observed_at: new Date(Date.now() - 60_000).toISOString(), ais_observed_at: new Date(Date.now() - 86400_000).toISOString() });
+  render(<Fixture client={client} viewer={{ roles: ['admin'], personId: 3 }} preview={false} />);
+  await open();
+  expect(button('GOURY · P144')).toHaveTextContent(/GPS · P144/);
+  expect(screen.getByText(/Dernier AIS ·/)).toBeVisible();
+  expect(screen.getByText(/GPS du bord · Clé active/)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Voir sur MarineTraffic' })).toHaveAttribute('href', expect.stringContaining('/shipid:402837/'));
+});
 
 it('affiche automatiquement un point AIS récent et conserve P144 pour les alertes et la météo', async () => {
   const { client, rpc } = example(false, { ...radio, ais_observed_at: new Date(Date.now() - 3 * 60_000).toISOString() });
@@ -184,8 +208,8 @@ it('affiche automatiquement un point AIS récent et conserve P144 pour les alert
   expect(screen.getByRole('link', { name: 'Voir sur MarineTraffic' }))
     .toHaveAttribute('href', 'https://www.marinetraffic.com/fr/ais/details/ships/mmsi:228000001');
   expect(rpc).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('button', { name: /^(AIS|Derniers signaux AIS)$/ })).toBeNull();
   setPoint();
-  expect(button('Derniers signaux AIS')).toBeDisabled();
   fireEvent.click(button('Enregistrer'));
   await waitFor(() => expect(screen.getByLabelText('Météo')).toHaveTextContent('manual ready'));
   expect(button('GOURY · P144')).not.toHaveAccessibleDescription(/Signal AIS du/);
@@ -205,9 +229,7 @@ it('place le navire au dernier signal même ancien dès l’ouverture et garde l
   expect(screen.getByText(/^Ancien signal AIS/)).toBeVisible();
   fireEvent.click(button('Voir le relevé manuel sur la carte'));
   expect(button('GOURY · P144')).not.toHaveAccessibleDescription(/AIS/);
-  fireEvent.click(button('Derniers signaux AIS'));
-  expect(button('GOURY · P144')).toHaveAccessibleDescription(/Ancien signal AIS/);
-  fireEvent.click(button('Derniers signaux AIS'));
+  fireEvent.click(button('Revenir au dernier signal AIS'));
   expect(button('GOURY · P144')).toHaveAccessibleDescription(/Ancien signal AIS/);
   expect(rpc).toHaveBeenCalledOnce();
 });

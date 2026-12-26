@@ -2881,10 +2881,14 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     return createPreviewQuery({ data: [{ id: 99, label: 'P144 - Parc éolien', starts_on: day, ends_on: day,
       vessels: [{ id: 1, name: 'GOURY', phone: '', email: '' }], departure_port: '', arrival_port: '' }], error: null });
   }
-  if (functionName === 'sea_operation_vessel_positions_with_ais' || functionName === 'sea_operation_vessel_positions') {
+  if (functionName === 'sea_operation_vessel_positions_with_gps' || functionName === 'sea_operation_vessel_positions_with_ais'
+    || functionName === 'sea_operation_vessel_positions') {
     const ids = [...PREVIEW_CERTIFICATE_VESSELS.map(row => row.id), 14];
     const sample = (id: number) => {
-      if (functionName !== 'sea_operation_vessel_positions_with_ais' || (id !== 1 && id !== 5)) return {};
+      if (functionName === 'sea_operation_vessel_positions_with_gps' && id === 351) {
+        return { gps_latitude: 49.65, gps_longitude: -1.622, gps_observed_at: new Date(Date.now() - 70_000).toISOString() };
+      }
+      if (functionName === 'sea_operation_vessel_positions' || (id !== 1 && id !== 5)) return {};
       return { ais_mmsi: id === 1 ? '228467700' : '228505800', ais_provider: 'shiptrail',
         ais_latitude: id === 1 ? 50.135 : 49.49, ais_longitude: id === 1 ? 1.13 : 0.1,
         ais_observed_at: new Date(Date.now() - (id === 1 ? 6 : 9 * 24 * 60) * 60_000).toISOString() };
