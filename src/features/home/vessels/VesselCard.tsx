@@ -15,6 +15,7 @@ import { useVesselTanks } from './fuel/useVesselTanks';
 import { StockButton } from './FuelButton';
 import { loadOpenIncidents, type Incident } from './incidents/incidentQueries';
 import { useVesselDay } from './useVesselDay';
+import { BmsButtons } from './weather/Bms';
 import { canViewVesselWeather } from './weather/useVesselWeather';
 import { NationalVigilance, VigilanceProvider } from './weather/Vigilance';
 import { VesselVigilance, VesselWeather, VesselWeatherProvider } from './weather/VesselWeather';
@@ -69,7 +70,7 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
   const [maintenance, setMaintenance] = useState<MaintenanceNotice[]>([]);
   const [retry, setRetry] = useState(0);
   const [selection, select] = useState<Layer[]>([]);
-  const [opened, open] = useState<{ id: number; exercise?: string; fuel?: boolean }>();
+  const [opened, open] = useState<{ id: number; exercise?: string; fuel?: boolean; bms?: string }>();
   const vesselId = opened?.id;
   const grid = useRef<HTMLDivElement>(null);
   const [scrollable, setScrollable] = useState(false);
@@ -173,6 +174,7 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
             </button>
             {stock && <StockButton fuel={stock} vessel={vessel} onClick={() => open({ id: vessel.id, fuel: true })} />}
             <VesselVigilance name={vessel.name} />
+            <BmsButtons name={vessel.name} onOpen={bms => open({ id: vessel.id, bms })} />
             {!showRoster && <small className="hv-empty-crew"><Users size={13} />0 à bord</small>}
             {showRoster && <div className="hv-roster" role="group" aria-label={'Équipage de ' + vessel.name}>
               {vessel.crew.map(member => {
@@ -196,7 +198,8 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
             <Suspense fallback={<p role="status">Ouverture du navire…</p>}>
               <VesselWorkspace client={client} viewer={viewer} vessel={vessel} items={snapshot!.items} activity={visible}
                 filters={filters} crewActions={crewActions} onChange={updateIncident} permits={snapshot!.permits.filter(item => item.vessel_id === vesselId)}
-                fuel={stock} initialFuel={opened?.fuel} initialExercise={opened?.exercise} incomplete={incomplete || pending} />
+                fuel={stock} initialFuel={opened?.fuel} initialExercise={opened?.exercise} initialBms={opened?.bms}
+                incomplete={incomplete || pending} />
             </Suspense>
           </AppDialog>, document.body)}
         </VesselWeatherProvider>;

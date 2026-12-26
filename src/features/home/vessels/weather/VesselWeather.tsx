@@ -7,6 +7,7 @@ import type { ManagerHomeViewer } from '../../managerHomeData';
 import type { HomeVessel } from '../crew/roster';
 import { useVesselWeather, type VesselWeather as Reading } from './useVesselWeather';
 import { MarineBackdrop, skyCondition } from './MarineBackdrop';
+import { BmsCoverage, BmsProvider } from './Bms';
 import { LocalWarning, LocalWarningDetails, useLocalVigilance } from './Vigilance';
 import './vesselWeather.css';
 
@@ -74,6 +75,7 @@ export function MarineWeather({ status, position, forecast, refresh, tileId }: R
         </summary>
         <div className="hv-weather-meta">
           <LocalWarningDetails local={local} />
+          <BmsCoverage />
           <strong>Météo marine · heure de Paris</strong>
           {position && <>
             {'at' in position ? <>
@@ -114,7 +116,11 @@ export function VesselWeatherProvider({ client, viewer, vessel, preview, childre
   client: SupabaseClient; viewer: ManagerHomeViewer; vessel: HomeVessel; preview: boolean; children: ReactNode;
 }) {
   const reading = useVesselWeather(client, vessel, viewer, preview);
-  return <WeatherContext.Provider value={reading}>{children}</WeatherContext.Provider>;
+  return <WeatherContext.Provider value={reading}>
+    <BmsProvider position={reading.status === 'hidden' ? undefined : reading.position} loading={reading.status === 'loading'}>
+      {children}
+    </BmsProvider>
+  </WeatherContext.Provider>;
 }
 
 export function VesselWeather({ tileId }: { tileId?: string }) {

@@ -5,6 +5,7 @@ import { writeFile } from 'node:fs/promises';
 import { strict as assert } from 'node:assert';
 import { Buffer } from 'node:buffer';
 import { URL } from 'node:url';
+import { weatherLayer } from './weather-geometry.mjs';
 
 const sources = {
   land: {
@@ -31,36 +32,10 @@ async function features({ url, sha256 }) {
   return JSON.parse(data).features;
 }
 
-// Keep all vertices, islands and holes. The administrative source uses whole
-// millidegrees. Seven decimals preserve coastal points to about a centimetre.
-function layer(rows, scale) {
-  const polygons = [];
-  for (const { properties, geometry } of rows) {
-    const code = properties.code.slice(0, 2);
-    assert.ok(Object.hasOwn(names, code));
-    assert.ok(['Polygon', 'MultiPolygon'].includes(geometry.type));
-    for (const polygon of geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates) {
-      const bounds = [Infinity, Infinity, -Infinity, -Infinity];
-      const rings = polygon.map(ring => {
-        assert.deepEqual(ring[0], ring.at(-1));
-        const deltas = [];
-        let x = 0, y = 0;
-        for (const [longitude, latitude] of ring) {
-          const nextX = Math.round(longitude * scale), nextY = Math.round(latitude * scale);
-          deltas.push(nextX - x, nextY - y);
-          x = nextX;
-          y = nextY;
-          bounds[0] = Math.min(bounds[0], x);
-          bounds[1] = Math.min(bounds[1], y);
-          bounds[2] = Math.max(bounds[2], x);
-          bounds[3] = Math.max(bounds[3], y);
-        }
-        return deltas;
-      });
-      polygons.push({ code, bounds, rings });
-    }
-  }
-  return { scale, polygons };
+function departmentCode(properties) {
+  const code = properties.code.slice(0, 2);
+  assert.ok(Object.hasOwn(names, code));
+  return code;
 }
 
 const [departments, coasts] = await Promise.all([features(sources.land), features(sources.coastal)]);
@@ -69,6 +44,10 @@ const names = Object.fromEntries(mainland.map(({ properties }) => [properties.co
 assert.equal(Object.keys(names).length, 96);
 assert.equal(new Set(coasts.map(row => row.properties.code)).size, 25);
 assert.ok(coasts.every(row => row.properties.code.endsWith('10')));
-const geometry = { sources, names, land: layer(mainland, 1_000), coastal: layer(coasts, 10_000_000) };
+// Administrative boundaries use millidegrees. Seven decimals preserve coastal
+// points to about a centimetre.
+const land = weatherLayer(mainland, 1_000, departmentCode);
+const coastal = weatherLayer(coasts, 10_000_000, departmentCode);
+const geometry = { sources, names, land, coastal };
 const path = new URL('../src/features/home/vessels/weather/vigilanceGeometry.json', import.meta.url);
 await writeFile(path, JSON.stringify(geometry) + '\n');

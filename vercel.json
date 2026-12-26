@@ -12,7 +12,8 @@
     "api/sea-operation-ukc.py": { "regions": ["cdg1"], "maxDuration": 90, "includeFiles": "server/copernicus_*.py", "excludeFiles": "{node_modules/**,public/**,src/**,docs/**,scripts/**,dist/**,output/**,outputs/**,.git/**,.env*,.data/**}" },
     "api/sea-operation-weather.ts": { "regions": ["cdg1"], "includeFiles": "node_modules/.pnpm/@meri-imperiumi+eccodes-wasm@2.48.2/node_modules/@meri-imperiumi/eccodes-wasm/**" },
     "api/sea-operation-weather-observations.ts": { "regions": ["cdg1"] },
-    "api/vigilance.ts": { "regions": ["cdg1"] }
+    "api/vigilance.ts": { "regions": ["cdg1"] },
+    "api/bms.ts": { "regions": ["cdg1"], "maxDuration": 35, "includeFiles": "node_modules/.pnpm/@sparticuz+chromium@*/node_modules/@sparticuz/chromium/bin/**" }
   },
   "crons": [
     { "path": "/api/sea-operation-weather-observations", "schedule": "30 9 * * *" },

@@ -16,6 +16,7 @@ import type { VesselFuel } from './fuel/useVesselFuel';
 import { buildTankLevels, tankPart } from './fuel/tankLocations';
 import { FuelButton } from './FuelButton';
 import { VesselWeather } from './weather/VesselWeather';
+import { BmsButtons, BmsPanel } from './weather/Bms';
 import { equipmentSection, type EquipmentSection } from './equipment/equipmentModel';
 import { fetchWinchPositions } from './equipment/equipmentQueries';
 import { EquipmentPanel } from './equipment/EquipmentPanel';
@@ -41,7 +42,8 @@ function tabForFilters(keys: Layer[]): Tab {
   if (keys.every(key => key === 'crew')) return 'crew';
   return keys.every(key => key === 'machinery' || key === 'winch' || registers.some(reg => reg === key)) ? 'resources' : 'activity';
 }
-type Selection = { activity: string } | { group: string[] } | { person: number } | { section: EquipmentSection; name?: string } | { fuel: true; tankKey?: string };
+type Selection = { activity: string } | { group: string[] } | { person: number } | { section: EquipmentSection; name?: string }
+  | { fuel: true; tankKey?: string } | { bms: string };
 interface Props {
   client: SupabaseClient;
   viewer: ManagerHomeViewer;
@@ -50,6 +52,7 @@ interface Props {
   items: ManagerHomeItem[];
   activity: Activity[];
   initialExercise?: string;
+  initialBms?: string;
   fuel?: VesselFuel;
   initialFuel?: boolean;
   filters: Filters;
@@ -62,7 +65,7 @@ function registerUrl(layer: Register, vessel: HomeVessel) {
   return registerLink('/modules/' + layer + (layer === 'procedures' ? '' : '?vessel=' + vessel.id), vessel);
 }
 
-export default function VesselWorkspace({ client, viewer, vessel, activity, initialExercise, fuel, initialFuel,
+export default function VesselWorkspace({ client, viewer, vessel, activity, initialExercise, initialBms, fuel, initialFuel,
   permits, items, filters, crewActions, incomplete, onChange }: Props) {
   const navigate = useNavigate();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -78,7 +81,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
   const [revision, refresh] = useState(0);
   const [tab, setTab] = useState<Tab>(() => tabForFilters(filters.selected));
   const [requested, setSelection] = useState<Selection | undefined>(() => initialFuel ? { fuel: true }
-    : initialExercise ? { activity: initialExercise } : undefined);
+    : initialExercise ? { activity: initialExercise } : initialBms ? { bms: initialBms } : undefined);
   const [closed, setClosed] = useState(false);
   const [limit, setLimit] = useState(35);
   const [query, setQuery] = useState('');
@@ -105,6 +108,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
     || ('group' in requested && !activity.some(item => requested.group.includes(item.id)))) ? undefined : requested;
   const alertMember = selected?.personId ? vessel.crew.find(member => member.personId === selected.personId) : undefined;
   const showFuel = selection && 'fuel' in selection;
+  const bmsZone = selection && 'bms' in selection ? selection.bms : undefined;
   const tankKey = showFuel ? selection.tankKey : undefined;
   const tanks = fuel?.tanks ?? [];
   const tankRows = tankActivities(vessel, tanks);
@@ -286,6 +290,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
         : draft.hit ? 'Cliquez sur la maquette pour déplacer le repère.' : 'Cliquez sur la maquette pour préciser le lieu.'}
     </div> : <div className="hv-actions">
       <ModuleFilters {...filters} available={station} onSelect={changeFilters} />
+      <BmsButtons name={vessel.name} selected={bmsZone} onOpen={bms => inspect({ bms })} />
       {fuel && <FuelButton vessel={vessel} fuel={fuel} disabled={showFuel} onClick={() => inspect({ fuel: true })} />}
     </div>}
     <div className="hv-split">
@@ -335,7 +340,13 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
           <VesselDeclaration client={client} site={site} kind={draft.kind} plan={editor.plan} busy={editor.busy}
             setBusy={editor.setBusy} onCancel={closeDraft} onSaved={saved} />
         </Suspense> : <>
-        {selection ? <button className="hv-text hv-back" type="button" onClick={() => { inspect(); changeDeck(''); }}><ArrowLeft size={16} />Retour au navire</button>
+        {selection ? <button className="hv-text hv-back" type="button" onClick={event => {
+          if (bmsZone) {
+            const toolbar = event.currentTarget.closest('.hv-workspace')?.querySelector('.hv-actions');
+            (toolbar?.querySelector<HTMLButtonElement>('.hv-bms[aria-pressed=true]') ?? toolbar?.querySelector('button'))?.focus();
+          } else changeDeck('');
+          inspect();
+        }}><ArrowLeft size={16} />Retour au navire</button>
           : <div>
             <label className="hv-search">
               <Search size={16} aria-hidden="true" />
@@ -349,6 +360,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
             </div>}
           </div>}
         <div className="hv-list" ref={scroll}>
+          {bmsZone && <BmsPanel id={bmsZone} />}
           {showFuel && fuel && <Suspense fallback={<p role="status">Lecture des soutes…</p>}>
             <OnboardFuel client={client} vessel={vessel} fuel={fuel} tankKey={tankKey}
               selectTank={key => inspect({ fuel: true, tankKey: key })} />
