@@ -8,12 +8,13 @@ import type { MaintenanceNotice } from '../homeMaintenance';
 import { performanceToday, type ProcessPerformance } from '../processPerformance';
 import { crewAccess, type CrewAction } from './crew/crewAccess';
 import type { HomeVessel } from './crew/roster';
+import type { VesselTankStatus } from './fuel/vesselTanks';
 import { incidentLabels, treatmentLabels, type Incident } from './incidents/incidentQueries';
 
 export const layers = {
   crew: 'Équipage', permits: 'Permis de travail', accident: 'Accidents', near_miss: 'Presque accidents',
   hazard: 'Situations dangereuses', lsa: 'Sécurité LSA', certificates: 'Certificats', winch: 'Treuils et remorques',
-  machinery: 'Équipements', chemicals: 'Produits chimiques', pharmacy: 'Pharmacie',
+  machinery: 'Équipements', tanks: 'Soutes', chemicals: 'Produits chimiques', pharmacy: 'Pharmacie',
   emergencyExercises: 'Exercices', medicalLogbook: 'Registre médical', procedures: 'Procédures QHSE',
   purchaseRequests: 'Achats', internalAudits: 'Audits ISM', marad: 'Maintenance',
 };
@@ -33,6 +34,21 @@ export interface Activity {
   itemId?: number;
   location?: EventLocation;
   incident?: Incident;
+  tank?: { vessel: string; row: VesselTankStatus };
+}
+export function tankActivities(vessel: HomeVessel, tanks?: VesselTankStatus[]): Activity[] {
+  return (tanks ?? []).filter(tank => tank.vesselId === vessel.id).map((row): Activity => ({
+    layer: 'tanks', id: 'tank-' + vessel.id + '-' + row.key, tank: { vessel: vessel.name, row }, title: row.name,
+    tone: row.alert === 'none' ? 'info' : row.alert, to: '/seapilot-beta',
+    detail: [row.sectionName, row.liters == null ? 'Non renseigné' : row.liters.toLocaleString('fr-FR') + ' L',
+      row.alert === 'danger' ? 'Alerte rouge' : row.alert === 'warning' ? 'Alerte orange' : '', row.comment].filter(Boolean).join(' · '),
+  }));
+}
+
+export function withTankAlerts(items: Activity[], tanks: Activity[], showAll: boolean) {
+  const rank = { danger: 0, warning: 1, info: 2 };
+  const visible = showAll ? tanks : tanks.filter(item => item.tone !== 'info');
+  return visible.length ? [...visible, ...items].sort((a, b) => rank[a.tone] - rank[b.tone]) : items;
 }
 export function visibleActivities(items: Activity[], selected: Layer[]) {
   if (!selected.length) return items.filter(item => item.crewAction !== 'workingTime');
@@ -60,7 +76,7 @@ export function allowed(viewer: ManagerHomeViewer, key: ModuleKey) {
 export function visibleLayers(viewer: ManagerHomeViewer) {
   const permissions: Partial<Record<Layer, ModuleKey>> = {
     accident: 'workPermits', near_miss: 'workPermits', hazard: 'workPermits', permits: 'workPermits',
-    winch: 'lifting', machinery: 'fleet',
+    winch: 'lifting', machinery: 'fleet', tanks: 'home',
   };
   return (Object.keys(layers) as Layer[]).filter(layer => layer === 'crew'
     || allowed(viewer, permissions[layer] ?? layer as ModuleKey));

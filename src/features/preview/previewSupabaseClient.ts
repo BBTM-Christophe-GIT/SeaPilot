@@ -1,4 +1,5 @@
 import { towedShape } from '../projects/towedSchematic';
+import { previewFuelRpc } from '../home/vessels/fuel/previewFuel';
 import { ACTION_PLAN_FLEET_PREVIEW, ACTION_PLAN_PREVIEW_VESSELS } from './actionPlanFleetPreview';
 import { LIFTING_REGISTER_TITLE } from '../lifting/liftingSections';
 import { ORG_HIERARCHY_DEMO } from '../organigramme/organigrammeFixtures';
@@ -2972,7 +2973,9 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     // another assignment inside the calendar-month reading window.
     return createPreviewQuery({ data: [9201, 9202], error: null });
   }
-  if (functionName.startsWith('sea_operation')) {
+  if (functionName.startsWith('sea_operation') || functionName === 'home_vessel_tanks' || functionName === 'home_save_vessel_tank') {
+    const fuel = previewFuelRpc(functionName, args, [...PREVIEW_CERTIFICATE_VESSELS, { id: 14, name: 'BBTM TENDER 1' }]);
+    if (fuel) return createPreviewQuery(fuel);
     // Explicit aliases preserve the independent, fictional Planning IDs.
     const fleetIds: Record<number, number> = { 9901: 1, 9902: 9210 };
     const result = seaOperationPreviewRpc(functionName, args, (vesselId) => previewRows('vessels').find((row) => Number(row.id) === fleetIds[vesselId]));

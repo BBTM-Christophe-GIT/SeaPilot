@@ -1,0 +1,71 @@
+.hv-scene { container-type: inline-size; }
+.hv-marine {
+  --sky: var(--sp-shell-regulatory);
+  --horizon: var(--sp-primary-soft);
+  --water: color-mix(in srgb, var(--sp-category-marine) 18%, var(--sp-primary-soft));
+  position: absolute; inset: 0; pointer-events: none; overflow: hidden;
+  background: linear-gradient(180deg, var(--sky), var(--horizon) 49%, var(--water) 51%, var(--horizon));
+}
+.hv-marine:is([data-sky=clear], [data-sky=fair], [data-sky=partly]) { --sky: var(--sp-shell-accent); }
+.hv-marine[data-overcast=true] {
+  --sky: color-mix(in srgb, var(--sp-shell-selected) 42%, var(--sp-shell-regulatory));
+  --horizon: color-mix(in srgb, var(--sp-shell-regulatory) 55%, var(--sp-primary-soft));
+  --water: color-mix(in srgb, var(--sp-shell-selected) 18%, var(--sp-shell-regulatory));
+}
+.hv-marine[data-sky=thunder] { --sky: var(--sp-shell-selected); }
+.hv-marine[data-night=true] {
+  --sky: var(--sp-shell-selected);
+  --horizon: color-mix(in srgb, var(--sp-shell-selected) 60%, var(--sp-shell-regulatory));
+  --water: color-mix(in srgb, var(--sp-shell-selected) 90%, var(--sp-shell-regulatory));
+}
+.hv-marine[data-night=true] .hv-clouds { opacity: .44; }
+.hv-marine[data-sky=fog] { background: linear-gradient(var(--sp-shell-regulatory), var(--sp-surface-subtle), var(--sp-shell-regulatory)); }
+.hv-sun {
+  position: absolute; width: clamp(42px, 8cqw, 106px); aspect-ratio: 1; border-radius: 50%; left: 77%; top: 14%;
+  background: radial-gradient(circle at 40% 36%, var(--sp-shell-planning), var(--sp-shell-registers));
+  box-shadow: 0 0 42px 12px var(--sp-warning-soft);
+}
+.hv-marine[data-night=true] .hv-sun { background: var(--sp-primary-soft); box-shadow: 0 0 45px var(--sp-shell-accent); }
+.hv-clouds { position: absolute; inset: 0; width: 100%; height: 46%; }
+.hv-precipitation {
+  position: absolute; inset: 0; opacity: .76;
+  mask-image: linear-gradient(transparent 13%, var(--sp-shell) 26%, transparent 64%);
+}
+.hv-marine[data-windy=true]::after, .hv-marine[data-sky=fog]::after {
+  content: ''; position: absolute; inset: 0; opacity: .48;
+  background: radial-gradient(ellipse 32% 1.4% at 20% 27%, var(--sp-surface), transparent),
+    radial-gradient(ellipse 28% 1% at 14% 30%, var(--sp-surface), transparent),
+    radial-gradient(ellipse 26% 1.3% at 77% 33%, var(--sp-surface), transparent),
+    radial-gradient(ellipse 24% .9% at 94% 36%, var(--sp-surface), transparent);
+}
+.hv-marine[data-sky=fog]::after { transform: scale(1.4, 4); transform-origin: 50% 25%; }
+.hv-scene:has(.hv-marine[data-night=true]) .hv-caption { color: var(--sp-surface); }
+.hv-weather {
+  position: absolute; z-index: 4; right: 12px; bottom: 8px; max-width: min(360px, 100% - 24px);
+  color: var(--sp-heading); font-size: .79rem; font-variant-numeric: tabular-nums;
+}
+.hv-weather details {
+  border: 1px solid var(--sp-border); border-radius: var(--sp-panel-radius); background: var(--sp-surface);
+  box-shadow: var(--sp-shadow);
+}
+.hv-weather summary, .hv-weather summary span { display: flex; align-items: center; gap: 5px; }
+.hv-weather summary { list-style: none; cursor: pointer; min-height: 36px; gap: 12px; padding: 5px 10px; flex-wrap: wrap; }
+.hv-weather summary::-webkit-details-marker { display: none; }
+.hv-weather summary span { white-space: nowrap; }
+.hv-weather summary:has(small) { row-gap: 2px; }
+.hv-weather summary small { flex-basis: 100%; color: var(--sp-muted); font-size: .71rem; }
+.hv-weather summary svg { color: var(--sp-primary); flex: none; }
+.hv-weather summary:focus-visible { outline: 2px solid var(--sp-focus); border-radius: var(--sp-panel-radius); }
+.hv-weather details[open] summary > svg { transform: rotate(180deg); }
+.hv-weather-meta {
+  display: grid; padding: 10px 12px; border-top: 1px solid var(--sp-border); gap: 5px;
+  overflow: auto; max-height: min(28dvh, 360px); max-width: 360px; overscroll-behavior: contain;
+}
+.hv-weather-meta small { color: var(--sp-muted); font-size: .74rem; }
+.hv-weather-meta a { color: var(--sp-primary); }
+@container (max-width: 620px) {
+  .hv-weather { right: 6px; bottom: 6px; max-width: min(360px, 100% - 12px); font-size: .72rem; }
+  .hv-weather summary { padding: 4px 7px; gap: 7px; }
+  .hv-weather summary span { gap: 3px; }
+  .hv-scene:has(.hv-weather) .hv-caption { display: none; }
+}

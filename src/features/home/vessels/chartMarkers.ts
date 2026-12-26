@@ -4,6 +4,7 @@ import type { Deck, ShipHit } from '../../workPermits/vesselPlans';
 import { planPins } from '../../workPermits/workPermitPlans';
 import type { HomeVessel } from './crew/roster';
 import { equipmentLabel, equipmentSection } from './equipment/equipmentModel';
+import { tankPart } from './fuel/tankLocations';
 import type { buildOnboardObjects } from './onboardObjects';
 import { layers, registers, type Activity, type Layer } from './vesselActivity';
 
@@ -23,6 +24,11 @@ export interface Marker {
 }
 
 export function markerHits(chart: Chart, item: Activity, lsa?: Map<number, LsaLocation>, lines?: Map<number, string>): ShipHit[] {
+  if (item.tank) {
+    const part = tankPart(item.tank.vessel, item.tank.row);
+    const hit = part && chart.scene.locate(part);
+    return hit ? [hit] : [];
+  }
   const pos = item.location;
   if (pos) {
     const [pin] = planPins([{ ...pos, id: item.id }]);
@@ -113,6 +119,7 @@ export function chartMarkers(chart: Chart, vessel: HomeVessel, activity: Activit
 // orbiting. Keep the leader attached even when a label has to move sideways.
 export function positionLabels(elements: HTMLElement[], width: number, height: number) {
   const occupied: { x: number; y: number; half: number }[] = [];
+  const weather = elements[0]?.parentElement?.querySelector('.hv-weather');
   const heads = elements.filter(el => !el.hidden && el.classList.contains('layer-crew'))
     .map(el => ({ x: parseFloat(el.style.left) * width / 100, y: parseFloat(el.style.top) * height / 100, half: Number(el.dataset.half) }));
   for (const element of elements) {
@@ -139,6 +146,7 @@ export function positionLabels(elements: HTMLElement[], width: number, height: n
       if (py < 66 || py > height - 34) continue;
       for (const place of places) {
         const px = clamp(place);
+        if (weather && py > height - 76 && px + half > width - 390) continue;
         if (heads.some(head => Math.abs(px - head.x) < half + 9 && py > head.y - 24 && py < head.y + 42)) continue;
         if (occupied.some(box => Math.abs(py-box.y) < 34 && Math.abs(px-box.x) < half+box.half+5)) continue;
         occupied.push({ x: px, y: py, half });

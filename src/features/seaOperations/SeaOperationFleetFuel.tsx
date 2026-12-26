@@ -9,26 +9,23 @@ import { SeaOperationLatestTankReading } from './SeaOperationLatestTankReading';
 import { SeaOperationSpeedDial } from './SeaOperationSpeedDial';
 import { SeaOperationStockGauge } from './SeaOperationStockGauge';
 import {
-  fetchSeaOperationFleetFuel, fetchSeaOperationFleetFuelHistory,
+  fetchSeaOperationFleetFuelHistory,
   type FleetFuelNavigationProfile, type FleetSludgeTank, type SeaOperationFleetFuelCostSource,
   type SeaOperationFleetFuelLevel, type SeaOperationFleetFuelMonth,
 } from './seaOperationFleetFuelQuery';
 import { formatFuelVolume, fuelTankVolumeUnit, fuelVolumeUnit, type FuelTankDisplayUnit } from './seaOperationFuelVolume';
 import { seaOperationToday } from './seaOperationModel';
 import type { SeaOperationRegisterConsumption } from './seaOperationRegisterConsumptionQuery';
+import { tankLevel, useSeaOperationFleetFuel } from './useSeaOperationFleetFuel';
 import './seaOperationFleetFuel.css';
+
+export { useSeaOperationFleetFuel };
 
 const number = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
 const percent = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 1 });
 const rateNumber = new Intl.NumberFormat('fr-FR', { maximumSignificantDigits: 4 });
 const measuredDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Paris' });
 const referenceDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeZone: 'UTC' });
-
-function tankLevel(fuelLiters: number | null, capacityLiters: number | null) {
-  const fill = fuelLiters !== null && capacityLiters !== null && capacityLiters > 0 ? fuelLiters / capacityLiters : null;
-  const level = fill === null ? 'unknown' : fill < .25 ? 'critical' : fill <= .35 ? 'warning' : 'normal';
-  return { fill, level, fillPercent: `${Math.min((fill ?? 0) * 100, 100)}%` } as const;
-}
 
 type ConsumptionDetails = {
   averages?: SeaOperationRegisterConsumption['vesselAverages'];
@@ -39,30 +36,6 @@ type ConsumptionDetails = {
 export function orderedFleetFuelLevels(rows: readonly SeaOperationFleetFuelLevel[]) {
   return rows.filter(row => normalizeFleetName(row.vesselName).replace(/[^A-Z0-9]/g, '') !== 'BR71')
     .map(row => ({ ...row, name: row.vesselName, assetKind: 'vessel' as const })).sort(compareFleetAssets);
-}
-
-export function useSeaOperationFleetFuel(client: SupabaseClient, accessKey: string | null, refresh: number, operationIds: string) {
-  const [retry, setRetry] = useState(0);
-  const [response, setResponse] = useState<{ client: SupabaseClient; accessKey: string;
-    rows?: SeaOperationFleetFuelLevel[]; error?: boolean }>();
-  useEffect(() => {
-    if (!accessKey) return;
-    let active = true;
-    void fetchSeaOperationFleetFuel(client).then(rows => {
-      if (active) setResponse({ client, accessKey, rows });
-    }).catch(() => {
-      if (active) setResponse({ client, accessKey, error: true });
-    });
-    return () => { active = false; };
-  }, [client, accessKey, refresh, operationIds, retry]);
-  useEffect(() => {
-    if (!accessKey) return;
-    const refreshOnFocus = () => setRetry(value => value + 1);
-    window.addEventListener('focus', refreshOnFocus);
-    return () => window.removeEventListener('focus', refreshOnFocus);
-  }, [accessKey]);
-  const current = response?.client === client && response.accessKey === accessKey ? response : undefined;
-  return { rows: current?.rows, error: current?.error, reload: () => setRetry(value => value + 1) };
 }
 
 function FuelAutonomy({ label, profile, fuelLiters, maxSpeedKnots, scaleLimitKnots }: {

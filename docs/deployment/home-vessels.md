@@ -1,4 +1,4 @@
-# SeaPilot - beta · Navires en 3D · 3.170.3
+# SeaPilot - beta · Navires en 3D · 3.170.4
 
 ## Déploiement et accès
 
@@ -25,7 +25,7 @@ Les neuf coques reprennent les teintes de [GOURY](./maquettes-goury-suroit.md). 
 
 ## Retrouver un élément
 
-Les alertes d’exercices de sécurité suivent le marin dans son affectation du jour. Cliquer sur le compteur à côté de son nom pour consulter ses échéances. La maquette repère le marin à son poste. Le compteur général du navire exclut ces alertes. Si le marin est à terre, ses échéances restent consultables dans son carnet individuel.
+Les alertes d’exercices de sécurité suivent le marin dans son affectation du jour. Cliquer sur le compteur à côté de son nom, la cloche sur la maquette ou une alerte dans **Activité** ouvre son registre dans le volet de droite. Le registre affiche l’année et l’exercice concernés et regroupe les exercices du marin sur tous ses navires. On peut consulter une autre année et exporter le carnet en PDF. Le compteur général du navire exclut ces alertes. Si le marin est à terre, ses échéances restent consultables dans son carnet individuel.
 
 Le 1er janvier à minuit, heure de Paris, les alertes d’exercices de l’année écoulée quittent les compteurs individuels, les repères et le volet **Activité**. La carte se met à jour même si elle reste ouverte ou si l’onglet sort de veille. Les échéances de la nouvelle année apparaissent selon le planning. Le registre conserve l’historique et les autres alertes restent suivies.
 
@@ -34,6 +34,19 @@ Le 1er janvier à minuit, heure de Paris, les alertes d’exercices de l’anné
 - Les alertes de suivi du temps de travail sont masquées par défaut dans les compteurs, sur la maquette et dans **Activité**. Pour les afficher, sélectionner **Modules → Équipage**. **Effacer** rétablit la vue par défaut. Les alertes des documents RH restent visibles.
 - Cliquer sur un nom sous un navire, sur la maquette ou dans **Équipage** pour choisir **Fiche RH** ou **Suivi du temps de travail** selon ses droits. Fermer la fenêtre pour retrouver la même vue du navire. Les alertes du marin ouvrent le document ou la journée concernés. Un marin accède uniquement à ses propres données RH et horaires.
 - Dans **Registres et matériel**, le livre vert ouvre le registre de pharmacie. Les deux autres livres donnent accès au registre des exercices et au registre médical. Le classeur bleu ouvre les procédures QHSE autorisées. Sélectionner le rangement des produits chimiques pour ouvrir leur registre. HOLENN et TENDER n’ont pas d’armoire des certificats.
+
+## Soutes et météo marine
+
+Appliquer `20261226101738_home_vessel_tanks.sql` avant de publier la version 3.170.4. La lecture `home_vessel_tanks()` et la saisie `home_save_vessel_tank` vérifient le même périmètre que la carte à chaque appel. Les changements sont datés et attribués au compte connecté. Le contrôle de version interdit d’écraser une modification concurrente. La table privée n’est pas accessible directement aux profils applicatifs.
+
+- **Soutes** affiche les cuves configurées dans **Navires** et visibles dans les soutes. Tout profil ayant accès au navire, y compris un marin affecté, peut cliquer sur une cuve de la liste ou sur sa plaque dans la coupe 3D. Saisir un niveau en litres, en m³ ou, si la capacité est connue, en pourcentage. Le commentaire est facultatif. Une alerte seule peut être enregistrée même si le niveau est inconnu.
+- Choisir l’icône **Orange** ou **Rouge** selon la gravité. **Aucune** lève l’alerte. Le choix reste indépendant du remplissage. La vue actualise le compteur, le volet **Activité** et les repères disponibles. **Modules → Soutes** affiche aussi les cuves sans alerte. Les commentaires sont recherchables. Sur KROKDUR et TENDER, aucune position univoque n’est connue pour la cuve configurée, qui reste accessible dans le volet.
+- Chaque cuve reprend la mesure la plus récente entre la saisie individuelle et le dernier relevé complet. Une annotation conserve la date de mesure. Lorsque toutes les cuves principales ont un niveau connu et visible, la carte peut calculer leur somme après une saisie individuelle. La caisse journalière et les autres fluides n’entrent pas dans cette somme. Un relevé partiel reste signalé. La saisie individuelle ne crée aucun relevé global et ne modifie pas le stock de référence d’[Opérations en mer](./sea-operations.md). **Relevé complet des soutes** conserve les droits de ce registre.
+- Pour **GOURY**, le point météo se situe au centre de la « Zone de Travaux » du projet P144, parc éolien de Dieppe – Le Tréport. Le calcul utilise la surface du polygone et exclut la zone tampon. En démonstration ou lorsque le projet est inaccessible, la carte conserve le centre de référence du parc (50,149727° N et 1,128467° E).
+- Pour les autres navires, **Météo marine** utilise le dernier point de route dont l’heure de passage prévue est écoulée parmi les GO signés accessibles, hors révisions remplacées. Il s’agit d’une position planifiée qui peut être ancienne. La date du point est distincte de l’heure de prévision. Il n’y a aucun suivi GPS. Sans point exploitable, la maquette garde son fond neutre.
+- La prévision est demandée à l’ouverture du navire et actualisée toutes les quinze minutes quand la page est visible. Le fond illustre les conditions générales du moment (éclaircies, nuages, pluie, nuit, brouillard, etc.). La mention « Venteux » apparaît à partir de la force 5. Le bandeau en bas à droite indique la hauteur significative de la mer totale (Hs) en mètres, la vitesse en nœuds, la [force Beaufort](https://weather.metoffice.gov.uk/guides/coast-and-sea/beaufort-scale) et la provenance du vent en degrés. Si seule la houle est disponible, le libellé devient « Hs houle ». Déplier le bandeau pour consulter les coordonnées, les horaires de Paris et les sources ou pour actualiser les données.
+
+La vue 3D demande le ciel du moment à `/api/sea-operation-weather?sky=1` pour un seul point authentifié par navire et date. La préversion publique exige en plus `preview=1` sur Vercel. Le serveur transmet à [MET Norway](https://api.met.no/weatherapi/locationforecast/2.0/documentation) les seules coordonnées arrondies au centième de degré. Un cache par point conserve la série horaire au moins trois heures et tient compte de l’expiration annoncée. L’illustration SeaPilot interprète le symbole horaire de Locationforecast ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr)). Les prévisions marines et le ciel peuvent s’afficher indépendamment en cas d’indisponibilité partielle. L’appel du registre GO/NO GO reste inchangé.
 
 ## Intervenir à bord
 
