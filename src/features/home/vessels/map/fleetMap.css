@@ -1,0 +1,91 @@
+.hv-map { overflow: hidden; }
+.hv-map small, .hv-map-credit, .hv-map-missing, .hv-map-panel p { color: var(--sp-muted); font-size: .77rem; }
+.hv-map-layout { display: flex; min-height: 430px; }
+.hv-chart { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.hv-map-tools, .hv-map-tools > div, .hv-map-missing, .hv-map-credit, .hv-map-title, .hv-watch h3,
+.hv-map-tools button, .hv-map-edit > div, .hv-map-label { display: flex; align-items: center; gap: 6px; }
+.hv-map-tools { padding: 8px 14px; gap: 10px; }
+.hv-map-tools > div { background: var(--sp-canvas); padding: 3px; border-radius: var(--sp-control-radius); gap: 1px; }
+.hv-map-tools > div:last-child { margin-left: auto; }
+.hv-map-tools button, .hv-map-title button, .hv-map-missing button {
+  background: transparent; border: 0; border-radius: var(--sp-control-radius); color: var(--sp-text); cursor: pointer;
+  font: 550 .78rem var(--sp-font); min-height: 32px; justify-content: center; padding: 4px 10px;
+}
+.hv-map-tools button[aria-pressed=true], .hv-map-tools button:enabled:hover {
+  background: var(--sp-surface); color: var(--sp-primary); box-shadow: var(--sp-segment-shadow);
+}
+.hv-map button:disabled:not(.hv-map-label) { opacity: .5; cursor: default; }
+.hv-map :is(button,input,a):focus-visible, .hv-map-plane:focus-visible {
+  outline: 2px solid var(--sp-focus); outline-offset: 1px;
+}
+.hv-map-plane {
+  flex: 1; position: relative; overflow: hidden;
+  touch-action: none; user-select: none; cursor: grab; background: color-mix(in srgb, var(--sp-primary) 10%, var(--sp-primary-soft));
+}
+.hv-map-plane:active { cursor: grabbing; }
+.hv-map-plane[data-placing=true] { cursor: crosshair; }
+.hv-map-scene { position: absolute; inset: 0; }
+.hv-map-land { fill: var(--sp-canvas); stroke: var(--sp-border-strong); stroke-width: .8; }
+.hv-map-france { fill: var(--sp-surface); stroke: var(--sp-border); stroke-width: .8; }
+.hv-map-seine { fill: none; stroke: var(--sp-primary); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; opacity: .78; }
+.hv-map-cities, .hv-map-scale {
+  font: 550 11px var(--sp-font); fill: var(--sp-muted); stroke: var(--sp-surface);
+  stroke-width: 3; paint-order: stroke; stroke-linejoin: round;
+}
+.hv-map-scale { text-anchor: middle; color: var(--sp-heading); fill: currentColor; stroke-width: 1.5; }
+.hv-map-pin { color: var(--sp-primary); fill: currentColor; stroke: var(--sp-surface); stroke-width: 2; }
+.hv-map-pin line { stroke: currentColor; stroke-width: 1.4; }
+.hv-map-pin[data-selected=true] { color: var(--sp-heading); }
+.hv-map-target { fill: var(--sp-warning-soft); stroke: var(--sp-warning); stroke-width: 2.5; }
+.hv-map-label {
+  position: absolute; cursor: pointer; border: 1px solid var(--sp-border-strong); border-radius: var(--sp-control-radius);
+  color: var(--sp-heading); background: var(--sp-surface); box-shadow: var(--sp-shadow);
+  padding: 4px 8px; text-align: left; font: 600 .72rem/1.35 var(--sp-font);
+}
+.hv-map-label svg { flex: none; color: var(--sp-primary); }
+.hv-map-label span { min-width: 0; }
+.hv-map-label strong, .hv-map-label small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-map-label small { font-size: .66rem; font-weight: 500; }
+.hv-map-label:hover { border-color: var(--sp-primary); }
+.hv-map-label[aria-pressed=true] { background: var(--sp-primary); border-color: var(--sp-primary); }
+.hv-map-label[aria-pressed=true] :is(svg, strong, small) { color: var(--sp-surface); }
+.hv-map-label:disabled { pointer-events: none; opacity: .45; }
+.hv-pin-hit { position: absolute; padding: 0; transform: translate(-50%, -50%); width: 22px; height: 22px; border: none; background: transparent; cursor: pointer; }
+.hv-map-credit { padding: 7px 14px; column-gap: 12px; flex-wrap: wrap; font-size: .68rem; }
+.hv-map-credit span:first-child { color: var(--sp-primary); font-weight: 600; }
+.hv-map-credit span:first-child::before { content: ''; display: inline-block; vertical-align: middle; margin-right: 5px; width: 20px; height: 2px; background: currentColor; }
+.hv-map-credit a { color: var(--sp-muted); text-underline-offset: 2px; }
+.hv-map-missing { flex-wrap: wrap; padding: 12px 16px; border-top: 1px solid var(--sp-border); }
+.hv-map-missing button { font-size: .73rem; border: 1px solid var(--sp-border); }
+.hv-map-missing button:hover, .hv-map-missing button[aria-pressed=true], .hv-map-title button:hover { color: var(--sp-primary); background: var(--sp-primary-soft); }
+.hv-map-panel {
+  width: 290px; border-left: 1px solid var(--sp-border); padding: 16px;
+  display: flex; flex-direction: column; gap: 16px; overflow-wrap: anywhere;
+}
+.hv-map-title { justify-content: space-between; font-size: .95rem; }
+.hv-map-title button { display: grid; place-items: center; background: var(--sp-canvas); }
+.hv-map-panel small { display: block; }
+.hv-map-panel p, .hv-watch h3, .hv-watch ul { margin: 0; }
+.hv-watch h3 { font-size: .86rem; margin-bottom: 8px; }
+.hv-watch ul { list-style: none; padding: 0; }
+.hv-watch li { border-top: 1px solid var(--sp-border); padding: 7px 0; }
+.hv-map-point, .hv-map-edit, .hv-map-edit label { display: grid; gap: 10px; }
+.hv-map-point { margin-top: auto; font-size: .8rem; }
+.hv-map-edit label { font-size: .8rem; font-weight: 550; gap: 3px; }
+.hv-map-edit input {
+  border-radius: var(--sp-control-radius); border: 1px solid var(--sp-border-strong); height: var(--sp-control-height);
+  min-width: 0; width: 100%; padding: 7px; color: var(--sp-heading); background: var(--sp-surface); font: inherit;
+}
+.hv-map-edit > div { flex-wrap: wrap; }
+.hv-map-edit > div button { flex: 1; }
+.hv-map-panel .hv-text { justify-self: start; padding: 6px 0; }
+@container (max-width: 750px) {
+  .hv-map-layout { flex-direction: column; }
+  .hv-map-panel { width: auto; border: 0; border-top: 1px solid var(--sp-border); padding: 12px; gap: 10px; }
+  .hv-map-tools { padding: 6px; gap: 4px; flex-wrap: wrap; }
+  .hv-map-tools button { padding: 4px 7px; }
+  .hv-map-tools button span { display: none; }
+  .hv-map-missing { padding: 8px; }
+  .hv-map-edit input { font-size: 16px; }
+  .hv-map-credit { font-size: .63rem; padding: 6px 8px; }
+}

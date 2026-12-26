@@ -24,6 +24,7 @@ it('partage le ciel et les mesures de la vignette avec le navire ouvert et révo
     .mockResolvedValueOnce({ ...forecast, sky: { symbol: 'clearsky_day', time }, wind: null, seaState: undefined });
   const vessel = { name: 'GOURY', id: 1, crew: [], lengthOverall: 30.62 };
   const view = (opened: boolean, enabled = true) => <VesselWeatherProvider client={client} vessel={vessel} preview
+    location={{ status: 'ready', point: { latitude: 50.149727, longitude: 1.128467, label: 'Dieppe – Le Tréport', source: 'reference' } }}
     viewer={{ roles: ['direction'], personId: null, moduleKeys: enabled ? ['seaOperations'] : [] }}>
     <button aria-label="Ouvrir GOURY" aria-describedby="meteo"><VesselWeather tileId="meteo" /></button>
     {opened && createPortal(<VesselWeather />, document.body)}

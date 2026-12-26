@@ -62,7 +62,7 @@ export function BmsPanel({ id, vesselName }: { id: string; vesselName: string })
         <BmsMap zoneId={id} latitude={position.latitude} longitude={position.longitude} vesselName={vesselName}
           label={position.source === 'dpr'
             ? position.label + ' · DPR du ' + position.reportDate.split('-').reverse().join('/')
-            : 'P144 · Centre du parc de Dieppe – Le Tréport'} />
+            : position.source === 'manual' ? position.label : 'P144 · Centre du parc de Dieppe – Le Tréport'} />
       </Suspense>
       {zone.nearby && <small>Secteur maritime voisin du port. Le repère indique la position du port.</small>}
     </>}

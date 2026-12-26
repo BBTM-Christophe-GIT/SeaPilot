@@ -1,0 +1,107 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { fetchSeaOperationWaypointWeather } from '../../../seaOperations/seaOperationWeatherQueries';
+import type { VesselFix } from '../../../seaOperations/seaOperationVesselPositions';
+import type { ManagerHomeViewer } from '../../managerHomeData';
+import type { HomeVessel } from '../crew/roster';
+import { useVesselWeather } from '../weather/useVesselWeather';
+import FleetMap from './FleetMap';
+import { currentPoint, useFleetPositions } from './useFleetPositions';
+
+vi.mock('./fleetProjects', () => ({ fetchFleetProjects: async () => new Map([[1, 'P144']]) }));
+vi.mock('../../../seaOperations/seaOperationWeatherQueries', () => ({
+  fetchSeaOperationWaypointWeather: vi.fn(async () => ({ wind: { speedKnots: 8 } })),
+}));
+const day = '2026-12-26';
+const ship: HomeVessel = { id: 1, name: 'GOURY', lengthOverall: 31, crew: [
+  { personId: 1, name: 'Camille TEST', functionLabel: 'Capitaine', station: 'bridge' },
+  { personId: 2, name: 'Lou TEST', functionLabel: 'Matelot', station: 'aft' },
+] };
+const other = { ...ship, id: 2, name: 'SUROIT', crew: [] };
+const original: VesselFix = { vessel_id: 1, latitude: null, longitude: null, changed_at: null, version: 0, can_edit: true };
+const observed = { ...original, latitude: 49.42, longitude: 0, changed_at: '2026-12-25T23:35:12Z', version: 1 };
+
+function example(conflict = false) {
+  let fix = original;
+  const rpc = vi.fn(async (name: string, args: Record<string, number | null>) => {
+    if (name === 'sea_operation_vessel_positions') return { data: [fix] };
+    if (name === 'sea_operation_save_vessel_position') {
+      if (conflict) {
+        fix = observed;
+        return { error: { code: '40001' } };
+      }
+      fix = { ...observed, latitude: args.p_latitude, longitude: args.p_longitude, version: fix.version + 1 };
+      return { data: [fix] };
+    }
+    throw new Error('RPC inattendue');
+  });
+  return { client: { rpc } as unknown as SupabaseClient, rpc };
+}
+
+function Fixture({ client, viewer }: { client: SupabaseClient; viewer: ManagerHomeViewer }) {
+  const positions = useFleetPositions(client, [ship, other], viewer, true, day);
+  const weather = useVesselWeather(client, ship, viewer, true, positions.locate(ship));
+  return <>
+    <output aria-label="Météo">{weather.position?.source} {weather.status}</output>
+    <FleetMap positions={positions} client={client} day={day} />
+  </>;
+}
+
+it('donne priorité au relevé du jour à Paris puis au nouveau port du lendemain', () => {
+  const port = { source: 'dpr' as const, label: 'Le Havre', latitude: 49.49, longitude: 0.1, reportDate: day };
+  expect(currentPoint(observed, port)).toMatchObject({ latitude: 49.42, longitude: 0, source: 'manual' });
+  expect(currentPoint(observed, { ...port, reportDate: '2026-12-27' })?.source).toBe('dpr');
+  expect(currentPoint(original, port)).toEqual(port);
+});
+
+const button = (name: string) => screen.getByRole('button', { name });
+const open = async () => fireEvent.click(await screen.findByRole('button', { name: 'GOURY · P144' }, { timeout: 5000 }));
+function setPoint() {
+  fireEvent.click(button('Repositionner'));
+  fireEvent.change(screen.getByLabelText('Latitude'), { target: { value: '49,42' } });
+  fireEvent.change(screen.getByLabelText('Longitude'), { target: { value: '000° 00.000′ E' } });
+}
+
+it.each(['capitaine', 'marin'] as const)('limite la carte au navire affecté au %s, annule, enregistre et rétablit P144', async role => {
+  const { client, rpc } = example();
+  const viewer = { roles: [role], personId: role === 'capitaine' ? 1 : 2 };
+  const weather = vi.mocked(fetchSeaOperationWaypointWeather);
+  weather.mockClear();
+  const { unmount } = render(<Fixture client={client} viewer={viewer} />);
+  await open();
+  expect(rpc).toHaveBeenCalledWith('sea_operation_vessel_positions', { p_vessel_ids: [1] });
+  expect(screen.queryByText(/SUROIT/)).toBeNull();
+  const watch = within(screen.getByRole('complementary', { name: 'Bordée de GOURY' }));
+  expect(watch.getByText('Camille TEST')).toBeVisible();
+  expect(watch.getByText('Lou TEST')).toBeVisible();
+  setPoint();
+  fireEvent.click(button('Annuler'));
+  expect(rpc).toHaveBeenCalledOnce();
+  expect(weather).toHaveBeenCalledOnce();
+  setPoint();
+  fireEvent.click(button('Enregistrer'));
+  await waitFor(() => expect(screen.getByLabelText('Météo')).toHaveTextContent('manual ready'));
+  expect(weather.mock.calls.at(-1)?.[1]).toMatchObject({ latitude: 49.42, longitude: 0 });
+  expect(rpc).toHaveBeenCalledWith('sea_operation_save_vessel_position',
+    { p_vessel_id: 1, p_latitude: 49.42, p_longitude: 0, p_expected_version: 0 });
+  unmount();
+  render(<Fixture client={client} viewer={viewer} />);
+  await open();
+  fireEvent.click(button('Revenir à P144'));
+  fireEvent.click(button('Enregistrer'));
+  await waitFor(() => expect(screen.getByLabelText('Météo')).toHaveTextContent('reference ready'));
+  expect(weather.mock.calls.at(-1)?.[1]).toMatchObject({ latitude: 50.149727, longitude: 1.128467 });
+});
+
+it('relit la dernière position au lieu de remplacer un relevé concurrent', async () => {
+  const { client } = example(true);
+  render(<Fixture client={client} viewer={{ roles: ['capitaine'], personId: 1 }} />);
+  await open();
+  setPoint();
+  fireEvent.change(screen.getByLabelText('Longitude'), { target: { value: '2' } });
+  fireEvent.click(button('Enregistrer'));
+  expect(await screen.findByText(/Position modifiée entre-temps/)).toBeVisible();
+  await waitFor(() => expect(screen.getByLabelText('Météo')).toHaveTextContent('manual ready'));
+  expect(vi.mocked(fetchSeaOperationWaypointWeather).mock.calls.at(-1)?.[1]).toMatchObject({ longitude: 0 });
+});

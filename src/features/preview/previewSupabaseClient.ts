@@ -2802,6 +2802,8 @@ function previewMaturityObjectives(config: KpiMaturity, current: KpiMaturity | n
   }
 }
 
+const previewVesselFixes = new Map<number, Record<string, unknown>>();
+
 function previewRpc(functionName: string, args: Record<string, unknown> = {}): object {
   if (['get_vessel_gear', 'save_vessel_gear', 'read_vessel_gear_file'].includes(functionName)) {
     const id = Number(args.p_vessel_id);
@@ -2861,6 +2863,26 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
       && String(row.local_window_end_date) <= String(args.p_ends_on)
       && (!Array.isArray(args.p_person_ids) || args.p_person_ids.includes(row.person_id)));
     return createPreviewQuery({ data, error: null });
+  }
+  if (functionName === 'port_call_projects') {
+    const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date());
+    return createPreviewQuery({ data: [{ id: 99, label: 'P144 - Parc éolien', starts_on: day, ends_on: day,
+      vessels: [{ id: 1, name: 'GOURY', phone: '', email: '' }], departure_port: '', arrival_port: '' }], error: null });
+  }
+  if (functionName === 'sea_operation_vessel_positions') {
+    const ids = [...PREVIEW_CERTIFICATE_VESSELS.map(row => row.id), 14];
+    return createPreviewQuery({ data: ids.filter(id => Array.isArray(args.p_vessel_ids) && args.p_vessel_ids.includes(id))
+      .map(id => previewVesselFixes.get(id) ?? { vessel_id: id, latitude: null, longitude: null,
+        changed_at: null, version: 0, can_edit: true }), error: null });
+  }
+  if (functionName === 'sea_operation_save_vessel_position') {
+    const id = Number(args.p_vessel_id);
+    const version = Number(previewVesselFixes.get(id)?.version ?? 0);
+    if (version !== args.p_expected_version) return createPreviewQuery({ data: [], error: { code: '40001', message: 'Position modifiée.' } });
+    const row = { vessel_id: id, version: version + 1, latitude: args.p_latitude, longitude: args.p_longitude,
+      changed_at: new Date().toISOString(), can_edit: true };
+    previewVesselFixes.set(id, row);
+    return createPreviewQuery({ data: [row], error: null });
   }
   if (functionName === 'home_vessel_dpr_arrivals') {
     // Isolated demonstration of the dashboard RPC, using its own vessel IDs.
