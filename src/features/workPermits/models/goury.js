@@ -240,20 +240,43 @@ function buildForedeck(M, g) {
   }
 }
 
+// Profil COPREXMA 568-10-06 B ramené dans le repère du bordé. Le brion
+// remonte depuis le fond, passe par le nez puis revient sous l'étrave.
+// Chaque ligne donne l'abscisse axiale, sa hauteur et l'arrondi du couple.
+const bulbProfile = [
+  [26.15, .78, 0], [26.61, .91, .16], [27.06, 1.07, .37],
+  [27.48, 1.24, .58], [27.85, 1.43, .76], [28.14, 1.61, .92],
+  [28.36, 1.82, 1], [28.49, 2.02, 1], [28.53, 2.22, .97],
+  [28.49, 2.38, .90], [28.39, 2.51, .79], [28.23, 2.60, .65],
+  [28.01, 2.65, .49], [27.75, 2.66, .32], [27.45, 2.64, .18],
+  [27.35, 2.79, .08], [stemX(WL), WL, 0],
+];
+const bulbRows = bulbProfile.length - 1;
+function bowSection(x, row) {
+  const u = (x - 22) / (LEN - 22);
+  const [tip, height, round] = bulbProfile[row];
+  const px = 22 + (tip - 22) * u;
+  const root = keelY(22) + (WL - keelY(22)) * row / bulbRows;
+  // Raccord progressif du fond à la quille, sans rupture entre les deux peaux.
+  const y = root + (height - root) * u ** 2.4;
+  const z = hbAt(22, root) * (1 - u ** 1.45) ** .86
+    + round * 1.16 * u ** 2 * Math.sqrt(1 - u * u);
+  return [px, y, z];
+}
+
 function buildHull(M) {
   PART('Coque', 'Structure', 'hull'); const g = new PartGroup(), xs = [];
   for (let x = 0; x < LEN; x += (x < 1.5 || x > 26 ? 0.25 : 0.5)) xs.push(x);
   xs.push(2.95, 3.25, 3.75, 4.25, 4.85, 29.95, 30.15, 30.31, 30.43, 30.53, 30.59, LEN);
   xs.push(5.4); xs.sort((p, q) => p - q);
-  const SEG = [10, 1, 14, 1, 2], NR = SEG.reduce((p, q) => p + q, 0), R = [], pos = [], iA = [], iS = [], iC = [], iB = [], rowSeg = [];
+  const SEG = [bulbRows, 4, 1, 14, 1, 2], NR = SEG.reduce((p, q) => p + q, 0), R = [], pos = [], iA = [], iBulb = [], iS = [], iC = [], iB = [], rowSeg = [];
   SEG.forEach((n, k) => { for (let t = 0; t < n; t++) rowSeg.push(k); });
   const tiers = x => {
-    const bottom = stationX(x, WL);
-    const ky = bottom <= 26.8 ? keelY(bottom) : 1.5 + (bottom - 26.8) * (WL - 1.5) / .52;
+    const ky = keelY(Math.min(x, 22));
     const sh = stationY(x, sheerY);
     const deckEdge = stationY(x, shdY);
     const band = x < 5.4 ? sh - 1.15 : x <= 18 ? sh - .72 : x >= 22 ? deckEdge : sh - .72 - (x - 18) * .075;
-    return [ky, WL + .75, WL + 1, band - .07, band, sh];
+    return [ky, Math.max(WL, ky + .05), WL + .75, WL + 1, band - .07, band, sh];
   };
   xs.forEach((x, i) => {
     const T = tiers(x);
@@ -264,23 +287,47 @@ function buildHull(M) {
       pos.push(px, y, hbAt(px, y));
     }
     SEG.forEach((n, k) => {
-      for (let t = 0; t < n; t++) add(T[k] + (T[k + 1] - T[k]) * t / n);
+      for (let t = 0; t < n; t++) {
+        if (x > 22 && k === 0) {
+          R[i].push(pos.length / 3);
+          pos.push(...bowSection(x, t));
+        } else add(T[k] + (T[k + 1] - T[k]) * t / n);
+      }
     });
-    add(T[5]);
+    add(T[SEG.length]);
   });
   const off = pos.length / 3; for (let k = 0; k < off; k++) pos.push(pos[3 * k], pos[3 * k + 1], -pos[3 * k + 2]);
-  const pick = (k, x) => k === 0 ? iA : (k === 1 || k === 3) ? iS : k === 2 ? iC : (x < 5.4 ? iS : iB);
+  const pick = (k, x) => k === 0 && x > 22 ? iBulb : k <= 1 ? iA : (k === 2 || k === 4) ? iS : k === 3 ? iC : (x < 5.4 ? iS : iB);
   for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < NR; j++) {
     const a = R[i][j], b = R[i + 1][j], c = R[i][j + 1], d = R[i + 1][j + 1], T = pick(rowSeg[j], (xs[i] + xs[i + 1]) / 2);
     T.push(a, b, c, b, d, c); T.push(a + off, c + off, b + off, b + off, c + off, d + off); }
-  for (let i = 0; i < xs.length - 1; i++) iA.push(R[i][0], R[i][0] + off, R[i + 1][0], R[i][0] + off, R[i + 1][0] + off, R[i + 1][0]);       // fond
+  for (let i = 0; i < xs.length - 1; i++) pick(0, xs[i + 1]).push(R[i][0], R[i][0] + off, R[i + 1][0], R[i][0] + off, R[i + 1][0] + off, R[i + 1][0]);       // fond
   for (let j = 0; j < NR; j++) { const a = R[0][j], c = R[0][j + 1], T = pick(rowSeg[j], 0); T.push(a, c, a + off, a + off, c, c + off); }      // tableau arrière
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   { const uv = []; for (let k = 0; k < pos.length; k += 3) uv.push(pos[k] / 2.4, pos[k + 1] / 2.4); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); }
-  geo.setIndex(iA.concat(iS, iC, iB)); geo.addGroup(0, iA.length, 0); geo.addGroup(iA.length, iS.length, 1); geo.addGroup(iA.length + iS.length, iC.length, 2); geo.addGroup(iA.length + iS.length + iC.length, iB.length, 3); geo.computeVertexNormals();
-  const mS = M.hullTop.clone(); mS.color.copy(M.white.color); const mC = M.hullTop.clone(); mC.color.set(C(hullGrey)); const mU = M.hullTop.clone(); mU.color.set(C(0xb7bdc2)); const hull = new THREE.Mesh(geo, [M.under, mS, mC, mU]); hull.castShadow = hull.receiveShadow = true; g.add(hull);
-  const inner = new THREE.Mesh(geo, M.inner); g.add(inner);
-  indexHullProbes(geo, [hull, inner]);
+  // Les normales sont communes à la coque et au bulbe, qui reste sélectionnable.
+  const hullFaces = iA.concat(iS, iC, iB);
+  geo.setIndex(hullFaces.concat(iBulb));
+  geo.computeVertexNormals();
+  const skin = (faces) => {
+    const mesh = new THREE.BufferGeometry();
+    const vertices = [...new Set(faces)];
+    const ids = new Map(vertices.map((v, index) => [v, index]));
+    for (const key of ['position', 'normal', 'uv']) {
+      const attrib = geo.getAttribute(key);
+      const data = new Float32Array(vertices.length * attrib.itemSize);
+      vertices.forEach((v, i) => data.set(attrib.array.subarray(v * attrib.itemSize, (v + 1) * attrib.itemSize), i * attrib.itemSize));
+      mesh.setAttribute(key, new THREE.BufferAttribute(data, attrib.itemSize));
+    }
+    mesh.setIndex(faces.map(i => ids.get(i)));
+    return mesh;
+  };
+  const nose = skin(iBulb), shell = skin(hullFaces);
+  geo.dispose();
+  shell.addGroup(0, iA.length, 0); shell.addGroup(iA.length, iS.length, 1); shell.addGroup(iA.length + iS.length, iC.length, 2); shell.addGroup(iA.length + iS.length + iC.length, iB.length, 3);
+  const mS = M.hullTop.clone(); mS.color.copy(M.white.color); const mC = M.hullTop.clone(); mC.color.set(C(hullGrey)); const mU = M.hullTop.clone(); mU.color.set(C(0xb7bdc2)); const hull = new THREE.Mesh(shell, [M.under, mS, mC, mU]); hull.castShadow = hull.receiveShadow = true; g.add(hull);
+  const inner = new THREE.Mesh(shell, M.inner); g.add(inner);
+  indexHullProbes(shell, [hull, inner]);
   // Les deux lisses suivent les mêmes couples que le bordé. Le bulbe
   // arrondi rejoint le brion en retrait sous le départ de l'étrave.
   PART('Liston de pavois', 'Structure', 'hull');
@@ -292,10 +339,7 @@ function buildHull(M) {
     g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 78, .045, 6), M.dark));
   }
   PART('Bulbe d’étrave', 'Structure', 'hull');
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), M.under);
-  bulb.scale.set(1.63, .82, .64);
-  bulb.rotation.z = .32;
-  bulb.position.set(26.97, 1.82, 0);
+  const bulb = new THREE.Mesh(nose, M.under);
   bulb.castShadow = true;
   g.add(bulb);
   buildBowFittings(M, g);
@@ -916,8 +960,7 @@ function buildSafety(M, g) {
   const GR = ['#1e9a55', '#ffffff'], RD = ['#c0212b', '#ffffff'], WH = ['#ffffff', '#c0212b'];
   const sign = (x, y, z, txt, col, s, flat, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(s || 0.22, s || 0.22), plate(txt, col[0], col[1])); m.position.set(x, y, z);
     if (flat) m.rotation.x = -Math.PI / 2; else m.rotation.y = ry != null ? ry : (z > 0 ? Math.PI : 0); g.add(m); return m; };
-  const pole = (x, y, z, h) => cyl(M, 0.012, h, x, y, z, g, M.steel, 6);
-  const post = (x, y, z, txt, col, h) => { pole(x, y, z, h || 1.1); sign(x, y + (h || 1.1) + 0.11, z, txt, col); };      // pictogramme sur potence
+  const post = (x, y, z, txt, col, h) => { sign(x, y + (h || 1.1) + 0.11, z, txt, col); };
   const arrow = (x, y, z, ang, dashed) => { const s = new THREE.Shape(), L = dashed ? 0.5 : 0.85; if (dashed) { s.moveTo(-0.25, -0.06); s.lineTo(-0.1, -0.06); s.lineTo(-0.1, 0.06); s.lineTo(-0.25, 0.06); s.lineTo(-0.25, -0.06); const h = new THREE.Path(); }
     else { s.moveTo(-L / 2, -0.07); s.lineTo(L / 2 - 0.2, -0.07); s.lineTo(L / 2 - 0.2, -0.17); s.lineTo(L / 2 + 0.05, 0); s.lineTo(L / 2 - 0.2, 0.17); s.lineTo(L / 2 - 0.2, 0.07); s.lineTo(-L / 2, 0.07); s.lineTo(-L / 2, -0.07); }
     const geos = [new THREE.ShapeGeometry(s)]; if (dashed) { const s2 = new THREE.Shape(); s2.moveTo(0.0, -0.06); s2.lineTo(0.1, -0.06); s2.lineTo(0.1, 0.06); s2.lineTo(0.0, 0.06); const s3 = new THREE.Shape(); s3.moveTo(0.2, -0.16); s3.lineTo(0.42, 0); s3.lineTo(0.2, 0.16); geos.push(new THREE.ShapeGeometry(s2), new THREE.ShapeGeometry(s3)); }
@@ -1033,13 +1076,11 @@ function buildSafety(M, g) {
     box(M, 0.1, 0.1, 0.1, x + 0.1, base + 0.2, z, g, M.red);
     const top = Math.min(base + 0.9, LEVELS[deck].cut - 0.14);
     sign(x, top, z, 'W', GR, 0.2);
-    pole(x, base + 0.4, z, top - base - 0.5);
   };
   const hose = (name, deck, x, base, z) => {
     PART('Manche à incendie avec lance (' + name + ')', I, deck);
     const center = Math.min(base + 1.0, LEVELS[deck].cut - 0.34);
     cyl(M, 0.26, 0.12, x, center, z, g, M.red, 22, 'z');
-    pole(x, base, z, center - base - 0.2);
     sign(x, center, z + 0.065, 'HOSE', RD, 0.2);
   };
   hydrant('pont supérieur arrière bâbord', 'shelter', 9.55, y, -3.88);
@@ -1101,7 +1142,6 @@ function buildSafety(M, g) {
     box(M, 0.6, 0.3, 0.4, x, 2.52, -3.39, g, M.engineB);
     cyl(M, 0.15, 0.35, x, 2.82, -3.39, g, M.red, 18);
     sign(x, 3.32, -3.39, '<', RD, 0.2);
-    pole(x, 3.17, -3.39, 0.05);
   }
 
   /* ═══ cheminements d’évacuation et éclairages de secours ═══ */
@@ -1118,7 +1158,6 @@ function buildSafety(M, g) {
   for (const { name, x, y, z, deck, kind } of extinguishers) ext(name, x, y, z, deck, kind);
 }
 
-/* ───────────── ancrage des équipements du Safety Plan : tout élément sans appui (sol, cloison, hiérarchie) reçoit un montant jusqu'au pont ───────────── */
 // Hull triangles are already ordered by longitudinal station within each band.
 // Bound short runs without changing any indices, normals, groups or materials.
 function indexHullProbes(geometry, faces) {
@@ -1150,48 +1189,6 @@ function indexHullProbes(geometry, faces) {
   }
 }
 
-function anchorSafety(ship, safetyG, M) {
-  ship.updateMatrixWorld(true); const solids = [], boxes = [];
-  ship.children.forEach(c => { if (c === safetyG) return; c.traverse(o => { if (!o.isMesh) return; const m = Array.isArray(o.material) ? o.material[0] : o.material; if (m && m.transparent && m.opacity < 0.95) return; const t = o.geometry.type;
-    if (t === 'PlaneGeometry' || t === 'ShapeGeometry') return; solids.push(o); if (t === 'BoxGeometry' || t === 'CylinderGeometry') { const e = o.matrixWorld.elements; const al = [0, 4, 8].every(i => { const v = [e[i], e[i + 1], e[i + 2]], n = Math.hypot(...v); return Math.max(...v.map(Math.abs)) / n > 0.985; }); if (al) boxes.push(new THREE.Box3().setFromObject(o)); } }); });
-  const items = [], partOf = o => { let q = o; while (q && !(q.userData && q.userData.part)) q = q.parent; return q && q.userData.part; };
-  safetyG.traverse(o => { if (!o.isMesh) return; const b = new THREE.Box3().setFromObject(o); if (b.isEmpty()) return; items.push({ o, b, part: partOf(o), id: items.length }); });
-  const par = items.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i]));
-  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) if (items[i].part === items[j].part && items[i].b.clone().expandByScalar(0.06).intersectsBox(items[j].b)) par[find(j)] = find(i);
-  const cl = {}; items.forEach((it, i) => { const r = find(i); (cl[r] = cl[r] || { part: it.part, box: new THREE.Box3() }).box.union(it.b); });
-  const mats = new Set(); solids.forEach(o => (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => mats.add(m))); const side0 = new Map(); mats.forEach(m => { side0.set(m, m.side); m.side = THREE.DoubleSide; });
-  // The structure stays fixed while the supports are built. Cull only solids
-  // outside the probe segment, keeping original order for coincident faces.
-  const bounds = solids.map(mesh => new THREE.Box3().setFromObject(mesh).expandByScalar(1e-6));
-  const rc = new THREE.Raycaster(), end = new THREE.Vector3(), segment = new THREE.Box3();
-  const hit = (o, d, far) => {
-    rc.set(o, d);
-    rc.far = far;
-    end.copy(o).addScaledVector(d, far);
-    segment.makeEmpty().expandByPoint(o).expandByPoint(end);
-    const candidates = solids.filter((_, i) => bounds[i].intersectsBox(segment) && rc.ray.intersectsBox(bounds[i]));
-    return rc.intersectObjects(candidates, false)[0];
-  };
-  const DN = new THREE.Vector3(0, -1, 0), added = [];
-  Object.values(cl).forEach(c => { const b = c.box, mn = b.min, mx = b.max, cx = (mn.x + mx.x) / 2, cz = (mn.z + mx.z) / 2, cy = (mn.y + mx.y) / 2;
-    if (c.part?.railMounted) return;
-    const nearby = b.clone().expandByScalar(0.05);
-    let ok = boxes.some(q => q.intersectsBox(nearby));
-    if (!ok) for (const [x, z] of [[cx, cz], [mn.x, mn.z], [mn.x, mx.z], [mx.x, mn.z], [mx.x, mx.z]]) if (hit(new THREE.Vector3(x, mn.y + 0.04, z), DN, 0.12)) { ok = true; break; }
-    if (!ok) { const far = Math.hypot(mx.x - mn.x, mx.z - mn.z) / 2 + 0.1; for (let a = 0; a < 8 && !ok; a++) if (hit(new THREE.Vector3(cx, cy, cz), new THREE.Vector3(Math.cos(a * Math.PI / 4), 0, Math.sin(a * Math.PI / 4)), far)) ok = true; }
-    if (ok) return;
-    const rod = (A, B, r) => { const d = new THREE.Vector3().subVectors(B, A), L = d.length(); if (L < 0.04) return; const m = new THREE.Mesh(new THREE.CylinderGeometry(r || 0.03, r || 0.03, L, 8), M.steel); m.position.copy(safetyG.worldToLocal(A.clone().add(B).multiplyScalar(0.5))); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); m.castShadow = true; m.userData.part = c.part; safetyG.add(m); added.push(c.part && c.part.name); };
-    const dx = mx.x - mn.x, dz = mx.z - mn.z, g0 = hit(new THREE.Vector3(cx, mn.y + 0.03, cz), DN, 15), h0 = g0 ? mn.y - g0.point.y : 99;
-    if (h0 > 1.7) {                                                              // élément en hauteur : tige jusqu'au plafond (pont du dessus), sinon console jusqu'à la cloison la plus proche
-      const up = hit(new THREE.Vector3(cx, mx.y - 0.03, cz), new THREE.Vector3(0, 1, 0), 4); if (up) { rod(new THREE.Vector3(cx, mx.y - 0.05, cz), new THREE.Vector3(cx, up.point.y + 0.02, cz), 0.02); return; }
-      let best = null; for (let a = 0; a < 8; a++) { const d = new THREE.Vector3(Math.cos(a * Math.PI / 4), 0, Math.sin(a * Math.PI / 4)), h = hit(new THREE.Vector3(cx, cy, cz), d, 3); if (h && (!best || h.distance < best.distance)) best = h; }
-      if (best) { rod(new THREE.Vector3(cx, cy, cz), best.point.clone().add(new THREE.Vector3(0, 0, 0)), 0.025); return; } }
-    const pts = dx > 0.8 ? [[mn.x + dx * 0.25, cz], [mn.x + dx * 0.75, cz]] : dz > 0.8 ? [[cx, mn.z + dz * 0.25], [cx, mn.z + dz * 0.75]] : [[cx, cz]];
-    pts.forEach(([x, z]) => { const h = hit(new THREE.Vector3(x, mn.y + 0.03, z), DN, 15); if (!h) return; const gy = h.point.y, hh = mn.y + 0.05 - gy; if (hh < 0.04) return;
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, hh, 8), M.steel); p.position.copy(safetyG.worldToLocal(new THREE.Vector3(x, gy + hh / 2, z))); p.castShadow = true; p.userData.part = c.part; safetyG.add(p); added.push(c.part && c.part.name); }); });
-  side0.forEach((v, m) => { m.side = v; }); return added;
-}
-
 
 function buildDecals(M) {                                                 // « GOURY » sur les bordés avant (tribord, bâbord) et sur le tableau arrière
   const g = new PartGroup(), tex = textTex('GOURY', 1024, 200, '700 150px "Inter", Arial, sans-serif', '#15181b', null), tex2 = textTex('GOURY\nLE HAVRE', 1024, 320, '700 120px "Inter", Arial, sans-serif', '#f4f7fa', null);
@@ -1217,7 +1214,7 @@ export function buildShip() {
   const hull = buildHull(M), decks = buildDecks(M), inter = buildInterior(M), below = buildBelow(M), shelter = buildShelter(M), bridge = buildBridge(M), mast = buildMast(M), rafts = buildLiferafts(M), safetyG = new PartGroup();
   buildSafety(M, safetyG);
   ship.add(hull, decks.main, decks.shelter, decks.wh, decks.fore, decks.below, inter.main, inter.shelter, inter.stairs, below, shelter, bridge, mast, rafts, safetyG);
-  anchorSafety(ship, safetyG, M);
+  ship.updateMatrixWorld(true);
 
   ship.add(buildDecals(M));
   CUR = null;

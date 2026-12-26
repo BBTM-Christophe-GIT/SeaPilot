@@ -324,7 +324,7 @@ const firePlan = [
   { place: 'magasin avant', deck: 'below', at: [17.22, 0.43, -0.92], model: 'powder' },
 ] as const;
 
-function fireEquipment({ ship, select, box }: Builder) {
+function fireEquipment({ ship }: Builder) {
   const templates = new Map<string, ReturnType<typeof buildLsaModel>>();
   for (const { place, deck, at, model } of firePlan) {
     const body = templates.get(model)?.clone() ?? buildLsaModel(model);
@@ -334,12 +334,6 @@ function fireEquipment({ ship, select, box }: Builder) {
     const [x, y, z] = at;
     body.position.set(x, y, z);
     ship.add(body);
-    if (deck === 'below' && z > 3) {
-      // Outboard mounts above the turn of the bilge, clear of the hull.
-      select(deck, 'Support de l’extincteur (' + place + ')', 'Sécurité incendie');
-      box(p.steel, [x, y - 0.035, z + 0.03], [0.3, 0.035, 0.24]);
-      box(p.steel, [x, y, z + 0.12], [0.19, 0.37, 0.03]);
-    }
   }
 }
 

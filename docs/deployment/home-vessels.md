@@ -1,14 +1,23 @@
-# Accueil · Navires en 3D · 3.170.0
+# SeaPilot - beta · Navires en 3D · 3.170.0
 
 ## Déploiement et accès
 
 Avant de publier le client, appliquer les migrations `20261225195958_home_vessel_roster.sql`, `20261225200004_qhse_event_followup.sql`, `20261225200012_home_vessel_equipment.sql` et `20261225200849_qhse_event_file_gateway.sql` dans cet ordre. La dernière rend la lecture des médias compatible avec la passerelle documentaire qui évalue les droits à partir du chemin du fichier.
 
-Au-dessus de **Pilotage des processus**, les profils Administrateur, Direction et Armement voient les navires actifs de leur entreprise. Les autres profils voient uniquement les navires auxquels le planning confirme leur affectation à l’heure de consultation. Sans affectation active, la liste reste vide. BR71 est exclue de l’accueil.
+Ouvrir **SeaPilot - beta** sous **Accueil** dans la barre latérale. Cette page dédiée (`/seapilot-beta`) reprend les droits d’accès de l’accueil et charge séparément les données de la carte. La page d’accueil conserve son tableau de bord.
+
+Les profils Administrateur, Direction et Armement voient les navires actifs de leur entreprise. Les autres profils voient uniquement les navires auxquels le planning confirme leur affectation à l’heure de consultation. Sans affectation active, la liste reste vide. BR71 est exclue de la carte.
 
 Les vignettes WebP occupent deux lignes au maximum. Un clic charge la maquette du navire choisi en plein écran. Les positions des marins et du mobilier sont indicatives. Les plans à jour du bord font référence.
 
 Les neuf coques reprennent les teintes de [GOURY](./maquettes-goury-suroit.md). Les lignes de séparation du rouge et du gris d’HIRONDELLE et de HOLENN sont des estimations graphiques, à 0,88 m et 0,43 m dans leurs repères respectifs.
+
+## Maquettes et équipage
+
+- GOURY conserve son étrave et son gaillard. Le bulbe suit le profil COPREXMA 568-10-06 B avec un raccord continu au fond et aux bordés. Les sections transversales sont estimées.
+- LE ROZEL et LANDEMER utilisent une coque commune de 38 couples pour le [Damen Stan Tug 1906](https://www.bbtm.fr/flotte-navires-professionnels-pavillon-francais.php), relevée sur la maquette de LANDEMER. Les équipements propres au [ROZEL](https://www.bbtm.fr/_fichiers/2026_-_brochure_le_rozel.pdf) et à [LANDEMER](https://www.bbtm.fr/_fichiers/2026_-_brochure_landemer_2026.pdf) sont conservés.
+- Les [photos de KROKDUR](https://www.bbtm.fr/_fichiers/2026_-_brochure_krokdur.pdf) montrent le platelage en bois, la timonerie, le mât et la grue articulée en position de travail. Ces éléments ont servi de références.
+- Les tenues distinguent les six fonctions du planning. Le capitaine se trouve à la passerelle, le second et le matelot au milieu de la zone de travail. Le chef mécanicien se trouve à la machine ou près de la propulsion si les volumes intérieurs ne sont pas modélisés. Les noms apparaissent dans **Équipage**. Cliquer sur un nom permet de voir le pont concerné.
 
 ## Retrouver un élément
 
@@ -18,6 +27,8 @@ Les neuf coques reprennent les teintes de [GOURY](./maquettes-goury-suroit.md). 
 - Dans **Registres et matériel**, le livre vert ouvre le registre de pharmacie. Les deux autres livres donnent accès au registre des exercices et au registre médical. Le classeur bleu ouvre les procédures QHSE autorisées. Sélectionner le rangement des produits chimiques pour ouvrir leur registre. HOLENN et TENDER n’ont pas d’armoire des certificats.
 
 ## Intervenir à bord
+
+Sur la maquette, le clic droit ou **Maj + F10** propose **Permis de travail**, **Accident**, **Quasi-accident** et **Situation dangereuse** si le registre QHSE autorise le navire. Le lieu sélectionné est repris dans le formulaire. Le glisser avec le bouton droit déplace la vue. Les repères LSA restent sélectionnables sans pied de présentation.
 
 Les gestionnaires du registre des remorques peuvent placer une remorque active du même navire sur un treuil libre. Chaque remorque occupe au plus un treuil.
 

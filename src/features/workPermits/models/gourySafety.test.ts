@@ -62,7 +62,7 @@ describe('GOURY · plan incendie et sauvetage 568-10-06 B', () => {
   });
 
   it('garde les sommets des caisses et leurs repères à l’intérieur des bordés réels des deux côtés', () => {
-    const shell = scene.meshes.find(m => m.userData.part?.name === 'Coque')!;
+    const shell = ['Coque', 'Bulbe d’étrave'].map(name => scene.meshes.find(m => m.userData.part?.name === name)!);
     const capacities = scene.meshes.filter(m => m.userData.part?.cat === 'Capacités');
     const point = new Vector3(), ray = new Raycaster();
     const outside = new Set<string>();
@@ -73,7 +73,7 @@ describe('GOURY · plan incendie et sauvetage 568-10-06 B', () => {
         const side = Math.sign(point.z) || 1;
         ray.ray.origin.set(point.x, point.y, 8 * side);
         ray.ray.direction.set(0, 0, -side);
-        const hit = ray.intersectObject(shell, false)[0];
+        const hit = ray.intersectObjects(shell, false)[0];
         if (!hit || side * (hit.point.z - point.z) <= 0) outside.add(tank.userData.part.name);
       }
     }

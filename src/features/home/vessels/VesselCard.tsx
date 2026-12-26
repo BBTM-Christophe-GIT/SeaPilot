@@ -3,8 +3,8 @@ import { AlertTriangle, ChevronLeft, ChevronRight, ClipboardCheck, Expand, ListF
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AppDialog } from '../../../components/AppDialog';
-import type { ManagerHomeItem, ManagerHomeViewer } from '../managerHomeData';
-import type { MaintenanceNotice } from '../homeMaintenance';
+import { fetchManagerHomeDashboard, type ManagerHomeItem, type ManagerHomeViewer } from '../managerHomeData';
+import { useHomeMaintenance, type MaintenanceNotice } from '../homeMaintenance';
 import type { ProcessPerformance } from '../processPerformance';
 import { fetchProcessPerformance } from '../processPerformanceQueries';
 import { fetchHomeVessels, type HomeVessel } from './crew/roster';
@@ -15,12 +15,10 @@ import './vessels.css';
 const VesselWorkspace = lazy(() => import('./VesselWorkspace'));
 interface Props extends ManagerHomeViewer {
   client: SupabaseClient;
-  items: ManagerHomeItem[];
-  loading: boolean;
-  incomplete: boolean;
-  maintenance: MaintenanceNotice[];
+  allowLiveMarad: boolean;
 }
 interface Snapshot {
+  items: ManagerHomeItem[];
   pending?: boolean;
   fleet: HomeVessel[];
   permits: OpenPermit[];
@@ -51,10 +49,11 @@ export function ModuleFilters({ available, selected, onSelect }: Filters) {
   </div>;
 }
 
-export function VesselCard({ client, roles, personId, moduleKeys, items, loading, incomplete, maintenance }: Props) {
+export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad }: Props) {
   // The parent keys this component on account, roles and grants, including a change to an empty list.
   const [viewer] = useState(() => ({ roles, personId, moduleKeys }));
   const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [maintenance, setMaintenance] = useState<MaintenanceNotice[]>([]);
   const [retry, setRetry] = useState(0);
   const [selection, select] = useState<Layer[]>([]);
   const [vesselId, open] = useState<number>();
@@ -63,28 +62,31 @@ export function VesselCard({ client, roles, personId, moduleKeys, items, loading
   useEffect(() => {
     let active = true;
     const run = async () => {
+      const deadlines = fetchManagerHomeDashboard(client, new Date(), viewer, { forceRefresh: retry > 0 }).catch(() => null);
       const processes = fetchProcessPerformance(client, viewer.roles, undefined, viewer.personId, viewer.moduleKeys).catch(() => null);
       const fleet = await fetchHomeVessels(client, viewer);
       if (!active) return;
-      setSnapshot({ fleet, permits: [], incidents: [], processes: [], missing: [], pending: true });
+      setSnapshot({ fleet, items: [], permits: [], incidents: [], processes: [], missing: [], pending: true });
       const ids = fleet.map(vessel => vessel.id);
       const qhse = allowed(viewer, 'workPermits') && ids.length > 0;
-      const [permits, incidents, radar] = await Promise.all([
+      const [permits, incidents, radar, dashboard] = await Promise.all([
         qhse ? fetchOpenPermits(client, ids).catch(() => null) : [],
-        qhse ? loadOpenIncidents(client, ids).catch(() => null) : [], processes,
+        qhse ? loadOpenIncidents(client, ids).catch(() => null) : [], processes, deadlines,
       ]);
       if (!active) return;
-      const missing = [!permits && 'permis', !incidents && 'évènements', !radar && 'registres',
+      const missing = [(!dashboard || dashboard.unavailableSources.length > 0) && 'échéances', !permits && 'permis', !incidents && 'évènements', !radar && 'registres',
         ...(radar || []).filter(process => process.unavailableSources.length).map(process => process.shortLabel)];
-      setSnapshot({ fleet, permits: permits || [], incidents: incidents || [], processes: radar || [], missing: missing.filter(Boolean) as string[] });
+      setSnapshot({ fleet, items: dashboard?.items ?? [], permits: permits || [], incidents: incidents || [], processes: radar || [], missing: missing.filter(Boolean) as string[] });
     };
     void run().catch(() => {
-      if (active) setSnapshot({ fleet: [], permits: [], incidents: [], processes: [], missing: ['navires et équipages'] });
+      if (active) setSnapshot({ fleet: [], items: [], permits: [], incidents: [], processes: [], missing: ['navires et équipages'] });
     });
     return () => { active = false; };
   }, [client, viewer, retry]);
 
   const fleet = snapshot?.fleet;
+  const vesselIds = fleet?.map(vessel => vessel.id) ?? [];
+  const marad = useHomeMaintenance(allowLiveMarad && allowed(viewer, 'marad') ? client : undefined, vesselIds, vesselIds, setMaintenance);
   useEffect(() => {
     const node = grid.current;
     if (!node || !window.ResizeObserver) return;
@@ -104,10 +106,11 @@ export function VesselCard({ client, roles, personId, moduleKeys, items, loading
       incidents: previous.incidents.map(item => item.id === incident.id ? incident : item) }));
   }
   const filters = { available: visibleLayers(viewer), selected: selection, onSelect: select };
-  const pending = loading || !!snapshot?.pending;
+  const pending = !!snapshot?.pending;
+  const incomplete = !!snapshot?.missing.length;
   const overview = useMemo(() => snapshot?.fleet.map(vessel => ({
-    vessel, all: activities(vessel, viewer, { ...snapshot, items, maintenance }),
-  })) ?? [], [snapshot, items, maintenance, viewer]);
+    vessel, all: activities(vessel, viewer, { ...snapshot, maintenance }),
+  })) ?? [], [snapshot, maintenance, viewer]);
   const views = overview.map(({ vessel, all }) => ({
     vessel, visible: selection.length ? all.filter(item => selection.includes(item.layer)) : all,
   }));
@@ -145,16 +148,19 @@ export function VesselCard({ client, roles, personId, moduleKeys, items, loading
         </button>;
       })}
     </div>}
-    {(!!snapshot?.missing.length || incomplete || pending) && <div className="hv-notice" role="status">
-      {pending ? 'Lecture des alertes…' : [incomplete && 'Certaines échéances sont indisponibles.',
-        snapshot?.missing.length && 'Lecture incomplète · ' + snapshot.missing.join(', ')].filter(Boolean).join(' ')}
+    {(incomplete || pending) && <div className="hv-notice" role="status">
+      {pending ? 'Lecture des alertes…' : 'Lecture incomplète · ' + snapshot?.missing.join(', ')}
       {!!snapshot?.missing.length && <button type="button" className="hv-text" onClick={() => setRetry(n => n + 1)}>Réessayer</button>}
+    </div>}
+    {marad.needsResume && <div className="hv-notice" role="status">
+      {marad.process.summary}
+      <button className="hv-text" type="button" disabled={marad.disabled} onClick={() => void marad.load()}>{marad.label}</button>
     </div>}
     {selected && createPortal(<AppDialog size="fullscreen" title={selected.vessel.name} icon={<Ship size={21} />} onClose={() => open(undefined)}>
       <Suspense fallback={<p role="status">Ouverture du navire…</p>}>
-        <VesselWorkspace client={client} viewer={viewer} vessel={selected.vessel} items={items} activity={selected.visible}
+        <VesselWorkspace client={client} viewer={viewer} vessel={selected.vessel} items={snapshot!.items} activity={selected.visible}
           filters={filters} onChange={updateIncident} permits={snapshot!.permits.filter(item => item.vessel_id === vesselId)}
-          incomplete={incomplete || !!snapshot?.missing.length || pending} />
+          incomplete={incomplete || pending} />
       </Suspense>
     </AppDialog>, document.body)}
   </section>;

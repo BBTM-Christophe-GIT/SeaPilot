@@ -4,7 +4,7 @@ Choisissez un navire ou un site. Cliquez sur le lieu de l’évènement dans la 
 
 ## Suivi des déclarations · 3.170.0
 
-Appliquer `20261225200004_qhse_event_followup.sql` après `20261221084000_qhse_events_plans.sql` et avant de publier le client. Les anciennes déclarations démarrent au statut **Non traité**. Le registre conserve les déclarations soldées et leur historique. Seules les déclarations non soldées apparaissent sur la carte de l’accueil.
+Appliquer `20261225200004_qhse_event_followup.sql` après `20261221084000_qhse_events_plans.sql` et avant de publier le client. Les anciennes déclarations démarrent au statut **Non traité**. Le registre conserve les déclarations soldées et leur historique. Seules les déclarations non soldées apparaissent sur la carte de **SeaPilot - beta**. Un clic droit sur le navire ouvre le menu de saisie avec le lieu sélectionné.
 
 Dans la fiche, choisir **Commentaire**, **Action corrective**, **Photo ou vidéo** ou **Preuve de traitement**. La date et l’auteur de chaque entrée sont enregistrés par le serveur. Seul un commentaire d’Administration, Direction ou Armement déclenche le statut **En cours**. Ces profils et le capitaine affecté au navire peuvent choisir **Solder**, puis confirmer. Les justificatifs restent facultatifs. Après clôture, la fiche et ses pièces restent disponibles en lecture seule.
 

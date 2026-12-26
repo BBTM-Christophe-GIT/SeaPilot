@@ -24,6 +24,7 @@ function planKeys(name: string) {
     case 'YARD LE HAVRE': case 'YARD DU HAVRE': return ['yard-3d', '3d-main'];
     case 'SUROIT': case 'LE ROZEL': return ['3d-top', '3d-bridge', '3d-main', '3d-below'];
     case 'LANDEMER': case 'ILE DE FRANCE': return ['3d-top', '3d-main', '3d-below'];
+    case 'KROKDUR': case 'HIRONDELLE DE LA MANCHE': case 'HOLENN EUSA': case 'BBTM TENDER 1': return ['3d-main'];
     default: return [];
   }
 }
@@ -58,7 +59,8 @@ export function createQhseEventsPreview(rows: (table: string) => Row[], certific
       && String(a.starts_on) <= today && today <= String(a.ends_on)).map(a => a.vessel_id));
     const assets = new Map<number, PermitLocation>();
     // The certificate catalogue includes LANDEMER and L'ILE DE FRANCE, absent from the demo vessel table.
-    for (const vessel of [...certificateVessels, ...rows('vessels')]) {
+    const tender: Row = { id: 14, name: 'BBTM TENDER 1', overall_length_m: '4.20 m' };
+    for (const vessel of [...certificateVessels, tender, ...rows('vessels')]) {
       if (vessel.asset_kind && !['vessel', 'quay'].includes(String(vessel.asset_kind))) continue;
       const id = Number(vessel.id), name = String(vessel.name);
       const length = vessel.length_overall || vessel.overall_length_m || (vessel.acronym === 'IDF' ? 22 : fleetLength({ name }));

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { hullGrey, hullRed } from './hullPaint';
 import { buildLsaModel } from '../../lsa/buildLsaModel';
 import DATA from './landemer.json';
+import { halfWidthAt, stanTug1906Hull } from './stanTug1906Hull';
 import { landemerTanks } from './landemerTanks';
 import { addVesselTanks } from './vesselTankMeshes';
 import extinguishers from './landemerSafety.json';
@@ -89,18 +90,6 @@ function makeMaterials(clip) {
 }
 
 /* ───────────────────────── construction de la coque ───────────────────────── */
-function sectionPts(x) {                                                   // demi-section droite [[z, y], …] du fond vers le pavois
-  const b = Math.max(bAt(x), 0.02), k = keelY(x), d = deckY(x), s = sheerY(x), h = d - k;
-  return [[0, k], [0.40 * b, k + 0.03 * h], [0.74 * b, k + 0.10 * h], [0.90 * b, k + 0.26 * h], [0.975 * b, k + 0.56 * h], [b, d], [b, s]];
-}
-function halfWidthAt(x, y) {                                               // demi-largeur de la coque à la hauteur y (grille réelle issue de Blender)
-  const H = DATA.hull; if (!H) { const p = sectionPts(x); for (let i = 1; i < p.length; i++) if (y <= p[i][1] || i === p.length - 1) { const a = p[i - 1], c = p[i], t = clamp((y - a[1]) / ((c[1] - a[1]) || 1), 0, 1); return a[0] + (c[0] - a[0]) * t; } }
-  const NS = H.ns, nz = H.nz, X = i => H.q[i * nz * 3] / 100;
-  const at = i => { let w = 0; for (let j = 0; j < nz - 1; j++) { const o = (i * nz + j) * 3, o2 = o + 3, h0 = H.q[o + 2] / 100, h1 = H.q[o2 + 2] / 100; if (y >= Math.min(h0, h1) && y <= Math.max(h0, h1)) { const t = (y - h0) / ((h1 - h0) || 1); w = Math.max(w, H.q[o + 1] / 100 + (H.q[o2 + 1] - H.q[o + 1]) / 100 * clamp(t, 0, 1)); } } return w; };
-  if (x <= X(0)) return at(0); if (x >= X(NS - 1)) return at(NS - 1);
-  let a = 0, b = NS - 1; while (b - a > 1) { const m = (a + b) >> 1; if (X(m) <= x) a = m; else b = m; }
-  const t = (x - X(a)) / ((X(b) - X(a)) || 1); return at(a) * (1 - t) + at(b) * t;
-}
 /* cloison verticale découpée en tranches : chaque tranche s'arrête à la tôle de la coque (évite qu'un mur dépasse de la carène) */
 function mergeGroup(tg, mat) {                                           // fusionne les maillages d'un groupe (même matériau) en un seul
   const P = [], N = [], U = [], I = []; let off = 0; tg.updateMatrixWorld(true);
@@ -127,60 +116,15 @@ function hullWall(g, mat, a, b, y0, y1, th, ops, margin) {
 }
 function stations() { const xs = [0, 0.04, 0.1, 0.2]; for (let x = 0.4; x < LEN - 0.6; x += 0.3) xs.push(x); xs.push(18.5, 18.7, 18.85, 18.93, 18.98, 19.0); return xs; }
 function buildHull(M) {
-  PART('Coque', 'Structure', 'hull'); const g = new PartGroup(), xs = stations(), H = DATA.hull, nO = 2 * H.nz - 1, NS = H.ns;
-  // coque : grille issue du loft Blender (stations × points de section, cm), miroir bâbord/tribord
-  const pos = [];
-  for (let i = 0; i < NS; i++) {
-    const r = []; for (let j = 0; j < H.nz; j++) { const o = (i * H.nz + j) * 3; r.push([H.q[o] / 100, H.q[o + 1] / 100, H.q[o + 2] / 100]); }
-    r.slice(1).reverse().forEach(p => pos.push(p[0], p[2], -p[1])); r.forEach(p => pos.push(p[0], p[2], p[1]));
+  PART('Coque', 'Structure', 'hull');
+  const g = new PartGroup(), xs = stations();
+  const { submerged, topsides } = stanTug1906Hull();
+  for (const [geometry, material] of [[submerged, M.under], [topsides, M.hull]]) {
+    const outside = new THREE.Mesh(geometry, material), inside = new THREE.Mesh(geometry, M.inner);
+    outside.castShadow = outside.receiveShadow = inside.receiveShadow = true;
+    g.add(outside, inside);
   }
   const mk = (p, ix, mat) => { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); { const uv = [], hz = mat === M.deck; for (let i = 0; i < p.length; i += 3) uv.push(hz ? p[i] / 1.4 : p[i] / 2.6, hz ? p[i + 2] / 1.4 : p[i + 1] / 0.8); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); } geo.setIndex(ix); geo.computeVertexNormals(); const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
-  // Partager les arêtes exactement à la flottaison au lieu d’attribuer
-  // tout le panneau à la couleur de son centre.
-  const li = [], hi2 = [], crossing = new Map();
-  const h = i => pos[i * 3 + 1];
-  function waterline(a, b) {
-    if (h(a) === 0) return a;
-    if (h(b) === 0) return b;
-    const edge = Math.min(a, b) * nO * NS + Math.max(a, b);
-    if (!crossing.has(edge)) {
-      const t = h(a) / (h(a) - h(b));
-      const at = k => pos[3 * a + k] * (1 - t) + pos[3 * b + k] * t;
-      crossing.set(edge, pos.length / 3);
-      pos.push(at(0), 0, at(2));
-    }
-    return crossing.get(edge);
-  }
-  function panel(face) {
-    if (face.every(i => h(i) <= 0)) { li.push(...face); return; }
-    if (face.every(i => h(i) >= 0)) { hi2.push(...face); return; }
-    for (const sign of [-1, 1]) {
-      const verts = [], out = sign < 0 ? li : hi2;
-      for (let k = 0; k < 3; k++) {
-        const a = face[k], b = face[(k + 1) % 3];
-        if (sign * h(a) >= 0) verts.push(a);
-        if (h(a) * h(b) < 0) verts.push(waterline(a, b));
-      }
-      for (let k = 2; k < verts.length; k++) out.push(verts[0], verts[k - 1], verts[k]);
-    }
-  }
-  for (let i = 0; i < NS - 1; i++) for (let j = 0; j < nO - 1; j++) {
-    const a = i * nO + j, c = a + nO;
-    panel([a, c, a + 1]);
-    panel([a + 1, c, c + 1]);
-  }
-  // Fermer les sections extrêmes du maillage, en laissant le passage du
-  // rouleau de poupe au-dessus du pont arrière.
-  for (const first of [0, (NS - 1) * nO]) {
-    const aft = first === 0;
-    for (let j = 0; j < H.nz - 1; j++) {
-      const a = first + j, b = first + nO - 1 - j;
-      if (aft && h(a) > deckY(0)) continue;
-      panel(aft ? [b, a, a + 1] : [a, b, a + 1]);
-      if (j < H.nz - 2) panel(aft ? [b - 1, b, a + 1] : [b, b - 1, a + 1]);
-    }
-  }
-  mk(pos, li, M.under); mk(pos, hi2, M.hull); mk(pos, li, M.inner).castShadow = false; mk(pos, hi2, M.inner).castShadow = false;
   // pavois : face intérieure + chant supérieur
   const ip = [], ii = [], ns = xs.length;
   xs.forEach(x => { const b = Math.max(bAt(x) - 0.11, 0.01), d = deckY(x), s = sheerY(x); [-1, 1].forEach(sg => ip.push(x, d, sg * b, x, s, sg * b, x, s, sg * Math.max(bAt(x), 0.02))); });
@@ -845,8 +789,7 @@ function buildSafety(M, g) {
   const GR = ['#1e9a55', '#ffffff'], RD = ['#c0212b', '#ffffff'], WH = ['#ffffff', '#c0212b'];
   const sign = (x, y, z, txt, col, s, flat, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(s || 0.22, s || 0.22), plate(txt, col[0], col[1])); m.position.set(x, y, z);
     if (flat) m.rotation.x = -Math.PI / 2; else m.rotation.y = ry != null ? ry : (z > 0 ? Math.PI : 0); g.add(m); return m; };
-  const pole = (x, y, z, h) => cyl(M, 0.012, h, x, y, z, g, M.steel, 6);
-  const post = (x, y, z, txt, col, h) => { pole(x, y, z, h || 1.1); sign(x, y + (h || 1.1) + 0.11, z, txt, col); };      // pictogramme sur potence
+  const post = (x, y, z, txt, col, h = 1.1) => sign(x, y + h + 0.11, z, txt, col);
   const arrow = (x, y, z, ang, dashed) => { const s = new THREE.Shape(), L = dashed ? 0.5 : 0.85; if (dashed) { s.moveTo(-0.25, -0.06); s.lineTo(-0.1, -0.06); s.lineTo(-0.1, 0.06); s.lineTo(-0.25, 0.06); s.lineTo(-0.25, -0.06); const h = new THREE.Path(); }
     else { s.moveTo(-L / 2, -0.07); s.lineTo(L / 2 - 0.2, -0.07); s.lineTo(L / 2 - 0.2, -0.17); s.lineTo(L / 2 + 0.05, 0); s.lineTo(L / 2 - 0.2, 0.17); s.lineTo(L / 2 - 0.2, 0.07); s.lineTo(-L / 2, 0.07); s.lineTo(-L / 2, -0.07); }
     const geos = [new THREE.ShapeGeometry(s)]; if (dashed) { const s2 = new THREE.Shape(); s2.moveTo(0.0, -0.06); s2.lineTo(0.1, -0.06); s2.lineTo(0.1, 0.06); s2.lineTo(0.0, 0.06); const s3 = new THREE.Shape(); s3.moveTo(0.2, -0.16); s3.lineTo(0.42, 0); s3.lineTo(0.2, 0.16); geos.push(new THREE.ShapeGeometry(s2), new THREE.ShapeGeometry(s3)); }
@@ -892,7 +835,7 @@ function buildSafety(M, g) {
   x = SX(1210); z = MZ(730); y = fy(x, z); PART('Alarme générale / alarme incendie', I, 'main'); cyl(M, 0.1, 0.12, x, y + 1.6, z, g, M.red, 18); sign(x, y + 1.9, z, 'ALARM', RD, 0.2);
   PART('Panneau de commande extinction fixe', I, 'main'); box(M, 0.34, 0.44, 0.1, x + 0.3, y + 1.0, z, g, M.white); sign(x + 0.3, y + 1.0, z + 0.06, '▲', WH, 0.25);
   x = SX(1165); z = MZ(777); y = fy(x, z); PART('Arrêt d’urgence (poste de conduite)', E, 'main'); box(M, 0.14, 0.14, 0.04, x, y + 0.95, z, g, M.yellow); cyl(M, 0.035, 0.03, x, y + 0.95 + 0.14 / 2, z, g, M.red, 14);
-  x = SX(1275); z = MZ(828); y = fy(x, z); PART('Cloche du navire', E, 'main'); { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.13, 0.22, 16, 1, true), M.brass || M.steel); b.position.set(x, y + 1.5, z); g.add(b); const t = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 8), M.steel); t.position.set(x, y + 1.38, z); g.add(t); pole(x, y, z, 1.4); }
+  x = SX(1275); z = MZ(828); y = fy(x, z); PART('Cloche du navire', E, 'main'); { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.13, 0.22, 16, 1, true), M.brass || M.steel); b.position.set(x, y + 1.5, z); g.add(b); const t = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 8), M.steel); t.position.set(x, y + 1.38, z); g.add(t); }
 
 
   x = SX(1075); z = MZ(882); y = fy(x, z); PART('Panneau contrôle détection incendie', I, 'main'); box(M, 0.4, 0.5, 0.1, x, y + 0.9, z + 0.2, g, M.white); sign(x, y + 1.15, z + 0.14, 'DETEC\nINCENDIE', RD, 0.2);
@@ -928,8 +871,8 @@ function buildSafety(M, g) {
   for (const { name, x, y, z, deck, kind } of extinguishers) ext(name, x, y, z, deck, kind);
   [[1083, 1308, 'Gilet de sauvetage (cabine bâbord)'], [1180, 1563, 'Gilet de sauvetage (cabine tribord)']].forEach(([px, py, nm]) => { const [a, b, c] = below(px, py); locker(nm, S, 'below', a, b, c, 0.4, 0.35, 0.3, ORG, 'GILET', GR); });
   { const [a, b, c] = below(1247, 1326); locker('Gilets de sauvetage ×2 (cabine avant)', S, 'below', a, b, c, 0.5, 0.35, 0.3, ORG, 'GILET\n×2', GR); }
-  [[527, 1440], [787, 1440], [1055, 1362], [1045, 1500], [1292, 1442], [1150, 1538]].forEach(([px, py], i) => { const [a, b, c] = below(px, py); PART('Détecteur de fumée n°' + (i + 1), 'Sécurité incendie', 'below'); cyl(M, 0.07, 0.04, a, b + 2.0, c, g, M.white, 16); sign(a, b + 1.6, c, '?', RD, 0.12); pole(a, b + 1.6, c, 0.4); });
-  [[1101, 1343], [1048, 1462], [1189, 1522], [1336, 1443]].forEach(([px, py], i) => { const [a, b, c] = below(px, py); PART('Détecteur CO n°' + (i + 1), 'Sécurité incendie', 'below'); box(M, 0.12, 0.12, 0.06, a, b + 1.7, c, g, M.red); sign(a, b + 1.76, c + (c > 0 ? -0.035 : 0.035), '▲', WH, 0.1); pole(a, b, c, 1.7); });
+  [[527, 1440], [787, 1440], [1055, 1362], [1045, 1500], [1292, 1442], [1150, 1538]].forEach(([px, py], i) => { const [a, b, c] = below(px, py); PART('Détecteur de fumée n°' + (i + 1), 'Sécurité incendie', 'below'); cyl(M, 0.07, 0.04, a, b + 2.0, c, g, M.white, 16); sign(a, b + 1.6, c, '?', RD, 0.12); });
+  [[1101, 1343], [1048, 1462], [1189, 1522], [1336, 1443]].forEach(([px, py], i) => { const [a, b, c] = below(px, py); PART('Détecteur CO n°' + (i + 1), 'Sécurité incendie', 'below'); box(M, 0.12, 0.12, 0.06, a, b + 1.7, c, g, M.red); sign(a, b + 1.76, c + (c > 0 ? -0.035 : 0.035), '▲', WH, 0.1); });
   [[582, 1440], [1005, 1440], [1155, 1427]].forEach(([px, py], i) => { const [a, b, c] = below(px, py); PART('Éclairage clignotant n°' + (i + 1), 'Sécurité & secours', 'below'); box(M, 0.14, 0.04, 0.14, a, b + 1.95, c, g, M.white); const d = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.signR); d.position.set(a, b + 1.99, c); g.add(d); });
   {
     const [a, b, c] = below(673, 1618);
@@ -947,21 +890,20 @@ function buildSafety(M, g) {
       geometry.computeVertexNormals();
     }
     sign(a, b + .75, c, '<', RD, .2);
-    pole(a, b + .25, c, .4);
   }
   { const [a, b, c] = below(743, 1618); PART('Bouche d’incendie (salle des machines)', I, 'below'); cyl(M, 0.05, 0.4, a, b, c, g, M.steel, 10); cyl(M, 0.12, 0.03, a, b + 0.4, c, g, M.red, 16); }
   fireCabinet('Manche à incendie avec lance (salle des machines)', 'below', ...below(803, 1618), Math.PI);
   { const [a, b, c] = below(905, 1440); PART('Porte étanche (cloison A30)', I, 'below'); sign(a - 0.08, b + 1.5, c, 'WT', RD, 0.24, false, Math.PI / 2); }
-  { const [a, b, c] = below(1083, 1480); PART('Couverture anti-feu', I, 'below'); box(M, 0.3, 0.1, 0.25, a, b + 0.9, c, g, M.red); pole(a, b, c, 0.9); }
+  { const [a, b, c] = below(1083, 1480); PART('Couverture anti-feu', I, 'below'); box(M, 0.3, 0.1, 0.25, a, b + 0.9, c, g, M.red); }
   { const [a, b, c] = below(1257, 1540); PART('Équipement de pompier', I, 'below'); box(M, 0.5, 0.9, 0.4, a, b, c, g, M.red); sign(a, b + 0.5, c - 0.205, 'FIRE\nMAN', RD, 0.28); }
   { const [a, b, c] = below(1315, 1527); PART('Hache d’incendie', I, 'below'); box(M, 0.04, 0.7, 0.04, a, b + 0.9, c, g, M.red); box(M, 0.2, 0.14, 0.03, a + 0.08, b + 1.45, c, g, M.red); }
-  { const [a, b, c] = below(1328, 1499); PART('Brancard', E, 'below'); box(M, 0.55, 0.06, 1.9, a, b + 0.2, c, g, M.orange); sign(a, b + 0.6, c, '+', GR, 0.22); pole(a, b, c, 0.4); }
+  { const [a, b, c] = below(1328, 1499); PART('Brancard', E, 'below'); box(M, 0.55, 0.06, 1.9, a, b + 0.2, c, g, M.orange); sign(a, b + 0.6, c, '+', GR, 0.22); }
   PART('Isolation incendie A30 (cloison)', I, 'below'); { const a = SX(893); box(M, 0.03, 0.06, Math.max(halfWidthAt(a, floorY(a) + 0.5) * 2 - 0.05, 3), a - 0.03, floorY(a) + 1.9, 0, g, M.red); }
   PART('Sorties de secours (sous le pont)', E, 'below'); [[395, 1435, 0], [850, 1455, 0], [1010, 1538, Math.PI], [1240, 1435, Math.PI]].forEach(([px, py, a]) => { const [xx, yy, zz] = below(px, py); arrow(xx, yy, zz, a, false); });
   PART('Sorties de secours secondaires', E, 'below'); [[377, 1390, Math.PI / 2], [433, 1470, -Math.PI / 2], [1285, 1478, Math.PI]].forEach(([px, py, a]) => { const [xx, yy, zz] = below(px, py); arrow(xx, yy, zz, a, true); });
 
   /* ═══ TOIT ═══ */
-  PART('EPIRB (support arrière du toit)', E, 'top'); x = RX(232); z = RZ(258); box(M, 0.14, 0.34, 0.14, x, TOP_Y, z, g, M.orange); sign(x, TOP_Y + 0.55, z, 'EPIRB', GR, 0.24); pole(x, TOP_Y, z, 0.4);
+  PART('EPIRB (support arrière du toit)', E, 'top'); x = RX(232); z = RZ(258); box(M, 0.14, 0.34, 0.14, x, TOP_Y, z, g, M.orange); sign(x, TOP_Y + 0.55, z, 'EPIRB', GR, 0.24);
   PART('Batterie de secours (toit)', E, 'top'); x = RX(395); z = RZ(368); box(M, 0.7, 0.3, 0.42, x, TOP_Y, z, g, M.dark); sign(x, TOP_Y + 0.31, z, 'BAT', RD, 0.3, true);
   PART('Sorties de secours (toit)', E, 'top'); arrow(RX(235), TOP_Y, RZ(245), Math.PI, false);
 }

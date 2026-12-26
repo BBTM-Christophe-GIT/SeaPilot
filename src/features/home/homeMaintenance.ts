@@ -233,5 +233,5 @@ export function useHomeMaintenance(client: SupabaseClient | undefined, vesselIds
   };
 
   const label = pause || requiredResume ? 'Reprendre la lecture MARAD' : 'Actualiser les données MARAD';
-  return { process, load, loading, label, disabled: loading || pause?.elapsed === false || !vesselIds.length };
+  return { process, load, loading, label, needsResume: Boolean(pause || requiredResume), disabled: loading || pause?.elapsed === false || !vesselIds.length };
 }

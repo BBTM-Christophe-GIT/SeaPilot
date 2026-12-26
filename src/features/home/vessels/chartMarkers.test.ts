@@ -1,10 +1,11 @@
+import { Box3, Raycaster, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { BBTM_FLEET_PHOTOS } from '../../fleet/fleetPhotoCatalog';
 import { lsaLocations } from '../../lsa/lsaLocations';
 import type { LsaItem } from '../../lsa/lsaModel';
 import { shipTestScene } from '../../workPermits/models/shipTestScene';
 import { locateShipFocus } from '../../workPermits/shipScene';
-import { shipLoader, type ShipHit } from '../../workPermits/vesselPlans';
+import { shipLoader, shipPosition, type ShipHit } from '../../workPermits/vesselPlans';
 import { chartMarkers, markerHits, positionLabels, type Chart } from './chartMarkers';
 import type { HomeVessel } from './crew/roster';
 import { buildOnboardObjects } from './onboardObjects';
@@ -28,18 +29,44 @@ async function fixture(name: string) {
     return parts.ship;
   } });
   const scene = { locate: focus => locateShipFocus(meshes, model.levels, focus) } as Chart['scene'];
-  return { vessel, chart: { ...parts!, scene, decks: model.levels } };
+  return { vessel, chart: { ...parts!, scene, decks: model.levels }, meshes, direction: model.overviewDirection };
 }
 
 describe('Plan d’accueil', () => {
   it.each(BBTM_FLEET_PHOTOS.map(item => item.name).filter(name => !name.startsWith('YARD')))(
-    'place les quatre livres et le mobilier sur des ponts existants de %s', async name => {
-      const { chart } = await fixture(name);
+    'place les registres et garde les quatre marins visibles sur leurs ponts sur %s', async name => {
+      const { chart, vessel, meshes, direction } = await fixture(name);
       expect(chart.anchors.has('certificates')).toBe(hasCabinet(name));
       for (const key of ['pharmacy', 'procedures', 'emergencyExercises', 'medicalLogbook', 'chemicals']) {
         const hit = chart.anchors.get(key)!;
         expect(chart.decks.some(deck => '3d-' + deck.key === hit.key)).toBe(true);
         expect(Number.isFinite(hit.height)).toBe(true);
+      }
+      const visible = meshes.filter(mesh => {
+        for (let node: typeof mesh.parent = mesh; node; node = node.parent) if (!node.visible) return false;
+        return true;
+      });
+      const pins = chartMarkers(chart, vessel, [], ['crew'], '');
+      expect(pins.map(pin => pin.label)).toEqual(crew.map(member => member.name));
+      for (const { hit, personId } of pins) {
+        const deck = chart.decks.find(d => '3d-' + d.key === hit.key)!;
+        const figure = visible.find(mesh => mesh.userData.part?.name === hit.name)!;
+        const bounds = new Box3().setFromObject(figure);
+        const anchor = shipPosition(hit.point, deck, hit.height);
+        expect(hit.height).toBeLessThan(deck.cut);
+        expect(hit.height).toBeGreaterThan(bounds.max.y);
+        expect(anchor.x).toBeCloseTo(figure.position.x);
+        expect(anchor.z).toBeCloseTo(figure.position.z);
+        const head = new Vector3(anchor.x, bounds.min.y + (bounds.max.y - bounds.min.y) * .86, anchor.z);
+        function pick(from: Vector3, cut = Infinity) {
+          const ray = new Raycaster(head.clone().addScaledVector(from, 25), from.negate().normalize());
+          return ray.intersectObjects(visible, false).find(crossing => crossing.point.y <= cut)?.object.userData.part?.name;
+        }
+        expect(pick(new Vector3(.26, 1.65, 1), deck.cut)).toBe('home/person-' + personId);
+        // Deckhands must also be selectable without a cut, clear of the gantry.
+        if (personId === 2 || personId === 3 || (name === 'GOURY' && personId === 1)) {
+          expect(pick(new Vector3(...(direction ?? [.58, .62, 1])))).toBe(hit.name);
+        }
       }
     });
   it('places each person by duty and keeps winch identities separate on GOURY', async () => {
@@ -101,5 +128,27 @@ describe('Plan d’accueil', () => {
     positionLabels(elements, 390, 350);
     expect(elements.every(node => !node.hidden)).toBe(true);
     expect(new Set(elements.map(node => node.style.cssText)).size).toBe(4);
+  });
+  it.each([[390, 275], [1050, 770]])('keeps neighbouring crew names above head level on %d × %d', (width, height) => {
+    const labels = crew.map((_, i) => {
+      const element = document.createElement('div');
+      element.className = 'layer-crew';
+      element.style.left = (43 + 4 * i) + '%';
+      element.style.top = '68%';
+      element.dataset.half = '72';
+      return element;
+    });
+    positionLabels(labels, width, height);
+    const boxes = labels.map(element => ({
+      x: parseFloat(element.style.left) * width / 100 + parseFloat(element.style.getPropertyValue('--dx')),
+      y: parseFloat(element.style.getPropertyValue('--dy')),
+    }));
+    expect(labels.every(label => !label.hidden)).toBe(true);
+    for (const [i, box] of boxes.entries()) {
+      expect(box.y).toBeLessThan(-24);
+      expect(box.x).toBeGreaterThan(72);
+      expect(box.x).toBeLessThan(width - 72);
+      expect(boxes.slice(0, i).every(other => Math.abs(box.x - other.x) > 144 || Math.abs(box.y - other.y) > 30)).toBe(true);
+    }
   });
 });

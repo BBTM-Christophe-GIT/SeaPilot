@@ -21,6 +21,26 @@ function rake(mesh: Mesh) {
 }
 
 describe('Silhouettes des navires de travaux', () => {
+  it('GOURY prolonge le bordé sous la flottaison et revient sous le pied de l’étrave', () => {
+    const { meshes } = shipTestScene(goury);
+    const part = (name: string) => meshes.find(mesh => mesh.userData.part?.name === name)!;
+    const bulb = part('Bulbe d’étrave');
+    expect(bounds(bulb).min.x).toBeCloseTo(22);
+    expect(bounds(bulb).max.x).toBeCloseTo(28.53);
+    expect(bounds(bulb).max.y).toBeCloseTo(2.95);
+    const vertices = (name: string) => {
+      const points = part(name).geometry.getAttribute('position');
+      return Array.from({ length: points.count }, (_, i) => new Vector3().fromBufferAttribute(points, i));
+    };
+    const edge = (v: Vector3) => v.x >= 22 && Math.abs(v.y - 2.95) < .001;
+    const seam = vertices('Coque').filter(edge);
+    const nose = vertices('Bulbe d’étrave');
+    expect(seam.length).toBeGreaterThan(30);
+    expect(nose.filter(edge)).toEqual(expect.arrayContaining(seam));
+    expect(nose.some(v => v.x > 28.5 && Math.abs(v.z) < .001 && Math.abs(v.y - 2.22) < .01)).toBe(true);
+    expect(nose.some(v => Math.abs(v.x - 27.45) < .01 && Math.abs(v.z) < .001 && Math.abs(v.y - 2.64) < .01)).toBe(true);
+  });
+
   it('GOURY dégage la propulsion sous la voûte et garde son échappée sur la plage avant', () => {
     const { meshes } = shipTestScene(goury);
     const part = (name: string) => meshes.filter(m => m.userData.part?.name === name);

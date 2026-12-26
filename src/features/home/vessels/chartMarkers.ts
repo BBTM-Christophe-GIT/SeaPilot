@@ -111,6 +111,8 @@ export function chartMarkers(chart: Chart, vessel: HomeVessel, activity: Activit
 // orbiting. Keep the leader attached even when a label has to move sideways.
 export function positionLabels(elements: HTMLElement[], width: number, height: number) {
   const occupied: { x: number; y: number; half: number }[] = [];
+  const heads = elements.filter(el => !el.hidden && el.classList.contains('layer-crew'))
+    .map(el => ({ x: parseFloat(el.style.left) * width / 100, y: parseFloat(el.style.top) * height / 100, half: Number(el.dataset.half) }));
   for (const element of elements) {
     if (element.hidden) continue;
     const x = parseFloat(element.style.left) * width / 100;
@@ -119,14 +121,23 @@ export function positionLabels(elements: HTMLElement[], width: number, height: n
     const clamp = (v: number) => Math.min(width - half - 5, Math.max(half + 5, v));
     let placed = false;
     const crew = element.classList.contains('layer-crew');
-    const direction = crew || x < width / 2 ? -1 : 1;
-    const gap = Math.min(115, Math.max(42, height * .14));
+    const adjacent = crew ? heads.filter(head => Math.abs(head.x - x) < half + head.half + 5 && Math.abs(head.y - y) < 34) : [];
+    const middle = adjacent.length > 1 ? adjacent.reduce((sum, head) => sum + head.x, 0) / adjacent.length : width / 2;
+    const direction = x < middle ? -1 : 1;
+    const offset = direction * (half + 18);
+    const places = [x, x + offset, x - offset, x + 2 * offset, x - 2 * offset];
+    if (adjacent.length > 1) places.unshift(middle + direction * (half + 4));
+    const gap = crew ? Math.min(52, Math.max(32, height * .09)) : Math.min(115, Math.max(42, height * .14));
     for (let i = 0; i < 16; i++) {
-      const dy = (crew && i < 4 ? -1 : i % 2 ? 1 : -1) * (gap + (crew && i < 4 ? i : Math.floor(i / 2)) * 36);
+      // Try four rows above the head before looking below, including on short screens.
+      const step = crew ? i % 4 + Math.floor(i / 8) * 4 : Math.floor(i / 2);
+      const below = crew ? i % 8 >= 4 : i % 2;
+      const dy = (below ? 1 : -1) * ((crew && below ? 52 : gap) + step * 36);
       const py = y + dy;
       if (py < 66 || py > height - 34) continue;
-      for (const side of [0, direction, -direction, direction*2, -direction*2]) {
-        const px = clamp(x + side * (half + 18));
+      for (const place of places) {
+        const px = clamp(place);
+        if (heads.some(head => Math.abs(px - head.x) < half + 9 && py > head.y - 24 && py < head.y + 42)) continue;
         if (occupied.some(box => Math.abs(py-box.y) < 34 && Math.abs(px-box.x) < half+box.half+5)) continue;
         occupied.push({ x: px, y: py, half });
         element.style.setProperty('--dx', px-x + 'px');

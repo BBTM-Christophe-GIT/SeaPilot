@@ -140,7 +140,12 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
   let start: PointerEvent | undefined;
   const ray = new THREE.Raycaster();
   function pointerDown(event: PointerEvent) {
-    start = event.isPrimary && event.button === 0 ? event : undefined;
+    start = event.isPrimary && event.button === 0 && !event.ctrlKey ? event : undefined;
+  }
+  // A long touch can fire a native contextmenu before pointerup. Never run
+  // the primary equipment action as well when the finger is released.
+  function cancelPick() {
+    start = undefined;
   }
   function pointerUp(event: PointerEvent) {
     if (!start || start.pointerId !== event.pointerId || Math.hypot(start.clientX - event.clientX, start.clientY - event.clientY) > 5) return;
@@ -152,24 +157,33 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
     for (let node: THREE.Object3D | null = object; node; node = node.parent) if (!node.visible) return false;
     return point.y <= section.constant;
   }
-  function pickAt(x: number, y: number) {
+  // Return the same clipped surface for primary selection and QHSE context
+  // actions. Looking up the latter must not trigger the primary navigation.
+  function hitTest(x: number, y: number): ShipHit | undefined {
     ray.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), camera);
     const targets = placing || !layer.root.children.length ? meshes : [...meshes, ...layer.root.children];
     const hit = ray.intersectObjects(targets, false).find(visibleHit);
-    if (!hit) return onMiss();
+    if (!hit) return;
     if (placing && hit.object.userData.sharedRaft) {
       const { name, deck } = hit.object.userData.part;
-      return onPick(hitAt(hit.object.position, name, deck));
+      return hitAt(hit.object.position, name, deck);
     }
     const equipment = layer.hit(hit.object);
-    if (equipment) return onPick(equipment);
+    if (equipment) return equipment;
     const part = hit.object.userData.part;
-    onPick(hitAt(hit.point, part?.name ?? active?.label ?? 'Coque', part?.deck));
+    return hitAt(hit.point, part?.name ?? active?.label ?? 'Coque', part?.deck);
+  }
+  function pickAt(x: number, y: number) {
+    const hit = hitTest(x, y);
+    if (hit) onPick(hit);
+    else onMiss();
   }
   canvas.addEventListener('pointerdown', pointerDown);
   canvas.addEventListener('pointerup', pointerUp);
+  canvas.addEventListener('contextmenu', cancelPick);
+  canvas.addEventListener('pointercancel', cancelPick);
   return {
-    pickAt, view,
+    pickAt, hitTest, view,
     framePoint(hit: ShipHit, distance: number) {
       const deck = levels.find(d => '3d-' + d.key === hit.key);
       if (!deck) return;
@@ -294,6 +308,8 @@ export function createShipScene(canvas: HTMLCanvasElement, model: ShipModel, onP
       cancelAnimationFrame(frame);
       canvas.removeEventListener('pointerdown', pointerDown);
       canvas.removeEventListener('pointerup', pointerUp);
+      canvas.removeEventListener('contextmenu', cancelPick);
+      canvas.removeEventListener('pointercancel', cancelPick);
       controls.dispose();
       layer.dispose();
       disposeTree(scene);

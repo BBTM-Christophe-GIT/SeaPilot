@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkPermitsPage } from './WorkPermitsPage';
@@ -21,13 +21,14 @@ const setLevel = vi.fn();
 function mockScene() {
   vi.spyOn(shipScene, 'createShipScene').mockImplementation((canvas, model, onPick) => {
     let level = 'main';
-    const pickAt = (x: number, y: number) => {
+    const hitTest = (x: number, y: number) => {
       const surface = x === .65 ? 'main' : level;
-      onPick({
+      return {
         key: '3d-' + surface, name: x === .2 ? 'Treuil' : 'Coursive',
         point: { x, y }, height: surface === 'shelter' ? 7.12 : 4.12,
-      });
+      };
     };
+    const pickAt = (x: number, y: number) => onPick(hitTest(x, y));
     const pick = ({ clientX, clientY }: MouseEvent) => pickAt(clientX / 100, clientY / 100);
     canvas.addEventListener('click', pick);
     return {
@@ -36,7 +37,7 @@ function mockScene() {
         setLevel(key);
       },
       setEquipment: vi.fn(), frameEquipment: vi.fn(), framePoint: vi.fn(),
-      setCoverVisible: vi.fn(), locate: vi.fn(), update: vi.fn(), pickAt, view: vi.fn(), zoom: vi.fn(), coveredPart: undefined,
+      setCoverVisible: vi.fn(), locate: vi.fn(), update: vi.fn(), pickAt, hitTest, view: vi.fn(), zoom: vi.fn(), coveredPart: undefined,
       dispose: () => canvas.removeEventListener('click', pick),
     };
   });
@@ -57,7 +58,7 @@ const permit: WorkPermit = {
   captain_signer_name: 'Capitaine Essai', closed_at: null, updated_at: '2024-06-14T07:55:00Z',
 };
 
-function setup(role: RoleKey = 'marin', lsa = false, route = '/', client = {}) {
+function setup(role: RoleKey = 'marin', lsa = false, route: string | { pathname: string; search: string; state: unknown } = '/', client = {}) {
   return render(<MemoryRouter initialEntries={[route]}><Routes>
     <Route element={<Outlet context={{ client, roles: [role], visibleModules: lsa ? [{ key: 'lsa' }] : [] }} />}><Route index element={<WorkPermitsPage />} /></Route>
   </Routes></MemoryRouter>);
@@ -73,6 +74,74 @@ describe('registre opérationnel des permis de travaux', () => {
     cleanup();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['Permis de travail', 'Lieu précis des travaux'],
+    ['Accident', 'Lieu précis'],
+    ['Quasi-accident', 'Lieu précis'],
+    ['Situation dangereuse', 'Lieu précis'],
+  ])('prépare %s au clic droit uniquement sur la surface touchée', async (action, field) => {
+    queries.loadWorkPermits.mockResolvedValue({ locations: [location], permits: [], events: [] });
+    setup('marin');
+    const canvas = await loadPlan();
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 20, 100, 100));
+    fireEvent.contextMenu(canvas, { clientX: 30, clientY: 72 });
+    const menu = within(screen.getByRole('menu', { name: 'Déclarer à cet emplacement' }));
+    expect(menu.getAllByRole('menuitem')).toHaveLength(4);
+    expect(menu.getByText('Treuil')).toBeVisible();
+    fireEvent.click(menu.getByRole('menuitem', { name: action }));
+    expect(screen.getByLabelText(field)).toHaveValue('Treuil');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(queries.saveWorkPermit).not.toHaveBeenCalled();
+    expect(queries.saveEvent).not.toHaveBeenCalled();
+    if (action === 'Quasi-accident') {
+      fireEvent.change(screen.getByLabelText('Intitulé'), { target: { value: 'Risque' } });
+      fireEvent.change(screen.getByLabelText('Faits observés'), { target: { value: 'Câble' } });
+      queries.saveEvent.mockImplementation(async (_, vessel_id, values) => ({ ...values, vessel_id, id: 'report' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Enregistrer la déclaration' }));
+      expect(await screen.findByRole('region', { name: 'Déclaration sélectionnée' })).toBeVisible();
+      expect(queries.saveEvent).toHaveBeenCalledWith(expect.anything(), 11, expect.objectContaining({
+        kind: 'near_miss', zone: 'Treuil', point_x: .2, point_y: .52, point_height: 4.12, plan_key: '3d-main',
+      }));
+    }
+  });
+
+  it('réserve le glisser droit au déplacement, ouvre le menu au clavier et rend le focus au plan', async () => {
+    queries.loadWorkPermits.mockResolvedValue({ locations: [location], permits: [], events: [] });
+    setup('capitaine');
+    const canvas = await loadPlan();
+    fireEvent.pointerDown(canvas, { button: 2, clientX: 20, clientY: 35 });
+    fireEvent.contextMenu(canvas, { clientX: 20, clientY: 35 });
+    fireEvent.pointerMove(canvas, { clientX: 66, clientY: 77 });
+    fireEvent.pointerUp(canvas, { button: 2, clientX: 66, clientY: 77 });
+    expect(screen.queryByRole('menu')).toBeNull();
+    canvas.focus();
+    fireEvent.keyDown(canvas, { key: 'F10', shiftKey: true });
+    const options = screen.getAllByRole('menuitem');
+    await waitFor(() => expect(options[0]).toHaveFocus());
+    fireEvent.keyDown(options[0], { key: 'ArrowDown' });
+    expect(options[1]).toHaveFocus();
+    fireEvent.keyDown(options[1], { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(canvas).toHaveFocus();
+  });
+
+  it.each([true, false])('vérifie l’affectation du navire avant de reprendre une saisie depuis la carte (%s)', async allowed => {
+    queries.loadWorkPermits.mockResolvedValue({ locations: [location], permits: [], events: [] });
+    const vesselId = allowed ? 11 : 99;
+    setup('marin', false, { pathname: '/', search: '?vessel=' + vesselId, state: {
+      shipDraft: { vesselId, kind: 'accident', hit: { key: '3d-main', name: 'Pont arrière', point: { x: .3, y: .4 }, height: 4.12 } },
+    } });
+    if (allowed) {
+      expect(await screen.findByLabelText('Lieu précis')).toHaveValue('Pont arrière');
+      expect(screen.getByLabelText('Intitulé')).toHaveFocus();
+    } else {
+      expect(await screen.findByRole('alert')).toHaveTextContent('affectations autorisées');
+      expect(screen.queryByLabelText('Lieu précis')).toBeNull();
+    }
+    expect(queries.loadWorkPermits).toHaveBeenCalledTimes(1);
+    expect(queries.saveEvent).not.toHaveBeenCalled();
   });
 
   it.each([true, false])('ouvre uniquement un permis du navire demandé depuis l’accueil (%s)', async (matches) => {

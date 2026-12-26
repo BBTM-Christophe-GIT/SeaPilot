@@ -84,7 +84,7 @@ export async function saveEvent(client: SupabaseClient, vesselId: number, values
   return data as QhseEvent;
 }
 
-async function loadLocations(client: SupabaseClient): Promise<PermitLocation[]> {
+export async function loadPermitLocations(client: SupabaseClient): Promise<PermitLocation[]> {
   const { data, error } = await client.rpc('list_work_permit_locations_with_lengths');
   if (error) throw new Error(error.message);
   const locations = (data ?? []) as PermitLocation[];
@@ -102,7 +102,7 @@ async function loadLocations(client: SupabaseClient): Promise<PermitLocation[]> 
 
 export async function loadWorkPermits(client: SupabaseClient) {
   const [locations, permits, events] = await Promise.all([
-    loadLocations(client),
+    loadPermitLocations(client),
     client.from('qhse_work_permits').select(columns).order('starts_at').order('id').range(0, 499),
     loadEvents(client),
   ]);

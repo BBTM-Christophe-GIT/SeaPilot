@@ -1,12 +1,13 @@
-import type * as THREE from 'three';
-import { mirror, paint as p, shipBuilder, sideName, sides, type Point, type Station } from './shipBuilder';
+import * as THREE from 'three';
+import { mirror, paint as p, shipBuilder, sideName, sides, type Point } from './shipBuilder';
+import { capRail, halfWidthAt, stanTug1906Hull } from './stanTug1906Hull';
 import { rozelExtinguishers } from './rozelSafety';
 import { rozelFreshWater, rozelTanks } from './rozelTanks';
 import { addVesselTanks } from './vesselTankMeshes';
 import { vesselTankName } from './vesselTanks';
 import { buildLsaModel } from '../../lsa/buildLsaModel';
 
-// Le Rozel, Damen Stan Tug 1800. Sources: safety plan 6103-1600 F, plan
+// Le Rozel, Damen Stan Tug 1906. Sources: safety plan 6103-1600 F, plan
 // général 6103-0000 F, dossier de stabilité v4 (pp. 2, 10–13). Dimensions
 // en mètres. Reconstitution visuelle, carènes et apparaux simplifiés.
 export const levels = [
@@ -16,20 +17,33 @@ export const levels = [
   { key: 'below', label: 'Pont inférieur', y: 1.09, cut: 2.48 },
 ];
 
-const stations: Station[] = [
-  [0.12, 1.35, 1.65, 2.7], [0.2, 2.09, 1.62, 2.7], [0.36, 2.5, 1.61, 2.7],
-  [0.63, 2.67, 1.59, 2.7], [1.01, 2.73, 1.55, 2.7], [2.6, 2.81, 1.4, 2.7],
-  [4.75, 2.9, 0.88, 2.7], [7, 2.97, 0.22, 2.7], [8.62, 3, 0, 2.7],
-  [9.71, 3, 0, 2.7], [11.58, 2.98, 0, 2.76], [13.21, 2.85, 0, 2.85],
-  [14.68, 2.58, 0, 2.98], [15.79, 2.25, 0, 3.07], [16.71, 1.88, 0.3, 3.16],
-  [17.41, 1.53, 0.98, 3.24], [18.07, 1.07, 1.59, 3.31],
-  [18.42, 0.72, 1.91, 3.35], [18.62, 0.41, 2.15, 3.36],
-];
+// Le plan 6103 utilise la ligne de base pour les niveaux de coupe et les
+// repères des équipements. Seule la coque est translatée depuis la flottaison.
+const waterline = 1.83;
+const deckLine = [[0, 2.7], [9.71, 2.7], [11.58, 2.76], [13.21, 2.85],
+  [14.68, 2.98], [15.79, 3.07], [16.71, 3.16], [17.41, 3.24], [18.07, 3.31], [18.62, 3.36]];
+
+function deckHeight(x: number) {
+  for (let i = 1; i < deckLine.length; i++) {
+    const [xa, a] = deckLine[i - 1], [xb, b] = deckLine[i];
+    if (x <= xb) return a + (b - a) * (x - xa) / (xb - xa);
+  }
+  return deckLine[deckLine.length - 1][1];
+}
 
 type Builder = ReturnType<typeof shipBuilder>;
 
-function structure({ hull, strip, select, bar, ring, box, cylinder, lettering }: Builder) {
-  hull(stations, 1.83, 0x778490);
+function structure({ ship, strip, select, bar, ring, box, cylinder, lettering }: Builder) {
+  const { submerged, topsides } = stanTug1906Hull();
+  for (const [geometry, color] of [[submerged, p.base], [topsides, p.topside]] as const) {
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+      color: new THREE.Color(color).convertSRGBToLinear(), side: THREE.DoubleSide, roughness: 0.55, metalness: 0.25,
+    }));
+    mesh.name = 'Coque';
+    mesh.userData.part = { deck: 'hull', name: mesh.name, cat: 'Structure' };
+    mesh.position.y = waterline;
+    ship.add(mesh);
+  }
   select('hull', 'Défense de poussage');
   for (const side of sides) {
     bar(p.rubber, [18.8, 1.52, side * 0.23], [18.96, 3.55, side * 0.23], 0.24);
@@ -40,30 +54,43 @@ function structure({ hull, strip, select, bar, ring, box, cylinder, lettering }:
 
   for (const side of sides) {
     const suffix = sideName(side);
-    select('main', 'Pavois ' + suffix);
-    const edge: Point[] = stations.map(([x, w, , y]) => [x, y, w * side]);
-    // The aft quarters turn inboard around the stern opening. The base
-    // remains on the deck edge rather than collapsing onto the cap rail.
-    const cap: Point[] = stations.map(([x, w, , y], i) =>
-      [x + Math.max(0, 1.15 - x) * 0.52, y + (x < 9.7 ? 0.83 : 1.11), (w - (i === 0 ? 0.27 : 0.11)) * side]);
-    const base: Point[] = edge.map(([x, y, z], i) => [x, y + (i > 3 && i < 10 ? 0.21 : 0), z]);
-    strip(p.topside, base, cap);
-    for (let i = 1; i < cap.length; i++) {
-      bar(p.dark, cap[i - 1], cap[i], 0.054);
-      bar(p.rubber, edge[i - 1], edge[i], i < 10 ? 0.129 : 0.055);
-      if (i > 2) bar(p.steel, edge[i], cap[i], 0.05);
+    const edge: Point[] = capRail.map(({ x }) => {
+      const y = deckHeight(x);
+      return [x, y, side * halfWidthAt(x, y - waterline)];
+    });
+    select('main', 'Pont principal');
+    strip(0x778490, edge, edge.map(([x, y]) => [x, y, 0]));
+    select('hull', 'Défense longitudinale ' + suffix);
+    const rubRail: Point[] = edge.map(([x, y]) => [x, y - 0.18, side * (halfWidthAt(x, y - 0.18 - waterline) + 0.02)]);
+    strip(p.rubber, rubRail, edge);
+    for (let i = 3; i < edge.length; i++) {
+      bar(p.rubber, edge[i - 1], edge[i], edge[i][0] < 9.7 ? 0.129 : 0.055);
     }
-    bar(p.dark, cap[0], [0.19, 2.76, 0.96 * side], 0.05);
-    bar(p.rubber, edge[0], [0.14, 2.7, 0], 0.124);
+
+    select('main', 'Pavois ' + suffix);
+    const cap: Point[] = capRail.map(({ x, y, z }) => [x, y + waterline, z * side]);
+    for (let i = 2; i < cap.length; i++) {
+      bar(p.dark, cap[i - 1], cap[i], 0.054);
+      if (i % 2 === 0 && cap[i][0] < 18.5) {
+        const [x, y, z] = edge[i], [, top, beam] = cap[i];
+        bar(p.steel, [x, y, z - side * 0.055], [x, top, beam - side * 0.055], 0.05);
+      }
+    }
+    bar(p.dark, cap[1], [0.19, 2.76, 0.96 * side], 0.05);
+    bar(p.rubber, edge[2], [0.14, 2.7, 0], 0.124);
     // The name is on the narrowing bow above the tyre lashings.
-    lettering('LE ROZEL', [15.06, 3.79, side * 2.45], 1.69, 0.28, side < 0 ? Math.PI - 0.28 : 0.28);
+    const nameZ = halfWidthAt(15.06, 3.79 - waterline) + 0.04;
+    lettering('LE ROZEL', [15.06, 3.79, side * nameZ], 1.69, 0.28, side < 0 ? Math.PI - 0.23 : 0.23);
 
     select('hull', 'Défenses pneumatiques ' + suffix);
-    for (const [x, z, y, angle] of [[9.7, 3, 2.57, 0], [11.48, 3, 2.6, 0.05],
-      [13.26, 2.86, 2.65, 0.12], [15.09, 2.46, 2.82, 0.3], [16.82, 1.83, 3, 0.48], [17.97, 1.14, 3.2, 0.69]]) {
+    for (const [x, y, angle] of [[9.7, 2.57, 0], [11.48, 2.6, 0.05],
+      [13.26, 2.65, 0.12], [15.09, 2.82, 0.3], [16.82, 3, 0.48], [17.97, 3.2, 0.69]]) {
+      const z = halfWidthAt(x, y - waterline);
       ring(p.rubber, [x, y, side * (z + 0.15)], 0.39, 0.163, angle * side);
       for (const dx of [-0.16, 0.16]) {
-        bar(p.dark, [x + dx, y + 0.4, side * (z + 0.17)], [x + dx * 1.5, y + 0.95, side * (z - 0.06)], 0.018);
+        const hookX = x + dx * 1.5;
+        const hookZ = halfWidthAt(hookX, y + 0.95 - waterline);
+        bar(p.dark, [x + dx, y + 0.4, side * (z + 0.17)], [hookX, y + 0.95, side * hookZ], 0.018);
       }
     }
 

@@ -1,6 +1,6 @@
 import { Ambulance, CircleAlert, TriangleAlert, Archive, CheckCircle2, FilePenLine, FileText, Pause, Play, Plus, RefreshCw, Signature, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { AppDialog } from '../../components/AppDialog';
 import { ModuleRibbon, ModuleRibbonCommand, ModuleRibbonGroup } from '../../components/ModuleRibbon';
 import { fleetDisplayName, fleetIllustration } from '../fleet/fleetDisplay';
@@ -10,6 +10,7 @@ import type { AppShellOutletContext } from '../shell/AppShell';
 import '../lifting/liftingNavigation.css';
 import { WorkPermitEditor } from './WorkPermitEditor';
 import type { PlanSelection } from './vesselPlans';
+import { readShipDraft, type ShipDraft } from './useShipContextMenu';
 import { QhsePlan } from './QhsePlan';
 import { QhseEventEditor } from './QhseEventEditor';
 import { IncidentDetail } from '../home/vessels/incidents/IncidentDetail';
@@ -47,6 +48,24 @@ export function WorkPermitsPage() {
   const [deleteTarget, setDeleteTarget] = useState<WorkPermit>();
   const [deleteError, setDeleteError] = useState('');
   const [params] = useSearchParams();
+  const { pathname, search, state } = useLocation();
+  const navigate = useNavigate();
+  // Only the vessel parameter affects loading. Clearing the one-shot draft
+  // in the browser history must not reload the register and its attachments.
+  const consumeDraft = useEffectEvent((vesselId: number) => {
+    const draft = readShipDraft(state, vesselId);
+    if (draft) void navigate({ pathname, search }, { replace: true, state: null });
+    return draft;
+  });
+
+  function startDraft({ kind, hit }: ShipDraft) {
+    setSelection({ level: hit?.key.slice(3) ?? '', hit });
+    setConfirmAction(undefined);
+    setSelectedId(undefined);
+    if (kind === 'permit') setEditing('new');
+    else setReport(kind);
+  }
+
   useEffect(() => {
     let active = true;
     void loadWorkPermits(client).then((snapshot) => {
@@ -55,6 +74,13 @@ export function WorkPermitsPage() {
       if (!refresh && params.has('vessel')) {
         const vesselId = Number(params.get('vessel'));
         const choice = qhseLocationChoices(snapshot.locations).find(location => location.ids.includes(vesselId));
+        const draft = consumeDraft(vesselId);
+        if (draft) {
+          if (!choice) return setError('Ce navire ne fait plus partie de vos affectations autorisées.');
+          setSiteId(choice.id);
+          startDraft(draft);
+          return;
+        }
         if (!choice) return;
         const record = params.has('permit')
           ? snapshot.permits.find(row => row.id === params.get('permit') && choice.ids.includes(row.vessel_id))
@@ -288,6 +314,7 @@ export function WorkPermitsPage() {
               <span className="work-permits-map-legend">{filtered.length} déclaration{filtered.length > 1 ? 's' : ''} · {activePermits.filter(onSite).length} permis en cours</span>
             </div>
             <QhsePlan key={site.id + ':' + (selectedId ?? '')} vesselId={site.id} name={site.name} selectedId={selectedId} selection={selection} onPrepare={setSelection}
+              onCreate={cannotCreate ? undefined : startDraft}
               records={[...mappedPermits, ...filtered]} zones={mappedPermits.flatMap((item) => item.exclusion_zones)}
               onSelect={(id) => {
                 const permit = mappedPermits.find((item) => item.id === id);

@@ -17,7 +17,6 @@ const grey = new Color(0x474f56).convertSRGBToLinear();
 it.each([
   { name: 'KROKDUR', model: krokdur, waterline: 1.8 },
   { name: 'ÎLE DE FRANCE', model: ileDeFrance, waterline: 1.04 },
-  { name: 'LE ROZEL', model: rozel, waterline: 1.83 },
   { name: 'HIRONDELLE', model: hirondelle, waterline: 0.88 },
   { name: 'HOLENN', model: holenn, waterline: 0.43 },
   { name: 'TENDER', model: tender, waterline: 0.60 },
@@ -43,6 +42,7 @@ it.each([
 it.each([
   { name: 'GOURY', model: goury, x: 15.1, below: 2, above: 4.5 },
   { name: 'LANDEMER', model: landemer, x: 9.1, below: -.5, above: .5 },
+  { name: 'LE ROZEL', model: rozel, x: 9.1, below: 1.33, above: 2.33 },
   { name: 'SUROIT', model: suroit, x: 9.1, below: .9, above: 2 },
 ])('$name présente la même carène rouge et le même bordé gris à bâbord et tribord', ({ model, x, below, above }) => {
   const shell = shipTestScene(model).meshes.filter(mesh => mesh.userData.part?.name === 'Coque');

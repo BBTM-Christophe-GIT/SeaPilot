@@ -4,7 +4,11 @@ import { ArrowLeft, ArrowUpRight, Bell, Book, BookOpen, ClipboardCheck, Crosshai
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useVesselLsaObjects } from '../../lsa/useVesselLsaObjects';
+import { isSeaPilotLocalPreview } from '../../preview/previewMode';
 import { createShipScene } from '../../workPermits/shipScene';
+import { loadPermitLocations } from '../../workPermits/workPermitQueries';
+import { qhseLocationChoices } from '../../workPermits/qhseLocations';
+import { useShipContextMenu } from '../../workPermits/useShipContextMenu';
 import { shipLoader, type ShipHit } from '../../workPermits/vesselPlans';
 import type { ManagerHomeItem, ManagerHomeViewer } from '../managerHomeData';
 import { CrewMemberDetails, type HomeVessel } from './crew';
@@ -61,6 +65,13 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
   const [limit, setLimit] = useState(35);
   const [query, setQuery] = useState('');
   const [station] = useState(filters.available);
+  const [permitSite, setPermitSite] = useState<number>();
+  const permitId = vessel.demoRegisterIds?.workPermits ?? vessel.id;
+  const canDeclare = station.includes('permits') && permitSite === permitId;
+  const context = useShipContextMenu(canDeclare ? draft => {
+    const preview = isSeaPilotLocalPreview(window.location.hostname, window.location.search) ? '&preview=1' : '';
+    void navigate('/modules/workPermits?vessel=' + permitId + preview, { state: { shipDraft: { ...draft, vesselId: permitId } } });
+  } : undefined, chart?.scene.hitTest, chart?.decks ?? []);
   const [localPart, locatePart] = useState<string>();
   const lsa = useVesselLsaObjects(vessel.id, vessel.name);
   const selected = selection && 'activity' in selection ? activity.find(item => item.id === selection.activity) : undefined;
@@ -107,7 +118,11 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
     else changeDeck('');
   }
   function clickMarker(pin: Marker) {
-    if (pin.personId) return inspect({ person: pin.personId });
+    if (pin.personId) {
+      inspect({ person: pin.personId });
+      focus(pin.hit);
+      return;
+    }
     if (pin.related) {
       inspect({ group: pin.related });
       focus(pin.hit, pin.layer === 'lsa');
@@ -152,6 +167,16 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
   }, [station, vessel]);
 
   useEffect(() => {
+    if (!station.includes('permits')) return;
+    let active = true;
+    // Office access to the fleet does not necessarily grant QHSE access to every vessel.
+    void loadPermitLocations(client).then(locations => {
+      if (active && qhseLocationChoices(locations).some(site => site.ids.includes(permitId))) setPermitSite(permitId);
+    }).catch(() => { if (active) setPermitSite(undefined); });
+    return () => { active = false; };
+  }, [client, permitId, station]);
+
+  useEffect(() => {
     if (!station.includes('winch')) return;
     let active = true;
     void fetchWinchPositions(client, vessel.id).then(result => { if (active) setLines(result); })
@@ -182,7 +207,8 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
       <section className="hv-scene" aria-label="Plan interactif du navire">
         {failed ? <div className="hv-offline">{image ? <img src={image} alt={vessel.name} /> : <Ship size={54} />}
           <span>Plan interactif indisponible. Les fiches restent accessibles.</span></div> :
-          <canvas ref={canvas} aria-label={'Maquette 3D de ' + vessel.name} />}
+          <canvas ref={canvas} aria-label={'Maquette 3D de ' + vessel.name} {...context.bindings()}
+            tabIndex={canDeclare ? 0 : undefined} title={canDeclare ? 'Clic droit ou Maj + F10 pour déclarer un évènement ou des travaux' : undefined} />}
         {!chart && !failed && <p className="hv-wait" role="status">Chargement de la maquette…</p>}
         {chart && <div className="hv-tools">
           <select aria-label="Pont affiché" value={level} onChange={event => changeDeck(event.target.value)}>
@@ -200,12 +226,13 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
           const half = compact ? 16 : Math.min(96, 23 + pin.label.length * 3.5 + (pin.related ? 13 : 0));
           return <div className={'hv-marker layer-' + pin.layer + (pin.alert ? ' is-' + pin.alert.tone : '')}
             key={pin.id} data-half={half} ref={node => { if (node) elements.current.set(pin.id, node); else elements.current.delete(pin.id); }}>
-            <button type="button" title={pin.label} aria-label={pin.label} className={compact ? 'is-icon' : ''}
+            <button type="button" title={pin.label} aria-label={pin.label} className={compact ? 'is-icon' : ''} {...context.bindings(pin.hit)}
               style={{ width: half * 2 }} onClick={() => clickMarker(pin)}>
               <Icon size={16} />{!compact && <span>{pin.label}</span>}{!compact && pin.related && <b>×{pin.related.length}</b>}
             </button>
           </div>;
         })}
+        {context.menu}
         {chart && <small className="hv-caption">Postes et mobilier indicatifs</small>}
       </section>
       <aside className="hv-panel" aria-label="Détail du navire">
