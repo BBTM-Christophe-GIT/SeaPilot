@@ -9,6 +9,14 @@ describe('LANDEMER, implantation Damen 6105', () => {
   beforeAll(() => { ({ meshes, fromAbove } = shipTestScene(landemer)); });
   const part = (name: string) => meshes.filter(m => m.userData.part?.name === name);
 
+  it('réserve les superpositions du plan aux coupes des trois ponts', () => {
+    let ship = meshes[0].parent!;
+    while (ship.parent) ship = ship.parent;
+    const overlays = ship.children.filter(group => group.userData.overlay);
+    expect(new Set(overlays.map(group => group.userData.overlay))).toEqual(new Set(['top', 'main', 'below']));
+    expect(overlays.every(group => !group.visible)).toBe(true);
+  });
+
   it('place la console contre la cloison avant et toutes les commandes devant le fauteuil', () => {
     const chair = new Box3();
     for (const mesh of part('Fauteuil du pilote')) chair.expandByObject(mesh);

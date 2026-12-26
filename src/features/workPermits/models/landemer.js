@@ -878,7 +878,7 @@ function buildSafety(M, g) {
     const [a, b, c] = below(673, 1618);
     PART('Pompe incendie (salle des machines)', I, 'below');
     // Le fond remonte à tribord. Biseauter seulement le dessin de la pompe,
-    // en gardant son origine, le panneau et la tige au point du plan G2.
+    // en gardant son origine, le panneau au point du plan G2.
     const base = box(M, .5, .25, .35, a, b, c, g, M.engineB);
     const head = cyl(M, .12, .2, a - .15, b + .25, c, g, M.red, 18);
     for (const { geometry, position } of [base, head]) {
@@ -975,10 +975,17 @@ export function buildShip() {
   CUR = null;
   const hull = buildHull(M), house = buildHouse(M), mast = buildMast(M), stern = buildStern(M), eng = buildEngines(M), tyres = buildTyres(M), floors = buildFloors(M), furn = buildFurniture(M), extras = buildExtras(M);
   ship.add(hull, house, mast, stern, eng, tyres, floors, extras, furn.top, furn.main, furn.below, furn.stairs);
-  const planGroups = {}, loopsG = {}, bulk = {};
-  ['top', 'main', 'below'].forEach(k => {
-    const yFn = LEVELS[k].draw; planGroups[k] = buildLinework(k, yFn, k === 'below' ? 0x23415f : 0x2b3f55);
-    loopsG[k] = buildLoops(M, k, yFn); bulk[k] = buildBulkheads(M, k); for (const group of [planGroups[k], loopsG[k], bulk[k]]) { group.userData.overlay = k; ship.add(group); } });
+  // Les tracés du plan sont propres à chaque coupe. La vue d'ensemble
+  // et la vignette ne doivent pas superposer les trois ponts à la coque.
+  for (const key of ['top', 'main', 'below']) {
+    const draw = LEVELS[key].draw;
+    const lines = buildLinework(key, draw, key === 'below' ? 0x23415f : 0x2b3f55);
+    for (const group of [lines, buildLoops(M, key, draw), buildBulkheads(M, key)]) {
+      group.userData.overlay = key;
+      group.visible = false;
+      ship.add(group);
+    }
+  }
 
   ship.add(buildDecals(M));
   CUR = null;
