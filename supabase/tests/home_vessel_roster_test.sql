@@ -92,9 +92,9 @@ begin
   for invalid in select value from jsonb_array_elements('[
       {"latitude":0,"longitude":0}, {"latitude":91}, {"longitude":181}, {"latitude":"49.5"},
       {"longitude":null}, {"mmsi":"228001003"}, {"mmsi":228001001}, {"provider":"other"},
-      {"observed_at":"2025-02-31T12:00:00Z"}, {"observed_at":"infinity"}]'::jsonb)
-    union all select jsonb_build_object('observed_at',statement_timestamp() + interval '61 seconds')
-    union all select jsonb_build_object('observed_at',statement_timestamp() - interval '7 days 1 second')
+      {"observed_at":"2025-02-31T12:00:00Z"}, {"observed_at":"infinity"},
+      {"observed_at":"1970-01-01T00:00:00Z"}, {"observed_at":"1999-12-31T23:59:59Z"}]'::jsonb)
+    union all select jsonb_build_object('observed_at',statement_timestamp() + interval '1 second')
   loop
     if public.fleet_ais_store('roster-test', jsonb_build_array(observation || invalid)) <> 0 then
       raise exception 'accepted invalid AIS report %', invalid;
@@ -104,7 +104,7 @@ begin
     observation || jsonb_build_object('observed_at', statement_timestamp() - interval '5 days'),
     observation, observation || '{"latitude":"bad"}'::jsonb,
     observation || jsonb_build_object('mmsi','228001002','provider','vesselfinder',
-      'observed_at', statement_timestamp() - interval '4 days'))) <> 2 then
+      'observed_at', statement_timestamp() - interval '90 days'))) <> 2 then
     raise exception 'valid AIS reports missing';
   end if;
   if public.fleet_ais_store('roster-test', jsonb_build_array(observation,
@@ -158,7 +158,7 @@ begin
       from public.sea_operation_vessel_positions_with_ais(ids || excluded_ships || foreign_ship)
       where can_edit and version = 0 and latitude is null and longitude is null and changed_at is null
         and ((ais_provider = 'shiptrail' and ais_mmsi = '228001001' and ais_latitude = 49.95 and ais_longitude = 0.3)
-          or (ais_provider = 'vesselfinder' and ais_mmsi = '228001002' and ais_observed_at = statement_timestamp() - interval '4 days'));
+          or (ais_provider = 'vesselfinder' and ais_mmsi = '228001002' and ais_observed_at = statement_timestamp() - interval '90 days'));
     if ids is distinct from array[main_ship, empty_ship] then
       raise exception 'wrong office AIS scope or report';
     end if;
@@ -323,7 +323,7 @@ begin
   execute 'set local role service_role';
   if exists (select from public.fleet_ais_targets('roster-test'))
       or public.fleet_ais_store('roster-test', jsonb_build_array(observation ||
-        jsonb_build_object('observed_at', statement_timestamp() + interval '1 second'))) <> 0 then
+        jsonb_build_object('observed_at', statement_timestamp()))) <> 0 then
     raise exception 'ambiguous radio identity accepted';
   end if;
   execute 'reset role';
@@ -343,13 +343,34 @@ begin
   execute 'reset role';
   update public.vessels set mmsi = case when id = main_ship then '228001004' else '228001002' end
     where id in (main_ship,empty_ship);
-  update sea_operation_private.ais_positions set observed_at = statement_timestamp() - interval '8 days' where vessel_id = empty_ship;
+  update sea_operation_private.ais_positions set observed_at = statement_timestamp() + interval '1 second' where vessel_id = empty_ship;
   execute 'set local role authenticated';
   if (select array_agg(ais_mmsi order by vessel_id) from public.sea_operation_vessel_positions_with_ais(array[main_ship, empty_ship])
         where ais_latitude is null and ais_longitude is null and ais_observed_at is null and ais_provider is null)
           is distinct from array['228001004','228001002'] then
-    raise exception 'active radio missing, old identity or expired report leaked';
+    raise exception 'active radio missing, old identity or future report leaked';
   end if;
+  execute 'reset role';
+  -- The new radio can have an older last fix than the retired radio. A
+  -- formerly tolerated future timestamp cannot block valid incoming data.
+  execute 'set local role service_role';
+  if public.fleet_ais_store('roster-test', jsonb_build_array(
+    observation || '{"mmsi":"228001004","observed_at":"2000-01-01T00:00:00Z"}'::jsonb,
+    observation || '{"mmsi":"228001002","observed_at":"2020-03-26T14:00:00Z"}'::jsonb)) <> 2 then
+    raise exception 'valid historical observation rejected';
+  end if;
+  execute 'reset role';
+  execute 'set local role authenticated';
+  select * into strict fix from public.sea_operation_vessel_positions_with_ais(array[main_ship]);
+  if fix.ais_mmsi is distinct from '228001004' or fix.ais_observed_at is distinct from timestamptz '2000-01-01 00:00:00+00'
+      or fix.version <> 3 or fix.latitude is not null then
+    raise exception 'historical AIS did not survive or changed the manual position';
+  end if;
+  execute 'reset role';
+  update sea_operation_private.ais_positions set observed_at = timestamptz '1970-01-01 00:00:00+00' where vessel_id = empty_ship;
+  execute 'set local role authenticated';
+  select * into strict fix from public.sea_operation_vessel_positions_with_ais(array[empty_ship]);
+  if fix.ais_observed_at is not null or fix.ais_latitude is not null then raise exception 'placeholder date exposed'; end if;
   execute 'reset role';
   delete from sea_operation_private.ais_positions where vessel_id = empty_ship;
   execute 'set local role authenticated';

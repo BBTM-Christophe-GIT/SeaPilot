@@ -46,7 +46,7 @@ describe('Fleet AIS collector', () => {
 
   it.each([
     { lat: '1' }, { lat: 91 }, { lon: -181 }, { lat: 0, lon: 0 }, { lon: null },
-    { at: '2026-12-19T11:59:59.999Z' }, { at: '2026-12-26T12:01:00.001Z' },
+    { at: '1970-01-01T00:00:00.000Z' }, { at: '2026-12-26T12:00:00.001Z' },
     { at: '2026-12-26 12:00:00' }, { at: '2026-12-26T12:00:00+00:00' }, { at: null },
   ])('does not publish an invalid observation %o', async values => {
     const fetcher = async () => ship(Number(ids[0]), { ...fix, ...values });
@@ -54,12 +54,12 @@ describe('Fleet AIS collector', () => {
     expect(result.positions).toEqual([]);
   });
 
-  it('accepts observations right on the freshness limits, including longitude zero', async () => {
+  it('keeps the last known report even after several weeks, including longitude zero', async () => {
     const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(ship(Number(ids[0]), { ...fix, lon: 0, at: '2026-12-19T12:00:00Z' }))
-      .mockResolvedValueOnce(ship(Number(ids[1]), { ...fix, at: '2026-12-26T12:01:00Z' }));
+      .mockResolvedValueOnce(ship(Number(ids[0]), { ...fix, lon: 0, at: '2026-12-01T12:00:00Z' }))
+      .mockResolvedValueOnce(ship(Number(ids[1]), { ...fix, at: '2026-12-26T12:00:00Z' }));
     const { positions } = await collectFleetAis(ids.slice(0, 2), { ...options, fetcher });
-    expect(positions.map(point => point.observed_at)).toEqual(['2026-12-19T12:00:00.000Z', '2026-12-26T12:01:00.000Z']);
+    expect(positions.map(point => point.observed_at)).toEqual(['2026-12-01T12:00:00.000Z', '2026-12-26T12:00:00.000Z']);
   });
 
   it('stops after the current pair on a 429, without retrying or losing valid positions', async () => {
@@ -91,9 +91,11 @@ describe('Fleet AIS collector', () => {
     ]));
     const result = await collectFleetAis(ids.slice(0, 2), { ...options, fetcher, vesselFinderKey: 'example&key' });
     expect(fetcher).toHaveBeenCalledOnce();
-    expect(fetcher.mock.calls[0][0]).toBe('https://api.vesselfinder.com/vesselslist?userkey=example%26key&interval=10080');
+    expect(fetcher.mock.calls[0][0]).toBe('https://api.vesselfinder.com/vesselslist?userkey=example%26key');
     expect(fetcher.mock.calls[0][1]).toMatchObject({ method: 'GET', redirect: 'error', credentials: 'omit' });
-    expect(result).toEqual({ positions: [{ ...expected, provider: 'vesselfinder', observed_at: '2026-12-26T11:55:31.000Z' }],
+    expect(result).toEqual({ positions: [
+      { ...expected, provider: 'vesselfinder', observed_at: '2026-12-26T11:55:31.000Z' },
+      { ...expected, mmsi: ids[1], provider: 'vesselfinder', observed_at: '2026-12-01T11:55:31.000Z' }],
       failed: 0, rateLimited: false });
   });
 

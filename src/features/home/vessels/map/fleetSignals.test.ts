@@ -8,15 +8,15 @@ const fix: VesselFix = { vessel_id: 1, latitude: null, longitude: null, version:
 
 it('date le signal en heure de Paris et distingue position récente et archive au seuil de 30 minutes', () => {
   expect(vesselSignal(fix, now)).toMatchObject({ fresh: true, label: expect.stringContaining('14:40'),
-    url: 'https://www.vesselfinder.com/vessels/details/228000001', expires: now + 10 * 60_000 });
+    url: 'https://www.vesselfinder.com/vessels/details/228000001', freshUntil: now + 10 * 60_000 });
   expect(vesselSignal(fix, now + 10 * 60_000)).toMatchObject({ fresh: false });
-  expect(vesselSignal(fix, now + 7 * 86400_000)).toBeUndefined();
+  expect(vesselSignal(fix, now + 70 * 86400_000)).toMatchObject({ fresh: false, date: '26/12/26', latitude: 49, longitude: -1 });
 });
 
 it('ne construit aucun lien ni repère avec une observation incohérente', () => {
   for (const invalid of [{ ais_latitude: 91 }, { ais_longitude: NaN }, { ais_longitude: null },
     { ais_latitude: 0, ais_longitude: 0 }, { ais_observed_at: '2026-12-26T14:01:01Z' },
-    { ais_observed_at: '???' }, { ais_mmsi: '../x' }, { ais_provider: null }]) {
+    { ais_observed_at: '1970-01-01T00:00:00Z' }, { ais_observed_at: '???' }, { ais_mmsi: '../x' }, { ais_provider: null }]) {
     expect(vesselSignal({ ...fix, ...invalid }, now)).toBeUndefined();
   }
 });

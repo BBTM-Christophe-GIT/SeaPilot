@@ -15,7 +15,7 @@ interface Options {
   now?: number;
 }
 
-const week = 7 * 86_400_000;
+const earliestReport = Date.UTC(2000, 0, 1);
 const concurrent = 2;
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -33,13 +33,13 @@ function position(provider: AisPosition['provider'], mmsi: string, latitude: unk
     ? timestamp.replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) UTC$/, '$1T$2Z') : timestamp;
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(utc)) return;
   const time = Date.parse(utc);
-  if (!Number.isFinite(time) || time > now + 60_000 || time < now - week) return;
+  if (!Number.isFinite(time) || time > now || time < earliestReport) return;
   const observed_at = new Date(time).toISOString();
   if (observed_at.slice(0, 19) !== utc.slice(0, 19)) return;
   return { mmsi, latitude, longitude, observed_at, provider };
 }
 
-/** A server-only read. An expired report or a vessel outside coverage is a normal empty result.
+/** A server-only read. A vessel outside coverage can have no report at all.
  * Failed counts requested vessels whose provider could not be queried, including deferred ones. */
 export async function collectFleetAis(mmsis: string[], { vesselFinderKey, fetcher = fetch, signal, now = Date.now() }: Options) {
   const requested = new Set(mmsis.filter(mmsi => typeof mmsi === 'string' && /^[1-9]\d{8}$/.test(mmsi)));
@@ -87,7 +87,7 @@ export async function collectFleetAis(mmsis: string[], { vesselFinderKey, fetche
   }
 
   async function vesselFinder(key: string) {
-    const params = new URLSearchParams({ userkey: key, interval: '10080' });
+    const params = new URLSearchParams({ userkey: key });
     const data = await get('https://api.vesselfinder.com/vesselslist?' + params,
       { method: 'GET', headers: { 'User-Agent': userAgent, Accept: 'application/json' } });
     if (!Array.isArray(data)) {

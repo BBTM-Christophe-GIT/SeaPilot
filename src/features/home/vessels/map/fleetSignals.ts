@@ -3,9 +3,9 @@ import type { VesselFix } from '../../../seaOperations/seaOperationVesselPositio
 import type { FleetPositions } from './useFleetPositions';
 
 const recent = 30 * 60_000;
-const retention = 7 * 24 * 60 * 60_000;
+const earliestReport = Date.UTC(2000, 0, 1);
 const clock = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' });
-const shortDate = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit' });
+const shortDate = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: '2-digit' });
 
 export function vesselSignal(fix: VesselFix | undefined, now: number) {
   if (!fix) return;
@@ -14,17 +14,17 @@ export function vesselSignal(fix: VesselFix | undefined, now: number) {
     || typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude)
     || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || (!latitude && !longitude)) return;
   const instant = Date.parse(at);
-  if (!Number.isFinite(instant) || instant > now + 60_000 || now - instant >= retention) return;
+  if (!Number.isFinite(instant) || instant > now || instant < earliestReport) return;
   const fresh = now - instant < recent;
   const provider = source === 'shiptrail' ? 'Shiptrail' : 'VesselFinder';
   const url = source === 'shiptrail' ? 'https://shiptrail.io/vessel/' + id : 'https://www.vesselfinder.com/vessels/details/' + id;
   return { latitude, longitude, at, provider, url, fresh, label: clock.format(instant), date: shortDate.format(instant),
-    expires: instant + (fresh ? recent : retention) };
+    freshUntil: instant + recent };
 }
 
 export type FleetSignal = NonNullable<ReturnType<typeof vesselSignal>>;
 
-// Expire an observation on screen even if the next poll fails or a sleeping tab just resumed.
+// The timer only changes the freshness badge. Keep the last known report until a newer one arrives.
 export function useFleetSignals(fleet: FleetPositions['fleet'], locate: FleetPositions['locate']) {
   const [revision, tick] = useReducer(value => value + 1, 0);
   const signals = useMemo(() => {
@@ -37,8 +37,8 @@ export function useFleetSignals(fleet: FleetPositions['fleet'], locate: FleetPos
     return result;
   }, [fleet, locate, revision]);
   useEffect(() => {
-    if (!signals.size) return;
-    const expires = Math.min(...Array.from(signals.values(), item => item.expires));
+    const expires = Math.min(...Array.from(signals.values(), item => item.fresh ? item.freshUntil : Infinity));
+    if (!Number.isFinite(expires)) return;
     const resume = () => { if (!document.hidden && Date.now() >= expires) tick(); };
     const timer = window.setTimeout(tick, Math.max(0, expires - Date.now() + 1));
     document.addEventListener('visibilitychange', resume);
