@@ -61,7 +61,9 @@ export function chartMarkers(chart: Chart, vessel: HomeVessel, activity: Activit
   const byPosition = new Map<string, Marker>();
   const alertsOnly = !selected.length && !current;
   for (const alert of activity) {
-    if (!visible(alert.layer) || (current && current !== alert.id) || (alertsOnly && alert.tone === 'info')) continue;
+    if (alert.layer === 'emergencyExercises' && !current) continue; // One name above each crew member below.
+    if ((!visible(alert.layer) && !(alert.layer === 'emergencyExercises' && visible('crew')))
+      || (current && current !== alert.id) || (alertsOnly && alert.tone === 'info')) continue;
     const hits = markerHits(chart, alert, lsa, lines);
     hits.forEach((hit, i) => {
       if (!onDeck(hit)) return;
@@ -79,11 +81,11 @@ export function chartMarkers(chart: Chart, vessel: HomeVessel, activity: Activit
     });
   }
   if (current) return pins;
-  if (visible('crew')) for (const person of vessel.crew) {
+  if (visible('crew') || visible('emergencyExercises')) for (const person of vessel.crew) {
     const id = 'person-' + person.personId;
     const hit = chart.anchors.get(id);
-    const alert = activity.find(item => item.personId === person.personId);
-    if (hit && onDeck(hit) && (alert || !alertsOnly)) pins.push({ id, label: person.name, layer: 'crew', personId: person.personId, hit, alert });
+    const alert = activity.find(item => item.personId === person.personId && (visible('crew') || item.layer === 'emergencyExercises'));
+    if (hit && onDeck(hit) && (alert || (!alertsOnly && visible('crew')))) pins.push({ id, label: person.name, layer: 'crew', personId: person.personId, hit, alert });
   }
   if (alertsOnly) return pins;
   for (const layer of registers) {

@@ -5,7 +5,7 @@ import { canAccessModule, type ModuleKey } from '../../permissions/moduleAccess'
 import type { EventLocation, WorkPermit } from '../../workPermits/workPermitQueries';
 import type { ManagerHomeItem, ManagerHomeViewer } from '../managerHomeData';
 import type { MaintenanceNotice } from '../homeMaintenance';
-import type { ProcessPerformance } from '../processPerformance';
+import { performanceToday, type ProcessPerformance } from '../processPerformance';
 import { crewAccess, type CrewAction } from './crew/crewAccess';
 import type { HomeVessel } from './crew/roster';
 import { incidentLabels, treatmentLabels, type Incident } from './incidents/incidentQueries';
@@ -35,7 +35,8 @@ export interface Activity {
   incident?: Incident;
 }
 export function visibleActivities(items: Activity[], selected: Layer[]) {
-  return items.filter(item => selected.length ? selected.includes(item.layer) : item.crewAction !== 'workingTime');
+  if (!selected.length) return items.filter(item => item.crewAction !== 'workingTime');
+  return items.filter(item => selected.includes(item.layer) || (item.layer === 'emergencyExercises' && selected.includes('crew')));
 }
 
 export function illustration(name: string) {
@@ -108,7 +109,7 @@ export interface ActivitySources {
   maintenance: MaintenanceNotice[];
 }
 
-export function activities(vessel: HomeVessel, viewer: ManagerHomeViewer, sources: ActivitySources) {
+export function activities(vessel: HomeVessel, viewer: ManagerHomeViewer, sources: ActivitySources, exerciseYear = performanceToday().slice(0, 4)) {
   const { id, name, crew } = vessel;
   const list = new Map<string, Activity>();
   const layers = visibleLayers(viewer);
@@ -134,6 +135,22 @@ export function activities(vessel: HomeVessel, viewer: ManagerHomeViewer, source
     for (const task of process.tasks) {
       const { layer, params } = subject(task.to);
       if (!layer || !layers.includes(layer) || layer === 'crew') continue;
+      const due = task.dueOn ? task.dueOn.slice(0, 10).split('-').reverse().join('/') : '';
+      const state = { overdue: 'En retard', unplanned: 'À planifier', planned: 'Planifié', in_progress: 'En cours' }[task.state];
+      if (layer === 'emergencyExercises') {
+        // The authorized obligation follows the person. The vessels recorded in the
+        // register describe past service, not the current crew or the marker position.
+        if (task.dueOn.slice(0, 4) !== exerciseYear) continue;
+        const member = crew.find(person => person.personId === Number(params.get('person')));
+        if (!member || (viewer.personId !== member.personId &&
+          !viewer.roles.some(role => ['admin', 'armement', 'direction', 'capitaine'].includes(role)))) continue;
+        params.delete('vessel');
+        const key = exerciseYear + '-' + task.id;
+        list.set(key, { id: key, layer, personId: member.personId, title: task.title,
+          detail: [member.name, state, due].filter(Boolean).join(' · '), tone: task.state === 'overdue' ? 'danger' : 'warning',
+          to: '/modules/emergencyExercises?' + params });
+        continue;
+      }
       const associated = params.has('vessel') ? Number(params.get('vessel')) === id
         : task.vesselIds?.includes(id) || (layer === 'internalAudits' && match(task.location));
       if (!associated) continue;
@@ -144,11 +161,8 @@ export function activities(vessel: HomeVessel, viewer: ManagerHomeViewer, source
         if (task.state === 'overdue') existing.tone = 'danger';
         continue;
       }
-      const due = task.dueOn ? task.dueOn.slice(0, 10).split('-').reverse().join('/') : '';
-      const state = { overdue: 'En retard', unplanned: 'À planifier', planned: 'Planifié', in_progress: 'En cours' }[task.state];
-      const to = layer === 'emergencyExercises' && !params.has('vessel') ? task.to + '&vessel=' + id : task.to;
       list.set(key, { id: key, layer, title: task.title, detail: [task.context, state, due].filter(Boolean).join(' · '),
-        itemId: Number(params.get('item')) || undefined, tone: task.state === 'overdue' ? 'danger' : 'warning', to });
+        itemId: Number(params.get('item')) || undefined, tone: task.state === 'overdue' ? 'danger' : 'warning', to: task.to });
     }
   }
   if (layers.includes('marad')) sources.maintenance.forEach(notice => {

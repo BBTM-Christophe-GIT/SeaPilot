@@ -68,9 +68,11 @@
 .hv-vessel small { display: flex; align-items: center; gap: 5px; font-size: .75rem; color: var(--sp-muted); }
 .hv-vessel:has(+ .hv-roster) { min-height: 0; padding-bottom: 2px; }
 .hv-roster { display: grid; justify-items: center; text-align: center; padding-bottom: 8px; color: var(--sp-muted); font-size: .75rem; }
-.hv-roster > * { max-width: 100%; overflow-wrap: anywhere; padding: 3px 6px; }
+.hv-duty { display: flex; align-items: center; max-width: 100%; overflow-wrap: anywhere; }
+.hv-duty > :first-child { padding: 3px 6px; min-width: 0; }
 .hv-roster button { background: transparent; color: var(--sp-primary); font: inherit; border: 0; border-radius: var(--sp-control-radius); cursor: pointer; }
 .hv-roster button:is(:hover, :focus-visible) { background: var(--sp-primary-soft); }
+.hv-roster .hv-count { color: var(--hv-tone); gap: 3px; padding: 3px 5px; font-weight: 700; box-shadow: none; }
 @media (pointer: coarse) { .hv-roster button { min-height: 36px; } }
 .hv-vessel:hover, .hv-vessel:focus-visible, .hv-row:hover, .hv-resource button:hover { background: var(--sp-primary-soft); }
 .hv-vessel:focus-visible { outline-offset: -3px !important; }
@@ -122,6 +124,20 @@
 .hv-tabs button[aria-pressed=true] { color: var(--sp-heading); background: var(--sp-surface); box-shadow: var(--sp-segment-shadow); }
 .hv-list { overflow: auto; padding: 0 14px 20px; overflow-wrap: anywhere; overscroll-behavior: contain; }
 .hv-list p { color: var(--sp-muted); }
+.hv-workspace .hv-placement { min-height: 48px; font-size: .86rem; }
+.hv-scene[data-placing=true] canvas { cursor: crosshair; }
+.hv-scene[data-placing=true] .hv-marker button { pointer-events: none; opacity: 1; }
+.hv-panel .hv-declaration {
+  grid-row: 1 / -1; overflow: auto; overscroll-behavior: contain; align-content: start; padding: 14px;
+}
+.hv-declaration .work-permits-editor { padding: 0; border: 0; gap: .75rem; box-shadow: none; }
+.hv-declaration .work-permits-heading h2 { font-size: 1rem; flex: 1; }
+.hv-declaration .work-permits-editor fieldset { gap: .8rem; }
+.hv-declaration .work-permits-fields { grid-template-columns: minmax(0,1fr); }
+.hv-declaration :is(label, select, input, textarea, details) { min-width: 0; font-size: .86rem; }
+.hv-declaration :is(select, input, textarea) { width: 100%; }
+.hv-declaration .work-permits-primary { width: 100%; }
+.hv-panel .hv-saved { padding: .65rem; background: var(--sp-primary-soft); color: var(--sp-heading); border-radius: var(--sp-control-radius); }
 .hv-row {
   color: var(--sp-text); background: transparent; padding: 12px 8px; width: 100%;
   border: 0; border-bottom: 1px solid var(--sp-border); text-align: left; cursor: pointer;

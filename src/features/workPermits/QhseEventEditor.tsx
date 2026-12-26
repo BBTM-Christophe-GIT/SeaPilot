@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { planningLocalDateTimeToUtc, utcToPlanningLocalDateTime } from '../planning/planningDates';
-import { pointFields, usePlanPlacement } from './workPermitPlans';
+import { pointFields, usePlacedValues, usePlanPlacement, type EmbeddedPlan } from './workPermitPlans';
 import type { PlanSelection } from './vesselPlans';
 import { QhsePlan } from './QhsePlan';
 import type { EventKind, PermitLocation, QhseEventValues } from './workPermitQueries';
@@ -10,16 +10,17 @@ interface Props {
   kind: EventKind;
   site: PermitLocation;
   selection?: PlanSelection;
+  plan?: EmbeddedPlan;
   busy: boolean;
   onSave: (values: QhseEventValues, media: File[]) => Promise<void>;
   onCancel: () => void;
 }
 
-export function QhseEventEditor({ kind, site, selection, busy, onSave, onCancel }: Props) {
-  const [values, setValues] = useState<QhseEventValues>(() => ({
+export function QhseEventEditor({ kind, site, selection, plan, busy, onSave, onCancel }: Props) {
+  const [values, setValues] = usePlacedValues<QhseEventValues>(() => ({
     title: '', description: '', kind, occurred_at: utcToPlanningLocalDateTime(new Date().toISOString()),
-    ...pointFields(selection?.hit),
-  }));
+    ...pointFields(plan?.hit ?? selection?.hit),
+  }), plan);
   const { requiresPoint, onUnavailable } = usePlanPlacement(site.name);
   const needsPoint = requiresPoint && values.point_x === null;
   const [error, setError] = useState('');
@@ -60,7 +61,7 @@ export function QhseEventEditor({ kind, site, selection, busy, onSave, onCancel 
       <label className="qhse-description">Photos ou vidéos (facultatif, 50 Mo par fichier)
         <input type="file" multiple accept={mediaTypes.join(',')} onChange={event => setMedia(Array.from(event.target.files ?? []))} />
       </label>
-      <QhsePlan vesselId={site.id} selection={selection} onUnavailable={onUnavailable} name={site.name} records={[{ ...values, id: 'report' }]} selectedId="report" onChange={update} />
+      {plan ? plan.controls : <QhsePlan vesselId={site.id} selection={selection} onUnavailable={onUnavailable} name={site.name} records={[{ ...values, id: 'report' }]} selectedId="report" onChange={update} />}
       {error && <p role="alert">{error}</p>}
       <button type="submit" className="sp-button sp-button--primary work-permits-primary">Enregistrer la déclaration</button>
     </fieldset>

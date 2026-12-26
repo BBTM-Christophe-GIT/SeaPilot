@@ -11,6 +11,7 @@ import { crewAccess } from './crew/crewAccess';
 import { fetchHomeVessels, type HomeVessel } from './crew/roster';
 import { useCrewActions } from './crew/useCrewActions';
 import { loadOpenIncidents, type Incident } from './incidents/incidentQueries';
+import { useVesselDay } from './useVesselDay';
 import { activities, allowed, fetchOpenPermits, illustration, layers, visibleActivities, visibleLayers, type Layer, type OpenPermit } from './vesselActivity';
 import './vessels.css';
 
@@ -55,21 +56,25 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
   // The parent keys this component on account, roles and grants, including a change to an empty list.
   const [viewer] = useState(() => ({ roles, personId, moduleKeys }));
   const crewActions = useCrewActions(viewer);
+  const day = useVesselDay();
+  const exerciseYear = day.slice(0, 4);
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [maintenance, setMaintenance] = useState<MaintenanceNotice[]>([]);
   const [retry, setRetry] = useState(0);
   const [selection, select] = useState<Layer[]>([]);
   const [vesselId, open] = useState<number>();
+  const [exercisePerson, setExercisePerson] = useState<number>();
   const grid = useRef<HTMLDivElement>(null);
   const [scrollable, setScrollable] = useState(false);
   useEffect(() => {
     let active = true;
     const run = async () => {
       const deadlines = fetchManagerHomeDashboard(client, new Date(), viewer, { forceRefresh: retry > 0 }).catch(() => null);
-      const processes = fetchProcessPerformance(client, viewer.roles, undefined, viewer.personId, viewer.moduleKeys).catch(() => null);
+      const processes = fetchProcessPerformance(client, viewer.roles, day, viewer.personId, viewer.moduleKeys).catch(() => null);
       const fleet = await fetchHomeVessels(client, viewer);
       if (!active) return;
-      setSnapshot({ fleet, items: [], permits: [], incidents: [], processes: [], missing: [], pending: true });
+      setSnapshot(previous => previous ? { ...previous, fleet, pending: true }
+        : { fleet, items: [], permits: [], incidents: [], processes: [], missing: [], pending: true });
       const ids = fleet.map(vessel => vessel.id);
       const qhse = allowed(viewer, 'workPermits') && ids.length > 0;
       const [permits, incidents, radar, dashboard] = await Promise.all([
@@ -85,7 +90,7 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
       if (active) setSnapshot({ fleet: [], items: [], permits: [], incidents: [], processes: [], missing: ['navires et équipages'] });
     });
     return () => { active = false; };
-  }, [client, viewer, retry]);
+  }, [client, viewer, retry, day]);
 
   const fleet = snapshot?.fleet;
   const vesselIds = fleet?.map(vessel => vessel.id) ?? [];
@@ -106,14 +111,14 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
 
   function updateIncident(incident: Incident) {
     setSnapshot(previous => previous && ({ ...previous,
-      incidents: previous.incidents.map(item => item.id === incident.id ? incident : item) }));
+      incidents: [incident, ...previous.incidents.filter(item => item.id !== incident.id)] }));
   }
   const filters = { available: visibleLayers(viewer), selected: selection, onSelect: select };
   const pending = !!snapshot?.pending;
   const incomplete = !!snapshot?.missing.length;
   const overview = useMemo(() => snapshot?.fleet.map(vessel => ({
-    vessel, all: activities(vessel, viewer, { ...snapshot, maintenance }),
-  })) ?? [], [snapshot, maintenance, viewer]);
+    vessel, all: activities(vessel, viewer, { ...snapshot, maintenance }, exerciseYear),
+  })) ?? [], [snapshot, maintenance, viewer, exerciseYear]);
   const views = overview.map(({ vessel, all }) => ({
     vessel, visible: visibleActivities(all, selection),
   }));
@@ -135,8 +140,8 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
       {views.map(({ vessel, visible }) => {
         const image = illustration(vessel.name);
         const showRoster = vessel.crew.length > 0;
-        const alarms = visible.filter(item => item.tone !== 'info');
-        const permits = selection.includes('permits') ? visible.length - alarms.length : 0;
+        const alarms = visible.filter(item => item.tone !== 'info' && item.layer !== 'emergencyExercises');
+        const permits = selection.includes('permits') ? visible.filter(item => item.layer === 'permits').length : 0;
         return <div key={vessel.id} className="hv-tile">
           <button type="button" className="hv-vessel" onClick={() => open(vessel.id)}
             aria-label={'Ouvrir ' + vessel.name + ' en plein écran, ' + alarms.length + ' alertes' + (permits ? ', ' + permits + ' permis' : '')}>
@@ -154,10 +159,18 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
           {showRoster && <div className="hv-roster" role="group" aria-label={'Équipage de ' + vessel.name}>
             {vessel.crew.map(member => {
               const access = crewAccess(member, viewer);
-              return access.humanResources || access.workingTime
-                ? <button type="button" key={member.personId} title={member.functionLabel} aria-haspopup="menu"
+              const exercises = visible.filter(item => item.layer === 'emergencyExercises' && item.personId === member.personId);
+              return <div key={member.personId} className="hv-duty">
+                {access.humanResources || access.workingTime
+                ? <button type="button" title={member.functionLabel} aria-haspopup="menu"
                     onClick={event => crewActions.showMenu(event.currentTarget, member)}>{member.name}</button>
-                : <span key={member.personId} title={member.functionLabel}>{member.name}</span>;
+                : <span title={member.functionLabel}>{member.name}</span>}
+                {exercises.length > 0 && <button type="button" className={'hv-count is-' + exercises[0].tone}
+                  aria-label={exercises.length + (exercises.length === 1 ? ' alerte' : ' alertes') + ' d’exercices'}
+                  title={'Exercices de ' + member.name} onClick={() => { setExercisePerson(member.personId); open(vessel.id); }}>
+                  <AlertTriangle size={12} />{exercises.length}
+                </button>}
+              </div>;
             })}
           </div>}
         </div>;
@@ -171,11 +184,11 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
       {marad.process.summary}
       <button className="hv-text" type="button" disabled={marad.disabled} onClick={() => void marad.load()}>{marad.label}</button>
     </div>}
-    {selected && createPortal(<AppDialog size="fullscreen" title={selected.vessel.name} icon={<Ship size={21} />} onClose={() => open(undefined)}>
+    {selected && createPortal(<AppDialog size="fullscreen" title={selected.vessel.name} icon={<Ship size={21} />} onClose={() => { open(undefined); setExercisePerson(undefined); }}>
       <Suspense fallback={<p role="status">Ouverture du navire…</p>}>
         <VesselWorkspace client={client} viewer={viewer} vessel={selected.vessel} items={snapshot!.items} activity={selected.visible}
           filters={filters} crewActions={crewActions} onChange={updateIncident} permits={snapshot!.permits.filter(item => item.vessel_id === vesselId)}
-          incomplete={incomplete || pending} />
+          initialPersonId={exercisePerson} incomplete={incomplete || pending} />
       </Suspense>
     </AppDialog>, document.body)}
     {crewActions.overlay}

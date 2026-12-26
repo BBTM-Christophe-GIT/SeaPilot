@@ -1,6 +1,24 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { exteriorOnly, planPoint, shipLoader, type ShipHit, type ShipPin } from './vesselPlans';
-import type { EventLocation, PlanPoint } from './workPermitQueries';
+import type { EventLocation, ExclusionZone, PlanPoint } from './workPermitQueries';
+
+export interface EmbeddedPlan {
+  hit?: ShipHit;
+  controls: ReactNode;
+  zones: ExclusionZone[];
+  drawing: boolean;
+}
+
+/** Reposition a draft from the host scene without resetting text, media or checklist answers. */
+export function usePlacedValues<T extends EventLocation>(initial: () => T, plan?: EmbeddedPlan) {
+  const [values, setValues] = useState(initial);
+  const [previous, setPrevious] = useState(plan?.hit);
+  if (plan && previous !== plan.hit) {
+    setPrevious(plan.hit);
+    setValues({ ...values, ...pointFields(plan.hit) });
+  }
+  return [values, setValues] as const;
+}
 
 export function pointFields(hit?: ShipHit) {
   return {

@@ -1,6 +1,7 @@
 import { BadgeCheck, Clock3, TriangleAlert } from 'lucide-react';
 import { UserAvatar } from '../../../../components/UserAvatar';
 import type { ManagerHomeItem, ManagerHomeViewer } from '../../managerHomeData';
+import type { Activity } from '../vesselActivity';
 import { crewAccess, type OpenCrewAction } from './crewAccess';
 import { crewMemberAlerts, type HomeCrewMember } from './roster';
 import './crew.css';
@@ -11,9 +12,11 @@ interface Props extends ManagerHomeViewer {
   member: HomeCrewMember;
   items: readonly ManagerHomeItem[];
   onOpen: OpenCrewAction;
+  exercises?: Activity[];
+  onExercise?: (exercise: Activity) => void;
 }
 
-export function CrewMemberDetails({ member, items, onOpen, ...viewer }: Props) {
+export function CrewMemberDetails({ member, items, onOpen, exercises = [], onExercise, ...viewer }: Props) {
   const { humanResources: showHr, workingTime: showHours } = crewAccess(member, viewer);
   const alerts = crewMemberAlerts(member, items).filter(item => item.group === 'humanResources' ? showHr : showHours);
   const initials = member.name.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
@@ -37,8 +40,14 @@ export function CrewMemberDetails({ member, items, onOpen, ...viewer }: Props) {
           <BadgeCheck size={17} aria-hidden="true" />Fiche RH
         </button>
       )}
-      {alerts.length > 0 ? (
+      {alerts.length > 0 || exercises.length > 0 ? (
         <ul aria-label="Alertes du marin">
+          {exercises.map(exercise => <li key={exercise.id}>
+            <button type="button" data-tone={exercise.tone} onClick={() => onExercise?.(exercise)}>
+              <TriangleAlert size={16} aria-hidden="true" />
+              <div><strong>{exercise.title}</strong><span>{exercise.detail}</span></div>
+            </button>
+          </li>)}
           {alerts.map(alert => (
             <li key={alert.id}>
               <button type="button" data-tone={alert.queueTone}

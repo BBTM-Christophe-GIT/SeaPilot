@@ -100,13 +100,54 @@ describe('Vessel activity sources', () => {
     expect(rows.some(item => item.layer === 'crew')).toBe(false);
   });
 
-  it('associates a shared exercise with each affected vessel only', () => {
-    const processes = [processWith([{ id: 'ex', to: '/modules/emergencyExercises?person=3', vesselIds: [8, 9] }])];
-    const exercises = (id: number) => activities({ ...ship, id }, armement, { ...signals, processes })
-      .filter(row => row.layer === 'emergencyExercises').map(row => row.to);
-    expect(exercises(8)).toEqual(['/modules/emergencyExercises?person=3&vessel=8']);
-    expect(exercises(9)).toEqual(['/modules/emergencyExercises?person=3&vessel=9']);
-    expect(exercises(10)).toEqual([]);
+  it.each([
+    { viewer: marin, personId: 2 },
+    { viewer: capitaine, personId: 3 },
+    { viewer: armement, personId: 3 },
+  ])('attaches exercises to the current crew member regardless of past vessels for $viewer.roles', ({ viewer, personId }) => {
+    const personal = '/modules/emergencyExercises?person=' + personId;
+    const annual = '/modules/emergencyExercises?year=2026&person=' + personId;
+    const processes = [processWith([
+      { id: 'shared', to: personal, vesselIds: [9, 10] },
+      { id: 'single', to: annual + '&vessel=9', vesselIds: [9] },
+      { id: 'off-board', to: '/modules/emergencyExercises?person=4&vessel=8', vesselIds: [8] },
+      { id: 'unknown', to: '/modules/emergencyExercises?vessel=8', vesselIds: [8] },
+    ])];
+    const exercises = (vessel: HomeVessel, profile = viewer) => activities(vessel, profile, { ...signals, processes }, '2026')
+      .filter(row => row.layer === 'emergencyExercises');
+    const member = ship.crew.find(person => person.personId === personId)!;
+    expect(exercises(ship)).toMatchObject([
+      { personId, to: personal, detail: expect.stringContaining(member.name) },
+      { personId, to: annual, detail: expect.stringContaining(member.name) },
+    ]);
+    expect(exercises({ ...ship, id: 9, crew: ship.crew.filter(member => member.personId !== personId) })).toEqual([]);
+    expect(exercises(ship, { ...viewer, moduleKeys: [] })).toEqual([]);
+    if (personId !== marin.personId) expect(exercises(ship, marin)).toEqual([]);
+  });
+
+  it('resets only exercise alerts by year, including shared tasks with the same monthly ID', () => {
+    const processes = [processWith([
+      { id: 'lsa', to: '/modules/lsa?vessel=8', dueOn: '2025-01-15' },
+      ...['2026', '2027'].map(year => ({
+        id: 'exercise-abandon-3-1', to: '/modules/emergencyExercises?year=' + year + '&person=3',
+        dueOn: year + '-01-31', vesselIds: [8, 9], state: year === '2026' ? 'overdue' as const : 'unplanned' as const,
+      })),
+    ])];
+    const rows = (year: string) => activities(ship, armement, { ...signals, processes }, year);
+    const exercises = (year: string) => visibleActivities(rows(year), ['emergencyExercises']);
+    expect(exercises('2026')).toMatchObject([{ tone: 'danger', detail: expect.stringContaining('31/01/2026') }]);
+    expect(exercises('2027')).toMatchObject([{ tone: 'warning', detail: expect.stringContaining('31/01/2027') }]);
+    expect(exercises('2026')[0].id).not.toBe(exercises('2027')[0].id);
+    expect(exercises('2028')).toEqual([]);
+    expect(rows('2028').map(item => item.id)).toEqual(expect.arrayContaining(['lsa', permit.id, incident.id]));
+  });
+
+  it('never exposes another sailor’s exercises to a Marin on the same watch', () => {
+    const processes = [processWith([2, 3].map(person => ({
+      id: 'fire-' + person, to: '/modules/emergencyExercises?person=' + person + '&vessel=8',
+    })))];
+    const rows = activities(ship, marin, { ...signals, processes }, '2026');
+    expect(visibleActivities(rows, ['crew'])).toMatchObject([{ personId: 2, layer: 'emergencyExercises' }]);
   });
 
   it('prefers explicit IDs, accepts a known vessel alias and rejects unrelated audit, purchase and maintenance rows', () => {

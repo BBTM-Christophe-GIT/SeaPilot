@@ -82,6 +82,21 @@ describe('Plan d’accueil', () => {
     expect(winch.name).toBe('Treuil de pont bâbord');
     expect(chartMarkers(chart, vessel, [fire], ['winch'], '').every(marker => marker.layer === 'winch')).toBe(true);
   });
+  it('groups exercise alerts above the sailor and leaves the exercise book unmarked', async () => {
+    const { chart, vessel } = await fixture('GOURY');
+    const first: Activity = { id: 'exercise-1', layer: 'emergencyExercises', personId: 2, title: 'Évacuation',
+      detail: 'En retard', tone: 'danger', to: '/modules/emergencyExercises?person=2' };
+    const alerts: Activity[] = [first, { ...first, id: 'exercise-2', title: 'Incendie', tone: 'warning' }];
+    const anchor = chart.anchors.get('person-2');
+    expect(markerHits(chart, first)).toEqual([anchor]);
+    expect(chartMarkers(chart, vessel, alerts, [], '')).toMatchObject([
+      { personId: 2, hit: anchor, label: 'Second', alert: first },
+    ]);
+    const filtered = chartMarkers(chart, vessel, alerts, ['emergencyExercises'], '');
+    expect(filtered.filter(pin => pin.alert)).toMatchObject([{ personId: 2, hit: anchor }]);
+    expect(filtered.find(pin => pin.id === 'emergencyExercises')?.alert).toBeUndefined();
+    expect(chartMarkers(chart, vessel, alerts, ['crew'], '', first.id)).toMatchObject([{ hit: anchor }]);
+  });
   it('resolves a LANDEMER extinguisher via LSA and honours a saved position', async () => {
     const { chart, vessel } = await fixture('LANDEMER');
     const item = { id: 45, vessel_id: 1, vessel_name: vessel.name, designation_id: null, title: 'Extincteurs', notes: 'Extincteur machine', model: 'CO₂ 5 kg' } as LsaItem;

@@ -1,15 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ArrowLeft, ArrowUpRight, Bell, Book, BookOpen, ClipboardCheck, Crosshair, FileText, FolderClosed, HeartPulse, LifeBuoy,
   MapPin, Minus, Plus, RotateCcw, Search, Ship, UserRound, Users, Warehouse, Wrench } from 'lucide-react';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useVesselLsaObjects } from '../../lsa/useVesselLsaObjects';
-import { isSeaPilotLocalPreview } from '../../preview/previewMode';
 import { createShipScene } from '../../workPermits/shipScene';
 import { loadPermitLocations } from '../../workPermits/workPermitQueries';
 import { qhseLocationChoices } from '../../workPermits/qhseLocations';
 import { useShipContextMenu } from '../../workPermits/useShipContextMenu';
-import { shipLoader, type ShipHit } from '../../workPermits/vesselPlans';
+import { shipLoader, type ShipHit, type ShipModel } from '../../workPermits/vesselPlans';
 import type { ManagerHomeItem, ManagerHomeViewer } from '../managerHomeData';
 import { CrewMemberDetails, type HomeVessel } from './crew';
 import type { CrewActions } from './crew/useCrewActions';
@@ -17,6 +16,7 @@ import { equipmentSection, type EquipmentSection } from './equipment/equipmentMo
 import { fetchWinchPositions } from './equipment/equipmentQueries';
 import { EquipmentPanel } from './equipment/EquipmentPanel';
 import { IncidentDetail } from './incidents/IncidentDetail';
+import { useVesselDraft } from './incidents/useVesselDraft';
 import type { Incident } from './incidents/incidentQueries';
 import { chartMarkers, markerHits, positionLabels, type Chart, type Marker } from './chartMarkers';
 import { buildOnboardObjects } from './onboardObjects';
@@ -24,6 +24,7 @@ import { searchVessel } from './searchVessel';
 import { ModuleFilters, type Filters } from './VesselCard';
 import { illustration, layers, registerLink, registers, type Activity, type Layer, type OpenPermit, type Register } from './vesselActivity';
 
+const VesselDeclaration = lazy(() => import('./incidents/VesselDeclaration'));
 const icons = { pharmacy: Book, emergencyExercises: BookOpen, medicalLogbook: HeartPulse, procedures: FolderClosed,
   chemicals: Warehouse, certificates: FileText, lsa: LifeBuoy, crew: UserRound, winch: Wrench, machinery: Wrench };
 const sections = { activity: 'Activité', crew: 'Équipage', resources: 'Registres et matériel' };
@@ -41,6 +42,7 @@ interface Props {
   vessel: HomeVessel;
   items: ManagerHomeItem[];
   activity: Activity[];
+  initialPersonId?: number;
   filters: Filters;
   incomplete: boolean;
   onChange: (report: Incident) => void;
@@ -51,34 +53,45 @@ function registerUrl(layer: Register, vessel: HomeVessel) {
   return registerLink('/modules/' + layer + (layer === 'procedures' ? '' : '?vessel=' + vessel.id), vessel);
 }
 
-export default function VesselWorkspace({ client, viewer, vessel, activity, permits, items, filters, crewActions, incomplete, onChange }: Props) {
+export default function VesselWorkspace({ client, viewer, vessel, activity, initialPersonId, permits, items, filters, crewActions, incomplete, onChange }: Props) {
   const navigate = useNavigate();
   const canvas = useRef<HTMLCanvasElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const scroll = useRef<HTMLDivElement>(null);
-  const [chart, setChart] = useState<Chart>();
+  // Keep the camera and WebGL context across midnight unless the actual model changes.
+  const modelKey = JSON.stringify([vessel.name, vessel.crew.map(member => [member.personId, member.functionLabel, member.station])]);
+  const [loaded, setChart] = useState<Chart & { modelKey: string }>();
+  const chart = loaded?.modelKey === modelKey ? loaded : undefined;
   const [failed, setFailed] = useState(false);
   const [level, setLevel] = useState('');
   const [lines, setLines] = useState<Map<number, string> | null>();
   const [revision, refresh] = useState(0);
   const [tab, setTab] = useState<Tab>(() => tabForFilters(filters.selected));
-  const [selection, setSelection] = useState<Selection>();
+  const [requested, setSelection] = useState<Selection | undefined>(initialPersonId ? { person: initialPersonId } : undefined);
   const [closed, setClosed] = useState(false);
   const [limit, setLimit] = useState(35);
   const [query, setQuery] = useState('');
   const [station] = useState(filters.available);
-  const [permitSite, setPermitSite] = useState<number>();
+  const [permitSite, setPermitSite] = useState<ReturnType<typeof qhseLocationChoices>[number]>();
+  const [notice, setNotice] = useState('');
   const permitId = vessel.demoRegisterIds?.workPermits ?? vessel.id;
-  const canDeclare = station.includes('permits') && permitSite === permitId;
+  const site = station.includes('permits') && permitSite?.ids.includes(permitId) ? permitSite : undefined;
+  const editor = useVesselDraft(chart?.decks ?? [], level, changeDeck);
+  const draft = site && editor.draft;
+  const canDeclare = !!site && !draft;
   const context = useShipContextMenu(canDeclare ? draft => {
-    const preview = isSeaPilotLocalPreview(window.location.hostname, window.location.search) ? '&preview=1' : '';
-    void navigate('/modules/workPermits?vessel=' + permitId + preview, { state: { shipDraft: { ...draft, vesselId: permitId } } });
+    setNotice('');
+    editor.reset(draft);
   } : undefined, chart?.scene.hitTest, chart?.decks ?? []);
   const [localPart, locatePart] = useState<string>();
   const lsa = useVesselLsaObjects(vessel.id, vessel.name);
-  const selected = selection && 'activity' in selection ? activity.find(item => item.id === selection.activity) : undefined;
+  const selected = requested && 'activity' in requested ? activity.find(item => item.id === requested.activity) : undefined;
+  const person = requested && 'person' in requested ? vessel.crew.find(member => member.personId === requested.person) : undefined;
+  // Return to the list when the watch or the exercise year changes.
+  const selection = requested && (('activity' in requested && !selected && !closed)
+    || ('person' in requested && !person)
+    || ('group' in requested && !activity.some(item => requested.group.includes(item.id)))) ? undefined : requested;
   const alertMember = selected?.layer === 'crew' && vessel.crew.find(member => member.personId === selected.personId);
-  const person = selection && 'person' in selection ? vessel.crew.find(member => member.personId === selection.person) : undefined;
   const equipment = selection && 'section' in selection ? selection : undefined;
   const visible = (layer: Layer) => station.includes(layer) && (!filters.selected.length || filters.selected.includes(layer));
   const modelNames = [...(chart?.modelNames.keys() || [])];
@@ -88,7 +101,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
     : tab === 'crew' ? ['crew'] : tab === 'resources' ? visibleRegisters : [];
   const grouped = selection && 'group' in selection ? selection.group : undefined;
   const rows = grouped ? activity.filter(item => grouped.includes(item.id)) : search?.results ?? activity;
-  const markers = chart ? chartMarkers(chart, vessel, rows, mapped, level, selected?.id, lsa?.locations, lines ?? undefined, localPart)
+  const markers = draft ? (editor.marker ? [editor.marker] : []) : chart ? chartMarkers(chart, vessel, rows, mapped, level, selected?.id, lsa?.locations, lines ?? undefined, localPart)
     .filter(pin => {
       if (person) return pin.personId === person.personId;
       if (!search || pin.alert) return true;
@@ -98,10 +111,23 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
     }) : [];
 
   function inspect(value?: Selection) {
+    setNotice('');
     locatePart(value && 'section' in value ? value.name : undefined);
     setSelection(value);
     setClosed(false);
     if (scroll.current) scroll.current.scrollTop = 0;
+  }
+  function closeDraft() {
+    editor.reset();
+    canvas.current?.focus({ preventScroll: true });
+  }
+  function saved(message: string, event?: Incident) {
+    closeDraft();
+    if (event) onChange({ ...event, vessel_id: vessel.id });
+    inspect(event ? { activity: event.id } : undefined);
+    setTab('activity');
+    setQuery('');
+    setNotice(message);
   }
   function changeDeck(key: string) {
     setLevel(key);
@@ -140,6 +166,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
     } else navigate(registerUrl(pin.layer as Register, vessel));
   }
   const picked = useEffectEvent((hit: ShipHit) => {
+    if (draft) return editor.pick(hit);
     if (hit.name.startsWith('home/')) {
       const key = hit.name.slice(5);
       if (key.startsWith('person-') && visible('crew')) return inspect({ person: Number(key.slice(7)) });
@@ -155,6 +182,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
     if (section && visible(section)) inspect({ section, name: hit.name });
   });
 
+  const onboard = useEffectEvent((model: ShipModel) => ({ ...buildOnboardObjects(model, vessel, station), level }));
   useEffect(() => {
     const load = shipLoader(vessel.name);
     if (!canvas.current) return;
@@ -164,22 +192,23 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
     const pending = load ? load() : Promise.reject(new Error('Plan indisponible.'));
     void pending.then(model => {
       if (!active) return;
-      const { ship, anchors, modelNames } = buildOnboardObjects(model, vessel, station);
+      const { ship, anchors, modelNames, level } = onboard(model);
       scene = createShipScene(node, { ...model, buildShip: () => ship }, hit => picked(hit), () => {}, positionLabels);
-      setChart({ scene, anchors, modelNames, decks: model.levels });
+      if (level) scene.setLevel(level);
+      setChart({ modelKey, scene, anchors, modelNames, decks: model.levels });
     }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; scene?.dispose(); };
-  }, [station, vessel]);
+  }, [modelKey, vessel.name]);
 
   useEffect(() => {
     if (!station.includes('permits')) return;
     let active = true;
     // Office access to the fleet does not necessarily grant QHSE access to every vessel.
     void loadPermitLocations(client).then(locations => {
-      if (active && qhseLocationChoices(locations).some(site => site.ids.includes(permitId))) setPermitSite(permitId);
+      if (active) setPermitSite(qhseLocationChoices(locations).find(site => site.ids.includes(permitId)));
     }).catch(() => { if (active) setPermitSite(undefined); });
     return () => { active = false; };
-  }, [client, permitId, station]);
+  }, [client, permitId, station, vessel]);
 
   useEffect(() => {
     if (!station.includes('winch')) return;
@@ -192,9 +221,9 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
   useEffect(() => { chart?.scene.setEquipment(lsa?.items || [], false); }, [chart, lsa?.items]);
   useEffect(() => {
     chart?.scene.update(markers.map(pin => ({ ...pin.hit, id: pin.id, label: pin.label })), elements.current,
-      selected?.layer === 'permits' || mapped.includes('permits')
+      draft ? editor.plan.zones : selected?.layer === 'permits' || mapped.includes('permits')
         ? permits.filter(permit => selected ? selected.id === permit.id : !search || rows.some(item => item.id === permit.id))
-          .flatMap(permit => permit.exclusion_zones || []) : [], []);
+          .flatMap(permit => permit.exclusion_zones || []) : [], editor.points ?? []);
   });
 
   function changeFilters(next: Layer[]) {
@@ -206,32 +235,40 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
   const target = selected && chart ? markerHits(chart, selected, lsa?.locations, lines ?? undefined) : [];
   const visibleCrew = search?.people ?? (visible('crew') ? vessel.crew : []);
   const image = illustration(vessel.name);
-  return <div className="hv-workspace">
-    <ModuleFilters {...filters} available={station} onSelect={changeFilters} />
+  return <div className="hv-workspace" onKeyDown={event => {
+    if (event.key === 'Escape' && draft) {
+      event.stopPropagation();
+      if (!editor.busy) closeDraft();
+    }
+  }}>
+    {draft ? <div className="hv-filter hv-placement"><MapPin size={16} />
+      {editor.points ? 'Cliquez sur le pont pour placer les sommets de la zone.'
+        : draft.hit ? 'Cliquez sur la maquette pour déplacer le repère.' : 'Cliquez sur la maquette pour préciser le lieu.'}
+    </div> : <ModuleFilters {...filters} available={station} onSelect={changeFilters} />}
     <div className="hv-split">
-      <section className="hv-scene" aria-label="Plan interactif du navire">
+      <section className="hv-scene" aria-label="Plan interactif du navire" data-placing={!!draft}>
         {failed ? <div className="hv-offline">{image ? <img src={image} alt={vessel.name} /> : <Ship size={54} />}
           <span>Plan interactif indisponible. Les fiches restent accessibles.</span></div> :
-          <canvas ref={canvas} aria-label={'Maquette 3D de ' + vessel.name} {...context.bindings()}
-            tabIndex={canDeclare ? 0 : undefined} title={canDeclare ? 'Clic droit ou Maj + F10 pour déclarer un évènement ou des travaux' : undefined} />}
+          <canvas key={modelKey} ref={canvas} aria-label={'Maquette 3D de ' + vessel.name} {...context.bindings()}
+            tabIndex={site ? 0 : undefined} title={canDeclare ? 'Clic droit ou Maj + F10 pour déclarer un évènement ou des travaux' : undefined} />}
         {!chart && !failed && <p className="hv-wait" role="status">Chargement de la maquette…</p>}
         {chart && <div className="hv-tools">
-          <select aria-label="Pont affiché" value={level} onChange={event => changeDeck(event.target.value)}>
+          <select aria-label="Pont affiché" value={level} disabled={editor.plan.drawing} onChange={event => changeDeck(event.target.value)}>
             <option value="">Navire entier</option>
             {chart.decks.map(deck => <option value={deck.key} key={deck.key}>{deck.label}</option>)}
           </select>
           <button type="button" aria-label="Zoom avant" onClick={() => chart.scene.zoom(.78)}><Plus size={18} /></button>
           <button type="button" aria-label="Zoom arrière" onClick={() => chart.scene.zoom(1.28)}><Minus size={18} /></button>
-          <button type="button" aria-label="Recentrer" onClick={() => changeDeck('')}><RotateCcw size={16} /></button>
+          <button type="button" aria-label="Recentrer" disabled={editor.plan.drawing} onClick={() => changeDeck('')}><RotateCcw size={16} /></button>
         </div>}
         {markers.map((pin, index) => {
           const Icon = icons[pin.layer as keyof typeof icons] || MapPin;
-          const compact = !pin.personId && (pin.alert ? !selected && index >= 4 :
+          const compact = !draft && !pin.personId && (pin.alert ? !selected && index >= 4 :
             !localPart && (search ? index >= 4 : !filters.selected.length || pin.layer === 'machinery'));
           const half = compact ? 16 : Math.min(96, 23 + pin.label.length * 3.5 + (pin.related ? 13 : 0));
           return <div className={'hv-marker layer-' + pin.layer + (pin.alert ? ' is-' + pin.alert.tone : '')}
             key={pin.id} data-half={half} ref={node => { if (node) elements.current.set(pin.id, node); else elements.current.delete(pin.id); }}>
-            <button type="button" title={pin.label} aria-label={pin.label} className={compact ? 'is-icon' : ''} {...context.bindings(pin.hit)}
+            <button type="button" disabled={!!draft} title={pin.label} aria-label={pin.label} className={compact ? 'is-icon' : ''} {...context.bindings(pin.hit)}
               style={{ width: half * 2 }} onClick={event => clickMarker(pin, event.currentTarget)}>
               <Icon size={16} />{!compact && <span>{pin.label}</span>}{!compact && pin.related && <b>×{pin.related.length}</b>}
             </button>
@@ -241,6 +278,10 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
         {chart && <small className="hv-caption">Postes et mobilier indicatifs</small>}
       </section>
       <aside className="hv-panel" aria-label="Détail du navire">
+        {draft && site ? <Suspense fallback={<p role="status">Ouverture du formulaire…</p>}>
+          <VesselDeclaration client={client} site={site} kind={draft.kind} plan={editor.plan} busy={editor.busy}
+            setBusy={editor.setBusy} onCancel={closeDraft} onSaved={saved} />
+        </Suspense> : <>
         {selection ? <button className="hv-text hv-back" type="button" onClick={() => { inspect(); changeDeck(''); }}><ArrowLeft size={16} />Retour au navire</button>
           : <div>
             <label className="hv-search">
@@ -255,8 +296,11 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
             </div>}
           </div>}
         <div className="hv-list" ref={scroll}>
+          {notice && <p className="hv-saved" role="status">{notice}</p>}
           {closed && <p role="status">Déclaration soldée. L’historique reste disponible dans Évènements QHSE.</p>}
-          {person && <CrewMemberDetails member={person} {...viewer} items={items} onOpen={crewActions.open} />}
+          {person && <CrewMemberDetails member={person} {...viewer} items={items} onOpen={crewActions.open}
+            exercises={activity.filter(item => item.layer === 'emergencyExercises' && item.personId === person.personId)}
+            onExercise={showActivity} />}
           {equipment && <EquipmentPanel client={client} vesselId={vessel.id} section={equipment.section} onLocate={part => {
             locatePart(part);
             const deck = chart?.modelNames.get(part);
@@ -319,6 +363,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, perm
             {!search && !visibleRegisters.length && !visible('machinery') && !visible('winch') && <p>Aucun registre pour cette sélection.</p>}
           </>}
         </div>
+        </>}
       </aside>
     </div>
   </div>;
