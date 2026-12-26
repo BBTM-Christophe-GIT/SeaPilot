@@ -1,10 +1,14 @@
 import { LocateFixed, Minus, Plus, Ship } from 'lucide-react';
-import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { SeaOperationDetailedBasemap, DETAILED_BASEMAP_ATTRIBUTION as credit } from '../../../seaOperations/SeaOperationDetailedBasemap';
 import type { SeaPosition } from '../../../seaOperations/seaOperationNavigation';
-import { moveRouteMapViewport, routeMapPositionAt, zoomRouteMapViewport } from '../../../seaOperations/seaOperationRouteMapGeometry';
+import { moveRouteMapViewport, routeMapPositionAt, zoomRouteMapViewport } from '../../../seaOperations/seaOperationMapProjection';
 import { baseLayers, fleetGeometry, fleetLabels, projectPoint, type Frame, type Marker } from './fleetMapModel';
 import { seineCredit, seineSource } from './seine';
+// Share the small week view with the chart chunk. Its forecast hook only runs on selection.
+export { default as FleetWeek } from './FleetWeek';
+
+const WorldLand = lazy(() => import('./WorldLand'));
 
 interface Props {
   markers: Marker[];
@@ -103,7 +107,9 @@ export default function FleetChart({ markers, project, selected, onSelect, frame
       onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}>
       <div ref={scene} className="hv-map-scene">
         <svg width="100%" height="100%" viewBox={'0 0 ' + width + ' ' + height} aria-hidden="true">
-          <path className="hv-map-land" d={layers.land} />
+          {layers.land === null
+            ? <Suspense fallback={null}><WorldLand map={map} /></Suspense>
+            : <path className="hv-map-land" d={layers.land} />}
           <path className="hv-map-france" d={layers.departments} fillRule="evenodd" />
           {detailed && <SeaOperationDetailedBasemap geometry={map} />}
           <path className="hv-map-seine" d={layers.seine} />

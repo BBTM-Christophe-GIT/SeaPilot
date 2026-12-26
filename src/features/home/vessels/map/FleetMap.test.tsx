@@ -5,11 +5,19 @@ import { fetchSeaOperationWaypointWeather } from '../../../seaOperations/seaOper
 import type { VesselFix } from '../../../seaOperations/seaOperationVesselPositions';
 import type { ManagerHomeViewer } from '../../managerHomeData';
 import type { HomeVessel } from '../crew/roster';
+import { useCrewActions } from '../crew/useCrewActions';
 import { useVesselWeather } from '../weather/useVesselWeather';
 import FleetMap from './FleetMap';
 import { currentPoint, useFleetPositions } from './useFleetPositions';
 
-vi.mock('./fleetProjects', () => ({ fetchFleetProjects: async () => new Map([[1, 'P144']]) }));
+vi.mock('./fleetProjects', () => ({ fetchFleetSchedule: async () => new Map([[1, Array.from({ length: 7 }, (_, i) => ({
+  date: new Date(Date.UTC(2026, 11, 26 + i)).toISOString().slice(0, 10),
+  projects: i < 5 ? [{ code: 'P144', name: 'Parc éolien', position: { latitude: 50.149727, longitude: 1.128467 } }] : [],
+}))]]) }));
+vi.mock('./fleetForecast', () => ({
+  useFleetForecast: () => ({ status: 'ready', byDate: new Map([[day,
+    { date: day, time: '2026-12-26T11:00:00Z', symbol: 'cloudy', windKnots: 12, temperature: 9 }]]) }),
+}));
 vi.mock('../../../seaOperations/seaOperationWeatherQueries', () => ({
   fetchSeaOperationWaypointWeather: vi.fn(async () => ({ wind: { speedKnots: 8 } })),
 }));
@@ -26,6 +34,9 @@ function example(conflict = false) {
   let fix = original;
   const rpc = vi.fn(async (name: string, args: Record<string, number | null>) => {
     if (name === 'sea_operation_vessel_positions') return { data: [fix] };
+    if (name === 'sea_operation_latest_route') return { data: [
+      { vessel_id: 1, latitude: 50.08, longitude: 1.15, point_number: '3', eta: '2025-01-05T05:30' },
+    ] };
     if (name === 'sea_operation_save_vessel_position') {
       if (conflict) {
         fix = observed;
@@ -41,10 +52,12 @@ function example(conflict = false) {
 
 function Fixture({ client, viewer }: { client: SupabaseClient; viewer: ManagerHomeViewer }) {
   const positions = useFleetPositions(client, [ship, other], viewer, true, day);
+  const crewActions = useCrewActions(viewer);
   const weather = useVesselWeather(client, ship, viewer, true, positions.locate(ship));
   return <>
     <output aria-label="Météo">{weather.position?.source} {weather.status}</output>
-    <FleetMap positions={positions} client={client} day={day} />
+    <FleetMap positions={positions} client={client} day={day} viewer={viewer} crewActions={crewActions} preview />
+    {crewActions.overlay}
   </>;
 }
 
@@ -77,7 +90,8 @@ it.each(['capitaine', 'marin'] as const)('limite la carte au navire affecté au 
   expect(watch.getByText('Lou TEST')).toBeVisible();
   setPoint();
   fireEvent.click(button('Annuler'));
-  expect(rpc).toHaveBeenCalledOnce();
+  expect(rpc).toHaveBeenCalledWith('sea_operation_latest_route', { p_vessel_id: 1 });
+  expect(rpc.mock.calls.some(([name]) => name === 'sea_operation_save_vessel_position')).toBe(false);
   expect(weather).toHaveBeenCalledOnce();
   setPoint();
   fireEvent.click(button('Enregistrer'));
@@ -104,4 +118,52 @@ it('relit la dernière position au lieu de remplacer un relevé concurrent', asy
   expect(await screen.findByText(/Position modifiée entre-temps/)).toBeVisible();
   await waitFor(() => expect(screen.getByLabelText('Météo')).toHaveTextContent('manual ready'));
   expect(vi.mocked(fetchSeaOperationWaypointWeather).mock.calls.at(-1)?.[1]).toMatchObject({ longitude: 0 });
+});
+
+it('ouvre le même menu que la 3D seulement sur les noms accessibles et conserve la bordée', async () => {
+  const { client } = example();
+  render(<Fixture client={client} viewer={{ roles: ['marin'], personId: 2,
+    moduleKeys: ['seaOperations', 'humanResources', 'workingTime'] }} />);
+  await open();
+  expect(screen.queryByRole('button', { name: 'Camille TEST' })).toBeNull();
+  fireEvent.click(button('Lou TEST'));
+  expect(screen.getByRole('menuitem', { name: 'Fiche RH' })).toBeVisible();
+  const item = screen.getByRole('menuitem', { name: 'Suivi du temps de travail' });
+  fireEvent.keyDown(item, { key: 'Escape' });
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(button('Lou TEST')).toHaveFocus();
+  expect(screen.getByText('Camille TEST')).toBeVisible();
+});
+
+it('affiche la semaine au clic, puis propose le dernier GO et actualise la météo après confirmation', async () => {
+  const { client, rpc } = example();
+  const weather = vi.mocked(fetchSeaOperationWaypointWeather);
+  weather.mockClear();
+  render(<Fixture client={client} viewer={{ roles: ['capitaine'], personId: 1 }} />);
+  await open();
+  const week = within(await screen.findByRole('region', { name: 'Planning sur 7 jours' }));
+  const dates = week.getAllByRole('button');
+  expect(dates).toHaveLength(7);
+  expect(dates[0]).toHaveAccessibleName(/26 déc.*Parc éolien.*Nuageux.*12 nd/);
+  fireEvent.click(dates[6]);
+  expect(week.getByText('Prévision indisponible')).toBeVisible();
+  expect(rpc).toHaveBeenCalledOnce();
+  fireEvent.click(button('Repositionner'));
+  expect(await screen.findByText(/Point prévu n° 3/)).toBeVisible();
+  expect(screen.getByLabelText('Latitude')).toHaveValue('50.080000');
+  expect(screen.getByLabelText('Longitude')).toHaveValue('1.150000');
+  expect(weather).toHaveBeenCalledOnce();
+  fireEvent.click(button('Enregistrer'));
+  await waitFor(() => expect(weather.mock.calls.at(-1)?.[1]).toMatchObject({ latitude: 50.08, longitude: 1.15 }));
+});
+
+it('conserve les coordonnées déjà modifiées pendant la recherche du dernier GO', async () => {
+  const { client } = example();
+  render(<Fixture client={client} viewer={{ roles: ['capitaine'], personId: 1 }} />);
+  await open();
+  setPoint();
+  const restore = await screen.findByRole('button', { name: 'Reprendre le point prévu' });
+  expect(screen.getByLabelText('Latitude')).toHaveValue('49,42');
+  fireEvent.click(restore);
+  expect(screen.getByLabelText('Latitude')).toHaveValue('50.080000');
 });

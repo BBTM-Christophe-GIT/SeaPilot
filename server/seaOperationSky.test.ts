@@ -109,3 +109,72 @@ describe('Conditions du ciel sur la maquette', () => {
     expect((await handler(request(point, ''))).status).toBe(502);
   });
 });
+
+describe('Semaine du planning de la flotte', () => {
+  const days = Array.from({ length: 7 }, (_, i) => ({ date: new Date(now + i * 86400_000).toISOString().slice(0, 10),
+    latitude: point.latitude, longitude: point.longitude }));
+  const body = { transit: point.transit, days };
+  const metWeek = () => Response.json({ properties: {
+    meta: { units: { wind_speed: 'm/s', wind_from_direction: 'degrees', air_temperature: 'celsius' } },
+    timeseries: [symbol(10, 'cloudy'), ...days.map(({ date }, i) => ({
+      time: date + (i === 0 ? 'T11:00:00Z' : 'T12:00:00Z'),
+      data: { instant: { details: { wind_speed: i, wind_from_direction: 0, air_temperature: -2 + i } },
+        [i === 0 ? 'next_1_hours' : 'next_6_hours']: { summary: { symbol_code: 'fair_day' } } },
+    }))],
+  } });
+
+  it('réutilise le ciel de la vignette sur les sept jours, sans nouveau fichier météo marine', async () => {
+    const { handler, fetcher, meteoFrance, authorize } = fixture();
+    fetcher.mockImplementation(async () => metWeek());
+    await handler(request());
+    const response = await handler(request(body, '?week=1'));
+    expect(response.ok).toBe(true);
+    const { results } = await response.json();
+    expect(results).toHaveLength(7);
+    expect(results[0]).toEqual({ date: '2026-12-26', time: '2026-12-26T11:00:00Z', symbol: 'fair_day',
+      temperature: -2, direction: 0, windKnots: 0 });
+    expect(results[6]).toMatchObject({ date: '2027-01-01', symbol: 'fair_day', windKnots: expect.closeTo(11.66, 2) });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(authorize).toHaveBeenCalledTimes(2);
+    expect(authorize).toHaveBeenLastCalledWith('', point.transit);
+    expect(meteoFrance).toHaveBeenCalledOnce();
+    authorize.mockRejectedValueOnce(new Error('Revoked'));
+    expect((await handler(request(body, '?week=1'))).ok).toBe(false);
+  });
+
+  it('garde les jours couverts quand une autre position de mission est indisponible', async () => {
+    const { handler, fetcher, meteoFrance } = fixture(true);
+    fetcher.mockImplementation(async url => String(url).includes('lat=48.24') ? new Response(null, { status: 503 }) : metWeek());
+    const points = days.map((p, i) => i <= 3 ? p : { ...p, latitude: 48.244 });
+    const response = await handler(request({ ...body, days: points }, '?week=1&preview=1', ''));
+    expect((await response.json()).results).toHaveLength(4);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(meteoFrance).not.toHaveBeenCalled();
+  });
+
+  it('limite les coordonnées et dates à la semaine de Paris dans le contexte autorisé du jour', async () => {
+    const { handler, fetcher, authorize } = fixture();
+    expect((await handler(request(body, '?week=1&preview=1', ''))).status).toBe(401);
+    for (const payload of [point, { ...body, transit: { ...body.transit, date: '2026-12-25' } },
+      { ...body, days: [] }, { ...body, days: [...days, days[0]] }, { ...body, days: [days[0], days[0]] },
+      ...[{ date: '2027-01-02' }, { date: '2026-12-25' }, { latitude: null }, { longitude: 181 }].map(patch =>
+        ({ ...body, days: [{ ...days[0], ...patch }] }))]) {
+      expect((await handler(request(payload, '?week=1'))).status).toBe(400);
+    }
+    expect(authorize).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('reste sur la date locale après le passage à l’heure d’été et ignore les mauvaises unités', async () => {
+    const late = Date.parse('2026-03-29T21:21:00Z');
+    const samples = ['2026-03-29T10:00:00Z', '2026-03-29T21:00:00Z', '2026-03-29T22:00:00Z', '2026-03-30T12:00:00Z'];
+    const read = createSkyReader(async () => Response.json({ properties: { meta: { units: { wind_speed: 'km/h' } },
+      timeseries: samples.map(time => ({ time, data: { next_6_hours: { summary: { symbol_code: 'rain' } },
+        instant: { details: { wind_speed: 4 } } } })) } }));
+    const result = await read.week(['2026-03-29', '2026-03-30'].map(date => ({ date, latitude: 49, longitude: 0 })),
+      late, new AbortController().signal);
+    expect(result.map(r => r.time)).toEqual([samples[1], samples[3]]);
+    expect(result[0].windKnots).toBeNull();
+    expect(await read(49, 0, late)).toBeUndefined();
+  });
+});

@@ -3,7 +3,7 @@ import { missingSeaForecast, isSeaOperationTransitRequestContext, loadSeaOperati
   SEA_METEO_FRANCE_SOURCE_URL, seaOperationEtaUtc,
   validateSeaOperationWeatherInput, type SeaOperationTransitRequestContext, type SeaOperationWaypointWeather } from '../src/features/seaOperations/seaOperationWeatherModel.js';
 import { loadMeteoFranceForecast, loadMeteoFranceForecasts } from '../server/seaOperationMeteoFrance.js';
-import { createSkyReader } from '../server/seaOperationSky.js';
+import { createSkyReader, parseSkyWeek } from '../server/seaOperationSky.js';
 
 type Json = Record<string, unknown>;
 interface Backend { user: () => Promise<string | null>; authorize: (projectId: string, transit?: SeaOperationTransitRequestContext) => Promise<void> }
@@ -28,7 +28,7 @@ function parseRequest(text: string) {
   if (new Set(points.map(point => point.pointId)).size !== points.length || points.some(point =>
     point.projectId !== first.projectId || !sameSeaOperationTransitContext(point.transit, first.transit) || seaWeatherHour(point.eta) !== hour))
     throw new WeatherError(400, 'WEATHER_INVALID_REQUEST');
-  return { batch, points };
+  return { batch, points, transit: first.transit, projectId: first.projectId };
 }
 
 /** Per-instance limits bound cost; no caller may supply provider hosts or API credentials. */
@@ -53,32 +53,35 @@ export function createSeaOperationWeatherGateway(deps: Dependencies) {
       const text = await request.text();
       if (text.length > 65536) throw new WeatherError(413, 'WEATHER_INVALID_REQUEST');
       let parsed;
-      try { parsed = parseRequest(text); } catch (error) {
+      try {
+        parsed = new URL(request.url).searchParams.get('week') === '1' ? parseSkyWeek(JSON.parse(text), now()) : parseRequest(text);
+      } catch (error) {
         if (error instanceof WeatherError) throw error;
         throw new WeatherError(400, 'WEATHER_INVALID_REQUEST');
       }
-      const { points, batch } = parsed;
-      const point = points[0];
       let userId = 'public-preview';
       if (!demo) {
         const backend = deps.backend(jwt!);
         const actorId = await backend.user();
         if (!actorId) throw new WeatherError(401, 'WEATHER_AUTHENTICATION_REQUIRED');
         userId = actorId;
-        if (point.transit) await backend.authorize('', point.transit);
-        else await backend.authorize(point.projectId);
+        if (parsed.transit) await backend.authorize('', parsed.transit);
+        else await backend.authorize(parsed.projectId);
       }
       const provider = deps.getEnv('SEA_OPERATION_WEATHER_PROVIDER') || 'meteo-france';
       const key = deps.getEnv('OPEN_METEO_API_KEY')?.trim();
       if (!['meteo-france', 'open-meteo'].includes(provider) || provider === 'open-meteo' && !key) throw new WeatherError(503, 'WEATHER_NOT_CONFIGURED');
       // Commercial requests stay individually metered. The client resumes using the single-point endpoint.
-      if (batch && provider === 'open-meteo') throw new WeatherError(422, 'WEATHER_SINGLE_ONLY');
+      if ('batch' in parsed && parsed.batch && provider === 'open-meteo') throw new WeatherError(422, 'WEATHER_SINGLE_ONLY');
       for (const [id, entry] of users) if (entry.expires <= now()) users.delete(id);
       const rate = users.get(userId) ?? { expires: now() + 60_000, count: 0 };
       if (rate.count++ >= 30) return Response.json({ error: 'WEATHER_RATE_LIMIT' }, { status: 429,
         headers: { ...HEADERS, 'Retry-After': String(Math.max(1, Math.ceil((rate.expires - now()) / 1000))) } });
       users.set(userId, rate);
       if (users.size > 512) users.delete(users.keys().next().value!);
+      if ('days' in parsed) return response({ results: await readSky.week(parsed.days, now(), request.signal) });
+      const { points, batch } = parsed;
+      const point = points[0];
       for (const [id, entry] of cache) if (entry.expires <= now()) cache.delete(id);
       const results: SeaOperationWaypointWeather[] = [];
       const missing = points.flatMap((item, index) => {

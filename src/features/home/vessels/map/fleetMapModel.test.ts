@@ -10,6 +10,12 @@ const fleet = [
   { id: 5, name: 'HIRONDELLE DE LA MANCHE', latitude: 49.277, longitude: -0.25 },
 ];
 
+it('utilise le fond régional pour la Manche et réserve le fond mondial aux vues hors couverture', () => {
+  const local = fleetGeometry(880, 440, 'fleet', fleet);
+  expect(baseLayers(local).land).toMatch(/^M/);
+  expect(baseLayers(fleetGeometry(880, 440, { centerLatitude: 30, centerLongitude: -80, longitudeSpan: 5 }, [])).land).toBeNull();
+});
+
 it.each([[364, 370], [1126, 472]])('cadre la flotte et sépare les étiquettes à quai en %i × %i', (width, height) => {
   for (const frame of ['fleet', 'france'] as const) {
     const map = fleetGeometry(width, height, frame, fleet);

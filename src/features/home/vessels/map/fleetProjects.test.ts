@@ -1,55 +1,66 @@
 import { createClient } from '@supabase/supabase-js';
 import { expect, it } from 'vitest';
-import { fetchFleetProjects } from './fleetProjects';
+import { fetchFleetSchedule } from './fleetProjects';
 
 const day = '2026-12-26';
 const project = {
-  label: 'P144 - Parc éolien de Dieppe – Le Tréport', starts_on: day, ends_on: '2026-12-31',
-  vessels: [{ id: 1 }, { id: 2 }, { id: 3 }],
+  vessel_id: 1, day, project_code: 'P144', project_name: 'P144 - Parc éolien de Dieppe – Le Tréport',
+  latitude: 50.149727, longitude: 1.128467,
 };
 
 function fixture(rows: unknown[], status = 200) {
-  const requests: URL[] = [];
+  const requests: { endpoint: string; args: unknown }[] = [];
   const client = createClient('https://example.test', 'local-fixture', {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { fetch: async url => {
-      requests.push(new URL(String(url)));
+    global: { fetch: async (url, init) => {
+      requests.push({ endpoint: new URL(String(url)).pathname, args: JSON.parse(String(init?.body)) });
       return Response.json(status === 200 ? rows : { message: 'Accès refusé' }, { status });
     } },
   });
   return { client, requests };
 }
 
-it('requests only today’s itinerary fields once for the whole roster, preferring the latest start on a changeover day', async () => {
+it('uses one fleet request for labels and seven days, keeping the latest start first on a changeover day', async () => {
   const { client, requests } = fixture([
-    project,
-    { ...project, label: 'P140 — Rotation précédente', starts_on: '2026-12-01', ends_on: day, vessels: [{ id: 1 }, { id: 4 }] },
-    { ...project, label: ' Assistance portuaire ', vessels: [{ id: 5 }] },
+    project, project,
+    { ...project, project_code: 'P140', project_name: 'P140 — Rotation précédente', latitude: null, longitude: null },
+    { ...project, day: '2027-01-01', vessel_id: 3, project_code: '', project_name: ' Assistance portuaire ', longitude: 0 },
   ]);
-  expect(await fetchFleetProjects(client, [1, 3, 4, 5], day)).toEqual(new Map([
-    [1, 'P144'], [3, 'P144'], [4, 'P140'], [5, 'Assistance portuaire'],
-  ]));
-  expect(requests.map(url => url.pathname)).toEqual(['/rest/v1/rpc/port_call_projects']);
-  expect(Object.fromEntries(requests[0].searchParams)).toEqual({
-    select: 'label,starts_on,ends_on,vessels', starts_on: 'lte.' + day, ends_on: 'gte.' + day,
-    order: 'starts_on.desc,id.desc',
-  });
+  const result = await fetchFleetSchedule(client, [1, 3, 1], day);
+  expect(requests).toEqual([{ endpoint: '/rest/v1/rpc/home_vessel_schedule', args: { p_vessel_ids: [1, 3] } }]);
+  expect(result.get(1)?.map(d => d.date)).toEqual([
+    '2026-12-26', '2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01',
+  ]);
+  expect(result.get(1)?.[0].projects).toEqual([
+    { code: 'P144', name: 'Parc éolien de Dieppe – Le Tréport', position: { latitude: 50.149727, longitude: 1.128467 } },
+    { code: 'P140', name: 'Rotation précédente' },
+  ]);
+  expect(result.get(3)?.[0].projects).toEqual([]);
+  expect(result.get(3)?.[6].projects).toEqual([
+    { code: '', name: 'Assistance portuaire', position: { latitude: project.latitude, longitude: 0 } },
+  ]);
 });
 
-it('keeps only the visible watch and current projects in a published itinerary', async () => {
+it('keeps only the visible watch and the requested week, and rejects incomplete geographic pairs', async () => {
   const { client } = fixture([
-    { ...project, label: 'P100', starts_on: '2026-12-27' },
-    { ...project, label: 'P101', starts_on: '2026-12-01', ends_on: '2026-12-25' },
-    { ...project, label: '   ' },
-    project,
+    { ...project, day: '2026-12-25' }, { ...project, day: '2027-01-02' }, { ...project, vessel_id: 3 },
+    { ...project, project_code: '', project_name: '   ' },
+    { ...project, project_code: '', project_name: 'p144 — Chantier', latitude: null },
+    { ...project, project_code: 'P142', project_name: 'P142', longitude: 181 },
   ]);
-  expect(await fetchFleetProjects(client, [2], day)).toEqual(new Map([[2, 'P144']]));
+  const result = await fetchFleetSchedule(client, [1], day);
+  expect(result.size).toBe(1);
+  expect(result.get(1)?.flatMap(d => d.projects)).toEqual([
+    { code: 'P144', name: 'Chantier' }, { code: 'P142', name: 'P142' },
+  ]);
 });
 
-it('separates an empty roster, an unassigned vessel and a denied read', async () => {
+it('separates an empty roster, an unassigned week and a denied read', async () => {
   const { client, requests } = fixture([]);
-  expect(await fetchFleetProjects(client, [], day)).toEqual(new Map());
+  expect(await fetchFleetSchedule(client, [], day)).toEqual(new Map());
   expect(requests).toHaveLength(0);
-  expect(await fetchFleetProjects(client, [1], day)).toEqual(new Map());
-  await expect(fetchFleetProjects(fixture([], 403).client, [1], day)).rejects.toThrow('Projets du planning indisponibles.');
+  const schedule = await fetchFleetSchedule(client, [1], day);
+  expect(schedule.get(1)).toHaveLength(7);
+  expect(schedule.get(1)?.every(d => d.projects.length === 0)).toBe(true);
+  await expect(fetchFleetSchedule(fixture([], 403).client, [1], day)).rejects.toThrow('Projets du planning indisponibles.');
 });

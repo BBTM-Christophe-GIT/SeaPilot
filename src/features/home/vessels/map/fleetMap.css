@@ -59,8 +59,8 @@
 .hv-map-missing button { font-size: .73rem; border: 1px solid var(--sp-border); }
 .hv-map-missing button:hover, .hv-map-missing button[aria-pressed=true], .hv-map-title button:hover { color: var(--sp-primary); background: var(--sp-primary-soft); }
 .hv-map-panel {
-  width: 290px; border-left: 1px solid var(--sp-border); padding: 16px;
-  display: flex; flex-direction: column; gap: 16px; overflow-wrap: anywhere;
+  width: clamp(350px, 40cqw, 448px); min-width: 0; border-left: 1px solid var(--sp-border); padding: 16px;
+  display: flex; flex-direction: column; gap: 12px; overflow-wrap: anywhere;
 }
 .hv-map-title { justify-content: space-between; font-size: .95rem; }
 .hv-map-title button { display: grid; place-items: center; background: var(--sp-canvas); }
@@ -68,7 +68,17 @@
 .hv-map-panel p, .hv-watch h3, .hv-watch ul { margin: 0; }
 .hv-watch h3 { font-size: .86rem; margin-bottom: 8px; }
 .hv-watch ul { list-style: none; padding: 0; }
-.hv-watch li { border-top: 1px solid var(--sp-border); padding: 7px 0; }
+.hv-watch li {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--sp-border);
+  min-height: 34px; font-size: .79rem;
+}
+.hv-watch li > span { font-weight: 600; }
+.hv-watch li small { text-align: right; }
+.hv-watch li button {
+  margin: 0; padding: 7px 0; border: 0; background: transparent; color: var(--sp-primary);
+  font: 600 .79rem var(--sp-font); text-align: left; cursor: pointer;
+}
+.hv-watch li button:hover { text-decoration: underline; }
 .hv-map-point, .hv-map-edit, .hv-map-edit label { display: grid; gap: 10px; }
 .hv-map-point { margin-top: auto; font-size: .8rem; }
 .hv-map-edit label { font-size: .8rem; font-weight: 550; gap: 3px; }
@@ -79,6 +89,8 @@
 .hv-map-edit > div { flex-wrap: wrap; }
 .hv-map-edit > div button { flex: 1; }
 .hv-map-panel .hv-text { justify-self: start; padding: 6px 0; }
+.hv-map-edit .hv-last-operation { display: grid; gap: 3px; padding: 10px 12px;
+  background: var(--sp-primary-soft); border-radius: var(--sp-control-radius); }
 @container (max-width: 750px) {
   .hv-map-layout { flex-direction: column; }
   .hv-map-panel { width: auto; border: 0; border-top: 1px solid var(--sp-border); padding: 12px; gap: 10px; }
