@@ -16,14 +16,12 @@ interface Props {
   selected?: number;
   onSelect: (id: number) => void;
   frame: Frame;
-  aisOnly?: boolean;
-  onToggleAis?: () => void;
   onFrame: (frame: Frame) => void;
   draft: SeaPosition | null;
   onPlace?: (point: SeaPosition) => void;
 }
 
-export default function FleetChart({ markers, project, selected, onSelect, frame, onFrame, draft, onPlace, aisOnly, onToggleAis }: Props) {
+export default function FleetChart({ markers, project, selected, onSelect, frame, onFrame, draft, onPlace }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const scene = useRef<HTMLDivElement>(null);
   const dragging = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -70,8 +68,6 @@ export default function FleetChart({ markers, project, selected, onSelect, frame
         <button type="button" aria-pressed={frame === 'fleet'} onClick={() => onFrame('fleet')}><LocateFixed size={15}/>Flotte</button>
         <button type="button" aria-pressed={frame === 'france'} onClick={() => onFrame('france')}>France</button>
       </div>
-      <button type="button" aria-pressed={!!aisOnly} className="hv-ais-toggle" disabled={!onToggleAis}
-        aria-label="Derniers signaux AIS" title="Afficher uniquement les navires avec une position AIS" onClick={onToggleAis}>AIS</button>
       {selectedShip && <button type="button" aria-label={'Centrer sur ' + selectedShip.name} title={'Centrer sur ' + selectedShip.name}
         onClick={() => onFrame({ centerLatitude: selectedShip.latitude, centerLongitude: selectedShip.longitude, longitudeSpan: .25 })}>
         <Ship size={16} /><span>Centrer</span>
@@ -137,13 +133,13 @@ export default function FleetChart({ markers, project, selected, onSelect, frame
         </svg>
         {labels.map(({ ship, box }) => <button type="button" className="hv-map-label" key={ship.id}
           aria-label={ship.name + ' · ' + project(ship.id)} aria-pressed={ship.id === selected}
-          aria-description={ship.signal && (ship.signal.fresh ? 'Signal AIS' : 'Ancien signal AIS') + ' du ' + ship.signal.label}
+          aria-description={ship.signal && (ship.signal.fresh ? 'Signal ' : 'Ancien signal ') + ship.signal.kind + ' du ' + ship.signal.label}
           data-older={ship.signal && !ship.signal.fresh}
           data-vessel={ship.id} disabled={!!onPlace}
           style={{ left: box.x, top: box.y, width: box.width, height: box.height }}
           onClick={() => onSelect(ship.id)}>
           <Ship size={17} /><span><strong>{ship.name}</strong><small>
-            {ship.signal && (ship.signal.fresh ? 'AIS · ' : 'AIS ancien · ' + ship.signal.date + ' · ')}{project(ship.id)}
+            {ship.signal && ship.signal.kind + (ship.signal.fresh ? ' · ' : ' ancien · ' + ship.signal.date + ' · ')}{project(ship.id)}
           </small></span>
         </button>)}
         {!onPlace && labels.map(({ ship }) => <button key={ship.id} type="button" tabIndex={-1}
@@ -158,8 +154,8 @@ export default function FleetChart({ markers, project, selected, onSelect, frame
         <a href={credit.schemaUrl} target="_blank" rel="noreferrer">{credit.schema}</a>
         <a href={credit.dataUrl} target="_blank" rel="noreferrer">© {credit.data}</a></>}
     </div>
-    {(aisOnly || markers.some(m => m.signal)) && <div className="hv-map-credit hv-ais-credit">
-      Dernier signal AIS connu · Mention « ancien » à partir de 30 min.
+    {markers.some(m => m.signal) && <div className="hv-map-credit hv-ais-credit">
+      Dernier signal connu · Mention « ancien » à partir de 30 min.
       {markers.some(m => m.signal?.provider === 'Shiptrail') && <a href="https://shiptrail.io/" target="_blank" rel="noreferrer">Shiptrail</a>}
       {markers.some(m => m.signal?.provider === 'VesselFinder') && <a href="https://www.vesselfinder.com/" target="_blank" rel="noreferrer">VesselFinder</a>}
       <span>Ne pas utiliser pour naviguer ou prendre une décision de sécurité.</span>

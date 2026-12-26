@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { VesselFix } from '../../../seaOperations/seaOperationVesselPositions';
-import { vesselSignal } from './fleetSignals';
+import { marineTrafficUrl, vesselSignal } from './fleetSignals';
 
 const now = Date.parse('2026-12-26T14:00:00Z');
 const fix: VesselFix = { vessel_id: 1, latitude: null, longitude: null, version: 0, can_edit: true, changed_at: null,
@@ -19,4 +19,25 @@ it('ne construit aucun lien ni repère avec une observation incohérente', () =>
     { ais_observed_at: '1970-01-01T00:00:00Z' }, { ais_observed_at: '???' }, { ais_mmsi: '../x' }, { ais_provider: null }]) {
     expect(vesselSignal({ ...fix, ...invalid }, now)).toBeUndefined();
   }
+});
+
+it('compare les heures de mesure GPS et AIS et rejette un GPS invalide sans perdre le signal radio', () => {
+  const gps = { gps_latitude: 50, gps_longitude: 0.4, gps_observed_at: '2026-12-26T13:59:00Z' };
+  expect(vesselSignal({ ...fix, ...gps }, now)).toMatchObject({
+    kind: 'GPS', latitude: 50, longitude: 0.4, fresh: true, aisLabel: expect.stringContaining('14:40'),
+  });
+  expect(vesselSignal({ ...fix, ...gps, ais_mmsi: null }, now + 31 * 60_000))
+    .toMatchObject({ kind: 'GPS', fresh: false, aisLabel: undefined });
+  for (const invalid of [{ gps_observed_at: '2026-12-26T13:39:00Z' }, { gps_observed_at: '2026-12-26T14:10:00Z' },
+    { gps_latitude: 92 }, { gps_latitude: 0, gps_longitude: 0 }, { gps_observed_at: fix.ais_observed_at }]) {
+    expect(vesselSignal({ ...fix, ...gps, ...invalid }, now)).toMatchObject({ kind: 'AIS', latitude: 49 });
+  }
+});
+
+it('ouvre la carte MarineTraffic du bon MMSI et ignore les identifiants invalides', () => {
+  expect(marineTrafficUrl('228467700')).toContain('/shipid:402837/');
+  expect(marineTrafficUrl('227485930')).toContain('/shipid:4927515/');
+  expect(marineTrafficUrl('228505800')).toContain('/shipid:190052/');
+  expect(marineTrafficUrl('228000001')).toContain('/mmsi:228000001');
+  expect(marineTrafficUrl('228505800?')).toBeUndefined();
 });

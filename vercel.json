@@ -6,6 +6,7 @@
   "functions": {
     "api/documents.ts": { "regions": ["cdg1"] },
     "api/fleet-ais.ts": { "regions": ["cdg1"], "maxDuration": 45 },
+    "api/fleet-gps.ts": { "regions": ["cdg1"], "maxDuration": 10 },
     "api/marad-collection.ts": { "regions": ["cdg1"], "maxDuration": 280 },
     "api/planning-document-signature.ts": { "regions": ["cdg1"] },
     "api/regulatory-pdf.ts": { "regions": ["cdg1"], "maxDuration": 35 },

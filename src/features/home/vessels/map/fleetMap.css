@@ -15,7 +15,7 @@
   background: var(--sp-surface); color: var(--sp-primary); box-shadow: var(--sp-segment-shadow);
 }
 .hv-map button:disabled:not(.hv-map-label) { opacity: .5; cursor: default; }
-.hv-map :is(button,input,a):focus-visible, .hv-map-plane:focus-visible {
+.hv-map :is(button,input,a,summary):focus-visible, .hv-map-plane:focus-visible {
   outline: 2px solid var(--sp-focus); outline-offset: 1px;
 }
 .hv-map-plane {
@@ -81,8 +81,6 @@
 .hv-watch li button:hover { text-decoration: underline; }
 .hv-map-point, .hv-map-edit, .hv-map-edit label { display: grid; gap: 10px; }
 .hv-map-point { margin-top: auto; font-size: .8rem; }
-.hv-map-tools .hv-ais-toggle { border: 1px solid var(--sp-border); }
-.hv-map-tools .hv-ais-toggle[aria-pressed=true] { color: var(--sp-primary); background: var(--sp-primary-soft); border-color: currentColor; }
 .hv-map-label[data-older=true] { border-style: dashed; }
 .hv-map-label[data-older=true][aria-pressed=false] small { color: var(--sp-warning); }
 .hv-ais-credit { padding-top: 0; }
@@ -97,6 +95,12 @@
 .hv-map-edit > div { flex-wrap: wrap; }
 .hv-map-edit > div button { flex: 1; }
 .hv-map-panel .hv-text { justify-self: start; padding: 6px 0; }
+.hv-gps-setup { min-width: 0; border-top: 1px solid var(--sp-border); }
+.hv-gps-setup summary { padding: 10px 0; cursor: pointer; font-weight: 550; }
+.hv-gps-body { display: grid; gap: 8px; min-width: 0; }
+.hv-gps-body a { color: var(--sp-primary); text-underline-offset: 2px; }
+.hv-gps-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hv-gps-key { padding: 8px; background: var(--sp-canvas); border-radius: var(--sp-control-radius); overflow-wrap: anywhere; user-select: all; }
 .hv-map-edit .hv-last-operation { display: grid; gap: 3px; padding: 10px 12px;
   background: var(--sp-primary-soft); border-radius: var(--sp-control-radius); }
 @container (max-width: 750px) {

@@ -16,6 +16,9 @@ jobs:
       - name: Test shared Windows Drive launcher
         shell: powershell
         run: ./scripts/drive/Test-SeaPilotDrive.ps1
+      - name: Test onboard GPS relay offline
+        shell: powershell
+        run: ./scripts/gps/Test-SeaPilotGPS.ps1
 
   test-build:
     runs-on: ubuntu-latest
