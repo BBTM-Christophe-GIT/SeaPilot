@@ -57,20 +57,29 @@ if ($fake.Count -ne 1 -or $fake.Url -cne 'https://sea-pilot-ten.vercel.app/api/f
     $fake.Json -notmatch '"observed_at":"2026-12-26T13:59:59.120Z"' -or
     [math]::Abs($json.latitude - 49.49) -gt 0.000001 -or $json.longitude -ne -1.1 -or
     @($json.PSObject.Properties.Name).Count -ne 3) { throw 'Unexpected request' }
-$next = New-TestSentence $rmc.Replace('135959','140005')
-Send-SeaPilotDatagram $next $utc.AddSeconds(59) $state $fake
-Send-SeaPilotDatagram $full $utc.AddSeconds(60) $state $fake
-if ($fake.Count -ne 1) { throw 'Rate limit or replay' }
+# A duplicate is rejected even when the transmission window is open.
+$replay = @{ LastSent = $state.LastSent; NextAttempt = [datetime]::MinValue }
+Send-SeaPilotDatagram $full $utc.AddSeconds(1) $replay $fake
+if ($fake.Count -ne 1) { throw 'Replayed fix' }
+
+$next = New-TestSentence $rmc.Replace('135959','140959')
+Send-SeaPilotDatagram $next $utc.AddMilliseconds(599999) $state $fake
+Send-SeaPilotDatagram $full $utc.AddSeconds(600) $state $fake
+if ($fake.Count -ne 1) { throw 'Early transmission or stale fix' }
+Send-SeaPilotDatagram $next $utc.AddSeconds(600) $state $fake
+if ($fake.Count -ne 2 -or $state.LastSent -ne '2026-12-26T14:09:59.120Z') { throw 'Ten-minute boundary' }
+
 $fake.Code = 0
-Send-SeaPilotDatagram $next $utc.AddSeconds(60) $state $fake -WarningAction SilentlyContinue
-Send-SeaPilotDatagram $next $utc.AddSeconds(61) $state $fake
-if ($fake.Count -ne 2 -or $state.LastSent -ne '2026-12-26T13:59:59.120Z') { throw 'Retry timing' }
+Send-SeaPilotDatagram (New-TestSentence $rmc.Replace('135959','141959')) $utc.AddMinutes(20) $state $fake -WarningAction SilentlyContinue
+$recovered = New-TestSentence $rmc.Replace('135959','142959')
+Send-SeaPilotDatagram $recovered $utc.AddSeconds(1799.5) $state $fake
+if ($fake.Count -ne 3 -or $state.LastSent -ne '2026-12-26T14:09:59.120Z') { throw 'Retry timing' }
 $fake.Code = 204
-Send-SeaPilotDatagram $next $utc.AddSeconds(120) $state $fake
-if ($fake.Count -ne 3 -or $state.LastSent -ne '2026-12-26T14:00:05.120Z') { throw 'Recovery' }
+Send-SeaPilotDatagram $recovered $utc.AddMinutes(30) $state $fake
+if ($fake.Count -ne 4 -or $state.LastSent -ne '2026-12-26T14:29:59.120Z') { throw 'Recovery' }
 $fake.Code = 401
 try {
-    Send-SeaPilotDatagram (New-TestSentence $rmc.Replace('135959','140200')) $utc.AddSeconds(180) $state $fake
+    Send-SeaPilotDatagram (New-TestSentence $rmc.Replace('135959','143959')) $utc.AddMinutes(40) $state $fake
     throw 'Relay must stop when the token is rejected'
 } catch {
     if ($_.Exception.Message -notlike 'Clé refusée*') { throw }

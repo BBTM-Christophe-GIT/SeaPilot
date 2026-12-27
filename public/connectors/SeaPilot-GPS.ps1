@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-    Transmet à SeaPilot le dernier point GPS du bord, au plus une fois par minute.
+    Transmet à SeaPilot le premier point GPS valide, puis au plus un point toutes les 10 minutes.
 .DESCRIPTION
     Sur le PC du navire, configurer une sortie dédiée NMEA 0183 RMC en UDP
     vers 127.0.0.1, port 10111. Ne pas utiliser en simulation ou en relecture.
@@ -63,7 +63,7 @@ function Send-SeaPilotDatagram {
         }
     }
     if (!$latest) { return }
-    $State.NextAttempt = $Now.AddSeconds(60)
+    $State.NextAttempt = $Now.AddMinutes(10)
     $content = [Net.Http.StringContent]::new((ConvertTo-Json -Compress $latest), [Text.Encoding]::UTF8, 'application/json')
     $response = $null
     try {
@@ -80,7 +80,7 @@ function Send-SeaPilotDatagram {
         if ($response) { $response.Dispose() }
         $content.Dispose()
     }
-    Write-Warning 'Envoi impossible. Nouvel essai sur un prochain point dans une minute.'
+    Write-Warning 'Envoi impossible. Nouvel essai sur un point valide dans 10 minutes.'
 }
 
 if ($MyInvocation.InvocationName -eq '.') { return } # Import the two functions for offline tests.
@@ -115,7 +115,7 @@ try {
     $key = $null
     $secret.Dispose()
 
-    Write-Host 'SeaPilot GPS en écoute sur 127.0.0.1:10111 (UDP, RMC). Ctrl+C pour arrêter.'
+    Write-Host 'SeaPilot GPS en écoute sur 127.0.0.1:10111 (UDP, RMC). Envoi toutes les 10 minutes. Ctrl+C pour arrêter.'
     $state = @{ LastSent = ''; NextAttempt = [datetime]::MinValue }
     $sender = [Net.IPEndPoint]::new([Net.IPAddress]::Loopback, 0)
     while ($true) {
