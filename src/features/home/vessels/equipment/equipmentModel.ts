@@ -28,6 +28,7 @@ export interface EquipmentData {
   documents: EquipmentFile[];
   lines: TowLine[];
   canAssign: boolean;
+  sfi?: { equipment: string; code: string }[];
   registerVesselId?: number; // The standalone demo register uses its own vessel IDs.
 }
 
@@ -83,7 +84,8 @@ export function equipmentOptions(data: EquipmentData, section: EquipmentSection,
     const detail = [gear.brand, gear.model].filter(Boolean).join(' ');
     options.set(gear.id, { id: gear.id, label: label + ' · Fiche flotte', detail });
   }
-  for (const key of [...data.documents.map(doc => doc.equipment), ...data.lines.map(line => line.winch)]) {
+  const manual = section === 'machinery' ? data.sfi?.map(row => row.equipment) ?? [] : [];
+  for (const key of [...data.documents.map(doc => doc.equipment), ...data.lines.map(line => line.winch), ...manual]) {
     if (key && !options.has(key)) options.set(key, { id: key, label: key });
   }
   return [...options.values()];

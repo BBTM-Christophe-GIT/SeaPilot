@@ -8,7 +8,7 @@ import { EquipmentPanel } from './EquipmentPanel';
 import { equipmentOptions, equipmentSection, type EquipmentData } from './equipmentModel';
 import { equipmentSfi } from './equipmentSfi';
 import { searchVessel } from '../searchVessel';
-import { fetchEquipment, fetchWinchPositions, placeLine, storeEquipmentFile } from './equipmentQueries';
+import { fetchEquipment, fetchWinchPositions, placeLine, saveEquipmentSfi, storeEquipmentFile } from './equipmentQueries';
 
 const port = 'Treuil de pont bâbord';
 const starboard = 'Treuil de pont tribord';
@@ -36,6 +36,76 @@ function fixture(canAssign = true) {
 }
 
 describe('Équipements du navire', () => {
+  it('attribue, retrouve, modifie et retire un code sans modifier le nom ni les pièces jointes', async () => {
+    const user = userEvent.setup();
+    const renderPanel = () => render(<EquipmentPanel client={demo} section="machinery" vesselId={1}
+      pickedName="Circuit" modelNames={['Circuit', 'Moteur principal']} />);
+    const edit = () => user.click(screen.getByRole('button', { name: 'Modifier le code SFI' }));
+    const input = () => screen.getByRole('textbox', { name: 'Code SFI' });
+    const panel = renderPanel();
+    await user.click(await screen.findByRole('button', { name: 'Attribuer un code SFI' }));
+    await user.type(input(), '71.xx');
+    expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
+    await user.clear(input());
+    await user.type(input(), '721.001{Enter}');
+    const option = await screen.findByRole('option', { name: '721.001 · Circuit' });
+    expect(option).toHaveValue('Circuit');
+    expect(option.parentElement).toHaveAttribute('label', '72 · Refroidissement');
+    panel.unmount();
+    expect((await fetchEquipment(demo, 5, 'machinery')).sfi).toEqual([]);
+    renderPanel();
+    await screen.findByRole('option', { name: '721.001 · Circuit' });
+    await edit();
+    expect(input()).toHaveValue('721.001');
+    await user.clear(input());
+    await user.type(input(), '813.001.003');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect((await screen.findByRole('option', { name: '813.001.003 · Circuit' })).parentElement)
+      .toHaveAttribute('label', '81 · Sécurité et lutte contre l’incendie');
+    await edit();
+    await user.click(screen.getByRole('button', { name: 'Remettre dans « À classer »' }));
+    await screen.findByRole('button', { name: 'Attribuer un code SFI' });
+    expect((await fetchEquipment(demo, 1, 'machinery')).sfi).toEqual([]);
+  });
+
+  it('conserve la clé 3D et utilise la dernière valeur manuelle pour le contrôle de concurrence', async () => {
+    const { client, rpc } = fixture();
+    render(<EquipmentPanel client={client} section="machinery" vesselId={4} pickedName={meshNames[2]} modelNames={meshNames} />);
+    const edit = () => screen.findByRole('button', { name: 'Modifier le code SFI' });
+    fireEvent.click(await edit());
+    const input = screen.getByRole('textbox', { name: 'Code SFI' });
+    expect(input).toHaveValue('601.001');
+    fireEvent.change(input, { target: { value: '625' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await screen.findByText('Code SFI enregistré.');
+    expect(rpc).toHaveBeenLastCalledWith('home_set_equipment_sfi', {
+      p_vessel_id: 4, p_equipment: 'Moteur principal', p_code: '625', p_expected_code: null,
+    });
+    fireEvent.click(await edit());
+    fireEvent.click(screen.getByRole('button', { name: 'Revenir au code automatique 601.001' }));
+    await screen.findByText('Classement automatique rétabli.');
+    expect(rpc).toHaveBeenLastCalledWith('home_set_equipment_sfi', {
+      p_vessel_id: 4, p_equipment: 'Moteur principal', p_code: null, p_expected_code: '625',
+    });
+    expect(screen.getByRole('combobox', { name: 'Équipement' })).toHaveValue('Moteur principal');
+    expect(screen.getByRole('option', { name: '601.001 · Moteur principal' })).toBeInTheDocument();
+    const stale = { rpc: vi.fn().mockResolvedValue({ data: null, error: { code: '40001' } }) } as unknown as SupabaseClient;
+    await expect(saveEquipmentSfi(stale, 4, 'Moteur principal', '62', '625')).rejects.toThrow('a changé');
+  });
+
+  it('retrouve le classement manuel des maillages, saisies libres et fiches sans exposer de module masqué', () => {
+    const data: EquipmentData = { ...inventory, lines: [], gear: [{ ...inventory.gear[0], kind: 'crane' }],
+      sfi: [{ equipment: 'Moteur principal', code: '625.001' }, { equipment: gearId, code: '331.001' },
+        { equipment: 'Machine libre', code: '991.002' }] };
+    const find = (code: string) => searchVessel(code, [], [], ['machinery'], meshNames, data).machinery;
+    expect(find('601.001').size).toBe(0);
+    expect(find('625.001').get('Moteur principal')?.name).toBe(meshNames[2]);
+    expect(find('SFI 331.001').get(gearId)?.label).toBe('Grue · Fiche flotte');
+    expect(find('991.002').get('Machine libre')?.label).toBe('Machine libre');
+    expect(searchVessel('991.002', [], [], ['winch'], meshNames, data).total).toBe(0);
+    expect(equipmentOptions(data, 'machinery', []).some(item => item.id === 'Machine libre')).toBe(true);
+  });
+
   it('distingue les fonctions proches selon le code SFI et respecte le filtre dans la recherche', () => {
     const parts = ['Hélice', 'Hélice d’étrave', 'Propulseur Voith tribord', 'Mèche de safran', 'Pompe incendie',
       'Pompe incendie de secours', 'Vanne de section CO₂', 'Moteur hors-bord', 'Grue Heila — poste de commande'];
@@ -55,14 +125,14 @@ describe('Équipements du navire', () => {
       pickedName={meshNames[5]} modelNames={[...meshNames, 'Radar de navigation', 'Pompe d’assèchement n°10']} />);
     const select = await screen.findByRole('combobox', { name: 'Équipement' }) as HTMLSelectElement;
     expect(Array.from(select.querySelectorAll('optgroup'), group => group.label.split(' · ')[0]))
-      .toEqual(['SFI 41', 'SFI 60', 'SFI 65', 'SFI 80', 'À classer']);
+      .toEqual(['41', '60', '65', '80', 'À classer']);
     expect(Array.from(select.options, option => option.textContent).filter(label => label?.startsWith('803.001')))
       .toEqual(['803.001 · Pompe d’assèchement n°1', '803.001 · Pompe d’assèchement n°2', '803.001 · Pompe d’assèchement n°10']);
     expect(select).toHaveValue(meshNames[5]);
     fireEvent.click(screen.getByRole('button', { name: 'Localiser sur le navire' }));
     expect(onLocate).toHaveBeenCalledWith(meshNames[5]);
     fireEvent.change(select, { target: { value: 'Circuit' } });
-    expect(screen.getByText('SFI · À classer')).toBeVisible();
+    expect(screen.getByText('À classer')).toBeVisible();
     fireEvent.change(select, { target: { value: '' } });
     expect(screen.getByLabelText('Nom ou repère de l’équipement')).toBeVisible();
   });

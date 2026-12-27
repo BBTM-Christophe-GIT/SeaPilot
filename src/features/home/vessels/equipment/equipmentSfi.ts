@@ -1,31 +1,82 @@
-import type { EquipmentOption } from './equipmentModel';
+import type { EquipmentData, EquipmentOption } from './equipmentModel';
 
 // Code SFI.pdf (Oceantiger, 2019). Keep codes as strings: 803.010 and 803.001
 // are different components. Stop at the family when the type is unspecified.
 const families: Record<string, string> = {
+  10: 'Spécifications, plans et formation',
+  11: 'Assurances et certificats',
+  12: 'Assurance qualité et travaux généraux',
+  13: 'Installations provisoires',
+  14: 'Mise à l’eau et mise à sec',
+  15: 'Contrôles, mesures et essais',
+  16: 'Garantie et reprises',
+  17: 'Réparations et services spéciaux',
+  19: 'Consommables',
+  20: 'Matériaux et travaux de coque',
+  21: 'Partie arrière',
+  22: 'Zone machines',
+  23: 'Zone de chargement et petites coques',
+  24: 'Partie avant',
+  25: 'Roufs et superstructures',
+  26: 'Armement de coque',
+  27: 'Protection extérieure de la coque',
+  28: 'Protection intérieure de la coque',
+  29: 'Autres travaux de coque',
   30: 'Panneaux et accès',
+  31: 'Équipements de cargaison en cale et sur pont',
+  32: 'Manutention spéciale',
   33: 'Grues de pont',
+  34: 'Mâts, gréements et treuils de charge',
+  35: 'Transfert de cargaisons liquides',
+  36: 'Réfrigération et chauffage des cargaisons',
+  37: 'Gaz et ventilation des cales',
+  38: 'Auxiliaires de cargaison',
   40: 'Manœuvre et gouverne',
   41: 'Navigation et détection',
+  42: 'Communications',
   43: 'Mouillage, amarrage et remorquage',
+  44: 'Maintenance, ateliers et magasins',
+  45: 'Levage et manutention des machines',
+  46: 'Équipements de pêche',
+  47: 'Armement et contre-mesures',
+  48: 'Équipements spéciaux',
+  49: 'Traitement du poisson',
   50: 'Sauvetage et protection',
+  51: 'Isolation, cloisons et portes',
+  52: 'Ponts et accès intérieurs',
   53: 'Accès et échelles extérieurs',
+  54: 'Mobilier et équipements de vie à bord',
+  55: 'Cuisine et provisions',
+  56: 'Transport des personnes et provisions',
+  57: 'Ventilation, climatisation et chauffage',
+  58: 'Sanitaires et évacuations',
+  59: 'Cabines et locaux passagers',
   60: 'Moteurs diesel de propulsion',
+  61: 'Propulsion à vapeur',
   62: 'Autres machines de propulsion',
   63: 'Hélices et transmissions',
+  64: 'Chaudières et générateurs de vapeur et de gaz',
   65: 'Groupes électrogènes',
   66: 'Autres groupes et secours',
+  67: 'Réacteurs nucléaires',
   70: 'Combustible',
   71: 'Lubrification',
   72: 'Refroidissement',
   73: 'Air comprimé',
   74: 'Échappement et admission',
+  75: 'Vapeur, condensats et eau alimentaire',
+  76: 'Eau distillée et eau d’appoint',
+  79: 'Automatisation des machines',
   80: 'Ballast et assèchement',
   81: 'Sécurité et lutte contre l’incendie',
   82: 'Évents et sondages des caisses',
   83: 'Hydraulique commune',
+  84: 'Transfert thermique centralisé',
+  85: 'Systèmes électriques et électroniques communs',
   86: 'Alimentation électrique',
   87: 'Distribution électrique',
+  88: 'Câblage électrique',
+  89: 'Récepteurs électriques',
 };
 
 // Match the function before the generic name (e.g. bow vs propulsion propeller).
@@ -86,18 +137,31 @@ const rules: [RegExp, string][] = [
   [/^tableau electrique\b/, '87'],
 ];
 
-export function equipmentSfi(label: string) {
+export function validSfiCode(code: string) {
+  return /^(?:[0-9]{2}|[0-9]{3}(?:\.[0-9]{3}){0,2})$/.test(code);
+}
+
+export function sfiFamily(code: string) {
+  const family = code.slice(0, 2);
+  return family + ' · ' + (families[family] ?? 'Classement local');
+}
+
+export function manualSfiCodes(data?: EquipmentData) {
+  return new Map(data?.sfi?.map(row => [row.equipment, row.code]));
+}
+
+export function equipmentSfi(label: string, manual?: string) {
+  if (manual) return { code: manual, family: sfiFamily(manual) };
   const name = label.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   const code = rules.find(([pattern]) => pattern.test(name))?.[1];
   if (!code) return;
-  const family = code.slice(0, 2);
-  return { code, family: 'SFI ' + family + ' · ' + families[family] };
+  return { code, family: sfiFamily(code) };
 }
 
 const byName = new Intl.Collator('fr', { numeric: true });
 
-export function equipmentGroups(options: EquipmentOption[]) {
-  const sorted = options.map(option => ({ ...option, sfi: equipmentSfi(option.label) }));
+export function equipmentGroups(options: EquipmentOption[], codes: ReadonlyMap<string, string>) {
+  const sorted = options.map(option => ({ ...option, sfi: equipmentSfi(option.label, codes.get(option.id)) }));
   sorted.sort((a, b) => {
     const left = a.sfi?.code ?? '~';
     const right = b.sfi?.code ?? '~';

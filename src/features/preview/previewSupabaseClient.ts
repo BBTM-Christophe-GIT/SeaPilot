@@ -2840,7 +2840,7 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
     previewVesselGear.set(id, form);
     return createPreviewQuery({ data: structuredClone(form), error: null });
   }
-  if (['home_vessel_equipment', 'home_place_line', 'home_add_equipment_file', 'home_read_equipment_file'].includes(functionName)) {
+  if (['home_vessel_equipment', 'home_set_equipment_sfi', 'home_place_line', 'home_add_equipment_file', 'home_read_equipment_file'].includes(functionName)) {
     return import('../home/vessels/equipment/equipmentPreview').then(({ previewEquipmentRpc }) =>
       previewEquipmentRpc(previewSupabaseClient, functionName, args, previewVesselGear.get(Number(args.p_vessel_id))));
   }

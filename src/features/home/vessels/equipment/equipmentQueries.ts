@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { downloadBlob } from '../../../../lib/elementPng';
 import { decodeVesselFile, prepareVesselFile } from '../../../fleet/vesselGearFiles';
 import { equipmentOptions, type DocumentCategory, type EquipmentData, type EquipmentFile, type EquipmentSection, type TowLine } from './equipmentModel';
+import { validSfiCode } from './equipmentSfi';
 
 export async function fetchEquipment(client: SupabaseClient, vesselId: number, section: EquipmentSection): Promise<EquipmentData> {
   const { data, error } = await client.rpc('home_vessel_equipment', { p_vessel_id: vesselId, p_section: section });
@@ -9,6 +10,16 @@ export async function fetchEquipment(client: SupabaseClient, vesselId: number, s
     throw new Error('Impossible de charger les équipements de ce navire.');
   }
   return data;
+}
+
+export async function saveEquipmentSfi(client: SupabaseClient, vesselId: number, equipment: string,
+  code: string | null, expected: string | null) {
+  if (code !== null && !validSfiCode(code)) throw new Error('Format du code SFI incorrect.');
+  const { data, error } = await client.rpc('home_set_equipment_sfi', {
+    p_vessel_id: vesselId, p_equipment: equipment, p_code: code, p_expected_code: expected,
+  });
+  if (error?.code === '40001') throw new Error('Le code SFI a changé. Rechargez la liste avant de réessayer.');
+  if (error || data !== true) throw new Error('Enregistrement du code SFI non confirmé. Vérifiez vos droits et réessayez.');
 }
 
 export async function fetchWinchPositions(client: SupabaseClient, vesselId: number): Promise<Map<number, string>> {

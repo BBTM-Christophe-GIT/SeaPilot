@@ -1,6 +1,6 @@
 import type { HomeVessel } from './crew/roster';
-import { equipmentLabel, equipmentSection } from './equipment/equipmentModel';
-import { equipmentSfi } from './equipment/equipmentSfi';
+import { equipmentLabel, equipmentOptions, equipmentSection, type EquipmentData, type EquipmentSection } from './equipment/equipmentModel';
+import { equipmentSfi, manualSfiCodes } from './equipment/equipmentSfi';
 import { layers, registers, type Activity, type Layer } from './vesselActivity';
 
 function normalize(text: string) {
@@ -8,7 +8,7 @@ function normalize(text: string) {
 }
 
 export function searchVessel(query: string, activity: Activity[], crew: HomeVessel['crew'],
-  available: Layer[], parts: Iterable<string>) {
+  available: Layer[], parts: Iterable<string>, inventory?: EquipmentData) {
   const keywords = normalize(query).split(' ');
   const matches = (...values: (string | undefined)[]) => {
     const text = normalize(values.join(' '));
@@ -19,15 +19,28 @@ export function searchVessel(query: string, activity: Activity[], crew: HomeVess
     item.personId ? names.get(item.personId) : '', item.location?.zone, item.incident?.description));
   const people = available.includes('crew') ? crew.filter(member => matches(layers.crew, member.name, member.functionLabel)) : [];
   const books = registers.filter(layer => available.includes(layer) && matches(layers[layer]));
-  const machinery = new Map<string, string>();
+  const machinery = new Map<string, { name: string; label: string; section: EquipmentSection; code?: string }>();
+  const codes = manualSfiCodes(inventory);
+  const seen = new Set<string>();
+  function addEquipment(id: string, label: string, name: string, section: EquipmentSection) {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const alias = /safran/i.test(label) ? 'gouverne gouvernail' : '';
+    const sfi = section === 'machinery' ? equipmentSfi(label, codes.get(id)) : undefined;
+    if (matches(layers[section], label, alias, sfi && 'SFI', sfi?.code, sfi?.family)) {
+      machinery.set(id, { name, label, section, code: sfi?.code });
+    }
+  }
   for (const part of parts) {
     const section = equipmentSection(part);
     if (!section || !available.includes(section)) continue;
     const label = equipmentLabel(part);
-    const alias = /safran/i.test(label) ? 'gouverne gouvernail' : '';
-    if (machinery.has(label)) continue;
-    const sfi = section === 'machinery' ? equipmentSfi(label) : undefined;
-    if (matches(layers[section], label, alias, sfi?.code, sfi?.family)) machinery.set(label, part);
+    addEquipment(label, label, part, section);
+  }
+  if (inventory && codes.size && available.includes('machinery')) {
+    for (const { id, label } of equipmentOptions(inventory, 'machinery', [])) {
+      if (codes.has(id)) addEquipment(id, label, id, 'machinery');
+    }
   }
   return { results, people, books, machinery, total: results.length + people.length + books.length + machinery.size };
 }

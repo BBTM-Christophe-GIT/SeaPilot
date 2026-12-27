@@ -4,6 +4,8 @@ declare
   company bigint;
   vessel bigint;
   future_ship bigint;
+  other_company bigint;
+  other_ship bigint;
   captain uuid := gen_random_uuid();
   sailor uuid := gen_random_uuid();
   officer uuid := gen_random_uuid();
@@ -19,12 +21,16 @@ declare
   pdf text := encode(convert_to('%PDF-1.7%','utf8'),'base64');
   document uuid;
   data jsonb;
+  invalid text;
 begin
   select id into strict company from public.companies where code = 'bbtm';
   insert into public.vessels(company_id,name,acronym,active,asset_kind)
     values(company,'GOURY','HEQ',true,'vessel') returning id into vessel;
   insert into public.vessels(company_id,name,acronym,active,asset_kind)
     values(company,'HOME FUTURE','HFU',true,'vessel') returning id into future_ship;
+  insert into public.companies(code,name) values('home-sfi-other','Other tenant') returning id into other_company;
+  insert into public.vessels(company_id,name,acronym,active,asset_kind)
+    values(other_company,'HOME OTHER','HOT',true,'vessel') returning id into other_ship;
   insert into private.vessel_gear(company_id,vessel_id,form,updated_by)
     values(company,vessel,jsonb_build_object('entries',jsonb_build_array(
       jsonb_build_object('id',gear_id,'kind','winch','model','T1','manualPath','private.pdf'))),officer);
@@ -51,6 +57,9 @@ begin
   end loop;
   assert not has_table_privilege('authenticated','private.home_equipment_files','select');
   assert not has_table_privilege('authenticated','private.home_winch_positions','insert');
+  assert not has_table_privilege('authenticated','private.home_equipment_sfi','select,insert,update,delete');
+  assert not has_function_privilege('anon','public.home_set_equipment_sfi(bigint,text,text,text)','execute');
+  assert not has_function_privilege('anon','private.home_set_equipment_sfi(bigint,text,text,text)','execute');
   assert not has_function_privilege('anon','public.home_vessel_equipment(bigint,text)','execute');
   assert not has_function_privilege('anon','private.home_read_equipment_file(bigint,text,uuid)','execute');
   execute 'set local role authenticated';
@@ -68,6 +77,10 @@ begin
     raise exception 'Preparation window allowed equipment access';
   exception when insufficient_privilege then null; end;
   begin
+    perform public.home_set_equipment_sfi(future_ship,'Pompe','701',null);
+    raise exception 'Future assignment allowed a sailor to set SFI';
+  exception when insufficient_privilege then null; end;
+  begin
     perform public.home_add_equipment_file(vessel,'machinery','Pompe','Photo','pompe.png',pdf);
     raise exception 'False image accepted';
   exception when invalid_parameter_value then null; end;
@@ -75,7 +88,51 @@ begin
   data := public.home_vessel_equipment(vessel,'machinery');
   assert data#>>'{documents,0,id}' = document::text and data#>>'{documents,0,category}' = 'Plan';
   assert not (data#>'{documents,0}' ? 'content') and data->'lines' = '[]'::jsonb;
+  assert data->'sfi' = '[]'::jsonb;
+  foreach invalid in array array[null,'','  ',E'Pompe\n1',repeat('x',181)] loop
+    begin
+      perform public.home_set_equipment_sfi(vessel,invalid,'701',null);
+      raise exception 'Invalid equipment key accepted: %',invalid;
+    exception when invalid_parameter_value then null; end;
+  end loop;
+  foreach invalid in array array['','7','7011','70.001','701.01','701.001.001.001','701x001','abc',' 701',E'701\n'] loop
+    begin
+      perform public.home_set_equipment_sfi(vessel,'Pompe',invalid,null);
+      raise exception 'Invalid SFI accepted: %',invalid;
+    exception when invalid_parameter_value then null; end;
+  end loop;
+  begin
+    perform public.home_set_equipment_sfi(vessel,'Pompe','701','');
+    raise exception 'Invalid expected SFI accepted';
+  exception when invalid_parameter_value then null; end;
+  assert public.home_set_equipment_sfi(vessel,'Pompe','70',null);
+  assert public.home_set_equipment_sfi(vessel,'Pompe','701','70');
+  assert not (public.home_vessel_equipment(vessel,'winch') ? 'sfi');
   perform set_config('request.jwt.claim.sub',captain::text,true);
+  data := public.home_vessel_equipment(vessel,'machinery');
+  assert data->'sfi' = '[{"equipment":"Pompe","code":"701"}]'::jsonb;
+  assert data#>>'{documents,0,equipment}' = data#>>'{sfi,0,equipment}';
+  begin
+    perform public.home_set_equipment_sfi(future_ship,'Pompe','701',null);
+    raise exception 'Future assignment allowed a captain to set SFI';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.home_set_equipment_sfi(vessel,'Pompe','702',null);
+    raise exception 'Overwrote a concurrent first SFI save';
+  exception when serialization_failure then null; end;
+  begin
+    perform public.home_set_equipment_sfi(vessel,'Pompe',null,null);
+    raise exception 'Ignored a concurrent first SFI save on reset';
+  exception when serialization_failure then null; end;
+  assert public.home_set_equipment_sfi(vessel,'Pompe','701.001','701');
+  begin
+    perform public.home_set_equipment_sfi(vessel,'Pompe','702','701');
+    raise exception 'Stale SFI update succeeded';
+  exception when serialization_failure then null; end;
+  begin
+    perform public.home_set_equipment_sfi(vessel,'Pompe',null,'701');
+    raise exception 'Stale SFI reset succeeded';
+  exception when serialization_failure then null; end;
   assert public.home_read_equipment_file(vessel,'machinery',document) = pdf;
   assert public.home_read_equipment_file(vessel,'winch',document) is null;
   begin
@@ -108,6 +165,25 @@ begin
     raise exception 'Overwrote a concurrent placement';
   exception when sqlstate 'PT409' then null; end;
   perform set_config('request.jwt.claim.sub',officer::text,true);
+  begin
+    perform public.home_set_equipment_sfi(other_ship,'Pompe','702',null);
+    raise exception 'Armement set an SFI in another company';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.home_vessel_equipment(other_ship,'machinery');
+    raise exception 'Armement read equipment in another company';
+  exception when insufficient_privilege then null; end;
+  assert public.home_vessel_equipment(future_ship,'machinery')->'sfi' = '[]'::jsonb;
+  assert public.home_set_equipment_sfi(future_ship,'Pompe','999.001.002',null);
+  assert public.home_set_equipment_sfi(vessel,'Moteur bâbord','601',null);
+  assert public.home_set_equipment_sfi(vessel,'Pompe',null,'701.001');
+  assert public.home_set_equipment_sfi(vessel,'Pompe',null,null);
+  begin
+    perform public.home_set_equipment_sfi(vessel,'Pompe','702','701.001');
+    raise exception 'Stale SFI update recreated a deleted override';
+  exception when serialization_failure then null; end;
+  assert public.home_vessel_equipment(future_ship,'machinery')->'sfi' = '[{"equipment":"Pompe","code":"999.001.002"}]'::jsonb;
+  assert public.home_vessel_equipment(vessel,'machinery')->'sfi' = '[{"equipment":"Moteur bâbord","code":"601"}]'::jsonb;
   assert public.home_read_equipment_file(future_ship,'machinery',document) is null;
   assert public.home_vessel_equipment(vessel,'winch')#>>'{lines,0,winch}' = winch;
   assert public.home_place_line(vessel,winch,item,null,null,null);
@@ -118,6 +194,10 @@ begin
   update public.role_module_permissions set is_visible=false where role_key='marin' and module_key='fleet';
   execute 'set local role authenticated';
   perform set_config('request.jwt.claim.sub',sailor::text,true);
+  begin
+    perform public.home_set_equipment_sfi(vessel,'Pompe','701',null);
+    raise exception 'Removed fleet module still allowed SFI changes';
+  exception when insufficient_privilege then null; end;
   begin
     perform public.home_read_equipment_file(vessel,'machinery',document);
     raise exception 'Removed module still allowed file access';

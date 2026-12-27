@@ -8,10 +8,20 @@ import type { EquipmentData, EquipmentFile, TowLine } from './equipmentModel';
 const files = new Map<string, EquipmentFile[]>();
 const binaries = new Map<string, string>();
 const placed = new Map<string, string>();
+const codes = new Map<number, Map<string, string>>();
 const register = createLiftingPreviewClient({ fleet: true });
 
 export async function previewEquipmentRpc(client: SupabaseClient, name: string, args: Record<string, unknown>, gear?: VesselGearForm) {
   const vesselId = Number(args.p_vessel_id);
+  const manual = codes.get(vesselId) ?? new Map<string, string>();
+  if (name === 'home_set_equipment_sfi') {
+    const equipment = String(args.p_equipment);
+    if ((manual.get(equipment) ?? null) !== args.p_expected_code) return { data: null, error: { code: '40001' } };
+    if (args.p_code === null) manual.delete(equipment);
+    else manual.set(equipment, String(args.p_code));
+    codes.set(vesselId, manual);
+    return { data: true, error: null };
+  }
   const section = name === 'home_place_line' ? 'winch' : args.p_section;
   const key = vesselId + '/' + section;
   const documents = files.get(key) || [];
@@ -39,6 +49,7 @@ export async function previewEquipmentRpc(client: SupabaseClient, name: string, 
     return { data: true, error: null };
   }
   const data: EquipmentData = { gear: gear?.entries || [], documents, lines, canAssign: true, registerVesselId,
+    sfi: section === 'machinery' ? Array.from(manual, ([equipment, code]) => ({ equipment, code })) : undefined,
     engine: vessel?.main_engine || null, gensets: vessel?.gensets || null };
   return { data, error: null };
 }

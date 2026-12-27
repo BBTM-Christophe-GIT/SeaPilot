@@ -1,4 +1,10 @@
-# SeaPilot - beta · Navires en 3D · 3.170.15
+# SeaPilot - beta · Navires en 3D · 3.170.16
+
+Dans **Registres et matériel → Équipements**, sélectionner un équipement puis **Attribuer un code SFI** ou **Modifier le code SFI**. Saisir par exemple `80`, `803`, `803.001` ou `803.001.001` et choisir **Enregistrer**. Les familles s’affichent sans préfixe, par exemple **80 · Ballast et assèchement**. Les codes locaux sont acceptés. Les contrôles portent sur le format et la famille affichée provient des deux premiers chiffres.
+
+Le code saisi remplace le classement proposé pour cet équipement sur ce navire. Il est partagé avec les utilisateurs autorisés, y compris si aucun document n’est joint. Le bouton de retour au code automatique ou à **À classer** retire cette affectation. Les clés des pièces 3D et des documents ne changent pas. Une modification concurrente impose de recharger avant de réessayer.
+
+Déployer la migration `home_equipment_sfi` avant la nouvelle interface. La lecture passe par `home_vessel_equipment` pour la section `machinery` et l’enregistrement par `home_set_equipment_sfi`. Les deux appels utilisent les mêmes droits que les documents de l’équipement. Le volet de recherche réutilise le classement du navire sans chargement supplémentaire sur la carte de la flotte.
 
 ## Déploiement et accès
 

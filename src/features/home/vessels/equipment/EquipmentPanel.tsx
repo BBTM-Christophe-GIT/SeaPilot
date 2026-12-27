@@ -1,5 +1,5 @@
 import { ArrowUpRight, Crosshair, Download, Paperclip } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { countVesselExpiries } from '../../../fleet/vesselExpiryAlerts';
@@ -7,8 +7,9 @@ import {
   documentCategories, equipmentLabel, equipmentOptions, initialEquipment, type DocumentCategory, type EquipmentData,
   type EquipmentSection, type MachineType,
 } from './equipmentModel';
-import { downloadEquipmentFile, fetchEquipment, placeLine, storeEquipmentFile } from './equipmentQueries';
-import { equipmentGroups, equipmentSfi } from './equipmentSfi';
+import { downloadEquipmentFile, fetchEquipment, placeLine, saveEquipmentSfi, storeEquipmentFile } from './equipmentQueries';
+import { equipmentGroups, equipmentSfi, manualSfiCodes } from './equipmentSfi';
+import { EquipmentSfiField } from './EquipmentSfiField';
 import './equipment.css';
 
 interface EquipmentPanelProps {
@@ -19,6 +20,7 @@ interface EquipmentPanelProps {
   initialType?: MachineType;
   modelNames?: readonly string[];
   onChangeWinch?(): void;
+  onChangeMachinery?(data: EquipmentData): void;
   onLocate?(part: string): void;
 }
 
@@ -28,7 +30,7 @@ export function EquipmentPanel(props: EquipmentPanelProps) {
     {...props} reload={() => setRevision(value => value + 1)} />;
 }
 
-function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedName, initialType, onChangeWinch, onLocate, reload }:
+function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedName, initialType, onChangeWinch, onChangeMachinery, onLocate, reload }:
   EquipmentPanelProps & { reload(): void }) {
   const [data, setData] = useState<EquipmentData>();
   const [selected, setSelected] = useState<string>();
@@ -39,10 +41,16 @@ function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedNam
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const notifyLoaded = useEffectEvent((value: EquipmentData) => {
+    if (section === 'machinery') onChangeMachinery?.(value);
+  });
   useEffect(() => {
     let active = true;
     fetchEquipment(client, vesselId, section).then(value => {
-      if (active) setData(value);
+      if (active) {
+        setData(value);
+        notifyLoaded(value);
+      }
     }).catch(() => {
       if (active) setError('Impossible de charger les équipements de ce navire.');
     });
@@ -60,7 +68,8 @@ function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedNam
   const key = choice || other.trim();
   const part = modelNames.find(name => equipmentLabel(name) === key);
   const winch = section === 'winch';
-  const sfi = !winch && key ? equipmentSfi(selectedOption?.label ?? key) : undefined;
+  const codes = manualSfiCodes(data);
+  const manual = codes.get(key);
   const placedId = data.lines.find(line => line.winch === key)?.id ?? null;
   const nextId = lineId === undefined ? placedId : lineId;
   const current = data.lines.find(line => line.id === nextId);
@@ -73,10 +82,23 @@ function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedNam
     setBusy(true);
     setError('');
     setStatus('');
-    try { await task(); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'Opération non confirmée.'); }
+    try { await task(); return true; }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Opération non confirmée.'); return false; }
     finally { setBusy(false); }
   }
+
+  const saveCode = (code: string | null) => run(async () => {
+    await saveEquipmentSfi(client, vesselId, key, code, manual ?? null);
+    const sfi = (data.sfi ?? []).filter(row => row.equipment !== key);
+    if (code) sfi.push({ equipment: key, code });
+    const updated = { ...data, sfi };
+    const listed = equipmentOptions(updated, section, modelNames, pickedName).some(option => option.id === key);
+    setData(updated);
+    onChangeMachinery?.(updated);
+    setSelected(listed ? key : '');
+    setOther(listed ? '' : key);
+    setStatus(code ? 'Code SFI enregistré.' : 'Classement automatique rétabli.');
+  });
 
   const saveLine = () => run(async () => {
     await placeLine(client, vesselId, key, placedId, current);
@@ -119,7 +141,7 @@ function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedNam
         setStatus('');
       }}>
         {winch ? options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)
-          : Array.from(equipmentGroups(options), ([family, entries]) =>
+          : Array.from(equipmentGroups(options, codes), ([family, entries]) =>
             <optgroup key={family} label={family}>
               {entries.map(option => <option key={option.id} value={option.id}>
                 {option.sfi && option.sfi.code + ' · '}{option.label}
@@ -128,15 +150,17 @@ function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedNam
         {!winch && <option value="">Autre équipement…</option>}
       </select>
     </label> : <p>Aucun treuil repéré sur le plan ou dans la fiche flotte.</p>}
-    {!winch && key && <small>{sfi ? sfi.family : 'SFI · À classer'}</small>}
+    {!winch && !choice && <label>Nom ou repère de l’équipement
+      <input maxLength={180} value={other} placeholder="Pompe de cale tribord" disabled={busy}
+        onChange={event => { setOther(event.target.value); setStatus(''); setError(''); }} />
+    </label>}
+    {!winch && key && <EquipmentSfiField key={key} busy={busy} manual={manual}
+      automatic={equipmentSfi(selectedOption?.label ?? key)?.code} onSave={saveCode} />}
+    {!winch && feedback}
     {selectedOption?.detail && <small>{selectedOption.detail}</small>}
     {part && onLocate && <button type="button" className="sp-button sp-button--secondary" onClick={() => onLocate(part)}>
       <Crosshair size={16} aria-hidden /> Localiser sur le navire
     </button>}
-    {!winch && !choice && <label>Nom ou repère de l’équipement
-      <input maxLength={180} value={other} placeholder="Pompe de cale tribord" disabled={busy}
-        onChange={event => setOther(event.target.value)} />
-    </label>}
     {winch && <>
       {key && (data.lines.length ? <>
         <label>Remorque
@@ -180,7 +204,7 @@ function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedNam
       </button>
       <small>{category !== 'Photo' && 'PDF jusqu’à 10 Mo · '}PNG ou JPEG jusqu’à 5 Mo</small>
     </>}
-    {feedback}
+    {winch && feedback}
     {documentCategories.map(item => {
       const files = documents.filter(doc => doc.category === item);
       return files.length > 0 && <div key={item} className="home-equipment__group">

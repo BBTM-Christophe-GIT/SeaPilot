@@ -17,9 +17,8 @@ import { buildTankLevels, tankPart } from './fuel/tankLocations';
 import { FuelButton } from './FuelButton';
 import { VesselWeather } from './weather/VesselWeather';
 import { BmsButtons, BmsPanel } from './weather/Bms';
-import { equipmentSection, type EquipmentSection } from './equipment/equipmentModel';
-import { equipmentSfi } from './equipment/equipmentSfi';
-import { fetchWinchPositions } from './equipment/equipmentQueries';
+import { equipmentSection, type EquipmentData, type EquipmentSection } from './equipment/equipmentModel';
+import { fetchEquipment, fetchWinchPositions } from './equipment/equipmentQueries';
 import { EquipmentPanel } from './equipment/EquipmentPanel';
 import { IncidentDetail } from './incidents/IncidentDetail';
 import { useVesselDraft } from './incidents/useVesselDraft';
@@ -122,8 +121,20 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
   const equipment = selection && 'section' in selection ? selection : undefined;
   const visible = (layer: Layer) => station.includes(layer) && (!filters.selected.length || filters.selected.includes(layer));
   const modelNames = [...(chart?.modelNames.keys() || [])];
+  // Use one vessel-scoped index for all keystrokes, fetched only on demand.
+  const [inventory, setInventory] = useState<{ vesselId: number; client: SupabaseClient; data: EquipmentData | null }>();
+  const machinery = inventory?.vesselId === vessel.id && inventory.client === client ? inventory.data : undefined;
+  const loadInventory = !selection && !!query.trim() && visible('machinery') && !machinery;
+  useEffect(() => {
+    if (!loadInventory) return;
+    let active = true;
+    void fetchEquipment(client, vessel.id, 'machinery')
+      .then(data => { if (active) setInventory({ vesselId: vessel.id, client, data }); })
+      .catch(() => { if (active) setInventory({ vesselId: vessel.id, client, data: null }); });
+    return () => { active = false; };
+  }, [client, vessel.id, loadInventory]);
   const search = !selection && query.trim() ? searchVessel(query, [...activity.filter(item => !item.tank), ...tankRows],
-    vessel.crew, station.filter(visible), modelNames) : null;
+    vessel.crew, station.filter(visible), modelNames, machinery ?? undefined) : null;
   const visibleRegisters = search?.books ?? registers.filter(visible);
   const mapped: Layer[] = search ? station.filter(visible) : person ? ['crew'] : filters.selected.length || selected ? filters.selected
     : tab === 'crew' ? ['crew'] : tab === 'resources' ? visibleRegisters : [];
@@ -402,7 +413,8 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
             const hit = deck && chart?.scene.locate({ deck, part });
             if (hit) focus(hit);
           }}
-            pickedName={equipment.name} modelNames={modelNames} onChangeWinch={() => refresh(value => value + 1)} />}
+            pickedName={equipment.name} modelNames={modelNames} onChangeWinch={() => refresh(value => value + 1)}
+            onChangeMachinery={data => setInventory({ vesselId: vessel.id, client, data })} />}
           {selected?.layer === 'emergencyExercises' ? alertMember
             ? <Suspense fallback={<p role="status">Lecture du registre des exercices…</p>}>
               <OnboardExercises client={client} member={alertMember} alert={selected} />
@@ -440,14 +452,15 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
             }}><Users size={17} /><span><strong>{member.name}</strong><small>{member.functionLabel}</small></span></button>)}
           </>}
           {!selection && (search || tab === 'resources') && <>
-            {search ? [...search.machinery].map(([label, name]) => {
-              const sfi = equipmentSfi(label);
-              return <button className="hv-row" type="button" key={name} onClick={() => {
-                inspect({ section: equipmentSection(name)!, name });
+            {loadInventory && <p role="status">{machinery === null
+              ? 'Codes SFI manuels indisponibles.' : 'Lecture des codes SFI…'}</p>}
+            {search ? [...search.machinery].map(([id, { name, label, section, code }]) => {
+              return <button className="hv-row" type="button" key={id} onClick={() => {
+                inspect({ section, name });
                 const deck = chart?.modelNames.get(name);
                 const hit = deck && chart?.scene.locate({ deck, part: name });
                 if (hit) focus(hit);
-              }}><Wrench size={17} /><span>{label}{sfi && <small>SFI {sfi.code}</small>}</span></button>;
+              }}><Wrench size={17} /><span>{label}{code && <small>SFI {code}</small>}</span></button>;
             }) : (['machinery','winch'] as const).filter(visible).map(section =>
               <ResourceRow key={section} {...resourceProps(section)}>
                 <button className="hv-row" type="button" onClick={() => inspect({ section })}><Wrench size={17} />{layers[section]}</button>
