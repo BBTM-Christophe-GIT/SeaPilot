@@ -2,7 +2,7 @@ import type { EquipmentData, EquipmentOption } from './equipmentModel';
 
 // Code SFI.pdf (Oceantiger, 2019). Keep codes as strings: 803.010 and 803.001
 // are different components. Stop at the family when the type is unspecified.
-const families: Record<string, string> = {
+export const families: Record<string, string> = {
   10: 'Spécifications, plans et formation',
   11: 'Assurances et certificats',
   12: 'Assurance qualité et travaux généraux',
@@ -139,6 +139,11 @@ const rules: [RegExp, string][] = [
 
 export function validSfiCode(code: string) {
   return /^(?:[0-9]{2}|[0-9]{3}(?:\.[0-9]{3}){0,2})$/.test(code);
+}
+
+export function enteredSfiCode(value: string) {
+  const code = value.trim().replaceAll(',', '.');
+  return /^(\d{6}|\d{9})$/.test(code) ? code.match(/.{3}/g)!.join('.') : code;
 }
 
 export function sfiFamily(code: string) {

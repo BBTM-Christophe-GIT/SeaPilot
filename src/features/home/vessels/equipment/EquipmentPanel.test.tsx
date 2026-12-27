@@ -36,12 +36,44 @@ function fixture(canAssign = true) {
 }
 
 describe('Équipements du navire', () => {
+  it('choisit un libellé français à la souris ou au clavier et attend la validation avant de sauvegarder', async () => {
+    const { client, rpc } = fixture();
+    const user = userEvent.setup();
+    render(<EquipmentPanel client={client} section="machinery" vesselId={4} pickedName="Circuit" modelNames={meshNames} />);
+    await user.click(await screen.findByRole('button', { name: 'Attribuer un code SFI' }));
+    const field = screen.getByRole('combobox', { name: 'Code SFI' });
+    const list = await screen.findByRole('listbox', { name: 'Codes SFI' });
+    expect(list.children.length).toBeLessThan(100);
+    fireEvent.change(field, { target: { value: 'pompe de cale' } });
+    await user.click(screen.getByRole('option', { name: '803.001 Pompes de cale' }));
+    expect(field).toHaveValue('803.001');
+    expect(field).toHaveAttribute('aria-expanded', 'false');
+    expect(rpc).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await screen.findByText('Code SFI enregistré.');
+    await user.click(screen.getByRole('button', { name: 'Modifier le code SFI' }));
+    const edit = screen.getByRole('combobox', { name: 'Code SFI' });
+    await screen.findByRole('listbox');
+    fireEvent.change(edit, { target: { value: 'inexistantzz' } });
+    expect(screen.getByText(/Aucun résultat/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
+    fireEvent.change(edit, { target: { value: 'pompe incendie' } });
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(edit).toHaveValue('813.001');
+    expect(rpc).toHaveBeenCalledTimes(2);
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await screen.findByText('Code SFI enregistré.');
+    expect(rpc).toHaveBeenLastCalledWith('home_set_equipment_sfi', {
+      p_vessel_id: 4, p_equipment: 'Circuit', p_code: '813.001', p_expected_code: '803.001',
+    });
+  });
+
   it('attribue, retrouve, modifie et retire un code sans modifier le nom ni les pièces jointes', async () => {
     const user = userEvent.setup();
     const renderPanel = () => render(<EquipmentPanel client={demo} section="machinery" vesselId={1}
       pickedName="Circuit" modelNames={['Circuit', 'Moteur principal']} />);
     const edit = () => user.click(screen.getByRole('button', { name: 'Modifier le code SFI' }));
-    const input = () => screen.getByRole('textbox', { name: 'Code SFI' });
+    const input = () => screen.getByRole('combobox', { name: 'Code SFI' });
     const panel = renderPanel();
     await user.click(await screen.findByRole('button', { name: 'Attribuer un code SFI' }));
     await user.type(input(), '71.xx');
@@ -73,7 +105,7 @@ describe('Équipements du navire', () => {
     render(<EquipmentPanel client={client} section="machinery" vesselId={4} pickedName={meshNames[2]} modelNames={meshNames} />);
     const edit = () => screen.findByRole('button', { name: 'Modifier le code SFI' });
     fireEvent.click(await edit());
-    const input = screen.getByRole('textbox', { name: 'Code SFI' });
+    const input = screen.getByRole('combobox', { name: 'Code SFI' });
     expect(input).toHaveValue('601.001');
     fireEvent.change(input, { target: { value: '625' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));

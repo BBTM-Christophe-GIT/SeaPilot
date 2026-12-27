@@ -1,20 +1,21 @@
 import { Pencil } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
-import { sfiFamily, validSfiCode } from './equipmentSfi';
+import { useRef, useState } from 'react';
+import { enteredSfiCode, sfiFamily, validSfiCode } from './equipmentSfi';
+import { SfiPicker } from './SfiPicker';
 
 interface Props {
   automatic?: string;
   manual?: string;
   busy: boolean;
+  onEdit(): void;
   onSave(code: string | null): Promise<boolean>;
 }
 
-export function EquipmentSfiField({ automatic, manual, busy, onSave }: Props) {
+export function EquipmentSfiField({ automatic, manual, busy, onSave, onEdit }: Props) {
   const [draft, setDraft] = useState<string>();
   const action = useRef<HTMLButtonElement>(null);
-  const hint = useId();
   const current = manual ?? automatic;
-  const code = draft?.trim() ?? '';
+  const code = enteredSfiCode(draft ?? '');
   const valid = validSfiCode(code);
   const cancel = () => {
     setDraft(undefined);
@@ -27,7 +28,7 @@ export function EquipmentSfiField({ automatic, manual, busy, onSave }: Props) {
   if (draft === undefined) return <div className="home-equipment__sfi">
     <small>{current ? sfiFamily(current) : 'À classer'}</small>
     <button ref={action} type="button" className="hv-text" disabled={busy}
-      onClick={() => setDraft(current ?? '')}>
+      onClick={() => { onEdit(); setDraft(current ?? ''); }}>
       <Pencil size={14} aria-hidden />{current ? 'Modifier le code SFI' : 'Attribuer un code SFI'}
     </button>
   </div>;
@@ -41,14 +42,7 @@ export function EquipmentSfiField({ automatic, manual, busy, onSave }: Props) {
     event.preventDefault();
     if (!busy) cancel();
   }}>
-    <label>Code SFI
-      <input autoFocus autoComplete="off" spellCheck={false} placeholder="803.001" value={draft} disabled={busy}
-        onFocus={event => event.currentTarget.select()} aria-describedby={hint} aria-invalid={!!code && !valid}
-        onChange={event => setDraft(event.target.value)} />
-    </label>
-    <small id={hint} aria-live="polite">
-      {valid ? sfiFamily(code) : 'Saisissez un code comme 80, 803, 803.001 ou 803.001.001.'}
-    </small>
+    <SfiPicker value={draft} onChange={setDraft} busy={busy} />
     <div className="home-equipment__sfi">
       <button type="submit" className="sp-button sp-button--primary" disabled={busy || !valid || code === current}>
         Enregistrer

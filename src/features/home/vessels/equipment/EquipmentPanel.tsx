@@ -155,7 +155,7 @@ function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedNam
         onChange={event => { setOther(event.target.value); setStatus(''); setError(''); }} />
     </label>}
     {!winch && key && <EquipmentSfiField key={key} busy={busy} manual={manual}
-      automatic={equipmentSfi(selectedOption?.label ?? key)?.code} onSave={saveCode} />}
+      automatic={equipmentSfi(selectedOption?.label ?? key)?.code} onSave={saveCode} onEdit={() => setStatus('')} />}
     {!winch && feedback}
     {selectedOption?.detail && <small>{selectedOption.detail}</small>}
     {part && onLocate && <button type="button" className="sp-button sp-button--secondary" onClick={() => onLocate(part)}>
