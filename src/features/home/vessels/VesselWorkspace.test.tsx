@@ -6,6 +6,7 @@ import { createQhseEventsPreview } from '../../preview/qhseEventsPreview';
 import type { ShipHit } from '../../workPermits/vesselPlans';
 import { loadWorkPermits } from '../../workPermits/workPermitQueries';
 import VesselWorkspace from './VesselWorkspace';
+import type { Activity, Layer } from './vesselActivity';
 
 vi.mock('../../lsa/useVesselLsaObjects', () => ({ useVesselLsaObjects: () => undefined }));
 vi.mock('./onboardObjects', () => ({ buildOnboardObjects: () => ({
@@ -84,6 +85,79 @@ it('ouvre le registre individuel depuis Activité et revient à la liste sans ch
   expect(await panel.findByText('2 exercices en 2025')).toBeVisible();
   expect(router.state.location).toEqual(location);
   expect(screen.getByLabelText('Maquette 3D de GOURY')).toBe(canvas);
+});
+
+function renderActivities(activity: Activity[], available: Layer[], selected: Layer[] = []) {
+  const vessel = { id: 8, name: 'GOURY', lengthOverall: 30.62, crew: [] };
+  const client = { rpc: vi.fn().mockResolvedValue({ data: [], error: null }) } as unknown as SupabaseClient;
+  const router = createMemoryRouter([{ path: '*', element: <VesselWorkspace client={client} vessel={vessel}
+    viewer={{ roles: ['capitaine'], personId: 3 }} activity={activity} permits={[]} items={[]}
+    filters={{ available, selected, onSelect: vi.fn() }} incomplete={false} onChange={vi.fn()}
+    crewActions={{ showMenu: vi.fn(), open: vi.fn() }} /> }], { initialEntries: ['/seapilot-beta'] });
+  render(<RouterProvider router={router} />);
+  return within(screen.getByLabelText('Détail du navire'));
+}
+
+function entry(id: string, layer: Layer, tone: Activity['tone']): Activity {
+  return { id, title: id, layer, tone, detail: 'GOURY', to: '/modules/' + layer + '?vessel=8' };
+}
+
+it('compte avant pagination et sépare permis et niveaux sans alerte des alarmes de la catégorie', async () => {
+  const panel = renderActivities([
+    ...Array.from({ length: 36 }, (_, i) => entry('Contrôle ' + i, 'certificates', 'danger')),
+    entry('Visite annuelle', 'certificates', 'warning'), entry('Eau', 'tanks', 'warning'),
+    entry('Gasoil', 'tanks', 'info'), entry('Soudure', 'permits', 'info'),
+  ], ['certificates', 'permits', 'tanks']);
+  await screen.findByLabelText('Pont affiché');
+  const category = panel.getByRole('button', { name: /Certificats · 37 alertes · 36 alertes rouges · 1 alerte orange/ });
+  expect(category).toHaveAttribute('aria-expanded', 'false');
+  expect(panel.getByRole('button', { name: 'Soutes · 1 alerte orange · 1 soute sans alerte' })).toBeVisible();
+  const permits = panel.getByRole('button', { name: 'Permis de travail · 1 permis' });
+  fireEvent.click(category);
+  expect(panel.getByText('Contrôle 34')).toBeVisible();
+  expect(panel.queryByText('Visite annuelle')).toBeNull();
+  fireEvent.click(panel.getByRole('button', { name: 'Afficher plus (2)' }));
+  expect(panel.getByText('Visite annuelle')).toBeVisible();
+  fireEvent.click(permits);
+  expect(category).toHaveAttribute('aria-expanded', 'false');
+  expect(panel.getByText('Soudure')).toBeVisible();
+});
+
+it('déplie les alarmes du registre par couleur, conserve ses liens et revient au détail filtré', async () => {
+  const panel = renderActivities([
+    entry('Périmé', 'pharmacy', 'danger'), entry('À renouveler', 'pharmacy', 'warning'),
+    entry('Élingue', 'machinery', 'warning'), entry('À vérifier', 'certificates', 'danger'),
+  ], ['pharmacy', 'machinery', 'certificates', 'medicalLogbook']);
+  await screen.findByLabelText('Pont affiché');
+  fireEvent.click(panel.getByRole('button', { name: 'Registres et matériel' }));
+  expect(panel.getByRole('button', { name: 'Équipements · 1 alerte orange' })).toBeVisible();
+  expect(panel.getByRole('link', { name: 'Pharmacie' })).toHaveAttribute('href', '/modules/pharmacy?vessel=8');
+  expect(panel.queryByRole('button', { name: /Registre médical ·/ })).toBeNull();
+  fireEvent.click(panel.getByRole('button', { name: 'Pharmacie · 1 alerte rouge' }));
+  expect(panel.getByText('Périmé')).toBeVisible();
+  expect(panel.queryByText('À renouveler')).toBeNull();
+  fireEvent.click(panel.getByRole('button', { name: 'Pharmacie · 1 alerte orange' }));
+  expect(panel.queryByText('Périmé')).toBeNull();
+  fireEvent.click(panel.getByText('À renouveler'));
+  expect(panel.getByRole('link', { name: 'Ouvrir la fiche' })).toHaveAttribute('href', '/modules/pharmacy?vessel=8');
+  fireEvent.click(panel.getByRole('button', { name: 'Retour au navire' }));
+  expect(panel.getByRole('button', { name: 'Pharmacie · 1 alerte orange' })).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.change(panel.getByRole('searchbox'), { target: { value: 'renouveler' } });
+  expect(panel.getAllByText('À renouveler')).toHaveLength(1);
+  expect(panel.queryByText('Périmé')).toBeNull();
+});
+
+it('distingue les alarmes des apparaux de celles des remorques sous le filtre de levage', async () => {
+  const panel = renderActivities([
+    { ...entry('Palan', 'winch', 'danger'), to: '/modules/lifting/apparaux?vessel=8&item=12' },
+    { ...entry('Ligne', 'winch', 'warning'), to: '/modules/lifting/remorques?vessel=8&item=20' },
+  ], ['winch', 'lsa'], ['winch']);
+  await screen.findByLabelText('Pont affiché');
+  expect(panel.queryByText('Sécurité LSA')).toBeNull();
+  expect(panel.getByRole('button', { name: 'Treuils et remorques · 1 alerte orange' })).toBeVisible();
+  fireEvent.click(panel.getByRole('button', { name: 'Accessoires de levage · 1 alerte rouge' }));
+  expect(panel.getByText('Palan')).toBeVisible();
+  expect(panel.queryByText('Ligne')).toBeNull();
 });
 
 it.each([

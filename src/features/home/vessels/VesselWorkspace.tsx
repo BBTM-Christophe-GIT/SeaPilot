@@ -18,6 +18,7 @@ import { FuelButton } from './FuelButton';
 import { VesselWeather } from './weather/VesselWeather';
 import { BmsButtons, BmsPanel } from './weather/Bms';
 import { equipmentSection, type EquipmentSection } from './equipment/equipmentModel';
+import { equipmentSfi } from './equipment/equipmentSfi';
 import { fetchWinchPositions } from './equipment/equipmentQueries';
 import { EquipmentPanel } from './equipment/EquipmentPanel';
 import { IncidentDetail } from './incidents/IncidentDetail';
@@ -26,6 +27,7 @@ import type { Incident } from './incidents/incidentQueries';
 import { chartMarkers, markerHits, positionLabels, type Chart, type Marker } from './chartMarkers';
 import { buildOnboardObjects } from './onboardObjects';
 import { searchVessel } from './searchVessel';
+import { ActivityCategories, ResourceRow, activityCategory, categoryLabels, groupActivities, type Category, type ResourceFilter } from './ActivityCategories';
 import { ModuleFilters, type Filters } from './VesselCard';
 import { illustration, layers, registerLink, registers, tankActivities, type Activity, type Layer, type OpenPermit, type Register } from './vesselActivity';
 
@@ -84,6 +86,8 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
     : initialExercise ? { activity: initialExercise } : initialBms ? { bms: initialBms } : undefined);
   const [closed, setClosed] = useState(false);
   const [limit, setLimit] = useState(35);
+  const [expanded, setExpanded] = useState<Category | null>();
+  const [resourceFilter, setResourceFilter] = useState<ResourceFilter>();
   const [query, setQuery] = useState('');
   const [station] = useState(filters.available);
   const [permitSite, setPermitSite] = useState<ReturnType<typeof qhseLocationChoices>[number]>();
@@ -273,12 +277,34 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
   function changeFilters(next: Layer[]) {
     filters.onSelect(next);
     inspect();
+    setExpanded(undefined);
+    setResourceFilter(undefined);
+    setLimit(35);
     setTab(tabForFilters(next));
     changeDeck('');
   }
   const target = selected && chart ? markerHits(chart, selected, lsa?.locations, lines ?? undefined) : [];
   const visibleCrew = search?.people ?? (visible('crew') ? vessel.crew : []);
   const image = illustration(vessel.name);
+  const categories = groupActivities(search?.results ?? activity);
+  function renderRows(list: Activity[], categoryVisible = false) {
+    return <>
+      {list.slice(0, limit).map(item => <button type="button" key={item.id} className={'hv-row is-' + item.tone} onClick={() => showActivity(item)}>
+        {item.layer === 'permits' ? <ClipboardCheck size={17} /> : item.tank && item.tone === 'info' ? <Fuel size={17} /> : <Bell size={16} />}
+        <span><strong>{item.title}</strong><small>{categoryVisible && categoryLabels[activityCategory(item)] + ' · '}{item.detail}</small></span>
+        {!!(chart && markerHits(chart, item, lsa?.locations, lines ?? undefined).length) && <MapPin size={15} />}
+      </button>)}
+      {list.length > limit && <button className="hv-text" type="button" onClick={() => setLimit(limit + 35)}>Afficher plus ({list.length - limit})</button>}
+    </>;
+  }
+  function resourceProps(category: Category) {
+    return { category, group: categories.get(category), renderRows, filter: search ? undefined : resourceFilter,
+      onFilter: (filter?: ResourceFilter) => {
+        if (search) { setQuery(''); setTab('resources'); }
+        setResourceFilter(filter);
+        setLimit(35);
+      } };
+  }
   return <div className="hv-workspace" onKeyDown={event => {
     if (event.key === 'Escape' && draft) {
       event.stopPropagation();
@@ -389,23 +415,20 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
             {selected.incident ? <IncidentDetail client={client} roles={viewer.roles} incident={selected.incident} onChange={event => {
               onChange(event);
               if (event.treatment_status === 'closed') { setClosed(true); changeDeck(''); }
-            }} /> : <div className="hv-details"><small>{layers[selected.layer]}</small><h3>{selected.title}</h3>
+            }} /> : <div className="hv-details"><small>{categoryLabels[activityCategory(selected)]}</small><h3>{selected.title}</h3>
               <p>{selected.detail}</p>{alertMember && selected.crewAction
                 ? <button type="button" className="sp-button sp-button--primary" onClick={() => crewActions.open(alertMember,
                     selected.crewAction!, selected.to)}>Ouvrir la fiche</button>
                 : <Link className="sp-button sp-button--primary" to={selected.to}>Ouvrir la fiche <ArrowUpRight size={16} /></Link>}</div>}
           </>}
+          {incomplete && (grouped || (!selection && (search || tab !== 'crew'))) &&
+            <p role="status">Certaines alertes sont indisponibles ou en cours de chargement.</p>}
           {(grouped || (!selection && (search || tab === 'activity'))) && <>
-            {incomplete && <p role="status">Certaines alertes sont indisponibles ou en cours de chargement.</p>}
             {(lines === null || (lsa && !lsa.items)) && <p role="status">Certains emplacements sont indisponibles.</p>}
             {!search && !grouped && visible('permits') && <Link className="hv-text" to={registerLink('/modules/workPermits?vessel=' + vessel.id, vessel)}>Permis et déclarations QHSE <ArrowUpRight size={15} /></Link>}
             {!search && !activity.length && !incomplete && <p>Aucune alerte ni permis pour cette sélection.</p>}
-            {rows.slice(0, limit).map(item => <button type="button" key={item.id} className={'hv-row is-' + item.tone} onClick={() => showActivity(item)}>
-              {item.layer === 'permits' ? <ClipboardCheck size={17} /> : item.tank && item.tone === 'info' ? <Fuel size={17} /> : <Bell size={16} />}
-              <span><strong>{item.title}</strong><small>{layers[item.layer]} · {item.detail}</small></span>
-              {!!(chart && markerHits(chart, item, lsa?.locations, lines ?? undefined).length) && <MapPin size={15} />}
-            </button>)}
-            {rows.length > limit && <button className="hv-text" type="button" onClick={() => setLimit(limit + 35)}>Afficher plus ({rows.length - limit})</button>}
+            {grouped || search ? renderRows(rows, true) : <ActivityCategories groups={categories} expanded={expanded}
+              onToggle={value => { setExpanded(value); setLimit(35); }} renderRows={renderRows} />}
           </>}
           {!selection && (search || tab === 'crew') && <>
             {!search && !visibleCrew.length && <p>Aucun marin visible pour cette sélection.</p>}
@@ -417,21 +440,30 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
             }}><Users size={17} /><span><strong>{member.name}</strong><small>{member.functionLabel}</small></span></button>)}
           </>}
           {!selection && (search || tab === 'resources') && <>
-            {search ? [...search.machinery].map(([label, name]) =>
-              <button className="hv-row" type="button" key={name} onClick={() => {
+            {search ? [...search.machinery].map(([label, name]) => {
+              const sfi = equipmentSfi(label);
+              return <button className="hv-row" type="button" key={name} onClick={() => {
                 inspect({ section: equipmentSection(name)!, name });
                 const deck = chart?.modelNames.get(name);
                 const hit = deck && chart?.scene.locate({ deck, part: name });
                 if (hit) focus(hit);
-              }}><Wrench size={17} />{label}</button>) : (['machinery','winch'] as const).filter(visible).map(section =>
-              <button className="hv-row" type="button" key={section} onClick={() => inspect({ section })}><Wrench size={17} />{layers[section]}</button>)}
+              }}><Wrench size={17} /><span>{label}{sfi && <small>SFI {sfi.code}</small>}</span></button>;
+            }) : (['machinery','winch'] as const).filter(visible).map(section =>
+              <ResourceRow key={section} {...resourceProps(section)}>
+                <button className="hv-row" type="button" onClick={() => inspect({ section })}><Wrench size={17} />{layers[section]}</button>
+              </ResourceRow>)}
+            {!search && visible('winch') && categories.has('liftingGear') && <ResourceRow {...resourceProps('liftingGear')}>
+              <Link className="hv-row" to={registerLink('/modules/lifting/apparaux?vessel=' + vessel.id, vessel)}>
+                <Wrench size={17} />{categoryLabels.liftingGear}
+              </Link>
+            </ResourceRow>}
             {visibleRegisters.map(layer => {
               const Icon = icons[layer];
               const hit = chart?.anchors.get(layer);
-              return <div key={layer} className="hv-resource">
+              return <ResourceRow key={layer} {...resourceProps(layer)} locate={hit &&
+                <button type="button" aria-label={'Localiser · ' + layers[layer]} onClick={() => focus(hit, true)}><Crosshair size={17} /></button>}>
                 <Link className={'hv-row layer-' + layer} to={registerUrl(layer, vessel)}><Icon size={17} />{layers[layer]}</Link>
-                {hit && <button type="button" aria-label={'Localiser · ' + layers[layer]} onClick={() => focus(hit, true)}><Crosshair size={17} /></button>}
-              </div>;
+              </ResourceRow>;
             })}
             {!search && !visibleRegisters.length && !visible('machinery') && !visible('winch') && <p>Aucun registre pour cette sélection.</p>}
           </>}

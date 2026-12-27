@@ -8,6 +8,7 @@ import {
   type EquipmentSection, type MachineType,
 } from './equipmentModel';
 import { downloadEquipmentFile, fetchEquipment, placeLine, storeEquipmentFile } from './equipmentQueries';
+import { equipmentGroups, equipmentSfi } from './equipmentSfi';
 import './equipment.css';
 
 interface EquipmentPanelProps {
@@ -55,10 +56,11 @@ function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedNam
 
   const options = equipmentOptions(data, section, modelNames, pickedName);
   const choice = selected ?? initialEquipment(options, pickedName, initialType);
-  const detail = options.find(option => option.id === choice)?.detail;
+  const selectedOption = options.find(option => option.id === choice);
   const key = choice || other.trim();
   const part = modelNames.find(name => equipmentLabel(name) === key);
   const winch = section === 'winch';
+  const sfi = !winch && key ? equipmentSfi(selectedOption?.label ?? key) : undefined;
   const placedId = data.lines.find(line => line.winch === key)?.id ?? null;
   const nextId = lineId === undefined ? placedId : lineId;
   const current = data.lines.find(line => line.id === nextId);
@@ -116,11 +118,18 @@ function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedNam
         setError('');
         setStatus('');
       }}>
-        {options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+        {winch ? options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)
+          : Array.from(equipmentGroups(options), ([family, entries]) =>
+            <optgroup key={family} label={family}>
+              {entries.map(option => <option key={option.id} value={option.id}>
+                {option.sfi && option.sfi.code + ' · '}{option.label}
+              </option>)}
+            </optgroup>)}
         {!winch && <option value="">Autre équipement…</option>}
       </select>
     </label> : <p>Aucun treuil repéré sur le plan ou dans la fiche flotte.</p>}
-    {detail && <small>{detail}</small>}
+    {!winch && key && <small>{sfi ? sfi.family : 'SFI · À classer'}</small>}
+    {selectedOption?.detail && <small>{selectedOption.detail}</small>}
     {part && onLocate && <button type="button" className="sp-button sp-button--secondary" onClick={() => onLocate(part)}>
       <Crosshair size={16} aria-hidden /> Localiser sur le navire
     </button>}

@@ -6,6 +6,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { previewSupabaseClient as demo } from '../../../preview/previewSupabaseClient';
 import { EquipmentPanel } from './EquipmentPanel';
 import { equipmentOptions, equipmentSection, type EquipmentData } from './equipmentModel';
+import { equipmentSfi } from './equipmentSfi';
+import { searchVessel } from '../searchVessel';
 import { fetchEquipment, fetchWinchPositions, placeLine, storeEquipmentFile } from './equipmentQueries';
 
 const port = 'Treuil de pont bâbord';
@@ -34,6 +36,37 @@ function fixture(canAssign = true) {
 }
 
 describe('Équipements du navire', () => {
+  it('distingue les fonctions proches selon le code SFI et respecte le filtre dans la recherche', () => {
+    const parts = ['Hélice', 'Hélice d’étrave', 'Propulseur Voith tribord', 'Mèche de safran', 'Pompe incendie',
+      'Pompe incendie de secours', 'Vanne de section CO₂', 'Moteur hors-bord', 'Grue Heila — poste de commande'];
+    expect(parts.map(part => equipmentSfi(part)?.code)).toEqual([
+      '631.001', '404.001', '635.001', '402.001', '813.001', '813.031', '815', '628.001', '331.010',
+    ]);
+    expect([...searchVessel('SFI 404.001', [], [], ['machinery'], parts).machinery.keys()]).toEqual(['Hélice d’étrave']);
+    expect(searchVessel('404', [], [], ['winch'], parts).total).toBe(0);
+    expect(equipmentSfi('Pompe')).toBeUndefined();
+    expect(equipmentSfi('Circuit')).toBeUndefined();
+  });
+
+  it('trie par famille puis par code SFI sans changer la pièce sélectionnée ni son repère 3D', async () => {
+    const { client } = fixture();
+    const onLocate = vi.fn();
+    render(<EquipmentPanel client={client} section="machinery" vesselId={4} onLocate={onLocate}
+      pickedName={meshNames[5]} modelNames={[...meshNames, 'Radar de navigation', 'Pompe d’assèchement n°10']} />);
+    const select = await screen.findByRole('combobox', { name: 'Équipement' }) as HTMLSelectElement;
+    expect(Array.from(select.querySelectorAll('optgroup'), group => group.label.split(' · ')[0]))
+      .toEqual(['SFI 41', 'SFI 60', 'SFI 65', 'SFI 80', 'À classer']);
+    expect(Array.from(select.options, option => option.textContent).filter(label => label?.startsWith('803.001')))
+      .toEqual(['803.001 · Pompe d’assèchement n°1', '803.001 · Pompe d’assèchement n°2', '803.001 · Pompe d’assèchement n°10']);
+    expect(select).toHaveValue(meshNames[5]);
+    fireEvent.click(screen.getByRole('button', { name: 'Localiser sur le navire' }));
+    expect(onLocate).toHaveBeenCalledWith(meshNames[5]);
+    fireEvent.change(select, { target: { value: 'Circuit' } });
+    expect(screen.getByText('SFI · À classer')).toBeVisible();
+    fireEvent.change(select, { target: { value: '' } });
+    expect(screen.getByLabelText('Nom ou repère de l’équipement')).toBeVisible();
+  });
+
   it('conserve le lien du registre de démonstration et la position du treuil à la réouverture', async () => {
     const data = await fetchEquipment(demo, 1, 'winch');
     expect(data.registerVesselId).toBe(91001);

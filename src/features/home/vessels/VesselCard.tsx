@@ -46,20 +46,36 @@ export interface Filters {
   onSelect: (layers: Layer[]) => void;
 }
 
+const filterGroups: { name: string; layers: Layer[] }[] = [
+  { name: 'Vie à bord', layers: ['crew', 'pharmacy', 'medicalLogbook', 'emergencyExercises'] },
+  { name: 'Sécurité et prévention', layers: ['permits', 'accident', 'near_miss', 'hazard', 'lsa'] },
+  { name: 'Matériel et stocks', layers: ['machinery', 'winch', 'marad', 'tanks', 'chemicals', 'purchaseRequests'] },
+  { name: 'Documents et contrôles', layers: ['certificates', 'procedures', 'internalAudits'] },
+];
+
 export function ModuleFilters({ available, selected, onSelect }: Filters) {
   const [open, setOpen] = useState(false);
-  return <div className="hv-filter">
-    <button className="sp-button sp-button--secondary" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-      <ListFilter size={17} />Modules{selected.length ? ' (' + selected.length + ')' : ''}
-    </button>
-    {selected.length > 0 && <button className="hv-text" onClick={() => onSelect([])} type="button"><X size={14} />Effacer</button>}
-    {open && <div role="group" aria-label="Localiser les modules" className="hv-choices">
-      {available.map(layer => <button key={layer} aria-pressed={selected.includes(layer)} type="button"
-        onClick={() => onSelect(selected.includes(layer) ? selected.filter(value => value !== layer) : [...selected, layer])}>
-        {layers[layer]}
-      </button>)}
+  return <>
+    <div className="hv-filter">
+      <button className="sp-button sp-button--secondary" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <ListFilter size={17} />Filtre{selected.length ? ' (' + selected.length + ')' : ''}
+      </button>
+      {selected.length > 0 && <button className="hv-text" onClick={() => onSelect([])} type="button"><X size={14} />Effacer</button>}
+    </div>
+    {open && <div role="group" aria-label="Filtres par catégorie" className="hv-choices">
+      {filterGroups.map(group => {
+        const permitted = group.layers.filter(layer => available.includes(layer));
+        if (!permitted.length) return null;
+        return <div key={group.name} role="group" aria-label={group.name}>
+          <strong>{group.name}</strong>
+          {permitted.map(layer => <button key={layer} aria-pressed={selected.includes(layer)} type="button"
+            onClick={() => onSelect(selected.includes(layer) ? selected.filter(value => value !== layer) : [...selected, layer])}>
+            {layers[layer]}
+          </button>)}
+        </div>;
+      })}
     </div>}
-  </div>;
+  </>;
 }
 
 export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad, preview }: Props) {
