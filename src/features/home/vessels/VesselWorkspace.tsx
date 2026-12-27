@@ -18,6 +18,7 @@ import { FuelButton } from './FuelButton';
 import { VesselWeather } from './weather/VesselWeather';
 import { BmsButtons, BmsPanel } from './weather/Bms';
 import { equipmentSection, type EquipmentSection } from './equipment/equipmentModel';
+import { equipmentSfi } from './equipment/equipmentSfi';
 import { fetchWinchPositions } from './equipment/equipmentQueries';
 import { EquipmentPanel } from './equipment/EquipmentPanel';
 import { IncidentDetail } from './incidents/IncidentDetail';
@@ -439,13 +440,15 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
             }}><Users size={17} /><span><strong>{member.name}</strong><small>{member.functionLabel}</small></span></button>)}
           </>}
           {!selection && (search || tab === 'resources') && <>
-            {search ? [...search.machinery].map(([label, name]) =>
-              <button className="hv-row" type="button" key={name} onClick={() => {
+            {search ? [...search.machinery].map(([label, name]) => {
+              const sfi = equipmentSfi(label);
+              return <button className="hv-row" type="button" key={name} onClick={() => {
                 inspect({ section: equipmentSection(name)!, name });
                 const deck = chart?.modelNames.get(name);
                 const hit = deck && chart?.scene.locate({ deck, part: name });
                 if (hit) focus(hit);
-              }}><Wrench size={17} />{label}</button>) : (['machinery','winch'] as const).filter(visible).map(section =>
+              }}><Wrench size={17} /><span>{label}{sfi && <small>SFI {sfi.code}</small>}</span></button>;
+            }) : (['machinery','winch'] as const).filter(visible).map(section =>
               <ResourceRow key={section} {...resourceProps(section)}>
                 <button className="hv-row" type="button" onClick={() => inspect({ section })}><Wrench size={17} />{layers[section]}</button>
               </ResourceRow>)}

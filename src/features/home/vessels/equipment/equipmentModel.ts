@@ -57,7 +57,7 @@ const genericNames: Record<MachineType, string> = {
   engine: 'Moteur principal', genset: 'Groupe électrogène', pump: 'Pompe', circuit: 'Circuit',
 };
 
-interface EquipmentOption { id: string; label: string; detail?: string }
+export interface EquipmentOption { id: string; label: string; detail?: string }
 
 export function equipmentOptions(data: EquipmentData, section: EquipmentSection, modelNames: readonly string[], pickedName?: string) {
   const options = new Map<string, EquipmentOption>();

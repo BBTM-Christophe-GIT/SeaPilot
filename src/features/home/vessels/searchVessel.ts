@@ -1,5 +1,6 @@
 import type { HomeVessel } from './crew/roster';
 import { equipmentLabel, equipmentSection } from './equipment/equipmentModel';
+import { equipmentSfi } from './equipment/equipmentSfi';
 import { layers, registers, type Activity, type Layer } from './vesselActivity';
 
 function normalize(text: string) {
@@ -24,7 +25,9 @@ export function searchVessel(query: string, activity: Activity[], crew: HomeVess
     if (!section || !available.includes(section)) continue;
     const label = equipmentLabel(part);
     const alias = /safran/i.test(label) ? 'gouverne gouvernail' : '';
-    if (!machinery.has(label) && matches(layers[section], label, alias)) machinery.set(label, part);
+    if (machinery.has(label)) continue;
+    const sfi = section === 'machinery' ? equipmentSfi(label) : undefined;
+    if (matches(layers[section], label, alias, sfi?.code, sfi?.family)) machinery.set(label, part);
   }
   return { results, people, books, machinery, total: results.length + people.length + books.length + machinery.size };
 }
