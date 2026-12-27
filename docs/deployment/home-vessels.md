@@ -1,6 +1,8 @@
-# SeaPilot - beta · Navires en 3D · 3.170.16
+# SeaPilot - beta · Navires en 3D · 3.170.17
 
-Dans **Registres et matériel → Équipements**, sélectionner un équipement puis **Attribuer un code SFI** ou **Modifier le code SFI**. Saisir par exemple `80`, `803`, `803.001` ou `803.001.001` et choisir **Enregistrer**. Les familles s’affichent sans préfixe, par exemple **80 · Ballast et assèchement**. Les codes locaux sont acceptés. Les contrôles portent sur le format et la famille affichée provient des deux premiers chiffres.
+Dans **Registres et matériel → Équipements**, sélectionner un équipement puis **Attribuer un code SFI** ou **Modifier le code SFI**. Rechercher un code (`803.001` ou `803001`) ou des mots du libellé français (`pompe cale`, `helice`). Sélectionner la ligne voulue puis **Enregistrer**. Au clavier, les flèches parcourent les résultats, Entrée sélectionne une suggestion et Échap ferme la liste. Une saisie directe comme `80`, `803`, `803.001` ou `803.001.001` reste possible, y compris pour un code local. Les familles s’affichent sans préfixe, par exemple **80 · Ballast et assèchement**.
+
+Le catalogue se charge à la première ouverture du champ. Il reprend les pages 6 à 129 de `Code SFI.pdf` (Oceantiger, 2019). Les libellés français sont des traductions réalisées pour SeaPilot. Les huit chapitres à un chiffre structurent les 74 familles, 426 groupes et 3 572 sous-codes sélectionnables. Les fichiers `src/features/home/vessels/equipment/sfi/1.json` à `8.json` complètent les familles de `equipmentSfi.ts`. Cinq numéros ont été normalisés d’après leur suite dans le document (`323.001`, `345.057`, `351.063`, `414.004`, `634.029`). La ligne de la page 39 comprend deux entrées distinctes, les silencieux et les filtres à air.
 
 Le code saisi remplace le classement proposé pour cet équipement sur ce navire. Il est partagé avec les utilisateurs autorisés, y compris si aucun document n’est joint. Le bouton de retour au code automatique ou à **À classer** retire cette affectation. Les clés des pièces 3D et des documents ne changent pas. Une modification concurrente impose de recharger avant de réessayer.
 
