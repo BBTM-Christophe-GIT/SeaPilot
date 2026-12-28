@@ -74,6 +74,10 @@ begin
   assert (select count(*)=3 from public.pharmacy_inventory where (id,required_quantity) in ((lot_equipment,'7'),(lot_other_type,'8'),(lot_outside,'99'))),
     'Branches, other types and outside-dotation inventory stay independent';
   assert (select required_quantity='12' from public.pharmacy_inventory where id=lot_retired), 'A shared edit leaves a retired lot intact';
+  assert not exists(select 1 from public.pharmacy_inventory_notifications() where item_id=lot_b and kind='stock'),
+    'An unmatched company target needs confirmation before alerting in a regulated dotation';
+  perform public.set_pharmacy_assignment(vessel_a,lot_a,null,true,0);
+  perform public.set_pharmacy_assignment(vessel_b,lot_b,null,true,0);
   assert not exists(select 1 from public.pharmacy_inventory_notifications() where item_id in (lot_a,lot_outside)), '10 × 10 mL meets 20 × 5 mL and Hors dotation has no stock alert';
   assert exists(select 1 from public.pharmacy_inventory_notifications() where item_id=lot_b and kind='stock'), '18 × 5 mL is insufficient for 20 × 5 mL';
   assert public.list_pharmacy_dotation_requirements(empty_vessel) @> jsonb_build_array(common_key||'{"designation":"Sérum  partagé","required_stock_quantity":20,"dotation_requirement_revision":1}'),
@@ -84,8 +88,10 @@ begin
   assert not exists(select 1 from public.pharmacy_inventory where vessel_id=empty_vessel), 'Sharing a target does not invent stock rows';
 
   lot_new:=public.save_pharmacy_item(vessel_b,'{"designation":"Sérum partagé","medical_section":"medicines","stock_quantity":4,"stock_unit":"flacon","strength":"2,5 cL"}');
+  perform public.set_pharmacy_assignment(vessel_b,lot_new,null,true,0);
   assert (select required_stock_quantity=20 and required_strength='5 mL' from public.pharmacy_inventory where id=lot_new), 'A later lot automatically inherits the common target';
-  assert not exists(select 1 from public.pharmacy_inventory_notifications() where item_id=lot_new), '4 × 2.5 cL also meets 20 × 5 mL';
+  assert not exists(select 1 from public.pharmacy_inventory_notifications() where item_id in (lot_new, lot_b)),
+    'The second confirmed lot covers the shared target and clears the shortage on the first lot';
   perform public.save_pharmacy_item(vessel_b,(select to_jsonb(i)||'{"active":true}' from public.pharmacy_inventory i where id=lot_retired),lot_retired,1);
   assert (select required_stock_quantity=20 from public.pharmacy_inventory where id=lot_retired), 'Reactivating a lot applies the current common target';
 
@@ -106,12 +112,15 @@ begin
     'Old clients can still save stock-only changes';
 
   lot_legacy:=public.save_pharmacy_item(vessel_a,'{"designation":"Legacy volume","quantity":"10 x 10ml","required_quantity":"20 x 5ml"}');
+  perform public.set_pharmacy_assignment(vessel_a,lot_legacy,null,true,0);
   assert not exists(select 1 from public.pharmacy_inventory_notifications() where item_id=lot_legacy), 'Textual legacy volume equivalence survives the new stock check';
   perform public.save_pharmacy_item(vessel_a,'{"designation":"Legacy volume","quantity":"9 x 10ml","required_quantity":"20 x 5ml"}',lot_legacy,1);
   assert exists(select 1 from public.pharmacy_inventory_notifications() where item_id=lot_legacy and kind='stock'), 'Textual legacy volume shortage is detected';
   lot_incomparable:=public.save_pharmacy_item(vessel_a,'{"designation":"Different strengths","stock_quantity":1,"stock_unit":"comprimé","strength":"300 mg","required_stock_quantity":20,"required_stock_unit":"comprimé","required_strength":"500 mg"}');
+  perform public.set_pharmacy_assignment(vessel_a,lot_incomparable,null,true,0);
   assert not exists(select 1 from public.pharmacy_inventory_notifications() where item_id=lot_incomparable), 'Different mass strengths do not imply clinical equivalence or a stock shortage';
   lot_direct_volume:=public.save_pharmacy_item(vessel_a,'{"designation":"Direct volume","stock_quantity":0.1,"stock_unit":"litre","required_stock_quantity":20,"required_stock_unit":"ampoule","required_strength":"5 mL"}');
+  perform public.set_pharmacy_assignment(vessel_a,lot_direct_volume,null,true,0);
   assert not exists(select 1 from public.pharmacy_inventory_notifications() where item_id=lot_direct_volume), 'A direct volume may meet a counted volume target';
   perform public.save_pharmacy_item(vessel_a,'{"designation":"Direct volume","stock_quantity":90,"stock_unit":"mL","required_quantity":"20 x 5ml","required_stock_quantity":null,"required_stock_unit":null,"required_strength":null}',lot_direct_volume,1);
   assert exists(select 1 from public.pharmacy_inventory_notifications() where item_id=lot_direct_volume and kind='stock'), 'A legacy target with volume per unit does not inherit the onboard mL unit';

@@ -3,6 +3,7 @@ import { act, configure, fireEvent, render, screen, waitFor, within } from '@tes
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fetchPharmacyTracking, recordPharmacyOrder, receivePharmacyOrder, setPharmacyAssignment } from './pharmacyTracking';
 import { PharmacyPage } from './PharmacyPage';
 import type { RoleKey } from '../permissions/roles';
 import { PHARMACY_EMERGENCY_BAG_KEY, blankPharmacyItem, type PharmacyCategory, type PharmacyControl, type PharmacyDotationRequirement, type PharmacyItem, type PharmacyVessel } from './pharmacyModel';
@@ -12,6 +13,8 @@ import { buildPharmacyPurchaseOrderPdf } from './pharmacyPurchaseOrderPdf';
 import { downloadPharmacyPurchaseOrderSignature, fetchPharmacyPurchaseOrderContext, type PharmacyPurchaseOrderContext } from './pharmacyPurchaseOrderQueries';
 import { PHARMACY_ALERT_FOCUS_MS } from './usePharmacyAlertPolling';
 
+vi.mock('./pharmacyTracking', async (importOriginal) => ({ ...await importOriginal<typeof import('./pharmacyTracking')>(),
+  fetchPharmacyTracking: vi.fn(), recordPharmacyOrder: vi.fn(), setPharmacyAssignment: vi.fn(), receivePharmacyOrder: vi.fn() }));
 vi.mock('./pharmacyWorkbook', () => ({ buildPharmacyWorkbook: vi.fn() }));
 vi.mock('./pharmacyPurchaseOrderPdf', () => ({ buildPharmacyPurchaseOrderPdf: vi.fn() }));
 vi.mock('./pharmacyPurchaseOrderQueries', () => ({ downloadPharmacyPurchaseOrderSignature: vi.fn(), fetchPharmacyPurchaseOrderContext: vi.fn() }));
@@ -46,6 +49,7 @@ describe('PharmacyPage', () => {
     configure({ asyncUtilTimeout: 5000 });
     // Discard unconsumed one-shot responses if a previous test stopped before its request.
     vi.resetAllMocks();
+    vi.mocked(fetchPharmacyTracking).mockResolvedValue({ orders: [], assignments: [] });
     vi.mocked(fetchPharmacyVessels).mockResolvedValue(vessels);
     vi.mocked(fetchPharmacyVesselExpiryCounts).mockResolvedValue(vesselExpiryCounts);
     vi.mocked(fetchPharmacyRegister).mockResolvedValue({ items: [item, expired, missing], controls: [], categories: categoryFixtures });
@@ -108,6 +112,59 @@ describe('PharmacyPage', () => {
     await screen.findByRole('button', { name: 'ARTICLE SOURCE' });
     expect(screen.queryByRole('button', { name: 'Bon de commande PDF' })).not.toBeInTheDocument();
     expect(fetchPharmacyPurchaseOrderContext).not.toHaveBeenCalled();
+  });
+
+  it('links a local lot to a catalogue reference without changing stock and closes a received line separately', async () => {
+    const lot: PharmacyItem = { ...articleB, medical_section: 'equipment', designation: 'SERINGUE 10ML', stock_unit: 'unité', stock_quantity: 3 };
+    const reference: PharmacyDotationRequirement = {
+      dotation_key: 'dotation b', medical_section: 'equipment', catalog_code: 'E047', category: 'Instruments',
+      designation_key: 'seringue 10 ml', designation: 'Seringue 10 ml', required_quantity: '5', required_stock_quantity: 5,
+      required_stock_unit: 'unité', applicability: 'standard', dotation_requirement_revision: null,
+    };
+    const pending = { id: 21, batch_id: 'test', dotation_key: reference.dotation_key, medical_section: reference.medical_section,
+      catalog_code: 'E047', item_id: null, quantity: 2, unit: 'unité', designation: reference.designation,
+      issued_on: '2026-12-27', issued_at: '2026-12-27T09:00:00Z', signer_name: 'Camille Exemple' };
+    vi.mocked(fetchPharmacyVessels).mockResolvedValue([{ ...vessels[0], medical_dotation: 'B' }]);
+    vi.mocked(fetchPharmacyRegister).mockResolvedValue({ items: [lot], controls: [], categories: [] });
+    vi.mocked(fetchPharmacyDotationRequirements).mockResolvedValue([reference]);
+    vi.mocked(fetchPharmacyTracking).mockResolvedValueOnce({ assignments: [], orders: [pending] })
+      .mockResolvedValueOnce({ assignments: [{ ...pending, item_id: lot.id, revision: 1 }], orders: [pending] });
+    page(['capitaine']);
+    const user = userEvent.setup();
+    const local = await screen.findByRole('button', { name: 'Rapprochement de SERINGUE 10ML' });
+    expect(screen.getByText('En Commande', { selector: 'strong' })).toBeInTheDocument();
+    await user.click(local);
+    const dialog = within(screen.getByRole('dialog'));
+    await user.selectOptions(dialog.getByRole('combobox'), 'E047');
+    expect(dialog.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
+    await user.click(dialog.getByRole('checkbox'));
+    await user.click(dialog.getByRole('button', { name: 'Enregistrer' }));
+    expect(setPharmacyAssignment).toHaveBeenCalledWith(client, 1, lot.id, 'E047', false, 0);
+    const canonical = await screen.findByRole('button', { name: 'Seringue 10 ml' });
+    expect(canonical.closest('tr')).toHaveTextContent('Camille Exemple');
+    expect(canonical.closest('tr')).toHaveTextContent('Stock insuffisant');
+    await user.click(screen.getByRole('button', { name: 'En Commande (1)' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('émis par Camille Exemple');
+    await user.click(screen.getByRole('button', { name: 'Marquer reçu' }));
+    await user.click(screen.getByRole('button', { name: 'Confirmer la réception' }));
+    expect(receivePharmacyOrder).toHaveBeenCalledWith(client, 1, 21);
+    await waitFor(() => expect(screen.queryByText('En Commande', { selector: 'strong' })).not.toBeInTheDocument());
+    expect(savePharmacyItem).not.toHaveBeenCalled();
+  });
+
+  it('keeps the reviewed order open and prevents a download when recording fails', async () => {
+    vi.mocked(fetchPharmacyPurchaseOrderContext).mockResolvedValue(orderContext);
+    vi.mocked(downloadPharmacyPurchaseOrderSignature).mockResolvedValue(new Uint8Array([1]));
+    vi.mocked(buildPharmacyPurchaseOrderPdf).mockResolvedValue({ blob: new Blob(['pdf']), filename: 'bon.pdf' });
+    vi.mocked(recordPharmacyOrder).mockRejectedValue(new Error('Émission non enregistrée'));
+    const user = userEvent.setup();
+    page();
+    await screen.findByRole('button', { name: 'ARTICLE SOURCE' });
+    await user.click(screen.getByRole('button', { name: 'Bon de commande PDF' }));
+    await user.click(await screen.findByRole('button', { name: 'Émettre le PDF signé' }));
+    expect(await screen.findByText('Émission non enregistrée')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(savePharmacyItem).not.toHaveBeenCalled();
   });
 
   it('counts an official stock directly for Le Rozel and orders one box for one missing tablet', async () => {
@@ -282,6 +339,8 @@ describe('PharmacyPage', () => {
       expect(buildPharmacyPurchaseOrderPdf).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         lines: [expect.objectContaining({ designation: 'ARTICLE SOURCE', quantity: 3, unit: 'boîte' })],
       }));
+      expect(recordPharmacyOrder).toHaveBeenCalledWith(client, 1, expect.any(String), orderContext.issued_on,
+        [expect.objectContaining({ designation: 'ARTICLE SOURCE', quantity: 3 })]);
       expect(savePharmacyItem).not.toHaveBeenCalled();
     } finally {
       download.mockRestore();
@@ -389,7 +448,7 @@ describe('PharmacyPage', () => {
       const ribbon = screen.getByRole('navigation', { name: 'Commandes de l’inventaire pharmacie' });
       await user.click(within(ribbon).getByRole('button', { name: 'Exporter Excel' }));
       await waitFor(() => expect(download).toHaveBeenCalledOnce());
-      expect(buildPharmacyWorkbook).toHaveBeenCalledExactlyOnceWith(vessel, inventory, 'Dotation B');
+      expect(buildPharmacyWorkbook).toHaveBeenCalledExactlyOnceWith(vessel, inventory, 'Dotation B', expect.any(String), expect.any(Array));
       expect(createObjectURL).toHaveBeenCalledExactlyOnceWith(blob);
       expect(download.mock.contexts[0]).toHaveAttribute('download', filename);
       await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:pharmacy-test'), { timeout: 1500 });

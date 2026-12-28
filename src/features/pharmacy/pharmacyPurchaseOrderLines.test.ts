@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PHARMACY_EMERGENCY_BAG_KEY, blankPharmacyItem, pharmacyDesignationKey, type PharmacyDotationRequirement, type PharmacyItem } from './pharmacyModel';
+import { PHARMACY_EMERGENCY_BAG_KEY, blankPharmacyItem, pharmacyDesignationKey, pharmacyRequirementKey, type PharmacyDotationRequirement, type PharmacyItem } from './pharmacyModel';
 import { buildPharmacyPurchaseOrderLines } from './pharmacyPurchaseOrderLines';
 
 const issuedOn = '2026-11-10';
@@ -72,7 +72,7 @@ describe('pharmacy purchase order', () => {
     ]);
   });
 
-  it('offers uncounted catalogue lots with an upcoming expiry only when active and applicable', () => {
+  it('offers uncounted applicable catalogue references, retaining expiry only for active lots', () => {
     const base = { catalog_code: 'M001', applicability: 'standard', required_stock_quantity: 1, required_stock_unit: 'flacon' } as const;
     const requirements = [requirement('À vérifier', base), requirement('Exclu', { ...base, applicability: 'not_applicable' }),
       requirement('Retiré', base), requirement('Sans lot', base), requirement('Sans échéance', base)];
@@ -80,7 +80,10 @@ describe('pharmacy purchase order', () => {
       lot('Retiré', { expires_on: issuedOn, active: false }), lot('Sans échéance')];
     expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn)).toEqual([]);
     expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn, false, 'review')).toMatchObject([
-      { designation: 'À vérifier', quantity: null, canSkipReview: true, reason: 'Complément', dueSoon: { date: issuedOn } },
+      { designation: 'À vérifier', quantity: null, uncounted: true, canSkipReview: true, reason: 'Complément', dueSoon: { date: issuedOn } },
+      { designation: 'Retiré', quantity: null, uncounted: true, itemId: undefined, stockQuantity: 'Sans fiche' },
+      { designation: 'Sans échéance', quantity: null, uncounted: true, stockQuantity: 'Non compté' },
+      { designation: 'Sans lot', quantity: null, uncounted: true, catalogCode: 'M001', itemId: undefined, canSkipReview: true },
     ]);
   });
 
@@ -100,12 +103,16 @@ describe('pharmacy purchase order', () => {
     ];
     expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn, true)).toEqual([]);
     expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn, false, 'review')).toMatchObject([
+      { designation: 'À compter', uncounted: true, quantity: null, canSkipReview: true },
       { designation: 'Compresses', reason: 'Complément', unit: 'paquet', quantity: null, canExclude: true, canSkipReview: true,
         presentation: 'Paquet de 5', requiredQuantity: '4 paquets', stockQuantity: '4 paquets', remarks: 'Stériles' },
     ]);
     expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn, true, 'review')).toMatchObject([
-      { designation: 'Compresses', stockQuantity: '4 paquets' },
-      { designation: 'Compresses', stockQuantity: '7 paquets', dotation: 'Sac Médical d’Urgence' },
+      { designation: 'À compter', quantity: null, uncounted: true },
+      { designation: 'Compresses', stockQuantity: '4 paquets', itemId: 1, catalogCode: 'E001',
+        orderKey: pharmacyRequirementKey(dotation, 'equipment', 'compresses') },
+      { designation: 'Compresses', stockQuantity: '7 paquets', dotation: 'Sac Médical d’Urgence', itemId: 2,
+        orderKey: pharmacyRequirementKey(PHARMACY_EMERGENCY_BAG_KEY, 'equipment', 'compresses') },
     ]);
   });
 
@@ -122,9 +129,9 @@ describe('pharmacy purchase order', () => {
     expect(buildPharmacyPurchaseOrderLines(items, [reference], dotation, issuedOn, false, 'review')).toMatchObject([
       { designation: 'Comprimés', reason: 'Stock à vérifier', canSkipReview: true },
       { designation: 'Gants', reason: 'Manquant', quantity: 1 },
-      { designation: 'Solution', reason: 'Périmé', brand: 'B', quantity: 1 },
       { designation: 'Solution', reason: 'Complément', presentation: '10 mL', stockQuantity: 'Plusieurs lots', expiry: undefined },
       { designation: 'Solution', reason: 'Complément', presentation: '20 mL', unit: 'boîte' },
+      { designation: 'Solution', reason: 'Périmé', brand: 'B', quantity: null, canSkipReview: true },
     ]);
   });
 
@@ -188,7 +195,7 @@ describe('pharmacy purchase order', () => {
     ]);
   });
 
-  it('omits uncounted catalogue stock but keeps expired lots for review', () => {
+  it('distinguishes confirmed zero from missing counts even for expired catalogue lots', () => {
     const referenceFields = {
       catalog_code: 'M001', applicability: 'standard', required_quantity: '1', required_stock_quantity: 1,
       required_stock_unit: 'flacon', required_strength: '500 mL',
@@ -199,7 +206,12 @@ describe('pharmacy purchase order', () => {
       lot('Périmé', { id: 3, expires_on: '2025-07-01' })];
     expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn)).toMatchObject([
       { designation: 'Compté', quantity: 1, unit: 'boîte', quantityNeedsReview: false },
-      { designation: 'Périmé', quantity: null, reason: 'Périmé' },
+    ]);
+    expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn, false, 'review')).toMatchObject([
+      { designation: 'Compté', quantity: 1, itemId: 2 },
+      { designation: 'Non compté', quantity: null, uncounted: true, canSkipReview: true },
+      { designation: 'Périmé', quantity: null, uncounted: true, canSkipReview: true, reason: 'Périmé' },
+      { designation: 'Sans fiche', quantity: null, uncounted: true, canSkipReview: true, stockQuantity: 'Sans fiche' },
     ]);
   });
 
@@ -242,12 +254,12 @@ describe('pharmacy purchase order', () => {
     expect(lines).toEqual(expect.arrayContaining([
       expect.objectContaining({ designation: 'Ancien dosage', requiredStrength: '5 mL' }),
       expect.objectContaining({ designation: 'Dosage importé', requiredStrength: '500 mg' }),
-      expect.objectContaining({ designation: 'Dosage commun', requiredStrength: '250 mg' }),
       expect.objectContaining({ designation: 'Dosage non requis', requiredStrength: '' }),
     ]));
+    expect(lines.some(line => line.designation === 'Dosage commun')).toBe(false);
   });
 
-  it('uses the recorded unit for unpackaged quantities and fills an expired untyped stock unit from the requirement', () => {
+  it('uses the recorded unit for unpackaged quantities and flags a non-comparable count', () => {
     const items = [
       lot('Solution mesurée', { stock_quantity: 4, stock_unit: 'mL', required_stock_quantity: 7, required_stock_unit: 'mL' }),
       lot('Gants', { medical_section: 'equipment', quantity: '2', required_stock_quantity: 2, required_stock_unit: 'paire', expires_on: '2026-11-09' }),
@@ -256,9 +268,8 @@ describe('pharmacy purchase order', () => {
     const requirements = [requirement('Tubulure', { medical_section: 'equipment', required_stock_quantity: 2, required_stock_unit: 'mètre' })];
     expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn)).toMatchObject([
       { designation: 'Comprimés périmés', quantity: 1, unit: 'boîte' },
-      { designation: 'Gants', quantity: 2, unit: 'paire' },
+      { designation: 'Gants', quantity: null, unit: 'paire', canSkipReview: true },
       { designation: 'Solution mesurée', quantity: 3, unit: 'mL' },
-      { designation: 'Tubulure', quantity: 2, unit: 'mètre' },
     ]);
   });
 
@@ -276,7 +287,7 @@ describe('pharmacy purchase order', () => {
     ]);
   });
 
-  it('counts a shared target once across lots and includes absent requirements', () => {
+  it('counts a shared target once across lots and skips absent internal requirements', () => {
     const items = [
       lot('Comprimés', { stock_quantity: 4, stock_unit: 'comprimé', package_size: 5, expires_on: '2026-11-09' }),
       lot('Comprimés', { id: 2, stock_quantity: 4, stock_unit: 'comprimé', package_size: 5 }),
@@ -290,7 +301,6 @@ describe('pharmacy purchase order', () => {
       requirement('Autre dotation', { dotation_key: 'dotation c', required_stock_quantity: 1, required_stock_unit: 'flacon' }),
     ];
     expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn)).toMatchObject([
-      { designation: 'Absent', quantity: 1, unit: 'boîte', reason: 'Manquant' },
       { designation: 'Comprimés', quantity: 2, unit: 'boîte', reason: 'Périmé et manquant' },
       { designation: 'Pansement', quantity: 2, unit: 'pièce', reason: 'Manquant' },
     ]);
@@ -304,9 +314,7 @@ describe('pharmacy purchase order', () => {
     ];
     const requirements = [requirement('Absent sans taille', { required_quantity: '4 x 5' })];
     expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn)).toMatchObject([
-      { designation: 'Absent sans taille', quantity: null, quantityNeedsReview: true, reason: 'Manquant' },
       { designation: 'Boîtes', quantity: 2, quantityNeedsReview: false, reason: 'Manquant' },
-      { designation: 'Inconnu', quantity: null, quantityNeedsReview: true, reason: 'Périmé' },
       { designation: 'Sans taille', quantity: null, quantityNeedsReview: true, reason: 'Manquant' },
     ]);
   });
@@ -322,7 +330,7 @@ describe('pharmacy purchase order', () => {
     ];
     expect(buildPharmacyPurchaseOrderLines(items, [], dotation, issuedOn)).toMatchObject([
       { designation: 'Agrafeuse', quantity: null, reason: 'Stock à vérifier', canExclude: true },
-      { designation: 'Gants', quantity: 2, unit: 'boîte', packaging: '100 unités par boîte', reason: 'Périmé' },
+      { designation: 'Gants', quantity: 1, unit: 'boîte', packaging: '100 unités par boîte', reason: 'Périmé' },
       { designation: 'Gel antiseptique', quantity: null, unit: 'boîte', reason: 'Périmé et manquant' },
       { designation: 'Pansement', quantity: 1, unit: 'boîte', reason: 'Manquant' },
     ]);
@@ -338,5 +346,76 @@ describe('pharmacy purchase order', () => {
       { designation: 'Solution', quantity: null, reason: 'Stock à vérifier', canExclude: true },
     ]);
     expect(buildPharmacyPurchaseOrderLines([items[0], { ...items[1], stock_quantity: 10 }], requirements, dotation, issuedOn)).toEqual([]);
+  });
+
+  it('only calculates a shared internal target with reliable counts, including explicit zero', () => {
+    const target = { required_stock_quantity: 3, required_stock_unit: 'boîte' };
+    const requirements = ['Inconnu', 'Absent', 'Périmé', 'Zéro', 'Incomplet', 'Contradictoire'].map(name => requirement(name, target));
+    const items = [lot('Inconnu'), lot('Périmé', { expires_on: '2025-01-01' }), lot('Zéro', { stock_quantity: 0 }),
+      lot('Incomplet', { stock_quantity: 1, stock_unit: 'boîte' }), lot('Incomplet', { id: 2, expires_on: '2025-01-01' }),
+      lot('Contradictoire', { quantity: '1 boîte', notes: 'MANQUANT' })];
+    expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn)).toMatchObject([
+      { designation: 'Contradictoire', quantity: null, canSkipReview: true },
+      { designation: 'Zéro', quantity: 3, unit: 'boîte' },
+    ]);
+    const lines = buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn, false, 'review');
+    expect(lines.filter(line => line.uncounted)).toMatchObject([
+      { designation: 'Incomplet', quantity: null, canSkipReview: true, stockQuantity: 'Comptage incomplet' },
+      { designation: 'Inconnu', quantity: null, canSkipReview: true },
+      { designation: 'Périmé', quantity: null, canSkipReview: true },
+    ]);
+  });
+
+  it('removes floating point noise but leaves genuinely finer-than-thousandth amounts for manual review', () => {
+    const stock = { medical_section: 'equipment', stock_unit: 'mL', required_stock_unit: 'mL' } as const;
+    const items = [
+      lot('Courant', { ...stock, stock_quantity: 0.1, required_stock_quantity: 0.4 }),
+      lot('Précis', { ...stock, stock_quantity: 0.002, required_stock_quantity: 0.003 }),
+      lot('À déterminer', { ...stock, stock_quantity: 0.1234, required_stock_quantity: 1 }),
+    ];
+    expect(buildPharmacyPurchaseOrderLines(items, [], dotation, issuedOn)).toMatchObject([
+      { designation: 'À déterminer', quantity: null, quantityNeedsReview: true },
+      { designation: 'Courant', quantity: 0.3 },
+      { designation: 'Précis', quantity: 0.001 },
+    ]);
+  });
+
+  it('never replaces an expired lot twice or orders it when compatible stock already covers the target', () => {
+    const reference = requirement('Article', { required_stock_quantity: 10, required_stock_unit: 'comprimé',
+      required_strength: '500 mg', catalog_code: 'M010', applicability: 'standard' });
+    const expired = lot('Article', { stock_quantity: 30, package_size: 10, expires_on: '2025-01-01' });
+    const fresh = lot('Article', { id: 2, stock_quantity: 4, package_size: 5, expires_on: '2026-11-15' });
+    const other = lot('Article', { id: 3, stock_quantity: 2, package_size: 5 });
+    expect(buildPharmacyPurchaseOrderLines([expired, fresh, other], [reference], dotation, issuedOn, false, 'review')).toMatchObject([
+      { quantity: 1, reason: 'Périmé', itemId: undefined, stockQuantity: '6 comprimés', dueSoon: { date: '2026-11-15' } },
+    ]);
+    expect(buildPharmacyPurchaseOrderLines([expired, fresh, { ...other, stock_quantity: 6 }], [reference], dotation, issuedOn)).toEqual([]);
+    expect(buildPharmacyPurchaseOrderLines([expired, fresh, { ...other, strength: '250 mg' }], [reference], dotation, issuedOn)).toMatchObject([
+      { quantity: null, canSkipReview: true, stockQuantity: 'À vérifier' },
+    ]);
+  });
+
+  it('separates identically named D217, internal and unlinked stock and skips non-applicable expired references', () => {
+    const ref = requirement('Matériel', { medical_section: 'equipment', catalog_code: 'E017', applicability: 'standard',
+      required_stock_quantity: 5, required_stock_unit: 'pièce' });
+    const internal = requirement('Matériel', { medical_section: 'equipment', required_stock_quantity: 3, required_stock_unit: 'pièce' });
+    const excluded = requirement('Exclu', { catalog_code: 'M001', applicability: 'not_applicable', required_stock_quantity: 2 });
+    const counted = lot('Matériel', { medical_section: 'equipment', stock_quantity: 1, stock_unit: 'pièce' });
+    const extra = { ...counted, id: 3, outside_dotation: true, expires_on: '2025-01-01', required_stock_quantity: 12 };
+    const items = [counted, { ...counted, id: 2, internal_requirement: true }, extra,
+      { ...extra, id: 4, unmatched_requirement: true }, lot('Exclu', { stock_quantity: 1, expires_on: '2025-01-01' })];
+    const review = buildPharmacyPurchaseOrderLines(items, [ref, internal, excluded], dotation, issuedOn, false, 'review');
+    expect(review).toHaveLength(4);
+    expect(review.every(line => line.orderKey === pharmacyRequirementKey('B', 'equipment', 'materiel'))).toBe(true);
+    expect(review).toMatchObject([
+      { catalogCode: 'E017', itemId: 1, quantity: 4 },
+      { catalogCode: undefined, itemId: 2, quantity: 2, sourceLabel: 'Complément armement' },
+      { catalogCode: undefined, itemId: 3, quantity: null, sourceLabel: 'Hors dotation' },
+      { catalogCode: undefined, itemId: 4, quantity: null, sourceLabel: 'À rapprocher' },
+    ]);
+    expect(buildPharmacyPurchaseOrderLines([extra], [ref], dotation, issuedOn, false, 'review')).toMatchObject([
+      { itemId: 3, quantity: null, sourceLabel: 'Hors dotation' },
+      { catalogCode: 'E017', itemId: undefined, quantity: null, stockQuantity: 'Sans fiche' },
+    ]);
   });
 });

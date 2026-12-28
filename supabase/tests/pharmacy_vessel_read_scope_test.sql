@@ -4,8 +4,8 @@ begin;
 insert into public.companies(code, name) values
   ('pharmacy-rls-a', 'Pharmacy RLS A'), ('pharmacy-rls-b', 'Pharmacy RLS B');
 
-insert into public.vessels(company_id, name, acronym, active, asset_kind)
-select c.id, f.name, f.acronym, f.active, 'vessel'
+insert into public.vessels(company_id, name, acronym, active, asset_kind, medical_dotation)
+select c.id, f.name, f.acronym, f.active, 'vessel', 'Dotation B restreinte'
 from (values
   ('pharmacy-rls-a', 'Pharmacy RLS Assigned', 'PRA', true),
   ('pharmacy-rls-a', 'Pharmacy RLS Unassigned', 'PRU', true),
@@ -60,8 +60,10 @@ select company_id, current_setting('test.pharmacy_assigned')::bigint, id,
   (current_timestamp at time zone 'Europe/Paris')::date + 1, function_label, 'confirmed'
 from crew;
 
-insert into public.pharmacy_inventory(company_id, vessel_id, designation, expires_on, expiry_precision, source_file)
-select company_id, id, 'Pharmacy RLS fixture', (current_timestamp at time zone 'Europe/Paris')::date + 30, 'day', 'pharmacy-rls-fixture'
+insert into public.pharmacy_inventory(company_id, vessel_id, medical_dotation, medical_section, designation, stock_quantity,
+  expires_on, expiry_precision, source_file)
+select company_id, id, medical_dotation, 'medicines', 'Furosémide', 0,
+  (current_timestamp at time zone 'Europe/Paris')::date + 30, 'day', 'pharmacy-rls-fixture'
 from public.vessels where name like 'Pharmacy RLS %';
 
 insert into public.pharmacy_controls(company_id, vessel_id, expires_on, storage_path, file_name, file_size, mime_type, revision, created_by)
@@ -85,6 +87,12 @@ begin
   assert array(select vessel_id from public.pharmacy_notifications()
     where vessel_name like 'Pharmacy RLS %' and kind = 'control' and days_until_expiry = -1 order by vessel_id)
     = expected_alerts, 'Control notification scope differs';
+  assert array(select vessel_id from public.pharmacy_inventory_notifications()
+    where vessel_name like 'Pharmacy RLS %' and kind = 'stock' order by vessel_id)
+    = expected_alerts, 'Stock notification scope differs';
+  assert array(select item_id from pharmacy_private.low_stock_references() order by item_id)
+    = array(select id from public.pharmacy_inventory where source_file = 'pharmacy-rls-fixture' order by id),
+    'Private alert lookup must respect the same active company and read policy as the inventory';
 end;
 $$;
 grant execute on function pg_temp.assert_pharmacy_scope(bigint[], bigint[]) to authenticated;

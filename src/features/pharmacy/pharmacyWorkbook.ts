@@ -1,3 +1,4 @@
+import { inventoryStatus, sourceLabels, type InventoryRow } from './pharmacyInventory';
 import {
   formatPharmacyItemExpiry,
   groupPharmacyItems,
@@ -77,6 +78,31 @@ function inventoryRow(item: PharmacyItem, today: string): CellValue[] {
   ];
 }
 
+function exportReference(row: InventoryRow, today: string): CellValue[][] {
+  const ref = row.ref;
+  const lots = row.lots.length ? row.lots : [null];
+  return lots.map((item, index) => {
+    const cells = item ? inventoryRow(item, today) : Array<CellValue>(columns.length).fill(null);
+    if (!item) {
+      cells[0] = row.name;
+      cells[3] = row.category;
+      cells[4] = pharmacyMedicalSectionLabel(row.section);
+      cells[5] = pharmacyDotationLabel(ref?.dotation_key);
+    }
+    if (ref) {
+      cells[7] = index || row.source === 'na' ? null : ref.required_stock_quantity ?? ref.required_quantity;
+      cells[16] = ref.required_stock_unit ?? null;
+      cells[17] = ref.required_strength ?? null;
+      cells[18] = ref.required_package_size ?? null;
+    } else if (row.source === 'unmatched') {
+      cells[7] = null;
+    }
+    cells[13] = inventoryStatus(row);
+    return [...cells, sourceLabels[row.source], ref?.catalog_code ?? null, row.name, index ? null : row.available,
+      row.orders.length ? 'En Commande' : '', row.orders.map(o => o.signer_name).join(', ')];
+  });
+}
+
 const styles = `${XML}<styleSheet xmlns="${SHEET_NS}">
   <fonts count="3">
     <font><sz val="11"/><name val="Calibri"/><color rgb="FF24364B"/></font>
@@ -94,17 +120,21 @@ const styles = `${XML}<styleSheet xmlns="${SHEET_NS}">
   <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
 
-export async function buildPharmacyWorkbook(vessel: Pick<PharmacyVessel, 'id' | 'name'>, items: readonly PharmacyItem[], dotation: string, today = pharmacyToday()): Promise<{ blob: Blob; filename: string }> {
+export async function buildPharmacyWorkbook(vessel: Pick<PharmacyVessel, 'id' | 'name'>, items: readonly PharmacyItem[], dotation: string, today = pharmacyToday(), inventory?: InventoryRow[]): Promise<{ blob: Blob; filename: string }> {
   const dotationKey = pharmacyDotationKey(dotation);
   const vesselItems = items.filter(item => item.vessel_id === vessel.id && item.active && pharmacyDotationKey(item.medical_dotation) === dotationKey);
   const orderedItems = groupPharmacyItems(vesselItems).flatMap(group => group.items);
   const headerRow = 3;
-  const lastColumn = String.fromCharCode(64 + columns.length);
+  const entries = inventory?.filter(row => row.source !== 'inactive' &&
+    (row.ref ? row.ref.dotation_key === dotationKey : row.lots.length) &&
+    row.lots.every(l => l.vessel_id === vessel.id && l.active && pharmacyDotationKey(l.medical_dotation) === dotationKey));
+  const fields = entries ? [...columns, ...['Origine', 'Code D217', 'Référence', 'Stock disponible', 'Commande', 'Émetteur'].map(title => ({ title, width: 25 }))] : columns;
+  const lastColumn = String.fromCharCode(64 + fields.length);
   const rows = [
     [`Inventaire Pharmacie · ${vessel.name}`],
-    [`${pharmacyDotationLabel(dotation)} · ${orderedItems.length} article(s) · ${today}`],
-    columns.map(column => column.title),
-    ...orderedItems.map(item => inventoryRow(item, today)),
+    [`${pharmacyDotationLabel(dotation)} · ${entries?.length ?? orderedItems.length} article(s) · ${today}`],
+    fields.map(column => column.title),
+    ...(entries ? entries.flatMap(row => exportReference(row, today)) : orderedItems.map(item => inventoryRow(item, today))),
   ];
   const sheetData = rows.map((values, index) => {
     const row = index + 1;
@@ -122,7 +152,7 @@ export async function buildPharmacyWorkbook(vessel: Pick<PharmacyVessel, 'id' | 
   zip.file('xl/worksheets/sheet1.xml', `${XML}<worksheet xmlns="${SHEET_NS}">
     <dimension ref="A1:${lastColumn}${rows.length}"/>
     <sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="${headerRow}" topLeftCell="B${headerRow + 1}" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>
-    <cols>${columns.map(({ width }, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join('')}</cols>
+    <cols>${fields.map(({ width }, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join('')}</cols>
     <sheetData>${sheetData}</sheetData><autoFilter ref="A${headerRow}:${lastColumn}${rows.length}"/>
     <mergeCells count="2"><mergeCell ref="A1:${lastColumn}1"/><mergeCell ref="A2:${lastColumn}2"/></mergeCells>
   </worksheet>`);
