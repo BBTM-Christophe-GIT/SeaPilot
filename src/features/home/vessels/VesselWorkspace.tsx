@@ -20,6 +20,8 @@ import { BmsButtons, BmsPanel } from './weather/Bms';
 import { equipmentSection, type EquipmentData, type EquipmentSection } from './equipment/equipmentModel';
 import { fetchEquipment, fetchWinchPositions } from './equipment/equipmentQueries';
 import { EquipmentPanel } from './equipment/EquipmentPanel';
+import { VesselPlansButton } from './plans/VesselPlansButton';
+import { partElement, planElements, type PlanElement } from './plans/planElements';
 import { useSfiCatalogue } from './equipment/useSfiCatalogue';
 import { IncidentDetail } from './incidents/IncidentDetail';
 import { useVesselDraft } from './incidents/useVesselDraft';
@@ -45,7 +47,7 @@ function tabForFilters(keys: Layer[]): Tab {
   return keys.every(key => key === 'machinery' || key === 'winch' || registers.some(reg => reg === key)) ? 'resources' : 'activity';
 }
 type Selection = { activity: string } | { group: string[] } | { person: number } | { section: EquipmentSection; name?: string }
-  | { fuel: true; tankKey?: string } | { bms: string };
+  | { fuel: true; tankKey?: string } | { bms: string } | { part: PlanElement };
 interface Props {
   client: SupabaseClient;
   viewer: ManagerHomeViewer;
@@ -90,6 +92,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
   const [resourceFilter, setResourceFilter] = useState<ResourceFilter>();
   const [query, setQuery] = useState('');
   const [station] = useState(filters.available);
+  const showPlans = station.includes('machinery') && !vessel.demoRegisterIds;
   const [permitSite, setPermitSite] = useState<ReturnType<typeof qhseLocationChoices>[number]>();
   const [notice, setNotice] = useState('');
   const permitId = vessel.demoRegisterIds?.workPermits ?? vessel.id;
@@ -238,6 +241,10 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
     }
     const section = equipmentSection(hit.name);
     if (section && visible(section)) inspect({ section, name: hit.name });
+    else if (showPlans && !section && !hit.equipment && !matches.length && chart) {
+      const part = partElement(hit, chart.modelParts, chart.decks);
+      if (part) inspect({ part });
+    }
   });
 
   const onboard = useEffectEvent((model: ShipModel) => ({ ...buildOnboardObjects(model, vessel, station), level }));
@@ -250,10 +257,10 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
     const pending = load ? load() : Promise.reject(new Error('Plan indisponible.'));
     void pending.then(model => {
       if (!active) return;
-      const { ship, anchors, modelNames, level } = onboard(model);
+      const { ship, anchors, modelNames, modelParts, level } = onboard(model);
       scene = createShipScene(node, { ...model, buildShip: () => ship }, hit => picked(hit), () => {}, positionLabels);
       if (level) scene.setLevel(level);
-      setChart({ modelKey, scene, anchors, modelNames, decks: model.levels });
+      setChart({ modelKey, scene, anchors, modelNames, modelParts, decks: model.levels });
     }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; scene?.dispose(); };
   }, [modelKey, vessel.name]);
@@ -330,6 +337,9 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
         : draft.hit ? 'Cliquez sur la maquette pour déplacer le repère.' : 'Cliquez sur la maquette pour préciser le lieu.'}
     </div> : <div className="hv-actions">
       <ModuleFilters {...filters} available={station} onSelect={changeFilters} />
+      {showPlans && <VesselPlansButton client={client} vesselId={vessel.id} vesselName={vessel.name}
+        getElements={() => planElements(vessel.name, chart?.modelParts ?? new Map(), chart?.decks ?? [], tanks, lsa?.items ?? [])
+          .filter(item => item.section !== 'winch' || station.includes('winch'))} />}
       <BmsButtons name={vessel.name} selected={bmsZone} onOpen={bms => inspect({ bms })} />
       {fuel && <FuelButton vessel={vessel} fuel={fuel} disabled={showFuel} onClick={() => inspect({ fuel: true })} />}
     </div>}
@@ -400,9 +410,14 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
             </div>}
           </div>}
         <div className="hv-list" ref={scroll}>
+          {selection && 'part' in selection && <div className="hv-details">
+            <small>Élément de la maquette</small>
+            <h3>{selection.part.element_name}</h3>
+            <VesselPlansButton client={client} vesselId={vessel.id} element={selection.part} />
+          </div>}
           {bmsZone && <BmsPanel id={bmsZone} vesselName={vessel.name} />}
           {showFuel && fuel && <Suspense fallback={<p role="status">Lecture des soutes…</p>}>
-            <OnboardFuel client={client} vessel={vessel} fuel={fuel} tankKey={tankKey}
+            <OnboardFuel client={client} vessel={vessel} fuel={fuel} tankKey={tankKey} showPlans={showPlans}
               selectTank={key => inspect({ fuel: true, tankKey: key })} />
           </Suspense>}
           {notice && <p className="hv-saved" role="status">{notice}</p>}
@@ -410,7 +425,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
           {person && <CrewMemberDetails member={person} {...viewer} items={items} onOpen={crewActions.open}
             exercises={activity.filter(item => item.layer === 'emergencyExercises' && item.personId === person.personId)}
             onExercise={showActivity} />}
-          {equipment && <EquipmentPanel client={client} vesselId={vessel.id} section={equipment.section} onLocate={part => {
+          {equipment && <EquipmentPanel client={client} vesselId={vessel.id} section={equipment.section} showPlans={showPlans} onLocate={part => {
             locatePart(part);
             const deck = chart?.modelNames.get(part);
             const hit = deck && chart?.scene.locate({ deck, part });
