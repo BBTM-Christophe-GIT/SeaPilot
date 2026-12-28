@@ -56,6 +56,27 @@ export function visibleActivities(items: Activity[], selected: Layer[]) {
   return items.filter(item => selected.includes(item.layer) || (item.layer === 'emergencyExercises' && selected.includes('crew')));
 }
 
+// Use the authorized rows before applying the module selection. A shared
+// obligation (e.g. one sailor on two rosters) counts once across the fleet.
+export function moduleAlertCounts(byVessel: Activity[][], showWorkingTime: boolean) {
+  const counts = new Map<Layer, { danger: number; warning: number }>();
+  const seen = new Map<string, 'danger' | 'warning'>();
+  for (const rows of byVessel) {
+    for (const { id, layer, tone, crewAction } of rows) {
+      if (tone === 'info' || (crewAction === 'workingTime' && !showWorkingTime)) continue;
+      const key = layer + ':' + id;
+      const previous = seen.get(key);
+      if (previous === tone || previous === 'danger') continue;
+      const total = counts.get(layer) ?? { danger: 0, warning: 0 };
+      if (previous) total[previous]--;
+      total[tone]++;
+      counts.set(layer, total);
+      seen.set(key, tone);
+    }
+  }
+  return counts;
+}
+
 export function illustration(name: string) {
   const vessel = BBTM_FLEET_PHOTOS.find(item => fleetCatalogName(item.name) === fleetCatalogName(name));
   return vessel && '/vessels/models/' + vessel.slug + '.webp';

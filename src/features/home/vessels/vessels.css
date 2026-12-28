@@ -115,16 +115,18 @@
   border-radius: var(--sp-control-radius);
 }
 .hv-choices button {
-  display: flex; align-items: center; gap: 8px; text-align: left; min-height: var(--sp-control-height);
-  padding: 4px 8px; border: 0; border-radius: var(--sp-control-radius); cursor: pointer;
+  display: flex; align-items: center; gap: 4px; text-align: left; min-width: 0; min-height: var(--sp-control-height);
+  padding: 4px 4px 4px 8px; border: 0; border-radius: var(--sp-control-radius); cursor: pointer;
   font: inherit; color: var(--sp-text); background: transparent;
 }
-.hv-choices button svg {
-  flex: none; border: 1px solid var(--sp-border-strong); border-radius: calc(var(--sp-control-radius) / 2);
+.hv-choices button > svg {
+  flex: none; margin-right: 4px; border: 1px solid var(--sp-border-strong); border-radius: calc(var(--sp-control-radius) / 2);
   color: transparent; background: var(--sp-surface);
 }
+.hv-choice-label { flex: 1; min-width: 0; white-space: normal; hyphens: auto; overflow-wrap: anywhere; }
+.hv-choices .hv-alarm { min-width: 32px; padding-inline: 4px; gap: 2px; white-space: nowrap; }
 .hv-choices button[aria-pressed=true] { background: var(--sp-primary-soft); color: var(--sp-primary); font-weight: 600; }
-.hv-choices button[aria-pressed=true] svg { background: var(--sp-primary); border-color: var(--sp-primary); color: var(--sp-surface); }
+.hv-choices button[aria-pressed=true] > svg { background: var(--sp-primary); border-color: var(--sp-primary); color: var(--sp-surface); }
 .hv-filter button:focus-visible, .hv-choices button:focus-visible { outline: 2px solid var(--sp-focus); outline-offset: -2px; }
 .hv-text, .hv-resource button:not(.hv-row), .hv-scroll button, .hv-tools button, .hv-tabs button {
   min-height: 36px;

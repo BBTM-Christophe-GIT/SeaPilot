@@ -30,7 +30,7 @@ async function workspace(assigned = true) {
   const onChange = vi.fn();
   const router = createMemoryRouter([{ path: '*', element: <VesselWorkspace client={client} vessel={vessel}
     viewer={{ roles: ['marin'], personId: 2, moduleKeys: ['workPermits'] }}
-    filters={{ available: ['permits', 'accident', 'near_miss', 'hazard'], selected: [], onSelect: vi.fn() }}
+    filters={{ available: ['permits', 'accident', 'near_miss', 'hazard'], selected: [], byVessel: [], onSelect: vi.fn() }}
     crewActions={{ showMenu: vi.fn(), open: vi.fn() }} activity={[]} permits={[]} items={[]} incomplete={false} onChange={onChange} /> }],
   { initialEntries: ['/seapilot-beta'] });
   render(<RouterProvider router={router} />);
@@ -57,7 +57,7 @@ it('ouvre le registre individuel depuis Activité et revient à la liste sans ch
   const client = { rpc } as unknown as SupabaseClient;
   const router = createMemoryRouter([{ path: '*', element: <VesselWorkspace client={client} vessel={vessel}
     viewer={{ roles: ['capitaine'], personId: 3, moduleKeys: ['emergencyExercises'] }}
-    filters={{ available: ['crew', 'emergencyExercises'], selected: [], onSelect: vi.fn() }}
+    filters={{ available: ['crew', 'emergencyExercises'], selected: [], byVessel: [], onSelect: vi.fn() }}
     crewActions={{ showMenu: vi.fn(), open: vi.fn() }} permits={[]} items={[]} incomplete={false} onChange={vi.fn()}
     activity={[{ id: '2025-exercise-abandon-ship-7-1', layer: 'emergencyExercises', personId: 7,
       title: 'Évacuation et abandon du navire · 01/2025', detail: 'Lou MARTIN · En retard · 31/01/2025',
@@ -92,7 +92,7 @@ function renderActivities(activity: Activity[], available: Layer[], selected: La
   const client = { rpc: vi.fn().mockResolvedValue({ data: [], error: null }) } as unknown as SupabaseClient;
   const router = createMemoryRouter([{ path: '*', element: <VesselWorkspace client={client} vessel={vessel}
     viewer={{ roles: ['capitaine'], personId: 3 }} activity={activity} permits={[]} items={[]}
-    filters={{ available, selected, onSelect: vi.fn() }} incomplete={false} onChange={vi.fn()}
+    filters={{ available, selected, byVessel: [activity], onSelect: vi.fn() }} incomplete={false} onChange={vi.fn()}
     crewActions={{ showMenu: vi.fn(), open: vi.fn() }} /> }], { initialEntries: ['/seapilot-beta'] });
   render(<RouterProvider router={router} />);
   return within(screen.getByLabelText('Détail du navire'));
@@ -112,6 +112,13 @@ it('compte avant pagination et sépare permis et niveaux sans alerte des alarmes
   const category = panel.getByRole('button', { name: /Certificats · 37 alertes · 36 alertes rouges · 1 alerte orange/ });
   expect(category).toHaveAttribute('aria-expanded', 'false');
   expect(panel.getByRole('button', { name: 'Soutes · 1 alerte orange · 1 soute sans alerte' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Filtre' }));
+  const filters = within(screen.getByRole('group', { name: 'Filtres par catégorie' }));
+  expect(filters.getByRole('button', { name: 'Certificats / Prescription' }))
+    .toHaveAccessibleDescription('36 alertes rouges · 1 alerte orange');
+  expect(filters.getByRole('button', { name: 'Soutes' })).toHaveAccessibleDescription('1 alerte orange');
+  expect(filters.getByRole('button', { name: 'Permis de travail' })).not.toHaveAccessibleDescription();
+  fireEvent.click(screen.getByRole('button', { name: 'Filtre' }));
   const permits = panel.getByRole('button', { name: 'Permis de travail · 1 permis' });
   fireEvent.click(category);
   expect(panel.getByText('Contrôle 34')).toBeVisible();

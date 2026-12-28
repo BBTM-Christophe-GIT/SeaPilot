@@ -1,4 +1,4 @@
-# SeaPilot - beta · Navires en 3D · 3.170.18
+# SeaPilot - beta · Navires en 3D · 3.170.19
 
 Dans **Registres et matériel → Équipements**, sélectionner un équipement puis **Attribuer un code SFI** ou **Modifier le code SFI**. Rechercher un code (`803.001` ou `803001`) ou des mots du libellé français (`pompe cale`, `helice`). Sélectionner la ligne voulue puis **Enregistrer**. Au clavier, les flèches parcourent les résultats, Entrée sélectionne une suggestion et Échap ferme la liste. Une saisie directe comme `80`, `803`, `803.001` ou `803.001.001` reste possible, y compris pour un code local. Les familles s’affichent sans préfixe, par exemple **80 · Ballast et assèchement**.
 
@@ -51,6 +51,8 @@ Le 1er janvier à minuit, heure de Paris, les alertes d’exercices de l’anné
   - **Sécurité** contient les permis de travail, accidents, presque accidents, situations dangereuses, la sécurité LSA, la pharmacie, le registre médical, les exercices et les produits chimiques.
   - **Maintenance** contient les équipements, la maintenance, les soutes, les achats, les treuils et remorques.
   - **Documents** contient **Certificats / Prescription**, les procédures QHSE et les audits ISM, eCMID et OVID.
+- Les cloches de chaque filtre indiquent les nombres d’alertes rouges et orange. La carte compte les alertes distinctes de toute la flotte accessible. En plein écran, les compteurs concernent seulement le navire ouvert. Les autres compteurs restent visibles pendant la sélection. Une couleur sans alerte est masquée. Les permis et les soutes sans alerte sont exclus.
+- Une alerte commune à plusieurs navires compte une seule fois dans le même module, avec priorité au rouge. Les exercices des marins sont comptés sous **Exercices**. **Treuils et remorques** inclut les accessoires de levage que le volet détaille séparément.
 - Les échéances des audits eCMID et OVID à réaliser, de leurs constats ouverts et des prescriptions non closes sont rattachées au navire concerné. Elles apparaissent en orange à partir de 30 jours avant l’échéance, puis en rouge dans les trois derniers jours et après dépassement. La lecture est limitée à la flotte et aux modules autorisés.
 - La recherche par mots-clés ignore la casse et les accents. Elle couvre les activités, lieux, descriptions, noms, fonctions, registres et équipements chargés dans le périmètre filtré. Elle ne lit pas le contenu des fichiers.
 - Les alertes de suivi du temps de travail sont masquées par défaut dans les compteurs, sur la maquette et dans **Activité**. Pour les afficher, sélectionner **Filtre → Ressources Humaines → Équipage**. **Effacer** rétablit la vue par défaut. Les alertes des documents RH restent visibles.
