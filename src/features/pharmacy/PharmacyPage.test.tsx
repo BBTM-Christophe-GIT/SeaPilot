@@ -249,6 +249,71 @@ describe('PharmacyPage', () => {
     }
   });
 
+  it('lets a Captain adjust a suggestion and remove both a calculated and a mandatory manual line before signing', async () => {
+    const user = userEvent.setup();
+    const items = [
+      orderContext.items[0],
+      { ...stockedEquipment, stock_quantity: 1 },
+      { ...orderContext.items[0], id: 3, designation: 'Produit sans conditionnement', stock_quantity: 4, package_size: null },
+    ];
+    vi.mocked(fetchPharmacyPurchaseOrderContext).mockResolvedValue({ ...orderContext, items });
+    vi.mocked(downloadPharmacyPurchaseOrderSignature).mockResolvedValue(new Uint8Array([1, 2]));
+    vi.mocked(buildPharmacyPurchaseOrderPdf).mockResolvedValue({ blob: new Blob(['pdf']), filename: 'bon-modifie.pdf' });
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: vi.fn(() => 'blob:modifie'), revokeObjectURL: vi.fn() }));
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      page(['capitaine']);
+      await screen.findByRole('button', { name: 'ARTICLE SOURCE' });
+      await user.click(screen.getByRole('button', { name: 'Bon de commande PDF' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      expect(dialog.getByRole('spinbutton', { name: /Produit sans conditionnement/ })).toBeRequired();
+      await user.click(dialog.getByRole('button', { name: 'Retirer Produit sans conditionnement du bon' }));
+      await user.click(dialog.getByRole('button', { name: 'Sur le bon (2)' }));
+      const medicine = dialog.getByRole('spinbutton', { name: 'Quantité (boîte) pour ARTICLE SOURCE' });
+      expect(medicine).toHaveValue(1);
+      await user.clear(medicine);
+      await user.type(medicine, '3');
+      await user.click(dialog.getByRole('button', { name: 'Retirer Ciseaux du bon' }));
+      expect(dialog.getByRole('button', { name: 'Sur le bon (1)' })).toHaveAttribute('aria-pressed', 'true');
+      expect(dialog.getByRole('spinbutton')).toBe(medicine);
+      expect(medicine).toHaveValue(3);
+      await user.click(dialog.getByRole('button', { name: 'Émettre le PDF signé' }));
+      await waitFor(() => expect(download).toHaveBeenCalledOnce());
+      expect(buildPharmacyPurchaseOrderPdf).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        lines: [expect.objectContaining({ designation: 'ARTICLE SOURCE', quantity: 3, unit: 'boîte' })],
+      }));
+      expect(savePharmacyItem).not.toHaveBeenCalled();
+    } finally {
+      download.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('prioritizes medicines and equipment expiring within 30 days without ordering full stock automatically', async () => {
+    const user = userEvent.setup();
+    const items: PharmacyItem[] = [
+      { ...orderContext.items[0], expires_on: '2026-12-11', expiry_precision: 'day' },
+      { ...stockedEquipment, designation: 'Pansement', expires_on: '2026-12-10', expiry_precision: 'day' },
+      { ...stockedMedicine, id: 3, designation: 'Médicament', expires_on: '2026-11-18', expiry_precision: 'day' },
+    ];
+    vi.mocked(fetchPharmacyPurchaseOrderContext).mockResolvedValue({ ...orderContext, items });
+    page(['armement']);
+    await screen.findByRole('button', { name: 'ARTICLE SOURCE' });
+    await user.click(screen.getByRole('button', { name: 'Bon de commande PDF' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const [medicine, equipment, shortage] = dialog.getAllByRole('spinbutton');
+    expect(medicine).toHaveAccessibleName('Quantité (boîte) pour Médicament');
+    expect(equipment).toHaveAccessibleName('Quantité (pièce) pour Pansement');
+    expect(medicine).toHaveValue(null);
+    expect(equipment).toHaveValue(null);
+    expect(dialog.getByText('Péremption proche · 18/11/2026')).toBeVisible();
+    expect(dialog.getByText('Péremption proche · 10/12/2026')).toBeVisible();
+    expect(dialog.queryByText('Péremption proche · 11/12/2026')).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Sur le bon (1)' }));
+    expect(dialog.getByRole('spinbutton')).toBe(shortage);
+    expect(shortage).toHaveValue(1);
+  });
+
   it('reveals a required quantity hidden by search and rejects fractional boxes before signing', async () => {
     const user = userEvent.setup();
     const unknown = { ...orderContext.items[0], stock_quantity: 4, package_size: null };

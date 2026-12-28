@@ -24,12 +24,13 @@ export interface PharmacyPurchaseOrderLine {
   requiredQuantity?: string;
   stockQuantity?: string;
   expiry?: string;
+  dueSoon?: { date: string; label: string };
   classification?: string;
   remarks?: string;
 }
 
 type StockMeasure = ReturnType<typeof pharmacyStockDetails>['stock'];
-type OrderNeed = Pick<PharmacyPurchaseOrderLine, 'designation' | 'brand' | 'strength' | 'requiredStrength' | 'category' | 'administrationRoute' | 'presentation' | 'requiredQuantity' | 'stockQuantity' | 'expiry' | 'classification' | 'remarks'> & {
+type OrderNeed = Pick<PharmacyPurchaseOrderLine, 'designation' | 'brand' | 'strength' | 'requiredStrength' | 'category' | 'administrationRoute' | 'presentation' | 'requiredQuantity' | 'stockQuantity' | 'expiry' | 'dueSoon' | 'classification' | 'remarks'> & {
   section: PharmacyItem['medical_section'];
   stockUnit: string;
   unitLabel?: string | null;
@@ -61,6 +62,10 @@ function presentationKey(need: MeasuredLot['need']) {
   return JSON.stringify([need.section, pharmacyDesignationKey(need.designation), pharmacyDesignationKey(need.brand),
     need.strength.toLowerCase().replace(/\s+/g, ''), need.requiredStrength.toLowerCase().replace(/\s+/g, ''),
     need.stockUnit, need.unitsPerBox, Boolean(need.volumeContainer)]);
+}
+
+function earliestDueSoon(a: OrderNeed['dueSoon'], b: OrderNeed['dueSoon']) {
+  return b && (!a || b.date < a.date) ? b : a;
 }
 
 function requiredOrderStrength(requirement: Pick<PharmacyItem, 'required_quantity' | 'required_strength'>) {
@@ -107,7 +112,7 @@ function ceilQuantity(quantity: number): number {
   return Math.max(1, Math.ceil(quantity - Number.EPSILON * quantity));
 }
 
-function orderLine(need: OrderNeed): PharmacyPurchaseOrderLine {
+function orderLine(need: OrderNeed, coveredLot?: OrderNeed): PharmacyPurchaseOrderLine {
   const { designation, brand, strength, requiredStrength, amount, unitsPerBox, stockUnit, expired, missing, uncertainStock } = need;
   const alreadyBoxes = stockUnit === 'boite';
   const orderBoxes = alreadyBoxes || unitsPerBox !== null || packedStockUnits.has(stockUnit) || (!stockUnit && (need.section === 'medicines' || need.volumeContainer));
@@ -121,9 +126,10 @@ function orderLine(need: OrderNeed): PharmacyPurchaseOrderLine {
     : amount;
   const reason = uncertainStock ? expired ? 'Périmé · référence à vérifier' : 'Stock à vérifier' : expired && missing ? 'Périmé et manquant' : expired ? 'Périmé' : 'Manquant';
   const { section, category, administrationRoute, presentation, requiredQuantity, stockQuantity, expiry, classification, remarks } = need;
+  const dueSoon = earliestDueSoon(need.dueSoon, coveredLot?.dueSoon);
   return { designation, brand, strength, requiredStrength, packaging: presentation || packaging, reason, quantity, unit,
     quantityNeedsReview: quantity === null, section, category, administrationRoute, presentation, requiredQuantity,
-    stockQuantity, expiry, classification, remarks, ...(uncertainStock ? { canExclude: true } : {}),
+    stockQuantity, expiry, classification, remarks, ...(dueSoon ? { dueSoon } : {}), ...(uncertainStock ? { canExclude: true } : {}),
     ...(need.canSkipReview ? { canSkipReview: true } : {}) };
 }
 
@@ -220,7 +226,10 @@ export function buildPharmacyPurchaseOrderLines(
       // A shared target can replace several lots with one line in the required unit.
       if (need.lotId === undefined) {
         const key = requirementKey(need.section, pharmacyDesignationKey(need.designation));
-        for (const lot of activeByRequirement.get(key) ?? []) covered.add(presentationKey(lot.need));
+        for (const lot of activeByRequirement.get(key) ?? []) {
+          covered.add(presentationKey(lot.need));
+          need.dueSoon = earliestDueSoon(need.dueSoon, lot.need.dueSoon);
+        }
       }
     }
     const key = presentation + (need.uncertainStock ? ':uncertain' : '');
@@ -229,6 +238,7 @@ export function buildPharmacyPurchaseOrderLines(
     current.amount = current.amount === null || need.amount === null ? null : current.amount + need.amount;
     current.expired ||= need.expired;
     current.missing ||= need.missing;
+    current.dueSoon = earliestDueSoon(current.dueSoon, need.dueSoon);
     if (current.lotId !== need.lotId) {
       current.lotId = undefined;
       current.stockQuantity = 'Plusieurs lots';
@@ -251,14 +261,17 @@ export function buildPharmacyPurchaseOrderLines(
     const stockNeed = orderInTargetUnits
       ? itemNeed({ ...item, strength: requiredStrength }, target, stockItem.required_package_size, requiredStrength, stockItem.required_stock_unit)
       : itemNeed(stockItem, orderStock, itemBoxSize(stockItem, orderStock, target), requiredStrength, canUseTargetUnit ? stockItem.required_stock_unit : stockItem.stock_unit);
-    const need = { ...stockNeed, ...requirementMetadata(requirement) };
-    const expired = pharmacyItemExpiryStatus(item, issuedOn) === 'expired';
+    const status = pharmacyItemExpiryStatus(item, issuedOn);
+    const dueSoon = mode === 'review' && status === 'due' && item.expires_on
+      ? { date: item.expires_on, label: formatPharmacyItemExpiry(item) } : undefined;
+    const need = { ...stockNeed, ...requirementMetadata(requirement), dueSoon };
+    const expired = status === 'expired';
     const reviewReference = Boolean(requirement?.catalog_code && requirement.applicability !== 'standard');
     if (expired) {
       if (reviewReference) addUncertain(need, true, true);
       else add({ ...need, amount: expiryReplacementAmount(stock, target, orderInTargetUnits), expired: true, missing: false });
     } else if (mode === 'review' && stock.count !== 0 && requirement?.applicability !== 'not_applicable'
-      && (!requirement?.catalog_code || stock.count !== null)) {
+      && (!requirement?.catalog_code || stock.count !== null || dueSoon)) {
       add({ ...need, amount: null, expired: false, missing: false }, optional);
     }
     if (item.outside_dotation || requirement?.applicability === 'not_applicable') continue;
@@ -281,7 +294,7 @@ export function buildPharmacyPurchaseOrderLines(
     if (!details.comparison) {
       // Zero stock can prove a shortage even when no matching presentation is recorded.
       add({ ...itemNeed({ ...item, strength: item.required_strength }, target, item.required_package_size, requiredStrength, item.required_stock_unit),
-        amount, expired: false, missing: true });
+        dueSoon, amount, expired: false, missing: true });
       continue;
     }
     const factor = details.comparison.volume && !orderInTargetUnits ? target.volumePerUnit! / stock.volumePerUnit! : 1;
@@ -339,7 +352,8 @@ export function buildPharmacyPurchaseOrderLines(
     }
   }
 
-  const lines = [...needs.values()].map(orderLine);
+  // The calculated line also represents any optional lots of the same presentation.
+  const lines = [...needs.values()].map((need) => orderLine(need, optional.get(presentationKey(need))));
   for (const [key, need] of optional) {
     if (covered.has(key)) continue;
     const line = orderLine(need);

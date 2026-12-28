@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { FileText, Search, ShoppingCart } from 'lucide-react';
+import { AlertTriangle, FileText, RotateCcw, Search, ShoppingCart, Trash2 } from 'lucide-react';
 import { AppDialog } from '../../components/AppDialog';
 import { formatPharmacyStockQuantity, pharmacyDesignationKey, pharmacyMedicalSectionLabel } from './pharmacyModel';
 import type { PharmacyPurchaseOrderLine } from './pharmacyPurchaseOrderLines';
@@ -12,25 +12,36 @@ function reviewPriority(line: PharmacyPurchaseOrderLine) {
   return line.reason === 'Complément' ? 3 : 2;
 }
 
+function compareReviewLines(a: PharmacyPurchaseOrderLine, b: PharmacyPurchaseOrderLine) {
+  if (a.dueSoon && b.dueSoon) return a.dueSoon.date.localeCompare(b.dueSoon.date);
+  if (a.dueSoon || b.dueSoon) return a.dueSoon ? -1 : 1;
+  return reviewPriority(a) - reviewPriority(b);
+}
+
 export function PharmacyPurchaseOrderReview({ vesselName, lines, busy, error, onClose, onSubmit }: {
   vesselName: string;
   lines: readonly PharmacyPurchaseOrderLine[];
   busy: boolean;
   error: string;
   onClose: () => void;
-  onSubmit: (quantities: Map<number, number>) => void;
+  onSubmit: (quantities: ReadonlyMap<number, string>) => void;
 }) {
   const [query, setQuery] = useState('');
   const [onlyOrdered, setOnlyOrdered] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
-  const [quantities, setQuantities] = useState(new Map<number, number>());
+  const summaryButton = useRef<HTMLButtonElement>(null);
+  const [quantities, setQuantities] = useState(new Map<number, string>());
+  function changeQuantity(index: number, value: string) {
+    setQuantities((current) => new Map(current).set(index, value));
+  }
   const rows = useMemo(() => lines.map((line, index) => ({
     line, index,
+    suggested: line.quantity === null ? '' : String(Number(line.quantity.toFixed(3))),
     search: pharmacyDesignationKey([line.designation, line.brand, line.packaging, line.strength, line.requiredStrength,
       line.dotation, line.category, pharmacyMedicalSectionLabel(line.section)].join(' ')),
-  })).sort((a, b) => reviewPriority(a.line) - reviewPriority(b.line)), [lines]);
+  })).sort((a, b) => compareReviewLines(a.line, b.line)), [lines]);
   const search = pharmacyDesignationKey(query);
-  const ordered = (index: number) => (lines[index].quantity ?? quantities.get(index) ?? 0) > 0;
+  const ordered = (index: number) => Number(quantities.get(index) ?? lines[index].quantity) > 0;
   const count = lines.filter((_, index) => ordered(index)).length;
   const visible = rows.map((row) => row.search.includes(search) && (!onlyOrdered || ordered(row.index) || editing === row.index));
 
@@ -45,13 +56,13 @@ export function PharmacyPurchaseOrderReview({ vesselName, lines, busy, error, on
             disabled={busy} value={query} onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }} />
         </label>
-        <button className="sp-button sp-button--secondary" type="button" aria-pressed={onlyOrdered}
+        <button ref={summaryButton} className="sp-button sp-button--secondary" type="button" aria-pressed={onlyOrdered}
           disabled={busy} onClick={() => { setOnlyOrdered(!onlyOrdered); setQuery(''); }}>
           <ShoppingCart size={16} aria-hidden="true" /> Sur le bon ({count})
         </button>
       </div>
       <p>{onlyOrdered ? 'Désactivez « Sur le bon » pour retrouver tous les articles.'
-        : 'Saisissez une quantité pour ajouter un article, même à stock complet.'}</p>
+        : 'Modifiez les quantités proposées ou ajoutez un article, même à stock complet.'}</p>
       {error ? <p className="pharmacy-message is-error" role="alert">{error}</p> : null}
     </div>}
     icon={<FileText aria-hidden="true" size={20} />}
@@ -73,8 +84,12 @@ export function PharmacyPurchaseOrderReview({ vesselName, lines, busy, error, on
       }
     }}>
       <div className="pharmacy-order-head" aria-hidden="true"><span>Article</span><span>À bord</span><span>À commander</span></div>
-      {rows.map(({ line, index }, position) => {
+      {rows.map(({ line, index, suggested }, position) => {
         const boxes = line.unit === 'boîte';
+        const name = [line.designation, line.dotation].filter(Boolean).join(' · ');
+        const value = quantities.get(index) ?? suggested;
+        const required = line.quantity === null && !line.canSkipReview;
+        const restore = line.quantity !== null && !Number(value);
         const unknownStock = line.stockQuantity === 'À vérifier';
         const details = [line.dotation, line.brand, line.presentation || line.requiredStrength || line.strength,
           !line.presentation && line.packaging].filter(Boolean).join(' · ');
@@ -82,31 +97,41 @@ export function PharmacyPurchaseOrderReview({ vesselName, lines, busy, error, on
           <div className="pharmacy-order-item">
             <strong>{line.designation}</strong>
             {unknownStock && line.reason === 'Stock à vérifier' ? null : <span>{line.reason}</span>}
+            {line.dueSoon ? <small className="pharmacy-order-expiry">
+              <AlertTriangle size={14} aria-hidden="true" /> Péremption proche · {line.dueSoon.label}
+            </small> : null}
             {details ? <small>{details}</small> : null}
             {line.remarks ? <small>{line.remarks}</small> : null}
-            {line.quantity === null && !line.canSkipReview
-              ? <small className={!quantities.has(index) ? 'pharmacy-order-required' : undefined}>
-                {line.canExclude ? 'Quantité obligatoire · 0 pour exclure' : 'Quantité obligatoire'}
-              </small> : null}
+            {required && !value ? <small className="pharmacy-order-required">Quantité obligatoire ou 0 pour retirer</small> : null}
+            {line.quantity !== null && value !== suggested
+              ? <small>Quantité calculée · {formatPharmacyStockQuantity(line.quantity, line.unit)}</small> : null}
           </div>
           <div className="pharmacy-order-stock">
             {unknownStock ? 'Stock à vérifier' : <><span>À bord · </span>{line.stockQuantity || '—'}</>}
             {line.requiredQuantity && line.requiredQuantity !== '—' ? <small>Requis · {line.requiredQuantity}</small> : null}
           </div>
-          {line.quantity !== null
-            ? <strong className="pharmacy-order-total">{formatPharmacyStockQuantity(line.quantity, line.unit)}</strong>
-            : <label className="pharmacy-order-quantity">
-              <input type="number" disabled={busy} required={!line.canSkipReview}
-                aria-label={`Quantité (${line.unit}) pour ${line.designation}${line.dotation ? ` · ${line.dotation}` : ''}`}
-                min={line.canExclude ? 0 : boxes ? 1 : 0.001} max={1e12} step={boxes ? 1 : 0.001}
+          <div className="pharmacy-order-controls">
+            <label className="pharmacy-order-quantity">
+              <input type="number" disabled={busy} required={required} value={value}
+                aria-label={`Quantité (${line.unit}) pour ${name}`}
+                min={0} max={1e12} step={boxes ? 1 : 0.001}
                 inputMode={boxes ? 'numeric' : 'decimal'}
                 onFocus={() => setEditing(index)} onBlur={() => setEditing(null)}
-                onChange={(event) => {
-                  const value = line.canSkipReview && !event.target.value ? 0 : event.target.valueAsNumber;
-                  setQuantities((current) => new Map(current).set(index, value));
-                }} />
+                onChange={(event) => changeQuantity(index, event.target.value)} />
               {line.unit}
-            </label>}
+            </label>
+            {restore || ordered(index) || (required && !value) ? <button
+              className={`pharmacy-icon-button${restore ? ' is-restore' : ''}`} type="button" disabled={busy}
+              aria-label={restore ? `Rétablir la quantité calculée pour ${name}` : `Retirer ${name} du bon`}
+              title={restore ? 'Rétablir la quantité calculée' : 'Retirer du bon'}
+              onClick={(event) => {
+                if (onlyOrdered) summaryButton.current?.focus();
+                else event.currentTarget.parentElement?.querySelector('input')?.focus();
+                changeQuantity(index, restore ? suggested : required ? '0' : '');
+              }}>
+              {restore ? <RotateCcw aria-hidden="true" size={16} /> : <Trash2 aria-hidden="true" size={16} />}
+            </button> : null}
+          </div>
         </div>;
       })}
       {!visible.some(Boolean) ? <p className="pharmacy-empty" role="status">{search ? 'Aucun article trouvé.' : 'Aucun article sur le bon.'}</p> : null}
