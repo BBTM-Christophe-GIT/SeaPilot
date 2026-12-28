@@ -482,7 +482,7 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
       if (id === requestId.current) setError(messageOf(reason));
     } finally { setBusy(false); }
   }
-  async function issuePurchaseOrder(quantities?: Map<number, number>) {
+  async function issuePurchaseOrder(quantities?: ReadonlyMap<number, string>) {
     if (!vessel || !canIssuePurchaseOrder || busy || loading || purchaseOrderInFlight.current) return;
     if (quantities && purchaseOrderReview?.vesselId !== vessel.id) return;
     const scope = purchaseOrderScope.current;
@@ -502,9 +502,10 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
         return;
       }
       const orderLines = lines.flatMap((line, index) => {
-        if (line.quantity !== null) return [{ ...line, quantity: line.quantity }];
-        const quantity = parsePharmacyQuantity(String(quantities?.get(index) ?? (line.canSkipReview ? 0 : '')));
-        if (quantity === 0 && line.canExclude) return [];
+        const override = quantities?.get(index);
+        if (override === undefined && line.quantity !== null) return [{ ...line, quantity: line.quantity }];
+        const quantity = parsePharmacyQuantity(override || (line.quantity !== null || line.canSkipReview ? '0' : ''));
+        if (quantity === 0) return [];
         if (!quantity || (line.unit === 'boîte' && !Number.isSafeInteger(quantity))) {
           throw new Error(`Renseignez une quantité valide pour ${line.designation}.`);
         }

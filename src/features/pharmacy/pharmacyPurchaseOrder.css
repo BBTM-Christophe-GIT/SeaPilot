@@ -44,7 +44,7 @@
 .pharmacy-order-head,
 .pharmacy-order-row:not([hidden]) {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 22% 144px;
+  grid-template-columns: minmax(0, 1fr) 21% 184px;
   column-gap: var(--sp-space-3);
   align-items: center;
   padding: 6px var(--sp-space-4);
@@ -72,12 +72,36 @@
 
 .pharmacy-order-item > span { display: inline-block; margin-inline-start: var(--sp-space-2); }
 .pharmacy-order-row small { display: block; }
+.pharmacy-order-row .pharmacy-order-expiry {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-space-1);
+  color: var(--sp-warning);
+  font-weight: 650;
+}
+.pharmacy-order-expiry svg { flex: none; }
 .pharmacy-order-row .pharmacy-order-required { color: var(--sp-warning); font-weight: 600; }
 .pharmacy-order-stock { font-variant-numeric: tabular-nums; }
 .pharmacy-order-stock > span { display: none; }
-.pharmacy-order-quantity { color: var(--sp-muted); }
+.pharmacy-order-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--sp-control-height);
+  align-items: center;
+  gap: var(--sp-space-1);
+}
+.pharmacy-order-quantity { color: var(--sp-muted); font-size: .75rem; }
 .pharmacy-order-quantity input[type="number"] { width: 76px; flex: none; padding: 6px 8px; }
-.pharmacy-order-total { color: var(--sp-primary); }
+.pharmacy-order-controls .pharmacy-icon-button {
+  width: var(--sp-control-height);
+  height: var(--sp-control-height);
+  color: var(--sp-muted);
+  border-radius: var(--sp-control-radius);
+}
+.pharmacy-order-controls .pharmacy-icon-button:is(:hover, :focus-visible) {
+  background: var(--sp-control-fill);
+  color: var(--sp-danger);
+}
+.pharmacy-order-controls .pharmacy-icon-button.is-restore { color: var(--sp-primary); }
 
 @media (max-width: 760px) {
   .app-dialog__actions.pharmacy-order-actions { display: flex; }
@@ -88,7 +112,7 @@
 @media (max-width: 560px) {
   .pharmacy-order-head,
   .pharmacy-order-row:not([hidden]) {
-    grid-template-columns: minmax(0, 1fr) 92px;
+    grid-template-columns: minmax(0, 1fr) 120px;
     column-gap: var(--sp-space-2);
     padding-inline: var(--sp-space-3);
   }
@@ -98,11 +122,10 @@
   .pharmacy-order-stock > span { display: inline; }
   .pharmacy-order-stock small { display: inline; }
   .pharmacy-order-stock small::before { content: ' · '; }
-  .pharmacy-order-quantity,
-  .pharmacy-order-total {
+  .pharmacy-order-controls {
     grid-column: 2;
     grid-row: 1 / 3;
-    text-align: center;
+    align-items: start;
   }
   .pharmacy-order-quantity { flex-direction: column; gap: var(--sp-space-1); }
   .pharmacy-order-quantity input[type="number"] { width: 100%; }

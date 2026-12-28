@@ -16,6 +16,74 @@ const requirement = (designation: string, fields: Partial<PharmacyDotationRequir
 });
 
 describe('pharmacy purchase order', () => {
+  it('flags only the next 30 days including today in review, without ordering replacements early', () => {
+    const stock = { stock_quantity: 1, stock_unit: 'boîte' };
+    const items = [
+      lot('Aujourd’hui', { ...stock, expires_on: issuedOn }),
+      lot('Limite', { ...stock, expires_on: '2026-12-10', expiry_precision: 'month' }),
+      lot('Plus tard', { ...stock, expires_on: '2026-12-11' }),
+      lot('Sans péremption', { ...stock, expires_on: issuedOn, no_expiry: true }),
+      lot('Date invalide', { ...stock, expires_on: '2026-11-31' }),
+      lot('Périmé', { ...stock, expires_on: '2026-11-09' }),
+      lot('Vide', { stock_quantity: 0, expires_on: issuedOn }),
+    ];
+    expect(buildPharmacyPurchaseOrderLines(items, [], dotation, issuedOn)).toMatchObject([
+      { designation: 'Périmé', reason: 'Périmé', quantity: 1 },
+    ]);
+    const review = buildPharmacyPurchaseOrderLines(items, [], dotation, issuedOn, false, 'review');
+    expect(review.map((line) => line.designation)).toEqual(['Aujourd’hui', 'Date invalide', 'Limite', 'Périmé', 'Plus tard', 'Sans péremption']);
+    expect(review.filter((line) => line.dueSoon)).toMatchObject([
+      { designation: 'Aujourd’hui', quantity: null, canSkipReview: true, dueSoon: { date: issuedOn, label: '10/11/2026' } },
+      { designation: 'Limite', quantity: null, canSkipReview: true, dueSoon: { date: '2026-12-10', label: '12/2026' } },
+    ]);
+  });
+
+  it('keeps the earliest upcoming expiry per presentation, independently of the PDF expiry', () => {
+    const stock = { stock_quantity: 1, stock_unit: 'boîte' };
+    const items = [
+      lot('Produit', { ...stock, expires_on: '2026-11-24' }),
+      lot('Produit', { ...stock, id: 2, expires_on: '2026-11-15' }),
+      lot('Produit', { ...stock, id: 3, expires_on: '2026-12-01' }),
+      lot('Produit', { ...stock, id: 4, brand: 'B', expires_on: issuedOn }),
+      lot('Produit', { ...stock, id: 5, medical_dotation: PHARMACY_EMERGENCY_BAG_KEY, expires_on: '2026-11-12' }),
+    ];
+    expect(buildPharmacyPurchaseOrderLines(items, [], dotation, issuedOn, true, 'review')).toMatchObject([
+      { stockQuantity: 'Plusieurs lots', expiry: undefined, dueSoon: { date: '2026-11-15', label: '15/11/2026' } },
+      { brand: 'B', dueSoon: { date: issuedOn } },
+      { dotation: 'Sac Médical d’Urgence', dueSoon: { date: '2026-11-12' } },
+    ]);
+  });
+
+  it('retains due dates from other covered lots on automatic and uncertain shared lines', () => {
+    const required = { required_stock_quantity: 5, required_stock_unit: 'comprimé' };
+    const stock = { stock_quantity: 2, stock_unit: 'comprimé' };
+    const items = [
+      lot('Calculé', { ...stock, expires_on: '2027-01-31' }),
+      lot('Calculé', { ...stock, id: 2, expires_on: '2026-11-13' }),
+      lot('Incertain', { ...stock, id: 3, expires_on: '2026-12-03' }),
+      lot('Incertain', { id: 4, stock_quantity: 2, stock_unit: 'boîte', brand: 'B', expires_on: '2026-11-16' }),
+    ];
+    const requirements = [requirement('Calculé', required),
+      requirement('Incertain', { ...required, catalog_code: 'M001', applicability: 'standard' })];
+    expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn).every((line) => !line.dueSoon)).toBe(true);
+    expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn, false, 'review')).toMatchObject([
+      { designation: 'Calculé', quantity: 1, reason: 'Manquant', expiry: '31/01/2027', dueSoon: { date: '2026-11-13' } },
+      { designation: 'Incertain', quantity: null, reason: 'Stock à vérifier', expiry: undefined, dueSoon: { date: '2026-11-16' } },
+    ]);
+  });
+
+  it('offers uncounted catalogue lots with an upcoming expiry only when active and applicable', () => {
+    const base = { catalog_code: 'M001', applicability: 'standard', required_stock_quantity: 1, required_stock_unit: 'flacon' } as const;
+    const requirements = [requirement('À vérifier', base), requirement('Exclu', { ...base, applicability: 'not_applicable' }),
+      requirement('Retiré', base), requirement('Sans lot', base), requirement('Sans échéance', base)];
+    const items = [lot('À vérifier', { expires_on: issuedOn }), lot('Exclu', { expires_on: issuedOn }),
+      lot('Retiré', { expires_on: issuedOn, active: false }), lot('Sans échéance')];
+    expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn)).toEqual([]);
+    expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn, false, 'review')).toMatchObject([
+      { designation: 'À vérifier', quantity: null, canSkipReview: true, reason: 'Complément', dueSoon: { date: issuedOn } },
+    ]);
+  });
+
   it('offers counted stock for manual orders only, keeping the catalogue, vessel and emergency bag scopes', () => {
     const base = requirement('Compresses', {
       medical_section: 'equipment', catalog_code: 'E001', applicability: 'standard', required_quantity: '4',
