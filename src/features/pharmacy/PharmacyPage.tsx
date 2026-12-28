@@ -491,19 +491,19 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
     try {
       const order = await fetchPharmacyPurchaseOrderContext(db, vessel.id);
       if (scope !== purchaseOrderScope.current) return;
-      const lines = buildPharmacyPurchaseOrderLines(order.items, order.requirements, order.medical_dotation, order.issued_on, order.medical_emergency_bag);
+      const lines = buildPharmacyPurchaseOrderLines(order.items, order.requirements, order.medical_dotation, order.issued_on, order.medical_emergency_bag, 'review');
       if (quantities && (purchaseOrderReview?.issuedOn !== order.issued_on || purchaseOrderReview.medicalDotation !== order.medical_dotation || JSON.stringify(purchaseOrderReview.lines) !== JSON.stringify(lines))) {
         setPurchaseOrderReview(null);
         setError('La date ou l’inventaire a changé. Ouvrez à nouveau le bon de commande.');
         return;
       }
-      if (!quantities && lines.some((line) => line.quantity === null)) {
+      if (!quantities && lines.length) {
         setPurchaseOrderReview({ vesselId: vessel.id, vesselName: order.vessel_name, issuedOn: order.issued_on, medicalDotation: order.medical_dotation, lines });
         return;
       }
       const orderLines = lines.flatMap((line, index) => {
         if (line.quantity !== null) return [{ ...line, quantity: line.quantity }];
-        const quantity = parsePharmacyQuantity(String(quantities?.get(index) ?? ''));
+        const quantity = parsePharmacyQuantity(String(quantities?.get(index) ?? (line.canSkipReview ? 0 : '')));
         if (quantity === 0 && line.canExclude) return [];
         if (!quantity || (line.unit === 'boîte' && !Number.isSafeInteger(quantity))) {
           throw new Error(`Renseignez une quantité valide pour ${line.designation}.`);
@@ -558,7 +558,7 @@ export function PharmacyPage({ client, roles }: { client?: SupabaseClient; roles
           title="Exporter les articles actifs du navire pour la dotation sélectionnée"
           disabled={!vessel || busy || loading || !dotationItems.some(item => item.active)} onClick={() => void exportInventory()} />
         {canIssuePurchaseOrder ? <ModuleRibbonCommand icon={<FileText size={22} aria-hidden="true" />} label="Bon de commande PDF"
-          title="Commander les articles périmés ou manquants de la dotation actuelle du navire"
+          title="Commander des médicaments ou du matériel du navire, même à stock complet"
           disabled={busy || loading} onClick={() => void issuePurchaseOrder()} /> : null}
       </ModuleRibbonGroup>
     </ModuleRibbon>

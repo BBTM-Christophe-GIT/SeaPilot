@@ -57,6 +57,12 @@ function requirementKey(section: string | undefined, designation: string) {
   return JSON.stringify([pharmacyMedicalSection(section), designation]);
 }
 
+function presentationKey(need: MeasuredLot['need']) {
+  return JSON.stringify([need.section, pharmacyDesignationKey(need.designation), pharmacyDesignationKey(need.brand),
+    need.strength.toLowerCase().replace(/\s+/g, ''), need.requiredStrength.toLowerCase().replace(/\s+/g, ''),
+    need.stockUnit, need.unitsPerBox, Boolean(need.volumeContainer)]);
+}
+
 function requiredOrderStrength(requirement: Pick<PharmacyItem, 'required_quantity' | 'required_strength'>) {
   return pharmacyItemStrength({ quantity: requirement.required_quantity, required_quantity: '', strength: requirement.required_strength?.trim() }) ?? '';
 }
@@ -197,19 +203,29 @@ export function buildPharmacyPurchaseOrderLines(
   medicalDotation: string,
   issuedOn: string,
   medicalEmergencyBag = false,
+  mode: 'needs' | 'review' = 'needs',
 ): PharmacyPurchaseOrderLine[] {
   const dotation = pharmacyDotationKey(medicalDotation);
   const shared = new Map(requirements.filter((entry) => entry.dotation_key === dotation)
     .map((entry) => [requirementKey(entry.medical_section, entry.designation_key), entry]));
   const activeByRequirement = new Map<string, MeasuredLot[]>();
   const needs = new Map<string, OrderNeed>();
-  const add = (need: OrderNeed) => {
+  const optional = new Map<string, OrderNeed>();
+  const covered = new Set<string>();
+  const add = (need: OrderNeed, group = needs) => {
     if (need.amount !== null && need.amount <= 0) return;
-    const key = JSON.stringify([need.section, pharmacyDesignationKey(need.designation), pharmacyDesignationKey(need.brand),
-      need.strength.toLowerCase().replace(/\s+/g, ''), need.requiredStrength.toLowerCase().replace(/\s+/g, ''),
-      need.stockUnit, need.unitsPerBox, Boolean(need.uncertainStock), Boolean(need.volumeContainer)]);
-    const current = needs.get(key);
-    if (!current) { needs.set(key, need); return; }
+    const presentation = presentationKey(need);
+    if (mode === 'review' && group === needs) {
+      covered.add(presentation);
+      // A shared target can replace several lots with one line in the required unit.
+      if (need.lotId === undefined) {
+        const key = requirementKey(need.section, pharmacyDesignationKey(need.designation));
+        for (const lot of activeByRequirement.get(key) ?? []) covered.add(presentationKey(lot.need));
+      }
+    }
+    const key = presentation + (need.uncertainStock ? ':uncertain' : '');
+    const current = group.get(key);
+    if (!current) { group.set(key, need); return; }
     current.amount = current.amount === null || need.amount === null ? null : current.amount + need.amount;
     current.expired ||= need.expired;
     current.missing ||= need.missing;
@@ -241,6 +257,9 @@ export function buildPharmacyPurchaseOrderLines(
     if (expired) {
       if (reviewReference) addUncertain(need, true, true);
       else add({ ...need, amount: expiryReplacementAmount(stock, target, orderInTargetUnits), expired: true, missing: false });
+    } else if (mode === 'review' && stock.count !== 0 && requirement?.applicability !== 'not_applicable'
+      && (!requirement?.catalog_code || stock.count !== null)) {
+      add({ ...need, amount: null, expired: false, missing: false }, optional);
     }
     if (item.outside_dotation || requirement?.applicability === 'not_applicable') continue;
 
@@ -320,10 +339,16 @@ export function buildPharmacyPurchaseOrderLines(
     }
   }
 
-  const lines = [...needs.values()].map(orderLine)
-    .sort((a, b) => a.designation.localeCompare(b.designation, 'fr', { numeric: true, sensitivity: 'base' }));
+  const lines = [...needs.values()].map(orderLine);
+  for (const [key, need] of optional) {
+    if (covered.has(key)) continue;
+    const line = orderLine(need);
+    lines.push({ ...line, reason: 'Complément', canExclude: true, canSkipReview: true,
+      presentation: line.presentation || [line.requiredStrength || line.strength, line.packaging].filter(Boolean).join(' · ') || undefined });
+  }
+  lines.sort((a, b) => a.designation.localeCompare(b.designation, 'fr', { numeric: true, sensitivity: 'base' }));
   if (medicalEmergencyBag && dotation !== PHARMACY_EMERGENCY_BAG_KEY) {
-    lines.push(...buildPharmacyPurchaseOrderLines(items, requirements, PHARMACY_EMERGENCY_BAG_KEY, issuedOn)
+    lines.push(...buildPharmacyPurchaseOrderLines(items, requirements, PHARMACY_EMERGENCY_BAG_KEY, issuedOn, false, mode)
       .map((line) => ({ ...line, dotation: pharmacyDotationLabel(PHARMACY_EMERGENCY_BAG_KEY) })));
   }
   return lines;

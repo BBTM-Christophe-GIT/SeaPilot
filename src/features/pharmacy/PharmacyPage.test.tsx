@@ -34,6 +34,11 @@ const orderContext: PharmacyPurchaseOrderContext = {
   signature_path: '1/12/signature.png', signature_mime_type: 'image/png', requirements: [],
   items: [{ ...articleB, medical_section: 'medicines', stock_unit: 'comprimé', stock_quantity: 9, strength: '500 mg', required_stock_quantity: 10, required_stock_unit: 'comprimé', required_strength: '500 mg', package_size: 10 }],
 };
+const stockedMedicine = { ...orderContext.items[0], stock_quantity: 10 };
+const stockedEquipment: PharmacyItem = {
+  ...articleB, id: 2, medical_section: 'equipment', designation: 'Ciseaux', category: 'Instruments',
+  stock_quantity: 3, stock_unit: 'pièce', required_stock_quantity: 2, required_stock_unit: 'pièce',
+};
 function page(roles: RoleKey[] = ['admin'], initial = '/modules/pharmacy') { return render(<MemoryRouter initialEntries={[initial]}><PharmacyPage client={client} roles={roles} /></MemoryRouter>); }
 
 describe('PharmacyPage', () => {
@@ -142,7 +147,11 @@ describe('PharmacyPage', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: 'Supprimer Médicament exemple' })).toBeEnabled());
       expect(screen.getByRole('textbox', { name: 'Quantité à bord de Médicament exemple' })).toHaveValue('9');
       await user.click(screen.getByRole('button', { name: 'Bon de commande PDF' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Vérifier les quantités du bon' });
+      expect(downloadPharmacyPurchaseOrderSignature).not.toHaveBeenCalled();
+      await user.click(within(dialog).getByRole('button', { name: 'Émettre le PDF signé' }));
       await waitFor(() => expect(download).toHaveBeenCalledOnce());
+      expect(fetchPharmacyPurchaseOrderContext).toHaveBeenCalledTimes(2);
       expect(buildPharmacyPurchaseOrderPdf).toHaveBeenCalledWith(expect.objectContaining({
         vesselName: 'LE ROZEL', lines: [expect.objectContaining({ designation: reference.designation, quantity: 1, unit: 'boîte' })],
       }));
@@ -152,12 +161,12 @@ describe('PharmacyPage', () => {
     }
   });
 
-  it('downloads the signed order from the ribbon with fresh vessel data despite inventory filters', async () => {
+  it('combines a calculated shortage and extra equipment despite inventory filters', async () => {
     const user = userEvent.setup();
     const signature = new Uint8Array([1, 2]);
     const blob = new Blob(['pdf'], { type: 'application/pdf' });
     const filename = 'bon-pharmacie-goury.pdf';
-    vi.mocked(fetchPharmacyPurchaseOrderContext).mockResolvedValue(orderContext);
+    vi.mocked(fetchPharmacyPurchaseOrderContext).mockResolvedValue({ ...orderContext, items: [...orderContext.items, stockedEquipment] });
     vi.mocked(downloadPharmacyPurchaseOrderSignature).mockResolvedValue(signature);
     vi.mocked(buildPharmacyPurchaseOrderPdf).mockResolvedValue({ blob, filename });
     const createObjectURL = vi.fn(() => 'blob:pharmacy-pdf');
@@ -170,12 +179,18 @@ describe('PharmacyPage', () => {
       expect(screen.queryByRole('button', { name: 'ARTICLE SOURCE' })).not.toBeInTheDocument();
       const ribbon = screen.getByRole('navigation', { name: 'Commandes de l’inventaire pharmacie' });
       await user.click(within(ribbon).getByRole('button', { name: 'Bon de commande PDF' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Vérifier les quantités du bon' });
+      await user.type(within(dialog).getByRole('spinbutton', { name: 'Quantité (pièce) pour Ciseaux' }), '2');
+      await user.click(within(dialog).getByRole('button', { name: 'Émettre le PDF signé' }));
       await waitFor(() => expect(download).toHaveBeenCalledOnce());
-      expect(fetchPharmacyPurchaseOrderContext).toHaveBeenCalledExactlyOnceWith(client, 1);
+      expect(vi.mocked(fetchPharmacyPurchaseOrderContext).mock.calls).toEqual([[client, 1], [client, 1]]);
       expect(buildPharmacyPurchaseOrderPdf).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         issuedOn: '2026-11-10', vesselName: 'GOURY', registrationNumber: 'CH 001', imoNumber: '1234567', medicalDotation: 'Dotation B',
         signerName: 'Camille Exemple', signerFunction: 'Capitaine de relève', signature,
-        lines: [expect.objectContaining({ designation: 'ARTICLE SOURCE', requiredStrength: '500 mg', quantity: 1, unit: 'boîte' })],
+        lines: [
+          expect.objectContaining({ designation: 'ARTICLE SOURCE', requiredStrength: '500 mg', quantity: 1, unit: 'boîte' }),
+          expect.objectContaining({ designation: 'Ciseaux', quantity: 2, unit: 'pièce' }),
+        ],
       }));
       expect(createObjectURL).toHaveBeenCalledExactlyOnceWith(blob);
       expect(download.mock.contexts[0]).toHaveAttribute('download', filename);
@@ -185,12 +200,86 @@ describe('PharmacyPage', () => {
     }
   });
 
-  it('requires a quantity when the pack is unknown and rechecks stock before signing', async () => {
+  it('lets an authorized Captain order fully stocked medicines and equipment without changing the inventory', async () => {
     const user = userEvent.setup();
-    const unknownPack = { ...orderContext.items[0], stock_quantity: 4, package_size: null };
+    const items = [stockedMedicine, stockedEquipment, { ...stockedEquipment, id: 3, designation: 'Pince' }];
+    const freshOrder = { ...orderContext, items, signer_function: 'Capitaine' };
     vi.mocked(fetchPharmacyPurchaseOrderContext)
-      .mockResolvedValueOnce({ ...orderContext, items: [unknownPack] })
-      .mockResolvedValueOnce({ ...orderContext, items: [orderContext.items[0]] });
+      .mockResolvedValueOnce({ ...orderContext, items })
+      .mockResolvedValueOnce(freshOrder);
+    vi.mocked(downloadPharmacyPurchaseOrderSignature).mockResolvedValue(new Uint8Array([1, 2]));
+    vi.mocked(buildPharmacyPurchaseOrderPdf).mockResolvedValue({ blob: new Blob(['pdf']), filename: 'bon-complement.pdf' });
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: vi.fn(() => 'blob:complement'), revokeObjectURL: vi.fn() }));
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      page(['capitaine']);
+      await screen.findByRole('button', { name: 'ARTICLE SOURCE' });
+      await user.click(screen.getByRole('button', { name: 'Bon de commande PDF' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Vérifier les quantités du bon' });
+      expect(within(dialog).getByRole('button', { name: 'Émettre le PDF signé' })).toBeDisabled();
+      const search = within(dialog).getByRole('searchbox');
+      const medicine = within(dialog).getByRole('spinbutton', { name: 'Quantité (boîte) pour ARTICLE SOURCE' });
+      const extra = within(dialog).getByRole('spinbutton', { name: 'Quantité (pièce) pour Pince' });
+      await user.type(extra, '1');
+      await user.clear(extra);
+      await user.type(medicine, '2');
+      await user.type(search, 'ciseaux');
+      expect(medicine).not.toBeVisible();
+      await user.type(within(dialog).getByRole('spinbutton', { name: 'Quantité (pièce) pour Ciseaux' }), '3');
+      await user.click(within(dialog).getByRole('button', { name: 'Sur le bon (2)' }));
+      expect(medicine).toBeVisible();
+      expect(medicine).toHaveValue(2);
+      expect(extra).not.toBeVisible();
+      expect(downloadPharmacyPurchaseOrderSignature).not.toHaveBeenCalled();
+      await user.click(within(dialog).getByRole('button', { name: 'Émettre le PDF signé' }));
+      await waitFor(() => expect(download).toHaveBeenCalledOnce());
+      expect(fetchPharmacyPurchaseOrderContext).toHaveBeenCalledTimes(2);
+      expect(downloadPharmacyPurchaseOrderSignature).toHaveBeenCalledExactlyOnceWith(client, freshOrder);
+      expect(buildPharmacyPurchaseOrderPdf).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        signerFunction: 'Capitaine',
+        lines: [
+          expect.objectContaining({ section: 'medicines', designation: 'ARTICLE SOURCE', quantity: 2, unit: 'boîte' }),
+          expect.objectContaining({ section: 'equipment', designation: 'Ciseaux', quantity: 3, unit: 'pièce' }),
+        ],
+      }));
+      expect(savePharmacyItem).not.toHaveBeenCalled();
+    } finally {
+      download.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('reveals a required quantity hidden by search and rejects fractional boxes before signing', async () => {
+    const user = userEvent.setup();
+    const unknown = { ...orderContext.items[0], stock_quantity: 4, package_size: null };
+    vi.mocked(fetchPharmacyPurchaseOrderContext).mockResolvedValue({ ...orderContext, items: [unknown, stockedEquipment] });
+    page();
+    await screen.findByRole('button', { name: 'ARTICLE SOURCE' });
+    await user.click(screen.getByRole('button', { name: 'Bon de commande PDF' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const required = dialog.getByRole('spinbutton', { name: /ARTICLE SOURCE/ });
+    const submit = dialog.getByRole('button', { name: 'Émettre le PDF signé' });
+    await user.type(dialog.getByRole('searchbox'), 'ciseaux');
+    await user.type(dialog.getByRole('spinbutton', { name: /Ciseaux/ }), '1');
+    expect(required).not.toBeVisible();
+    await user.click(submit);
+    expect(required).toBeVisible();
+    expect(required).toBeRequired();
+    await user.type(required, '1.5');
+    await user.click(submit);
+    expect(required).toBeInvalid();
+    expect(fetchPharmacyPurchaseOrderContext).toHaveBeenCalledTimes(1);
+    expect(downloadPharmacyPurchaseOrderSignature).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a missing item with unknown packaging', { ...orderContext.items[0], stock_quantity: 4, package_size: null }, orderContext.items[0]],
+    ['a fully stocked item', stockedMedicine, { ...stockedMedicine, stock_quantity: 11 }],
+  ] as const)('rechecks stock before signing a manual quantity for %s', async (_label, original, changed) => {
+    const user = userEvent.setup();
+    vi.mocked(fetchPharmacyPurchaseOrderContext)
+      .mockResolvedValueOnce({ ...orderContext, items: [original] })
+      .mockResolvedValueOnce({ ...orderContext, items: [changed] });
     page(['direction']);
     await screen.findByRole('button', { name: 'ARTICLE SOURCE' });
     await user.click(screen.getByRole('button', { name: 'Bon de commande PDF' }));

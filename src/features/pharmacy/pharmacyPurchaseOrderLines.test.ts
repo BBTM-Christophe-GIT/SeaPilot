@@ -16,6 +16,50 @@ const requirement = (designation: string, fields: Partial<PharmacyDotationRequir
 });
 
 describe('pharmacy purchase order', () => {
+  it('offers counted stock for manual orders only, keeping the catalogue, vessel and emergency bag scopes', () => {
+    const base = requirement('Compresses', {
+      medical_section: 'equipment', catalog_code: 'E001', applicability: 'standard', required_quantity: '4',
+      required_stock_quantity: 4, required_stock_unit: 'paquet', packaging: 'Paquet de 5', regulatory_notes: 'Stériles',
+    });
+    const requirements = [base, { ...base, dotation_key: PHARMACY_EMERGENCY_BAG_KEY },
+      requirement('À compter', { catalog_code: 'M001', applicability: 'standard' }),
+      requirement('Non applicable', { catalog_code: 'M002', applicability: 'not_applicable' })];
+    const items = [
+      lot('Compresses', { medical_section: 'equipment', stock_quantity: 4 }),
+      lot('Compresses', { id: 2, medical_section: 'equipment', medical_dotation: PHARMACY_EMERGENCY_BAG_KEY, stock_quantity: 7 }),
+      lot('À compter'), lot('Non applicable', { stock_quantity: 2 }),
+      lot('Archivé', { active: false, stock_quantity: 3 }), lot('Historique', { medical_dotation: 'C', stock_quantity: 2 }),
+    ];
+    expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn, true)).toEqual([]);
+    expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn, false, 'review')).toMatchObject([
+      { designation: 'Compresses', reason: 'Complément', unit: 'paquet', quantity: null, canExclude: true, canSkipReview: true,
+        presentation: 'Paquet de 5', requiredQuantity: '4 paquets', stockQuantity: '4 paquets', remarks: 'Stériles' },
+    ]);
+    expect(buildPharmacyPurchaseOrderLines(items, requirements, dotation, issuedOn, true, 'review')).toMatchObject([
+      { designation: 'Compresses', stockQuantity: '4 paquets' },
+      { designation: 'Compresses', stockQuantity: '7 paquets', dotation: 'Sac Médical d’Urgence' },
+    ]);
+  });
+
+  it('groups matching lots, keeps distinct presentations and avoids duplicating calculated and uncertain needs', () => {
+    const extra = lot('Solution', { outside_dotation: true, brand: 'A', stock_quantity: 4, stock_unit: 'flacon', strength: '10 mL' });
+    const items = [
+      extra, { ...extra, id: 2, expires_on: '2027-01-10' }, { ...extra, id: 3, strength: '20 mL' },
+      { ...extra, id: 4, brand: 'B', expires_on: '2025-01-01', package_size: 4 },
+      lot('Gants', { medical_section: 'equipment', stock_quantity: 2, required_stock_quantity: 3, stock_unit: 'paire' }),
+      lot('Comprimés', { stock_quantity: 2, stock_unit: 'boîte' }),
+    ];
+    const reference = requirement('Comprimés', { catalog_code: 'M001', applicability: 'standard', required_quantity: '10',
+      required_stock_quantity: 10, required_stock_unit: 'comprimé', required_strength: '500 mg' });
+    expect(buildPharmacyPurchaseOrderLines(items, [reference], dotation, issuedOn, false, 'review')).toMatchObject([
+      { designation: 'Comprimés', reason: 'Stock à vérifier', canSkipReview: true },
+      { designation: 'Gants', reason: 'Manquant', quantity: 1 },
+      { designation: 'Solution', reason: 'Périmé', brand: 'B', quantity: 1 },
+      { designation: 'Solution', reason: 'Complément', presentation: '10 mL', stockQuantity: 'Plusieurs lots', expiry: undefined },
+      { designation: 'Solution', reason: 'Complément', presentation: '20 mL', unit: 'boîte' },
+    ]);
+  });
+
   it('keeps emergency bag stock distinct and only orders stock counted as missing', () => {
     const base = requirement('Compresse', {
       medical_section: 'equipment', catalog_code: 'E001', applicability: 'standard',
