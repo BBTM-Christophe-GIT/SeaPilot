@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { previewSupabaseClient } from '../../preview/previewSupabaseClient';
@@ -43,9 +43,13 @@ it('resets the sailor’s exercise badge at Paris midnight without counting it a
   expect(years).toEqual([2026]);
   expect(screen.getByRole('button', { name: 'Ouvrir GOURY en plein écran, 0 alertes' })).toBeVisible();
   expect(roster().getByLabelText('2 alertes d’exercices')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Filtre' }));
+  const exercises = screen.getByRole('button', { name: 'Exercices' });
+  expect(exercises.querySelector('.hv-alarm.is-danger')).toHaveTextContent('2');
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   expect(years).toEqual([2026, 2027]);
   expect(screen.getByRole('button', { name: 'Ouvrir GOURY en plein écran, 0 alertes' })).toBeVisible();
   expect(roster().getByLabelText('1 alerte d’exercices')).toBeVisible();
+  expect(exercises.querySelector('.hv-alarm')).toHaveTextContent('1');
   expect(roster().queryByLabelText('2 alertes d’exercices')).not.toBeInTheDocument();
 });

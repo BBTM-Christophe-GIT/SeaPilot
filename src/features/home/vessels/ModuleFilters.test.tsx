@@ -3,12 +3,47 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { expect, it } from 'vitest';
 import { ModuleFilters } from './VesselCard';
-import { layers, type Layer } from './vesselActivity';
+import { layers, type Activity, type Layer } from './vesselActivity';
 
-function Filters({ available }: { available: Layer[] }) {
+function Filters({ available, byVessel = [] }: { available: Layer[]; byVessel?: Activity[][] }) {
   const [selected, setSelected] = useState<Layer[]>([]);
-  return <ModuleFilters available={available} selected={selected} onSelect={setSelected} />;
+  return <ModuleFilters available={available} selected={selected} byVessel={byVessel} onSelect={setSelected} />;
 }
+
+it('compte les alertes distinctes de toute la flotte, même pour les modules non cochés', () => {
+  const alert = (id: string, layer: Layer, tone: Activity['tone']): Activity =>
+    ({ id, layer, tone, title: id, detail: '', to: '/modules/' + layer });
+  const available: Layer[] = ['crew', 'pharmacy', 'tanks', 'permits', 'emergencyExercises'];
+  const hours = { ...alert('repos', 'crew', 'danger'), crewAction: 'workingTime' as const };
+  const first = [alert('stock', 'pharmacy', 'warning'), alert('date', 'pharmacy', 'danger'),
+    alert('eau', 'tanks', 'info'), alert('permis', 'permits', 'info'), alert('visite', 'medicalLogbook', 'danger'),
+    alert('brevet', 'crew', 'warning'), hours, alert('exercice', 'emergencyExercises', 'danger')];
+  const second = [alert('trousse', 'pharmacy', 'danger'), alert('date', 'pharmacy', 'warning'),
+    alert('stock', 'tanks', 'warning'), alert('brevet', 'crew', 'danger'), hours, alert('exercice', 'emergencyExercises', 'danger')];
+  const { rerender } = render(<Filters available={available} byVessel={[first, second]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Filtre' }));
+  const choice = (name: string) => screen.getByRole('button', { name });
+  const pharmacy = choice('Pharmacie');
+  expect(pharmacy).toHaveAccessibleDescription('2 alertes rouges · 1 alerte orange');
+  expect(pharmacy.querySelector('.hv-alarm.is-danger')).toHaveTextContent('2');
+  expect(pharmacy.querySelector('.hv-alarm.is-warning')).toHaveTextContent('1');
+  expect(choice('Permis de travail').querySelector('.hv-alarm')).toBeNull();
+  expect(choice('Soutes')).toHaveAccessibleDescription('1 alerte orange');
+  expect(screen.queryByRole('button', { name: 'Registre médical' })).toBeNull();
+  const crew = choice('Équipage');
+  expect(crew).toHaveAccessibleDescription('1 alerte rouge');
+  fireEvent.click(crew);
+  expect(crew).toHaveAccessibleDescription('2 alertes rouges');
+  expect(choice('Exercices')).toHaveAccessibleDescription('1 alerte rouge');
+  expect(pharmacy).toHaveAccessibleDescription('2 alertes rouges · 1 alerte orange');
+  fireEvent.click(pharmacy.querySelector('.hv-alarm.is-warning')!);
+  expect(pharmacy).toHaveAttribute('aria-pressed', 'true');
+  rerender(<Filters available={available} byVessel={[first]} />);
+  expect(pharmacy).toHaveAccessibleDescription('1 alerte rouge · 1 alerte orange');
+  expect(choice('Soutes').querySelector('.hv-alarm')).toBeNull();
+  fireEvent.click(choice('Effacer'));
+  expect(crew).toHaveAccessibleDescription('1 alerte orange');
+});
 
 it('présente chaque filtre une seule fois dans les quatre catégories', () => {
   render(<Filters available={Object.keys(layers) as Layer[]} />);

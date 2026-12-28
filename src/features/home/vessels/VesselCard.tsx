@@ -7,6 +7,7 @@ import { fetchManagerHomeDashboard, type ManagerHomeItem, type ManagerHomeViewer
 import { useHomeMaintenance, type MaintenanceNotice } from '../homeMaintenance';
 import type { ProcessPerformance } from '../processPerformance';
 import { fetchVesselProcesses } from '../processPerformanceQueries';
+import { AlertBadges, alertCount } from './ActivityCategories';
 import { CrewName } from './crew/CrewName';
 import { fetchHomeVessels, type HomeVessel } from './crew/roster';
 import { useCrewActions } from './crew/useCrewActions';
@@ -22,7 +23,8 @@ import { BmsButtons } from './weather/Bms';
 import { canViewVesselWeather } from './weather/useVesselWeather';
 import { NationalVigilance, VigilanceProvider } from './weather/Vigilance';
 import { VesselVigilance, VesselWeather, VesselWeatherProvider } from './weather/VesselWeather';
-import { activities, allowed, fetchOpenPermits, illustration, layers, tankActivities, visibleActivities, visibleLayers, withTankAlerts, type Layer, type OpenPermit } from './vesselActivity';
+import { activities, allowed, fetchOpenPermits, illustration, layers, moduleAlertCounts, tankActivities,
+  visibleActivities, visibleLayers, withTankAlerts, type Activity, type Layer, type OpenPermit } from './vesselActivity';
 import './vessels.css';
 
 const VesselWorkspace = lazy(() => import('./VesselWorkspace'));
@@ -45,6 +47,7 @@ interface Snapshot {
 export interface Filters {
   available: Layer[];
   selected: Layer[];
+  byVessel: Activity[][];
   onSelect: (layers: Layer[]) => void;
 }
 
@@ -55,8 +58,11 @@ const filterGroups: { name: string; layers: Layer[] }[] = [
   { name: 'Documents', layers: ['certificates', 'procedures', 'internalAudits', 'ecmid', 'ovid'] },
 ];
 
-export function ModuleFilters({ available, selected, onSelect }: Filters) {
+export function ModuleFilters({ available, selected, byVessel, onSelect }: Filters) {
   const [open, setOpen] = useState(false);
+  const showWorkingTime = selected.includes('crew');
+  const counts = useMemo(() => open ? moduleAlertCounts(byVessel, showWorkingTime) : undefined,
+    [open, byVessel, showWorkingTime]);
   const choicesId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   function closeOnEscape(event: KeyboardEvent) {
@@ -82,11 +88,18 @@ export function ModuleFilters({ available, selected, onSelect }: Filters) {
         if (!permitted.length) return null;
         return <div key={group.name} role="group" aria-label={group.name}>
           <strong>{group.name}</strong>
-          {permitted.map(layer => <button key={layer} aria-pressed={selected.includes(layer)} type="button"
-            onClick={() => onSelect(selected.includes(layer) ? selected.filter(value => value !== layer) : [...selected, layer])}>
-            <Check size={16} strokeWidth={3} aria-hidden="true" />
-            {layer === 'certificates' ? 'Certificats / Prescription' : layers[layer]}
-          </button>)}
+          {permitted.map(layer => {
+            const total = counts?.get(layer);
+            const description = total && [
+              total.danger && alertCount(total.danger, 'danger'), total.warning && alertCount(total.warning, 'warning'),
+            ].filter(Boolean).join(' · ');
+            return <button key={layer} aria-pressed={selected.includes(layer)} type="button" aria-description={description}
+              onClick={() => onSelect(selected.includes(layer) ? selected.filter(value => value !== layer) : [...selected, layer])}>
+              <Check size={16} strokeWidth={3} aria-hidden="true" />
+              <span className="hv-choice-label">{layer === 'certificates' ? 'Certificats / Prescription' : layers[layer]}</span>
+              {total && <AlertBadges {...total} />}
+            </button>;
+          })}
         </div>;
       })}
     </div>}
@@ -180,7 +193,7 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
   const views = overview.map(({ vessel, all }) => {
     const stock = tankFleet.forVessel(vessel, fuel.forVessel(vessel));
     const combined = withTankAlerts(all, tankActivities(vessel, stock?.tanks), selection.includes('tanks'));
-    return { vessel, stock, visible: visibleActivities(combined, selection) };
+    return { vessel, stock, combined, visible: visibleActivities(combined, selection) };
   });
   const title = roles.some(role => ['admin', 'armement', 'direction'].includes(role)) ? 'Flotte en 3D' : 'À bord';
   const columns = views.length <= 4 ? views.length : Math.ceil(views.length / 2);
@@ -193,12 +206,12 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
         onClick={() => grid.current?.scrollBy({ left: side * Math.max(160, grid.current.clientWidth - 60) })}>
         {side < 0 ? <ChevronLeft size={17} /> : <ChevronRight size={17} />}</button>)}</div>}
       <NationalVigilance />
-      <ModuleFilters {...filters} />
+      <ModuleFilters {...filters} byVessel={views.map(view => view.combined)} />
     </header>
     {!snapshot ? <p role="status">Lecture des navires…</p> : !views.length && !snapshot.missing.length ?
       <p>Aucune affectation active aujourd’hui.</p> : null}
     {!!views.length && <div className="hv-fleet" ref={grid} style={{ gridTemplateColumns: 'repeat(' + columns + ', minmax(156px, 1fr))' }}>
-      {views.map(({ vessel, visible, stock }) => {
+      {views.map(({ vessel, visible, combined, stock }) => {
         const image = illustration(vessel.name);
         const showRoster = vessel.crew.length > 0;
         const alarms = visible.filter(item => item.tone !== 'info' && item.layer !== 'emergencyExercises');
@@ -241,7 +254,8 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
           {vesselId === vessel.id && createPortal(<AppDialog size="fullscreen" title={vessel.name} icon={<Ship size={21} />} onClose={() => open(undefined)}>
             <Suspense fallback={<p role="status">Ouverture du navire…</p>}>
               <VesselWorkspace client={client} viewer={viewer} vessel={vessel} items={snapshot!.items} activity={visible}
-                filters={filters} crewActions={crewActions} onChange={updateIncident} permits={snapshot!.permits.filter(item => item.vessel_id === vesselId)}
+                filters={{ ...filters, byVessel: [combined] }} crewActions={crewActions} onChange={updateIncident}
+                permits={snapshot!.permits.filter(item => item.vessel_id === vesselId)}
                 fuel={stock} initialFuel={opened?.fuel} initialExercise={opened?.exercise} initialBms={opened?.bms}
                 incomplete={incomplete || pending} />
             </Suspense>

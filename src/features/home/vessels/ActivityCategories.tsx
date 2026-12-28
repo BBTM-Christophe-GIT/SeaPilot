@@ -30,13 +30,20 @@ export function groupActivities(items: Activity[]) {
   return groups;
 }
 
-function alertCount(count: number, tone?: Severity) {
+export function alertCount(count: number, tone?: Severity) {
   const color = tone === 'danger' ? ' rouge' : tone === 'warning' ? ' orange' : '';
   return count + (count > 1 ? ' alertes' : ' alerte') + color + (count > 1 && tone === 'danger' ? 's' : '');
 }
 
 function Badge({ tone, count }: { tone: Severity; count: number }) {
   return <span className={'hv-alarm is-' + tone} aria-hidden="true"><Bell size={13} />{count}</span>;
+}
+
+export function AlertBadges({ danger, warning }: Pick<Group, 'danger' | 'warning'>) {
+  return <>
+    {danger > 0 && <Badge tone="danger" count={danger} />}
+    {warning > 0 && <Badge tone="warning" count={warning} />}
+  </>;
 }
 
 type RenderRows = (rows: Activity[]) => ReactNode;
@@ -61,8 +68,7 @@ export function ActivityCategories({ groups, expanded, onToggle, renderRows }: {
         aria-label={categoryLabels[category] + ' · ' + count} onClick={() => onToggle(open ? null : category)}>
         <ChevronRight size={16} aria-hidden="true" />
         <span>{categoryLabels[category]}{danger > 0 && warning > 0 && <small>{alertCount(total)}</small>}</span>
-        {danger > 0 && <Badge tone="danger" count={danger} />}
-        {warning > 0 && <Badge tone="warning" count={warning} />}
+        <AlertBadges danger={danger} warning={warning} />
         {info > 0 && <span className="hv-alarm is-info"><InfoIcon size={14} />{info}</span>}
       </button>
       {open && renderRows(group.rows)}
