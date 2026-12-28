@@ -7,9 +7,15 @@ import type { PharmacyPurchaseOrderLine } from './pharmacyPurchaseOrderLines';
 import './pharmacyPurchaseOrder.css';
 
 function reviewPriority(line: PharmacyPurchaseOrderLine) {
+  if (line.pendingIssuer) return 2;
+  if (line.uncounted) return 4;
   if (line.quantity !== null) return 1;
   if (!line.canSkipReview) return 0;
   return line.reason === 'Complément' ? 3 : 2;
+}
+
+function hiddenUntilRequested(line: PharmacyPurchaseOrderLine) {
+  return line.uncounted && !line.dueSoon && !line.pendingIssuer;
 }
 
 function compareReviewLines(a: PharmacyPurchaseOrderLine, b: PharmacyPurchaseOrderLine) {
@@ -28,22 +34,30 @@ export function PharmacyPurchaseOrderReview({ vesselName, lines, busy, error, on
 }) {
   const [query, setQuery] = useState('');
   const [onlyOrdered, setOnlyOrdered] = useState(false);
+  const [includeUncounted, setIncludeUncounted] = useState(() => lines.every(hiddenUntilRequested));
   const [editing, setEditing] = useState<number | null>(null);
   const summaryButton = useRef<HTMLButtonElement>(null);
-  const [quantities, setQuantities] = useState(new Map<number, string>());
+  const [quantities, setQuantities] = useState(() => {
+    const overrides = new Map<number, string>();
+    lines.forEach((line, index) => { if (line.pendingIssuer) overrides.set(index, ''); });
+    return overrides;
+  });
   function changeQuantity(index: number, value: string) {
     setQuantities((current) => new Map(current).set(index, value));
   }
   const rows = useMemo(() => lines.map((line, index) => ({
     line, index,
-    suggested: line.quantity === null ? '' : String(Number(line.quantity.toFixed(3))),
+    suggested: line.quantity === null ? '' : String(line.quantity),
     search: pharmacyDesignationKey([line.designation, line.brand, line.packaging, line.strength, line.requiredStrength,
-      line.dotation, line.category, pharmacyMedicalSectionLabel(line.section)].join(' ')),
+      line.dotation, line.category, line.catalogCode, line.sourceLabel, line.pendingIssuer,
+      pharmacyMedicalSectionLabel(line.section)].filter(Boolean).join(' ')),
   })).sort((a, b) => compareReviewLines(a.line, b.line)), [lines]);
   const search = pharmacyDesignationKey(query);
   const ordered = (index: number) => Number(quantities.get(index) ?? lines[index].quantity) > 0;
   const count = lines.filter((_, index) => ordered(index)).length;
-  const visible = rows.map((row) => row.search.includes(search) && (!onlyOrdered || ordered(row.index) || editing === row.index));
+  const uncounted = lines.filter(hiddenUntilRequested).length;
+  const visible = rows.map((row) => row.search.includes(search) && (ordered(row.index) || editing === row.index
+    || (!onlyOrdered && (search || includeUncounted || !hiddenUntilRequested(row.line)))));
 
   return <AppDialog
     title="Vérifier les quantités du bon"
@@ -63,6 +77,11 @@ export function PharmacyPurchaseOrderReview({ vesselName, lines, busy, error, on
       </div>
       <p>{onlyOrdered ? 'Désactivez « Sur le bon » pour retrouver tous les articles.'
         : 'Modifiez les quantités proposées ou ajoutez un article, même à stock complet.'}</p>
+      {!onlyOrdered && uncounted > 0 && !search ? <label className="pharmacy-order-uncounted">
+        <input type="checkbox" checked={includeUncounted} disabled={busy}
+          onChange={(event) => setIncludeUncounted(event.target.checked)} />
+        Afficher les articles non comptés ({uncounted})
+      </label> : null}
       {error ? <p className="pharmacy-message is-error" role="alert">{error}</p> : null}
     </div>}
     icon={<FileText aria-hidden="true" size={20} />}
@@ -80,30 +99,31 @@ export function PharmacyPurchaseOrderReview({ vesselName, lines, busy, error, on
     <div className={`pharmacy-order-list${onlyOrdered ? ' is-summary' : ''}`} onInvalid={(event) => {
       // Reveal a filtered-out field before the browser focuses the first invalid quantity.
       if (event.target instanceof HTMLInputElement && event.target.closest('[hidden]')) {
-        flushSync(() => { setQuery(''); setOnlyOrdered(false); });
+        flushSync(() => { setQuery(''); setOnlyOrdered(false); setIncludeUncounted(true); });
       }
     }}>
       <div className="pharmacy-order-head" aria-hidden="true"><span>Article</span><span>À bord</span><span>À commander</span></div>
       {rows.map(({ line, index, suggested }, position) => {
         const boxes = line.unit === 'boîte';
-        const name = [line.designation, line.dotation].filter(Boolean).join(' · ');
+        const name = [line.designation, line.dotation, line.sourceLabel].filter(Boolean).join(' · ');
         const value = quantities.get(index) ?? suggested;
-        const required = line.quantity === null && !line.canSkipReview;
-        const restore = line.quantity !== null && !Number(value);
+        const required = !line.pendingIssuer && line.quantity === null && !line.canSkipReview;
+        const restore = !line.pendingIssuer && line.quantity !== null && !Number(value);
         const unknownStock = line.stockQuantity === 'À vérifier';
-        const details = [line.dotation, line.brand, line.presentation || line.requiredStrength || line.strength,
+        const details = [line.dotation, line.sourceLabel, line.brand, line.presentation || line.requiredStrength || line.strength,
           !line.presentation && line.packaging].filter(Boolean).join(' · ');
         return <div key={index} hidden={!visible[position]} className="pharmacy-order-row">
           <div className="pharmacy-order-item">
             <strong>{line.designation}</strong>
             {unknownStock && line.reason === 'Stock à vérifier' ? null : <span>{line.reason}</span>}
+            {line.pendingIssuer ? <small className="pharmacy-order-pending">En Commande · {line.pendingIssuer}</small> : null}
             {line.dueSoon ? <small className="pharmacy-order-expiry">
               <AlertTriangle size={14} aria-hidden="true" /> Péremption proche · {line.dueSoon.label}
             </small> : null}
             {details ? <small>{details}</small> : null}
             {line.remarks ? <small>{line.remarks}</small> : null}
             {required && !value ? <small className="pharmacy-order-required">Quantité obligatoire ou 0 pour retirer</small> : null}
-            {line.quantity !== null && value !== suggested
+            {!line.pendingIssuer && line.quantity !== null && value !== suggested
               ? <small>Quantité calculée · {formatPharmacyStockQuantity(line.quantity, line.unit)}</small> : null}
           </div>
           <div className="pharmacy-order-stock">
@@ -134,7 +154,8 @@ export function PharmacyPurchaseOrderReview({ vesselName, lines, busy, error, on
           </div>
         </div>;
       })}
-      {!visible.some(Boolean) ? <p className="pharmacy-empty" role="status">{search ? 'Aucun article trouvé.' : 'Aucun article sur le bon.'}</p> : null}
+      {!visible.some(Boolean) ? <p className="pharmacy-empty" role="status">{search ? 'Aucun article trouvé.' : onlyOrdered
+        ? 'Aucun article sur le bon.' : 'Recherchez un article ou affichez les articles non comptés.'}</p> : null}
     </div>
   </AppDialog>;
 }
