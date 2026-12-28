@@ -39,9 +39,13 @@ export function buildOnboardObjects(model: ShipModel, vessel: HomeVessel, availa
     desk: ['main',9.7,.4], locker: ['main',3.3,-1], scale: .75,
   };
   const modelNames = new Map<string, string>();
+  const modelParts = new Map<string, Set<string>>();
   ship.traverse(node => {
     const part = node.userData.part;
-    if (part && equipmentSection(part.name) && !modelNames.has(part.name)) modelNames.set(part.name, part.deck);
+    if (!part?.name || !part.deck) return;
+    if (!modelParts.has(part.name)) modelParts.set(part.name, new Set());
+    modelParts.get(part.name)!.add(part.deck);
+    if (equipmentSection(part.name) && !modelNames.has(part.name)) modelNames.set(part.name, part.deck);
   });
   const scale = layout.scale;
   const geometry = new T.BoxGeometry();
@@ -103,5 +107,5 @@ export function buildOnboardObjects(model: ShipModel, vessel: HomeVessel, availa
     anchors.set(id, { key: '3d-' + key, point: planPoint(origin.x, origin.z), height, name });
     ship.add(figure);
   }
-  return { ship, anchors, modelNames };
+  return { ship, anchors, modelNames, modelParts };
 }

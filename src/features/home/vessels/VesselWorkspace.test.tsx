@@ -12,6 +12,7 @@ vi.mock('../../lsa/useVesselLsaObjects', () => ({ useVesselLsaObjects: () => und
 vi.mock('./onboardObjects', () => ({ buildOnboardObjects: () => ({
   anchors: new Map([['person-7', { name: 'home/person-7', key: '3d-main', point: { x: .6, y: .5 }, height: 2 }]]),
   modelNames: new Map(),
+  modelParts: new Map([['Coursive', new Set(['main'])]]),
 }) }));
 vi.mock('../../workPermits/shipScene', () => ({
   createShipScene: (canvas: HTMLCanvasElement, _: unknown, onPick: (hit: ShipHit) => void) => {
@@ -22,6 +23,35 @@ vi.mock('../../workPermits/shipScene', () => ({
       dispose: () => canvas.removeEventListener('click', pick) };
   },
 }));
+
+it('garde la maquette ouverte en consultant et en liant un plan à une pièce sélectionnée', async () => {
+  const vessel = { id: 8, name: 'GOURY', lengthOverall: 30.62, crew: [] };
+  const plan = { plan_key: 'pl_1', title: 'Plans des coursives', category: 'Structure',
+    file_name: 'Structure.pdf', drive_file_id: 'abcdefg12345' };
+  const inventory = { data: { can_manage: true, plans: [plan], assignments: [], schematics: [] }, error: null };
+  const rpc = vi.fn().mockResolvedValueOnce(inventory).mockResolvedValueOnce(inventory)
+    .mockResolvedValueOnce({ data: true, error: null }).mockResolvedValueOnce(inventory);
+  const client = { rpc } as unknown as SupabaseClient;
+  const router = createMemoryRouter([{ path: '*', element: <VesselWorkspace client={client} vessel={vessel}
+    viewer={{ roles: ['armement'], personId: 3, moduleKeys: ['home', 'fleet'] }}
+    filters={{ available: ['machinery'], selected: [], byVessel: [], onSelect: vi.fn() }}
+    crewActions={{ showMenu: vi.fn(), open: vi.fn() }} activity={[]} permits={[]} items={[]} incomplete={false} onChange={vi.fn()} /> }]);
+  render(<RouterProvider router={router} />);
+  await screen.findByLabelText('Pont affiché', {}, { timeout: 8000 });
+  const canvas = screen.getByLabelText('Maquette 3D de GOURY');
+  fireEvent.click(screen.getByRole('button', { name: 'Plans du navire' }));
+  expect(await screen.findByRole('link', { name: plan.title }, { timeout: 8000 })).toBeVisible();
+  expect(screen.getByLabelText('Élément du navire')).toHaveValue('');
+  fireEvent.click(screen.getByRole('button', { name: 'Fermer' }));
+  fireEvent.click(canvas, { clientX: 70, clientY: 72 });
+  fireEvent.click(screen.getByRole('button', { name: /Plans de Coursive/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Affecter ' + plan.title }));
+  await screen.findByText(/Plan affecté à Coursive/);
+  expect(rpc).toHaveBeenCalledWith('set_vessel_plan_assignment', expect.objectContaining({
+    p_vessel_id: 8, p_section: 'part', p_element_key: '3d-main/Coursive', p_assigned: true,
+  }));
+  expect(screen.getByLabelText('Maquette 3D de GOURY')).toBe(canvas);
+});
 
 async function workspace(assigned = true) {
   const vessel = { id: 8, name: 'GOURY', lengthOverall: 30.62, crew: [] };

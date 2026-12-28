@@ -7,6 +7,8 @@ import { SeaOperationStockGauge } from '../../../seaOperations/SeaOperationStock
 import { fuelVolumeUnit, type FuelTankDisplayUnit } from '../../../seaOperations/seaOperationFuelVolume';
 import { tankLevel } from '../../../seaOperations/useSeaOperationFleetFuel';
 import type { HomeVessel } from '../crew/roster';
+import { VesselPlansButton } from '../plans/VesselPlansButton';
+import { tankElement } from '../plans/planElements';
 import TankPanel from './TankPanel';
 import { tankPart } from './tankLocations';
 import { vesselStock, type VesselFuel } from './useVesselFuel';
@@ -15,9 +17,9 @@ import './onboardFuel.css';
 const paris = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' });
 const sources = { baseline: 'Stock de référence', operation: 'Arrivée', refuel: 'Avitaillement' };
 
-export default function OnboardFuel({ client, vessel, fuel, tankKey, selectTank }: {
+export default function OnboardFuel({ client, vessel, fuel, tankKey, selectTank, showPlans }: {
   client: SupabaseClient; vessel: HomeVessel; fuel: VesselFuel;
-  tankKey?: string; selectTank?: (key?: string) => void;
+  tankKey?: string; selectTank?: (key?: string) => void; showPlans?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -48,6 +50,7 @@ export default function OnboardFuel({ client, vessel, fuel, tankKey, selectTank 
     </>}
     {tankKey ? <>
       {tank && !tankPart(vessel.name, tank) && <small>Position non établie sur la maquette.</small>}
+      {tank && showPlans && <VesselPlansButton client={client} vesselId={vessel.id} element={tankElement(tank)} />}
       {panelTanks}
     </> : editing && row?.canSetBaseline ? <>
       <small>Relevé en heure de Paris</small>

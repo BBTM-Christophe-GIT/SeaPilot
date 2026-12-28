@@ -160,6 +160,11 @@
   .hv-choices button { min-height: 44px; }
 }
 .hv-actions .hv-filter { flex: 1; }
+.hv-actions .hv-plans-button { flex: none; font-size: .8rem; }
+@media (max-width: 650px) {
+  .hv-actions { flex-wrap: wrap; }
+  .hv-actions .hv-plans-button { padding-inline: var(--sp-space-2); }
+}
 .hv-actions .hv-fuel { min-height: 38px; border: 1px solid var(--sp-border); font-size: .8rem; }
 .hv-split { display: grid; grid-template-columns: minmax(0,1fr) clamp(350px,31vw,510px); min-height: 0; min-width: 0; }
 .hv-scene { position: relative; overflow: hidden; background: radial-gradient(ellipse at 50% 46%, var(--sp-surface), var(--sp-primary-soft)); }

@@ -10,6 +10,7 @@ import {
 import { downloadEquipmentFile, fetchEquipment, placeLine, saveEquipmentSfi, storeEquipmentFile } from './equipmentQueries';
 import { equipmentGroups, equipmentSfi, manualSfiCodes } from './equipmentSfi';
 import { EquipmentSfiField } from './EquipmentSfiField';
+import { VesselPlansButton } from '../plans/VesselPlansButton';
 import './equipment.css';
 
 interface EquipmentPanelProps {
@@ -19,6 +20,7 @@ interface EquipmentPanelProps {
   pickedName?: string;
   initialType?: MachineType;
   modelNames?: readonly string[];
+  showPlans?: boolean;
   onChangeWinch?(): void;
   onChangeMachinery?(data: EquipmentData): void;
   onLocate?(part: string): void;
@@ -30,7 +32,7 @@ export function EquipmentPanel(props: EquipmentPanelProps) {
     {...props} reload={() => setRevision(value => value + 1)} />;
 }
 
-function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedName, initialType, onChangeWinch, onChangeMachinery, onLocate, reload }:
+function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedName, initialType, onChangeWinch, onChangeMachinery, onLocate, reload, showPlans }:
   EquipmentPanelProps & { reload(): void }) {
   const [data, setData] = useState<EquipmentData>();
   const [selected, setSelected] = useState<string>();
@@ -161,6 +163,8 @@ function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedNam
     {part && onLocate && <button type="button" className="sp-button sp-button--secondary" onClick={() => onLocate(part)}>
       <Crosshair size={16} aria-hidden /> Localiser sur le navire
     </button>}
+    {showPlans && selectedOption && <VesselPlansButton client={client} vesselId={vesselId}
+      element={{ section, element_key: selectedOption.id, element_name: selectedOption.label }} />}
     {winch && <>
       {key && (data.lines.length ? <>
         <label>Remorque
