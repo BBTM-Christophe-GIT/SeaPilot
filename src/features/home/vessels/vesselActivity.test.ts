@@ -5,6 +5,7 @@ import type { ProcessPerformance, ProcessPerformanceTask } from '../processPerfo
 import type { HomeVessel } from './crew/roster';
 import type { Incident } from './incidents/incidentQueries';
 import { searchVessel } from './searchVessel';
+import { fetchVesselAuditAlerts } from './vesselAuditAlerts';
 import { activities, fetchOpenPermits, hasCabinet, illustration, visibleActivities, visibleLayers, type ActivitySources, type OpenPermit } from './vesselActivity';
 
 // Dedicated profile fixtures, independent of the admin demo. The mixed input
@@ -79,6 +80,89 @@ describe('Vessel activity permissions', () => {
     ])] });
     expect(rows.map(row => row.layer).sort()).toEqual(['crew', 'crew', 'crew', 'winch']);
     expect(activities(ship, { ...armement, moduleKeys: [] }, { ...signals, items: crewItems })).toEqual([]);
+  });
+});
+
+describe('Documentary audit and prescription alerts', () => {
+  const today = '2026-12-25';
+  const finding = { id: 'f1', description: 'Remplacer la sangle', status: 'open', due_on: '2026-12-24' };
+  const audit = { id: 'audit 1', kind: 'ecmid', vessel_id: ship.id, title: 'Inspection de pont',
+    planned_on: '2026-12-28', audited_on: null, findings: [] };
+  const prescription = { id: 8, certificate_id: 3, title: 'Réviser le radeau', finding_type: 'prescription',
+    treatment_due_on: '2027-01-24', status: 'in_progress', certificate: { vessel_id: ship.id, is_active_fleet: true } };
+
+  // Deliberately return unfiltered rows to exercise the client guards as well as the request filters.
+  function fixture(audits: unknown[] | null, prescriptions: unknown[] = []) {
+    const queries = new Map<string, ReturnType<typeof query>>();
+    function query(data: unknown[] | null) {
+      return { select: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+        neq: vi.fn().mockReturnThis(), lte: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+        range: vi.fn().mockResolvedValue({ data, error: data ? null : new Error('Unavailable') }) };
+    }
+    const from = vi.fn((name: string) => {
+      const current = query(name === 'documentary_audits' ? audits : prescriptions);
+      queries.set(name, current);
+      return current;
+    });
+    return { client: { from } as unknown as SupabaseClient, from, queries };
+  }
+
+  it.each([marin, capitaine, armement])('checks each actual module grant for $roles before loading and displaying', async viewer => {
+    const { client, from, queries } = fixture([audit, { ...audit, kind: 'ovid' }], [prescription]);
+    const restricted: ManagerHomeViewer = { ...viewer, moduleKeys: ['ovid'] };
+    expect(visibleLayers(restricted)).toEqual(['crew', 'ovid']);
+    expect((await fetchVesselAuditAlerts(client, viewer, [], today)).auditAlerts).toEqual([]);
+    expect((await fetchVesselAuditAlerts(client, { ...viewer, moduleKeys: [] }, [ship], today)).auditAlerts).toEqual([]);
+    expect(from).not.toHaveBeenCalled();
+    const source = await fetchVesselAuditAlerts(client, restricted, [ship], today);
+    expect(from.mock.calls).toEqual([['documentary_audits']]);
+    expect(queries.get('documentary_audits')!.in).toHaveBeenCalledWith('kind', ['ovid']);
+    expect(source.auditAlerts).toMatchObject([{ layer: 'ovid', to: '/modules/ovid?audit=audit%201' }]);
+    expect(activities(ship, { ...viewer, moduleKeys: ['ecmid'] }, { ...signals, ...source })).toEqual([]);
+  });
+
+  it('retains a prescription when an authorized audit source fails and only names the enabled module', async () => {
+    const { client } = fixture(null, [prescription]);
+    const source = await fetchVesselAuditAlerts(client, { ...capitaine, moduleKeys: ['ecmid', 'certificates'] }, [ship], today);
+    expect(source.missing).toEqual(['audits eCMID']);
+    expect(source.auditAlerts).toMatchObject([{ layer: 'certificates', title: prescription.title }]);
+  });
+
+  it('scopes two fleet-wide reads, filters deadlines and links active findings even after the audit was performed', async () => {
+    const other = { ...ship, id: 9, name: 'SUROIT' };
+    const { client, from, queries } = fixture([
+      audit, { ...audit, kind: 'client', id: 'client' }, { ...audit, vessel_id: 10, id: 'elsewhere' },
+      { ...audit, planned_on: '2027-01-25', id: 'later' }, { ...audit, planned_on: null, id: 'no-date' },
+      { ...audit, id: 'second', vessel_id: 9, planned_on: '2026-12-29' },
+      { ...audit, id: 'done', kind: 'ovid', audited_on: '2026-12-23', findings: [
+        finding, { ...finding, id: 'in-work', status: 'in_progress', due_on: '2027-01-24' },
+        { ...finding, id: 'later', due_on: '2027-01-25' }, { ...finding, id: 'undated', due_on: null },
+        { ...finding, id: 'resolved', status: 'resolved' }, { ...finding, id: 'closed', status: 'closed' },
+      ] },
+    ], [prescription, { ...prescription, id: 9, title: 'Corriger le marquage' },
+      { ...prescription, id: 10, status: 'closed' }, { ...prescription, id: 11, finding_type: 'remark' },
+      { ...prescription, id: 12, treatment_due_on: null }, { ...prescription, id: 13, treatment_due_on: '2027-01-25' },
+      { ...prescription, id: 14, certificate: { vessel_id: ship.id, is_active_fleet: false } }]);
+    const source = await fetchVesselAuditAlerts(client, armement, [ship, other], today);
+    expect(source.missing).toEqual([]);
+    expect(from).toHaveBeenCalledTimes(2);
+    expect(queries.get('documentary_audits')!.in).toHaveBeenCalledWith('vessel_id', [8, 9]);
+    expect(queries.get('documentary_audits')!.lte).toHaveBeenCalledWith('findings.due_on', '2027-01-24');
+    expect(queries.get('fleet_certificate_findings')!.in).toHaveBeenCalledWith('certificate.vessel_id', [8, 9]);
+    expect(queries.get('fleet_certificate_findings')!.eq).toHaveBeenCalledWith('finding_type', 'prescription');
+    const rows = activities(ship, armement, { ...signals, ...source });
+    expect(visibleActivities(rows, ['ecmid'])).toMatchObject([{ tone: 'danger', to: '/modules/ecmid?audit=audit%201' }]);
+    expect(visibleActivities(rows, ['ovid'])).toMatchObject([
+      { tone: 'danger', title: finding.description, to: '/modules/ovid?audit=done', detail: expect.stringContaining('En retard') },
+      { tone: 'warning', to: '/modules/ovid?audit=done' },
+    ]);
+    const prescriptions = visibleActivities(rows, ['certificates']);
+    expect(prescriptions).toMatchObject([
+      { title: prescription.title, tone: 'warning', to: '/modules/certificates?vessel=8&certificate=3' },
+      { title: 'Corriger le marquage', tone: 'warning' },
+    ]);
+    expect(visibleActivities(activities(other, armement, { ...signals, ...source }), ['ecmid', 'ovid', 'certificates']))
+      .toMatchObject([{ tone: 'warning', to: '/modules/ecmid?audit=second' }]);
   });
 });
 

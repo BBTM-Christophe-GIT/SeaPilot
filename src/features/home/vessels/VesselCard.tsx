@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { AlertTriangle, ChevronLeft, ChevronRight, ClipboardCheck, Expand, ListFilter, Ship, Users, X } from 'lucide-react';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, ClipboardCheck, Expand, ListFilter, Ship, Users, X } from 'lucide-react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { AppDialog } from '../../../components/AppDialog';
 import { fetchManagerHomeDashboard, type ManagerHomeItem, type ManagerHomeViewer } from '../managerHomeData';
@@ -17,6 +17,7 @@ import { loadOpenIncidents, type Incident } from './incidents/incidentQueries';
 import { useFleetPositions } from './map/useFleetPositions';
 import FleetMap from './map/FleetMap';
 import { useVesselDay } from './useVesselDay';
+import { fetchVesselAuditAlerts, type VesselAuditAlert } from './vesselAuditAlerts';
 import { BmsButtons } from './weather/Bms';
 import { canViewVesselWeather } from './weather/useVesselWeather';
 import { NationalVigilance, VigilanceProvider } from './weather/Vigilance';
@@ -37,6 +38,7 @@ interface Snapshot {
   permits: OpenPermit[];
   incidents: Incident[];
   processes: ProcessPerformance[];
+  auditAlerts?: VesselAuditAlert[];
   missing: string[];
 }
 
@@ -47,22 +49,34 @@ export interface Filters {
 }
 
 const filterGroups: { name: string; layers: Layer[] }[] = [
-  { name: 'Vie à bord', layers: ['crew', 'pharmacy', 'medicalLogbook', 'emergencyExercises'] },
-  { name: 'Sécurité et prévention', layers: ['permits', 'accident', 'near_miss', 'hazard', 'lsa'] },
-  { name: 'Matériel et stocks', layers: ['machinery', 'winch', 'marad', 'tanks', 'chemicals', 'purchaseRequests'] },
-  { name: 'Documents et contrôles', layers: ['certificates', 'procedures', 'internalAudits'] },
+  { name: 'Ressources Humaines', layers: ['crew'] },
+  { name: 'Sécurité', layers: ['permits', 'accident', 'near_miss', 'hazard', 'lsa', 'pharmacy', 'medicalLogbook', 'emergencyExercises', 'chemicals'] },
+  { name: 'Maintenance', layers: ['machinery', 'marad', 'tanks', 'purchaseRequests', 'winch'] },
+  { name: 'Documents', layers: ['certificates', 'procedures', 'internalAudits', 'ecmid', 'ovid'] },
 ];
 
 export function ModuleFilters({ available, selected, onSelect }: Filters) {
   const [open, setOpen] = useState(false);
+  const choicesId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  function closeOnEscape(event: KeyboardEvent) {
+    if (!open || event.key !== 'Escape') return;
+    event.stopPropagation();
+    setOpen(false);
+    toggle.current?.focus();
+  }
   return <>
-    <div className="hv-filter">
-      <button className="sp-button sp-button--secondary" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div className="hv-filter" onKeyDown={closeOnEscape}>
+      <button ref={toggle} className="sp-button sp-button--secondary" type="button" aria-expanded={open}
+        aria-controls={open ? choicesId : undefined} onClick={() => setOpen(!open)}>
         <ListFilter size={17} />Filtre{selected.length ? ' (' + selected.length + ')' : ''}
       </button>
-      {selected.length > 0 && <button className="hv-text" onClick={() => onSelect([])} type="button"><X size={14} />Effacer</button>}
+      {selected.length > 0 && <button className="hv-text" type="button" onClick={() => {
+        onSelect([]);
+        toggle.current?.focus();
+      }}><X size={14} />Effacer</button>}
     </div>
-    {open && <div role="group" aria-label="Filtres par catégorie" className="hv-choices">
+    {open && <div id={choicesId} role="group" aria-label="Filtres par catégorie" className="hv-choices" onKeyDown={closeOnEscape}>
       {filterGroups.map(group => {
         const permitted = group.layers.filter(layer => available.includes(layer));
         if (!permitted.length) return null;
@@ -70,7 +84,8 @@ export function ModuleFilters({ available, selected, onSelect }: Filters) {
           <strong>{group.name}</strong>
           {permitted.map(layer => <button key={layer} aria-pressed={selected.includes(layer)} type="button"
             onClick={() => onSelect(selected.includes(layer) ? selected.filter(value => value !== layer) : [...selected, layer])}>
-            {layers[layer]}
+            <Check size={16} strokeWidth={3} aria-hidden="true" />
+            {layer === 'certificates' ? 'Certificats / Prescription' : layers[layer]}
           </button>)}
         </div>;
       })}
@@ -111,6 +126,10 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
       await Promise.all([
         qhse && fetchOpenPermits(client, ids).then(permits => publish({ permits }), () => missing.push('permis')),
         qhse && loadOpenIncidents(client, ids).then(incidents => publish({ incidents }), () => missing.push('évènements')),
+        fetchVesselAuditAlerts(client, viewer, fleet, day, preview).then(result => {
+          missing.push(...result.missing);
+          publish({ auditAlerts: result.auditAlerts });
+        }, () => missing.push('audits et prescriptions')),
         fetchManagerHomeDashboard(client, new Date(), viewer, { forceRefresh: retry > 0 }).then(dashboard => {
           if (dashboard.unavailableSources.length) missing.push('échéances');
           publish({ items: dashboard.items });
@@ -126,7 +145,7 @@ export function VesselCard({ client, roles, personId, moduleKeys, allowLiveMarad
       if (active) setSnapshot({ fleet: [], items: [], permits: [], incidents: [], processes: [], missing: ['navires et équipages'] });
     });
     return () => { active = false; };
-  }, [client, viewer, retry, day]);
+  }, [client, viewer, retry, day, preview]);
 
   const fleet = snapshot?.fleet;
   const positions = useFleetPositions(client, fleet, viewer, !!preview, day);

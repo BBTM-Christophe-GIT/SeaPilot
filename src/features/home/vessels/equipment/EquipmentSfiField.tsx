@@ -2,6 +2,7 @@ import { Pencil } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { enteredSfiCode, sfiFamily, validSfiCode } from './equipmentSfi';
 import { SfiPicker } from './SfiPicker';
+import { useSfiCatalogue } from './useSfiCatalogue';
 
 interface Props {
   automatic?: string;
@@ -15,6 +16,8 @@ export function EquipmentSfiField({ automatic, manual, busy, onSave, onEdit }: P
   const [draft, setDraft] = useState<string>();
   const action = useRef<HTMLButtonElement>(null);
   const current = manual ?? automatic;
+  const detailed = current && current.length > 2;
+  const catalogue = useSfiCatalogue(draft !== undefined || !!detailed);
   const code = enteredSfiCode(draft ?? '');
   const valid = validSfiCode(code);
   const cancel = () => {
@@ -25,13 +28,18 @@ export function EquipmentSfiField({ automatic, manual, busy, onSave, onEdit }: P
     if (!busy && await onSave(value)) cancel();
   };
 
-  if (draft === undefined) return <div className="home-equipment__sfi">
-    <small>{current ? sfiFamily(current) : 'À classer'}</small>
-    <button ref={action} type="button" className="hv-text" disabled={busy}
-      onClick={() => { onEdit(); setDraft(current ?? ''); }}>
-      <Pencil size={14} aria-hidden />{current ? 'Modifier le code SFI' : 'Attribuer un code SFI'}
-    </button>
-  </div>;
+  if (draft === undefined) return <>
+    {detailed && <strong aria-live="polite">
+      {catalogue === null ? 'Libellé indisponible' : catalogue && (catalogue.labels[current] ?? 'Code personnalisé')}
+    </strong>}
+    <div className="home-equipment__sfi">
+      <small>{current ? sfiFamily(current) : 'À classer'}</small>
+      <button ref={action} type="button" className="hv-text" disabled={busy}
+        onClick={() => { onEdit(); setDraft(current ?? ''); }}>
+        <Pencil size={14} aria-hidden />{current ? 'Modifier le code SFI' : 'Attribuer un code SFI'}
+      </button>
+    </div>
+  </>;
 
   return <form className="home-equipment__edit" onSubmit={event => {
     event.preventDefault();
@@ -42,7 +50,7 @@ export function EquipmentSfiField({ automatic, manual, busy, onSave, onEdit }: P
     event.preventDefault();
     if (!busy) cancel();
   }}>
-    <SfiPicker value={draft} onChange={setDraft} busy={busy} />
+    <SfiPicker catalogue={catalogue} value={draft} onChange={setDraft} busy={busy} />
     <div className="home-equipment__sfi">
       <button type="submit" className="sp-button sp-button--primary" disabled={busy || !valid || code === current}>
         Enregistrer

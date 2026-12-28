@@ -20,6 +20,7 @@ import { BmsButtons, BmsPanel } from './weather/Bms';
 import { equipmentSection, type EquipmentData, type EquipmentSection } from './equipment/equipmentModel';
 import { fetchEquipment, fetchWinchPositions } from './equipment/equipmentQueries';
 import { EquipmentPanel } from './equipment/EquipmentPanel';
+import { useSfiCatalogue } from './equipment/useSfiCatalogue';
 import { IncidentDetail } from './incidents/IncidentDetail';
 import { useVesselDraft } from './incidents/useVesselDraft';
 import type { Incident } from './incidents/incidentQueries';
@@ -124,7 +125,9 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
   // Use one vessel-scoped index for all keystrokes, fetched only on demand.
   const [inventory, setInventory] = useState<{ vesselId: number; client: SupabaseClient; data: EquipmentData | null }>();
   const machinery = inventory?.vesselId === vessel.id && inventory.client === client ? inventory.data : undefined;
-  const loadInventory = !selection && !!query.trim() && visible('machinery') && !machinery;
+  const searchEquipment = !selection && !!query.trim() && visible('machinery');
+  const loadInventory = searchEquipment && !machinery;
+  const sfiLabels = useSfiCatalogue(searchEquipment)?.labels;
   useEffect(() => {
     if (!loadInventory) return;
     let active = true;
@@ -134,7 +137,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
     return () => { active = false; };
   }, [client, vessel.id, loadInventory]);
   const search = !selection && query.trim() ? searchVessel(query, [...activity.filter(item => !item.tank), ...tankRows],
-    vessel.crew, station.filter(visible), modelNames, machinery ?? undefined) : null;
+    vessel.crew, station.filter(visible), modelNames, machinery ?? undefined, sfiLabels) : null;
   const visibleRegisters = search?.books ?? registers.filter(visible);
   const mapped: Layer[] = search ? station.filter(visible) : person ? ['crew'] : filters.selected.length || selected ? filters.selected
     : tab === 'crew' ? ['crew'] : tab === 'resources' ? visibleRegisters : [];
@@ -460,7 +463,9 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
                 const deck = chart?.modelNames.get(name);
                 const hit = deck && chart?.scene.locate({ deck, part: name });
                 if (hit) focus(hit);
-              }}><Wrench size={17} /><span>{label}{code && <small>SFI {code}</small>}</span></button>;
+              }}><Wrench size={17} /><span>{label}{code && <small>
+                {code}{sfiLabels && ' · ' + (sfiLabels[code] ?? 'Code personnalisé')}
+              </small>}</span></button>;
             }) : (['machinery','winch'] as const).filter(visible).map(section =>
               <ResourceRow key={section} {...resourceProps(section)}>
                 <button className="hv-row" type="button" onClick={() => inspect({ section })}><Wrench size={17} />{layers[section]}</button>

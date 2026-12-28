@@ -8,7 +8,7 @@ function normalize(text: string) {
 }
 
 export function searchVessel(query: string, activity: Activity[], crew: HomeVessel['crew'],
-  available: Layer[], parts: Iterable<string>, inventory?: EquipmentData) {
+  available: Layer[], parts: Iterable<string>, inventory?: EquipmentData, sfiLabels?: Record<string, string>) {
   const keywords = normalize(query).split(' ');
   const matches = (...values: (string | undefined)[]) => {
     const text = normalize(values.join(' '));
@@ -27,7 +27,7 @@ export function searchVessel(query: string, activity: Activity[], crew: HomeVess
     seen.add(id);
     const alias = /safran/i.test(label) ? 'gouverne gouvernail' : '';
     const sfi = section === 'machinery' ? equipmentSfi(label, codes.get(id)) : undefined;
-    if (matches(layers[section], label, alias, sfi && 'SFI', sfi?.code, sfi?.family)) {
+    if (matches(layers[section], label, alias, sfi && 'SFI', sfi?.code, sfi?.family, sfi && sfiLabels?.[sfi.code])) {
       machinery.set(id, { name, label, section, code: sfi?.code });
     }
   }

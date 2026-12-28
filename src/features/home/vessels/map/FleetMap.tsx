@@ -8,7 +8,7 @@ import { seaWaypointPosition, type SeaPosition } from '../../../seaOperations/se
 import { PositionConflict, type VesselFix } from '../../../seaOperations/seaOperationVesselPositions';
 import { CrewName, type CrewMenuProps } from '../crew/CrewName';
 import type { HomeVessel } from '../crew/roster';
-import { fetchFleetSchedule, type FleetDay } from './fleetProjects';
+import { DOCKED_LABEL, fetchFleetSchedule, type FleetDay } from './fleetProjects';
 import { marineTrafficUrl, useFleetSignals } from './fleetSignals';
 import OnboardGpsSetup from './OnboardGpsSetup';
 import type { Frame } from './fleetMapModel';
@@ -107,7 +107,7 @@ export default function FleetMap({ positions, client, day, preview, viewer, crew
   const project = (id: number) => {
     const current = projectToday(id);
     if (current) return current.code || current.name;
-    return schedule === null ? 'Indisponible' : schedule ? 'Sans projet' : 'Projet…';
+    return schedule === null ? 'Indisponible' : schedule ? DOCKED_LABEL : 'Projet…';
   };
   useEffect(() => {
     if (selected) closeButton.current?.focus();

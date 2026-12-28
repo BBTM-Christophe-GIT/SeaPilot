@@ -1,17 +1,17 @@
 import { ChevronDown, Search } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { enteredSfiCode, sfiFamily, validSfiCode } from './equipmentSfi';
+import type { SfiCatalogue } from './useSfiCatalogue';
 
-type Catalogue = typeof import('./sfi/catalogue');
 const pageSize = 40;
 
-export function SfiPicker({ value, onChange, busy }: {
+export function SfiPicker({ catalogue, value, onChange, busy }: {
+  catalogue: SfiCatalogue | null | undefined;
   value: string; onChange(value: string): void; busy: boolean;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const [catalogue, setCatalogue] = useState<Catalogue | null>();
   const [open, setOpen] = useState(true);
   const [filtering, setFiltering] = useState(false);
   const [active, setActive] = useState(-1);
@@ -22,13 +22,6 @@ export function SfiPicker({ value, onChange, busy }: {
   const results = useMemo(() => catalogue?.findSfiCodes(filtering ? value : '', filtering ? undefined : code) ?? [],
     [catalogue, value, code, filtering]);
   const expanded = open && !busy && !!catalogue && results.length > 0;
-
-  useEffect(() => {
-    let mounted = true;
-    void import('./sfi/catalogue').then(data => { if (mounted) setCatalogue(data); })
-      .catch(() => { if (mounted) setCatalogue(null); });
-    return () => { mounted = false; };
-  }, []);
 
   useEffect(() => {
     if (expanded && active >= 0) list.current?.children[active]?.scrollIntoView?.({ block: 'nearest' });

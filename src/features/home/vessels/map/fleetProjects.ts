@@ -2,6 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { addPlanningDays } from '../../../planning/planningDates';
 import type { SeaPosition } from '../../../seaOperations/seaOperationNavigation';
 
+export const DOCKED_LABEL = 'Navire à quai';
+
 export interface FleetProject {
   code: string;
   name: string;
