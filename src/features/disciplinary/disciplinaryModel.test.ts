@@ -29,6 +29,42 @@ describe('disciplinary legal calendar', () => {
   });
 });
 describe('disciplinary templates', () => {
+  const emitter = { name: 'Marie', function: 'Direction' };
+  it('uses the sending date for the selected letter only and otherwise defaults to today in Paris', () => {
+    const form = { ...initialForm(person), summonsSentOn: '2025-03-03', notificationOn: '2025-03-14' };
+    expect(generateLetter(form, 'convocation', emitter).date).toBe(form.summonsSentOn);
+    expect(generateLetter(form, 'notification', emitter).date).toBe(form.notificationOn);
+    expect(generateLetter(form, 'conservatoire', emitter).date).toBe(todayParis());
+    expect(generateLetter({ ...form, summonsSentOn: '' }, 'convocation', emitter).date).toBe(todayParis());
+    expect(generateLetter({ ...form, notificationOn: '' }, 'notification', emitter).date).toBe(todayParis());
+  });
+  it.each(Object.keys(REASONS) as ReasonKey[])('introduces %s neutrally in a non-maritime summons', (reason) => {
+    const form = {
+      ...initialForm(person), reason, optionalInterview: true, fault: 'grave' as const, facts: 'Observation factuelle.',
+      evidence: 'Pièce interne.', rules: 'Consigne interne.', sanctionDetails: 'Détail de la décision.',
+    };
+    const letter = generateLetter(form, 'convocation', emitter);
+    expect(letter.body).toContain(`L’entretien portera sur ${REASONS[reason].interviewTopic}.`);
+    expect(letter.body).toContain('Observation factuelle.');
+    expect(letter.body).not.toContain(REASONS[reason].paragraph);
+    expect(letter.body).not.toMatch(/5531|faute grave|Pièce interne|Consigne interne|Détail de la décision|Nous vous notifions/);
+  });
+  it.each([
+    ['avertissement', 'd’un avertissement', 'Notification d’un avertissement'],
+    ['blame', 'd’un blâme', 'Notification d’un blâme'],
+    ['mise_a_pied', 'd’une mise à pied disciplinaire', 'Notification d’une mise à pied disciplinaire'],
+    ['mutation', 'd’une mutation disciplinaire', 'Proposition de mutation disciplinaire'],
+    ['retrogradation', 'd’une rétrogradation', 'Proposition de rétrogradation'],
+    ['licenciement', 'jusqu’au licenciement', 'Notification de licenciement pour faute simple'],
+  ] as const)('distinguishes a possible %s from its notification or proposal', (sanction, possibility, subject) => {
+    const form = { ...initialForm(person), sanction, reason: 'vol' as const, optionalInterview: true };
+    const summons = generateLetter(form, 'convocation', emitter);
+    expect(summons.body).toContain('les circonstances de la disparition signalée d’un bien');
+    expect(summons.body).toContain(`${possibility}. Aucune décision n’est prise`);
+    const notification = generateLetter(form, 'notification', emitter);
+    expect(notification.subject).toBe(subject);
+    expect(notification.body).toContain(REASONS.vol.paragraph);
+  });
   it.each(['convocation', 'conservatoire'] as const)('inserts rich facts as complete blocks in a %s', (kind) => {
     const form = { ...initialForm(person), facts: '<h2>Observations</h2><ul><li>Fait daté</li></ul>', sanctionDetails: '<p><b>Modalités précises</b></p>' };
     const letter = generateLetter(form, kind, { name: 'Marie', function: 'Direction' });
@@ -108,8 +144,7 @@ describe('French disciplinary procedure for a CDI', () => {
     interviewPlace: 'Siège', explanations: 'Observations du salarié.', interviewOutcome: 'held' as const,
     dismissalSummonsConfirmed: true, sanctionDetails: 'Préavis précisé.', notificationOn: '2025-03-14',
   };
-  const notification = (data: ReturnType<typeof initialForm>) =>
-    ({ ...generateLetter(data, 'notification', emitter), date: '2025-03-14' });
+  const notification = (data: ReturnType<typeof initialForm>) => generateLetter(data, 'notification', emitter);
 
   it.each([
     ['desobeissance', 1], ['impregnation_presumee', 2], ['ivresse_manifeste', 2], ['stupefiants_averes', 2],
@@ -137,7 +172,7 @@ describe('French disciplinary procedure for a CDI', () => {
 
   it('keeps the summons neutral, with both addresses and the earliest possible date', () => {
     const data = { ...form, representatives: false, advisorAddresses: 'Inspection', municipalityAddress: 'Mairie', fault: 'lourde' as const };
-    const summons = { ...generateLetter(data, 'convocation', emitter), date: '2025-03-03' };
+    const summons = generateLetter(data, 'convocation', emitter);
     expect(summons.body).toContain('11/03/2025 à 09:30');
     expect(summons.body).toMatch(/conseiller du salarié.*Inspection.*Mairie/);
     expect(summons.body).not.toMatch(/Inventaire fictif|faute lourde|Observations du salarié/);
@@ -147,10 +182,19 @@ describe('French disciplinary procedure for a CDI', () => {
     expect(letterIssues({ ...data, summonsReceivedOn: '', interviewAt: '2025-03-05T09:30' }, summons).join(' ')).toContain('5 jours');
   });
 
+  it.each(['scheduled', undefined] as const)('does not imply an interview already took place when the outcome is %s', (interviewOutcome) => {
+    const pending = { ...form, interviewOutcome };
+    const letter = notification(pending);
+    expect(letter.body).toContain('[Préciser le déroulement de l’entretien');
+    expect(letter.body).not.toMatch(/vous avez pu vous expliquer|Observations du salarié|Cette absence/);
+    expect(letterIssues(pending, letter).join(' ')).toContain('tenue effective');
+    const direct = notification({ ...pending, sanction: 'avertissement', summonsSentOn: '', summonsReceivedOn: '' });
+    expect(direct.body).not.toContain('entretien');
+  });
+
   it('requires an actual interview outcome, regulates an absence and guards the notification window', () => {
     expect(letterIssues(form, notification(form))).toEqual([]);
     expect(notification(form).body).toMatch(/Observations du salarié.*relevé de services.*15 jours/);
-    expect(letterIssues({ ...form, interviewOutcome: 'scheduled' }, notification(form)).join(' ')).toContain('tenue effective');
     expect(letterIssues({ ...form, dismissalSummonsConfirmed: false }, notification(form)).join(' ')).toContain('licenciement possible');
     expect(letterIssues(form, { ...notification(form), date: '2025-03-13' }).join(' ')).toContain('réflexion');
     expect(letterIssues({ ...form, notificationOn: '2025-04-14' }, notification(form)).join(' ')).toContain('un mois');

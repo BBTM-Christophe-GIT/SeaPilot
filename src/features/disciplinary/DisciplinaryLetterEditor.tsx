@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { ServiceNoteRichTextEditor } from '../serviceNotes/ServiceNoteRichTextEditor';
 import { disciplinaryBodyToHtml } from './disciplinaryRichText';
 import { Field } from './DisciplinaryForm';
@@ -9,6 +10,8 @@ interface IssuerSelection { value: string; options: Reviewer[]; disabled: boolea
 
 export function DisciplinaryLetterEditor({ letter, onChange, onError, disabled = false, readOnly = false, issuerSelection }: { letter: DisciplinaryLetter; onChange: (letter: DisciplinaryLetter) => void; onError: (error: string) => void; disabled?: boolean; readOnly?: boolean; issuerSelection?: IssuerSelection }) {
   const update = (key: keyof DisciplinaryLetter, value: string) => onChange({ ...letter, [key]: value });
+  const latest = useRef({ letter, onChange });
+  useLayoutEffect(() => { latest.current = { letter, onChange }; }, [letter, onChange]);
   return <fieldset disabled={disabled} className="disciplinary-letter-editor">
     <div className="disciplinary-form">
       <Field label="Date du courrier"><input disabled={readOnly} type="date" value={letter.date} onChange={(e) => update('date', e.target.value)} /></Field>
@@ -29,7 +32,16 @@ export function DisciplinaryLetterEditor({ letter, onChange, onError, disabled =
         {issuerSelection ? <small>Profils Administration et Direction.</small> : null}
         <Field label="Fonction de l’émetteur"><input disabled={readOnly} value={letter.emitterFunction} onChange={(e) => update('emitterFunction', e.target.value)} /></Field>
         {letter.signatureDataUrl ? <img src={letter.signatureDataUrl} alt="Signature de l’émetteur" /> : <small>Signature à ajouter</small>}
-        <label className="disciplinary-signature-upload">{letter.signatureDataUrl ? 'Remplacer la signature' : 'Ajouter ma signature'}<input aria-label="Signature de l’émetteur" disabled={disabled || readOnly} type="file" accept="image/png,image/jpeg" onChange={(e) => { const file = e.target.files?.[0]; if (file) void imageFileDataUrl(file).then((url) => update('signatureDataUrl', url)).catch((error) => onError(error.message)); }} /></label>
+        <label className="disciplinary-signature-upload">{letter.signatureDataUrl ? 'Remplacer la signature' : 'Ajouter ma signature'}<input aria-label="Signature de l’émetteur" disabled={disabled || readOnly} type="file" accept="image/png,image/jpeg" onChange={(e) => {
+          const input = e.currentTarget;
+          const file = input.files?.[0];
+          if (file) void imageFileDataUrl(file).then((url) => {
+            // A different draft may have replaced this editor while the file was read.
+            if (input.isConnected && !input.matches(':disabled') && input.files?.[0] === file) {
+              latest.current.onChange({ ...latest.current.letter, signatureDataUrl: url });
+            }
+          }).catch((error) => onError(error.message));
+        }} /></label>
       </div>
       <footer>BBTM sas · Remorquages – Travaux Maritimes – Énergies Marines Renouvelables<br />Siren : 884 601 170 · 4 rue Pierre Guinard · 76600 LE HAVRE · www.bbtm.fr</footer>
     </div>

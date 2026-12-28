@@ -1,8 +1,9 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Outlet, Route, Routes, Link } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DisciplinaryPage } from './DisciplinaryPage';
+import * as docx from './disciplinaryDocx';
 import { fetchDisciplinaryData, fetchDisciplinaryDocuments, saveDisciplinaryCase } from './disciplinaryQueries';
 import { EMPTY_CASE_HISTORY, fetchCaseHistory, mutateDisciplinaryCase } from './disciplinaryWorkflow';
 import { initialForm, generateLetter, todayParis, type DisciplinaryCase } from './disciplinaryModel';
@@ -57,8 +58,8 @@ describe('disciplinary cases and workflow', () => {
     await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
     await user.click(screen.getByRole('tab', { name: 'Préparation' }));
     expect(screen.getByLabelText('Adresse postale')).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Générer le courrier' })).toBeDisabled();
-    await user.click(screen.getByRole('tab', { name: 'Courrier modifiable' }));
+    expect(screen.getByRole('button', { name: 'Ouvrir le brouillon' })).toBeDisabled();
+    await user.click(screen.getByRole('tab', { name: 'Courriers' }));
     expect(screen.getByLabelText('Objet')).toBeDisabled();
     expect(screen.getByRole('textbox', { name: 'Corps du courrier modifiable' })).toHaveAttribute('contenteditable', 'false');
     expect(screen.getByRole('combobox', { name: 'Prénom et NOM de l’émetteur' })).toBeEnabled();
@@ -74,7 +75,7 @@ describe('disciplinary cases and workflow', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const user = userEvent.setup(); page();
     await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
-    await user.click(screen.getByRole('tab', { name: 'Courrier modifiable' }));
+    await user.click(screen.getByRole('tab', { name: 'Courriers' }));
     await user.click(screen.getByRole('button', { name: 'Valider le courrier' }));
     await waitFor(() => expect(mutateDisciplinaryCase).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: base.id }), 'validate', {}));
     expect(await screen.findByText(/La préparation et le courrier sont verrouillés/)).toBeInTheDocument();
@@ -102,7 +103,7 @@ describe('disciplinary cases and workflow', () => {
   it('opens the assigned letter directly and falls back to preparation when it does not exist', async () => {
     const view = page('issuer', [base], '/?case=case-1&tab=letter');
     expect(await screen.findByLabelText('Objet')).toHaveValue(base.letter!.subject);
-    expect(screen.getByRole('tab', { name: 'Courrier modifiable' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Courriers' })).toHaveAttribute('aria-selected', 'true');
     view.unmount();
     page('issuer', [{ ...base, letter: null }], '/?case=case-1&tab=letter');
     expect(await screen.findByLabelText('Adresse postale')).toHaveValue(form.address);
@@ -128,7 +129,7 @@ describe('disciplinary cases and workflow', () => {
   it('treats a legacy review as a draft and provides keyboard access to follow-up with no sharing tab', async () => {
     const user = userEvent.setup();
     page('issuer', [{ ...base, workflow_status: 'in_review' }], '/?case=case-1&tab=review');
-    await screen.findByText('Brouillon');
+    await screen.findByText('Brouillon', { selector: '.disciplinary-status' });
     expect(screen.getAllByRole('tab')).toHaveLength(4);
     expect(screen.queryByRole('tab', { name: 'Relecture et partage' })).not.toBeInTheDocument();
     const documents = screen.getByRole('tab', { name: 'Dossier et pièces' });
@@ -136,10 +137,10 @@ describe('disciplinary cases and workflow', () => {
     documents.focus();
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Suivi' })).toHaveFocus();
-    await user.click(screen.getByRole('tab', { name: 'Courrier modifiable' }));
+    await user.click(screen.getByRole('tab', { name: 'Courriers' }));
     expect(screen.getByRole('button', { name: 'Valider le courrier' })).toBeEnabled();
   });
-  it('proposes a summons for dismissal and only regenerates a stale draft when confirmed', async () => {
+  it('proposes a summons but regenerates only the displayed notification after confirmation', async () => {
     const user = userEvent.setup(); page();
     await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
     await user.click(screen.getByRole('tab', { name: 'Préparation' }));
@@ -148,14 +149,101 @@ describe('disciplinary cases and workflow', () => {
     await user.selectOptions(screen.getByLabelText(/^Sanction envisagée/), 'licenciement');
     expect(kind).toHaveValue('convocation');
     expect(within(kind).getByRole('option', { name: /Notification de licenciement/ })).toHaveValue('notification');
-    await user.click(screen.getByRole('tab', { name: 'Courrier modifiable' }));
-    const regenerate = screen.getByRole('button', { name: /Régénérer le courrier/ });
-    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    await user.click(screen.getByRole('tab', { name: 'Courriers' }));
+    const regenerate = screen.getByRole('button', { name: /Régénérer le courrier.*Notification de licenciement/ });
     await user.click(regenerate);
+    await user.keyboard('{Escape}');
     expect(screen.getByLabelText('Objet')).toHaveValue(base.letter!.subject);
     await user.click(regenerate);
-    expect(screen.getByLabelText<HTMLInputElement>('Objet').value).toMatch(/Convocation.*licenciement/i);
+    await user.click(screen.getByRole('button', { name: 'Remplacer ce brouillon' }));
+    expect(screen.getByLabelText<HTMLInputElement>('Objet').value).toMatch(/Notification.*licenciement/i);
     expect(screen.queryByRole('button', { name: /Régénérer le courrier/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Convocation Préremplir/ }));
+    expect(screen.getByLabelText<HTMLInputElement>('Objet').value).toMatch(/Convocation.*licenciement/i);
+    expect(screen.getByRole('button', { name: /Notification de sanction Brouillon/ })).toHaveAttribute('aria-pressed', 'false');
+  });
+  it('saves two personalized drafts together and reopens either after a reload without overwriting the other', async () => {
+    const user = userEvent.setup();
+    const view = page('issuer', [{ ...base, letter: null }]);
+    await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
+    const summons = screen.getByRole('button', { name: /Convocation Préremplir/ });
+    summons.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByLabelText<HTMLInputElement>('Objet').value).toMatch(/^Convocation/);
+    const editDraft = (subject: string) => {
+      fireEvent.change(screen.getByLabelText('Objet'), { target: { value: subject } });
+      const body = screen.getByLabelText('Corps du courrier modifiable');
+      body.innerHTML = `<p><strong>${subject}</strong> personnalisé</p>`;
+      fireEvent.input(body);
+    };
+    editDraft('Entretien');
+    await user.click(screen.getByRole('button', { name: /Notification de sanction Préremplir/ }));
+    expect(screen.getByLabelText('Objet')).toHaveValue('Notification d’un avertissement');
+    editDraft('Avertissement');
+    await user.click(screen.getByRole('button', { name: /Convocation Brouillon/ }));
+    expect(screen.getByLabelText('Objet')).toHaveValue('Entretien');
+    expect(screen.getByLabelText('Corps du courrier modifiable')).toHaveTextContent('Entretien personnalisé');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Dossier et brouillons enregistrés');
+    const saved = vi.mocked(saveDisciplinaryCase).mock.calls[0][1];
+    expect(saved.data.optionalInterview).toBe(true);
+    expect(saved.letter).toMatchObject({ kind: 'convocation', subject: 'Entretien' });
+    expect(saved.letter_drafts).toEqual({ notification: expect.objectContaining({ subject: 'Avertissement' }) });
+    expect(window.confirm).not.toHaveBeenCalled();
+    view.unmount();
+    page('issuer', [saved]);
+    await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
+    await user.click(screen.getByRole('button', { name: /Notification de sanction Brouillon/ }));
+    expect(screen.getByLabelText('Objet')).toHaveValue('Avertissement');
+    expect(screen.getByLabelText('Corps du courrier modifiable').querySelector('strong')).toHaveTextContent('Avertissement');
+    await user.click(screen.getByRole('tab', { name: 'Préparation' }));
+    await user.selectOptions(screen.getByLabelText(/^Motif/), 'vol');
+    await user.click(screen.getByRole('button', { name: 'Ouvrir le brouillon' }));
+    expect(screen.getByLabelText('Objet')).toHaveValue('Avertissement');
+    await user.click(screen.getByRole('button', { name: /Régénérer le courrier/ }));
+    await user.click(screen.getByRole('button', { name: 'Remplacer ce brouillon' }));
+    expect(screen.getByLabelText('Objet')).toHaveValue('Notification d’un avertissement');
+    await user.click(screen.getByRole('button', { name: /Convocation À actualiser/ }));
+    expect(screen.getByLabelText('Objet')).toHaveValue('Entretien');
+    expect(screen.getByLabelText('Corps du courrier modifiable')).toHaveTextContent('Entretien personnalisé');
+  });
+  it('validates the draft on screen using the saved version, then resumes the other draft', async () => {
+    const user = userEvent.setup();
+    const data = { ...form, optionalInterview: true, interviewAt: '2099-01-20T14:00', interviewPlace: 'Siège' };
+    const summons = generateLetter(data, 'convocation', { ...reviewers[0], signature: 'data:image/png;base64,AA==' });
+    page('issuer', [{ ...base, data, letter_drafts: { convocation: summons } }]);
+    await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
+    await user.click(screen.getByRole('button', { name: /Convocation Brouillon/ }));
+    expect(saveDisciplinaryCase).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Valider le courrier' }));
+    await waitFor(() => expect(mutateDisciplinaryCase).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      letter: summons, letter_drafts: { notification: base.letter }, updated_at: '2026-09-15T11:00:00Z',
+    }), 'validate', {}));
+    expect(screen.queryByRole('group', { name: 'Courriers du dossier' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reprendre le brouillon de notification' }));
+    expect(screen.getByLabelText('Objet')).toHaveValue(base.letter!.subject);
+    expect(screen.getByLabelText('Corps du courrier modifiable')).toHaveTextContent('Courrier relu.');
+    expect(screen.getByRole('button', { name: 'Valider le courrier' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Convocation Préremplir/ })).toBeEnabled();
+  });
+  it('keeps edits made during a signature upload and ignores a late upload from another draft', async () => {
+    let finish!: (url: string) => void;
+    const upload = vi.spyOn(docx, 'imageFileDataUrl').mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    try {
+      const user = userEvent.setup();
+      page('issuer', [base], '/?case=case-1&tab=letter');
+      const file = new File(['image'], 'signature.png', { type: 'image/png' });
+      await user.upload(await screen.findByLabelText('Signature de l’émetteur'), file);
+      fireEvent.change(screen.getByLabelText('Objet'), { target: { value: 'Objet personnalisé' } });
+      await act(async () => finish('data:image/png;base64,QQ=='));
+      expect(screen.getByLabelText('Objet')).toHaveValue('Objet personnalisé');
+      expect(screen.getByAltText('Signature de l’émetteur')).toHaveAttribute('src', 'data:image/png;base64,QQ==');
+      await user.upload(screen.getByLabelText('Signature de l’émetteur'), new File(['other'], 'autre.png', { type: 'image/png' }));
+      await user.click(screen.getByRole('button', { name: /Convocation Préremplir/ }));
+      await act(async () => finish('data:image/png;base64,Qg=='));
+      expect(screen.getByLabelText<HTMLInputElement>('Objet').value).toMatch(/^Convocation/);
+      expect(screen.queryByAltText('Signature de l’émetteur')).not.toBeInTheDocument();
+    } finally { upload.mockRestore(); }
   });
   it('keeps the interview when a summons is chosen manually for a warning', async () => {
     const user = userEvent.setup(); page('issuer', [{ ...base, letter: null }]);
@@ -202,7 +290,7 @@ describe('emitter picker in the letter', () => {
   async function openLetter(actorId = 'issuer', rows = [base]) {
     const user = userEvent.setup(); page(actorId, rows);
     await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
-    await user.click(screen.getByRole('tab', { name: 'Courrier modifiable' }));
+    await user.click(screen.getByRole('tab', { name: 'Courriers' }));
     return user;
   }
   it.each(['issuer', 'reviewer'])('lets %s select an eligible emitter and removes the previous signature', async (actorId) => {

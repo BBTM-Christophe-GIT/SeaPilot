@@ -7,7 +7,8 @@ declare
  c jsonb; stale_version timestamptz; proposal uuid; role_name text;
  assigned_case_id uuid:=gen_random_uuid(); reason_key text; retired_action text;
  form jsonb:='{"employeeName":"Fixture COLLABORATION","address":"Adresse de test","fault":"simple","sanction":"avertissement","reason":"vol","maritime":true,"captainMandate":false,"summonsDelivery":"registered","interviewOutcome":"held","municipalityAddress":"Mairie de test","dismissalSummonsConfirmed":true,"facts":"Faits datés","evidence":"Témoin","rules":"Consigne","factsOn":"2026-09-15","knownOn":"2026-09-15"}';
- letter jsonb;
+ letter jsonb; summons jsonb; invalid_drafts jsonb;
+ pair_id uuid:=gen_random_uuid(); pair jsonb;
 begin
  select id into strict company from public.companies where code='bbtm';
  foreach actor in array array[emitter,administrator,outsider] loop
@@ -23,6 +24,7 @@ begin
  execute 'set local role authenticated';
  c:=public.disciplinary_mutate('create',target_case_id,null,jsonb_build_object('company_id',company,'person_id',person,'data',form));
  assert c->>'issuer_id'=emitter::text and c->>'workflow_status'='draft', 'Default issuer/draft incorrect';
+ assert c->'letter_drafts'='{}'::jsonb, 'Unexpected drafts on a new case';
  assert c->'data'=form, 'New preparation fields not preserved during creation';
  assert exists(select 1 from jsonb_array_elements(public.disciplinary_reviewers(company)) x where x->>'id'=administrator::text), 'Issuer directory lost admin';
  assert not exists(select 1 from jsonb_array_elements(public.disciplinary_reviewers(company)) x where x->>'id'=outsider::text), 'Forbidden issuer in directory';
@@ -41,10 +43,56 @@ begin
  exception when check_violation then null; end;
  letter:=jsonb_build_object('kind','notification','date','2026-09-15','subject','Objet initial','body','<p>Texte initial</p>',
    'employeeName','Fixture COLLABORATION','address','Adresse de test','emitterName','Faux nom','emitterFunction','Direction','signatureDataUrl','data:image/png;base64,AA==','reviewedForm',form::text);
- c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('data',form,'letter',letter));
+ summons:=letter || '{"kind":"convocation","subject":"Convocation personnalisée","body":"<p>Entretien individuel</p>"}';
+
+ -- Drafts can be prepared together. Each validation archives only the active letter.
+ pair:=public.disciplinary_mutate('create',pair_id,null,jsonb_build_object(
+   'company_id',company,'person_id',person,'data',form,'letter',summons,'letter_drafts',jsonb_build_object('notification',letter)));
+ assert pair#>>'{letter_drafts,notification,emitterName}'='Fixture direction', 'Other draft issuer was spoofed on creation';
+ pair:=public.disciplinary_mutate('validate',pair_id,(pair->>'updated_at')::timestamptz);
+ assert exists(select 1 from public.disciplinary_validated_letters l where l.case_id=pair_id and l.data=form and l.letter=pair->'letter'
+   and l.letter->>'kind'='convocation'), 'Summons snapshot contains unrelated data';
+ pair:=public.disciplinary_start_letter(pair_id,(pair->>'updated_at')::timestamptz);
+ assert pair->'letter'='null'::jsonb and pair#>>'{letter_drafts,notification,body}'=letter->>'body', 'Next letter lost the notification';
+ pair:=public.disciplinary_mutate('save',pair_id,(pair->>'updated_at')::timestamptz,
+   jsonb_build_object('data',form,'letter',pair#>'{letter_drafts,notification}','letter_drafts','{}'::jsonb));
+ pair:=public.disciplinary_mutate('validate',pair_id,(pair->>'updated_at')::timestamptz);
+ assert pair->'letter_drafts'='{}'::jsonb and
+   (select count(*)=2 and count(distinct l.letter->>'kind')=2 from public.disciplinary_validated_letters l where l.case_id=pair_id),
+   'The two final letters were not kept separately';
+
+ begin
+   perform public.disciplinary_mutate('create',assigned_case_id,null,jsonb_build_object('company_id',company,'person_id',person,
+     'data',form,'issuer_id',administrator,'letter_drafts',jsonb_build_object('convocation',summons)));
+   raise exception 'Created another issuer’s inactive draft';
+ exception when insufficient_privilege then null; end;
+ foreach invalid_drafts in array array[
+   '[]'::jsonb, 'null'::jsonb, '{"unknown":{"kind":"unknown"}}'::jsonb, '{"convocation":null}'::jsonb,
+   jsonb_build_object('notification',letter), jsonb_build_object('convocation',letter),
+   jsonb_build_object('convocation',summons || jsonb_build_object('body',repeat('x',2000000)))
+ ] loop
+   begin
+     perform public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,
+       jsonb_build_object('data',form,'letter',letter,'letter_drafts',invalid_drafts));
+     raise exception 'Invalid, duplicate or oversized inactive letter accepted';
+   exception when check_violation then null; end;
+ end loop;
+ c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,
+   jsonb_build_object('data',form,'letter',letter,'letter_drafts',jsonb_build_object('convocation',summons)));
  assert c->'letter'->>'emitterName'='Fixture direction', 'Issuer identity was spoofed';
+ assert c#>>'{letter_drafts,convocation,emitterName}'='Fixture direction', 'Other draft issuer was spoofed on save';
+ c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,
+   jsonb_build_object('data',form,'letter',c#>'{letter_drafts,convocation}','letter_drafts',jsonb_build_object('notification',c->'letter')));
+ assert c#>>'{letter,subject}'=summons->>'subject' and c#>>'{letter_drafts,notification,body}'=letter->>'body', 'Draft switch lost edits';
+ c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,
+   jsonb_build_object('data',form,'letter',c#>'{letter_drafts,notification}','letter_drafts',jsonb_build_object('convocation',c->'letter')));
  stale_version:=(c->>'updated_at')::timestamptz;
  c:=public.disciplinary_mutate('save',target_case_id,stale_version,jsonb_build_object('data',form,'letter',(c->'letter') || '{"subject":"Nouvel objet émetteur"}'));
+ assert c#>>'{letter_drafts,convocation,subject}'=summons->>'subject', 'Old client erased another draft';
+ begin
+   perform public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('data',form,'letter',summons));
+   raise exception 'Old client overwrote an existing hidden draft';
+ exception when check_violation then null; end;
  begin perform public.disciplinary_mutate('save',target_case_id,stale_version,jsonb_build_object('data',form,'letter',letter)); raise exception 'Stale write applied'; exception when serialization_failure then null; end;
  begin perform public.disciplinary_mutate('issuer',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('issuer_id',outsider)); raise exception 'Marin became issuer'; exception when insufficient_privilege then null; end;
  perform public.disciplinary_mutate('create',assigned_case_id,null,
@@ -59,7 +107,7 @@ begin
  begin update public.disciplinary_cases set letter='{}' where id=target_case_id; raise exception 'Direct write bypassed RPC'; exception when insufficient_privilege then null; end;
  begin update public.disciplinary_notifications n set title='tampered' where n.case_id=assigned_case_id; raise exception 'Notification mutable'; exception when insufficient_privilege then null; end;
  begin
-   perform public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('data',form,'letter',letter));
+   perform public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('data',form,'letter',letter,'letter_drafts','{}'::jsonb));
    raise exception 'Non-issuer wrote another issuer’s draft';
  exception when insufficient_privilege then null; end;
  begin perform public.disciplinary_mutate('validate',target_case_id,(c->>'updated_at')::timestamptz); raise exception 'Non-issuer validated'; exception when insufficient_privilege then null; end;
@@ -71,6 +119,9 @@ begin
  execute 'set local role authenticated';
  c:=public.disciplinary_mutate('issuer',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('issuer_id',administrator));
  assert c->'letter'->>'signatureDataUrl'='' and c->'letter'->>'emitterName'='Fixture admin', 'Transfer retained former identity/signature';
+ assert c#>>'{letter_drafts,convocation,emitterName}'='Fixture admin' and c#>>'{letter_drafts,convocation,signatureDataUrl}'=''
+   and c#>>'{letter_drafts,convocation,emitterFunction}'=c#>>'{letter,emitterFunction}'
+   and c#>>'{letter_drafts,convocation,body}'=summons->>'body', 'Transfer lost other draft or kept old signature';
  execute 'reset role';
  insert into public.disciplinary_participants(case_id,user_id,invited_by) values(target_case_id,emitter,administrator);
  insert into public.disciplinary_reviews(case_id,author_id,author_name,kind,target,field,before_value,after_value)
@@ -124,6 +175,7 @@ begin
  begin update public.disciplinary_validated_letters l set letter='{}' where l.case_id=target_case_id; raise exception 'Validated history mutable'; exception when insufficient_privilege then null; end;
  c:=public.disciplinary_start_letter(target_case_id,(c->>'updated_at')::timestamptz);
  assert c->>'workflow_status'='draft' and c->'letter'='null'::jsonb, 'Next letter not started';
+ assert c#>>'{letter_drafts,convocation,subject}'=summons->>'subject', 'Other draft lost during validation';
  assert (select count(*)=1 from public.disciplinary_validated_letters l where l.case_id=target_case_id), 'Next draft erased validation history';
  insert into public.disciplinary_documents(case_id,file_name,drive_path,document_date,kind,letter_snapshot)
  select target_case_id,'previous.docx','fixture/previous.docx',current_date,'letter',l.letter from public.disciplinary_validated_letters l where l.case_id=target_case_id;
@@ -145,5 +197,5 @@ begin
  begin perform public.disciplinary_mutate('procedure',target_case_id,null,'{"step":"facts","date":"2026-09-15"}'); raise exception 'Inactive account wrote'; exception when insufficient_privilege then null; end;
  execute 'reset role';
 end $$;
-select 'PASS: issuer-only drafts, archived reviews, reasons, conflicts, assignment notifications, transfer, validation lock, final archive and procedure follow-up' as result;
+select 'PASS: independent issuer-only drafts, archived reviews, reasons, conflicts, assignment notifications, transfer, validation lock, final archives and procedure follow-up' as result;
 rollback;
