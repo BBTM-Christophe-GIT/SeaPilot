@@ -8,7 +8,7 @@ import machinery from './6.json';
 import systems from './7.json';
 import common from './8.json';
 
-// Code SFI.pdf, Oceantiger 2019, pp. 6–129. Loaded only when editing a code.
+// Code SFI.pdf, Oceantiger 2019, pp. 6–129. Loaded on demand in the vessel panel.
 export const labels: Record<string, string> = {
   ...families, ...general, ...hull, ...cargo, ...ship, ...accommodation, ...machinery, ...systems, ...common,
 };
@@ -30,15 +30,19 @@ const aliases: Record<string, string> = {
   '803.001': 'Pompe d’assèchement',
 };
 
-const entries = Object.keys(labels).sort().map(code => {
+function indexEntry(code: string) {
   const name = normalize(labels[code]);
   const alias = normalize(aliases[code] ?? '');
   const context = [code.slice(0, 2), code.slice(0, 3)].filter(parent => parent.length < code.length)
     .map(parent => normalize(labels[parent] ?? '')).join(' ');
   return { code, digits: code.replace('.', ''), name, alias, context };
-});
+}
+
+let index: ReturnType<typeof indexEntry>[] | undefined;
 
 export function findSfiCodes(query: string, current?: string) {
+  // Reading one label should not normalize the entire catalogue.
+  const entries = index ??= Object.keys(labels).sort().map(indexEntry);
   const search = normalize(query.replace(/(\d)[.,](?=\d)/g, '$1'));
   if (!search) {
     // Keep the selected item and its siblings in sight when a correction starts.

@@ -8,12 +8,20 @@ import type { HomeVessel } from '../crew/roster';
 import { useCrewActions } from '../crew/useCrewActions';
 import { useVesselWeather } from '../weather/useVesselWeather';
 import FleetMap from './FleetMap';
+import { fetchFleetSchedule } from './fleetProjects';
 import { currentPoint, useFleetPositions } from './useFleetPositions';
 
-vi.mock('./fleetProjects', () => ({ fetchFleetSchedule: async () => new Map([[1, Array.from({ length: 7 }, (_, i) => ({
-  date: new Date(Date.UTC(2026, 11, 26 + i)).toISOString().slice(0, 10),
-  projects: i < 5 ? [{ code: 'P144', name: 'Parc éolien', position: { latitude: 50.149727, longitude: 1.128467 } }] : [],
-}))]]) }));
+function schedule(projectDays: number) {
+  return new Map([[1, Array.from({ length: 7 }, (_, i) => ({
+    date: new Date(Date.UTC(2026, 11, 26 + i)).toISOString().slice(0, 10),
+    projects: i < projectDays ? [{ code: 'P144', name: 'Parc éolien', position: { latitude: 50.149727, longitude: 1.128467 } }] : [],
+  }))]]);
+}
+
+vi.mock('./fleetProjects', async importOriginal => ({
+  ...await importOriginal<typeof import('./fleetProjects')>(),
+  fetchFleetSchedule: vi.fn(async () => schedule(5)),
+}));
 vi.mock('./fleetForecast', () => ({
   useFleetForecast: () => ({ status: 'ready', byDate: new Map([[day,
     { date: day, time: '2026-12-26T11:00:00Z', symbol: 'cloudy', windKnots: 12, temperature: 9, hsMeters: 1.4 }]]) }),
@@ -135,6 +143,33 @@ it('ouvre le même menu que la 3D seulement sur les noms accessibles et conserve
   expect(screen.getByText('Camille TEST')).toBeVisible();
 });
 
+it('affiche Navire à quai sur la carte et dans la bordée quand le planning est vide', async () => {
+  vi.mocked(fetchFleetSchedule).mockResolvedValueOnce(schedule(0));
+  const { client } = example();
+  render(<Fixture client={client} viewer={{ roles: ['marin'], personId: 2 }} />);
+  const marker = await screen.findByRole('button', { name: 'GOURY · Navire à quai' }, { timeout: 5000 });
+  expect(marker).toHaveTextContent('Navire à quai');
+  fireEvent.click(marker);
+  const panel = within(screen.getByRole('complementary', { name: 'Bordée de GOURY' }));
+  expect(panel.getByText('Navire à quai', { selector: 'small' })).toBeVisible();
+  expect(panel.getAllByRole('button', { name: /Navire à quai/ })).toHaveLength(7);
+});
+
+it('distingue un planning en cours de lecture ou indisponible d’un navire à quai', async () => {
+  let fail!: () => void;
+  vi.mocked(fetchFleetSchedule).mockReturnValueOnce(new Promise((_, reject) => {
+    fail = () => reject(new Error('Planning indisponible'));
+  }));
+  const { client } = example();
+  render(<Fixture client={client} viewer={{ roles: ['capitaine'], personId: 1 }} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'GOURY · Projet…' }, { timeout: 5000 }));
+  expect(screen.getByText('Lecture du planning…')).toBeVisible();
+  fail();
+  expect(await screen.findByText('Planning indisponible.')).toBeVisible();
+  expect(button('GOURY · Indisponible')).toBeVisible();
+  expect(screen.queryByText('Navire à quai')).toBeNull();
+});
+
 it('affiche la semaine au clic, puis propose le dernier GO et actualise la météo après confirmation', async () => {
   const { client, rpc } = example();
   const weather = vi.mocked(fetchSeaOperationWaypointWeather);
@@ -147,7 +182,10 @@ it('affiche la semaine au clic, puis propose le dernier GO et actualise la mét�
   expect(dates[0]).toHaveAccessibleName(/26 déc.*Parc éolien.*Nuageux.*12 nd.*4 Bft.*Hs 1,4 m/);
   expect(within(dates[0]).getByText('Hs 1,4 m')).toBeVisible();
   expect(within(dates[0]).getByText('4 Bft')).toBeVisible();
+  expect(week.getByTitle('Navire à quai')).toBeVisible();
+  expect(dates[6]).toHaveAccessibleName(/Navire à quai/);
   fireEvent.click(dates[6]);
+  expect(week.getByText('Navire à quai', { selector: 'strong' })).toBeVisible();
   expect(week.getByText('Prévision indisponible')).toBeVisible();
   expect(rpc).toHaveBeenCalledOnce();
   fireEvent.click(button('Repositionner'));

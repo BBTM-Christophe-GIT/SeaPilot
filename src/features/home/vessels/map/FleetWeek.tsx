@@ -5,7 +5,7 @@ import { formatSeaPosition } from '../../../seaOperations/seaOperationCoordinate
 import { skyCondition } from '../weather/MarineBackdrop';
 import { beaufort } from '../weather/beaufort';
 import { useFleetForecast, type FleetForecastDay } from './fleetForecast';
-import type { FleetDay, FleetProject } from './fleetProjects';
+import { DOCKED_LABEL, type FleetDay, type FleetProject } from './fleetProjects';
 import type { FleetPoint } from './useFleetPositions';
 import './fleetWeek.css';
 
@@ -28,10 +28,14 @@ function projectName(project: FleetProject) {
   return project.code && project.code !== project.name ? project.code + ' · ' + project.name : project.name;
 }
 
+function dayLabel(projects: FleetProject[]) {
+  return projects.map(projectName).join(' / ') || DOCKED_LABEL;
+}
+
 function blocks(days: FleetDay[]) {
   const groups: { name: string; length: number; active: boolean }[] = [];
   for (const { projects } of days) {
-    const name = projects.map(projectName).join(' / ') || 'Sans projet';
+    const name = dayLabel(projects);
     const previous = groups.at(-1);
     if (previous?.name === name) previous.length++;
     else groups.push({ name, length: 1, active: !!projects.length });
@@ -72,7 +76,7 @@ export default function FleetWeek({ client, vesselId, days, point, preview }: Pr
           const row = byDate.get(date);
           const sky = skyCondition(row?.symbol ?? undefined);
           const Icon = sky ? sky.night && sky.kind === 'clear' ? Moon : icons[sky.kind] : row?.windKnots != null ? Wind : null;
-          const label = [shortDate.format(new Date(date)), projects.map(projectName).join(' / ') || 'Sans projet',
+          const label = [shortDate.format(new Date(date)), dayLabel(projects),
             row ? weatherLabel(row) : missing(index)].join(' · ');
           return <button type="button" key={date} title={label} aria-label={label} aria-pressed={index === selected} onClick={() => select(index)}>
             <span>{weekday.format(new Date(date)).replace('.', '')}</span><b>{date.slice(-2)}</b>
@@ -88,7 +92,7 @@ export default function FleetWeek({ client, vesselId, days, point, preview }: Pr
       </div>
     </div>
     <div aria-live="polite" className="hv-week-details">
-      <strong>{active.projects.map(projectName).join(' / ') || 'Sans projet'}</strong>
+      <strong>{dayLabel(active.projects)}</strong>
       <span>{reading ? weatherLabel(reading) : missing(selected)}</span>
       {source && <small title={formatSeaPosition(source)}>
         {source.site ? 'Zone de mission' : 'Position du navire'}

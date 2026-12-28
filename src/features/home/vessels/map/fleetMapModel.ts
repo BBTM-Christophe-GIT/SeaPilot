@@ -103,7 +103,8 @@ export function fleetLabels(map: SeaOperationRouteMapGeometry, points: Marker[])
   const layout = new Map<number, Box>();
   const others = [...visible].sort((a, b) => b.name.length - a.name.length);
   for (const ship of others) {
-    const minWidth = !ship.signal ? 116 : ship.signal.fresh ? 133 : 210;
+    // Leave room for “Navire à quai” after the signal source and last report date.
+    const minWidth = !ship.signal ? 116 : ship.signal.fresh ? 144 : 230;
     const w = Math.min(width - 14, Math.max(minWidth, ship.name.length * 7.6 + 42));
     const h = 44;
     let box: Box | undefined;

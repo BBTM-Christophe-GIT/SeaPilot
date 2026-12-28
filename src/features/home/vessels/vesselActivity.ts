@@ -10,13 +10,14 @@ import { crewAccess, type CrewAction } from './crew/crewAccess';
 import type { HomeVessel } from './crew/roster';
 import type { VesselTankStatus } from './fuel/vesselTanks';
 import { incidentLabels, treatmentLabels, type Incident } from './incidents/incidentQueries';
+import type { VesselAuditAlert } from './vesselAuditAlerts';
 
 export const layers = {
   crew: 'Équipage', permits: 'Permis de travail', accident: 'Accidents', near_miss: 'Presque accidents',
   hazard: 'Situations dangereuses', lsa: 'Sécurité LSA', certificates: 'Certificats', winch: 'Treuils et remorques',
   machinery: 'Équipements', tanks: 'Soutes', chemicals: 'Produits chimiques', pharmacy: 'Pharmacie',
   emergencyExercises: 'Exercices', medicalLogbook: 'Registre médical', procedures: 'Procédures QHSE',
-  purchaseRequests: 'Achats', internalAudits: 'Audits ISM', marad: 'Maintenance',
+  purchaseRequests: 'Achats', internalAudits: 'Audits ISM', ecmid: 'Audits eCMID', ovid: 'Audits OVID', marad: 'Maintenance',
 };
 export type Layer = keyof typeof layers;
 export const registers = ['pharmacy', 'emergencyExercises', 'medicalLogbook', 'procedures', 'chemicals', 'certificates', 'lsa'] as const;
@@ -123,6 +124,7 @@ export interface ActivitySources {
   permits: OpenPermit[];
   incidents: Incident[];
   maintenance: MaintenanceNotice[];
+  auditAlerts?: VesselAuditAlert[];
 }
 
 export function activities(vessel: HomeVessel, viewer: ManagerHomeViewer, sources: ActivitySources, exerciseYear = performanceToday().slice(0, 4)) {
@@ -180,6 +182,9 @@ export function activities(vessel: HomeVessel, viewer: ManagerHomeViewer, source
       list.set(key, { id: key, layer, title: task.title, detail: [task.context, state, due].filter(Boolean).join(' · '),
         itemId: Number(params.get('item')) || undefined, tone: task.state === 'overdue' ? 'danger' : 'warning', to: task.to });
     }
+  }
+  for (const alert of sources.auditAlerts ?? []) {
+    if (alert.vesselId === id && layers.includes(alert.layer)) list.set(alert.id, alert);
   }
   if (layers.includes('marad')) sources.maintenance.forEach(notice => {
     if (notice.vesselId !== id) return;
