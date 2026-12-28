@@ -28,7 +28,7 @@ create table private.vessel_plan_schematics (
   schematic_type text not null check (schematic_type in (
     'pump','valve','engine','generator','tank','winch','crane','switchboard','propeller','rudder','anchor',
     'light','antenna','alarm','ventilation','cooler','bollard','shaft','piping','cylinder','battery','filter','liferaft','other',
-    'gearbox','horn','sensor','anode','hook','steering','nozzle'
+    'gearbox','horn','sensor','anode','hook','steering','nozzle','display','radio','anemometer','compass'
   )),
   created_at timestamptz not null default clock_timestamp(),
   created_by uuid default auth.uid(),

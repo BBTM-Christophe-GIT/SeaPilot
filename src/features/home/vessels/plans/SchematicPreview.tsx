@@ -36,6 +36,10 @@ export const schematicOptions = [
   { value: 'hook', label: 'Crochet de remorquage' },
   { value: 'steering', label: 'Appareil à gouverner' },
   { value: 'nozzle', label: 'Tuyère' },
+  { value: 'display', label: 'Afficheur de navigation' },
+  { value: 'radio', label: 'Radio VHF' },
+  { value: 'anemometer', label: 'Anémomètre' },
+  { value: 'compass', label: 'Compas GPS' },
   { value: 'other', label: 'Autre équipement' },
 ] as const;
 

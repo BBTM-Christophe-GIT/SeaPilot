@@ -133,6 +133,49 @@ export function createEquipmentSchematic(type: SchematicType) {
       post(1.94, 0.93, 0, 0.035, 1.31, base);
       add(new TorusGeometry(0.13, 0.05, 8, 20, Math.PI * 1.68), base, 1.94, 0.16, 0);
       break;
+    case 'radio':
+    case 'display': {
+      const radio = type === 'radio';
+      const height = radio ? 1.07 : 1.97;
+      box(0, 0, 0, 2.92, height, 0.79, base);
+      box(-0.3, 0, 0.41, 2.08, height - 0.26, 0.12, metal);
+      box(-0.3, 0, 0.49, 1.91, height - 0.42, 0.07, shell);
+      for (const x of [0.94, 1.21]) {
+        post(x, 0.21, 0.47, 0.105, 0.23, x > 1 ? accent : metal).rotation.x = turn;
+        for (const y of [-0.06, -0.29]) box(x, y, 0.43, 0.17, 0.13, 0.12, metal);
+      }
+      if (radio) {
+        box(-1.68, 0, 0.33, 0.36, 1.37, 0.38, base);
+        box(-1.68, 0.41, 0.45, 0.48, 0.64, 0.33, shell);
+        for (const y of [0.28, 0.42, 0.56]) box(-1.68, y, 0.63, 0.33, 0.045, 0.04, base);
+      } else {
+        post(0, -1.08, 0, 0.17, 0.26, metal);
+        box(0, -1.25, 0, 1.61, 0.13, 0.83, base);
+      }
+      break;
+    }
+    case 'anemometer':
+      post(0, 0, 0, 0.09, 2, base);
+      post(0, -0.94, 0, 0.45, 0.12, metal);
+      post(0, 0.91, 0, 0.24, 0.41, accent);
+      for (let i = 0; i < 3; i++) {
+        const a = i * 2 * Math.PI / 3;
+        box(0.61 * Math.cos(a), 0.95, 0.61 * Math.sin(a), 1.24, 0.08, 0.08, metal).rotation.y = -a;
+        const cup = post(1.23 * Math.cos(a), 0.95, 1.23 * Math.sin(a), 0.07, 0.36, shell, 0.28);
+        cup.rotation.order = 'YXZ';
+        cup.rotation.y = -a;
+        cup.rotation.x = turn;
+      }
+      break;
+    case 'compass':
+      post(0, -0.38, 0, 0.43, 0.12, base);
+      post(0, 0, 0, 0.15, 0.78, metal);
+      box(0, 0.41, 0, 2.36, 0.28, 0.52, shell);
+      for (const x of sides) {
+        post(x, 0.58, 0, 0.35, 0.27, metal);
+        post(x, 0.75, 0, 0.35, 0.14, metal, 0.19);
+      }
+      break;
     case 'switchboard':
     case 'other':
       box(0, 0, 0, 2.15, 2.2, 0.79, base);
