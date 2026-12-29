@@ -1,6 +1,6 @@
 # Sanctions disciplinaires
 
-## Parcours en version 3.172.0
+## Parcours en version 3.172.1
 
 Dans **Ressources humaines → Sanctions Disciplinaires** (`/modules/disciplinary`), choisir **Nouveau dossier** ou ouvrir celui d’un collaborateur. Seules les personnes en poste sont proposées à la création. Les dossiers existants restent consultables après le départ.
 
@@ -9,10 +9,12 @@ Dans **Ressources humaines → Sanctions Disciplinaires** (`/modules/disciplinar
 3. **Courriers.** Choisir **Convocation** ou **Notification de sanction** dans **Courriers** ou **Dossier et pièces**. Le modèle reprend le motif et la mesure sélectionnés, les données du collaborateur et la date d’envoi renseignée, à défaut la date du jour. La convocation présente la mesure comme une éventualité. La notification reprend les faits, justificatifs, obligations et modalités de la mesure. Pour une mutation ou une rétrogradation, le modèle est une proposition.
    - Personnaliser les deux textes en passant de l’un à l’autre, puis cliquer sur **Enregistrer** pour conserver ensemble la préparation et les brouillons. Chaque courrier garde son objet, sa date, son texte et sa signature. Les deux courriers peuvent être préparés avant toute validation.
    - Si la préparation commune change, le statut **À actualiser** signale les modèles à revoir. Conserver les corrections manuelles utiles avant de confirmer **Régénérer le courrier**. Seul le brouillon affiché est remplacé.
-   - Signer, enregistrer puis valider le courrier affiché pour le figer dans **Dossier et pièces → Courriers validés**. Les téléchargements Word non validés portent la mention PROJET. Aucun courrier n’est envoyé automatiquement.
+   - Signer, enregistrer puis valider le courrier affiché pour le figer dans **Dossier et pièces → Courriers validés**. Aucun courrier n’est envoyé automatiquement.
+   - Cliquer sur **Télécharger PDF** ou **Télécharger Word** pour le courrier affiché ou pour chaque version validée de l’historique. Chaque page du PDF reprend le papier à en-tête BBTM. La dernière page porte le nom, la fonction et la signature de l’émetteur du courrier.
+   - Les brouillons portent la mention **PROJET** dans le nom du fichier et sur chaque page du PDF. Un brouillon non signé indique **Signature à ajouter**. Le téléchargement du PDF validé exige une signature lisible.
 4. **Entretien préalable.** Après validation de la convocation, utiliser **Reprendre le brouillon de notification** s’il existe, sinon **Préparer un autre courrier dans ce dossier**. Renseigner l’envoi et la première présentation ou remise. Indiquer si l’entretien a eu lieu et consigner les observations, ou constater l’absence sans en faire un grief. Tant que l’entretien reste à venir, la notification contient un passage à compléter. Ne pas annoncer de décision pendant l’entretien.
 5. **Décision.** En cas de classement sans suite, enregistrer la clôture dans **Suivi**. Sinon, adapter la sanction et ses modalités. Le modèle proposé après la convocation est la notification. Le licenciement suppose que la convocation mentionnait cette éventualité et les droits à assistance. Vérifier la période de notification, la motivation, les conséquences de la rupture et l’habilitation du signataire. Le modèle générique de licenciement ne permet pas de valider la rupture d’un CDD ni le licenciement d’un salarié protégé.
-6. **Suivi.** Reporter les étapes effectivement réalisées et classer les justificatifs, notamment les preuves de remise. Les notifications successives et leurs signataires restent consultables. La signature insérée dans Word est une image, sans certification électronique.
+6. **Suivi.** Reporter les étapes effectivement réalisées et classer les justificatifs, notamment les preuves de remise. Les notifications successives et leurs signataires restent consultables. La signature insérée dans les fichiers Word et PDF est une image, sans certification électronique.
 
 La mesure conservatoire reste distincte des six sanctions disponibles. Une mutation ou rétrogradation modifiant le contrat requiert l’accord exprès du salarié. Les zones de texte enrichi acceptent les listes et la mise en forme du modèle Word BBTM.
 
@@ -27,10 +29,12 @@ Le calendrier indicatif tient compte des dimanches, des jours fériés nationaux
 
 ## Déploiement et confidentialité
 
+La version **3.172.1** génère les PDF dans le navigateur, sans service de conversion externe ni migration supplémentaire. Le fichier `public/templates/disciplinary-letterhead-bbtm.pdf` est une page A4 vierge exportée du modèle Word BBTM, avec son en-tête et son pied de page. Lors d’un changement de modèle, actualiser les deux fichiers et vérifier les marges sur un courrier de plusieurs pages. Le classement dans SeaPilot conserve le format Word.
+
 Pour la version **3.172.0**, appliquer `20261228154408_disciplinary_letter_drafts.sql` après `disciplinary_issuer_workflow` et avant le client web. La colonne `disciplinary_cases.letter_drafts` conserve les brouillons autres que le courrier actif, par type. La RPC `disciplinary_mutate` enregistre l’ensemble sous le même contrôle de version. Les anciens dossiers conservent leur courrier initial. La validation archive uniquement le courrier actif et la préparation. Un transfert change l’émetteur et retire les signatures de tous les brouillons, sans toucher aux courriers validés.
 
 La migration précédente `disciplinary_issuer_workflow` étend les motifs, retire les actions de partage, de commentaire et de proposition dans la RPC et limite la cloche aux attributions encore pertinentes. Les anciens échanges restent en base. Les dossiers `in_review` sont traités comme des brouillons et les propositions anciennes ne bloquent plus la validation. Le contrôle de concordance `reviewedForm` vérifie que le courrier correspond aux données du dossier.
 
 L’accès exige une appartenance à l’entreprise, le profil Administration ou Direction et la permission du module. Seul l’émetteur peut modifier la préparation et le courrier ou le valider. Avant validation, lui-même ou Administration peut changer l’émetteur, ce qui retire la signature et notifie le nouveau responsable. Les pièces et le suivi conservent leurs droits. Les tests `supabase/tests/disciplinary_access_test.sql` et `supabase/tests/disciplinary_collaboration_test.sql` s’exécutent en transaction annulée sur une base de test.
 
-Les nouveaux documents sont déposés dans le stockage privé `disciplinary-drive` et ouverts par lien temporaire. Chaque classement est distinct. Les anciens liens et dossiers Google Drive restent accessibles via le [lanceur commun](./shared-windows-drive-launcher.md). Les autorisations Google Drive doivent être gérées séparément, notamment au départ d’un collaborateur. Les copies Word externes sont indépendantes de la version figée dans SeaPilot.
+Les nouveaux documents sont déposés dans le stockage privé `disciplinary-drive` et ouverts par lien temporaire. Chaque classement est distinct. Les anciens liens et dossiers Google Drive restent accessibles via le [lanceur commun](./shared-windows-drive-launcher.md). Les autorisations Google Drive doivent être gérées séparément, notamment au départ d’un collaborateur. Les copies Word et PDF externes sont indépendantes de la version figée dans SeaPilot.
