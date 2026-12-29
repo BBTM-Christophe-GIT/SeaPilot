@@ -45,6 +45,6 @@ export function DisciplinaryLetterEditor({ letter, onChange, onError, disabled =
       </div>
       <footer>BBTM sas · Remorquages – Travaux Maritimes – Énergies Marines Renouvelables<br />Siren : 884 601 170 · 4 rue Pierre Guinard · 76600 LE HAVRE · www.bbtm.fr</footer>
     </div>
-    <p className="disciplinary-muted">Le fichier Word conserve l’en-tête, le pied de page et la mise en page du modèle BBTM fourni. La validation fige la version conservée dans SeaPilot ; une copie ouverte dans Word reste un fichier externe.</p>
+    <p className="disciplinary-muted">Les fichiers Word et PDF reprennent l’en-tête BBTM et la signature ajoutée au courrier. Les brouillons portent la mention « PROJET ». La validation fige la version conservée dans SeaPilot.</p>
   </fieldset>;
 }

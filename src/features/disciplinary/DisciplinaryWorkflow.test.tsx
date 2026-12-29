@@ -4,12 +4,15 @@ import { MemoryRouter, Outlet, Route, Routes, Link } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DisciplinaryPage } from './DisciplinaryPage';
 import * as docx from './disciplinaryDocx';
+import { buildDisciplinaryPdf } from './disciplinaryPdf';
 import { fetchDisciplinaryData, fetchDisciplinaryDocuments, saveDisciplinaryCase } from './disciplinaryQueries';
 import { EMPTY_CASE_HISTORY, fetchCaseHistory, mutateDisciplinaryCase } from './disciplinaryWorkflow';
 import { initialForm, generateLetter, todayParis, type DisciplinaryCase } from './disciplinaryModel';
 
 vi.mock('./disciplinaryQueries', () => ({ fetchDisciplinaryData: vi.fn(), fetchDisciplinaryDocuments: vi.fn(), saveDisciplinaryCase: vi.fn(), registerDisciplinaryDocument: vi.fn() }));
 vi.mock('./disciplinaryWorkflow', async (original) => ({ ...await original<typeof import('./disciplinaryWorkflow')>(), fetchCaseHistory: vi.fn(), mutateDisciplinaryCase: vi.fn() }));
+vi.mock('./disciplinaryDocx', async (original) => ({ ...await original<typeof import('./disciplinaryDocx')>(), buildDisciplinaryDocx: vi.fn(), downloadBlob: vi.fn() }));
+vi.mock('./disciplinaryPdf', () => ({ buildDisciplinaryPdf: vi.fn() }));
 const employee = { id: 1, companyId: 1, firstName: 'Luc', lastName: 'MARTIN', functionLabel: 'Matelot', postalAddress: '1 rue du Port', hiredOn: '2024-01-01', departedOn: '', contractType: 'CDI' };
 const people = [employee, { ...employee, id: 2, firstName: 'Emma', lastName: 'DURAND' }, { ...employee, id: 3, firstName: 'Ancien', lastName: 'SALARIÉ', departedOn: '2025-01-01' }];
 const reviewers = [{ id: 'issuer', name: 'Marie DIRECTION', function: 'Direction', personId: null }, { id: 'reviewer', name: 'Camille ADMINISTRATION', function: 'Administration', personId: null }, { id: 'third', name: 'Jean DIRECTION', function: 'Direction', personId: null }];
@@ -28,6 +31,62 @@ beforeEach(() => {
   vi.mocked(mutateDisciplinaryCase).mockImplementation(async (_client, record, action, payload) => {
     const issuer = action === 'issuer' ? reviewers.find((person) => person.id === payload?.issuer_id) : undefined;
     return { ...record, issuer_id: issuer?.id || record.issuer_id, letter: action === 'new_letter' ? null : issuer && record.letter ? { ...record.letter, emitterName: issuer.name, emitterFunction: issuer.function, signatureDataUrl: '' } : record.letter, workflow_status: action === 'new_letter' ? 'draft' : action === 'validate' ? 'validated' : record.workflow_status, validated_at: '2026-09-15T11:00:00Z', updated_at: '2026-09-15T11:00:00Z' };
+  });
+});
+describe('disciplinary letter downloads', () => {
+  const pdf = new Blob(['PDF'], { type: 'application/pdf' });
+  const route = '/?case=case-1&tab=letter';
+  beforeEach(() => {
+    vi.mocked(buildDisciplinaryPdf).mockResolvedValue(pdf);
+  });
+  it('exports the edited notification then the selected unsigned summons as separate drafts', async () => {
+    const user = userEvent.setup();
+    const data = { ...form, optionalInterview: true, interviewAt: '2099-01-20T14:00', interviewPlace: 'Siège' };
+    const summons = generateLetter(data, 'convocation', reviewers[0]);
+    page('issuer', [{ ...base, data, letter_drafts: { convocation: summons } }], route);
+    fireEvent.change(await screen.findByLabelText('Objet'), { target: { value: 'Avertissement/retard' } });
+    await user.click(screen.getByRole('button', { name: 'Télécharger PDF' }));
+    expect(buildDisciplinaryPdf).toHaveBeenCalledWith({ ...base.letter, subject: 'Avertissement/retard' }, true);
+    expect(docx.downloadBlob).toHaveBeenCalledWith(pdf, `${base.letter!.date} - PROJET - Avertissement-retard.pdf`);
+    await user.click(screen.getByRole('button', { name: /Convocation Brouillon/ }));
+    await user.click(screen.getByRole('button', { name: 'Télécharger PDF' }));
+    expect(buildDisciplinaryPdf).toHaveBeenLastCalledWith(summons, true);
+    expect(docx.downloadBlob).toHaveBeenLastCalledWith(pdf, `${summons.date} - PROJET - ${summons.subject}.pdf`);
+    expect(saveDisciplinaryCase).not.toHaveBeenCalled();
+    expect(mutateDisciplinaryCase).not.toHaveBeenCalled();
+  });
+  it('keeps the validated issuer signature when a reviewer downloads the final PDF', async () => {
+    const user = userEvent.setup();
+    page('reviewer', [{ ...base, workflow_status: 'validated', validated_at: base.updated_at }], route);
+    await user.click(await screen.findByRole('button', { name: 'Télécharger PDF' }));
+    expect(buildDisciplinaryPdf).toHaveBeenCalledWith(base.letter, false);
+    expect(docx.downloadBlob).toHaveBeenCalledWith(pdf, `${base.letter!.date} - ${base.letter!.subject}.pdf`);
+  });
+  it('downloads the selected validated snapshot while a different draft is active', async () => {
+    const user = userEvent.setup();
+    const letter = generateLetter(form, 'convocation', { ...reviewers[2], signature: 'data:image/png;base64,AQ==' });
+    vi.mocked(fetchCaseHistory).mockResolvedValue({ ...EMPTY_CASE_HISTORY, letters: [{ id: 'summons-1', letter, validated_at: base.updated_at }] });
+    page();
+    await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
+    await user.click(await screen.findByText(/Convocation/, { selector: 'summary' }));
+    await user.click(screen.getByRole('button', { name: 'Télécharger PDF' }));
+    expect(buildDisciplinaryPdf).toHaveBeenCalledWith(letter, false);
+    expect(docx.downloadBlob).toHaveBeenCalledWith(pdf, `${letter.date} - ${letter.subject}.pdf`);
+  });
+  it('reports a PDF error and still allows the Word draft to be downloaded', async () => {
+    const user = userEvent.setup();
+    const word = new Blob(['Word']);
+    vi.mocked(buildDisciplinaryPdf).mockRejectedValueOnce(new Error('Signature PDF illisible.'));
+    vi.mocked(docx.buildDisciplinaryDocx).mockResolvedValueOnce(word);
+    page('issuer', [base], route);
+    await user.click(await screen.findByRole('button', { name: 'Télécharger PDF' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Signature PDF illisible.');
+    expect(docx.downloadBlob).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Télécharger PDF' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Télécharger Word' }));
+    expect(docx.buildDisciplinaryDocx).toHaveBeenCalledWith({ ...base.letter, subject: `PROJET — ${base.letter!.subject}` });
+    expect(docx.downloadBlob).toHaveBeenCalledWith(word, `${base.letter!.date} - PROJET - ${base.letter!.subject}.docx`);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 describe('disciplinary cases and workflow', () => {
@@ -98,7 +157,8 @@ describe('disciplinary cases and workflow', () => {
     expect(screen.getByLabelText('Adresse postale')).toBeEnabled();
     await user.click(screen.getByRole('tab', { name: 'Dossier et pièces' }));
     expect(await screen.findByRole('heading', { name: 'Courriers validés' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Télécharger ce courrier', hidden: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Télécharger Word', hidden: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Télécharger PDF', hidden: true })).toBeInTheDocument();
   });
   it('opens the assigned letter directly and falls back to preparation when it does not exist', async () => {
     const view = page('issuer', [base], '/?case=case-1&tab=letter');

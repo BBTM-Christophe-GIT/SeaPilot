@@ -8,6 +8,7 @@ import { DisciplinaryLetterEditor } from './DisciplinaryLetterEditor';
 import { DisciplinaryLetters } from './DisciplinaryLetters';
 import { DisciplinaryProcedure } from './DisciplinaryProcedure';
 import { buildDisciplinaryDocx, downloadBlob, imageFileDataUrl } from './disciplinaryDocx';
+import { buildDisciplinaryPdf } from './disciplinaryPdf';
 import { ATTACHMENT_TYPES, createDisciplinaryDocumentUrl, documentDrivePath, safeDrivePart, validateDisciplinaryPath, validateDriveUrl, writeDisciplinaryBlobFile } from './disciplinaryDrive';
 import { fetchDisciplinaryData, fetchDisciplinaryDocuments, registerDisciplinaryDocument, saveDisciplinaryCase } from './disciplinaryQueries';
 import { caseLetter, frenchDate, generateLetter, initialForm, isEmployed, isLetterReviewed, requiresInterview, letterIssues, LETTER_KINDS, personName, SANCTIONS, todayParis, withActiveLetter, type DisciplinaryCase, type DisciplinaryDocument, type DisciplinaryLetter, type DisciplinaryPerson, type LetterKind } from './disciplinaryModel';
@@ -263,6 +264,24 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
       throw new Error(`Le fichier est enregistré dans SeaPilot (référence ${id}), mais sa fiche n’a pas pu être enregistrée. Actualisez avant de réessayer.`);
     }
   }
+  function letterDownloads(letter: DisciplinaryLetter, draft: boolean) {
+    function download(format: 'docx' | 'pdf') {
+      void run(async () => {
+        const blob = format === 'pdf'
+          ? await buildDisciplinaryPdf(letter, draft)
+          : await buildDisciplinaryDocx(draft ? { ...letter, subject: `PROJET — ${letter.subject}` } : letter);
+        downloadBlob(blob, `${letter.date} - ${draft ? 'PROJET - ' : ''}${safeDrivePart(letter.subject)}.${format}`);
+      });
+    }
+    return <>
+      <button className="sp-button sp-button--secondary" disabled={busy} onClick={() => download('docx')}>
+        <Download size={16} />Télécharger Word
+      </button>
+      <button className="sp-button sp-button--secondary" disabled={busy} onClick={() => download('pdf')}>
+        <Download size={16} />Télécharger PDF
+      </button>
+    </>;
+  }
   async function archiveLetter(snapshot = current?.letter) {
     if (!snapshot || dirty || (!locked && !caseHistory.letters.some((item) => item.letter === snapshot))) throw new Error('Validez le courrier avant le classement final.');
     if (context.previewMode) throw new Error('Préversion : classement désactivé.');
@@ -368,7 +387,10 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
             <p className="disciplinary-muted">Dans l’onglet Courriers, vous pouvez préparer la convocation et la notification séparément. Enregistrer conserve tous les brouillons du dossier. Aucun courrier n’est envoyé automatiquement.</p>
           </> : null}
           {tab === 'letter' ? current.letter ? <>
-            <div className="disciplinary-actions"><button disabled={busy} onClick={() => void run(async () => { const letter = current.letter!; const blob = await buildDisciplinaryDocx({ ...letter, subject: !locked ? `PROJET — ${letter.subject}` : letter.subject }); downloadBlob(blob, `${letter.date} - ${!locked ? 'PROJET - ' : ''}${safeDrivePart(letter.subject)}.docx`); })}><Download size={16} />Télécharger Word</button><button className="disciplinary-primary" disabled={busy || context.previewMode || !locked || dirty} onClick={() => void run(() => archiveLetter())}><FolderOpen size={16} />Classer dans SeaPilot</button></div>
+            <div className="disciplinary-actions">
+              {letterDownloads(current.letter, !locked)}
+              <button className="disciplinary-primary" disabled={busy || context.previewMode || !locked || dirty} onClick={() => void run(() => archiveLetter())}><FolderOpen size={16} />Classer dans SeaPilot</button>
+            </div>
             {!locked && issues.length ? <details className="disciplinary-review" open><summary>À compléter avant validation ({issues.length})</summary><ul>{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul></details> : null}
             {isIssuer && !locked && !isLetterReviewed(current.data, current.letter) ? <button className="sp-button sp-button--secondary" disabled={busy} onClick={() => setReplacement({ id: current.id, kind: current.letter!.kind })}>Régénérer le courrier · {letterLabel(current.letter.kind)}</button> : null}
             {isIssuer && !locked ? <button className="disciplinary-primary" disabled={busy || caseHistoryLoading || dirty || !current.updated_at || issues.length > 0} onClick={() => { if (window.confirm('Valider ce courrier ? Son contenu et sa préparation seront verrouillés.')) void workflowAction('validate'); }}>Valider le courrier</button> : null}
@@ -378,7 +400,18 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
           </> : <div className="disciplinary-empty"><FilePenLine size={32} /><p>{isIssuer ? 'Choisissez un courrier à préremplir à partir du motif et de la sanction du dossier.' : 'Aucun courrier ouvert.'}</p><button onClick={() => setTab('preparation')}>Voir la préparation</button></div> : null}
           {tab === 'documents' ? <>
             <div className="disciplinary-actions">{locked ? <button onClick={() => setTab('letter')}>Consulter le courrier validé</button> : null}<button onClick={() => setTab('timeline')}>Suivi de la procédure</button></div>
-            {caseHistory.letters.length ? <section className="disciplinary-validated-letters"><h3>Courriers validés</h3>{caseHistory.letters.map((item) => <details key={item.id} className="disciplinary-details"><summary>{frenchDate(item.letter.date)} · {item.letter.subject}</summary><p className="disciplinary-muted">Validé le {frenchDate(item.validated_at)} · {item.letter.emitterName}</p><div className="disciplinary-actions"><button onClick={() => void run(async () => downloadBlob(await buildDisciplinaryDocx(item.letter), `${item.letter.date} - ${safeDrivePart(item.letter.subject)}.docx`))}>Télécharger ce courrier</button><button disabled={context.previewMode || busy || dirty} onClick={() => void run(() => archiveLetter(item.letter))}>Classer ce courrier dans SeaPilot</button></div><DisciplinaryLetterEditor disabled letter={item.letter} onChange={() => undefined} onError={setError} /></details>)}</section> : null}
+            {caseHistory.letters.length ? <section className="disciplinary-validated-letters">
+              <h3>Courriers validés</h3>
+              {caseHistory.letters.map((item) => <details key={item.id} className="disciplinary-details">
+                <summary>{frenchDate(item.letter.date)} · {item.letter.subject}</summary>
+                <p className="disciplinary-muted">Validé le {frenchDate(item.validated_at)} · {item.letter.emitterName}</p>
+                <div className="disciplinary-actions">
+                  {letterDownloads(item.letter, false)}
+                  <button disabled={context.previewMode || busy || dirty} onClick={() => void run(() => archiveLetter(item.letter))}>Classer ce courrier dans SeaPilot</button>
+                </div>
+                <DisciplinaryLetterEditor disabled letter={item.letter} onChange={() => undefined} onError={setError} />
+              </details>)}
+            </section> : null}
             <p className="disciplinary-muted">Classement automatique : SeaPilot / Sanctions Disciplinaires / {current.data.employeeName} / date. Les pièces sont accessibles dans SeaPilot sur ordinateur et mobile.</p>
             <div className="disciplinary-upload"><Field label="Date de classement des pièces"><input type="date" required value={link.date} onChange={(e) => setLink({ ...link, date: e.target.value })} /></Field><label className="disciplinary-file-button"><Upload size={16} />Ajouter des pièces jointes<input type="file" multiple accept={ATTACHMENT_TYPES} disabled={busy || context.previewMode || !link.date} onChange={(e) => { const files = Array.from(e.target.files || []); e.target.value = ''; void run(() => attach(files)); }} /></label></div>
             <p className="disciplinary-muted">Les documents sont classés par date (AAAA-MM-JJ). Les nouvelles versions conservent les fichiers antérieurs.</p>
