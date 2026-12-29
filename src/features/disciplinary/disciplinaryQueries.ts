@@ -26,8 +26,10 @@ export async function fetchDisciplinaryData(client: SupabaseClient) {
   })), cases: (cases.data || []) as DisciplinaryCase[], reviewers: (reviewers.data || []) as Reviewer[], actorId: actor.data.user.id };
 }
 export async function saveDisciplinaryCase(client: SupabaseClient, record: DisciplinaryCase): Promise<DisciplinaryCase> {
-  if (!record.updated_at) return mutateDisciplinaryCase(client, record, 'create', { company_id: record.company_id, person_id: record.person_id, issuer_id: record.issuer_id, data: record.data, letter: record.letter });
-  return mutateDisciplinaryCase(client, record, 'save', { data: record.data, letter: record.letter });
+  const payload = { data: record.data, letter: record.letter, letter_drafts: record.letter_drafts ?? {} };
+  return record.updated_at
+    ? mutateDisciplinaryCase(client, record, 'save', payload)
+    : mutateDisciplinaryCase(client, record, 'create', { ...payload, company_id: record.company_id, person_id: record.person_id, issuer_id: record.issuer_id });
 }
 export async function fetchDisciplinaryDocuments(client: SupabaseClient, caseIds: string[]): Promise<DisciplinaryDocument[]> {
   if (!caseIds.length) return [];

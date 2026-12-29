@@ -80,7 +80,7 @@ describe('disciplinary role and UI workflows', () => {
     expect(screen.queryByRole('button', { name: 'Choisir le dossier Google Drive' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /installer le lanceur/i })).not.toBeInTheDocument();
     expect(screen.getByText(/Classement automatique : SeaPilot/)).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Courrier modifiable' }));
+    await user.click(screen.getByRole('tab', { name: 'Courriers' }));
     expect(screen.getByLabelText('Corps du courrier modifiable')).toHaveTextContent('Texte modifié par la direction.');
   });
 });

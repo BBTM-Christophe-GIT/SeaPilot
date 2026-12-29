@@ -75,8 +75,20 @@ export interface DisciplinaryLetter {
 export interface DisciplinaryCase {
   id: string; company_id: number; person_id: number; case_date: string; data: DisciplinaryForm;
   letter: DisciplinaryLetter | null; updated_at: string;
+  // Only the active letter can be validated. The other drafts stay outside its snapshot.
+  letter_drafts?: Partial<Record<LetterKind, DisciplinaryLetter>>;
   issuer_id: string; workflow_status: 'draft' | 'in_review' | 'validated';
   validated_at?: string | null; validated_by?: string | null;
+}
+export function caseLetter(record: DisciplinaryCase, kind: LetterKind) {
+  return record.letter?.kind === kind ? record.letter : record.letter_drafts?.[kind];
+}
+export function withActiveLetter(record: DisciplinaryCase, letter: DisciplinaryLetter): DisciplinaryCase {
+  if (record.workflow_status === 'validated') return record;
+  const drafts = { ...record.letter_drafts };
+  if (record.letter) drafts[record.letter.kind] = record.letter;
+  delete drafts[letter.kind];
+  return { ...record, letter, letter_drafts: drafts };
 }
 export interface DisciplinaryDocument {
   id: string; case_id: string; file_name: string; drive_path: string; drive_url: string; document_date: string;
@@ -205,8 +217,21 @@ export function procedureNotes(form: DisciplinaryForm) {
   ];
 }
 
+function notificationInterview(form: DisciplinaryForm): string {
+  if (!requiresInterview(form)) return '';
+  const date = frenchDate(form.interviewAt);
+  if (form.interviewOutcome === 'absent') {
+    return `Vous avez été convoqué(e) à un entretien préalable fixé au ${date}. Vous ne vous y êtes pas présenté(e). Cette absence ne fait pas partie des griefs retenus.`;
+  }
+  if (form.interviewOutcome === 'held') {
+    return `Lors de l’entretien préalable du ${date}, vous avez pu vous expliquer sur les faits évoqués. Nous avons pris en compte les observations suivantes.\n\n${form.explanations.trim() || '[Restituer les explications ou préciser que le salarié n’a pas souhaité en donner]'}`;
+  }
+  return '[Préciser le déroulement de l’entretien préalable ou l’absence du salarié à la date prévue]';
+}
+
 export function generateLetter(form: DisciplinaryForm, kind: LetterKind, emitter: { name: string; function: string; signature?: string }): DisciplinaryLetter {
   const dismissal = form.sanction === 'licenciement';
+  const plannedDate = kind === 'convocation' ? form.summonsSentOn : kind === 'notification' ? form.notificationOn : '';
   const fragments: string[] = [];
   // Insert rich fields as complete paragraphs after escaping all plain template values.
   const rich = (value: string, fallback: string) => {
@@ -230,12 +255,17 @@ export function generateLetter(form: DisciplinaryForm, kind: LetterKind, emitter
   let subject: string, body: string;
   if (kind === 'convocation') {
     subject = `Convocation à un entretien préalable à une éventuelle ${dismissal ? 'mesure de licenciement' : 'sanction disciplinaire'}`;
+    const article = ['avertissement', 'blame'].includes(form.sanction) ? 'un' : 'une';
+    const measure = dismissal
+      ? 'pouvant aller jusqu’au licenciement'
+      : `qui pourrait prendre la forme d’${article} ${SANCTIONS[form.sanction].label.toLowerCase()}`;
     const assistance = dismissal && !form.representatives
       ? `Vous pouvez vous faire assister par une personne de votre choix appartenant au personnel de l’entreprise ou par un conseiller du salarié inscrit sur la liste départementale. Vous pouvez consulter cette liste auprès de l’inspection du travail (${form.advisorAddresses || '[adresse de l’inspection du travail]'}) et de la mairie compétente (${form.municipalityAddress || '[adresse de la mairie]'}).`
       : 'Vous pouvez vous faire assister par une personne de votre choix appartenant au personnel de l’entreprise.';
     body = [
-      `Nous envisageons à votre égard ${dismissal ? 'une sanction disciplinaire pouvant aller jusqu’au licenciement' : 'une sanction disciplinaire'}. Aucune décision n’est prise à ce stade.`,
-      `Nous vous convoquons à un entretien préalable le ${frenchDate(form.interviewAt)} à ${form.interviewAt.slice(11, 16) || '[heure]'} (heure de Paris), au lieu indiqué ci-après.\n${form.interviewPlace || '[lieu de l’entretien]'}\n\nNous vous exposerons les motifs de la mesure envisagée et recueillerons vos explications.`,
+      `Nous envisageons à votre égard une sanction disciplinaire ${measure}. Aucune décision n’est prise à ce stade.`,
+      `Nous vous convoquons à un entretien préalable le ${frenchDate(form.interviewAt)} à ${form.interviewAt.slice(11, 16) || '[heure]'} (heure de Paris), au lieu indiqué ci-après.\n${form.interviewPlace || '[lieu de l’entretien]'}`,
+      `L’entretien portera sur ${REASONS[form.reason].interviewTopic}. Nous vous exposerons les motifs de la mesure envisagée et recueillerons vos explications.`,
       assistance,
       observations + citation,
     ].join('\n\n');
@@ -245,9 +275,6 @@ export function generateLetter(form: DisciplinaryForm, kind: LetterKind, emitter
   } else {
     const sanctionSubjects = { avertissement: 'Notification d’un avertissement', blame: 'Notification d’un blâme', mise_a_pied: 'Notification d’une mise à pied disciplinaire', mutation: 'Proposition de mutation disciplinaire', retrogradation: 'Proposition de rétrogradation', licenciement: `Notification de licenciement pour ${FAULTS[form.fault].label.toLowerCase()}` };
     subject = sanctionSubjects[form.sanction];
-    const hearing = !requiresInterview(form) ? '' : form.interviewOutcome === 'absent'
-      ? `Vous avez été convoqué(e) à un entretien préalable fixé au ${frenchDate(form.interviewAt)}. Vous ne vous y êtes pas présenté(e). Cette absence ne fait pas partie des griefs retenus.\n\n`
-      : `Lors de l’entretien préalable du ${frenchDate(form.interviewAt)}, vous avez pu vous expliquer sur les faits évoqués. Nous avons pris en compte les observations suivantes.\n\n${form.explanations.trim() || '[Restituer les explications ou préciser que le salarié n’a pas souhaité en donner]'}\n\n`;
     let decision: string;
     if (dismissal) {
       const consequences = form.fault === 'simple'
@@ -270,12 +297,12 @@ export function generateLetter(form: DisciplinaryForm, kind: LetterKind, emitter
     } else {
       decision = `Nous vous notifions un ${SANCTIONS[form.sanction].label.toLowerCase()}.${disciplinaryBodyHasContent(form.sanctionDetails) ? detail : ' '}Nous vous demandons de respecter les obligations rappelées ci-dessus.`;
     }
-    body = `${hearing}${facts}\n\n${decision}`;
+    body = [notificationInterview(form), facts, decision].filter(Boolean).join('\n\n');
   }
   const header = kind === 'convocation' || (kind === 'notification' && dismissal) ? `${delivery}\n\n` : '';
   const bodyHtml = disciplinaryTextToHtml(`${header}Madame, Monsieur,\n\n${body}\n\nVeuillez agréer, Madame, Monsieur, l’expression de nos salutations distinguées.`)
     .replace(/<p>\uE000(\d+)\uE001<\/p>/g, (_, index: string) => fragments[Number(index)] || '');
-  return { kind, date: todayParis(), subject, body: bodyHtml, employeeName: form.employeeName, address: form.address, emitterName: emitter.name, emitterFunction: emitter.function, signatureDataUrl: emitter.signature || '', reviewedForm: formFingerprint(form) };
+  return { kind, date: plannedDate || todayParis(), subject, body: bodyHtml, employeeName: form.employeeName, address: form.address, emitterName: emitter.name, emitterFunction: emitter.function, signatureDataUrl: emitter.signature || '', reviewedForm: formFingerprint(form) };
 }
 
 export function letterIssues(form: DisciplinaryForm, letter: DisciplinaryLetter): string[] {
