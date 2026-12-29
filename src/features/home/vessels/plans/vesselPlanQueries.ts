@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { elementId, planSections, type PlanElement } from './planElements';
+import { validPlanPath } from './planFiles';
 
 export interface VesselPlan {
   plan_key: string;
@@ -8,7 +9,8 @@ export interface VesselPlan {
   revision: string | null;
   technical_reference: string | null;
   file_name: string;
-  drive_file_id: string;
+  drive_file_id: string | null;
+  storage_path?: string | null;
 }
 export interface PlanCatalogue {
   can_manage: boolean;
@@ -23,7 +25,9 @@ export async function listVesselPlans(client: SupabaseClient, vesselId: number) 
   if (error || !result || typeof result.can_manage !== 'boolean'
     || !Array.isArray(result.plans) || !Array.isArray(result.assignments) || !Array.isArray(result.schematics)
     || result.plans.some(plan => !plan.plan_key || !plan.title || !plan.category || !plan.file_name
-      || !/^[a-zA-Z0-9_-]+$/.test(plan.drive_file_id ?? ''))
+      || (plan.storage_path == null
+        ? !/^[a-zA-Z0-9_-]+$/.test(plan.drive_file_id ?? '')
+        : plan.drive_file_id != null || !validPlanPath(plan.storage_path, vesselId)))
     || result.assignments.some(link => !link.plan_key || !link.element_key || !link.element_name
       || !Object.hasOwn(planSections, link.section))
     || result.schematics.some(item => !item.element_key || !item.element_name || !item.schematic_type)) {

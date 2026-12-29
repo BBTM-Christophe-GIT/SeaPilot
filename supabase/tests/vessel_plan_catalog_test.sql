@@ -1,4 +1,8 @@
 begin;
+-- The CI bootstrap lacks column privileges required by the historical
+-- project-files policy on storage.objects. Keep this grant inside the fixture.
+grant select(bucket_name,object_path,company_id) on public.project_billing_documents to authenticated;
+
 do $test$
 declare
   company bigint;
@@ -19,6 +23,14 @@ declare
   plan_b text := 'pl_' || repeat('b',64);
   plan_c text := 'pl_' || repeat('c',32);
   plan_d text := 'pl_' || repeat('d',32);
+  files constant text := 'vessel-plan-files';
+  pdf constant jsonb := '{"size":26214400,"mimetype":"application/pdf"}';
+  path text;
+  pending text;
+  elsewhere text;
+  uploaded text;
+  bad_path text;
+  bad_meta jsonb;
   gear_id text := gen_random_uuid()::text;
   item bigint;
   foreign_item bigint;
@@ -92,12 +104,20 @@ begin
   assert not has_function_privilege('anon','public.set_vessel_plan_assignment(bigint,text,text,text,text,boolean)','execute');
   assert not has_function_privilege('anon','public.create_vessel_plan_schematic(bigint,text,text,text)','execute');
   assert not has_function_privilege('authenticated','private.lock_vessel_plan(bigint,text)','execute');
+  assert not has_function_privilege('anon','public.add_vessel_plan(bigint,text,text,text,text)','execute');
+  assert not has_function_privilege('anon','private.add_vessel_plan(bigint,text,text,text,text)','execute');
+  assert exists(select 1 from storage.buckets where id = files and not public and file_size_limit = 26214400
+    and allowed_mime_types = array['application/pdf','image/jpeg','image/png','image/webp']);
+  path := vessel || '/' || gen_random_uuid() || '.pdf';
+  pending := vessel || '/' || gen_random_uuid() || '.png';
+  elsewhere := future_ship || '/' || gen_random_uuid() || '.webp';
 
   execute 'set local role authenticated';
   perform set_config('request.jwt.claim.sub',admin_id::text,true);
   data := public.list_vessel_plans(vessel);
   assert data->>'can_manage' = 'true' and jsonb_array_length(data->'plans') = 2;
   assert data->'assignments' = '[]'::jsonb and data->'schematics' = '[]'::jsonb;
+  assert not (data#>'{plans,0}' ? 'storage_path');
   assert data#>>'{plans,0,plan_key}' = plan_a and data#>>'{plans,0,drive_file_id}' = 'drive_test_A'
     and data#>>'{plans,0,source_url}' = 'https://example.sharepoint.com/sites/test/pompe.pdf'
     and data#>>'{plans,0,revision}' = 'B' and data#>>'{plans,0,technical_reference}' = 'P-01'
@@ -191,12 +211,124 @@ begin
   assert exists(select 1 from private.vessel_plan_assignments where vessel_id = vessel and plan_key = plan_a
     and assigned_by = director and removed_at is null and element_key = 'Pompe');
 
+  -- The Storage service sets the owner and metadata; even a known path
+  -- must remain unusable until its owner completes registration.
+  perform set_config('storage.allow_delete_query','true',true);
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claim.sub',admin_id::text,true);
+  foreach bad_path in array array[other_ship || '/' || gen_random_uuid() || '.pdf',
+      vessel || '/../' || gen_random_uuid() || '.png',vessel || '/inventaire.pdf',
+      vessel || '/' || gen_random_uuid() || '.html'] loop
+    begin
+      insert into storage.objects(bucket_id,name,owner_id,metadata) values(files,bad_path,admin_id::text,pdf);
+      raise exception 'Accepted forbidden path %',bad_path;
+    exception when insufficient_privilege then null; end;
+  end loop;
+  begin
+    insert into storage.objects(bucket_id,name,owner_id,metadata) values(files,path,director::text,pdf);
+    raise exception 'Accepted a different uploader';
+  exception when insufficient_privilege then null; end;
+  insert into storage.objects(bucket_id,name,owner_id,metadata) values(files,path,admin_id::text,pdf),
+    (files,pending,admin_id::text,'{"size":200,"mimetype":"image/png"}');
+  assert not exists(select 1 from storage.objects where bucket_id = files and name in (path,pending));
+  for invalid in select * from (values
+      (future_ship,path,'Plan.pdf','Plan','Pont'),(vessel,path,'Plan.jpg','Plan','Pont'),
+      (vessel,path,'../Plan.pdf','Plan','Pont'),(vessel,path,'Plan.pdf','','Pont'),
+      (vessel,path,'Plan.pdf','Plan',repeat('x',121)),
+      (vessel,vessel || '/' || gen_random_uuid() || '.pdf','Plan.pdf','Plan','Pont')
+    ) f(ship,location,filename,title,category) loop
+    begin
+      perform public.add_vessel_plan(invalid.ship,invalid.location,invalid.filename,invalid.title,invalid.category);
+      raise exception 'Accepted invalid plan %',invalid;
+    exception when invalid_parameter_value then null; end;
+  end loop;
+  foreach bad_meta in array array['{}','{"size":0,"mimetype":"application/pdf"}',
+      '{"size":26214401,"mimetype":"application/pdf"}','{"size":20,"mimetype":"image/jpeg"}']::jsonb[] loop
+    bad_path := vessel || '/' || gen_random_uuid() || '.pdf';
+    insert into storage.objects(bucket_id,name,owner_id,metadata) values(files,bad_path,admin_id::text,bad_meta);
+    begin
+      perform public.add_vessel_plan(vessel,bad_path,'Plan.pdf','Plan','Pont');
+      raise exception 'Accepted invalid file metadata %',bad_meta;
+    exception when invalid_parameter_value then null; end;
+  end loop;
+
+  perform set_config('request.jwt.claim.sub',director::text,true);
+  begin
+    perform public.add_vessel_plan(vessel,path,'Plan.pdf','Plan','Pont');
+    raise exception 'A manager registered someone else’s upload';
+  exception when invalid_parameter_value then null; end;
+  perform set_config('storage.operation','storage.object.delete_many',true);
+  delete from storage.objects where bucket_id = files and name = pending;
+  assert not found;
+  perform set_config('storage.operation','',true);
+  insert into storage.objects(bucket_id,name,owner_id,metadata)
+    values(files,elsewhere,director::text,'{"size":200,"mimetype":"image/webp"}');
+  assert public.add_vessel_plan(future_ship,elsewhere,'Autre.webp','Autre','Pont') like 'pl_%';
+
+  perform set_config('request.jwt.claim.sub',admin_id::text,true);
+  uploaded := public.add_vessel_plan(vessel,path,'Vue du pont.PDF','Vue du pont','Pont');
+  assert uploaded ~ '^pl_[0-9a-f]{32,64}$';
+  assert public.add_vessel_plan(vessel,path,'Vue du pont.PDF','Nouvel essai','Pont') = uploaded;
+  data := public.list_vessel_plans(vessel);
+  assert jsonb_array_length(data->'plans') = 3 and data#>>'{plans,2,plan_key}' = uploaded
+    and data#>>'{plans,2,storage_path}' = path and data#>>'{plans,2,drive_file_id}' is null
+    and data#>>'{plans,2,title}' = 'Vue du pont' and data#>>'{plans,2,category}' = 'Pont'
+    and data#>>'{plans,2,size_bytes}' = '26214400';
+  update storage.objects set metadata = '{}' where bucket_id = files and name = path;
+  assert not found;
+  perform set_config('storage.operation','storage.object.delete_many',true);
+  delete from storage.objects where bucket_id = files and name = path;
+  assert not found;
+  delete from storage.objects where bucket_id = files and name = pending;
+  assert found;
+  perform set_config('storage.operation','',true);
+
+  perform set_config('request.jwt.claim.sub',officer::text,true);
+  assert public.set_vessel_plan_assignment(vessel,uploaded,'machinery','Pompe','Pompe',true);
+  schematic := public.create_vessel_plan_schematic(vessel,uploaded,'Pompe du pont','pump');
+  assert public.list_vessel_plans(vessel)#>>'{schematics,0,element_key}' = schematic;
+  insert into storage.objects(bucket_id,name,owner_id,metadata)
+    values(files,pending,officer::text,'{"size":300,"mimetype":"image/png"}');
+  foreach actor in array array[sailor,captain] loop
+    perform set_config('request.jwt.claim.sub',actor::text,true);
+    assert exists(select 1 from storage.objects where bucket_id = files and name = path);
+    assert not exists(select 1 from storage.objects where bucket_id = files and name in (pending,elsewhere));
+    assert public.list_vessel_plans(vessel)#>>'{plans,2,storage_path}' = path;
+    begin
+      insert into storage.objects(bucket_id,name,owner_id,metadata)
+        values(files,vessel || '/' || gen_random_uuid() || '.pdf',actor::text,pdf);
+      raise exception 'Crew uploaded a file';
+    exception when insufficient_privilege then null; end;
+    begin
+      perform public.add_vessel_plan(vessel,pending,'Autre.png','Autre','Pont');
+      raise exception 'Crew registered a plan';
+    exception when insufficient_privilege then null; end;
+  end loop;
+  execute 'reset role';
+  begin
+    update private.vessel_plan_catalog set drive_file_id = 'drive_test_I' where storage_path = path;
+    raise exception 'Plan accepted two sources';
+  exception when check_violation then null; end;
+  update private.vessel_plan_catalog set active = false where storage_path = path;
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claim.sub',admin_id::text,true);
+  assert not exists(select 1 from storage.objects where bucket_id = files and name = path);
+  assert jsonb_array_length(public.list_vessel_plans(vessel)->'plans') = 2;
+  begin
+    perform public.add_vessel_plan(vessel,path,'Vue du pont.PDF','Plan','Pont');
+    raise exception 'A retry reactivated a disabled plan';
+  exception when invalid_parameter_value then null; end;
+  perform set_config('request.jwt.claim.sub',officer::text,true);
+  assert public.add_vessel_plan(vessel,pending,'Autre.png','Autre','Pont') like 'pl_%';
+  execute 'reset role';
+
   update public.role_module_permissions set is_visible=false where role_key='marin' and module_key in ('lifting','lsa');
   update public.role_module_permissions set is_visible=false where role_key='capitaine' and module_key='fleet';
   execute 'set local role authenticated';
   perform set_config('request.jwt.claim.sub',sailor::text,true);
   assert jsonb_array_length(public.list_vessel_plans(vessel)->'assignments') = 5;
   perform set_config('request.jwt.claim.sub',captain::text,true);
+  assert not exists(select 1 from storage.objects where bucket_id = files and name = pending);
   begin
     perform public.list_vessel_plans(vessel);
     raise exception 'Removed fleet module still allowed plan access';

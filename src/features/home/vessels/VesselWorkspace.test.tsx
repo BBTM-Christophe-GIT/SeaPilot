@@ -43,6 +43,7 @@ it('garde la maquette ouverte en consultant et en liant un plan à une pièce s�
   expect(screen.queryByRole('button', { name: 'Plans du navire' })).toBeNull();
   fireEvent.click(panel.getByRole('button', { name: 'Plans' }));
   expect(await screen.findByRole('link', { name: plan.title }, { timeout: 8000 })).toBeVisible();
+  fireEvent.click(panel.getByRole('button', { name: 'Filtres des plans' }));
   expect(panel.getByLabelText('Élément du navire')).toHaveValue('');
   expect(screen.queryByRole('dialog')).toBeNull();
   fireEvent.click(canvas, { clientX: 70, clientY: 72 });

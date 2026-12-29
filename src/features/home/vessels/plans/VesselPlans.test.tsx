@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { AppDialog } from '../../../../components/AppDialog';
 import { EquipmentPanel } from '../equipment/EquipmentPanel';
@@ -40,12 +41,14 @@ it('affiche le catalogue dans le volet, sans dialogue supplémentaire, et permet
   expect(screen.queryByRole('link', { name: cooling.title })).toBeNull();
   expect(screen.getByRole('link', { name: power.title })).toBeVisible();
   fireEvent.change(query, { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Filtres des plans' }));
   fireEvent.change(screen.getByLabelText('Catégorie de plan'), { target: { value: cooling.category } });
   expect(screen.queryByRole('link', { name: power.title })).toBeNull();
   expect(screen.getByRole('link', { name: cooling.title })).toBeVisible();
   fireEvent.change(screen.getByLabelText('Élément du navire'), { target: { value: 'tank:main-2' } });
   expect(screen.getByText('Associé à Cuve tribord')).toBeVisible();
   expect(screen.queryByRole('button', { name: /affecter|schématiser/i })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Ajouter des plans' })).toBeNull();
   expect(rpc).toHaveBeenCalledTimes(1);
 });
 
@@ -60,6 +63,7 @@ it('intègre les éléments chargés après le catalogue et réinitialise le vol
   rerender(<VesselPlansPanel client={client} vesselId={7} elements={[engine]} />);
   expect(screen.getByRole('searchbox')).toHaveValue('ELE-123');
   expect(rpc).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Filtres des plans' }));
   fireEvent.change(screen.getByLabelText('Élément du navire'), { target: { value: 'machinery:Moteur principal' } });
   fireEvent.click(screen.getByRole('button', { name: 'Affecter ' + power.title }));
   expect(await screen.findByText('Associé à Moteur principal')).toBeVisible();
@@ -69,7 +73,93 @@ it('intègre les éléments chargés après le catalogue et réinitialise le vol
   rerender(<VesselPlansPanel client={client} vesselId={8} elements={[]} />);
   expect(screen.queryByRole('link', { name: power.title })).toBeNull();
   expect(await screen.findByText('Aucun plan disponible pour ce navire.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Ajouter des plans' })).toBeEnabled();
   expect(rpc).toHaveBeenLastCalledWith('list_vessel_plans', { p_vessel_id: 8 });
+});
+
+it('déplie chaque catégorie indépendamment au clavier et révèle un résultat masqué lors de la recherche', async () => {
+  const { client, rpc } = fixture();
+  const user = userEvent.setup();
+  const extra = { ...cooling, title: 'Pompe de cale', plan_key: 'pl_3' };
+  rpc.mockResolvedValue({ data: { ...catalogue().data, plans: [
+    { ...power, plan_key: 'pl_4', title: 'Libre', category: 'Sans catégorie' }, cooling, power, extra,
+  ] } });
+  render(<VesselPlansPanel client={client} vesselId={7} elements={[]} />);
+  const tree = within(await screen.findByRole('list', { name: 'Plans par catégorie' }));
+  await user.click(screen.getByRole('button', { name: 'Tout replier' }));
+  expect(tree.queryByRole('link')).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Tout déplier' }));
+  const branches = tree.getAllByRole('button', { expanded: true });
+  expect(branches.map(node => node.textContent)).toEqual(['Électricité1', 'Machines2', 'Sans catégorie1']);
+  const machines = tree.getByRole('list', { name: 'Machines' });
+  expect(within(machines).getAllByRole('link')).toHaveLength(2);
+  branches[1].focus();
+  await user.keyboard('{Enter}');
+  expect(branches[1]).toHaveAttribute('aria-expanded', 'false');
+  expect(tree.queryByRole('link', { name: extra.title })).toBeNull();
+  expect(tree.getByRole('link', { name: power.title })).toBeVisible();
+  await user.type(screen.getByRole('searchbox'), 'cale');
+  expect(screen.getByRole('link', { name: extra.title })).toBeVisible();
+  expect(screen.queryByRole('link', { name: power.title })).toBeNull();
+  expect(rpc).toHaveBeenCalledTimes(1);
+});
+
+it('affiche toutes les catégories même si la première contient plus de 40 plans', async () => {
+  const { client, rpc } = fixture();
+  const plans = Array.from({ length: 42 }, (_, i) => ({ ...power, plan_key: 'p' + i, title: 'Plan ' + i }));
+  rpc.mockResolvedValue({ data: { ...catalogue().data, plans: [...plans, cooling] } });
+  render(<VesselPlansPanel client={client} vesselId={7} elements={[]} />);
+  expect(await screen.findByRole('link', { name: cooling.title })).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Plan 41' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Afficher plus de plans (2)' }));
+  expect(screen.getByRole('link', { name: 'Plan 41' })).toBeVisible();
+});
+
+it('ajoute au premier dépôt les fichiers valides sous une nouvelle catégorie et signale les refus', async () => {
+  const { client, rpc } = fixture();
+  const user = userEvent.setup();
+  const storage = { upload: vi.fn().mockResolvedValue({ error: null }) };
+  const from = vi.fn().mockReturnValue(storage);
+  Object.assign(client, { storage: { from } });
+  const key = 'pl_' + 'a'.repeat(32);
+  const plan = { ...power, plan_key: key, title: 'Pont A', file_name: 'Pont A.pdf', category: 'Ponts',
+    drive_file_id: null, storage_path: '7/12345678-1234-1234-1234-123456789012.pdf' };
+  rpc.mockResolvedValueOnce({ data: { ...catalogue().data, plans: [] } })
+    .mockResolvedValueOnce({ data: key, error: null })
+    .mockResolvedValueOnce({ data: { ...catalogue().data, plans: [plan] } });
+  render(<VesselPlansPanel client={client} vesselId={7} elements={[engine]} />);
+  await user.click(await screen.findByRole('button', { name: 'Ajouter des plans' }));
+  const submit = screen.getByRole('button', { name: 'Ajouter le plan' });
+  expect(submit).toBeDisabled();
+  await user.selectOptions(screen.getByLabelText('Catégorie à l’ajout'), '');
+  await user.type(screen.getByLabelText('Nom de la catégorie'), ' Ponts ');
+  await user.upload(screen.getByLabelText('Fichiers à ajouter'), [
+    new File(['%PDF-1.6'], 'Pont A.pdf', { type: 'application/pdf' }),
+    new File([], 'Invalide.pdf', { type: 'application/pdf' }),
+  ]);
+  await user.click(screen.getByRole('button', { name: 'Ajouter 2 plans' }));
+  expect(await screen.findByText('1 plan ajouté dans « Ponts ».')).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent('Invalide.pdf');
+  expect(rpc).toHaveBeenCalledWith('add_vessel_plan', expect.objectContaining({
+    p_vessel_id: 7, p_category: 'Ponts', p_title: 'Pont A', p_file_name: 'Pont A.pdf',
+  }));
+  expect(from).toHaveBeenCalledWith('vessel-plan-files');
+  expect(storage.upload).toHaveBeenCalledTimes(1);
+  const branch = within(screen.getByRole('list', { name: 'Ponts' }));
+  expect(branch.getByRole('button', { name: 'Télécharger Pont A' })).toBeVisible();
+  expect(branch.queryByRole('link')).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Filtres des plans' }));
+  await user.selectOptions(screen.getByLabelText('Élément du navire'), 'machinery:Moteur principal');
+  expect(screen.getByRole('button', { name: 'Affecter Pont A' })).toBeEnabled();
+});
+
+it('ne propose aucun fichier stocké pour un autre navire', async () => {
+  const { client, rpc } = fixture();
+  const wrong = { ...power, drive_file_id: null, storage_path: '8/12345678-1234-1234-1234-123456789012.pdf' };
+  rpc.mockResolvedValue({ data: { ...catalogue().data, plans: [wrong] } });
+  render(<VesselPlansPanel client={client} vesselId={7} elements={[]} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Impossible de consulter les plans');
+  expect(screen.queryByRole('button', { name: /Télécharger/ })).toBeNull();
 });
 
 it('lie deux plans au repère de la fiche du moteur et en retire un après confirmation du serveur', async () => {
