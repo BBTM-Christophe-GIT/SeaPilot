@@ -41,7 +41,7 @@ const VesselPlansPanel = lazy(() => import('./plans/VesselPlansDialog').then(mod
 const fillPercent = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 1 });
 const icons = { tanks: Fuel, pharmacy: Book, emergencyExercises: BookOpen, medicalLogbook: HeartPulse, procedures: FolderClosed,
   chemicals: Warehouse, certificates: FileText, lsa: LifeBuoy, crew: UserRound, winch: Wrench, machinery: Wrench };
-const sections = { activity: 'Activité', crew: 'Équipage', resources: 'Registre', equipment: 'Équipements', plans: 'Plans' };
+const sections = { activity: 'Activité', crew: 'Équipage', resources: 'Registres', equipment: 'Équipements', plans: 'Plans' };
 type Tab = keyof typeof sections;
 function tabForFilters(keys: Layer[]): Tab {
   if (!keys.length) return 'activity';

@@ -173,7 +173,7 @@ it('déplie les alarmes du registre par couleur, conserve ses liens et revient a
   fireEvent.click(panel.getByRole('button', { name: 'Équipements · 1 alerte orange' }));
   expect(panel.getByText('Élingue')).toBeVisible();
   expect(panel.queryByRole('link', { name: 'Pharmacie' })).toBeNull();
-  fireEvent.click(panel.getByRole('button', { name: 'Registre' }));
+  fireEvent.click(panel.getByRole('button', { name: 'Registres' }));
   expect(panel.queryByRole('button', { name: 'Équipements · 1 alerte orange' })).toBeNull();
   expect(panel.getByRole('link', { name: 'Pharmacie' })).toHaveAttribute('href', '/modules/pharmacy?vessel=8');
   expect(panel.queryByRole('button', { name: /Registre médical ·/ })).toBeNull();
@@ -198,8 +198,8 @@ it('ouvre une fiche depuis son arborescence et retrouve les branches et le focus
   await screen.findByLabelText('Pont affiché');
   const tabs = within(panel.getByRole('group', { name: 'Vue du navire' }));
   expect(tabs.getAllByRole('button').map(button => button.textContent))
-    .toEqual(['Activité', 'Équipage', 'Registre', 'Équipements', 'Plans']);
-  fireEvent.click(tabs.getByRole('button', { name: 'Registre' }));
+    .toEqual(['Activité', 'Équipage', 'Registres', 'Équipements', 'Plans']);
+  fireEvent.click(tabs.getByRole('button', { name: 'Registres' }));
   expect(rpc).not.toHaveBeenCalled();
   fireEvent.click(tabs.getByRole('button', { name: 'Équipements' }));
   const family = await panel.findByRole('button', { name: /Moteurs diesel/ });
@@ -214,7 +214,7 @@ it('ouvre une fiche depuis son arborescence et retrouve les branches et le focus
   expect(panel.getByRole('button', { name: 'Équipements' })).toHaveAttribute('aria-pressed', 'true');
   expect(panel.getByRole('button', { name: /Moteurs diesel/ })).toHaveAttribute('aria-expanded', 'false');
   expect(panel.getByRole('button', { name: /Pompe arrière/ })).toHaveFocus();
-  fireEvent.click(panel.getByRole('button', { name: 'Registre' }));
+  fireEvent.click(panel.getByRole('button', { name: 'Registres' }));
   expect(panel.queryByRole('list', { name: 'Équipements par famille SFI' })).toBeNull();
   expect(panel.getByRole('link', { name: 'Pharmacie' })).toBeVisible();
 });
