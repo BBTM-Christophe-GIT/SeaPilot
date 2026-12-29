@@ -219,6 +219,7 @@ it.each(['capitaine', 'marin'] as const)('montre le GPS sans MMSI au %s de la bo
   expect(screen.getByText(/^Signal GPS du bord/)).toBeVisible();
   expect(screen.getByText(/^Météo · P144/)).toBeVisible();
   expect(screen.queryByText(/Clé active/)).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Shiptrail' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'Voir sur MarineTraffic' })).toBeNull();
   expect(rpc).toHaveBeenCalledOnce();
 });
@@ -231,6 +232,7 @@ it('propose la liaison du bord uniquement à un administrateur autorisé et cons
   expect(button('GOURY · P144')).toHaveTextContent(/GPS · P144/);
   expect(screen.getByText(/Dernier AIS ·/)).toBeVisible();
   expect(screen.getByText(/GPS du bord · Clé active/)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Shiptrail' })).toHaveAttribute('href', 'https://shiptrail.io/vessel/228467700');
   expect(screen.getByRole('link', { name: 'Voir sur MarineTraffic' })).toHaveAttribute('href', expect.stringContaining('/shipid:402837/'));
 });
 
@@ -272,13 +274,24 @@ it('place le navire au dernier signal même ancien dès l’ouverture et garde l
   expect(rpc).toHaveBeenCalledOnce();
 });
 
-it('garde le lien de consultation par MMSI sans signal récent, sans embarquer de contenu tiers', async () => {
-  const { client } = example(false, { ...original, ais_mmsi: radio.ais_mmsi });
+it('ouvre Shiptrail par MMSI même sans observation AIS, sans lancer de collecte depuis le navigateur', async () => {
+  const { client, rpc } = example(false, { ...original, ais_mmsi: radio.ais_mmsi });
   render(<Fixture client={client} viewer={{ roles: ['marin'], personId: 2 }} />);
   await open();
   expect(screen.getByText(/Aucun signal AIS enregistré/)).toBeVisible();
-  const link = screen.getByRole('link', { name: 'Voir sur MarineTraffic' });
+  const link = screen.getByRole('link', { name: 'Shiptrail' });
+  expect(link).toHaveAttribute('href', 'https://shiptrail.io/vessel/228000001');
   expect(link).toHaveAttribute('target', '_blank');
   expect(link).toHaveAttribute('rel', 'noreferrer');
-  expect(screen.queryByRole('link', { name: 'Shiptrail' })).toBeNull();
+  expect(screen.getByRole('link', { name: 'Voir sur MarineTraffic' })).toBeVisible();
+  expect(rpc).toHaveBeenCalledOnce();
+});
+
+it('conserve la source VesselFinder et propose Shiptrail pour le même émetteur', async () => {
+  const { client } = example(false, { ...radio, ais_provider: 'vesselfinder', ais_observed_at: new Date().toISOString() });
+  render(<Fixture client={client} viewer={{ roles: ['capitaine'], personId: 1 }} />);
+  await open();
+  const panel = within(screen.getByRole('complementary'));
+  expect(panel.getByRole('link', { name: 'VesselFinder' })).toHaveAttribute('href', 'https://www.vesselfinder.com/vessels/details/228000001');
+  expect(panel.getByRole('link', { name: 'Shiptrail' })).toHaveAttribute('href', 'https://shiptrail.io/vessel/228000001');
 });

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useReducer } from 'react';
+import { vesselMmsi } from '../../../fleet/vesselMmsi';
 import type { VesselFix } from '../../../seaOperations/seaOperationVesselPositions';
 import type { FleetPositions } from './useFleetPositions';
 
@@ -13,8 +14,14 @@ const marineTrafficIds: Record<string, number> = {
   '227485930': 4927515, '227008930': 6684995, '227906620': 8468813,
 };
 
-export function marineTrafficUrl(mmsi: string) {
-  if (!/^[2-7]\d{8}$/.test(mmsi)) return;
+export function shiptrailUrl(value: unknown) {
+  const mmsi = vesselMmsi(value);
+  return mmsi && 'https://shiptrail.io/vessel/' + mmsi;
+}
+
+export function marineTrafficUrl(value: string) {
+  const mmsi = vesselMmsi(value);
+  if (!mmsi) return;
   const shipId = marineTrafficIds[mmsi];
   return shipId ? 'https://www.marinetraffic.com/en/ais/home/shipid:' + shipId + '/zoom:14'
     : 'https://www.marinetraffic.com/fr/ais/details/ships/mmsi:' + mmsi;
@@ -32,16 +39,17 @@ function observation(at: string | null | undefined, latitude: number | null | un
 
 export function vesselSignal(fix: VesselFix | undefined, now: number) {
   if (!fix) return;
-  const { ais_mmsi: id, ais_provider: source } = fix;
+  const id = vesselMmsi(fix.ais_mmsi);
+  const source = fix.ais_provider;
   const gps = observation(fix.gps_observed_at, fix.gps_latitude, fix.gps_longitude, now);
-  const radio = id && /^[2-7]\d{8}$/.test(id) && (source === 'shiptrail' || source === 'vesselfinder')
+  const radio = id && (source === 'shiptrail' || source === 'vesselfinder')
     ? observation(fix.ais_observed_at, fix.ais_latitude, fix.ais_longitude, now) : undefined;
   if (gps && (!radio || gps.instant > radio.instant)) {
     return { ...gps, kind: 'GPS', provider: 'GPS du bord', url: undefined, aisLabel: radio?.label } as const;
   }
   if (!radio) return;
   const provider = source === 'shiptrail' ? 'Shiptrail' : 'VesselFinder';
-  const url = source === 'shiptrail' ? 'https://shiptrail.io/vessel/' + id : 'https://www.vesselfinder.com/vessels/details/' + id;
+  const url = source === 'shiptrail' ? shiptrailUrl(id) : 'https://www.vesselfinder.com/vessels/details/' + id;
   return { ...radio, kind: 'AIS', provider, url } as const;
 }
 

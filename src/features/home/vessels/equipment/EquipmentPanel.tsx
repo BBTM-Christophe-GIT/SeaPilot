@@ -8,7 +8,7 @@ import {
   type EquipmentSection, type MachineType,
 } from './equipmentModel';
 import { downloadEquipmentFile, fetchEquipment, placeLine, saveEquipmentSfi, storeEquipmentFile } from './equipmentQueries';
-import { equipmentGroups, equipmentSfi, manualSfiCodes } from './equipmentSfi';
+import { equipmentSfi, manualSfiCodes } from './equipmentSfi';
 import { EquipmentSfiField } from './EquipmentSfiField';
 import { VesselPlansButton } from '../plans/VesselPlansButton';
 import './equipment.css';
@@ -65,11 +65,12 @@ function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedNam
   if (!data) return feedback;
 
   const options = equipmentOptions(data, section, modelNames, pickedName);
-  const choice = selected ?? initialEquipment(options, pickedName, initialType);
+  const winch = section === 'winch';
+  const choice = selected ?? (winch ? initialEquipment(options, pickedName, initialType) : equipmentLabel(pickedName ?? ''));
   const selectedOption = options.find(option => option.id === choice);
+  if (!winch && choice && !selectedOption) return <p role="alert">Cet équipement n’est plus disponible.</p>;
   const key = choice || other.trim();
   const part = modelNames.find(name => equipmentLabel(name) === key);
-  const winch = section === 'winch';
   const codes = manualSfiCodes(data);
   const manual = codes.get(key);
   const placedId = data.lines.find(line => line.winch === key)?.id ?? null;
@@ -117,11 +118,14 @@ function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedNam
     // Keep at most one encoded file in memory. Confirm successful additions
     // even if another file in the same selection is invalid.
     const failures: string[] = [];
+    let updated = data;
     for (const [index, file] of files.entries()) {
       setStatus('Ajout du fichier ' + (index + 1) + ' sur ' + files.length + '…');
       try {
         const doc = await storeEquipmentFile(client, vesselId, section, key, category, file);
-        setData(previous => previous && { ...previous, documents: [doc, ...previous.documents] });
+        updated = { ...updated, documents: [doc, ...updated.documents] };
+        setData(updated);
+        if (!winch) onChangeMachinery?.(updated);
         setSelected(key);
       } catch (reason) {
         failures.push(file.name + ' · ' + (reason instanceof Error ? reason.message : 'Ajout impossible.'));
@@ -134,7 +138,7 @@ function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedNam
   });
 
   return <div className="home-equipment" aria-busy={busy}>
-    {options.length ? <label>{winch ? 'Treuil' : 'Équipement'}
+    {winch ? options.length ? <label>Treuil
       <select value={choice} disabled={busy} onChange={event => {
         setSelected(event.target.value);
         setOther('');
@@ -142,16 +146,10 @@ function EquipmentDetail({ client, vesselId, section, modelNames = [], pickedNam
         setError('');
         setStatus('');
       }}>
-        {winch ? options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)
-          : Array.from(equipmentGroups(options, codes), ([family, entries]) =>
-            <optgroup key={family} label={family}>
-              {entries.map(option => <option key={option.id} value={option.id}>
-                {option.sfi && option.sfi.code + ' · '}{option.label}
-              </option>)}
-            </optgroup>)}
-        {!winch && <option value="">Autre équipement…</option>}
+        {options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
       </select>
-    </label> : <p>Aucun treuil repéré sur le plan ou dans la fiche flotte.</p>}
+    </label> : <p>Aucun treuil repéré sur le plan ou dans la fiche flotte.</p>
+      : <h3>{selectedOption?.label ?? 'Autre équipement'}</h3>}
     {!winch && !choice && <label>Nom ou repère de l’équipement
       <input maxLength={180} value={other} placeholder="Pompe de cale tribord" disabled={busy}
         onChange={event => { setOther(event.target.value); setStatus(''); setError(''); }} />

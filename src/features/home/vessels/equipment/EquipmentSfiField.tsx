@@ -30,7 +30,7 @@ export function EquipmentSfiField({ automatic, manual, busy, onSave, onEdit }: P
 
   if (draft === undefined) return <>
     {detailed && <strong aria-live="polite">
-      {catalogue === null ? 'Libellé indisponible' : catalogue && (catalogue.labels[current] ?? 'Code personnalisé')}
+      {current} {catalogue === null ? '· Libellé indisponible' : catalogue && <span>{catalogue.labels[current] ?? 'Code personnalisé'}</span>}
     </strong>}
     <div className="home-equipment__sfi">
       <small>{current ? sfiFamily(current) : 'À classer'}</small>
