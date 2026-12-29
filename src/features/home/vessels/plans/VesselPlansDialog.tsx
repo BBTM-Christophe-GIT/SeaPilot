@@ -7,13 +7,24 @@ import { assignPlan, createSchematic, filterPlans, listVesselPlans, type PlanCat
 import { SchematicPreview, schematicOptions } from './SchematicPreview';
 import './vesselPlans.css';
 
-interface Props {
+interface PanelProps {
   client: SupabaseClient;
   vesselId: number;
   vesselName?: string;
-  initial?: PlanElement;
   elements: PlanElement[];
+}
+
+interface ElementDialog {
+  initial: PlanElement;
   onClose(): void;
+}
+
+export function VesselPlansPanel(props: PanelProps) {
+  return <PlansView key={props.vesselId} {...props} />;
+}
+
+export default function VesselPlansDialog({ client, vesselId, ...dialog }: Pick<PanelProps, 'client' | 'vesselId'> & ElementDialog) {
+  return <PlansView client={client} vesselId={vesselId} elements={[]} dialog={dialog} />;
 }
 
 function PlanLink({ plan }: { plan: VesselPlan }) {
@@ -55,7 +66,8 @@ function NewSchematic({ plan, busy, onCancel, onSave }: {
 }
 
 const page = 40;
-export default function VesselPlansDialog({ client, vesselId, vesselName, initial, elements, onClose }: Props) {
+function PlansView({ client, vesselId, vesselName, elements, dialog }: PanelProps & { dialog?: ElementDialog }) {
+  const initial = dialog?.initial;
   const [catalogue, setCatalogue] = useState<PlanCatalogue | null>();
   const [retry, setRetry] = useState(0);
   const [target, setTarget] = useState(initial ? elementId(initial) : '');
@@ -153,10 +165,24 @@ export default function VesselPlansDialog({ client, vesselId, vesselName, initia
     });
   }
 
-  return <AppDialog title={source ? 'Schématiser un équipement' : confirm ? 'Retirer le dernier plan' : 'Plans du navire'}
-    eyebrow={vesselName ?? initial?.element_name} size={source || confirm ? 'sm' : 'lg'} icon={<Files size={20} aria-hidden />}
-    isBusy={busy} onClose={onClose}>
-    <div className="hv-plans" tabIndex={-1} ref={panel}>
+  function cancel() {
+    setSource(undefined);
+    setConfirm(undefined);
+    setError('');
+    moveToStart();
+  }
+
+  const action = source ? 'Schématiser un équipement' : confirm ? 'Retirer le dernier plan' : undefined;
+  const title = action ?? 'Plans du navire';
+  const content = (
+    <div className="hv-plans" tabIndex={-1} ref={panel} role="group"
+      aria-label={vesselName ? title + ' · ' + vesselName : title} aria-busy={busy || undefined}
+      onKeyDown={event => {
+        if (dialog || event.key !== 'Escape' || (!action && !busy)) return;
+        event.stopPropagation();
+        if (!busy) cancel();
+      }}>
+      {!dialog && action && <h3>{action}</h3>}
       {catalogue === undefined ? <p role="status">Lecture des plans…</p> : catalogue === null ? <>
         <p role="alert">Impossible de consulter les plans de ce navire. Vérifiez votre accès ou la connexion.</p>
         <button type="button" className="sp-button sp-button--secondary" onClick={() => {
@@ -165,14 +191,12 @@ export default function VesselPlansDialog({ client, vesselId, vesselName, initia
       </> : <>
         {error && <p role="alert">{error}</p>}
         {(busy || message) && <p role="status">{busy ? 'Enregistrement…' : message}</p>}
-        {source && catalogue.can_manage ? <NewSchematic plan={source} busy={busy} onSave={create}
-          onCancel={() => { setSource(undefined); setError(''); }} />
+        {source && catalogue.can_manage ? <NewSchematic plan={source} busy={busy} onSave={create} onCancel={cancel} />
           : confirm && catalogue.can_manage ? <>
             <p>Sans ce dernier plan, le schéma « {schematic?.element_name} » disparaîtra du catalogue.</p>
             <PlanLink plan={confirm} />
             <div className="hv-plan-actions">
-              <button type="button" className="sp-button sp-button--secondary" disabled={busy}
-                onClick={() => { setConfirm(undefined); setError(''); }}>Annuler</button>
+              <button type="button" className="sp-button sp-button--secondary" disabled={busy} onClick={cancel}>Annuler</button>
               <button type="button" className="sp-button sp-button--primary" disabled={busy}
                 onClick={() => toggle(confirm, false)}>Retirer le plan</button>
             </div>
@@ -262,5 +286,10 @@ export default function VesselPlansDialog({ client, vesselId, vesselName, initia
           </>}
       </>}
     </div>
+  );
+  if (!dialog) return content;
+  return <AppDialog title={title} eyebrow={dialog.initial.element_name} size={action ? 'sm' : 'lg'}
+    icon={<Files size={20} aria-hidden />} isBusy={busy} onClose={dialog.onClose}>
+    {content}
   </AppDialog>;
 }

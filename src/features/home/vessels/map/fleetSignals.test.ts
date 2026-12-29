@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { VesselFix } from '../../../seaOperations/seaOperationVesselPositions';
-import { marineTrafficUrl, vesselSignal } from './fleetSignals';
+import { marineTrafficUrl, shiptrailUrl, vesselSignal } from './fleetSignals';
 
 const now = Date.parse('2026-12-26T14:00:00Z');
 const fix: VesselFix = { vessel_id: 1, latitude: null, longitude: null, version: 0, can_edit: true, changed_at: null,
@@ -31,6 +31,15 @@ it('compare les heures de mesure GPS et AIS et rejette un GPS invalide sans perd
   for (const invalid of [{ gps_observed_at: '2026-12-26T13:39:00Z' }, { gps_observed_at: '2026-12-26T14:10:00Z' },
     { gps_latitude: 92 }, { gps_latitude: 0, gps_longitude: 0 }, { gps_observed_at: fix.ais_observed_at }]) {
     expect(vesselSignal({ ...fix, ...gps, ...invalid }, now)).toMatchObject({ kind: 'AIS', latitude: 49 });
+  }
+});
+
+it('ouvre la fiche Shiptrail directement par MMSI et ignore les noms ou identifiants invalides', () => {
+  const url = 'https://shiptrail.io/vessel/228000001';
+  expect(shiptrailUrl(' 228000001 ')).toBe(url);
+  expect(vesselSignal({ ...fix, ais_provider: 'shiptrail', ais_mmsi: ' 228000001 ' }, now)?.url).toBe(url);
+  for (const invalid of [undefined, null, '', 'GOURY', 228000001, '228 000 001', '../228000001', '228000001?', '922000000']) {
+    expect(shiptrailUrl(invalid)).toBeUndefined();
   }
 });
 

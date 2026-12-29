@@ -17,7 +17,9 @@ const ship = (mmsi: number, position: unknown = fix) => rpc({ structuredContent:
 describe('Fleet AIS collector', () => {
   it('uses the public Shiptrail tool once per valid MMSI and returns only the position', async () => {
     const fetcher = vi.fn<typeof fetch>(async (_url, init) => ship(requested(init), { ...fix, other: 'ignored' }));
-    const result = await collectFleetAis([ids[0], ids[0], '', '123', '228000000X', '000000000'], { ...options, fetcher });
+    const result = await collectFleetAis([
+      ids[0], ids[0], '', '123', '228000000X', '000000000', '122000000', '822000000', '922000000', '228 000 000', 'EXAMPLE',
+    ], { ...options, fetcher });
     expect(result).toEqual({ positions: [expected], failed: 0, rateLimited: false });
     expect(fetcher).toHaveBeenCalledOnce();
     const [url, init] = fetcher.mock.calls[0];
@@ -28,6 +30,15 @@ describe('Fleet AIS collector', () => {
     expect(JSON.parse(String(init?.body))).toEqual({ jsonrpc: '2.0', id: 1, method: 'tools/call',
       params: { name: 'get_ship', arguments: { mmsi: Number(ids[0]) } } });
     expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('only associates positions with the requested MMSI, even for ships sharing a name', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(rpc({ structuredContent: { name: 'EXAMPLE', mmsi: Number(ids[1]), position: fix } }))
+      .mockResolvedValueOnce(rpc({ structuredContent: { name: 'EXAMPLE', mmsi: Number(ids[1]), position: null } }));
+    const result = await collectFleetAis(ids.slice(0, 2), { ...options, fetcher });
+    expect(result).toEqual({ positions: [], failed: 1, rateLimited: false });
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
   it('requires structured content with the exact MMSI and ignores free text and unknown ships', async () => {

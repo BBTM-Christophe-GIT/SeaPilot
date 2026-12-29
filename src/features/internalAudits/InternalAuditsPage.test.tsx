@@ -466,6 +466,7 @@ describe('InternalAuditsPage', () => {
     await screen.findByRole('heading', { name: 'Planning annuel d’audit' });
     const planningHtml = document.querySelector('.internal-audits-page')!.outerHTML;
     await user.click(screen.getByRole('button', { name: 'Graphique' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Audit sélectionné' }), current.id);
     const table = screen.getByRole('table', { name: 'Scores par chapitre · campagnes 2026 et 2025' });
     expect(within(table).getAllByRole('row')).toHaveLength(new Set(current.rows.map((row) => row.section)).size + 1);
     expect(screen.getByRole('img', { name: 'Scores par chapitre : audit 2026 et année 2025' }).querySelector('.is-current polygon')).not.toBeNull();

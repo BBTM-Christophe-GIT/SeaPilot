@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
-import { collectFleetAis, type AisPosition } from '../server/fleetAis.js';
+import { collectFleetAis, fleetAisMmsis, type AisPosition } from '../server/fleetAis.js';
 
 const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
 
@@ -32,7 +32,7 @@ export function fleetAisGateway({ env, store, collect = collectFleetAis }: Depen
     try {
       const storage = store();
       const targets = await storage.targets(AbortSignal.timeout(6000));
-      const ids = [...new Set(targets.filter(id => typeof id === 'string' && /^[2-7]\d{8}$/.test(id)))];
+      const ids = [...fleetAisMmsis(targets)];
       if (!ids.length) return reply('empty', 200);
       const vesselFinderKey = env('VESSELFINDER_VESSELSLIST_KEY')?.trim() || undefined;
       const result = await collect(ids, { vesselFinderKey, signal: AbortSignal.timeout(24000) });

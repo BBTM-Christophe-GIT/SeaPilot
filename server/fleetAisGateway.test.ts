@@ -8,7 +8,7 @@ const point: AisPosition = { mmsi: '228000001', latitude: 50, longitude: 1,
 
 function setup(settings: Record<string, string> = {}) {
   const values: Record<string, string> = { CRON_SECRET: 'test-secret', VERCEL_ENV: 'production', ...settings };
-  const targets = vi.fn(async () => [point.mmsi, point.mmsi, '', 'not-mmsi', '228000002']);
+  const targets = vi.fn(async () => [point.mmsi, point.mmsi, '', 'not-mmsi', ' 228000002 ', '922000000']);
   const save = vi.fn(async () => 1);
   const collect = vi.fn(async () => ({ positions: [point], failed: 0, rateLimited: false }));
   const gateway = fleetAisGateway({ env: name => values[name], store: () => ({ targets, save }), collect });
@@ -40,6 +40,14 @@ it('collecte une fois par lot et ne renvoie aucune coordonnée', async () => {
   expect(await response.json()).toEqual({ status: 'ready', targets: 2, received: 1, updated: 1, failed: 0, rateLimited: false });
   expect(collect).toHaveBeenCalledExactlyOnceWith([point.mmsi, '228000002'], { vesselFinderKey: undefined, signal: expect.any(AbortSignal) });
   expect(save).toHaveBeenCalledExactlyOnceWith([point], expect.any(AbortSignal));
+});
+
+it('ne contacte aucun fournisseur sans MMSI navire valide', async () => {
+  const { read, targets, collect, save } = setup();
+  targets.mockResolvedValueOnce(['', 'EXAMPLE', '100000001', '22800000', '822000000', '922000000']);
+  expect(await (await read()).json()).toEqual({ status: 'empty' });
+  expect(collect).not.toHaveBeenCalled();
+  expect(save).not.toHaveBeenCalled();
 });
 
 it('ne vide pas le cache quand le fournisseur est absent ou limité', async () => {

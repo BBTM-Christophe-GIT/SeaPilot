@@ -1,6 +1,14 @@
-# SeaPilot - beta · Navires en 3D · 3.170.19
+# SeaPilot - beta · Navires en 3D · 3.173.0
 
-Dans **Registres et matériel → Équipements**, sélectionner un équipement puis **Attribuer un code SFI** ou **Modifier le code SFI**. Rechercher un code (`803.001` ou `803001`) ou des mots du libellé français (`pompe cale`, `helice`). Sélectionner la ligne voulue puis **Enregistrer**. Au clavier, les flèches parcourent les résultats, Entrée sélectionne une suggestion et Échap ferme la liste. Une saisie directe comme `80`, `803`, `803.001` ou `803.001.001` reste possible, y compris pour un code local. Les familles s’affichent sans préfixe, par exemple **80 · Ballast et assèchement**.
+Sur la carte de la flotte, le lien **Shiptrail** ouvre la fiche du MMSI validé du navire, même sans signal AIS enregistré ou quand le GPS de bord est plus récent. La carte conserve la position la plus récente et indique sa source. Un MMSI absent ou invalide ne déclenche aucune recherche par nom.
+
+Dans la fenêtre du navire, **Plans** ouvre le catalogue dans le volet de droite. La maquette reste visible. Les fiches des éléments conservent leur accès aux plans associés. Les droits de consultation et d’affectation restent inchangés.
+
+Les onglets **Registres** et **Équipements** sont indépendants. **Registres** donne accès aux registres du bord, aux treuils et aux remorques. **Équipements** affiche les familles SFI et leurs équipements. Chaque famille se replie indépendamment. Les équipements sans code figurent sous **À classer**. Sélectionner une ligne ouvre la fiche dans le même volet. La flèche **Retour au navire** ramène à l’arborescence. **Autre équipement…** permet de saisir un repère absent de la liste.
+
+## Classement SFI
+
+Dans **Équipements**, sélectionner un équipement puis **Attribuer un code SFI** ou **Modifier le code SFI**. Rechercher un code (`803.001` ou `803001`) ou des mots du libellé français (`pompe cale`, `helice`). Sélectionner la ligne voulue puis **Enregistrer**. Au clavier, les flèches parcourent les résultats, Entrée sélectionne une suggestion et Échap ferme la liste. Une saisie directe comme `80`, `803`, `803.001` ou `803.001.001` reste possible, y compris pour un code local. Les familles s’affichent sans préfixe, par exemple **80 · Ballast et assèchement**.
 
 Après enregistrement, le libellé complet du code apparaît sous le nom de l’équipement, au-dessus de sa famille. Par exemple, **803.001** affiche **Pompes de cale**, puis **80 · Ballast et assèchement**. Le volet retrouve aussi les équipements par ce libellé et l’affiche sous chaque résultat. Une famille à deux chiffres apparaît une seule fois. Un sous-code absent du catalogue porte la mention **Code personnalisé**.
 
@@ -37,9 +45,9 @@ Les neuf coques reprennent les teintes de [GOURY](./maquettes-goury-suroit.md). 
 
 Dans **Activité**, ouvrir une catégorie pour lire les alertes du navire. Les cloches indiquent les nombres d’alertes rouges et orange. Les permis et les soutes sans alerte sont comptés séparément en bleu. Le décompte porte sur toute la sélection, y compris les lignes au-delà des 35 premières.
 
-Dans **Registres et matériel → Équipements**, la liste est classée par famille puis par code SFI selon le document fourni `Code SFI.pdf` (Oceantiger, 2019). Le champ de recherche du volet retrouve les pièces de la maquette par code ou par famille. Par exemple, **803.001** correspond aux pompes de cale et **813.001** aux pompes incendie. Le classement repose sur la fonction indiquée par le libellé. Il reste au niveau de la famille lorsque le sous-type est inconnu. Les intitulés sans fonction identifiable, comme « Pompe » ou « Circuit », restent disponibles sous **À classer**. Les identifiants des fiches, pièces 3D et documents restent inchangés.
+Dans **Équipements**, la liste est classée par famille puis par code SFI selon le document fourni `Code SFI.pdf` (Oceantiger, 2019). Le champ de recherche du volet retrouve les pièces de la maquette par code ou par famille. Par exemple, **803.001** correspond aux pompes de cale et **813.001** aux pompes incendie. Le classement repose sur la fonction indiquée par le libellé. Il reste au niveau de la famille lorsque le sous-type est inconnu. Les intitulés sans fonction identifiable, comme « Pompe » ou « Circuit », restent disponibles sous **À classer**. Les identifiants des fiches, pièces 3D et documents restent inchangés.
 
-Dans **Registres et matériel**, cliquer sur un compteur rouge ou orange pour déplier les alertes correspondantes sous le registre ou le matériel. Le nom ouvre toujours le registre ou la fiche et la cible localise l’élément sur la maquette. Les compteurs des deux onglets respectent les modules sélectionnés et les droits du profil.
+Dans **Registres** ou **Équipements**, cliquer sur un compteur rouge ou orange pour déplier les alertes correspondantes sous le registre ou le matériel. Le nom ouvre toujours le registre ou la fiche et la cible localise l’élément sur la maquette. Les compteurs des deux onglets respectent les modules sélectionnés et les droits du profil.
 
 Les alertes d’exercices de sécurité suivent le marin dans son affectation du jour. Cliquer sur le compteur à côté de son nom, la cloche sur la maquette ou une alerte dans **Activité** ouvre son registre dans le volet de droite. Le registre affiche l’année et l’exercice concernés et regroupe les exercices du marin sur tous ses navires. On peut consulter une autre année et exporter le carnet en PDF. Le compteur général du navire exclut ces alertes. Si le marin est à terre, ses échéances restent consultables dans son carnet individuel.
 
@@ -57,7 +65,7 @@ Le 1er janvier à minuit, heure de Paris, les alertes d’exercices de l’anné
 - La recherche par mots-clés ignore la casse et les accents. Elle couvre les activités, lieux, descriptions, noms, fonctions, registres et équipements chargés dans le périmètre filtré. Elle ne lit pas le contenu des fichiers.
 - Les alertes de suivi du temps de travail sont masquées par défaut dans les compteurs, sur la maquette et dans **Activité**. Pour les afficher, sélectionner **Filtre → Ressources Humaines → Équipage**. **Effacer** rétablit la vue par défaut. Les alertes des documents RH restent visibles.
 - Cliquer sur un nom sous un navire, sur la maquette ou dans **Équipage** pour choisir **Fiche RH** ou **Suivi du temps de travail** selon ses droits. Fermer la fenêtre pour retrouver la même vue du navire. Les alertes du marin ouvrent le document ou la journée concernés. Un marin accède uniquement à ses propres données RH et horaires.
-- Dans **Registres et matériel**, le livre vert ouvre le registre de pharmacie. Les deux autres livres donnent accès au registre des exercices et au registre médical. Le classeur bleu ouvre les procédures QHSE autorisées. Sélectionner le rangement des produits chimiques pour ouvrir leur registre. HOLENN et TENDER n’ont pas d’armoire des certificats.
+- Dans **Registres**, le livre vert ouvre le registre de pharmacie. Les deux autres livres donnent accès au registre des exercices et au registre médical. Le classeur bleu ouvre les procédures QHSE autorisées. Sélectionner le rangement des produits chimiques pour ouvrir leur registre. HOLENN et TENDER n’ont pas d’armoire des certificats.
 
 ## Jauges de la flotte
 

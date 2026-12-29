@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { AppDialog } from '../../../../components/AppDialog';
 import { EquipmentPanel } from '../equipment/EquipmentPanel';
 import { VesselPlansButton } from './VesselPlansButton';
+import { VesselPlansPanel } from './VesselPlansDialog';
 import type { PlanCatalogue } from './vesselPlanQueries';
 import { tankElement } from './planElements';
 
@@ -23,16 +24,15 @@ function fixture() {
   return { client: { rpc } as unknown as SupabaseClient, rpc };
 }
 
-it('permet la consultation seule sans action d’écriture et recherche par référence, titre et catégorie', async () => {
+it('affiche le catalogue dans le volet, sans dialogue supplémentaire, et permet la recherche en lecture seule', async () => {
   const { client, rpc } = fixture();
-  const close = vi.fn();
   rpc.mockResolvedValue(catalogue([{ ...tank, plan_key: cooling.plan_key }], false));
-  render(<AppDialog title="GOURY" onClose={close}>
-    <VesselPlansButton client={client} vesselId={7} getElements={() => [engine, tank]} />
+  render(<AppDialog title="GOURY" onClose={vi.fn()}>
+    <VesselPlansPanel client={client} vesselId={7} elements={[engine, tank]} />
   </AppDialog>);
-  expect(rpc).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Plans du navire' }));
-  await screen.findByText(/Lecture seule/, {}, { timeout: 8000 });
+  await screen.findByText(/Lecture seule/);
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  expect(screen.getByRole('group', { name: 'Plans du navire' })).toBeVisible();
   expect(rpc).toHaveBeenCalledWith('list_vessel_plans', vessel);
   expect(screen.getByRole('link', { name: power.title })).toHaveAttribute('href', 'https://drive.google.com/file/d/abcdefg12345/view');
   const query = screen.getByRole('searchbox', { name: 'Rechercher un plan' });
@@ -46,10 +46,30 @@ it('permet la consultation seule sans action d’écriture et recherche par réf
   fireEvent.change(screen.getByLabelText('Élément du navire'), { target: { value: 'tank:main-2' } });
   expect(screen.getByText('Associé à Cuve tribord')).toBeVisible();
   expect(screen.queryByRole('button', { name: /affecter|schématiser/i })).toBeNull();
-  fireEvent.keyDown(query, { key: 'Escape' });
-  expect(close).not.toHaveBeenCalled();
-  expect(screen.queryByRole('dialog', { name: 'Plans du navire' })).toBeNull();
   expect(rpc).toHaveBeenCalledTimes(1);
+});
+
+it('intègre les éléments chargés après le catalogue et réinitialise le volet au changement de navire', async () => {
+  const { client, rpc } = fixture();
+  rpc.mockResolvedValueOnce(catalogue()).mockResolvedValueOnce(success)
+    .mockResolvedValueOnce(catalogue([{ ...engine, plan_key: power.plan_key }]))
+    .mockResolvedValueOnce({ data: { ...catalogue().data, plans: [] }, error: null });
+  const { rerender } = render(<VesselPlansPanel client={client} vesselId={7} elements={[]} />);
+  const search = await screen.findByRole('searchbox');
+  fireEvent.change(search, { target: { value: 'ELE-123' } });
+  rerender(<VesselPlansPanel client={client} vesselId={7} elements={[engine]} />);
+  expect(screen.getByRole('searchbox')).toHaveValue('ELE-123');
+  expect(rpc).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByLabelText('Élément du navire'), { target: { value: 'machinery:Moteur principal' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Affecter ' + power.title }));
+  expect(await screen.findByText('Associé à Moteur principal')).toBeVisible();
+  expect(rpc).toHaveBeenCalledWith('set_vessel_plan_assignment', expect.objectContaining({
+    ...vessel, p_plan_key: power.plan_key, p_section: 'machinery', p_element_key: engine.element_key,
+  }));
+  rerender(<VesselPlansPanel client={client} vesselId={8} elements={[]} />);
+  expect(screen.queryByRole('link', { name: power.title })).toBeNull();
+  expect(await screen.findByText('Aucun plan disponible pour ce navire.')).toBeVisible();
+  expect(rpc).toHaveBeenLastCalledWith('list_vessel_plans', { p_vessel_id: 8 });
 });
 
 it('lie deux plans au repère de la fiche du moteur et en retire un après confirmation du serveur', async () => {
@@ -60,7 +80,10 @@ it('lie deux plans au repère de la fiche du moteur et en retire un après confi
     .mockResolvedValueOnce(catalogue()).mockResolvedValueOnce(success).mockResolvedValueOnce(catalogue([first]))
     .mockResolvedValueOnce(success).mockResolvedValueOnce(catalogue([first, second]))
     .mockResolvedValueOnce(success).mockResolvedValueOnce(catalogue([second]));
-  render(<EquipmentPanel client={client} vesselId={7} section="machinery" pickedName="Bloc – moteur principal" showPlans />);
+  const close = vi.fn();
+  render(<AppDialog title="GOURY" onClose={close}>
+    <EquipmentPanel client={client} vesselId={7} section="machinery" pickedName="Bloc – moteur principal" showPlans />
+  </AppDialog>);
   fireEvent.click(await screen.findByRole('button', { name: 'Plans de Moteur principal' }));
   for (const plan of [power, cooling]) {
     fireEvent.click(await screen.findByRole('button', { name: 'Affecter ' + plan.title }));
@@ -76,6 +99,9 @@ it('lie deux plans au repère de la fiche du moteur et en retire un après confi
   fireEvent.click(screen.getByRole('checkbox', { name: /Plans associés uniquement \(1\)/ }));
   expect(screen.getByRole('link', { name: cooling.title })).toBeVisible();
   expect(screen.queryByRole('link', { name: power.title })).toBeNull();
+  fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' });
+  expect(close).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog', { name: 'Plans du navire' })).toBeNull();
 });
 
 it('schématise sur demande un équipement absent et demande confirmation avant de retirer son dernier plan', async () => {
@@ -84,9 +110,10 @@ it('schématise sur demande un équipement absent et demande confirmation avant 
   const link = { ...diagram, section: 'schematic' as const, plan_key: power.plan_key };
   rpc.mockResolvedValueOnce(catalogue()).mockResolvedValueOnce({ data: diagram.element_key, error: null })
     .mockResolvedValueOnce(catalogue([link], true, [diagram])).mockResolvedValueOnce(success).mockResolvedValueOnce(catalogue());
-  render(<VesselPlansButton client={client} vesselId={7} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Plans du navire' }));
+  render(<VesselPlansPanel client={client} vesselId={7} elements={[]} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Schématiser un équipement à partir de ' + power.title }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('heading', { name: 'Schématiser un équipement' })).toBeVisible();
   const create = screen.getByRole('button', { name: 'Créer le schéma' });
   expect(create).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Équipement absent de la maquette'), { target: { value: ' Pompe P3 ' } });
@@ -103,6 +130,9 @@ it('schématise sur demande un équipement absent et demande confirmation avant 
   fireEvent.click(screen.getByRole('button', { name: 'Catalogue' }));
   fireEvent.click(screen.getByRole('button', { name: 'Voir le schéma de Pompe P3' }));
   expect(screen.getByRole('img', { name: 'Schéma indicatif de Pompe P3' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Désaffecter ' + power.title }));
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Annuler' }), { key: 'Escape' });
+  expect(screen.queryByRole('button', { name: 'Retirer le plan' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Désaffecter ' + power.title }));
   expect(rpc).toHaveBeenCalledTimes(3);
   fireEvent.click(screen.getByRole('button', { name: 'Retirer le plan' }));

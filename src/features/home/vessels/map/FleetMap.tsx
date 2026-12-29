@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { LocateFixed, Map as MapIcon, MapPin, RotateCcw, Users, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fleetCatalogName } from '../../../fleet/fleetDisplay';
+import { vesselMmsi } from '../../../fleet/vesselMmsi';
 import { fetchLatestVesselOperation, type LatestVesselOperation } from '../../../seaOperations/latestVesselOperation';
 import { formatSeaPosition } from '../../../seaOperations/seaOperationCoordinates';
 import { seaWaypointPosition, type SeaPosition } from '../../../seaOperations/seaOperationNavigation';
@@ -9,7 +10,7 @@ import { PositionConflict, type VesselFix } from '../../../seaOperations/seaOper
 import { CrewName, type CrewMenuProps } from '../crew/CrewName';
 import type { HomeVessel } from '../crew/roster';
 import { DOCKED_LABEL, fetchFleetSchedule, type FleetDay } from './fleetProjects';
-import { marineTrafficUrl, useFleetSignals } from './fleetSignals';
+import { marineTrafficUrl, shiptrailUrl, useFleetSignals } from './fleetSignals';
 import OnboardGpsSetup from './OnboardGpsSetup';
 import type { Frame } from './fleetMapModel';
 import type { FleetPoint, FleetPositions } from './useFleetPositions';
@@ -67,7 +68,7 @@ export default function FleetMap({ positions, client, day, preview, viewer, crew
   const point = location?.point;
   const signal = ship && signals.get(ship.id);
   const fix = location?.fix;
-  const mmsi = fix?.ais_mmsi && /^[2-7]\d{8}$/.test(fix.ais_mmsi) ? fix.ais_mmsi : null;
+  const mmsi = vesselMmsi(fix?.ais_mmsi);
   const automatic = ship && fleetCatalogName(ship.name) === 'GOURY' ? 'P144' : 'la position DPR';
   const draft = edit && !edit.reset ? seaWaypointPosition(edit) : null;
   // The last GPS or radio report locates the ship independently of the weather and voyage references.
@@ -194,8 +195,9 @@ export default function FleetMap({ positions, client, day, preview, viewer, crew
               {signal.kind === 'GPS' && signal.aisLabel && <small>Dernier AIS · {signal.aisLabel} (Paris)</small>}
               {!showingSignal && <small>La carte affiche temporairement le relevé manuel.</small>}
             </> : <small>Aucun signal AIS enregistré.</small>}
-            {mmsi && <small>MMSI {mmsi} · <a href={marineTrafficUrl(mmsi)}
-              target="_blank" rel="noreferrer">Voir sur MarineTraffic</a></small>}
+            {mmsi && <small>MMSI {mmsi} · {signal?.provider !== 'Shiptrail' &&
+              <><a href={shiptrailUrl(mmsi)} target="_blank" rel="noreferrer">Shiptrail</a> · </>}
+              <a href={marineTrafficUrl(mmsi)} target="_blank" rel="noreferrer">Voir sur MarineTraffic</a></small>}
           </div> : <small>{fix ? 'MMSI à vérifier dans Navires.' : 'Lecture AIS indisponible.'}</small>}
           {point ? <><span>{showingSignal && 'Météo · '}{referenceLabel(point)}</span><small>{formatSeaPosition(point)}</small></>
             : signal ? <small>Aucune position de référence pour la météo.</small>

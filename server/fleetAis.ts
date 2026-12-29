@@ -1,4 +1,5 @@
 import { APP_VERSION } from '../src/config/appVersion.js';
+import { vesselMmsi } from '../src/features/fleet/vesselMmsi.js';
 
 export interface AisPosition {
   mmsi: string;
@@ -17,6 +18,10 @@ interface Options {
 
 const earliestReport = Date.UTC(2000, 0, 1);
 const concurrent = 2;
+
+export function fleetAisMmsis(values: readonly string[]) {
+  return new Set(values.map(vesselMmsi).filter(mmsi => mmsi !== undefined));
+}
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -42,7 +47,7 @@ function position(provider: AisPosition['provider'], mmsi: string, latitude: unk
 /** A server-only read. A vessel outside coverage can have no report at all.
  * Failed counts requested vessels whose provider could not be queried, including deferred ones. */
 export async function collectFleetAis(mmsis: string[], { vesselFinderKey, fetcher = fetch, signal, now = Date.now() }: Options) {
-  const requested = new Set(mmsis.filter(mmsi => typeof mmsi === 'string' && /^[1-9]\d{8}$/.test(mmsi)));
+  const requested = fleetAisMmsis(mmsis);
   const latest = new Map<string, AisPosition>();
   const userAgent = 'SeaPilot/' + APP_VERSION;
   let failed = 0;

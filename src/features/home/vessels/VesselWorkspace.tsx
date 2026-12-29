@@ -17,9 +17,10 @@ import { buildTankLevels, tankPart } from './fuel/tankLocations';
 import { FuelButton } from './FuelButton';
 import { VesselWeather } from './weather/VesselWeather';
 import { BmsButtons, BmsPanel } from './weather/Bms';
-import { equipmentSection, type EquipmentData, type EquipmentSection } from './equipment/equipmentModel';
+import { equipmentLabel, equipmentSection, type EquipmentData, type EquipmentSection } from './equipment/equipmentModel';
 import { fetchEquipment, fetchWinchPositions } from './equipment/equipmentQueries';
 import { EquipmentPanel } from './equipment/EquipmentPanel';
+import { EquipmentTree } from './equipment/EquipmentTree';
 import { VesselPlansButton } from './plans/VesselPlansButton';
 import { partElement, planElements, type PlanElement } from './plans/planElements';
 import { useSfiCatalogue } from './equipment/useSfiCatalogue';
@@ -36,14 +37,16 @@ import { illustration, layers, registerLink, registers, tankActivities, type Act
 const VesselDeclaration = lazy(() => import('./incidents/VesselDeclaration'));
 const OnboardExercises = lazy(() => import('./crew/OnboardExercises'));
 const OnboardFuel = lazy(() => import('./fuel/OnboardFuel'));
+const VesselPlansPanel = lazy(() => import('./plans/VesselPlansDialog').then(module => ({ default: module.VesselPlansPanel })));
 const fillPercent = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 1 });
 const icons = { tanks: Fuel, pharmacy: Book, emergencyExercises: BookOpen, medicalLogbook: HeartPulse, procedures: FolderClosed,
   chemicals: Warehouse, certificates: FileText, lsa: LifeBuoy, crew: UserRound, winch: Wrench, machinery: Wrench };
-const sections = { activity: 'Activité', crew: 'Équipage', resources: 'Registres et matériel' };
+const sections = { activity: 'Activité', crew: 'Équipage', resources: 'Registres', equipment: 'Équipements', plans: 'Plans' };
 type Tab = keyof typeof sections;
 function tabForFilters(keys: Layer[]): Tab {
   if (!keys.length) return 'activity';
   if (keys.every(key => key === 'crew')) return 'crew';
+  if (keys.every(key => key === 'machinery')) return 'equipment';
   return keys.every(key => key === 'machinery' || key === 'winch' || registers.some(reg => reg === key)) ? 'resources' : 'activity';
 }
 type Selection = { activity: string } | { group: string[] } | { person: number } | { section: EquipmentSection; name?: string }
@@ -90,6 +93,8 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
   const [limit, setLimit] = useState(35);
   const [expanded, setExpanded] = useState<Category | null>();
   const [resourceFilter, setResourceFilter] = useState<ResourceFilter>();
+  const [folded, setFolded] = useState<string[]>([]);
+  const [returnTo, setReturnTo] = useState<string>();
   const [query, setQuery] = useState('');
   const [station] = useState(filters.available);
   const showPlans = station.includes('machinery') && !vessel.demoRegisterIds;
@@ -129,7 +134,9 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
   const [inventory, setInventory] = useState<{ vesselId: number; client: SupabaseClient; data: EquipmentData | null }>();
   const machinery = inventory?.vesselId === vessel.id && inventory.client === client ? inventory.data : undefined;
   const searchEquipment = !selection && !!query.trim() && visible('machinery');
-  const loadInventory = searchEquipment && !machinery;
+  const showTree = tab === 'equipment' && visible('machinery');
+  const needInventory = searchEquipment || (!selection && !query.trim() && showTree);
+  const loadInventory = needInventory && machinery === undefined;
   const sfiLabels = useSfiCatalogue(searchEquipment)?.labels;
   useEffect(() => {
     if (!loadInventory) return;
@@ -143,7 +150,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
     vessel.crew, station.filter(visible), modelNames, machinery ?? undefined, sfiLabels) : null;
   const visibleRegisters = search?.books ?? registers.filter(visible);
   const mapped: Layer[] = search ? station.filter(visible) : person ? ['crew'] : filters.selected.length || selected ? filters.selected
-    : tab === 'crew' ? ['crew'] : tab === 'resources' ? visibleRegisters : [];
+    : tab === 'crew' ? ['crew'] : showTree ? ['machinery'] : tab === 'resources' ? visibleRegisters : [];
   const grouped = selection && 'group' in selection ? selection.group : undefined;
   const rows = grouped ? activity.filter(item => grouped.includes(item.id)) : search?.results ?? activity;
   const markers = draft ? (editor.marker ? [editor.marker] : []) : chart && showFuel
@@ -165,6 +172,13 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
     setSelection(value);
     setClosed(false);
     if (scroll.current) scroll.current.scrollTop = 0;
+  }
+  function openEquipment(section: EquipmentSection, name: string) {
+    const part = modelNames.find(part => equipmentLabel(part) === name) ?? name;
+    inspect({ section, name: part });
+    const deck = chart?.modelNames.get(part);
+    const hit = deck && chart?.scene.locate({ deck, part });
+    if (hit) focus(hit);
   }
   function closeDraft() {
     editor.reset();
@@ -300,6 +314,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
     inspect();
     setExpanded(undefined);
     setResourceFilter(undefined);
+    setReturnTo(undefined);
     setLimit(35);
     setTab(tabForFilters(next));
     changeDeck('');
@@ -337,9 +352,6 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
         : draft.hit ? 'Cliquez sur la maquette pour déplacer le repère.' : 'Cliquez sur la maquette pour préciser le lieu.'}
     </div> : <div className="hv-actions">
       <ModuleFilters {...filters} available={station} onSelect={changeFilters} />
-      {showPlans && <VesselPlansButton client={client} vesselId={vessel.id} vesselName={vessel.name}
-        getElements={() => planElements(vessel.name, chart?.modelParts ?? new Map(), chart?.decks ?? [], tanks, lsa?.items ?? [])
-          .filter(item => item.section !== 'winch' || station.includes('winch'))} />}
       <BmsButtons name={vessel.name} selected={bmsZone} onOpen={bms => inspect({ bms })} />
       {fuel && <FuelButton vessel={vessel} fuel={fuel} disabled={showFuel} onClick={() => inspect({ fuel: true })} />}
     </div>}
@@ -390,7 +402,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
           <VesselDeclaration client={client} site={site} kind={draft.kind} plan={editor.plan} busy={editor.busy}
             setBusy={editor.setBusy} onCancel={closeDraft} onSaved={saved} />
         </Suspense> : <>
-        {selection ? <button className="hv-text hv-back" type="button" onClick={event => {
+        {selection ? <button className="hv-text hv-back" type="button" autoFocus={!!equipment} onClick={event => {
           if (bmsZone) {
             const toolbar = event.currentTarget.closest('.hv-workspace')?.querySelector('.hv-actions');
             (toolbar?.querySelector<HTMLButtonElement>('.hv-bms[aria-pressed=true]') ?? toolbar?.querySelector('button'))?.focus();
@@ -401,15 +413,22 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
             <label className="hv-search">
               <Search size={16} aria-hidden="true" />
               <input type="search" aria-label="Rechercher sur le navire" placeholder="Rechercher par mot-clé" value={query}
-                onChange={event => { setQuery(event.target.value); setLimit(35); if (scroll.current) scroll.current.scrollTop = 0; }} />
+                onChange={event => { setQuery(event.target.value); setReturnTo(undefined); setLimit(35); if (scroll.current) scroll.current.scrollTop = 0; }} />
             </label>
             {search ? <div className="hv-result" role="status">{search.total} résultat{search.total > 1 ? 's' : ''}</div>
               : <div className="hv-tabs" role="group" aria-label="Vue du navire">
-            {(Object.keys(sections) as Tab[]).map(key => <button key={key} type="button" aria-pressed={tab === key}
-              onClick={() => { setTab(key); setLimit(35); if (scroll.current) scroll.current.scrollTop = 0; }}>{sections[key]}</button>)}
+            {(Object.keys(sections) as Tab[]).filter(key => (key !== 'plans' || showPlans)
+              && (key !== 'equipment' || visible('machinery'))).map(key =>
+              <button key={key} type="button" aria-pressed={tab === key}
+                onClick={() => { setTab(key); setReturnTo(undefined); setLimit(35); if (scroll.current) scroll.current.scrollTop = 0; }}>{sections[key]}</button>)}
             </div>}
           </div>}
         <div className="hv-list" ref={scroll}>
+          {!selection && !search && showPlans && tab === 'plans' && <Suspense fallback={<p role="status">Lecture des plans…</p>}>
+            <VesselPlansPanel client={client} vesselId={vessel.id} vesselName={vessel.name}
+              elements={planElements(vessel.name, chart?.modelParts ?? new Map(), chart?.decks ?? [], tanks, lsa?.items ?? [])
+                .filter(item => item.section !== 'winch' || station.includes('winch'))} />
+          </Suspense>}
           {selection && 'part' in selection && <div className="hv-details">
             <small>Élément de la maquette</small>
             <h3>{selection.part.element_name}</h3>
@@ -451,7 +470,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
                     selected.crewAction!, selected.to)}>Ouvrir la fiche</button>
                 : <Link className="sp-button sp-button--primary" to={selected.to}>Ouvrir la fiche <ArrowUpRight size={16} /></Link>}</div>}
           </>}
-          {incomplete && (grouped || (!selection && (search || tab !== 'crew'))) &&
+          {incomplete && (grouped || (!selection && (search || tab === 'activity' || tab === 'resources' || showTree))) &&
             <p role="status">Certaines alertes sont indisponibles ou en cours de chargement.</p>}
           {(grouped || (!selection && (search || tab === 'activity'))) && <>
             {(lines === null || (lsa && !lsa.items)) && <p role="status">Certains emplacements sont indisponibles.</p>}
@@ -469,22 +488,27 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
               if (anchor) focus(anchor);
             }}><Users size={17} /><span><strong>{member.name}</strong><small>{member.functionLabel}</small></span></button>)}
           </>}
+          {!selection && !search && showTree && <>
+            {categories.has('machinery') && <ResourceRow {...resourceProps('machinery')}>
+              <strong>Alertes équipements</strong>
+            </ResourceRow>}
+            {machinery && <EquipmentTree data={machinery} modelNames={modelNames}
+              folded={folded} onFold={setFolded} returnTo={returnTo}
+              onOpen={id => { setReturnTo(id); openEquipment('machinery', id); }} />}
+          </>}
+          {loadInventory && <p role="status">Lecture des équipements…</p>}
+          {needInventory && machinery === null && <p role="alert">Inventaire des équipements indisponible.
+            <button type="button" className="hv-text" onClick={() => setInventory(undefined)}>Réessayer</button>
+          </p>}
           {!selection && (search || tab === 'resources') && <>
-            {loadInventory && <p role="status">{machinery === null
-              ? 'Codes SFI manuels indisponibles.' : 'Lecture des codes SFI…'}</p>}
             {search ? [...search.machinery].map(([id, { name, label, section, code }]) => {
-              return <button className="hv-row" type="button" key={id} onClick={() => {
-                inspect({ section, name });
-                const deck = chart?.modelNames.get(name);
-                const hit = deck && chart?.scene.locate({ deck, part: name });
-                if (hit) focus(hit);
-              }}><Wrench size={17} /><span>{label}{code && <small>
+              return <button className="hv-row" type="button" key={id} onClick={() => openEquipment(section, name)}>
+                <Wrench size={17} /><span>{label}{code && <small>
                 {code}{sfiLabels && ' · ' + (sfiLabels[code] ?? 'Code personnalisé')}
               </small>}</span></button>;
-            }) : (['machinery','winch'] as const).filter(visible).map(section =>
-              <ResourceRow key={section} {...resourceProps(section)}>
-                <button className="hv-row" type="button" onClick={() => inspect({ section })}><Wrench size={17} />{layers[section]}</button>
-              </ResourceRow>)}
+            }) : visible('winch') && <ResourceRow {...resourceProps('winch')}>
+              <button className="hv-row" type="button" onClick={() => inspect({ section: 'winch' })}><Wrench size={17} />{layers.winch}</button>
+            </ResourceRow>}
             {!search && visible('winch') && categories.has('liftingGear') && <ResourceRow {...resourceProps('liftingGear')}>
               <Link className="hv-row" to={registerLink('/modules/lifting/apparaux?vessel=' + vessel.id, vessel)}>
                 <Wrench size={17} />{categoryLabels.liftingGear}
@@ -498,7 +522,7 @@ export default function VesselWorkspace({ client, viewer, vessel, activity, init
                 <Link className={'hv-row layer-' + layer} to={registerUrl(layer, vessel)}><Icon size={17} />{layers[layer]}</Link>
               </ResourceRow>;
             })}
-            {!search && !visibleRegisters.length && !visible('machinery') && !visible('winch') && <p>Aucun registre pour cette sélection.</p>}
+            {!search && !visibleRegisters.length && !visible('winch') && <p>Aucun registre pour cette sélection.</p>}
           </>}
         </div>
         </>}

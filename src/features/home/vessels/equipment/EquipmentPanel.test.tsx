@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { previewSupabaseClient as demo } from '../../../preview/previewSupabaseClient';
 import { EquipmentPanel } from './EquipmentPanel';
+import { EquipmentTree } from './EquipmentTree';
 import { equipmentOptions, equipmentSection, type EquipmentData } from './equipmentModel';
 import { equipmentSfi } from './equipmentSfi';
 import { searchVessel } from '../searchVessel';
@@ -84,21 +85,20 @@ describe('Équipements du navire', () => {
     expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
     await user.clear(input());
     await user.type(input(), '721.001{Enter}');
-    const option = await screen.findByRole('option', { name: '721.001 · Circuit' });
-    expect(option).toHaveValue('Circuit');
-    expect(option.parentElement).toHaveAttribute('label', '72 · Refroidissement');
+    expect(await screen.findByText('72 · Refroidissement')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Circuit' })).toBeVisible();
     panel.unmount();
     expect((await fetchEquipment(demo, 5, 'machinery')).sfi).toEqual([]);
     renderPanel();
-    await screen.findByRole('option', { name: '721.001 · Circuit' });
+    await screen.findByText('72 · Refroidissement');
     expect(await screen.findByText('Pompes principales de refroidissement à eau de mer')).toBeVisible();
     await edit();
     expect(input()).toHaveValue('721.001');
     await user.clear(input());
     await user.type(input(), '813.001.003');
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
-    expect((await screen.findByRole('option', { name: '813.001.003 · Circuit' })).parentElement)
-      .toHaveAttribute('label', '81 · Sécurité et lutte contre l’incendie');
+    expect(await screen.findByText('81 · Sécurité et lutte contre l’incendie')).toBeVisible();
+    expect(screen.getByText('813.001.003')).toBeVisible();
     expect(screen.getByText('Code personnalisé')).toBeVisible();
     expect(screen.queryByText('Pompes incendie')).toBeNull();
     await edit();
@@ -128,8 +128,8 @@ describe('Équipements du navire', () => {
     expect(rpc).toHaveBeenLastCalledWith('home_set_equipment_sfi', {
       p_vessel_id: 4, p_equipment: 'Moteur principal', p_code: null, p_expected_code: '625',
     });
-    expect(screen.getByRole('combobox', { name: 'Équipement' })).toHaveValue('Moteur principal');
-    expect(screen.getByRole('option', { name: '601.001 · Moteur principal' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Moteur principal' })).toBeVisible();
+    expect(screen.getByText('601.001')).toBeVisible();
     expect(await screen.findByText('Moteur diesel principal complet')).toBeVisible();
     const stale = { rpc: vi.fn().mockResolvedValue({ data: null, error: { code: '40001' } }) } as unknown as SupabaseClient;
     await expect(saveEquipmentSfi(stale, 4, 'Moteur principal', '62', '625')).rejects.toThrow('a changé');
@@ -164,25 +164,36 @@ describe('Équipements du navire', () => {
     expect(equipmentSfi('Circuit')).toBeUndefined();
   });
 
-  it('trie par famille puis par code SFI sans changer la pièce sélectionnée ni son repère 3D', async () => {
+  it('trie les branches par famille SFI et les équipements par code puis numéro', () => {
+    const onOpen = vi.fn();
+    render(<EquipmentTree data={{ ...inventory, lines: [] }} folded={[]} onFold={vi.fn()} onOpen={onOpen}
+      modelNames={[...meshNames, 'Radar de navigation', 'Pompe d’assèchement n°10']} />);
+    expect(screen.getAllByRole('button', { expanded: true }).map(node => node.querySelector('span')?.textContent?.split(' · ')[0]))
+      .toEqual(['41', '60', '65', '80', 'À classer']);
+    const pumps = screen.getAllByRole('button', { name: /Pompe d’assèchement/ });
+    expect(pumps.map(node => node.querySelector('span')?.firstChild?.textContent))
+      .toEqual(['Pompe d’assèchement n°1', 'Pompe d’assèchement n°2', 'Pompe d’assèchement n°10']);
+    fireEvent.click(pumps[0]);
+    expect(onOpen).toHaveBeenCalledWith(meshNames[5]);
+    fireEvent.click(screen.getByRole('button', { name: 'Autre équipement…' }));
+    expect(onOpen).toHaveBeenLastCalledWith('');
+  });
+
+  it('affiche la fiche choisie avec son repère 3D ou permet de saisir un autre équipement', async () => {
     const { client } = fixture();
     const onLocate = vi.fn();
-    render(<EquipmentPanel client={client} section="machinery" vesselId={4} onLocate={onLocate}
+    const { rerender } = render(<EquipmentPanel client={client} section="machinery" vesselId={4} onLocate={onLocate}
       pickedName={meshNames[5]} modelNames={[...meshNames, 'Radar de navigation', 'Pompe d’assèchement n°10']} />);
-    const select = await screen.findByRole('combobox', { name: 'Équipement' }) as HTMLSelectElement;
-    expect(Array.from(select.querySelectorAll('optgroup'), group => group.label.split(' · ')[0]))
-      .toEqual(['41', '60', '65', '80', 'À classer']);
-    expect(Array.from(select.options, option => option.textContent).filter(label => label?.startsWith('803.001')))
-      .toEqual(['803.001 · Pompe d’assèchement n°1', '803.001 · Pompe d’assèchement n°2', '803.001 · Pompe d’assèchement n°10']);
-    expect(select).toHaveValue(meshNames[5]);
+    expect(await screen.findByRole('heading', { name: meshNames[5] })).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: 'Équipement' })).toBeNull();
     expect(await screen.findByText('Pompes de cale')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Localiser sur le navire' }));
     expect(onLocate).toHaveBeenCalledWith(meshNames[5]);
-    fireEvent.change(select, { target: { value: 'Circuit' } });
-    expect(screen.getByText('À classer')).toBeVisible();
+    rerender(<EquipmentPanel client={client} section="machinery" vesselId={4} pickedName="Circuit" />);
+    expect(await screen.findByText('À classer')).toBeVisible();
     expect(screen.queryByText('Pompes de cale')).toBeNull();
-    fireEvent.change(select, { target: { value: '' } });
-    expect(screen.getByLabelText('Nom ou repère de l’équipement')).toBeVisible();
+    rerender(<EquipmentPanel client={client} section="machinery" vesselId={4} pickedName="" />);
+    expect(await screen.findByLabelText('Nom ou repère de l’équipement')).toBeVisible();
   });
 
   it('conserve le lien du registre de démonstration et la position du treuil à la réouverture', async () => {
@@ -247,10 +258,9 @@ describe('Équipements du navire', () => {
 
   it('classe plusieurs fichiers sur le seul équipement sélectionné et garde les pièces valides', async () => {
     const { client, rpc } = fixture();
-    const { container } = render(<EquipmentPanel client={client} section="machinery" vesselId={4}
+    const { container, rerender } = render(<EquipmentPanel client={client} section="machinery" vesselId={4}
       pickedName={meshNames[2]} modelNames={meshNames} />);
-    const select = await screen.findByRole('combobox', { name: 'Équipement' });
-    expect(select).toHaveValue('Moteur principal');
+    expect(await screen.findByRole('heading', { name: 'Moteur principal' })).toBeVisible();
     fireEvent.change(screen.getByRole('combobox', { name: 'Classement' }), { target: { value: 'Manuel' } });
     const pdf = (name: string, content: string) => new File([content], name, { type: 'application/pdf' });
     fireEvent.change(container.querySelector('input[type="file"]')!, { target: {
@@ -263,7 +273,8 @@ describe('Équipements du navire', () => {
     expect(rpc).toHaveBeenLastCalledWith('home_add_equipment_file', expect.objectContaining({
       p_vessel_id: 4, p_equipment: 'Moteur principal', p_category: 'Manuel', p_name: 'usage.pdf',
     }));
-    fireEvent.change(select, { target: { value: 'Pompe d’assèchement n°1' } });
+    rerender(<EquipmentPanel client={client} section="machinery" vesselId={4} pickedName={meshNames[5]} modelNames={meshNames} />);
+    await screen.findByRole('heading', { name: meshNames[5] });
     await waitFor(() => expect(screen.queryByText('schema.pdf')).not.toBeInTheDocument());
     await expect(storeEquipmentFile(client, 4, 'machinery', 'Pompe', 'Photo', pdf('plan.pdf', '%PDF-1.7%'))).rejects.toThrow('image');
   });

@@ -7,8 +7,8 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
-.hv-plans { outline: none; }
-.hv-plans p, .hv-plan-list { margin: 0; }
+.hv-plans { container: hv-plans / inline-size; outline: none; }
+.hv-plans p, .hv-plans h3, .hv-plan-list { margin: 0; }
 .hv-plans label { font-weight: 600; gap: var(--sp-space-1); }
 .hv-plans small, .hv-plan-summary { color: var(--sp-muted); font-size: .8rem; }
 .hv-plans [role="alert"] { color: var(--sp-danger); }
@@ -101,7 +101,7 @@
 .hv-plan-diagram:hover { text-decoration: underline; }
 .hv-plan-diagram svg { flex: none; }
 .hv-schematic-form .hv-plan-actions { justify-content: flex-end; }
-@media (max-width: 650px) {
+@container hv-plans (max-width: 650px) {
   .hv-plan-search { grid-template-columns: minmax(0, 1fr); }
   .hv-plan-actions, .hv-plan-actions .sp-button { flex: 1 1 auto; }
   .hv-plan-actions .sp-button { padding-inline: var(--sp-space-2); }
