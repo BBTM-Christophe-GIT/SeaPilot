@@ -1,6 +1,7 @@
 import { PLANNING_ASSIGNMENT_NOTE_SOURCE, type PlanningOverview, type PlanningPerson } from './planningQueries';
 import { getAllPlanningCrewEvents, normalizePlanningText } from './planningModel';
 import { planningEventFunctionOnDate } from './planningFunctions';
+import { isPlanningDate } from './planningDates';
 import { formatCrewName } from './planningCrewPreferences';
 
 export type PlanningCrewListFormat = 'xlsx' | 'pdf' | 'csv';
@@ -212,7 +213,7 @@ function personMissingCrewListData(person: PlanningPerson, birthCountry: string)
 export function buildPlanningCrewList(overview: PlanningCrewListOverview, input: PlanningCrewListInput): PlanningCrewListDocument {
   const vessel = overview.vessels.find((item) => item.id === input.vesselId);
   if (!vessel) throw new Error('Sélectionnez un navire valide.');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new Error('Sélectionnez une date valide.');
+  if (!isPlanningDate(input.date)) throw new Error('Sélectionnez une date valide.');
 
   const assignments = crewListCandidates(overview, input.vesselId, input.date)
     .filter((assignment) => !input.watchGroup || assignment.watchGroup === input.watchGroup);

@@ -1,6 +1,6 @@
 # SeaPilot — architecture et audit du module Planning
 
-Dernière mise à jour le 21 décembre 2026
+Dernière mise à jour le 29 décembre 2026
 Périmètre audité : route `/modules/planning`, composants React, accès Supabase, migrations SQL, RLS, rôles, tests et rendu responsive.
 
 ## 1. Synthèse
@@ -10,6 +10,12 @@ Le Planning SeaPilot est un cockpit React/Vite connecté aux données réelles S
 Le socle existant est fonctionnel pour consulter et corriger le planning : vues Jour/Semaine/Deux semaines/Mois/An, filtres métier, zoom, plein écran, création, modification, duplication, glisser-déposer, changement de navire, redimensionnement, formulaires rapide/complet, export CSV, alertes documentaires et audit des écritures. Les mutations simples mettent à jour l’instantané React sans recharger l’ensemble du Planning et restaurent la valeur précédente si Supabase refuse l’écriture. P0.4 sépare désormais préparation, validation, publication, administration et lecture dans une matrice d’actions appliquée à la fois par React, les RPC et les politiques RLS.
 
 Le premier lot P0 du 13 juillet 2026 a ajouté le moteur central de contrôle des affectations, ses niveaux configurables et le centre de conflits. Le lot de publication qui suit ajoute un workflow administrateur Soumettre → Valider → Publier, un verrou PostgreSQL couvrant les quatre sources d’événements existantes et un instantané immuable à chaque version publiée. Les règles utilisent les données Planning et RH existantes ; aucune donnée fictive et aucune table d’événements concurrente n’ont été créées.
+
+### Échéances des certificats et documents RH
+
+Quand une date d’échéance est invalide, le Planning reste accessible. Les volets **Certificats** et **Alertes** affichent la valeur d’origine avec la mention **Date à vérifier**. Le Planning exclut cette date des calculs de délai et des compteurs à 7, 14 et 30 jours. Vérifier la date sur le document et la corriger dans sa fiche d’origine.
+
+La version 3.172.2 contrôle les dates civiles du calendrier et des certificats avant l’enregistrement. L’année comporte quatre chiffres, de 0001 à 9999. Une échéance ne peut pas précéder l’émission. Appliquer `20261229090658_planning_certificate_follow_up_dates.sql` après la migration du suivi disciplinaire. Les contraintes PostgreSQL s’appliquent aux nouvelles écritures et préservent les anciennes lignes en lecture. Les tests de `supabase/tests/planning_certificate_follow_up_dates_test.sql` utilisent des tables temporaires.
 
 ### Réembauches et bordées
 

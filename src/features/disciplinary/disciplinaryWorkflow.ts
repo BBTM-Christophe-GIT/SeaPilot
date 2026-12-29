@@ -3,11 +3,13 @@ import type { DisciplinaryCase, DisciplinaryLetter } from './disciplinaryModel';
 
 export interface Reviewer { id: string; name: string; function: string; personId: number | null }
 export interface WorkflowEvent { id: string; actor_name: string; kind: string; detail: Record<string, string>; created_at: string }
+export type FollowUp = { step: string; date: string; note: string; draft_id?: string };
 export interface ValidatedLetter { id: string; letter: DisciplinaryLetter; validated_at: string }
 export interface CaseHistory { letters: ValidatedLetter[]; events: WorkflowEvent[] }
 export const EMPTY_CASE_HISTORY: CaseHistory = { letters: [], events: [] };
 export const STATUS_LABELS = { draft: 'Brouillon', in_review: 'Brouillon', validated: 'Validé' };
 export const PROCEDURE_STEPS: Record<string, string> = {
+  note: 'Note de suivi',
   facts: 'Faits constatés', summons_sent: 'Convocation envoyée', interview: 'Entretien réalisé',
   notification_sent: 'Sanction notifiée', sanction_started: 'Début de la sanction', sanction_ended: 'Fin de la sanction', closed: 'Dossier clôturé',
 };

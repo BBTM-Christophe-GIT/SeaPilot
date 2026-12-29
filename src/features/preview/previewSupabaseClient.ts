@@ -25,7 +25,7 @@ import { FLEET_CERTIFICATE_CATEGORY_CATALOG } from '../fleetCertificates/fleetCe
 import { parseProjectLocationPlan } from '../projects/projectLocation';
 import { DEFAULT_PROJECT_DOCUMENT_CATEGORIES, validateProjectDocumentCategories } from '../projects/projectDocumentCategories';
 import { fleetCatalogName } from '../fleet/fleetDisplay';
-import { configurePerformancePreviewAssets, performancePreviewRpc, performancePreviewTable, previewHomeRegisterIds, resolvePerformancePreviewDashboardLinks } from './previewProcessPerformanceFixtures';
+import { configurePerformancePreviewAssets, performancePreviewRpc, performancePreviewTable, previewDprReadings, previewHomeRegisterIds, resolvePerformancePreviewDashboardLinks } from './previewProcessPerformanceFixtures';
 import { createEmploymentContractPreview } from './employmentContractPreview';
 import { createQhseEventsPreview } from './qhseEventsPreview';
 import { previewWorkingTimeRpc } from './workingTimePreview';
@@ -1976,9 +1976,12 @@ const PREVIEW_ROWS: Record<string, unknown[]> = {
 configurePerformancePreviewAssets(() => previewRows('vessels'));
 for (const vessel of previewRows('vessels')) vessel.weather_matrix = Number(vessel.id) === 1 ? cloneVesselWeatherMatrix(GOURY_WEATHER_MATRIX) : null;
 
-function createPreviewQuery(result: PreviewResult, readOnly = false): object {
+function createPreviewQuery(result: PreviewResult, readOnly = false, table?: string): object {
   const query: object = new Proxy({}, {
     get(_target, property) {
+      if (table === 'dpr_reports' && property === 'select') {
+        return (columns = '') => columns.includes('metrics:dpr_daily_metrics') ? previewDprReadings(previewRows) : query;
+      }
       if (readOnly && ['insert', 'update', 'delete', 'upsert'].includes(String(property))) {
         return () => createPreviewQuery({ data: null, error: PREVIEW_WRITE_ERROR });
       }
@@ -4322,7 +4325,7 @@ export const previewSupabaseClient = {
     : table === 'fleet_certificate_categories' ? previewFleetCertificateCategoryTable()
     : table === 'planning_operations_view' ? previewPlanningOperationsQuery()
     : table === 'vessels' ? createPreviewVesselQuery() : table === 'planning_projects' ? previewPlanningProjectsQuery() : table in PREVIEW_ROWS
-    ? createPreviewQuery({ data: visiblePreviewRows(table), error: null }, table === 'useful_links' || table === 'useful_link_categories')
+    ? createPreviewQuery({ data: visiblePreviewRows(table), error: null }, table === 'useful_links' || table === 'useful_link_categories', table)
     : createPreviewQuery({ data: null, error: PREVIEW_WRITE_ERROR })),
   rpc: (functionName: string, args?: Record<string, unknown>) => previewRpc(functionName, args),
   auth: {

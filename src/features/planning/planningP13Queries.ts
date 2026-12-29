@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { throwPlanningDataError } from './planningErrors';
+import { isPlanningDate } from './planningDates';
 import { fetchPlanningP12Data } from './planningP12Queries';
 import type {
   PlanningDependencyEntityKind,
@@ -158,7 +159,7 @@ export function mapPlanningNotifications(rows: NotificationRow[]): PlanningNotif
 export async function filterPlanningWorkingTimeNotifications(client: SupabaseClient, rows: NotificationRow[]): Promise<NotificationRow[]> {
   const dated = rows.filter((row) => row.notification_type === 'working_time_non_compliance' && row.person_id !== null)
     .map((row) => ({ row, day: row.due_on || row.created_at.slice(0, 10) }))
-    .filter(({ day }) => /^\d{4}-\d{2}-\d{2}$/.test(day));
+    .filter(({ day }) => isPlanningDate(day));
   if (!dated.length) return rows.filter((row) => row.notification_type !== 'working_time_non_compliance');
   const dates = dated.map(({ day }) => day).sort();
   const start = dates[0]; const end = dates.at(-1)!;
@@ -249,7 +250,7 @@ export function savePlanningWorkRestPolicy(client: SupabaseClient, input: SavePl
   if (!/^\d{2}:\d{2}$/.test(input.nightStartsAt) || !/^\d{2}:\d{2}$/.test(input.nightEndsAt)) {
     throw new Error('La fenêtre de nuit doit utiliser le format HH:mm.');
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.effectiveFrom) || (input.effectiveTo && input.effectiveTo < input.effectiveFrom)) {
+  if (!isPlanningDate(input.effectiveFrom) || (input.effectiveTo && (!isPlanningDate(input.effectiveTo) || input.effectiveTo < input.effectiveFrom))) {
     throw new Error('La période d’application de la politique est incohérente.');
   }
   if (input.scope === 'vessel') planningEntityId(input.vesselId, 'Le navire');
@@ -312,7 +313,7 @@ export function markPlanningNotificationRead(client: SupabaseClient, notificatio
 }
 
 export async function refreshPlanningNotifications(client: SupabaseClient, referenceDate: string): Promise<number> {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(referenceDate)) throw new Error('La date de référence est invalide.');
+  if (!isPlanningDate(referenceDate)) throw new Error('La date de référence est invalide.');
   const parameters = { p_reference_date: referenceDate };
   const [planningCount, workingTimeCount] = await Promise.all([
     callRpc<number>(client, 'refresh-planning-notifications', 'Impossible d’actualiser les notifications.', 'refresh_planning_notifications', parameters),

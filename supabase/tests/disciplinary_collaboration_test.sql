@@ -9,6 +9,7 @@ declare
  form jsonb:='{"employeeName":"Fixture COLLABORATION","address":"Adresse de test","fault":"simple","sanction":"avertissement","reason":"vol","maritime":true,"captainMandate":false,"summonsDelivery":"registered","interviewOutcome":"held","municipalityAddress":"Mairie de test","dismissalSummonsConfirmed":true,"facts":"Faits datés","evidence":"Témoin","rules":"Consigne","factsOn":"2026-09-15","knownOn":"2026-09-15"}';
  letter jsonb; summons jsonb; invalid_drafts jsonb;
  pair_id uuid:=gen_random_uuid(); pair jsonb;
+ saved_event uuid; follow_up jsonb; invalid_follow_up jsonb; event_count bigint;
 begin
  select id into strict company from public.companies where code='bbtm';
  foreach actor in array array[emitter,administrator,outsider] loop
@@ -61,6 +62,39 @@ begin
    (select count(*)=2 and count(distinct l.letter->>'kind')=2 from public.disciplinary_validated_letters l where l.case_id=pair_id),
    'The two final letters were not kept separately';
 
+ -- A draft and the optional note about a previous save are written atomically.
+ select e.id into strict saved_event from public.disciplinary_events e
+ where e.case_id=target_case_id and e.kind='save' order by e.created_at desc limit 1;
+ follow_up:=jsonb_build_object('step','note','date','2026-09-15','note','Note du brouillon','draft_id',saved_event);
+ select count(*) into event_count from public.disciplinary_events where case_id=target_case_id;
+ c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,
+   jsonb_build_object('data',form,'letter',null,'follow_up',follow_up));
+ assert (select count(*)=event_count+2 from public.disciplinary_events where case_id=target_case_id), 'Missing or duplicate save/follow-up';
+ assert (select count(*)=1 from public.disciplinary_events e where e.case_id=target_case_id
+   and e.kind='procedure' and e.actor_id=emitter and e.detail=follow_up), 'Linked note lost or changed';
+ assert exists(select 1 from public.disciplinary_events e where e.id=saved_event and e.detail='{}'::jsonb), 'Previous event altered';
+ foreach invalid_follow_up in array array[
+   'null'::jsonb, '[]'::jsonb, follow_up - 'note', follow_up || '{"note":123}', follow_up || jsonb_build_object('note',E' \n\t'),
+   follow_up || jsonb_build_object('note',repeat('x',5001)), follow_up || '{"step":"facts"}',
+   follow_up || '{"draft_id":"invalid"}', follow_up || '{"draft_id":null}',
+   follow_up || jsonb_build_object('draft_id',(select id from public.disciplinary_events where case_id=pair_id and kind='create')),
+   follow_up || jsonb_build_object('draft_id',(select id from public.disciplinary_events where case_id=target_case_id and kind='procedure'))
+ ] loop
+   begin
+     perform public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,
+       jsonb_build_object('data',form || '{"facts":"Must roll back"}','follow_up',invalid_follow_up));
+     raise exception 'Invalid follow-up accepted';
+   exception when check_violation then null; end;
+ end loop;
+ assert (select count(*)=event_count+2 from public.disciplinary_events where case_id=target_case_id), 'Failed follow-up left a save event';
+ assert (select data=form and updated_at=(c->>'updated_at')::timestamptz from public.disciplinary_cases where id=target_case_id),
+   'Failed follow-up changed the draft';
+ c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,
+   jsonb_build_object('data',form,'letter',c->'letter','follow_up','{"step":"note","date":"2026-09-16","note":"Avec le brouillon"}'::jsonb));
+ assert exists(select 1 from public.disciplinary_events n join public.disciplinary_events d on d.id::text=n.detail->>'draft_id'
+   where n.case_id=target_case_id and n.kind='procedure' and n.detail->>'note'='Avec le brouillon'
+     and d.case_id=n.case_id and d.kind='save' and d.id<>saved_event), 'Note not linked to its own save';
+
  begin
    perform public.disciplinary_mutate('create',assigned_case_id,null,jsonb_build_object('company_id',company,'person_id',person,
      'data',form,'issuer_id',administrator,'letter_drafts',jsonb_build_object('convocation',summons)));
@@ -104,6 +138,11 @@ begin
  perform set_config('request.jwt.claim.sub',administrator::text,true);
  execute 'set local role authenticated';
  assert (select count(*)=1 from public.disciplinary_bell_notifications() n where n.case_id=assigned_case_id), 'Missing initial assignment';
+ follow_up:=jsonb_build_object('step','note','date','2026-09-16','note','Suivi administratif',
+   'draft_id',(select id from public.disciplinary_events where case_id=target_case_id and kind='create'));
+ perform public.disciplinary_mutate('procedure',target_case_id,null,follow_up);
+ assert exists(select 1 from public.disciplinary_events e where e.case_id=target_case_id and e.kind='procedure'
+   and e.actor_id=administrator and e.detail=follow_up), 'Admin note on original draft lost';
  begin update public.disciplinary_cases set letter='{}' where id=target_case_id; raise exception 'Direct write bypassed RPC'; exception when insufficient_privilege then null; end;
  begin update public.disciplinary_notifications n set title='tampered' where n.case_id=assigned_case_id; raise exception 'Notification mutable'; exception when insufficient_privilege then null; end;
  begin
@@ -170,7 +209,11 @@ begin
  insert into public.disciplinary_documents(case_id,file_name,drive_path,document_date,kind) values(target_case_id,'piece.pdf','fixture/piece.pdf',current_date,'attachment');
  begin insert into public.disciplinary_documents(case_id,file_name,drive_path,document_date,kind,letter_snapshot) values(target_case_id,'altered.docx','fixture/altered.docx',current_date,'letter',letter); raise exception 'Altered archive allowed'; exception when check_violation then null; end;
  perform public.disciplinary_mutate('procedure',target_case_id,null,'{"step":"notification_sent","date":"2026-09-15","note":"Remise de test"}');
- assert exists(select 1 from public.disciplinary_events e where e.case_id=target_case_id and kind='procedure'), 'Postvalidation follow-up denied';
+ assert exists(select 1 from public.disciplinary_events e where e.case_id=target_case_id and kind='procedure'
+   and e.detail->>'step'='notification_sent'), 'Postvalidation follow-up denied';
+ perform public.disciplinary_mutate('procedure',target_case_id,null,'{"step":"note","date":"2026-09-16","note":"Note du dossier"}');
+ assert exists(select 1 from public.disciplinary_events e where e.case_id=target_case_id and e.kind='procedure'
+   and e.detail='{"step":"note","date":"2026-09-16","note":"Note du dossier"}'::jsonb), 'Standalone note lost';
  assert (select count(*)=1 from public.disciplinary_validated_letters l where l.case_id=target_case_id), 'Validated history not stored';
  begin update public.disciplinary_validated_letters l set letter='{}' where l.case_id=target_case_id; raise exception 'Validated history mutable'; exception when insufficient_privilege then null; end;
  c:=public.disciplinary_start_letter(target_case_id,(c->>'updated_at')::timestamptz);

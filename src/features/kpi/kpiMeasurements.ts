@@ -5,6 +5,7 @@ import { fetchHrVisibilityRules, getHrFunctionVisibilityKey, normalizeHrFunction
 import type { RoleKey } from '../permissions/roles';
 import { fetchQhseReportSnapshot, type QhseReportSnapshot } from './qhseReportData';
 import { buildKpiIndicatorValues } from './kpiIndicatorValues';
+import { fetchKpiDprMeasurements } from './kpiDprMeasurements';
 
 export async function authorizedBrevet(client: SupabaseClient, snapshot: QhseReportSnapshot, roles: RoleKey[]) {
   if (snapshot.hrVisibilityRules === null) throw new Error('Droits RH indisponibles.');
@@ -21,6 +22,9 @@ export async function authorizedBrevet(client: SupabaseClient, snapshot: QhseRep
 // The home chart already has the technical criteria. Read other sources only when a configured target needs them.
 export async function fetchAdditionalMeasurements(client: SupabaseClient, ids: string[], roles: RoleKey[],
   hasHr: boolean, cutoffDate: string, vesselId: number | null) {
+  if (ids.length && ids.every(id => id === 'environment.fuel' || id === 'operations.calls')) {
+    return fetchKpiDprMeasurements(client, ids, cutoffDate, vesselId);
+  }
   const includeHr = hasHr && canViewCompanyPerformance(roles) && ids.some((id) => /^(hr|brevet|training)\./.test(id));
   const year = Number(cutoffDate.slice(0, 4));
   const seed = await fetchActionPlanData(client);

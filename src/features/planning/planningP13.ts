@@ -1,4 +1,5 @@
 import { addPlanningDays, daysBetween, normalizePlanningText, rangesOverlap } from './planningModel';
+import { isPlanningDate } from './planningDates';
 import type { PlanningOverview, PlanningPerson } from './planningQueries';
 import type { PlanningAbsenceRecord, PlanningConflictCaseRecord, PlanningP12Data } from './planningP12';
 
@@ -395,7 +396,6 @@ function activeConflict(conflictCase: PlanningConflictCaseRecord): boolean {
 }
 
 function expiringWithin(date: string, referenceDate: string, days: number): boolean {
-  if (!date) return false;
   const delta = daysBetween(referenceDate, date);
   return delta >= 0 && delta <= days;
 }
@@ -439,7 +439,7 @@ export function buildPlanningP13Dashboard(
   const certificateDates = [
     ...overview.certificates.map((certificate) => certificate.expiresOn),
     ...overview.hrDocuments.map((document) => document.expiresOn),
-  ].filter(Boolean);
+  ].filter(isPlanningDate);
   const operatingVessels = new Set(overview.projects.filter((project) => project.eventType === 'operation'
     && rangesOverlap(project.startsOn, project.endsOn, referenceDate, referenceDate)
     && !normalizePlanningText(project.status).includes('ANNU')).flatMap((project) => [project.primaryVesselId, project.secondaryVesselId]).filter(Boolean));

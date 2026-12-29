@@ -17,6 +17,7 @@
 .is-radial-axis .performance-radar-axis-label[data-side="right"]{justify-items:start;text-align:left}
 .is-radial-axis .performance-radar-axis-label strong{-webkit-line-clamp:var(--radar-label-lines)}
 .is-radial-axis .performance-radar-axis-label>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.is-radial-axis .performance-radar-axis-label.is-reading>span{white-space:normal;overflow-wrap:anywhere;line-height:1.15}
 @media(pointer:coarse){.performance-radar-axis-label:is(button){min-height:44px}}
 .performance-radar-graphic .is-danger{--radar-axis-color:var(--sp-danger)}.performance-radar-graphic .is-warning{--radar-axis-color:var(--sp-warning)}.performance-radar-graphic .is-success{--radar-axis-color:var(--sp-success)}.performance-radar-graphic .is-unknown{--radar-axis-color:var(--sp-muted)}
 .performance-radar-point:is(.is-danger,.is-warning,.is-success,.is-unknown){stroke:var(--radar-axis-color);fill:var(--radar-axis-color)}.performance-radar-graphic .performance-radar-axis-label:is(.is-danger,.is-warning,.is-success,.is-unknown),.performance-radar-graphic .performance-radar-axis-label:is(.is-danger,.is-warning,.is-success,.is-unknown)>span{color:var(--radar-axis-color)}

@@ -7,7 +7,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type C
 import billedIcon from './assets/icone_a_facturer.svg';
 import plannedIcon from './assets/icone_a_planifier.svg';
 import validIcon from './assets/icone_valide.svg';
-import { addPlanningDays, daysBetween, formatPlanningDate, todayPlanningDate } from './planningDates';
+import { addPlanningDays, daysBetween, formatPlanningDate, isPlanningDate, todayPlanningDate } from './planningDates';
 import {
   dateGridPlacement,
   planningExpiredDocumentsForDate,
@@ -93,7 +93,7 @@ const EMPTY_AUDITS: readonly PlanningAudit[] = [];
 function expiredDocumentsLabel(documents: readonly PlanningHrDocumentRecord[]): string {
   const prefix = documents.length > 1 ? `${documents.length} documents échus` : 'Document échu';
   return `${prefix} : ${documents.map((document) => (
-    `${document.title}${document.expiresOn ? ` depuis le ${formatPlanningDate(document.expiresOn)}` : ''}`
+    `${document.title}${isPlanningDate(document.expiresOn) ? ` depuis le ${formatPlanningDate(document.expiresOn)}` : ''}`
   )).join(' ; ')}`;
 }
 

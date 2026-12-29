@@ -21,6 +21,11 @@ describe('planning civil dates', () => {
     expect(isPlanningDate('07/07/2026')).toBe(false);
   });
 
+  it.each(['0000-11-18', '20232-11-18', '2026-02-29', '2026-04-31'])('rejects invalid civil date %s with or without a time', (value) => {
+    expect(isPlanningDate(value)).toBe(false);
+    expect(isPlanningLocalDateTime(`${value}T10:00`)).toBe(false);
+  });
+
   it('represents an event passing midnight as two inclusive civil dates', () => {
     expect(daysBetween('2026-10-24', '2026-10-25')).toBe(1);
     expect(inclusivePlanningDayCount('2026-10-24', '2026-10-25')).toBe(2);

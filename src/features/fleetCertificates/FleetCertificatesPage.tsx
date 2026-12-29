@@ -18,7 +18,7 @@ import {
   buildFleetCertificateFileName, createFleetCertificateDocument, createFleetCertificateLine, deleteFleetCertificateDocuments,
   fetchFleetCertificateDocumentNames, fetchFleetCertificates, fetchFleetCertificateVersions,
   FleetCertificateRenewalReceiptError, FLEET_CERTIFICATE_VERSION_LABELS,
-  getDefaultFleetCertificateExpiryDate,
+  getDefaultFleetCertificateExpiryDate, isCertificateDate,
   getEffectiveFleetCertificateStatus, loadFleetCertificatePreview, submitFleetCertificateRenewal,
   normalizeFleetCertificateDocumentName, prepareFleetCertificateDownload, updateFleetCertificateDocumentMetadata,
   type CreateFleetCertificateDocumentInput, type FleetCertificateRecord, type FleetCertificateVersion,
@@ -92,6 +92,7 @@ function canManage(roles: RoleKey[]): boolean {
 
 function formatDate(value: string): string {
   if (!value) return 'Non renseignée';
+  if (!isCertificateDate(value.slice(0, 10))) return `${value} · Date à corriger`;
   return new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(`${value.slice(0, 10)}T12:00:00`));
 }
 
@@ -271,6 +272,38 @@ function FindingCommentForm({ finding, onClose, onSave, onUpload }: {
   </AppDialog>;
 }
 
+function CertificateDateFields({ issuedOn, expiresOn, setIssuedOn, setExpiresOn, mode }: {
+  issuedOn: string; expiresOn: string;
+  setIssuedOn: (date: string) => void; setExpiresOn: (date: string) => void;
+  mode: 'line' | 'document' | 'renewal' | 'edit';
+}) {
+  const invalidIssue = Boolean(issuedOn && !isCertificateDate(issuedOn));
+  const invalidExpiry = Boolean(expiresOn && !isCertificateDate(expiresOn));
+  const inverted = Boolean(!invalidIssue && !invalidExpiry && issuedOn && expiresOn && expiresOn < issuedOn);
+  const expiryLabel = mode === 'renewal' ? 'Nouvelle échéance (facultative)' : 'Date d’échéance (facultative)';
+  return <>
+    <div className="fcx-form-grid">
+      <label>Date d’émission{mode === 'line' ? ' (facultative)' : ''}
+        <input name="issued" type="date" min="0001-01-01" max="9999-12-31" required={mode === 'document' || mode === 'renewal'}
+          value={issuedOn} aria-invalid={invalidIssue} onChange={(event) => {
+            const date = event.target.value;
+            setIssuedOn(date);
+            if (mode !== 'edit') setExpiresOn(getDefaultFleetCertificateExpiryDate(date));
+          }} />
+      </label>
+      <label>{expiryLabel}
+        <input aria-label={expiryLabel} name="expires" type="date" max="9999-12-31"
+          min={issuedOn && !invalidIssue ? issuedOn : '0001-01-01'} value={expiresOn}
+          aria-invalid={invalidExpiry || inverted} onChange={(event) => setExpiresOn(event.target.value)} />
+        {mode === 'edit' && <small className="fcx-field-help">Laissez vide pour une validité illimitée.</small>}
+      </label>
+    </div>
+    {invalidIssue && <p className="fcx-form-error" role="alert">Corrigez la date d’émission « {issuedOn} ». Saisissez une date valide avec une année à quatre chiffres.</p>}
+    {invalidExpiry && <p className="fcx-form-error" role="alert">Corrigez la date d’échéance « {expiresOn} ». Saisissez une date valide avec une année à quatre chiffres.</p>}
+    {inverted && <p className="fcx-form-error" role="alert">La date d’échéance ne peut pas être antérieure à la date d’émission.</p>}
+  </>;
+}
+
 function DocumentForm({ certificates, documentNames, vessels, catalog, initialVesselId, initialCategoryKey, onClose, onSave }: DocumentFormCatalogProps & {
   initialVesselId?: number | null;
   initialCategoryKey?: string;
@@ -328,7 +361,7 @@ function DocumentForm({ certificates, documentNames, vessels, catalog, initialVe
       </select></label>
     </div>
     <label>Nom du document<input aria-label="Nom du document" list="fleet-certificate-document-names" name="title" onChange={(event) => setDocumentTitle(event.target.value)} placeholder="Ex. Certificat de Franc-Bord" required value={documentTitle} /><datalist id="fleet-certificate-document-names">{suggestedNames.map((name) => <option key={name} value={name} />)}</datalist><small className="fcx-field-help">Choisissez un nom existant ou saisissez-en un nouveau.</small></label>
-    <div className="fcx-form-grid"><label>Date d’émission{hasFile ? '' : ' (facultative)'}<input name="issued" onChange={(event) => { const value = event.target.value; setIssuedOn(value); setExpiresOn(getDefaultFleetCertificateExpiryDate(value)); }} required={hasFile} type="date" value={issuedOn} /></label><label>Date d’échéance (facultative)<input aria-label="Date d’échéance (facultative)" min={issuedOn || undefined} name="expires" onChange={(event) => setExpiresOn(event.target.value)} type="date" value={expiresOn} /></label></div>
+    <CertificateDateFields mode={hasFile ? 'document' : 'line'} issuedOn={issuedOn} expiresOn={expiresOn} setIssuedOn={setIssuedOn} setExpiresOn={setExpiresOn} />
     {finalFileName && <p className="fcx-file-name-preview"><FileText size={16} /><span>Nom final du fichier<strong>{finalFileName}</strong></span></p>}
     <label className="fcx-drop"><UploadCloud size={22} /><span>Pièce jointe facultative · PDF, image ou Excel · 50 Mo maximum</span><input accept=".pdf,.png,.jpg,.jpeg,.xlsx" aria-label="Pièce jointe facultative" name="file" onChange={(event) => setSelectedFile(event.target.files?.[0] || null)} type="file" /></label>
     <p className="fcx-field-help">Sans pièce jointe, une ligne « Manquant » sera créée et le fichier pourra être ajouté plus tard.</p>
@@ -362,7 +395,7 @@ function RenewalForm({ certificate, onClose, onSave }: { certificate: FleetCerti
   const firstDocument = !certificate.storagePath;
   return <Modal title={firstDocument ? 'Ajouter le document' : 'Renouveler le certificat'} onClose={onClose}><form className="fcx-form" onSubmit={submit}>
     <p className="fcx-form-context"><RefreshCw size={16} /> {certificate.vesselName} · {certificate.documentTitle}</p>
-    <div className="fcx-form-grid"><label>Date d’émission<input name="issued" onChange={(event) => { const value = event.target.value; setIssuedOn(value); setExpiresOn(getDefaultFleetCertificateExpiryDate(value)); }} required type="date" value={issuedOn} /></label><label>Nouvelle échéance (facultative)<input aria-label="Nouvelle échéance (facultative)" min={issuedOn || undefined} name="expires" onChange={(event) => setExpiresOn(event.target.value)} type="date" value={expiresOn} /></label></div>
+    <CertificateDateFields mode="renewal" issuedOn={issuedOn} expiresOn={expiresOn} setIssuedOn={setIssuedOn} setExpiresOn={setExpiresOn} />
     {finalFileName && <p className="fcx-file-name-preview"><FileText size={16} /><span>Nom final du fichier<strong>{finalFileName}</strong></span></p>}
     <label>Note de renouvellement<textarea name="notes" rows={3} /></label>
     <label className="fcx-drop"><UploadCloud size={22} /><span>Nouveau certificat signé</span><input accept=".pdf,.png,.jpg,.jpeg,.xlsx" aria-required="true" name="file" onChange={(event) => { const file = event.target.files?.[0] || null; setSelectedFile(file); setFileName(file?.name || 'document.pdf'); }} type="file" /></label>
@@ -443,10 +476,7 @@ function DocumentMetadataForm({ certificate, certificates, documentNames, vessel
       </select>
       <small className="fcx-field-help">Ce prestataire sera présélectionné pour les prochaines visites du document.</small>
     </label>
-    <div className="fcx-form-grid">
-      <label>Date d’émission<input onChange={(event) => setIssuedOn(event.target.value)} type="date" value={issuedOn} /></label>
-      <label>Date d’échéance (facultative)<input aria-label="Date d’échéance (facultative)" min={issuedOn || undefined} onChange={(event) => setExpiresOn(event.target.value)} type="date" value={expiresOn} /><small className="fcx-field-help">Laissez vide pour une validité illimitée.</small></label>
-    </div>
+    <CertificateDateFields mode="edit" issuedOn={issuedOn} expiresOn={expiresOn} setIssuedOn={setIssuedOn} setExpiresOn={setExpiresOn} />
     {formError ? <p className="fcx-form-error" role="alert">{formError}</p> : null}
     <footer><button disabled={saving} onClick={onClose} type="button">Annuler</button><button className="fcx-primary" disabled={saving || !selectedCategory} type="submit"><Save size={16} /> {saving ? 'Enregistrement…' : 'Enregistrer'}</button></footer>
   </form></Modal>;

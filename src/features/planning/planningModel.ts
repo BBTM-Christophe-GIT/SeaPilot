@@ -18,6 +18,7 @@ import {
   addPlanningDays,
   daysBetween,
   formatPlanningDate,
+  isPlanningDate,
   isoDate,
   parsePlanningDate,
   planningWeekNumber,
@@ -156,7 +157,7 @@ export interface PlanningAlert {
   title: string;
   subtitle: string;
   date: string;
-  days: number;
+  days: number | null;
   statusLabel: string;
   tone: 'danger' | 'warning';
   vesselName?: string;
@@ -964,7 +965,7 @@ export function planningExpiredDocumentsForDate(
   if (personId === null) return [];
   return documents.filter((document) => {
     if (document.personId !== personId) return false;
-    if (document.expiresOn) return document.expiresOn < workDate;
+    if (isPlanningDate(document.expiresOn)) return document.expiresOn < workDate;
     return normalizePlanningText(document.status).includes('EXPIRED');
   });
 }
@@ -1248,49 +1249,51 @@ function durationLabel(days: number): string {
   return `${months} mois${remainder ? ` ${remainder} j` : ''}`;
 }
 
+function expiryAlert(date: string, today: string, horizon: string): Pick<PlanningAlert, 'date' | 'days' | 'statusLabel' | 'tone'> | null {
+  if (!date) return null;
+  // PostgreSQL accepts years longer than four digits. Do not compare them
+  // lexically or infer a replacement date for a regulatory deadline.
+  if (!isPlanningDate(date)) return { date, days: null, statusLabel: 'Date à vérifier', tone: 'warning' };
+  if (date > horizon) return null;
+  const days = daysBetween(today, date);
+  return {
+    date, days,
+    statusLabel: days < 0 ? `expiré depuis ${durationLabel(days)}` : `expire dans ${durationLabel(days)}`,
+    tone: days < 0 ? 'danger' : 'warning',
+  };
+}
+
+function compareAlerts(left: PlanningAlert, right: PlanningAlert): number {
+  return (left.days ?? Infinity) - (right.days ?? Infinity) || left.title.localeCompare(right.title, 'fr');
+}
+
 export function buildPlanningCertificateAlerts(overview: PlanningOverview, today: string): PlanningAlert[] {
   const horizon = addPlanningDays(today, 90);
-  return overview.certificates
-    .filter((certificate) => certificate.expiresOn && certificate.expiresOn <= horizon)
-    .map((certificate) => {
-      const days = daysBetween(today, certificate.expiresOn);
-      return {
-        id: `certificate-${certificate.id}`,
-        title: certificate.title,
-        subtitle: 'Alarme échéance',
-        date: certificate.expiresOn,
-        days,
-        statusLabel: days < 0 ? `expiré depuis ${durationLabel(days)}` : `expire dans ${durationLabel(days)}`,
-        tone: (days < 0 ? 'danger' : 'warning') as PlanningAlert['tone'],
-        vesselName: certificate.vesselName,
-      };
-    })
-    .sort((left, right) => left.days - right.days || left.title.localeCompare(right.title, 'fr'));
+  return overview.certificates.flatMap((certificate) => {
+    const expiry = expiryAlert(certificate.expiresOn, today, horizon);
+    return expiry ? [{
+      ...expiry, id: `certificate-${certificate.id}`, title: certificate.title,
+      subtitle: 'Alarme échéance', vesselName: certificate.vesselName,
+    }] : [];
+  }).sort(compareAlerts);
 }
 
 export function buildPlanningHrAlerts(overview: PlanningOverview, today: string, controls: PlanningControlResult[] = []): PlanningAlert[] {
   const horizon = addPlanningDays(today, 90);
   const activeIds = new Set(overview.people.filter((person) => person.active).map((person) => person.id));
-  const documents = overview.hrDocuments
-    .filter((document) => document.personId !== null && activeIds.has(document.personId) && document.expiresOn && document.expiresOn <= horizon)
-    .map((document) => {
-      const days = daysBetween(today, document.expiresOn);
-      return {
-        id: `hr-${document.id}`,
-        title: document.personName || document.title,
-        subtitle: document.title,
-        date: document.expiresOn,
-        days,
-        statusLabel: days < 0 ? `expiré depuis ${durationLabel(days)}` : `expire dans ${durationLabel(days)}`,
-        tone: (days < 0 ? 'danger' : 'warning') as PlanningAlert['tone'],
-      };
-    });
+  const documents = overview.hrDocuments.flatMap((document) => {
+    if (document.personId === null || !activeIds.has(document.personId)) return [];
+    const expiry = expiryAlert(document.expiresOn, today, horizon);
+    return expiry ? [{
+      ...expiry, id: `hr-${document.id}`, title: document.personName || document.title, subtitle: document.title,
+    }] : [];
+  });
   const trainings = controls.filter(control => control.code === 'training_overlap').map(control => ({
     id: control.id, title: control.title, subtitle: control.detail, date: control.date,
     trainingConflict: control.trainingConflict,
     days: daysBetween(today, control.date), statusLabel: 'Conflit', tone: 'warning' as const,
   }));
-  return [...trainings, ...documents].sort((left, right) => left.days - right.days || left.title.localeCompare(right.title, 'fr'));
+  return [...trainings, ...documents].sort(compareAlerts);
 }
 
 export function getBillablePlanningProjects(overview: PlanningOverview, year: number): PlanningProjectRecord[] {

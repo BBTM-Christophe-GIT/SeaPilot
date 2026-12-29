@@ -1,6 +1,6 @@
 # Sanctions disciplinaires
 
-## Parcours en version 3.172.1
+## Parcours en version 3.172.2
 
 Dans **Ressources humaines → Sanctions Disciplinaires** (`/modules/disciplinary`), choisir **Nouveau dossier** ou ouvrir celui d’un collaborateur. Seules les personnes en poste sont proposées à la création. Les dossiers existants restent consultables après le départ.
 
@@ -15,6 +15,9 @@ Dans **Ressources humaines → Sanctions Disciplinaires** (`/modules/disciplinar
 4. **Entretien préalable.** Après validation de la convocation, utiliser **Reprendre le brouillon de notification** s’il existe, sinon **Préparer un autre courrier dans ce dossier**. Renseigner l’envoi et la première présentation ou remise. Indiquer si l’entretien a eu lieu et consigner les observations, ou constater l’absence sans en faire un grief. Tant que l’entretien reste à venir, la notification contient un passage à compléter. Ne pas annoncer de décision pendant l’entretien.
 5. **Décision.** En cas de classement sans suite, enregistrer la clôture dans **Suivi**. Sinon, adapter la sanction et ses modalités. Le modèle proposé après la convocation est la notification. Le licenciement suppose que la convocation mentionnait cette éventualité et les droits à assistance. Vérifier la période de notification, la motivation, les conséquences de la rupture et l’habilitation du signataire. Le modèle générique de licenciement ne permet pas de valider la rupture d’un CDD ni le licenciement d’un salarié protégé.
 6. **Suivi.** Reporter les étapes effectivement réalisées et classer les justificatifs, notamment les preuves de remise. Les notifications successives et leurs signataires restent consultables. La signature insérée dans les fichiers Word et PDF est une image, sans certification électronique.
+   - Pour une observation sans étape réalisée, sélectionner **Note de suivi**. Pour faire référence à un ancien enregistrement, utiliser **Ajouter une note** sous le brouillon concerné. Vérifier la date et saisir le texte. **Ajouter au suivi** et **Enregistrer** conservent la note ainsi que les éventuelles modifications du dossier.
+   - Une note liée apparaît sous l’enregistrement choisi avec sa date et son auteur. Le bouton **Ouvrir le brouillon actuel** ouvre la préparation ou le courrier en cours. Les enregistrements antérieurs ne contiennent pas de copie intégrale du texte. Une note jamais enregistrée ne peut pas être reconstituée.
+   - Le texte en cours reste disponible pendant les changements d’onglet du dossier. L’enregistrer avant de quitter le module. Les liens `/modules/disciplinary?case=<identifiant>&tab=timeline` ouvrent directement le suivi sous réserve des droits habituels.
 
 La mesure conservatoire reste distincte des six sanctions disponibles. Une mutation ou rétrogradation modifiant le contrat requiert l’accord exprès du salarié. Les zones de texte enrichi acceptent les listes et la mise en forme du modèle Word BBTM.
 
@@ -28,6 +31,8 @@ Le calendrier indicatif tient compte des dimanches, des jours fériés nationaux
 - [Discipline à bord](https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000023086525/LEGISCTA000037337909/). L’enquête du capitaine est distincte de l’entretien de l’employeur. Vérifier le [mandat spécial prévu à l’article 25-1](https://www.legifrance.gouv.fr/loda/id/JORFTEXT000000702494) pour les formalités accomplies à bord, ainsi que le [préavis maritime](https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000023086525/LEGISCTA000023091348/), le [rapatriement](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000023079736) et le [relevé de services](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000027719706).
 
 ## Déploiement et confidentialité
+
+En **3.172.2**, appliquer `20261229085829_disciplinary_follow_up_notes.sql` avant la mise à jour du client. L’action `procedure` accepte une note autonome, éventuellement liée à un événement de création ou de sauvegarde du même dossier. L’action `save` accepte un suivi facultatif dans la même transaction. Une note libre enregistrée avec les modifications d’un brouillon est rattachée à cette sauvegarde si aucun enregistrement antérieur n’est sélectionné. Les événements existants et les droits restent inchangés.
 
 La version **3.172.1** génère les PDF dans le navigateur, sans service de conversion externe ni migration supplémentaire. Le fichier `public/templates/disciplinary-letterhead-bbtm.pdf` est une page A4 vierge exportée du modèle Word BBTM, avec son en-tête et son pied de page. Lors d’un changement de modèle, actualiser les deux fichiers et vérifier les marges sur un courrier de plusieurs pages. Le classement dans SeaPilot conserve le format Word.
 

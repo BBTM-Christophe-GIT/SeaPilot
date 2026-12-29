@@ -8,6 +8,8 @@ export interface RadarAxis {
   shortLabel?: string;
   score: number | null;
   missingLabel?: string;
+  /** A quantity with its own unit must never be plotted on the percentage scale. */
+  reading?: { label: string; display: string };
 }
 export interface RadarSeries {
   key: string;
@@ -157,8 +159,12 @@ export function PerformanceRadarGraphic({ axes: inputAxes, series, selectedKey, 
   const height = layout?.height ?? LINEAR_HEIGHT;
   const chartSeries = series === undefined ? [{ key: 'performance', label: 'Performance', values: Object.fromEntries(axes.map((axis) => [axis.key, axis.score])) }] : series;
   const values = chartSeries.map((entry) => axes.map((axis) => score(entry.values[axis.key])));
-  const missingCount = values.reduce((total, entry) => total + entry.filter((value) => value === null).length, 0);
-  const description = chartSeries.map((entry, index) => `${entry.label} : ${axes.map((axis, axisIndex) => `${axis.label} : ${values[index][axisIndex] === null ? 'indisponible (non noté)' : valueLabel(values[index][axisIndex])}`).join(' ; ')}`).join('. ');
+  const readings = axes.map(axis => !series && axis.score === null ? axis.reading : undefined);
+  const missingCount = values.reduce((total, entry) => total + entry.filter((value, index) => value === null && !readings[index]).length, 0);
+  const description = chartSeries.map((entry, index) => `${entry.label} : ${axes.map((axis, axisIndex) => {
+    const reading = readings[axisIndex];
+    return `${axis.label} : ${reading ? reading.label + ' ' + reading.display : valueLabel(values[index][axisIndex], 'indisponible (non noté)')}`;
+  }).join(' ; ')}`).join('. ');
   if (!axes.length) return <p className="performance-radar-empty">Aucun indicateur accessible pour ce périmètre.</p>;
   return <div className={`performance-radar-graphic${layout ? ' is-radial-axis' : ' is-compact-axis'}`}>
     <div className="performance-radar-canvas" ref={canvas} style={layout ? { '--radar-label-lines': layout.labelLines } as CSSProperties : undefined}>
@@ -216,8 +222,8 @@ export function PerformanceRadarGraphic({ axes: inputAxes, series, selectedKey, 
             ...(layout && label ? { width: `${label.width / width * 100}%`, height: `${layout.labelHeight / height * 100}%` } : {}),
           };
           const singleValue = chartSeries.length === 1 ? values[0][index] : undefined;
-          const toneClass = singleValue === undefined ? '' : ` is-${scoreTone(singleValue)}`;
-          const content = <><strong>{axis.shortLabel || axis.label}</strong>{singleValue !== undefined ? <span>{valueLabel(singleValue, axis.missingLabel)}</span> : null}</>;
+          const toneClass = readings[index] ? ' is-reading' : singleValue === undefined ? '' : ` is-${scoreTone(singleValue)}`;
+          const content = <><strong>{axis.shortLabel || axis.label}</strong>{singleValue !== undefined ? <span>{readings[index]?.display ?? valueLabel(singleValue, axis.missingLabel)}</span> : null}</>;
           return onSelect ? <button aria-label={`Détailler ${axis.label}`} aria-pressed={selectedKey === axis.key} className={`performance-radar-axis-label${toneClass}${selectedKey === axis.key ? ' is-selected' : ''}`} data-side={label?.side} key={axis.key} onClick={() => onSelect(axis.key)} style={position} title={axis.label} type="button">{content}</button>
             : <div className={`performance-radar-axis-label${toneClass}`} data-side={label?.side} key={axis.key} style={position} title={axis.label}>{content}</div>;
         })}
@@ -228,8 +234,9 @@ export function PerformanceRadarGraphic({ axes: inputAxes, series, selectedKey, 
       <li className="performance-radar-target-legend"><i aria-hidden="true" />Repère 100 %</li>
     </ul>
     {chartSeries.length === 1 ? <ul aria-label="Couleurs des niveaux de performance" className="performance-radar-thresholds"><li className="is-danger"><i aria-hidden="true" />Moins de 40 %</li><li className="is-warning"><i aria-hidden="true" />40 à 74 %</li><li className="is-success"><i aria-hidden="true" />75 à 100 %</li><li className="is-unknown"><i aria-hidden="true" />Non noté</li></ul> : null}
+    {readings.some(Boolean) && <p className="performance-radar-note">Les cumuls DPR sans cible sont affichés dans leur unité et exclus du tracé en pourcentage.</p>}
     {!chartSeries.length ? <p className="performance-radar-note">Sélectionnez au moins une entité à comparer.</p> : missingCount ? <p className="performance-radar-note">{missingCount} valeur{missingCount > 1 ? 's' : ''} non notée{missingCount > 1 ? 's' : ''} : les lacunes ne valent pas 0 %.</p> : null}
     {axes.length < 3 ? <p className="performance-radar-note">{axes.length === 1 ? 'Un critère' : 'Deux critères'} : chaque échelle va de 0 à 100 %. {axes.length === 2 ? 'Le segment relie les deux valeurs d’une même entité.' : ''}</p> : null}
-    <details className="performance-radar-values"><summary>Consulter les valeurs du graphique</summary><div className="performance-radar-table-scroll"><table><caption>{title} — valeurs</caption><thead><tr><th scope="col">Indicateur</th>{chartSeries.map((entry) => <th key={entry.key} scope="col">{entry.label}</th>)}</tr></thead><tbody>{axes.map((axis, index) => <tr key={axis.key}><th scope="row">{axis.label}</th>{chartSeries.map((entry, seriesIndex) => <td key={entry.key}>{valueLabel(values[seriesIndex][index], axis.missingLabel)}</td>)}</tr>)}</tbody></table></div></details>
+    <details className="performance-radar-values"><summary>Consulter les valeurs du graphique</summary><div className="performance-radar-table-scroll"><table><caption>{title} — valeurs</caption><thead><tr><th scope="col">Indicateur</th>{chartSeries.map((entry) => <th key={entry.key} scope="col">{entry.label}</th>)}</tr></thead><tbody>{axes.map((axis, index) => <tr key={axis.key}><th scope="row">{axis.label}{readings[index] && ' · ' + readings[index].label}</th>{chartSeries.map((entry, seriesIndex) => <td key={entry.key}>{readings[index]?.display ?? valueLabel(values[seriesIndex][index], axis.missingLabel)}</td>)}</tr>)}</tbody></table></div></details>
   </div>;
 }

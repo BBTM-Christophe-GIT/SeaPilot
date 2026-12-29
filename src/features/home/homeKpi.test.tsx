@@ -59,6 +59,45 @@ beforeEach(() => {
 });
 
 describe('home radar and annual KPI process cards', () => {
+  it('affiche les mesures DPR de la compagnie sans les tracer ni les classer comme des pourcentages', async () => {
+    const config = defaultKpiOrganization();
+    config.categories.find(item => item.id === 'purchases')!.processId = 'maintenance';
+    vi.mocked(fetchKpiOrganization).mockResolvedValue({ config, revision: 2, canEdit: true });
+    vi.mocked(fetchAdditionalMeasurements).mockResolvedValue([
+      { id: 'operations.calls', numericValue: 427 },
+      { id: 'environment.fuel', numericValue: 23.45 },
+    ]);
+    const { container, rerender } = render(<MemoryRouter><ProcessPerformanceRadar client={client} roles={['admin']}
+      moduleKeys={['kpi', 'dpr', 'purchaseRequests']} /></MemoryRouter>);
+    const axis = (name: string) => screen.getByRole('button', { name: 'Détailler ' + name });
+    await waitFor(() => expect(axis('Opérations')).toHaveTextContent('427 escales'));
+    expect(axis('Environnement')).toHaveTextContent('23,45 m³');
+    expect(fetchAdditionalMeasurements).toHaveBeenCalledExactlyOnceWith(client, ['operations.calls', 'environment.fuel'], ['admin'], false, expect.any(String), null);
+    expect(container.querySelector('[data-axis-key="kpi:environment"]')).toBeNull();
+    expect(screen.getByRole('img')).toHaveAccessibleName(/Carburant consommé 23,45 m³/);
+    expect(screen.queryByText(/Priorité : Environnement/)).toBeNull();
+    await userEvent.setup().click(axis('Environnement'));
+    expect(screen.getByRole('heading', { level: 3 })).toHaveTextContent('Environnement 23,45 m³');
+    expect(screen.getByText(/Cumul des DPR/)).toBeVisible();
+    rerender(<MemoryRouter><ProcessPerformanceRadar client={client} roles={['direction']} moduleKeys={['kpi']} /></MemoryRouter>);
+    expect(await screen.findByRole('button', { name: 'Détailler Environnement' })).toHaveTextContent('Non noté');
+    expect(axis('Opérations')).toHaveTextContent('Non noté');
+    expect(fetchAdditionalMeasurements).toHaveBeenCalledOnce();
+  });
+
+  it('respecte les cibles actives, les réaffectations et les relevés absents', async () => {
+    const config = defaultKpiOrganization();
+    config.targets['environment.water'] = { target: 60, weight: 2, direction: 'max' };
+    config.indicatorCategories['operations.calls'] = 'consumption';
+    config.categories.find(item => item.id === 'purchases')!.processId = 'maintenance';
+    vi.mocked(fetchKpiOrganization).mockResolvedValue({ config, revision: 3, canEdit: true });
+    vi.mocked(fetchAdditionalMeasurements).mockResolvedValue([{ id: 'environment.water', numericValue: null }]);
+    render(<MemoryRouter><ProcessPerformanceRadar client={client} roles={['admin']} moduleKeys={['kpi', 'dpr']} /></MemoryRouter>);
+    expect(await screen.findByRole('button', { name: 'Détailler Environnement' })).toHaveTextContent('Non noté');
+    expect(screen.getByRole('button', { name: 'Détailler Opérations' })).toHaveTextContent('Non noté');
+    expect(fetchAdditionalMeasurements).toHaveBeenCalledExactlyOnceWith(client, ['environment.water'], ['admin'], false, expect.any(String), null);
+  });
+
   it('keeps new processes, manual order, titles and annual objective progress, even without technical sources', async () => {
     const config = defaultKpiOrganization();
     config.processes.unshift({ id: 'custom:2026', label: 'Priorités 2026' });

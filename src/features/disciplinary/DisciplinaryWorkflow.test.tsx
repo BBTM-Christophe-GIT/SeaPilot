@@ -33,6 +33,71 @@ beforeEach(() => {
     return { ...record, issuer_id: issuer?.id || record.issuer_id, letter: action === 'new_letter' ? null : issuer && record.letter ? { ...record.letter, emitterName: issuer.name, emitterFunction: issuer.function, signatureDataUrl: '' } : record.letter, workflow_status: action === 'new_letter' ? 'draft' : action === 'validate' ? 'validated' : record.workflow_status, validated_at: '2026-09-15T11:00:00Z', updated_at: '2026-09-15T11:00:00Z' };
   });
 });
+describe('disciplinary follow-up', () => {
+  const route = '/?case=case-1&tab=timeline';
+  const draft = { id: 'december', kind: 'save', created_at: '2026-12-28T15:26:38Z', actor_name: 'Marie DIRECTION', detail: {} };
+  const linked = { id: 'entry', kind: 'procedure', created_at: '2026-12-29T10:00:00Z', actor_name: 'Camille ADMINISTRATION', detail: { step: 'note', date: '2026-12-29', draft_id: draft.id, note: 'Rappel du dossier' } };
+  it('opens the current letter from the last draft and shows a linked note only below the right event', async () => {
+    vi.mocked(fetchCaseHistory).mockResolvedValue({ letters: [], events: [linked, draft, { ...draft, id: 'older', created_at: '2026-12-21T11:00:00Z' }] });
+    const user = userEvent.setup();
+    page('issuer', [base], route);
+    const note = await screen.findByText('Rappel du dossier');
+    expect(note.closest('li')).toHaveTextContent('28/12/2026');
+    expect(note.closest('li')).toHaveTextContent('Note du 29/12/2026 · Camille ADMINISTRATION');
+    expect(screen.getAllByText('Aucune note de suivi enregistrée pour ce brouillon.')).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Ouvrir le brouillon actuel' }));
+    expect(screen.getByLabelText('Objet')).toHaveValue(base.letter!.subject);
+  });
+  it('keeps unsaved notes across tabs and failures, then links the note without overwriting the original draft', async () => {
+    vi.mocked(fetchCaseHistory).mockResolvedValue({ letters: [], events: [draft] });
+    vi.mocked(mutateDisciplinaryCase).mockRejectedValueOnce(new Error('Suivi indisponible'));
+    const user = userEvent.setup();
+    page('issuer', [base], route);
+    await user.click(await screen.findByRole('button', { name: /Ajouter une note au brouillon du 28/ }));
+    const input = screen.getByRole('textbox', { name: 'Note de suivi' });
+    expect(input).toHaveFocus();
+    await user.type(input, 'Relance');
+    await user.click(screen.getByRole('tab', { name: 'Courriers' }));
+    await user.click(screen.getByRole('tab', { name: 'Suivi' }));
+    const save = screen.getByRole('button', { name: 'Enregistrer' });
+    await user.click(save);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Suivi indisponible');
+    expect(screen.getByRole('textbox', { name: 'Note de suivi' })).toHaveValue('Relance');
+    await user.click(save);
+    expect(mutateDisciplinaryCase).toHaveBeenLastCalledWith(expect.anything(), base, 'procedure', {
+      date: todayParis(), step: 'note', note: 'Relance', draft_id: draft.id,
+    });
+    expect(saveDisciplinaryCase).not.toHaveBeenCalled();
+    expect(await screen.findByRole('textbox', { name: 'Note de suivi' })).toHaveValue('');
+  });
+  it('submits pending letter edits and a follow-up together when saving the draft', async () => {
+    const user = userEvent.setup();
+    page('issuer', [base], '/?case=case-1&tab=letter');
+    fireEvent.change(await screen.findByLabelText('Objet'), { target: { value: 'Changement' } });
+    await user.click(screen.getByRole('tab', { name: 'Suivi' }));
+    await user.selectOptions(await screen.findByLabelText('Étape réalisée'), 'facts');
+    await user.type(screen.getByRole('textbox', { name: 'Note de suivi' }), 'Constat');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(saveDisciplinaryCase).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      letter: expect.objectContaining({ subject: 'Changement' }),
+    }), { step: 'facts', date: todayParis(), note: 'Constat' });
+    expect(mutateDisciplinaryCase).not.toHaveBeenCalled();
+    expect(await screen.findByText('Brouillon et suivi enregistrés.')).toBeInTheDocument();
+  });
+  it('does not transfer unsaved notes between cases or require a draft edit on a locked letter', async () => {
+    const user = userEvent.setup();
+    page('reviewer', [{ ...base, workflow_status: 'validated' }, { ...base, id: 'case-2', person_id: 2, data: { ...form, employeeName: 'Emma DURAND' } }], route);
+    await user.type(await screen.findByRole('textbox', { name: 'Note de suivi' }), 'Première note');
+    await user.click(screen.getByRole('button', { name: 'Ajouter au suivi' }));
+    expect(mutateDisciplinaryCase).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ workflow_status: 'validated' }), 'procedure', expect.objectContaining({ note: 'Première note' }));
+    await user.type(await screen.findByRole('textbox', { name: 'Note de suivi' }), 'Autre saisie');
+    await user.click(screen.getByRole('button', { name: /Emma DURAND/ }));
+    expect(window.confirm).toHaveBeenCalled();
+    await user.click(screen.getByRole('tab', { name: 'Suivi' }));
+    expect(await screen.findByRole('textbox', { name: 'Note de suivi' })).toHaveValue('');
+    expect(saveDisciplinaryCase).not.toHaveBeenCalled();
+  });
+});
 describe('disciplinary letter downloads', () => {
   const pdf = new Blob(['PDF'], { type: 'application/pdf' });
   const route = '/?case=case-1&tab=letter';

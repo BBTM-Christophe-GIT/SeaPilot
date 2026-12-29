@@ -2,7 +2,6 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { ArrowLeft, ArrowUpRight, CalendarDays, Check, ChevronDown, CircleHelp, Layers, MapPin, Radar, RefreshCw, Target, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { kpiProcessScores } from '../kpi/kpiProcessScores';
 import type { RoleKey } from '../permissions/roles';
 import type { ModuleKey } from '../permissions/moduleAccess';
 import { PERFORMANCE_TASK_STATE_LABELS, performanceToday, prioritizeProcesses, type ProcessPerformance, type ProcessPerformanceTask } from './processPerformance';
@@ -13,7 +12,7 @@ import { ProcessCriterionBars } from './ProcessCriterionBars';
 import { ExerciseCrewPresence } from './ExerciseCrewPresence';
 import { summarizeProcessPerformance } from './processPerformanceSummary';
 import { useHomeMaintenance, type MaintenanceNotice } from './homeMaintenance';
-import { homeKpiDetail, technicalMeasurements, useHomeKpi, useHomeMeasurements, type HomeKpi } from './homeKpi';
+import { homeKpiCards, homeKpiDetail, useHomeKpi, useHomeMeasurements, type HomeKpi } from './homeKpi';
 import './processPerformance.css';
 
 interface ProcessPerformanceRadarProps {
@@ -82,12 +81,11 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
   if (maradClient) processes.push(maintenance.process);
   const ranked = prioritizeProcesses(processes);
   const extra = useHomeMeasurements(kpi, entity?.id ?? null);
-  const cards = kpi && !comparing && !technicalMode
-    ? kpiProcessScores(kpi.organization, extra ? [...technicalMeasurements(processes), ...extra.values] : []) : null;
+  const cards = kpi && !comparing && !technicalMode ? homeKpiCards(kpi, processes, extra?.values) : null;
   // Keep the configured order, including unrated and newly created processes.
   // Namespace their IDs separately from the dashboard's fixed technical keys.
   const rows = cards?.map((card) => ({
-    key: `kpi:${card.id}`, label: card.label, score: card.score, summary: card.scoreLabel,
+    key: `kpi:${card.id}`, label: card.label, score: card.score, summary: card.reading?.label ?? card.scoreLabel,
     scopeNote: undefined, unavailableSources: [],
   })) ?? ranked;
   const units = useMemo(() => entities.map((unit) => ({ ...unit, performance: summarizeProcessPerformance(unit.processes) })), [entities]);
@@ -100,10 +98,10 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
   const loading = !entitiesError && Boolean(entityPending || unitsPending || entitiesLoading || (cards && !extra));
   const axes: RadarAxis[] = comparing
     ? units.map((unit) => ({ key: String(unit.id), label: unit.name, score: unit.processesLoaded === false ? null : unit.performance.score }))
-    : cards ? rows.map(({ key, label, score }) => ({ key, label, score }))
+    : cards ? cards.map(({ id, label, score, reading }) => ({ key: `kpi:${id}`, label, score, reading }))
     : processes.filter((process) => process.key === 'maintenance' || process.score !== null || processes.every((item) => item.score === null))
       .map((process) => ({ key: process.key, label: process.label, shortLabel: process.shortLabel, score: process.score, missingLabel: process.key === 'maintenance' ? 'N/D' : undefined }));
-  const availableCount = rows.filter((process) => process.score !== null).length;
+  const availableCount = rows.filter((process) => process.score !== null).length + (cards?.filter(card => card.reading).length ?? 0);
   const priority = rows.filter((row) => row.score !== null && row.score < 75).sort((a, b) => (a.score ?? 101) - (b.score ?? 101))[0];
   const selectedCard = cards?.find((card) => `kpi:${card.id}` === (selectedKey || priority?.key)) ?? cards?.[0];
   const kpiDetail = kpi && selectedCard ? homeKpiDetail(kpi, selectedCard.id, processes) : null;
@@ -186,15 +184,17 @@ export function ProcessPerformancePanel({ processes: companyProcesses, readAt, e
       </button>) : rows.map((process, index) => <button aria-controls={detailId} aria-pressed={selectedKey === process.key} className={`process-ranking-row is-${tone(process.score)} ${selectedKey === process.key ? 'is-selected' : ''}`} key={process.key} onClick={() => selectProcess(process.key)} type="button">
         <span className="process-ranking-number">{String(index + 1).padStart(2, '0')}</span><span className="process-ranking-copy"><strong>{process.label}</strong>
           {process.scopeNote && <small className="process-ranking-scope">{process.scopeNote}</small>}
-          <small>{process.unavailableSources.length ? 'Données indisponibles' : process.summary}</small><span className="process-ranking-track"><i style={{ width: `${process.score ?? 0}%` }} /></span></span>
-        <span className="process-ranking-score">{processScoreLabel(process)}<small>{process.score === null ? process.unavailableSources.length ? 'Indisponible' : 'Non noté' : process.score < 40 ? 'Prioritaire' : process.score < 75 ? 'À renforcer' : 'Sous contrôle'}</small></span>
+          <small>{process.unavailableSources.length ? 'Données indisponibles' : process.summary}</small>{!cards?.[index].reading && <span className="process-ranking-track"><i style={{ width: `${process.score ?? 0}%` }} /></span>}</span>
+        {cards?.[index].reading ? <span className="process-ranking-score">{cards[index].reading.display}<small>DPR · cumul annuel</small></span>
+          : <span className="process-ranking-score">{processScoreLabel(process)}<small>{process.score === null ? process.unavailableSources.length ? 'Indisponible' : 'Non noté' : process.score < 40 ? 'Prioritaire' : process.score < 75 ? 'À renforcer' : 'Sous contrôle'}</small></span>}
       </button>)}
     </div></div>
     {selectedCard && kpiDetail && !entityPending && !entitiesError ? <div className={`process-performance-detail is-${tone(selectedCard.score)}`} id={detailId} ref={kpiDetailRef}>
       <header>
-        <div><span className="process-performance-eyebrow">{selectedCard.scoreLabel} · {activeScopeLabel}</span>
-          <h3>{selectedCard.label} <span>{scoreLabel(selectedCard.score)}</span></h3>
-          {selectedCard.score === null ? <p>Aucune cible mesurable sur ce périmètre.</p> : null}
+        <div><span className="process-performance-eyebrow">{selectedCard.reading?.label ?? selectedCard.scoreLabel} · {activeScopeLabel}</span>
+          <h3>{selectedCard.label} <span>{selectedCard.reading?.display ?? scoreLabel(selectedCard.score)}</span></h3>
+          {selectedCard.reading ? <p>Cumul des DPR soumis ou validés en {today.slice(0, 4)}. Sans cible active, cette valeur reste hors du calcul des priorités.</p>
+            : selectedCard.score === null ? <p>Aucune cible mesurable sur ce périmètre.</p> : null}
         </div>
         <Link className="process-open-module" to={`/modules/kpi?process=${encodeURIComponent(selectedCard.id)}${entity ? '&vessel=' + entity.id : ''}${search.get('preview') === '1' ? '&preview=1' : ''}`}>Voir les indicateurs KPI <ArrowUpRight size={16} /></Link>
       </header>
@@ -266,7 +266,7 @@ export function ProcessPerformanceRadar({ client, roles, personId = null, module
   const requestKey = requested.contextKey === contextKey ? requested.value : '';
   const allowed = roles.length > 0;
   const kpi = useHomeKpi(client, contextKey, refreshToken, allowed && !!moduleKeys?.includes('kpi'), !!moduleKeys?.includes('qhsePolicy'),
-    rolesKey, !!moduleKeys?.includes('humanResources'), today);
+    rolesKey, !!moduleKeys?.includes('humanResources'), !!moduleKeys?.includes('dpr'), today);
 
   useEffect(() => {
     if (!allowed) return;

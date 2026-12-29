@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FLEET_CERTIFICATE_BUCKET,
   FleetCertificateRenewalReceiptError,
+  buildFleetCertificateFileName,
+  createFleetCertificateDocument,
+  createFleetCertificateLine,
+  getDefaultFleetCertificateExpiryDate,
   submitFleetCertificateRenewal,
+  updateFleetCertificateDocumentMetadata,
   type FleetCertificateRecord,
   type SubmitFleetCertificateRenewalInput,
 } from './fleetCertificateQueries';
@@ -73,6 +78,43 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('Dates des certificats de flotte', () => {
+  it.each([
+    ['2026-03-01', '20232-03-01', /échéance valide/],
+    ['20232-03-01', '', /émission valide/],
+    ['2026-02-29', '', /émission valide/],
+    ['', '2028-04-31', /échéance valide/],
+    ['0000-01-01', '', /émission valide/],
+    ['2026-03-01', '2026-02-28', /antérieure/],
+  ] as const)('refuse %s / %s avant tout enregistrement ou dépôt', async (issuedOn, expiresOn, error) => {
+    const { client, rpc, upload } = createClient();
+    const input = { ...certificate(), ...renewalInput(), vesselId: 33, certificateId: 701, issuedOn, expiresOn };
+    await expect(createFleetCertificateLine(client as never, input)).rejects.toThrow(error);
+    await expect(updateFleetCertificateDocumentMetadata(client as never, input)).rejects.toThrow(error);
+    await expect(createFleetCertificateDocument(client as never, input)).rejects.toThrow(issuedOn ? error : /Renseignez la date/);
+    await expect(submitFleetCertificateRenewal(client as never, certificate(), input)).rejects.toThrow(issuedOn ? error : /Renseignez la date/);
+    expect(upload).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('conserve les dates facultatives et les années bissextiles', async () => {
+    const { client, rpc } = createClient();
+    await createFleetCertificateLine(client as never, { ...certificate(), vesselId: 33, issuedOn: '', expiresOn: '' });
+    expect(rpc).toHaveBeenLastCalledWith('create_fleet_certificate_line', expect.objectContaining({ p_issued_on: null, p_expires_on: null }));
+    await submitFleetCertificateRenewal(client as never, certificate(), { ...renewalInput(), issuedOn: '2028-02-29', expiresOn: '' });
+    expect(rpc).toHaveBeenLastCalledWith('submit_fleet_certificate_renewal', expect.objectContaining({ p_issued_on: '2028-02-29', p_expires_on: null }));
+  });
+
+  it('ne génère pas de nom ni de date erronés pendant la saisie', () => {
+    for (const date of ['20232-06-01', '2026-02-29', '2026-01-01T10:00']) {
+      expect(buildFleetCertificateFileName(certificate(), date, 'test.pdf')).toBe('');
+      expect(getDefaultFleetCertificateExpiryDate(date)).toBe('');
+    }
+    expect(getDefaultFleetCertificateExpiryDate('2028-02-29')).toBe('2029-02-28');
+    expect(getDefaultFleetCertificateExpiryDate('9999-12-31')).toBe('');
+  });
 });
 
 describe('submitFleetCertificateRenewal', () => {

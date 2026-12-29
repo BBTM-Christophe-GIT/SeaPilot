@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { downloadLiftingReport, isLiftingReportPath, liftingReportCopy } from '../lifting/liftingReportCopy';
+import { isPlanningDate } from '../planning/planningDates';
 import type { FleetCertificateVesselType } from './fleetCertificateCategoryQueries';
 
 export const FLEET_CERTIFICATE_BUCKET = 'fleet-certificates';
@@ -370,26 +371,36 @@ export function buildFleetCertificateMetrics(
   };
 }
 
+export function isCertificateDate(value: string) {
+  return isPlanningDate(value) && !value.startsWith('0000-');
+}
+
+function validateCertificateDates({ issuedOn, expiresOn }: Pick<FleetCertificateRecord, 'issuedOn' | 'expiresOn'>, requireIssue = false) {
+  if (requireIssue && !issuedOn) throw new Error("Renseignez la date d'émission du document.");
+  if (issuedOn && !isCertificateDate(issuedOn)) throw new Error("Saisissez une date d'émission valide avec une année à quatre chiffres.");
+  if (expiresOn && !isCertificateDate(expiresOn)) throw new Error("Saisissez une date d'échéance valide avec une année à quatre chiffres.");
+  if (issuedOn && expiresOn && expiresOn < issuedOn) {
+    throw new Error("La date d'échéance ne peut pas être antérieure à la date d'émission.");
+  }
+}
+
 export function buildFleetCertificateFileName(
   certificate: Pick<FleetCertificateRecord, 'vesselName' | 'documentTitle'>,
   issuedOn: string,
   originalFileName: string,
 ): string {
   const extension = originalFileName.includes('.') ? originalFileName.split('.').pop()?.toLowerCase() || 'pdf' : 'pdf';
-  const issueDate = issuedOn?.slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(issueDate)) {
-    throw new Error("Renseignez la date d'émission du document.");
-  }
+  // Also called during form rendering. Invalid input is reported on submission.
+  if (!isCertificateDate(issuedOn)) return '';
   const vesselName = certificate.vesselName.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
   const title = certificate.documentTitle.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
-  return `${vesselName} - ${title} - ${issueDate.slice(0, 4)}.${extension}`;
+  return `${vesselName} - ${title} - ${issuedOn.slice(0, 4)}.${extension}`;
 }
 
 export function getDefaultFleetCertificateExpiryDate(issuedOn: string): string {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(issuedOn)) return '';
-  const [year, month, day] = issuedOn.split('-').map(Number);
-  const lastDayNextYearMonth = new Date(Date.UTC(year + 1, month, 0)).getUTCDate();
-  return [year + 1, String(month).padStart(2, '0'), String(Math.min(day, lastDayNextYearMonth)).padStart(2, '0')].join('-');
+  if (!isCertificateDate(issuedOn) || issuedOn.startsWith('9999-')) return '';
+  const nextYear = String(Number(issuedOn.slice(0, 4)) + 1).padStart(4, '0');
+  return nextYear + (issuedOn.endsWith('-02-29') ? '-02-28' : issuedOn.slice(4));
 }
 
 export function normalizeFleetCertificateDocumentName(title: string, vesselLabels: string[] = []): string {
@@ -547,6 +558,7 @@ export async function createFleetCertificateDocument(
 ): Promise<void> {
   if (!input.file) throw new Error('Sélectionnez un document.');
   if (!input.documentTitle.trim()) throw new Error('Renseignez le titre du document.');
+  validateCertificateDates(input, true);
   if (input.file.size > 50 * 1024 * 1024) throw new Error('Le document dépasse la limite de 50 Mo.');
   const extension = input.file.name.split('.').pop()?.toLowerCase() || '';
   if (!['pdf', 'png', 'jpg', 'jpeg', 'xlsx'].includes(extension)) {
@@ -591,9 +603,7 @@ export async function createFleetCertificateLine(
   if (!input.vesselId) throw new Error('Sélectionnez un navire.');
   if (!input.categoryKey.trim() || !input.categoryLabel.trim()) throw new Error('Sélectionnez une catégorie.');
   if (!input.documentTitle.trim()) throw new Error('Renseignez le nom de la ligne.');
-  if (input.issuedOn && input.expiresOn && input.expiresOn < input.issuedOn) {
-    throw new Error("La date d'échéance ne peut pas être antérieure à la date d'émission.");
-  }
+  validateCertificateDates(input);
 
   const { error } = await client.rpc('create_fleet_certificate_line', {
     p_vessel_id: input.vesselId,
@@ -613,9 +623,7 @@ export async function updateFleetCertificateDocumentMetadata(
   if (!input.certificateId || !input.vesselId) throw new Error('Le document ou le navire est introuvable.');
   if (!input.categoryKey.trim() || !input.categoryLabel.trim()) throw new Error('Sélectionnez une catégorie.');
   if (!input.documentTitle.trim()) throw new Error('Renseignez le nom du document.');
-  if (input.issuedOn && input.expiresOn && input.expiresOn < input.issuedOn) {
-    throw new Error("La date d'échéance ne peut pas être antérieure à la date d'émission.");
-  }
+  validateCertificateDates(input);
 
   const { error } = await client.rpc('update_fleet_certificate_document_metadata', {
     p_certificate_id: input.certificateId,
@@ -681,10 +689,7 @@ export async function submitFleetCertificateRenewal(
   input: SubmitFleetCertificateRenewalInput,
 ): Promise<number> {
   if (!input.file) throw new Error('Sélectionnez un document.');
-  if (!input.issuedOn) throw new Error("Renseignez la date d'émission du document.");
-  if (input.expiresOn && input.expiresOn < input.issuedOn) {
-    throw new Error("La date d'échéance ne peut pas être antérieure à la date d'émission.");
-  }
+  validateCertificateDates(input, true);
   if (input.file.size > 50 * 1024 * 1024) throw new Error('Le document dépasse la limite de 50 Mo.');
   const extension = input.file.name.split('.').pop()?.toLowerCase() || '';
   if (!['pdf', 'png', 'jpg', 'jpeg', 'xlsx'].includes(extension)) {

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { assertPlanningDateRange } from './planningValidation';
 
 export interface PlanningStaffingCompositionMember {
   assignmentId: number;
@@ -131,6 +132,7 @@ export async function grantPlanningStaffingDerogation(client: SupabaseClient, in
   credentialLabel: string;
   reason: string;
 }): Promise<number> {
+  assertPlanningDateRange(input.startsOn, input.endsOn);
   const { data, error } = await client.rpc('grant_planning_staffing_derogation', {
     p_vessel_id: input.vesselId,
     p_watch_group: input.watchGroup,

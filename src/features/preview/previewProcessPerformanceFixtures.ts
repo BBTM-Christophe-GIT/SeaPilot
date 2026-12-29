@@ -149,6 +149,8 @@ function readQuery(load: () => Promise<ReadResult>): object {
       if (property === 'eq') return (key: string, value: unknown) => { predicates.push((row) => row[key] === value); return query; };
       if (property === 'in') return (key: string, values: unknown[]) => { predicates.push((row) => values.includes(row[key])); return query; };
       if (property === 'is') return (key: string, value: unknown) => { predicates.push((row) => value === null ? row[key] == null : row[key] === value); return query; };
+      if (property === 'gte') return (key: string, value: string) => { predicates.push(row => row[key] != null && String(row[key]) >= value); return query; };
+      if (property === 'lte') return (key: string, value: string) => { predicates.push(row => row[key] != null && String(row[key]) <= value); return query; };
       if (property === 'order') return (key: string, options?: { ascending?: boolean }) => { ordering.push({ key, ascending: options?.ascending !== false }); return query; };
       if (property === 'range') return (from: number, to: number) => { start = from; end = to; return query; };
       if (property === 'single' || property === 'maybeSingle') return () => { single = true; return query; };
@@ -156,6 +158,17 @@ function readQuery(load: () => Promise<ReadResult>): object {
     },
   });
   return query;
+}
+
+export function previewDprReadings(rows: (table: string) => Row[]) {
+  const data = rows('dpr_reports').map(report => ({
+    ...report,
+    metrics: rows('dpr_daily_metrics').filter(metric => metric.dpr_id === report.id),
+    calls: rows('dpr_port_calls').filter(call => call.dpr_id === report.id).map(call => ({
+      ...call, reasons: rows('dpr_port_call_reasons').filter(reason => reason.port_call_id === call.id),
+    })),
+  }));
+  return readQuery(async () => ({ data, error: null }));
 }
 
 export function performancePreviewTable(table: string): object | null {
