@@ -1,10 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { Box, ExternalLink, Files, Link2, Unlink } from 'lucide-react';
+import { Box, Download, ExternalLink, Files, Link2, SlidersHorizontal, Unlink, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AppDialog } from '../../../../components/AppDialog';
 import { elementId, planSections, type PlanElement } from './planElements';
 import { assignPlan, createSchematic, filterPlans, listVesselPlans, type PlanCatalogue, type VesselPlan } from './vesselPlanQueries';
 import { SchematicPreview, schematicOptions } from './SchematicPreview';
+import { compareCategories, PlanTree } from './PlanTree';
+import { PlanUpload } from './PlanUpload';
+import { downloadVesselPlan, uploadVesselPlan } from './planFiles';
 import './vesselPlans.css';
 
 interface PanelProps {
@@ -27,15 +30,33 @@ export default function VesselPlansDialog({ client, vesselId, ...dialog }: Pick<
   return <PlansView client={client} vesselId={vesselId} elements={[]} dialog={dialog} />;
 }
 
-function PlanLink({ plan }: { plan: VesselPlan }) {
+type FileProps = Pick<PanelProps, 'client' | 'vesselId'> & { plan: VesselPlan };
+
+function PlanLink({ plan, client, vesselId }: FileProps) {
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const path = plan.storage_path;
+  if (path) return <>
+    <button className="hv-plan-link" type="button" disabled={loading} aria-label={'Télécharger ' + plan.title}
+      title={'Télécharger ' + plan.file_name} onClick={async () => {
+        setFailed(false);
+        setLoading(true);
+        try { await downloadVesselPlan(client, vesselId, path, plan.file_name); }
+        catch { setFailed(true); }
+        finally { setLoading(false); }
+      }}>
+      {plan.title}<Download size={15} aria-hidden />
+    </button>
+    {failed && <small role="alert">Téléchargement impossible. Vérifiez votre accès et réessayez.</small>}
+  </>;
   return <a className="hv-plan-link" href={'https://drive.google.com/file/d/' + plan.drive_file_id + '/view'}
     target="_blank" rel="noopener noreferrer" title={plan.file_name + ' · Ouvrir dans Google Drive'}>
     {plan.title}<ExternalLink size={15} aria-hidden />
   </a>;
 }
 
-function NewSchematic({ plan, busy, onCancel, onSave }: {
-  plan: VesselPlan; busy: boolean; onCancel(): void; onSave(name: string, type: string): void;
+function NewSchematic({ plan, client, vesselId, busy, onCancel, onSave }: FileProps & {
+  busy: boolean; onCancel(): void; onSave(name: string, type: string): void;
 }) {
   const [name, setName] = useState('');
   const [type, setType] = useState('');
@@ -43,7 +64,7 @@ function NewSchematic({ plan, busy, onCancel, onSave }: {
     event.preventDefault();
     if (name.trim() && type && !busy) onSave(name.trim(), type);
   }}>
-    <div><small>Plan source</small><PlanLink plan={plan} /></div>
+    <div><small>Plan source</small><PlanLink plan={plan} client={client} vesselId={vesselId} /></div>
     <label>Équipement absent de la maquette
       <input value={name} onChange={event => setName(event.target.value)} disabled={busy} maxLength={256}
         placeholder="Nom ou repère figurant sur le plan" required />
@@ -65,7 +86,6 @@ function NewSchematic({ plan, busy, onCancel, onSave }: {
   </form>;
 }
 
-const page = 40;
 function PlansView({ client, vesselId, vesselName, elements, dialog }: PanelProps & { dialog?: ElementDialog }) {
   const initial = dialog?.initial;
   const [catalogue, setCatalogue] = useState<PlanCatalogue | null>();
@@ -77,7 +97,8 @@ function PlansView({ client, vesselId, vesselName, elements, dialog }: PanelProp
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
   const [only, setOnly] = useState(false);
-  const [limit, setLimit] = useState(page);
+  const [filtersOpen, setFiltersOpen] = useState(!!dialog);
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -98,13 +119,12 @@ function PlansView({ client, vesselId, vesselName, elements, dialog }: PanelProp
   }
   const current: PlanElement | undefined = schematic ? { ...schematic, section: 'schematic' }
     : diagram === undefined ? choices.get(target) : undefined;
-  const categories = [...new Set(catalogue?.plans.map(plan => plan.category))].sort((a, b) => a.localeCompare(b, 'fr'));
+  const categories = [...new Set(catalogue?.plans.map(plan => plan.category))].sort(compareCategories);
   const filtered = catalogue && filterPlans(catalogue, query, category, current, !!current && only);
 
   function reset() {
     setQuery('');
     setCategory('');
-    setLimit(page);
     setOnly(false);
     setMessage('');
     setError('');
@@ -166,14 +186,43 @@ function PlansView({ client, vesselId, vesselName, elements, dialog }: PanelProp
   }
 
   function cancel() {
+    setAdding(false);
     setSource(undefined);
     setConfirm(undefined);
     setError('');
     moveToStart();
   }
 
-  const action = source ? 'Schématiser un équipement' : confirm ? 'Retirer le dernier plan' : undefined;
+  async function addPlans(files: File[], name: string) {
+    if (!catalogue?.can_manage || busy || !files.length) return;
+    setBusy(true);
+    setError('');
+    const failures: string[] = [];
+    for (const [index, file] of files.entries()) {
+      setMessage('Ajout du fichier ' + (index + 1) + ' sur ' + files.length + '…');
+      try { await uploadVesselPlan(client, vesselId, file, name); }
+      catch (reason) { failures.push(reason instanceof Error ? reason.message : file.name + ' · Ajout impossible.'); }
+    }
+    const added = files.length - failures.length;
+    if (added) {
+      reset();
+      setAdding(false);
+      setMessage((added === 1 ? '1 plan ajouté' : added + ' plans ajoutés') + ' dans « ' + name + ' ».');
+      try { setCatalogue(await listVesselPlans(client, vesselId)); }
+      catch { setCatalogue(null); }
+    } else setMessage('');
+    setError(failures.join(' '));
+    setBusy(false);
+    moveToStart();
+  }
+
+  const action = adding ? 'Ajouter des plans' : source ? 'Schématiser un équipement' : confirm ? 'Retirer le dernier plan' : undefined;
   const title = action ?? 'Plans du navire';
+  const addButton = !dialog && catalogue?.can_manage && diagram === undefined &&
+    <button type="button" className="sp-button sp-button--secondary" disabled={busy}
+      onClick={() => { setAdding(true); setMessage(''); setError(''); moveToStart(); }}>
+      <Upload size={16} aria-hidden />Ajouter des plans
+    </button>;
   const content = (
     <div className="hv-plans" tabIndex={-1} ref={panel} role="group"
       aria-label={vesselName ? title + ' · ' + vesselName : title} aria-busy={busy || undefined}
@@ -183,24 +232,27 @@ function PlansView({ client, vesselId, vesselName, elements, dialog }: PanelProp
         if (!busy) cancel();
       }}>
       {!dialog && action && <h3>{action}</h3>}
+      {error && <p role="alert">{error}</p>}
+      {(busy || message) && <p role="status">{busy && !adding ? 'Enregistrement…' : message}</p>}
       {catalogue === undefined ? <p role="status">Lecture des plans…</p> : catalogue === null ? <>
         <p role="alert">Impossible de consulter les plans de ce navire. Vérifiez votre accès ou la connexion.</p>
         <button type="button" className="sp-button sp-button--secondary" onClick={() => {
           setCatalogue(undefined); setRetry(value => value + 1);
         }}>Réessayer</button>
       </> : <>
-        {error && <p role="alert">{error}</p>}
-        {(busy || message) && <p role="status">{busy ? 'Enregistrement…' : message}</p>}
-        {source && catalogue.can_manage ? <NewSchematic plan={source} busy={busy} onSave={create} onCancel={cancel} />
+        {adding && catalogue.can_manage ? <PlanUpload categories={categories} initialCategory={category} busy={busy}
+          onAdd={addPlans} onCancel={cancel} />
+          : source && catalogue.can_manage ? <NewSchematic plan={source} client={client} vesselId={vesselId}
+            busy={busy} onSave={create} onCancel={cancel} />
           : confirm && catalogue.can_manage ? <>
             <p>Sans ce dernier plan, le schéma « {schematic?.element_name} » disparaîtra du catalogue.</p>
-            <PlanLink plan={confirm} />
+            <PlanLink plan={confirm} client={client} vesselId={vesselId} />
             <div className="hv-plan-actions">
               <button type="button" className="sp-button sp-button--secondary" disabled={busy} onClick={cancel}>Annuler</button>
               <button type="button" className="sp-button sp-button--primary" disabled={busy}
                 onClick={() => toggle(confirm, false)}>Retirer le plan</button>
             </div>
-          </> : !catalogue.plans.length ? <p>Aucun plan disponible pour ce navire.</p> : filtered && <>
+          </> : !catalogue.plans.length ? <><p>Aucun plan disponible pour ce navire.</p>{addButton}</> : filtered && <>
             <div className="hv-plan-tabs" role="group" aria-label="Vue des plans">
               <button type="button" aria-pressed={diagram === undefined} disabled={busy}
                 onClick={() => { reset(); setDiagram(undefined); }}><Files size={16} aria-hidden />Catalogue</button>
@@ -211,6 +263,15 @@ function PlansView({ client, vesselId, vesselName, elements, dialog }: PanelProp
             </div>
             {diagram !== undefined && !schematics.length ? <p>Aucun équipement schématisé.
               {catalogue.can_manage && ' Ouvrez le catalogue et choisissez « Schématiser » sur un plan.'}</p> : <>
+              <div className="hv-plan-search">
+                <input type="search" aria-label="Rechercher un plan" placeholder="Rechercher un plan"
+                  value={query} onChange={event => setQuery(event.target.value)} />
+                <button type="button" className="sp-button sp-button--secondary" aria-label="Filtres des plans"
+                  title="Filtrer par catégorie ou par élément du navire" aria-expanded={filtersOpen}
+                  onClick={() => setFiltersOpen(!filtersOpen)}>
+                  <SlidersHorizontal size={16} aria-hidden />Filtres
+                </button>
+              </div>
               {diagram !== undefined ? <>
                 <label>Équipement schématisé
                   <select value={diagram} disabled={busy} onChange={event => {
@@ -220,7 +281,7 @@ function PlansView({ client, vesselId, vesselName, elements, dialog }: PanelProp
                   </select>
                 </label>
                 {schematic && <SchematicPreview type={schematic.schematic_type} name={schematic.element_name} />}
-              </> : !!choices.size && <label>Élément du navire
+              </> : filtersOpen && !!choices.size && <label>Élément du navire
                 <select value={target} disabled={busy} onChange={event => { reset(); setTarget(event.target.value); }}>
                   <option value="">Tous les plans du navire</option>
                   {Object.entries(planSections).map(([section, label]) => {
@@ -231,33 +292,30 @@ function PlansView({ client, vesselId, vesselName, elements, dialog }: PanelProp
                   })}
                 </select>
               </label>}
-              <div className="hv-plan-search">
-                <input type="search" aria-label="Rechercher un plan" placeholder="Titre, référence, catégorie ou équipement"
-                  value={query} onChange={event => { setQuery(event.target.value); setLimit(page); }} />
-                <select aria-label="Catégorie de plan" value={category} onChange={event => {
-                  setCategory(event.target.value); setLimit(page);
-                }}>
+              {filtersOpen && <label>Catégorie de plan
+                <select value={category} onChange={event => setCategory(event.target.value)}>
                   <option value="">Toutes les catégories</option>
                   {categories.map(value => <option key={value}>{value}</option>)}
                 </select>
-              </div>
-              <div className="hv-plan-summary">
-                <span>{filtered.results.length} plan{filtered.results.length > 1 ? 's' : ''}
-                  {!catalogue.can_manage && ' · Lecture seule'}</span>
-                {current ? <label>
-                  <input type="checkbox" checked={only} onChange={event => { setOnly(event.target.checked); setLimit(page); }} />
-                  Plans associés uniquement ({filtered.linked.size})
-                </label> : catalogue.can_manage && choices.size > 0 && <small>Sélectionnez un élément pour lui affecter des plans.</small>}
-              </div>
-              {!filtered.results.length && <p>Aucun plan pour cette sélection.</p>}
-              <ul className="hv-plan-list">
-                {filtered.results.slice(0, limit).map(plan => {
+              </label>}
+              {!filtersOpen && (category || (current && !schematic)) && <small>
+                {[category, !schematic && current?.element_name].filter(Boolean).join(' · ')}
+              </small>}
+              {current ? <label className="hv-plan-associated">
+                <input type="checkbox" checked={only} onChange={event => setOnly(event.target.checked)} />
+                Plans associés uniquement ({filtered.linked.size})
+              </label> : filtersOpen && catalogue.can_manage && choices.size > 0 && <small>Sélectionnez un élément pour lui affecter des plans.</small>}
+              <PlanTree key={JSON.stringify([query, category, target, diagram, only])}
+                readOnly={!catalogue.can_manage} addButton={addButton}
+                plans={filtered.results} renderPlan={plan => {
                   const linked = filtered.linked.has(plan.plan_key);
                   const links = filtered.links.get(plan.plan_key);
-                  return <li key={plan.plan_key}>
+                  return <>
                     <div className="hv-plan-info">
-                      <small>{[plan.category, plan.technical_reference, plan.revision && 'Rév. ' + plan.revision].filter(Boolean).join(' · ')}</small>
-                      <PlanLink plan={plan} />
+                      <PlanLink plan={plan} client={client} vesselId={vesselId} />
+                      {(plan.technical_reference || plan.revision) && <small>
+                        {[plan.technical_reference, plan.revision && 'Rév. ' + plan.revision].filter(Boolean).join(' · ')}
+                      </small>}
                       {plan.file_name !== plan.title && <small>{plan.file_name}</small>}
                       {links && <small className="hv-plan-links">Associé à {links.map(item => item.element_name).join(' · ')}</small>}
                       {diagram === undefined && links?.filter(item => item.section === 'schematic').map(item =>
@@ -277,11 +335,8 @@ function PlansView({ client, vesselId, vesselName, elements, dialog }: PanelProp
                         <Box size={15} aria-hidden />Schématiser
                       </button>}
                     </div>}
-                  </li>;
-                })}
-              </ul>
-              {filtered.results.length > limit && <button type="button" className="sp-button sp-button--secondary"
-                onClick={() => setLimit(value => value + page)}>Afficher plus de plans ({filtered.results.length - limit})</button>}
+                  </>;
+                }} />
             </>}
           </>}
       </>}

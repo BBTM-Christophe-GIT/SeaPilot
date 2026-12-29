@@ -1,8 +1,8 @@
-# SeaPilot - beta · Navires en 3D · 3.173.0
+# SeaPilot - beta · Navires en 3D · 3.174.0
 
 Sur la carte de la flotte, le lien **Shiptrail** ouvre la fiche du MMSI validé du navire, même sans signal AIS enregistré ou quand le GPS de bord est plus récent. La carte conserve la position la plus récente et indique sa source. Un MMSI absent ou invalide ne déclenche aucune recherche par nom.
 
-Dans la fenêtre du navire, **Plans** ouvre le catalogue dans le volet de droite. La maquette reste visible. Les fiches des éléments conservent leur accès aux plans associés. Les droits de consultation et d’affectation restent inchangés.
+Dans la fenêtre du navire, **Plans** ouvre le catalogue par catégorie dans le volet de droite. Chaque branche se replie indépendamment. **Ajouter des plans** permet aux gestionnaires de classer un ou plusieurs fichiers. Les fiches des éléments conservent leur accès aux plans associés. Voir les [droits et étapes de déploiement du catalogue](../vessel-plan-catalog.md).
 
 Les onglets **Registres** et **Équipements** sont indépendants. **Registres** donne accès aux registres du bord, aux treuils et aux remorques. **Équipements** affiche les familles SFI et leurs équipements. Chaque famille se replie indépendamment. Les équipements sans code figurent sous **À classer**. Sélectionner une ligne ouvre la fiche dans le même volet. La flèche **Retour au navire** ramène à l’arborescence. **Autre équipement…** permet de saisir un repère absent de la liste.
 
