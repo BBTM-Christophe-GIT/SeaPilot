@@ -24,7 +24,9 @@ alter table private.vessel_plan_catalog
 
 -- Enforce the workspace's actual company, module and current assignment scope.
 -- SELECT for a pending file is only needed by Storage's batch removal operation.
-create function private.vessel_plan_file_allowed(p_path text, p_id uuid, p_owner text, p_action text)
+-- The document gateway also evaluates Storage policies on virtual rows with
+-- only bucket_id, name and owner_id. Resolve the real object ID here.
+create function private.vessel_plan_file_allowed(p_path text, p_owner text, p_action text)
 returns boolean language plpgsql volatile security definer set search_path = '' as $$
 declare
   vessel bigint := private.vessel_plan_file_vessel(p_path);
@@ -34,7 +36,9 @@ begin
   company := private.home_equipment_company(vessel,'machinery');
   if p_action = 'read' then
     if exists(select 1 from private.vessel_plan_catalog c
-        where c.storage_object_id = p_id and c.storage_path = p_path
+        join storage.objects o on o.id = c.storage_object_id
+        where o.bucket_id = 'vessel-plan-files' and o.name = p_path and c.storage_path = p_path
+          and to_jsonb(o)->>'archived_at' is null
           and c.vessel_id = vessel and c.company_id = company and c.active) then
       return true;
     end if;
@@ -47,7 +51,7 @@ begin
   if p_action = 'delete' then
     -- Lock in the same order as add_vessel_plan so a late cleanup cannot
     -- remove a file whose registration just succeeded.
-    perform 1 from storage.objects o where o.id = p_id and o.bucket_id = 'vessel-plan-files'
+    perform 1 from storage.objects o where o.bucket_id = 'vessel-plan-files'
       and o.name = p_path and o.owner_id = p_owner for update;
     if not found then return false; end if;
   end if;
@@ -57,8 +61,8 @@ exception when insufficient_privilege then
   return false;
 end;
 $$;
-revoke all on function private.vessel_plan_file_allowed(text,uuid,text,text) from public, anon, service_role;
-grant execute on function private.vessel_plan_file_allowed(text,uuid,text,text) to authenticated;
+revoke all on function private.vessel_plan_file_allowed(text,text,text) from public, anon, service_role;
+grant execute on function private.vessel_plan_file_allowed(text,text,text) to authenticated;
 
 -- Restrictive guards isolate this bucket even from policies for other modules.
 create policy vessel_plan_files_access on storage.objects for all to authenticated
@@ -66,11 +70,11 @@ create policy vessel_plan_files_access on storage.objects for all to authenticat
 create policy vessel_plan_files_anon on storage.objects as restrictive for all to anon
   using (bucket_id <> 'vessel-plan-files') with check (bucket_id <> 'vessel-plan-files');
 create policy vessel_plan_files_insert on storage.objects as restrictive for insert to authenticated
-  with check (bucket_id <> 'vessel-plan-files' or private.vessel_plan_file_allowed(name,id,owner_id,'insert'));
+  with check (bucket_id <> 'vessel-plan-files' or private.vessel_plan_file_allowed(name,owner_id,'insert'));
 create policy vessel_plan_files_read on storage.objects as restrictive for select to authenticated
-  using (bucket_id <> 'vessel-plan-files' or private.vessel_plan_file_allowed(name,id,owner_id,'read'));
+  using (bucket_id <> 'vessel-plan-files' or private.vessel_plan_file_allowed(name,owner_id,'read'));
 create policy vessel_plan_files_delete on storage.objects as restrictive for delete to authenticated
-  using (bucket_id <> 'vessel-plan-files' or private.vessel_plan_file_allowed(name,id,owner_id,'delete'));
+  using (bucket_id <> 'vessel-plan-files' or private.vessel_plan_file_allowed(name,owner_id,'delete'));
 create policy vessel_plan_files_no_replace on storage.objects as restrictive for update to authenticated
   using (bucket_id <> 'vessel-plan-files') with check (bucket_id <> 'vessel-plan-files');
 
