@@ -322,6 +322,7 @@ describe('planning timeline rules', () => {
       { ...overview.hrDocuments[0], id: 41, title: 'Brevet pont', expiresOn: '2026-07-31' },
       { ...overview.hrDocuments[0], id: 42, title: 'Visite médicale', expiresOn: '2026-08-01' },
       { ...overview.hrDocuments[0], id: 43, title: 'Document administratif', expiresOn: '', status: 'expired' },
+      { ...overview.hrDocuments[0], id: 44, title: 'Date à contrôler', expiresOn: '20232-11-18', status: 'valid' },
     ];
     expect(planningExpiredDocumentsForDate(documents, 1, '2026-08-01').map((document) => document.title)).toEqual([
       'Brevet pont',
@@ -661,6 +662,22 @@ describe('planning hierarchy and side panels', () => {
   it('builds the 90-day certificate and HR alarms', () => {
     expect(buildPlanningCertificateAlerts(overview, '2026-07-12')[0]).toMatchObject({ title: 'Franc-bord', tone: 'danger' });
     expect(buildPlanningHrAlerts(overview, '2026-07-12')[0]).toMatchObject({ title: 'Anne CAPITAINE', tone: 'warning' });
+  });
+
+  it('flags malformed expiry dates without guessing the year or losing valid deadlines', () => {
+    const dates = ['20232-11-18', '2027-03-30', '', '2027-03-29', '2026-12-28'];
+    const data = {
+      ...overview,
+      certificates: dates.map((expiresOn, id) => ({ ...overview.certificates[0], id, expiresOn })),
+      hrDocuments: dates.map((expiresOn, id) => ({ ...overview.hrDocuments[0], id, expiresOn })),
+    };
+    for (const alerts of [buildPlanningCertificateAlerts(data, '2026-12-29'), buildPlanningHrAlerts(data, '2026-12-29')]) {
+      expect(alerts).toMatchObject([
+        { date: '2026-12-28', days: -1, tone: 'danger' },
+        { date: '2027-03-29', days: 90, tone: 'warning' },
+        { date: '20232-11-18', days: null, statusLabel: 'Date à vérifier', tone: 'warning' },
+      ]);
+    }
   });
 
   it('keeps only active, validated projects that overlap the billing year', () => {

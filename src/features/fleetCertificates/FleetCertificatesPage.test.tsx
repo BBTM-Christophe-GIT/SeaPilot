@@ -1138,6 +1138,33 @@ describe('FleetCertificatesPage', () => {
     expect(screen.getByText('Arthur DEMO')).toBeInTheDocument();
   });
 
+  it('affiche une ancienne échéance erronée et exige sa correction avant enregistrement', async () => {
+    const user = userEvent.setup();
+    const { client, rpc } = createClient(undefined, undefined, [{ ...certificates[0], expires_on: '20232-09-15' }]);
+    render(<FleetCertificatesPage client={client as never} roles={['direction']} />);
+    const library = within((await screen.findByRole('heading', { name: 'Bibliothèque documentaire' })).closest('section')!);
+    await user.click(library.getByRole('button', { name: /GOURY/ }));
+    await user.click(library.getByRole('button', { name: /02 - Centre de Sécurité des Navires/ }));
+    await user.click(library.getByRole('button', { name: 'Modifier Certificat de Franc-Bord' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Modifier les informations' }));
+    const expiry = dialog.getByLabelText('Date d’échéance (facultative)');
+    expect(dialog.getByRole('alert')).toHaveTextContent('20232-09-15');
+    expect(dialog.getByLabelText('Date d’émission')).toHaveAttribute('max', '9999-12-31');
+    expect(expiry).toHaveAttribute('min', '2025-09-15');
+    expect(expiry).toHaveAttribute('max', '9999-12-31');
+    expect(expiry).toBeInvalid();
+    await user.click(dialog.getByRole('button', { name: 'Enregistrer' }));
+    expect(rpc).not.toHaveBeenCalledWith('update_fleet_certificate_document_metadata', expect.anything());
+    fireEvent.change(expiry, { target: { value: '2024-09-15' } });
+    expect(dialog.getByRole('alert')).toHaveTextContent('antérieure');
+    expect(expiry).toBeInvalid();
+    fireEvent.change(expiry, { target: { value: '2032-09-15' } });
+    expect(dialog.queryByRole('alert')).toBeNull();
+    expect(expiry).toBeValid();
+    await user.click(dialog.getByRole('button', { name: 'Enregistrer' }));
+    expect(rpc).toHaveBeenCalledWith('update_fleet_certificate_document_metadata', expect.objectContaining({ p_expires_on: '2032-09-15' }));
+  });
+
   it('lets fleet managers edit the selected document information', async () => {
     const user = userEvent.setup(); const { client, rpc } = createClient();
     render(<FleetCertificatesPage client={client as never} roles={['direction']} />);
@@ -1358,7 +1385,14 @@ describe('FleetCertificatesPage', () => {
     await user.type(within(dialog).getByLabelText('Nom du document'), 'Rapport extinction fixe');
     const file = new File(['rapport'], 'rapport-extinction.pdf', { type: 'application/pdf' });
     await user.upload(within(dialog).getByLabelText('Pièce jointe facultative'), file);
+    const issue = within(dialog).getByLabelText('Date d’émission');
+    expect(issue).toHaveAttribute('max', '9999-12-31');
+    fireEvent.change(issue, { target: { value: '20232-08-19' } });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('quatre chiffres');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter le document' }));
+    expect(storageApi.upload).not.toHaveBeenCalled();
     fireEvent.change(within(dialog).getByLabelText('Date d’émission'), { target: { value: '2026-08-19' } });
+    expect(within(dialog).getByLabelText('Date d’échéance (facultative)')).toHaveAttribute('max', '9999-12-31');
 
     expect(within(dialog).getByLabelText('Date d’émission')).toBeRequired();
     expect(within(dialog).getByRole('button', { name: 'Ajouter le document' })).toBeInTheDocument();
@@ -1387,6 +1421,9 @@ describe('FleetCertificatesPage', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Renouveler le certificat' });
     fireEvent.change(within(dialog).getByLabelText('Date d’émission'), { target: { value: '2026-08-20' } });
+    expect(within(dialog).getByLabelText('Date d’émission')).toHaveAttribute('max', '9999-12-31');
+    expect(within(dialog).getByLabelText('Nouvelle échéance (facultative)')).toHaveAttribute('min', '2026-08-20');
+    expect(within(dialog).getByLabelText('Nouvelle échéance (facultative)')).toHaveAttribute('max', '9999-12-31');
     expect(within(dialog).getByLabelText('Nouvelle échéance (facultative)')).toHaveValue('2027-08-20');
     fireEvent.change(within(dialog).getByLabelText('Nouvelle échéance (facultative)'), { target: { value: '2028-08-20' } });
     await user.upload(

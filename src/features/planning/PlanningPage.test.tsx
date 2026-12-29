@@ -1430,6 +1430,21 @@ describe('PlanningPage cockpit', () => {
     expect(screen.getByRole('region', { name: 'Diffusion du planning' })).toBeInTheDocument();
   });
 
+  it('opens the live grid and identifies an invalid certificate expiry without treating it as overdue', async () => {
+    const { client } = createClient({
+      periods: [planningPeriodRow],
+      certificates: [{ id: 1, title: 'Certificat de contrôle', vessel_id: 1, vessel_name: 'COTENTIN', expires_on: '20232-11-18' }],
+    });
+    const user = userEvent.setup();
+    render(<PlanningPage client={client as never} roles={['admin']} />);
+    expect(await screen.findByRole('region', { name: 'Calendrier des affectations' })).toBeVisible();
+    await user.click(screen.getAllByRole('button', { name: /Certificats/ })[0]);
+    expect(screen.getByText('Certificat de contrôle')).toBeVisible();
+    expect(screen.getByText('Date à vérifier')).toBeVisible();
+    expect(screen.getByText(/20232-11-18/)).toBeVisible();
+    expect(screen.getByText('Navire · COTENTIN')).toBeVisible();
+  });
+
   it('keeps a partial live grid visible, names missing certificates and recovers after retry', async () => {
     const { client } = createClient({
       periods: [planningPeriodRow],

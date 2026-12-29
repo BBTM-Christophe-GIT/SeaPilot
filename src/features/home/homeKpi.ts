@@ -2,23 +2,29 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { useEffect, useState } from 'react';
 import { defaultKpiOrganization, resolveObjectiveProcess, type KpiOrganization } from '../kpi/kpiOrganization';
 import type { RoleKey } from '../permissions/roles';
-import { targetFor, type KpiMeasurement } from '../kpi/kpiProcessScores';
+import { kpiProcessScores, targetFor, type KpiMeasurement } from '../kpi/kpiProcessScores';
 import { fetchKpiOrganization } from '../kpi/kpiOrganizationQueries';
 import type { QhsePolicySnapshot } from '../qhsePolicy/qhsePolicyModel';
 import { fetchQhsePolicySnapshot } from '../qhsePolicy/qhsePolicyQueries';
 import type { ProcessPerformance } from './processPerformance';
 
+const dprIndicators = [
+  { process: 'operations', id: 'operations.calls', label: 'Escales renseignées' },
+  { process: 'environment', id: 'environment.fuel', label: 'Carburant consommé' },
+];
+
 export interface HomeKpi {
   organization: KpiOrganization;
   policy: Pick<QhsePolicySnapshot, 'processes' | 'objectives'>;
   warnings: string[];
+  directIndicators?: typeof dprIndicators;
   load?: (vesselId: number | null) => Promise<KpiMeasurement[]>;
 }
 
 // The organization and company policy are independent of the selected vessel.
 // Invalidate both on a profile change, even while the next requests are pending.
 export function useHomeKpi(client: SupabaseClient, contextKey: string, refresh: number, canReadKpi: boolean, canReadPolicy: boolean,
-  rolesKey: string, hasHr: boolean, today: string) {
+  rolesKey: string, hasHr: boolean, hasDpr: boolean, today: string) {
   const [state, setState] = useState<{ client: SupabaseClient; contextKey: string; data: HomeKpi }>();
   useEffect(() => {
     if (!canReadKpi) return;
@@ -32,12 +38,18 @@ export function useHomeKpi(client: SupabaseClient, contextKey: string, refresh: 
       if (!settings) warnings.push('Organisation indisponible. Le classement par défaut est affiché.');
       if (canReadPolicy && !policy) warnings.push('Les objectifs de la politique sont indisponibles.');
       const organization = settings?.config ?? defaultKpiOrganization();
-      const ids = organization.indicatorOrder.filter((id) => {
+      const owner = (id: string) => organization.categories.find(category => category.id === organization.indicatorCategories[id])?.processId;
+      const activeTargets = organization.indicatorOrder.filter((id) => {
         const rule = targetFor(organization, id);
-        return !id.startsWith('radar.') && rule.target !== null && rule.weight > 0;
+        return rule.target !== null && rule.weight > 0;
       });
+      // Respect the company's classification. A configured target with missing data must stay unrated.
+      const rated = new Set(activeTargets.map(owner));
+      const directIndicators = settings && hasDpr
+        ? dprIndicators.filter(({ process, id }) => owner(id) === process && !rated.has(process)) : [];
+      const ids = [...activeTargets.filter(id => !id.startsWith('radar.')), ...directIndicators.map(item => item.id)];
       setState({ client, contextKey, data: {
-        organization,
+        organization, directIndicators,
         load: ids.length ? async (vesselId) => {
           const { fetchAdditionalMeasurements } = await import('../kpi/kpiMeasurements');
           return fetchAdditionalMeasurements(client, ids, rolesKey.split(',') as RoleKey[], hasHr, today, vesselId);
@@ -47,9 +59,21 @@ export function useHomeKpi(client: SupabaseClient, contextKey: string, refresh: 
       } });
     });
     return () => { active = false; };
-  }, [client, contextKey, refresh, canReadKpi, canReadPolicy, rolesKey, hasHr, today]);
+  }, [client, contextKey, refresh, canReadKpi, canReadPolicy, rolesKey, hasHr, hasDpr, today]);
   if (!canReadKpi) return null;
   return state?.client === client && state.contextKey === contextKey ? state.data : undefined;
+}
+
+export function homeKpiCards(kpi: HomeKpi, processes: ProcessPerformance[], extra: KpiMeasurement[] | undefined) {
+  const scores = kpiProcessScores(kpi.organization, extra ? [...technicalMeasurements(processes), ...extra] : []);
+  return scores.map(card => {
+    const indicator = kpi.directIndicators?.find(item => item.process === card.id);
+    const value = indicator && extra?.find(item => item.id === indicator.id)?.numericValue;
+    if (!indicator || value == null || !Number.isFinite(value)) return { ...card, reading: undefined };
+    const number = value.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
+    const display = indicator.id === 'operations.calls' ? number + (value > 1 ? ' escales' : ' escale') : number + ' m³';
+    return { ...card, reading: { label: indicator.label, display } };
+  });
 }
 
 export function useHomeMeasurements(kpi: HomeKpi | null | undefined, vesselId: number | null) {

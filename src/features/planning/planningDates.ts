@@ -32,6 +32,8 @@ export function isPlanningDate(value: unknown): value is string {
   if (!match) return false;
 
   const year = Number(match[1]);
+  // Civil dates persisted by the Planning module have no year zero.
+  if (year === 0) return false;
   const month = Number(match[2]);
   const day = Number(match[3]);
   const date = utcDate(year, month, day);

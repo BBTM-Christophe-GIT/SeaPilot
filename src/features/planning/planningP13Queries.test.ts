@@ -54,6 +54,17 @@ describe('Planning P1.3 query contracts', () => {
     expect(policy).toMatchObject({ maxWork24h: 13.5, minRest24h: 10.5, nightStartsAt: '22:00', notes: '', maxAmplitudeHours: 13.25, maxIntervalBetweenRestsHours: 12.5 });
   });
 
+  it.each(['20232-11-18', '2026-09-31', '2026-07-31'])('rejects an incorrect end date %s before writing a policy', (effectiveTo) => {
+    const { client, rpc } = rpcClient();
+    expect(() => savePlanningWorkRestPolicy(client, {
+      name: 'Test', scope: 'company', vesselId: null, effectiveFrom: '2026-08-01', effectiveTo,
+      maxWork24h: 13, minRest24h: 11, maxWork7d: 72, minRest7d: 96, minConsecutiveRestHours: 6,
+      maxRestPeriods24h: 2, nightStartsAt: '22:00', nightEndsAt: '06:00', maxNightWork24h: 8,
+      includeHandover: true, active: true, notes: '',
+    })).toThrow('La période d’application');
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it('validates every administrator-supplied threshold before the policy RPC', async () => {
     const { client, rpc } = rpcClient(7);
     await savePlanningWorkRestPolicy(client, {

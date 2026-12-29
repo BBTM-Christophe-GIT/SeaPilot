@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
+import { buildRotationPreview } from './planningP11';
+import { grantPlanningStaffingDerogation } from './planningStaffingQueries';
 import {
   fetchPlanningStcwCertificates,
   mapPlanningMatrixRows,
@@ -70,6 +72,23 @@ describe('planning P1.1 RPC contracts', () => {
     const rpc = vi.fn().mockResolvedValue({ data: result, error: null });
     return { client: { rpc } as unknown as SupabaseClient, rpc };
   }
+
+  it('refuses invalid dates and reversed ranges before requesting a rota or a derogation', async () => {
+    const { client, rpc } = rpcClient();
+    expect(buildRotationPreview('2026-02-30', 14, 14, 1)).toEqual([]);
+    expect(() => savePlanningRotation(client, {
+      vesselId: 1, crewPersonId: 2, captainPersonId: 3, name: 'Rotation A', patternKey: '14_14', startsOn: '20232-11-18',
+      onboardDays: 14, restDays: 14, occurrenceCount: 6, assignmentRole: 'Matelot', watchGroup: 'A', handoverMinutes: 60, confirmationStatus: 'confirmed',
+    })).toThrow('format YYYY-MM-DD');
+    const dates = { startsOn: '2026-12-29', endsOn: '2026-12-28', vesselId: 1, watchGroup: 'A' };
+    expect(() => updatePlanningRotationOccurrence(client, {
+      ...dates, occurrenceId: 1, scope: 'following', assignmentRole: 'Matelot',
+    })).toThrow('La date de fin');
+    await expect(grantPlanningStaffingDerogation(client, {
+      ...dates, requirementId: 1, credentialLabel: 'Test', reason: 'Test',
+    })).rejects.toThrow('La date de fin');
+    expect(rpc).not.toHaveBeenCalled();
+  });
 
   it('sends the complete 14/14 rotation to the atomic server function', async () => {
     const { client, rpc } = rpcClient(12);

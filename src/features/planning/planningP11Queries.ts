@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { throwPlanningDataError } from './planningErrors';
+import { assertPlanningDateRange, assertSinglePlanningDay } from './planningValidation';
 import type {
   PlanningManningMatrix,
   PlanningManningRequirement,
@@ -310,6 +311,7 @@ async function callRpc<T>(client: SupabaseClient, operation: string, fallback: s
 }
 
 export function savePlanningRotation(client: SupabaseClient, input: SavePlanningRotationInput): Promise<number> {
+  assertSinglePlanningDay(input.startsOn, input.startsOn);
   return callRpc(client, 'save-rotation', 'Impossible d’enregistrer la rotation.', 'save_planning_rotation_series', {
     p_vessel_id: input.vesselId,
     p_crew_person_id: input.crewPersonId,
@@ -328,6 +330,7 @@ export function savePlanningRotation(client: SupabaseClient, input: SavePlanning
 }
 
 export function updatePlanningRotationOccurrence(client: SupabaseClient, input: UpdatePlanningRotationOccurrenceInput): Promise<number> {
+  assertPlanningDateRange(input.startsOn, input.endsOn);
   return callRpc(client, 'update-rotation', 'Impossible de modifier la rotation.', 'update_planning_rotation_occurrence', {
     p_occurrence_id: input.occurrenceId,
     p_scope: input.scope,
@@ -353,6 +356,7 @@ export function savePlanningTemplate(client: SupabaseClient, input: SavePlanning
 }
 
 export function applyPlanningTemplate(client: SupabaseClient, input: ApplyPlanningTemplateInput): Promise<{ entityKind: 'project' | 'handover'; entityId: number }> {
+  assertSinglePlanningDay(input.startsOn, input.startsOn);
   return callRpc(client, 'apply-template', 'Impossible d’appliquer le modèle.', 'apply_planning_template', {
     p_template_id: input.templateId,
     p_vessel_id: input.vesselId,
@@ -364,6 +368,7 @@ export function applyPlanningTemplate(client: SupabaseClient, input: ApplyPlanni
 }
 
 export function savePlanningManningMatrix(client: SupabaseClient, input: SavePlanningManningMatrixInput): Promise<number> {
+  assertPlanningDateRange(input.effectiveFrom, input.effectiveTo || input.effectiveFrom);
   return callRpc(client, 'save-manning-matrix', 'Impossible d’enregistrer la matrice d’armement.', 'save_planning_manning_matrix', {
     p_matrix_id: input.id || null,
     p_vessel_id: input.vesselId,

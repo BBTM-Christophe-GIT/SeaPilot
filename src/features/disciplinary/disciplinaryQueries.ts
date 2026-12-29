@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { DisciplinaryCase, DisciplinaryDocument, DisciplinaryPerson } from './disciplinaryModel';
-import { mutateDisciplinaryCase, type Reviewer } from './disciplinaryWorkflow';
+import { mutateDisciplinaryCase, type FollowUp, type Reviewer } from './disciplinaryWorkflow';
 
 export async function fetchDisciplinaryData(client: SupabaseClient) {
   const { data: companyId, error: companyError } = await client.rpc('current_planning_company_id');
@@ -25,10 +25,10 @@ export async function fetchDisciplinaryData(client: SupabaseClient) {
     departedOn: p.departed_on || '', contractType: p.contract_type || '',
   })), cases: (cases.data || []) as DisciplinaryCase[], reviewers: (reviewers.data || []) as Reviewer[], actorId: actor.data.user.id };
 }
-export async function saveDisciplinaryCase(client: SupabaseClient, record: DisciplinaryCase): Promise<DisciplinaryCase> {
+export async function saveDisciplinaryCase(client: SupabaseClient, record: DisciplinaryCase, followUp?: FollowUp): Promise<DisciplinaryCase> {
   const payload = { data: record.data, letter: record.letter, letter_drafts: record.letter_drafts ?? {} };
   return record.updated_at
-    ? mutateDisciplinaryCase(client, record, 'save', payload)
+    ? mutateDisciplinaryCase(client, record, 'save', followUp ? { ...payload, follow_up: followUp } : payload)
     : mutateDisciplinaryCase(client, record, 'create', { ...payload, company_id: record.company_id, person_id: record.person_id, issuer_id: record.issuer_id });
 }
 export async function fetchDisciplinaryDocuments(client: SupabaseClient, caseIds: string[]): Promise<DisciplinaryDocument[]> {

@@ -1,10 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { maritimeCitation, maritimeReferences } from './disciplinaryReasons';
-import { afterClearWorkingDays, deadlines, FAULTS, frenchDate, frenchHolidays, generateLetter, initialForm, isLetterReviewed, isEmployed, letterIssues, monthDeadline, REASONS, SANCTIONS, todayParis, type FaultKey, type ReasonKey, type SanctionKey } from './disciplinaryModel';
+import { afterClearWorkingDays, deadlines, FAULTS, frenchDate, frenchHolidays, generateLetter, initialForm, invalidDisciplinaryDate, isLetterReviewed, isEmployed, letterIssues, monthDeadline, REASONS, SANCTIONS, todayParis, type FaultKey, type ReasonKey, type SanctionKey } from './disciplinaryModel';
 
 const person = { id: 1, companyId: 1, firstName: 'Élodie', lastName: 'durand', functionLabel: 'Matelot', postalAddress: '1 rue du Port\n50100 Cherbourg', hiredOn: '2025-01-01', departedOn: '', contractType: 'CDI' };
 describe('disciplinary legal calendar', () => {
   it('uses the date in Paris near midnight', () => expect(todayParis(new Date('2026-09-14T23:30:00Z'))).toBe('2026-09-15'));
+  it('refuses invalid dates without crashing the deadline panel while editing', () => {
+    const form = initialForm(person);
+    for (const invalid of ['20232-11-18', '0000-01-01', '2026-02-29', '2026-04-31']) {
+      const bad = { ...form, knownOn: invalid, optionalInterview: true, interviewAt: invalid + 'T09:30' };
+      expect(invalidDisciplinaryDate(bad)).toContain('Date invalide');
+      expect(invalidDisciplinaryDate({ ...form, extraHolidays: invalid })).toContain('Date invalide');
+      expect(deadlines(bad)).toMatchObject({ initiateBy: '', notifyFrom: '', notifyBy: '' });
+    }
+    expect(invalidDisciplinaryDate({ ...form, factsOn: '2028-02-29', knownOn: '2028-03-01' })).toBe('');
+    expect(invalidDisciplinaryDate({ ...form, summonsSentOn: '2028-03-02', summonsReceivedOn: '2028-03-01' })).toContain('précéder');
+  });
   it('matches the official Tuesday summons example', () => expect(afterClearWorkingDays('2026-09-08', 5)).toBe('2026-09-15'));
   it('matches Monday and Thursday interview examples with Saturday expiry extension', () => {
     expect(afterClearWorkingDays('2026-09-07', 2)).toBe('2026-09-10');

@@ -96,6 +96,7 @@ describe('Planning P1.3 dependencies and dashboard', () => {
     source.projects = [{ id: 1, title: 'Opération', startsOn: '2026-08-01', endsOn: '2026-08-10', description: '', clientName: '', primaryVesselId: 2, primaryVesselName: 'COTENTIN', secondaryVesselId: null, secondaryVesselName: '', eventType: 'operation', responsibleName: '', status: 'Confirmé', sourceLabel: 'test' }];
     source.assignments = [{ id: 2, vesselId: 2, vesselName: 'COTENTIN', captainPersonId: null, captainName: '', crewPersonId: 10, crewName: 'Anne MARTIN', startsOn: '2026-08-01', endsOn: '2026-08-10', startsAt: '', endsAt: '', assignmentRole: 'Capitaine', statusLabel: 'En mer', confirmationStatus: 'confirmed', watchGroup: 'A', comments: '', sourceLabel: 'test' }];
     source.certificates = [{ id: 3, vesselId: 2, vesselName: 'COTENTIN', title: 'Certificat', status: 'Valide', expiresOn: '2026-08-10', fileUrl: '' }];
+    source.certificates.push({ ...source.certificates[0], id: 4, expiresOn: '20232-11-18' });
     const data: PlanningP13Data = { ...emptyData, notifications: [{ id: 1, notificationType: 'publication', severity: 'information', title: 'Publié', body: 'Planning publié', entityKind: 'publication', entityId: 1, personId: null, vesselId: 2, dueOn: '', createdAt: '', readAt: '' }] };
     const checks = buildPlanningWorkRestChecks(source, [policy], { start: '2026-08-01', end: '2026-08-07' });
     const result = buildPlanningP13Dashboard(source, data, checks, [], '2026-08-04');

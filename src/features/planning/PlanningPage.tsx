@@ -3691,7 +3691,7 @@ function PlanningSideContent({ onTrainingAlert, sideTab, historyLoading, certifi
     const { trainingConflict } = alert;
     const content = <>
       <div><strong>{alert.title}</strong><span className={`planning-side-badge is-${alert.tone}`}>{alert.statusLabel}</span></div>
-      <p>{alert.subtitle} · {formatPlanningDate(alert.date)}</p>
+      <p>{alert.subtitle} · {alert.days === null ? alert.date : formatPlanningDate(alert.date)}</p>
       {alert.vesselName ? <p>Navire · {alert.vesselName}</p> : null}
     </>;
     return trainingConflict

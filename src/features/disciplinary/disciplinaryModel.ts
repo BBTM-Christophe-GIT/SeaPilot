@@ -1,4 +1,5 @@
 import { disciplinaryBodyHasContent, disciplinaryBodyToHtml, disciplinaryBodyToPlainText, disciplinaryTextToHtml } from './disciplinaryRichText';
+import { isPlanningDate, isPlanningLocalDateTime } from '../planning/planningDates';
 
 import { REASONS, maritimeCitation, type ReasonKey } from './disciplinaryReasons';
 export { REASONS, type ReasonKey };
@@ -169,15 +170,25 @@ export function afterClearWorkingDays(value: string, count: number, extra: strin
   return key(date);
 }
 function extraDays(form: DisciplinaryForm) {
-  return form.extraHolidays.split(/[\s,;]+/).filter((v) => /^\d{4}-\d{2}-\d{2}$/.test(v));
+  return form.extraHolidays.split(/[\s,;]+/).filter(Boolean);
+}
+export function invalidDisciplinaryDate(form: DisciplinaryForm, letter?: DisciplinaryLetter | null): string {
+  const dates = [form.factsOn, form.knownOn, form.summonsSentOn, form.summonsReceivedOn, form.notificationOn, letter?.date, ...extraDays(form)];
+  if (dates.some(date => date && !isPlanningDate(date)) || (form.interviewAt && !isPlanningLocalDateTime(form.interviewAt))) {
+    return 'Date invalide. Vérifiez le jour, le mois et les quatre chiffres de l’année.';
+  }
+  if (form.factsOn && form.knownOn && form.factsOn > form.knownOn) return 'La connaissance des faits ne peut précéder les faits.';
+  if (form.summonsSentOn && form.summonsReceivedOn && form.summonsSentOn > form.summonsReceivedOn) return 'La remise de la convocation ne peut précéder son envoi.';
+  return '';
 }
 export function deadlines(form: DisciplinaryForm) {
   const extra = extraDays(form);
+  const interview = requiresInterview(form) && isPlanningLocalDateTime(form.interviewAt);
   return {
-    initiateBy: form.knownOn ? monthDeadline(form.knownOn, 2, extra) : '',
-    interviewFrom: form.sanction === 'licenciement' && form.summonsReceivedOn ? afterClearWorkingDays(form.summonsReceivedOn, 5, extra) : '',
-    notifyFrom: requiresInterview(form) && form.interviewAt ? afterClearWorkingDays(form.interviewAt, 2, extra) : '',
-    notifyBy: requiresInterview(form) && form.interviewAt ? monthDeadline(form.interviewAt, 1, extra) : '',
+    initiateBy: isPlanningDate(form.knownOn) ? monthDeadline(form.knownOn, 2, extra) : '',
+    interviewFrom: form.sanction === 'licenciement' && isPlanningDate(form.summonsReceivedOn) ? afterClearWorkingDays(form.summonsReceivedOn, 5, extra) : '',
+    notifyFrom: interview ? afterClearWorkingDays(form.interviewAt, 2, extra) : '',
+    notifyBy: interview ? monthDeadline(form.interviewAt, 1, extra) : '',
   };
 }
 
@@ -307,6 +318,8 @@ export function generateLetter(form: DisciplinaryForm, kind: LetterKind, emitter
 
 export function letterIssues(form: DisciplinaryForm, letter: DisciplinaryLetter): string[] {
   const errors: string[] = [];
+  const dateIssue = invalidDisciplinaryDate(form, letter);
+  if (dateIssue) return [dateIssue];
   if (!isLetterReviewed(form, letter)) errors.push('La préparation a changé. Régénérez le courrier pour intégrer les nouvelles données.');
   if (!letter.subject.trim() || !disciplinaryBodyHasContent(letter.body)) errors.push('Renseigner l’objet et le corps du courrier.');
   if (!letter.employeeName.trim() || !letter.address.trim()) errors.push('Renseigner le nom et l’adresse du collaborateur.');
@@ -320,7 +333,6 @@ export function letterIssues(form: DisciplinaryForm, letter: DisciplinaryLetter)
   if (letter.kind === 'notification' && form.fault === 'lourde' && !form.harmfulIntent.trim()) errors.push('Documenter séparément l’intention de nuire pour une faute lourde.');
   if ((letter.kind === 'convocation' || (letter.kind === 'notification' && requiresInterview(form))) && (!form.interviewAt || !form.interviewPlace.trim())) errors.push('Renseigner la date, l’heure et le lieu de l’entretien.');
   if (letter.kind === 'notification' && requiresInterview(form) && form.summonsReceivedOn && form.summonsReceivedOn < form.knownOn) errors.push('La remise de la convocation précède la connaissance des faits.');
-  if (form.factsOn > form.knownOn) errors.push('La connaissance des faits ne peut précéder les faits.');
   if (form.sanction === 'licenciement' && letter.kind === 'convocation' && !form.representatives && (!form.advisorAddresses.trim() || !form.municipalityAddress?.trim())) errors.push('Indiquer les adresses où consulter la liste des conseillers du salarié.');
   const dates = deadlines(form);
   const interviewDay = form.interviewAt.slice(0, 10);
@@ -340,7 +352,6 @@ export function letterIssues(form: DisciplinaryForm, letter: DisciplinaryLetter)
   const notificationDate = form.notificationOn || letter.date;
   if (letter.kind === 'notification' && form.notificationOn && form.notificationOn < letter.date) errors.push('L’envoi ne peut précéder la date du courrier.');
   if (letter.kind === 'convocation' && form.summonsSentOn && form.summonsSentOn < letter.date) errors.push('L’envoi de la convocation ne peut précéder la date du courrier.');
-  if (form.summonsSentOn && form.summonsReceivedOn && form.summonsSentOn > form.summonsReceivedOn) errors.push('La remise de la convocation ne peut précéder son envoi.');
   if (letter.kind === 'notification' && requiresInterview(form) && !form.summonsSentOn) errors.push('Renseigner la date d’envoi ou de remise de la convocation pour vérifier l’engagement de la procédure.');
   if (letter.kind === 'notification' && form.sanction === 'licenciement' && !form.summonsReceivedOn) errors.push('Renseigner la première présentation ou remise de la convocation au licenciement.');
   if (dates.initiateBy && ((letter.kind === 'convocation' && letter.date > dates.initiateBy)

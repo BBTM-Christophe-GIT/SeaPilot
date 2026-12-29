@@ -1,4 +1,5 @@
 import type { PlanningOverview } from './planningQueries';
+import { isPlanningDate } from './planningDates';
 
 export type PlanningRotationPattern = '7_7' | '10_10' | '14_14' | 'custom';
 export type PlanningRotationEditScope = 'occurrence' | 'following' | 'series';
@@ -197,7 +198,7 @@ export function buildRotationPreview(
   restDays: number,
   occurrenceCount: number,
 ): PlanningRotationPreviewOccurrence[] {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(startsOn) || onboardDays < 1 || restDays < 1 || occurrenceCount < 1) return [];
+  if (!isPlanningDate(startsOn) || onboardDays < 1 || restDays < 1 || occurrenceCount < 1) return [];
   return Array.from({ length: occurrenceCount }, (_, index) => {
     const occurrenceStartsOn = addDays(startsOn, index * (onboardDays + restDays));
     const endsOn = addDays(occurrenceStartsOn, onboardDays - 1);

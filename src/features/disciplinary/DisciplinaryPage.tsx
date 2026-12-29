@@ -11,10 +11,11 @@ import { buildDisciplinaryDocx, downloadBlob, imageFileDataUrl } from './discipl
 import { buildDisciplinaryPdf } from './disciplinaryPdf';
 import { ATTACHMENT_TYPES, createDisciplinaryDocumentUrl, documentDrivePath, safeDrivePart, validateDisciplinaryPath, validateDriveUrl, writeDisciplinaryBlobFile } from './disciplinaryDrive';
 import { fetchDisciplinaryData, fetchDisciplinaryDocuments, registerDisciplinaryDocument, saveDisciplinaryCase } from './disciplinaryQueries';
-import { caseLetter, frenchDate, generateLetter, initialForm, isEmployed, isLetterReviewed, requiresInterview, letterIssues, LETTER_KINDS, personName, SANCTIONS, todayParis, withActiveLetter, type DisciplinaryCase, type DisciplinaryDocument, type DisciplinaryLetter, type DisciplinaryPerson, type LetterKind } from './disciplinaryModel';
+import { caseLetter, frenchDate, generateLetter, initialForm, invalidDisciplinaryDate, isEmployed, isLetterReviewed, requiresInterview, letterIssues, LETTER_KINDS, personName, SANCTIONS, todayParis, withActiveLetter, type DisciplinaryCase, type DisciplinaryDocument, type DisciplinaryLetter, type DisciplinaryPerson, type LetterKind } from './disciplinaryModel';
 import { AppDialog } from '../../components/AppDialog';
+import { isPlanningDate } from '../planning/planningDates';
 import { DisciplinaryTimeline } from './DisciplinaryTimeline';
-import { EMPTY_CASE_HISTORY, STATUS_LABELS, fetchCaseHistory, mutateDisciplinaryCase, type CaseHistory, type Reviewer, type WorkflowAction } from './disciplinaryWorkflow';
+import { EMPTY_CASE_HISTORY, STATUS_LABELS, fetchCaseHistory, mutateDisciplinaryCase, type CaseHistory, type FollowUp, type Reviewer, type WorkflowAction } from './disciplinaryWorkflow';
 import './disciplinary.css';
 
 const DEMO_PEOPLE: DisciplinaryPerson[] = [
@@ -23,6 +24,7 @@ const DEMO_PEOPLE: DisciplinaryPerson[] = [
 ];
 const TABS = [{ key: 'preparation', label: 'Préparation' }, { key: 'letter', label: 'Courriers' }, { key: 'documents', label: 'Dossier et pièces' }, { key: 'timeline', label: 'Suivi' }] as const;
 type Tab = typeof TABS[number]['key'];
+function emptyFollowUp(): FollowUp { return { step: 'note', date: todayParis(), note: '' }; }
 
 export function DisciplinaryPage() {
   const context = useOutletContext<AppShellOutletContext>();
@@ -48,7 +50,10 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
   const [current, setCurrent] = useState<DisciplinaryCase | null>(null);
   const [tab, setTab] = useState<Tab>('preparation');
   const [search, setSearch] = useState('');
-  const [dirty, setDirty] = useState(false);
+  const [recordDirty, setDirty] = useState(false);
+  const [followUp, setFollowUp] = useState<FollowUp>(emptyFollowUp);
+  const pendingNote = Boolean(followUp.note.trim());
+  const dirty = recordDirty || pendingNote;
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -80,7 +85,8 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
     }
     appliedLink.current = { key: location.key, search: params.toString() };
     if (!id) return;
-    const targetTab = (row: DisciplinaryCase) => params.get('tab') === 'letter' ? row.letter || Object.keys(row.letter_drafts ?? {}).length ? 'letter' : 'preparation' : 'documents';
+    const targetTab = (row: DisciplinaryCase) => params.get('tab') === 'timeline' ? 'timeline'
+      : params.get('tab') === 'letter' ? row.letter || Object.keys(row.letter_drafts ?? {}).length ? 'letter' : 'preparation' : 'documents';
     if (dirty && current?.id === id) { setError('Enregistrez vos modifications, puis rouvrez la notification pour actualiser le dossier.'); return; }
     if (context.previewMode) { if (record) { setCurrent(record); setSelectedKind(null); setTab(targetTab(record)); setDirty(false); } else setError('Dossier de démonstration introuvable.'); return; }
     let live = true;
@@ -94,6 +100,8 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
     }).catch((e) => { if (live) setError(e.message || 'Actualisation du dossier impossible.'); });
     return () => { live = false; };
   }, [params, setParams, location.key, cases, loading, dirty, current?.id, context.client, context.previewMode]);
+  // Keep the text in memory across tabs but never carry it to another case.
+  useEffect(() => { setFollowUp(emptyFollowUp()); }, [current?.id]);
   useEffect(() => {
     let live = true;
     if (!current?.updated_at || context.previewMode) { setCaseHistoryLoading(false); return; }
@@ -150,7 +158,7 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
   function selectPerson(person: DisciplinaryPerson) {
     if (!mayLeave()) return;
     const existing = cases.find((c) => c.person_id === person.id);
-    if (existing) { setCurrent(existing); setSelectedKind(null); setTab('documents'); setDirty(false); setError(''); }
+    if (existing) { setCurrent(existing); setSelectedKind(null); setTab('documents'); setDirty(false); setFollowUp(emptyFollowUp()); setError(''); }
     else fresh(person);
   }
   async function run(action: () => Promise<void>) {
@@ -158,11 +166,41 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
     try { await action(); return true; } catch (e) { setError(e instanceof Error ? e.message : (e as { message?: string })?.message || 'Action impossible.'); return false; }
     finally { setBusy(false); }
   }
-  async function save(record = current): Promise<DisciplinaryCase> {
+  async function save(record = current, entry?: FollowUp): Promise<DisciplinaryCase> {
     if (!record) throw new Error('Choisissez un collaborateur.');
-    const saved = context.previewMode ? { ...record, updated_at: new Date().toISOString() } : await saveDisciplinaryCase(context.client, record);
+    const dateIssue = invalidDisciplinaryDate(record.data, record.letter);
+    if (dateIssue) throw new Error(dateIssue);
+    if (Object.values(record.letter_drafts ?? {}).some(item => item?.date && !isPlanningDate(item.date))) throw new Error('Vérifiez la date de chaque brouillon.');
+    const saved = context.previewMode ? { ...record, updated_at: new Date().toISOString() }
+      : entry ? await saveDisciplinaryCase(context.client, record, entry) : await saveDisciplinaryCase(context.client, record);
+    if (context.previewMode) {
+      const history = structuredClone(previewCaseHistory[record.id] || EMPTY_CASE_HISTORY);
+      const meta = { actor_name: reviewers[0].name, created_at: saved.updated_at };
+      const id = crypto.randomUUID();
+      history.events.unshift({ ...meta, id, kind: record.updated_at ? 'save' : 'create', detail: {} });
+      if (entry) history.events.unshift({ ...meta, id: crypto.randomUUID(), kind: 'procedure',
+        detail: entry.step === 'note' ? { draft_id: id, ...entry } : entry });
+      setPreviewCaseHistory(all => ({ ...all, [saved.id]: history }));
+    }
     setCurrent(saved); setCases((rows) => [saved, ...rows.filter((c) => c.id !== saved.id)]); setDirty(false);
     return saved;
+  }
+  async function submitFollowUp() {
+    if (!isPlanningDate(followUp.date) || (followUp.step === 'note' && !pendingNote)) {
+      setError(!isPlanningDate(followUp.date) ? 'Indiquez une date de réalisation valide avec une année à quatre chiffres.' : 'Saisissez une note ou choisissez une étape réalisée.');
+      setTab('timeline');
+      return;
+    }
+    // Saving edits and the note together is a single transaction. A standalone
+    // note must not rewrite a draft, particularly after validation or transfer.
+    const ok = recordDirty
+      ? await run(async () => { await save(current, followUp); })
+      : await workflowAction('procedure', followUp);
+    if (ok) {
+      setFollowUp(emptyFollowUp());
+      setMessage(context.previewMode ? 'Suivi mis à jour pour cette démonstration uniquement.'
+        : recordDirty ? 'Brouillon et suivi enregistrés.' : 'Suivi enregistré.');
+    }
   }
   function openLetter(target: LetterKind, replace?: 'regenerate' | DisciplinaryLetter) {
     if (!current || locked || busy) return;
@@ -192,6 +230,7 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
     return run(async () => {
       if (!current) throw new Error('Choisissez un dossier.');
       let record = current;
+      if (pendingNote && action !== 'procedure') throw new Error('Enregistrez la note de suivi avant cette action.');
       if (action === 'issuer') {
         if (!canTransfer) throw new Error('Le changement d’émetteur est réservé à l’émetteur actuel ou à Administration avant validation.');
         if (!reviewers.some((person) => person.id === payload.issuer_id)) throw new Error('Choisissez un profil Administration ou Direction autorisé.');
@@ -199,7 +238,7 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
         if (!record.updated_at || dirty) record = await save(record);
       } else {
         if (!record.updated_at) throw new Error('Enregistrez le dossier avant cette action.');
-        if (dirty) throw new Error('Enregistrez vos modifications avant cette action.');
+        if (recordDirty) throw new Error('Enregistrez vos modifications avant cette action.');
         // Opening a saved draft is read-only. Point the RPC at the displayed letter
         // before validation, using the same optimistic lock as a normal save.
         if (action === 'validate' && cases.find((row) => row.id === record.id)?.letter?.kind !== record.letter?.kind) {
@@ -243,7 +282,7 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
     await run(async () => {
       const result = await fetchDisciplinaryData(context.client);
       const saved = result.cases.find((c) => c.id === current?.id) || null;
-      setPeople(result.people); setCases(result.cases); setReviewers(result.reviewers); setActorId(result.actorId); setCurrent(saved); setSelectedKind(null); setDirty(false);
+      setPeople(result.people); setCases(result.cases); setReviewers(result.reviewers); setActorId(result.actorId); setCurrent(saved); setSelectedKind(null); setDirty(false); setFollowUp(emptyFollowUp());
       setDocuments(await fetchDisciplinaryDocuments(context.client, result.cases.map((c) => c.id)));
       setHistoryRevision((v) => v + 1);
     });
@@ -267,6 +306,7 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
   function letterDownloads(letter: DisciplinaryLetter, draft: boolean) {
     function download(format: 'docx' | 'pdf') {
       void run(async () => {
+        if (!isPlanningDate(letter.date)) throw new Error('Vérifiez la date du courrier avant le téléchargement.');
         const blob = format === 'pdf'
           ? await buildDisciplinaryPdf(letter, draft)
           : await buildDisciplinaryDocx(draft ? { ...letter, subject: `PROJET — ${letter.subject}` } : letter);
@@ -292,12 +332,14 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
   }
   async function attach(files: File[]) {
     if (!files.length) return;
+    if (!isPlanningDate(link.date)) throw new Error('Vérifiez la date de classement.');
     if (context.previewMode) throw new Error('Préversion : classement désactivé.');
     const saved = await documentRecord();
     for (const file of files) await saveFile(file, file.name, 'attachment', link.date, null, saved);
     setMessage(`${files.length} pièce(s) enregistrée(s) dans SeaPilot.`);
   }
   async function linkExisting() {
+    if (!isPlanningDate(link.date)) throw new Error('Vérifiez la date de classement.');
     const path = validateDisciplinaryPath(link.path.trim().replace(/\\/g, '/'));
     const url = validateDriveUrl(link.url);
     const saved = await documentRecord();
@@ -336,12 +378,12 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
         {loading ? <p role="status">Chargement…</p> : null}
         {visiblePeople.map((person) => <button disabled={busy} aria-pressed={current?.person_id === person.id} className="disciplinary-person" key={person.id} onClick={() => selectPerson(person)}><span className="disciplinary-avatar">{person.firstName[0]}{person.lastName[0]}</span><span><strong>{personName(person)}</strong><small>{person.functionLabel}</small><small>{cases.filter((c) => c.person_id === person.id).length} dossier(s){!isEmployed(person) ? ' · Ancien collaborateur' : ''}</small></span></button>)}
         {!loading && !visiblePeople.length ? <p>Aucun dossier trouvé. Cliquez sur « Nouveau dossier » pour commencer.</p> : null}
-        {current ? <div className="disciplinary-case-list"><h3>Dossiers du collaborateur</h3>{selectedCases.map((record) => <button disabled={busy} key={record.id} aria-pressed={current.id === record.id} onClick={() => { if (mayLeave()) { setCurrent(record); setSelectedKind(null); setDirty(false); setTab('documents'); } }}><strong>{frenchDate(record.case_date)}</strong><span>{SANCTIONS[record.data.sanction].label}</span><small>{STATUS_LABELS[record.workflow_status]} · {documents.filter((d) => d.case_id === record.id).length} pièce(s)</small></button>)}{!selectedCases.length ? <p>Le nouveau dossier sera créé lors de l’enregistrement.</p> : null}</div> : null}
+        {current ? <div className="disciplinary-case-list"><h3>Dossiers du collaborateur</h3>{selectedCases.map((record) => <button disabled={busy} key={record.id} aria-pressed={current.id === record.id} onClick={() => { if (mayLeave()) { setFollowUp(emptyFollowUp()); setCurrent(record); setSelectedKind(null); setDirty(false); setTab('documents'); } }}><strong>{frenchDate(record.case_date)}</strong><span>{SANCTIONS[record.data.sanction].label}</span><small>{STATUS_LABELS[record.workflow_status]} · {documents.filter((d) => d.case_id === record.id).length} pièce(s)</small></button>)}{!selectedCases.length ? <p>Le nouveau dossier sera créé lors de l’enregistrement.</p> : null}</div> : null}
       </aside>
       <fieldset disabled={busy} id="disciplinary-panel" tabIndex={-1} role="tabpanel" aria-labelledby={`disciplinary-tab-${tab}`} className="disciplinary-main">
         {!current ? <div className="disciplinary-empty"><FolderOpen size={36} /><h2>Vos dossiers disciplinaires</h2><p>Retrouvez un dossier à gauche ou cliquez sur « Nouveau dossier » pour choisir un collaborateur.</p></div> : <>
           <header className="disciplinary-selected"><div><h2>{current.data.employeeName}</h2><p>{selectedPerson?.functionLabel} · {current.updated_at ? `Dossier du ${frenchDate(current.case_date)}` : 'Nouveau dossier'}{dirty ? ' · Modifications non enregistrées' : ''}</p></div>
-            {isIssuer ? <button className="sp-button sp-button--secondary" disabled={busy || locked} onClick={() => void run(async () => {
+            {isIssuer || pendingNote ? <button className="sp-button sp-button--secondary" disabled={busy || (locked && !pendingNote)} onClick={() => pendingNote ? void submitFollowUp() : void run(async () => {
               await save();
               setMessage(context.previewMode ? 'Brouillons conservés pour cette démonstration uniquement.' : 'Dossier et brouillons enregistrés.');
             })}><Save size={17} />Enregistrer</button> : null}
@@ -421,7 +463,10 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
           </> : null}
           {tab === 'timeline' ? !current.updated_at ? <p>Enregistrez le nouveau dossier pour accéder au suivi.</p>
             : caseHistoryLoading ? <p role="status">Chargement du suivi…</p>
-              : <DisciplinaryTimeline key={current.id} events={caseHistory.events} busy={busy} onAction={workflowAction} /> : null}
+              : <DisciplinaryTimeline key={current.id} events={caseHistory.events} busy={busy}
+                value={followUp} onChange={(value) => { setFollowUp(value); setMessage(''); setError(''); }}
+                onSubmit={() => void submitFollowUp()}
+                onOpenDraft={locked ? undefined : () => setTab(current.letter || Object.keys(current.letter_drafts ?? {}).length ? 'letter' : 'preparation')} /> : null}
         </>}
       </fieldset>
       {current ? <DisciplinaryProcedure form={current.data} /> : <aside className="disciplinary-procedure"><h2>Procédure légale</h2><p>Les définitions, délais, préavis et indemnités s’afficheront selon vos choix.</p></aside>}
