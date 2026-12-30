@@ -81,12 +81,13 @@ async function inspectPdf(blob: Blob) {
     for (let number = 1; number <= pdf.numPages; number++) {
       const page = await pdf.getPage(number);
       const content = await page.getTextContent();
-      const text = content.items.flatMap(item => 'str' in item ? [item.str] : []).join(' ').replace(/\s+/g, ' ');
+      const items = content.items.filter(item => 'str' in item);
+      const text = items.map(item => item.str).join(' ').replace(/\s+/g, ' ');
       // Only the synthetic signature is 1×1. The company logo belongs on every page.
       const ops = await page.getOperatorList();
       const signatures = ops.fnArray.filter((op, i) => op === OPS.paintImageXObject
         && ops.argsArray[i][1] === 1 && ops.argsArray[i][2] === 1);
-      pages.push({ text, signatureCount: signatures.length });
+      pages.push({ text, items, signatureCount: signatures.length });
     }
     return pages;
   } finally {
@@ -355,6 +356,27 @@ describe('Attestation d’Embarquement', () => {
     expect(pages[0].text).toContain('Date de délivrance : 31/12/2026');
     for (const phrase of closingTexts) expect(pages[0].text.split(phrase)).toHaveLength(2);
     expect(pages[0].signatureCount).toBe(1);
+  });
+
+  it('wraps HIRONDELLE DE LA MANCHE inside the PDF vessel column without covering the registration', async () => {
+    const vessel = { ...overview.vessels[0], name: 'HIRONDELLE DE LA MANCHE' };
+    const records = { ...overview, vessels: [vessel], assignments: [{ ...overview.assignments[0], vesselName: vessel.name }] };
+    const result = await generateBoardingCertificate('pdf', records, input, {
+      pdf: await template('attestation-embarquement.pdf'),
+      signature: planningPreviewSignature().buffer as ArrayBuffer,
+    });
+    const [{ items }] = await inspectPdf(result.blob);
+    const lines = items.filter(item => /HIRONDELLE|MANCHE/.test(item.str)).sort((a, b) => b.transform[5] - a.transform[5]);
+    expect(lines).toHaveLength(2);
+    expect(lines.map(line => line.str.trim()).join(' ')).toBe(vessel.name);
+    expect(lines[0].transform[5]).toBeGreaterThan(lines[1].transform[5]);
+    for (const line of lines) {
+      expect(line.transform[4]).toBeGreaterThanOrEqual(301.39 + 1);
+      expect(line.transform[4] + line.width).toBeLessThanOrEqual(393.55 - 1);
+    }
+    const registration = items.find(item => item.str.trim() === vessel.registrationNumber)!;
+    expect(registration.transform[4]).toBeGreaterThanOrEqual(393.55 + 1);
+    expect(registration.transform[4] + registration.width).toBeLessThanOrEqual(492.82 - 1);
   });
 
   it('places a single Word total and signed closing after all service rows', async () => {
