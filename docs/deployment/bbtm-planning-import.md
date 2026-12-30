@@ -131,6 +131,11 @@ une fonction à bord. Pour remplacer une période sur le même navire, retirer
 d’abord la ligne correspondante. **Rétablir** recharge les périodes du
 Planning. Changer de marin ou fermer la fenêtre abandonne les modifications.
 
+Sur les attestations PDF et Word de plusieurs pages, seule la dernière page
+affiche la durée totale du service en mer, la mention finale, la date de
+délivrance et la signature du président. Le total couvre toutes les pages du
+document après filtrage.
+
 ## Application et retour arrière
 
 Le script d'application :

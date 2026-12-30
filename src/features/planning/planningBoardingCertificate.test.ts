@@ -1,8 +1,9 @@
+// @vitest-environment node
 import { planningPreviewSignature } from './planningDocumentSignature';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import JSZip from 'jszip';
-import { PDFDocument } from 'pdf-lib';
+import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it } from 'vitest';
 import {
   buildBoardingCertificateData,
@@ -55,6 +56,42 @@ const input = {
 async function template(name: string): Promise<ArrayBuffer> {
   const buffer = await readFile(resolve(process.cwd(), 'public', 'templates', name));
   return Uint8Array.from(buffer).buffer;
+}
+
+const longHistory = {
+  ...overview,
+  assignments: Array.from({ length: 39 }, (_, index) => ({
+    ...overview.assignments[0],
+    id: 100 + index,
+    startsOn: new Date(Date.UTC(2026, 0, index * 3 + 1)).toISOString().slice(0, 10),
+    endsOn: new Date(Date.UTC(2026, 0, index * 3 + 2)).toISOString().slice(0, 10),
+  })),
+};
+const longInput = { personId: 10, vesselIds: [2], generatedOn: '2026-05-04' };
+const closingTexts = [
+  'Durée totale du service en mer', 'Pour servir et valoir ce que de droit.',
+  'Date de délivrance', 'Benjamin BON', 'Président BBTM',
+];
+
+async function inspectPdf(blob: Blob) {
+  const task = getDocument({ data: new Uint8Array(await blob.arrayBuffer()), useSystemFonts: true });
+  try {
+    const pdf = await task.promise;
+    const pages = [];
+    for (let number = 1; number <= pdf.numPages; number++) {
+      const page = await pdf.getPage(number);
+      const content = await page.getTextContent();
+      const text = content.items.flatMap(item => 'str' in item ? [item.str] : []).join(' ').replace(/\s+/g, ' ');
+      // Only the synthetic signature is 1×1. The company logo belongs on every page.
+      const ops = await page.getOperatorList();
+      const signatures = ops.fnArray.filter((op, i) => op === OPS.paintImageXObject
+        && ops.argsArray[i][1] === 1 && ops.argsArray[i][2] === 1);
+      pages.push({ text, signatureCount: signatures.length });
+    }
+    return pages;
+  } finally {
+    await task.destroy();
+  }
 }
 
 describe('Attestation d’Embarquement', () => {
@@ -281,30 +318,62 @@ describe('Attestation d’Embarquement', () => {
       signature: planningPreviewSignature().buffer as ArrayBuffer,
     });
     expect(result.fileName).toBe("Attestation d'embarquement - Adrien BOIS - 31-12-2026.pdf");
-    const document = await PDFDocument.load(await result.blob.arrayBuffer());
-    expect(document.getPageCount()).toBe(1);
-    expect(result.blob.size).toBeGreaterThan(250_000);
+    const pages = await inspectPdf(result.blob);
+    expect(pages).toHaveLength(1);
+    expect(pages[0].text).toContain('Adrien BOIS');
+    expect(pages[0].text).toContain('Durée totale du service en mer 20');
+    expect(pages[0].text).toContain('Date de délivrance : 31/12/2026');
+    for (const phrase of closingTexts) expect(pages[0].text.split(phrase)).toHaveLength(2);
+    expect(pages[0].signatureCount).toBe(1);
   });
 
-  it('repeats the retained PDF template when the service table needs several pages', async () => {
-    const assignments = Array.from({ length: 19 }, (_, index) => {
-      const serviceDate = new Date(Date.UTC(2026, 0, 1 + index * 2)).toISOString().slice(0, 10);
-      return {
-        ...overview.assignments[0],
-        id: 100 + index,
-        startsOn: serviceDate,
-        endsOn: serviceDate,
-      };
+  it('places a single Word total and signed closing after all service rows', async () => {
+    const result = await generateBoardingCertificate('docx', longHistory, longInput, {
+      docx: await template('attestation-embarquement.docx'),
+      signature: planningPreviewSignature().buffer as ArrayBuffer,
     });
-    const result = await generateBoardingCertificate('pdf', { ...overview, assignments }, {
-      ...input,
-      startsOn: '2026-01-01',
-      endsOn: '2026-02-28',
-    }, {
+    const archive = await JSZip.loadAsync(await result.blob.arrayBuffer());
+    const xml = await archive.file('word/document.xml')!.async('string');
+    const rows = xml.match(/<w:tr\b[^>]*>[\s\S]*?<\/w:tr>/g)!;
+    const text = (value: string) => value.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
+    const services = rows.filter(row => text(row).includes(' au '));
+    expect(services).toHaveLength(39);
+    const total = rows.find(row => text(row).includes(closingTexts[0]))!;
+    expect(rows.indexOf(total)).toBe(rows.indexOf(services.at(-1)!) + 1);
+    expect(services.at(-1)).toContain('<w:keepNext/>');
+    expect(total).toContain('<w:keepNext/>');
+    expect(total).toContain('<w:t>78</w:t>');
+    const closing = rows.at(-1)!;
+    expect(rows.indexOf(closing)).toBeGreaterThan(rows.indexOf(total));
+    expect(closing).toContain('<w:cantSplit/>');
+    expect(closing).toContain('<wp:inline ');
+    for (const phrase of closingTexts) expect(text(xml).split(phrase)).toHaveLength(2);
+    for (const phrase of closingTexts.slice(1)) expect(text(closing)).toContain(phrase);
+    expect(text(closing)).toContain('Date de délivrance : 04/05/2026');
+    expect(xml.match(/<a:blip\b/g)).toHaveLength(1);
+    expect(closing).toContain('<a:blip ');
+  });
+
+  it('prints the PDF total and signed closing only once on the final page', async () => {
+    const result = await generateBoardingCertificate('pdf', longHistory, longInput, {
       pdf: await template('attestation-embarquement.pdf'),
       signature: planningPreviewSignature().buffer as ArrayBuffer,
     });
-    const document = await PDFDocument.load(await result.blob.arrayBuffer());
-    expect(document.getPageCount()).toBe(2);
+    const pages = await inspectPdf(result.blob);
+    expect(pages).toHaveLength(3);
+    let serviceCount = 0;
+    for (const [index, { text, signatureCount }] of pages.entries()) {
+      const dates = text.match(/\d{2}\/\d{2}\/\d{4} au \d{2}\/\d{2}\/\d{4}/g) ?? [];
+      expect(dates.length).toBeGreaterThan(0);
+      serviceCount += dates.length;
+      const expected = index === pages.length - 1 ? 1 : 0;
+      for (const phrase of closingTexts) expect(text.split(phrase).length - 1).toBe(expected);
+      expect(text.match(/\b78\b/g) ?? []).toHaveLength(expected);
+      expect(signatureCount).toBe(expected);
+    }
+    expect(serviceCount).toBe(39);
+    const last = pages.at(-1)!.text;
+    expect(last.indexOf('Durée totale du service en mer 78')).toBeGreaterThan(last.lastIndexOf(' au '));
+    expect(last).toContain('Date de délivrance : 04/05/2026');
   });
 });
