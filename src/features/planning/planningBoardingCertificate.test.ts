@@ -10,7 +10,7 @@ import {
   generateBoardingCertificate,
 } from './planningBoardingCertificate';
 import { EMPTY_PLANNING_OVERVIEW } from './usePlanningOverview';
-import { boardingPeriodError, planningServicePeriods, removeBoardingPeriod, visibleBoardingPeriods } from './boardingCertificatePeriods';
+import { planningServicePeriods, prepareBoardingPeriod, removeBoardingPeriod, visibleBoardingPeriods } from './boardingCertificatePeriods';
 
 const overview = {
   ...EMPTY_PLANNING_OVERVIEW,
@@ -154,6 +154,36 @@ describe('Attestation d’Embarquement', () => {
       .toThrow('La date de début est invalide');
   });
 
+  it('accepts a manual start on the final day and checks conflicts only on the retained days', () => {
+    const draft = { ...planningServicePeriods(overview, 10).find(row => row.startsOn === '2026-07-28')!, manual: true };
+    const selection = { ...input, startsOn: '2026-08-11' };
+    const previous = { ...draft, endsOn: '2026-08-10', dayCount: 14 };
+    expect(prepareBoardingPeriod([previous], selection, draft)).toMatchObject({
+      startsOn: '2026-08-11', endsOn: '2026-08-11', dayCount: 1,
+    });
+    expect(prepareBoardingPeriod([draft], selection, draft)).toMatch(/existe déjà/);
+    expect(prepareBoardingPeriod([], selection, previous)).toMatch(/se termine avant/);
+  });
+
+  it('prints the retained dates and inclusive total in Word and PDF across a month boundary', async () => {
+    const selection = { ...input, startsOn: '2026-07-30', functionLabel: '2nd Capitaine' };
+    const signature = planningPreviewSignature().buffer as ArrayBuffer;
+    const word = await generateBoardingCertificate('docx', overview, selection, {
+      docx: await template('attestation-embarquement.docx'), signature,
+    });
+    const archive = await JSZip.loadAsync(await word.blob.arrayBuffer());
+    const xml = await archive.file('word/document.xml')!.async('string');
+    const pdf = await generateBoardingCertificate('pdf', overview, selection, {
+      pdf: await template('attestation-embarquement.pdf'), signature,
+    });
+    for (const text of [xml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), (await inspectPdf(pdf.blob))[0].text]) {
+      expect(text).toContain('30/07/2026 au 11/08/2026');
+      expect(text).toContain('Durée totale du service en mer 13');
+      expect(text).not.toContain('28/07/2026');
+      expect(text).not.toContain('01/07/2026');
+    }
+  });
+
   it('recovers historical service without double counting overlapping assignments or using a namesake', () => {
     const base = overview.assignments[1];
     const data = buildBoardingCertificateData({
@@ -186,8 +216,8 @@ describe('Attestation d’Embarquement', () => {
     const edited = removeBoardingPeriod(source, rows[1]);
     expect(buildBoardingCertificateData(overview, { ...selection, periods: edited }).totalDays).toBe(8);
     expect(buildBoardingCertificateData(overview, { ...input, periods: edited }).totalDays).toBe(18);
-    expect(boardingPeriodError(edited, selection, rows[1])).toBeNull();
-    expect(boardingPeriodError(edited, selection, { ...rows[1], endsOn: '2026-08-04' })).toMatch(/contrats sélectionnés/);
+    expect(prepareBoardingPeriod(edited, selection, rows[1])).toEqual(rows[1]);
+    expect(prepareBoardingPeriod(edited, selection, { ...rows[1], endsOn: '2026-08-04' })).toMatch(/contrats sélectionnés/);
   });
 
   it('prevents a filtered manual service from overlapping a hidden role on the same vessel', () => {
@@ -196,8 +226,8 @@ describe('Attestation d’Embarquement', () => {
     const manual = { ...existing, manual: true, functionLabel: 'Lieutenant' };
     const selection = { ...input, functionLabel: 'Lieutenant' };
     expect(visibleBoardingPeriods(source, selection)).toEqual([]);
-    expect(boardingPeriodError(source, selection, manual)).toContain('Toutes les fonctions');
-    expect(boardingPeriodError([], selection, manual)).toBeNull();
+    expect(prepareBoardingPeriod(source, selection, manual)).toContain('Toutes les fonctions');
+    expect(prepareBoardingPeriod([], selection, manual)).toEqual(manual);
   });
 
   it('uses imported BBTM periods for the attestation', () => {

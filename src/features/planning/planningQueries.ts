@@ -38,7 +38,7 @@ const PLANNING_OPERATION_DOCUMENT_SELECT =
   'id, planning_occurrence_id, file_name, mime_type, file_size_bytes, sharepoint_web_url, created_at';
 const PLANNING_CERTIFICATE_SELECT = 'id, vessel_id, vessel_name, title, status, expires_on, file_url';
 const PLANNING_HR_DOCUMENT_SELECT =
-  'id, person_id, person_name, category_key, title, status, expires_on, requires_captain_validation, medical_restriction, medical_unfit, file_url';
+  'id, person_id, person_name, category_key, title, status, issued_on, expires_on, requires_captain_validation, medical_restriction, medical_unfit, file_url';
 const PLANNING_RULE_SELECT =
   'id, code, name, description, scope, control_level, active, effective_from, configuration, source_reference, version';
 const PLANNING_PUBLICATION_SELECT =
@@ -208,6 +208,7 @@ interface PlanningHrDocumentRow {
   category_key: string | null;
   title: string;
   status: string | null;
+  issued_on: string | null;
   expires_on: string | null;
   requires_captain_validation: boolean | null;
   medical_restriction: string | null;
@@ -513,6 +514,7 @@ export interface PlanningHrDocumentRecord {
   categoryKey: string;
   title: string;
   status: string;
+  issuedOn?: string;
   expiresOn: string;
   requiresCaptainValidation: boolean;
   medicalRestriction: string;
@@ -1088,6 +1090,7 @@ export function mapPlanningHrDocumentRows(rows: PlanningHrDocumentRow[]): Planni
     categoryKey: textOrEmpty(row.category_key) || 'administrative',
     title: row.title,
     status: textOrEmpty(row.status),
+    issuedOn: textOrEmpty(row.issued_on),
     expiresOn: textOrEmpty(row.expires_on),
     requiresCaptainValidation: Boolean(row.requires_captain_validation),
     medicalRestriction: textOrEmpty(row.medical_restriction),
@@ -1496,12 +1499,19 @@ export async function fetchPlanningCertificates(client: SupabaseClient): Promise
 }
 
 export async function fetchPlanningHrDocuments(client: SupabaseClient): Promise<PlanningHrDocumentRecord[]> {
-  const { data, error } = await client
-    .from('hr_documents')
-    .select(PLANNING_HR_DOCUMENT_SELECT)
-    .order('expires_on', { ascending: true, nullsFirst: false });
-  if (error) throwPlanningDataError('load-hr-documents', 'Impossible de charger les documents des marins.', error);
-  return mapPlanningHrDocumentRows((data || []) as unknown as PlanningHrDocumentRow[]);
+  const rows: PlanningHrDocumentRow[] = [];
+  for (let start = 0; ; start += PLANNING_READ_PAGE_SIZE) {
+    const { data, error } = await client
+      .from('hr_documents')
+      .select(PLANNING_HR_DOCUMENT_SELECT)
+      .order('expires_on', { ascending: true, nullsFirst: false })
+      .order('id', { ascending: true })
+      .range(start, start + PLANNING_READ_PAGE_SIZE - 1);
+    if (error) throwPlanningDataError('load-hr-documents', 'Impossible de charger les documents des marins.', error);
+    const page = (data || []) as PlanningHrDocumentRow[];
+    rows.push(...page);
+    if (page.length < PLANNING_READ_PAGE_SIZE) return mapPlanningHrDocumentRows(rows);
+  }
 }
 
 export async function fetchPlanningAnnualReviews(client: SupabaseClient): Promise<PlanningAnnualReviewRecord[]> {

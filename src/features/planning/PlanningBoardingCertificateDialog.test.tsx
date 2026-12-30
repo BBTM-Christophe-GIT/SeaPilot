@@ -26,6 +26,12 @@ const overview = {
   })),
 };
 
+const watchDocument = {
+  id: 21, personId: 10, personName: 'Anne MARTIN', categoryKey: 'deck', title: 'Chef de Quart 500',
+  status: 'valid', issuedOn: '2026-07-13', expiresOn: '2031-07-13', requiresCaptainValidation: false,
+  medicalRestriction: '', medicalUnfit: false, fileUrl: '',
+};
+
 describe('Planning boarding certificate dialog', () => {
   beforeEach(() => {
     vi.mocked(generateBoardingCertificate).mockResolvedValue({ blob: new Blob(['test']), fileName: 'attestation.docx', data: {} as never });
@@ -90,6 +96,84 @@ describe('Planning boarding certificate dialog', () => {
     expect(screen.getByLabelText('Fonction occupée')).toHaveValue('');
     expect(screen.getByLabelText('Date de début')).toHaveValue('all');
     expect(screen.queryByLabelText('Début manuel')).toBeNull();
+  });
+
+  it('keeps the part on or after the manual start for a planned service and its manual replacement', async () => {
+    const user = userEvent.setup();
+    render(<PlanningBoardingCertificateDialog client={{} as never} previewMode onClose={vi.fn()} overview={overview} />);
+    await user.type(screen.getByLabelText('Marin'), 'martin{Enter}');
+    const setDate = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+    const mode = screen.getByLabelText('Date de début');
+    await user.selectOptions(mode, 'manual');
+    setDate('Début manuel', '2026-07-13');
+    expect(screen.getByText('13/07/2026 au 15/07/2026')).toBeVisible();
+    expect(screen.getByRole('option', { name: 'Capitaine · 3 jours' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Retirer la période du 13\/07/ }));
+    await user.click(screen.getByRole('button', { name: 'Ajouter une période' }));
+    setDate('Du', '2026-07-10');
+    setDate('Au', '2026-07-15');
+    await user.selectOptions(screen.getByLabelText('Navire'), '1');
+    await user.type(screen.getByLabelText('Fonction à bord'), 'Lieutenant');
+    await user.click(screen.getByRole('button', { name: 'Valider la période' }));
+    expect(screen.getByText('13/07/2026 au 15/07/2026')).toBeVisible();
+    expect(screen.getByRole('option', { name: 'Lieutenant · 3 jours' })).toBeInTheDocument();
+    await user.selectOptions(mode, 'all');
+    expect(screen.getByText('10/07/2026 au 12/07/2026')).toBeVisible();
+    expect(screen.getByText('12 jours')).toBeVisible();
+    expect(overview.assignments[1].startsOn).toBe('2026-07-10');
+  });
+
+  it('uses the single dated watch document and never substitutes an expiry date or another sailor’s document', async () => {
+    const user = userEvent.setup();
+    const records = { ...overview, hrDocuments: [
+      watchDocument,
+      { ...watchDocument, id: 22, title: 'Capitaine 200' },
+      { ...watchDocument, id: 23, personId: 11, issuedOn: '' },
+      { ...watchDocument, id: 24, personId: 11, issuedOn: '2026-02-31' },
+    ] };
+    render(<PlanningBoardingCertificateDialog client={{} as never} previewMode onClose={vi.fn()} overview={records} />);
+    const mode = screen.getByLabelText('Date de début');
+    const sailor = screen.getByLabelText('Marin');
+    await user.type(sailor, 'martin{Enter}');
+    await user.selectOptions(mode, 'quart');
+    expect(screen.getByLabelText('Document RH / Brevets')).toHaveDisplayValue('Chef de Quart 500 · 13/07/2026');
+    expect(screen.getByText('13/07/2026 au 15/07/2026')).toBeVisible();
+    const submit = screen.getByRole('button', { name: 'Générer l’attestation' });
+    await user.click(submit);
+    await waitFor(() => expect(generateBoardingCertificate).toHaveBeenCalledWith('pdf', records, {
+      personId: 10, vesselIds: expect.arrayContaining([1, 2]), startsOn: '2026-07-13',
+    }, expect.anything()));
+    await user.click(sailor);
+    await user.keyboard('durand{Enter}');
+    expect(mode).toHaveValue('all');
+    await user.selectOptions(mode, 'quart');
+    expect(screen.getByText(/Aucun document « quart »/)).toBeVisible();
+    expect(submit).toBeDisabled();
+  });
+
+  it('lets the user choose among distinct issue dates from current and linked HR files', async () => {
+    const user = userEvent.setup();
+    const main = { ...overview.people[0], birthDate: '1980-02-02' };
+    const legacy = { ...main, id: 30, lastName: 'MARTIN ANCIEN', active: false };
+    const records = { ...overview, people: [main, legacy], hrDocuments: [
+      { ...watchDocument, id: 25, personId: 30, title: 'CHEF DE QUART 500', issuedOn: '2022-07-14' },
+      watchDocument,
+      { ...watchDocument, id: 26, title: 'Chef de quart 500' },
+    ] };
+    render(<PlanningBoardingCertificateDialog client={{} as never} previewMode onClose={vi.fn()} overview={records} />);
+    await user.type(screen.getByLabelText('Marin'), 'martin{Enter}');
+    await user.selectOptions(screen.getByLabelText('Date de début'), 'quart');
+    const documents = screen.getByLabelText('Document RH / Brevets');
+    expect(Array.from(documents.querySelectorAll('option'), option => option.textContent)).toEqual([
+      'Choisir un document', 'Chef de Quart 500 · 13/07/2026', 'CHEF DE QUART 500 · 14/07/2022',
+    ]);
+    expect(screen.getByRole('button', { name: 'Générer l’attestation' })).toBeDisabled();
+    await user.selectOptions(documents, '25');
+    expect(screen.getByText('14/07/2022 au 15/07/2022')).toBeVisible();
+    expect(screen.getByText('8 jours')).toBeVisible();
+    await user.selectOptions(documents, '21');
+    expect(screen.getByText('13/07/2026 au 15/07/2026')).toBeVisible();
+    expect(screen.queryByText('14/07/2022 au 15/07/2022')).toBeNull();
   });
 
   it('filters by the function served and keeps an empty selection when a date excludes it', async () => {
