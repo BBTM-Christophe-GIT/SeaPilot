@@ -99,6 +99,31 @@ numéro de marin, la date de naissance, un brevet Pont ou Machine, la fonction
 à bord et l'immatriculation du navire. L'import du planning ne complète pas ces
 données RH ou flotte manquantes.
 
+### Attestation d’armement · 3.175.0
+
+Appliquer `20261230094349_planning_boarding_certificate_aliases.sql` avant la
+publication du client. La vue en lecture seule fournit les correspondances
+confirmées aux profils Admin, Direction et Armement de la société active.
+Le sélecteur conserve les homonymes. Une fiche inactive marquée « ANCIEN »
+ne rejoint une fiche de référence que si le prénom, le nom sans ce suffixe et
+la date de naissance concordent avec une seule personne, sans numéro de
+marin contradictoire. Les fiches et les affectations d’origine restent intactes.
+
+Dans **Planning → Attestation d’armement**, chercher le marin par nom,
+prénom ou numéro. Le choix **Tout l’historique** reprend tous les jours
+« En Mer » des navires sélectionnés. **Date manuelle** inclut le jour saisi.
+**Date d’embauche** permet de cocher un ou plusieurs contrats de
+**RH / Brevets** (`people.employment_periods`, avec repli sur la date
+d’embauche de la fiche). Les dates de début et de fin sont incluses comme
+dans le Planning. Les intervalles entre deux contrats et les jours déjà
+comptés sur le même navire sont exclus.
+
+Retirer ou ajouter une période met à jour le total et les exports PDF et Word
+du document en cours. Un ajout exige deux dates, un navire immatriculé et
+une fonction à bord. Pour remplacer une période sur le même navire, retirer
+d’abord la ligne correspondante. **Rétablir** recharge les périodes du
+Planning. Changer de marin ou fermer la fenêtre abandonne les modifications.
+
 ## Application et retour arrière
 
 Le script d'application :

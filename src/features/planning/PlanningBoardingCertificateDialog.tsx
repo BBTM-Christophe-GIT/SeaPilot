@@ -1,12 +1,19 @@
-import { ShipWheel, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { ShipWheel } from 'lucide-react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { AppDialog } from '../../components/AppDialog';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
-import type { FormEvent } from 'react';
-import { formatPlanningPerson } from './planningModel';
+import { BoardingCertificatePeriodEditor } from './BoardingCertificatePeriodEditor';
+import {
+  boardingPeriodError, planningServicePeriods, removeBoardingPeriod, visibleBoardingPeriods,
+  type BoardingCertificateInput, type BoardingCertificatePeriod,
+} from './boardingCertificatePeriods';
+import { BoardingCertificatePersonPicker } from './BoardingCertificatePersonPicker';
+import { boardingCertificatePeople, fetchCertificateAliases, type CertificateAlias } from './boardingCertificatePeople';
+import { formatPlanningDate, isPlanningDate } from './planningDates';
 import { planningErrorMessage } from './planningErrors';
 import type { BoardingCertificateFormat } from './planningBoardingCertificate';
 import type { PlanningOverview } from './planningQueries';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { downloadPlanningDocumentSignature, planningPreviewSignature } from './planningDocumentSignature';
 
 interface VesselOption {
@@ -77,21 +84,58 @@ export function PlanningBoardingCertificateDialog({
   onClose: () => void;
   overview: PlanningOverview;
 }) {
-  const people = useMemo(() => overview.people
-    .map((person) => ({ id: person.id, label: formatPlanningPerson(person) }))
-    .sort((left, right) => left.label.localeCompare(right.label, 'fr')), [overview.people]);
+  const [aliases, setAliases] = useState<CertificateAlias[] | null>(previewMode ? [] : null);
+  const [loadError, setLoadError] = useState(false);
+  useEffect(() => {
+    if (previewMode) return;
+    let active = true;
+    void fetchCertificateAliases(client).then(
+      rows => { if (active) setAliases(rows); },
+      () => { if (active) setLoadError(true); },
+    );
+    return () => { active = false; };
+  }, [client, previewMode]);
+
+  const people = useMemo(() => aliases ? boardingCertificatePeople(overview.people, aliases) : [], [aliases, overview.people]);
   const vessels = useMemo<VesselOption[]>(() => [...overview.vessels].sort(compareFleetAssets)
     .map((vessel) => ({ id: vessel.id, label: vessel.acronym ? `${vessel.name} (${vessel.acronym})` : vessel.name })), [overview.vessels]);
-  const [personId, setPersonId] = useState('');
+  const [personId, setPersonId] = useState<number | null>(null);
+  const person = useMemo(() => people.find(item => item.id === personId), [people, personId]);
+  const planned = useMemo(() => person ? planningServicePeriods(overview, person.id, person.aliasPersonIds) : [], [overview, person]);
+  const contracts = person?.contracts ?? [];
+  const [startMode, setStartMode] = useState('all');
+  const [date, setDate] = useState('');
+  const [hireDates, setHireDates] = useState<string[]>([]);
+  const selectedContracts = contracts.filter(contract => hireDates.includes(contract.hiredOn));
+  const [adding, setAdding] = useState(false);
+  const [edits, setEdits] = useState<BoardingCertificatePeriod[] | null>(null);
   const [selectedVesselIds, setSelectedVesselIds] = useState<number[]>(() => vessels.map((vessel) => vessel.id));
   const [format, setFormat] = useState<BoardingCertificateFormat>('pdf');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
-  const canGenerate = Boolean(personId) && selectedVesselIds.length > 0 && !saving;
+  const input: BoardingCertificateInput | null = person && selectedVesselIds.length
+    && (startMode === 'all' || (startMode === 'manual' ? isPlanningDate(date) : selectedContracts.length > 0))
+    ? {
+        personId: person.id,
+        ...(person.aliasPersonIds.length ? { aliasPersonIds: person.aliasPersonIds } : {}),
+        vesselIds: selectedVesselIds,
+        ...(startMode === 'manual' ? { startsOn: date } : {}),
+        ...(startMode === 'hire' ? { contracts: selectedContracts.map(({ hiredOn, departedOn }) => ({ hiredOn, departedOn })) } : {}),
+        ...(edits ? { periods: edits } : {}),
+      } : null;
+  const periods = edits ?? planned;
+  const visible = input ? visibleBoardingPeriods(periods, input) : [];
+  const canGenerate = visible.length > 0 && !saving && !adding;
+
+  function changePeriods(next: BoardingCertificatePeriod[] | null) {
+    setEdits(next);
+    setFeedback(null);
+    setAdding(false);
+  }
 
   async function runExport(event: FormEvent) {
     event.preventDefault();
-    if (!canGenerate) return;
+    if (!canGenerate || !input) return;
     setSaving(true);
     setFeedback(null);
     try {
@@ -99,7 +143,7 @@ export function PlanningBoardingCertificateDialog({
       const result = await import('./planningBoardingCertificate').then(({ generateBoardingCertificate }) => generateBoardingCertificate(
         format,
         overview,
-        { personId: Number(personId), vesselIds: selectedVesselIds },
+        input,
         { signature: signature.buffer.slice(signature.byteOffset, signature.byteOffset + signature.byteLength) as ArrayBuffer },
       ));
       downloadBlob(result.blob, result.fileName);
@@ -112,24 +156,119 @@ export function PlanningBoardingCertificateDialog({
   }
 
   return (
-    <div className="planning-dialog-backdrop" role="presentation">
-      <section aria-label="Attestation d'armement" aria-modal="true" className="planning-dialog planning-export-dialog planning-boarding-certificate-dialog" role="dialog">
-        <button aria-label="Fermer" className="planning-export-close" onClick={onClose} type="button"><X aria-hidden="true" size={18} /></button>
-        <form onSubmit={runExport}>
-          <div className="planning-export-intro">
-            <ShipWheel aria-hidden="true" size={31} />
-            <div><h2>Attestation d'armement</h2><p>Toutes les périodes « En Mer » enregistrées pour le marin et les navires sélectionnés sont utilisées.</p></div>
-          </div>
-          <div className="planning-export-grid planning-boarding-certificate-grid">
-            <label>Marin<select aria-label="Marin" onChange={(event) => setPersonId(event.target.value)} required value={personId}><option value="">Choisir un marin</option>{people.map((person) => <option key={person.id} value={person.id}>{person.label}</option>)}</select></label>
-            <VesselMultiSelect onChange={setSelectedVesselIds} options={vessels} selectedIds={selectedVesselIds} />
-            <label>Format<select aria-label="Format" onChange={(event) => setFormat(event.target.value as BoardingCertificateFormat)} value={format}><option value="pdf">PDF</option><option value="docx">Word (.docx)</option></select></label>
-          </div>
-          {!personId || !selectedVesselIds.length ? <p className="planning-export-feedback is-error" role="alert">Sélectionnez un marin et au moins un navire.</p> : null}
-          {feedback ? <p className={`planning-export-feedback${feedback.error ? ' is-error' : ''}`} role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p> : null}
-          <footer><button className="is-secondary" onClick={onClose} type="button">Annuler</button><button disabled={!canGenerate} type="submit">{saving ? 'Génération…' : 'Générer l’attestation'}</button></footer>
-        </form>
-      </section>
-    </div>
+    <AppDialog
+      description="Vérifiez les périodes « En Mer » avant de générer l’attestation."
+      footer={(
+        <div className="app-dialog__actions">
+          <button className="sp-button sp-button--secondary" disabled={saving} onClick={onClose} type="button">Annuler</button>
+          <button className="sp-button sp-button--primary" disabled={!canGenerate} type="submit">{saving ? 'Génération…' : 'Générer l’attestation'}</button>
+        </div>
+      )}
+      icon={<ShipWheel aria-hidden="true" size={22} />}
+      isBusy={saving}
+      onClose={onClose}
+      onSubmit={runExport}
+      title="Attestation d'armement"
+    >
+      <fieldset className="planning-boarding-certificate-grid" disabled={saving} onChange={() => setFeedback(null)}>
+        <BoardingCertificatePersonPicker
+          disabled={!aliases}
+          onChange={id => {
+            if (id === personId) return;
+            setPersonId(id);
+            if (personId !== null) {
+              setStartMode('all');
+              setDate('');
+              setHireDates([]);
+            }
+            changePeriods(null);
+          }}
+          people={people}
+          selected={person}
+        />
+        <label className={startMode !== 'manual' ? 'is-wide' : undefined}>
+          Date de début
+          <select
+            aria-label="Date de début"
+            onChange={event => {
+              const mode = event.target.value;
+              setStartMode(mode);
+              setAdding(false);
+              setHireDates(mode === 'hire' && contracts.length === 1 ? [contracts[0].hiredOn] : []);
+            }}
+            value={startMode}
+          >
+            <option value="all">Tout l’historique</option>
+            <option disabled={!contracts.length} value="hire">Date d’embauche</option>
+            <option value="manual">Date manuelle</option>
+          </select>
+        </label>
+        {startMode === 'hire' ? (
+          <fieldset className="boarding-contracts">
+            <legend>Périodes d’emploi · RH / Brevets</legend>
+            {contracts.length > 1 ? (
+              <label>
+                <input
+                  checked={selectedContracts.length === contracts.length}
+                  onChange={event => {
+                    setAdding(false);
+                    setHireDates(event.target.checked ? contracts.map(contract => contract.hiredOn) : []);
+                  }}
+                  type="checkbox"
+                />
+                Tous les contrats
+              </label>
+            ) : null}
+            {contracts.map(({ hiredOn, departedOn, contractType }) => (
+              <label key={hiredOn}>
+                <input
+                  checked={hireDates.includes(hiredOn)}
+                  onChange={event => {
+                    setAdding(false);
+                    setHireDates(event.target.checked ? [...hireDates, hiredOn] : hireDates.filter(value => value !== hiredOn));
+                  }}
+                  type="checkbox"
+                  value={hiredOn}
+                />
+                {contractType ? contractType + ' · ' : ''}{formatPlanningDate(hiredOn)} – {departedOn ? formatPlanningDate(departedOn) : 'en cours'}
+              </label>
+            ))}
+            {contracts.length > 1 ? <p>Cochez un ou plusieurs contrats. Les jours entre deux contrats sont exclus.</p> : null}
+          </fieldset>
+        ) : null}
+        {startMode === 'manual' ? (
+          <label>Début manuel<input max="9999-12-31" onChange={event => { setAdding(false); setDate(event.target.value); }} required type="date" value={date} /></label>
+        ) : null}
+        {person && !contracts.length ? <p className="is-wide">Aucune date d’embauche renseignée dans RH / Brevets. Vous pouvez saisir une date manuellement.</p> : null}
+        <VesselMultiSelect onChange={ids => { setAdding(false); setSelectedVesselIds(ids); }} options={vessels} selectedIds={selectedVesselIds} />
+        <label>
+          Format
+          <select aria-label="Format" onChange={event => setFormat(event.target.value as BoardingCertificateFormat)} value={format}>
+            <option value="pdf">PDF</option>
+            <option value="docx">Word (.docx)</option>
+          </select>
+        </label>
+        {input ? (
+          <BoardingCertificatePeriodEditor
+            adding={adding}
+            modified={edits !== null}
+            onAdd={period => {
+              const error = boardingPeriodError(periods, input, period);
+              if (!error) changePeriods([...periods, period]);
+              return error;
+            }}
+            onAdding={value => { setAdding(value); setFeedback(null); }}
+            onRemove={period => changePeriods(removeBoardingPeriod(periods, period))}
+            onReset={() => changePeriods(null)}
+            periods={visible}
+            vessels={overview.vessels.filter(vessel => selectedVesselIds.includes(vessel.id)).sort(compareFleetAssets)}
+          />
+        ) : null}
+        {loadError ? <p className="form-error" role="alert">Impossible de vérifier les doublons. Rouvrez l’attestation pour réessayer.</p>
+          : !aliases ? <p role="status">Chargement des marins…</p> : null}
+        {!selectedVesselIds.length ? <p className="form-error" role="alert">Sélectionnez au moins un navire.</p> : null}
+        {feedback ? <p className={feedback.error ? 'form-error' : 'planning-export-feedback'} role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p> : null}
+      </fieldset>
+    </AppDialog>
   );
 }

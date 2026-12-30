@@ -20445,7 +20445,134 @@ button.planning-p12-conflict-card {
 }
 
 .planning-boarding-certificate-grid {
-  grid-template-columns: minmax(240px, 1.2fr) minmax(240px, 1fr) 180px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  font-size: .875rem;
+}
+
+.planning-boarding-certificate-grid > :is(.is-wide, .boarding-person, p) {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.planning-boarding-certificate-grid > label,
+.planning-boarding-certificate-grid .boarding-person {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+
+.planning-boarding-certificate-grid :is(label, legend) {
+  color: var(--sp-muted);
+  font-size: .8125rem;
+  font-weight: 600;
+}
+
+.planning-boarding-certificate-grid :is(select, input:not([type="checkbox"]), summary) {
+  min-width: 0;
+  width: 100%;
+  min-height: var(--sp-control-height);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-control-radius);
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  padding: 0 10px;
+  font-size: .875rem;
+  font-weight: 500;
+}
+
+.planning-boarding-certificate-grid .planning-export-multiselect details > div {
+  position: static;
+  margin-top: 6px;
+  box-shadow: none;
+}
+
+.boarding-contracts {
+  display: grid;
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-control-radius);
+  padding: 6px 12px 10px;
+}
+
+.boarding-contracts label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.boarding-contracts input {
+  margin: 0;
+  width: 17px;
+  height: 17px;
+  accent-color: var(--sp-primary);
+}
+
+.boarding-contracts p {
+  margin: 6px 0 0;
+  font-size: .8125rem;
+  color: var(--sp-muted);
+}
+
+.boarding-person,
+.boarding-person-control {
+  position: relative;
+}
+
+.boarding-person-control svg {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--sp-muted);
+  pointer-events: none;
+}
+
+.boarding-person-control svg:first-child { left: 12px; }
+.boarding-person-control svg:last-child { right: 12px; }
+.planning-boarding-certificate-grid .boarding-person-control input[type="text"] { padding-inline: 36px; }
+
+.boarding-person ul {
+  position: absolute;
+  z-index: 6;
+  inset: calc(100% + 4px) 0 auto;
+  max-height: min(164px, 38dvh);
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-control-radius);
+  box-shadow: var(--sp-shadow);
+  list-style: none;
+}
+
+.boarding-person li {
+  padding: 10px;
+  border-radius: var(--sp-control-radius);
+  overflow-wrap: anywhere;
+}
+
+.boarding-person [role="option"] { cursor: pointer; }
+.boarding-person [role="option"]:is(.is-active, :hover) {
+  color: var(--sp-primary-hover);
+  background: var(--sp-primary-soft);
+}
+
+@media (max-width: 600px) {
+  .planning-boarding-certificate-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .planning-export-grid > label,

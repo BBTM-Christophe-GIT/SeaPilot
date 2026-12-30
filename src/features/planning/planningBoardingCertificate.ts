@@ -1,33 +1,11 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
-import {
-  addPlanningDays,
-  formatPlanningDate,
-  inclusivePlanningDayCount,
-  rangesOverlap,
-  todayPlanningDate,
-} from './planningDates';
-import { formatPlanningPerson, getAllPlanningCrewEvents, normalizePlanningStatus } from './planningModel';
+import { formatPlanningDate, isPlanningDate, todayPlanningDate } from './planningDates';
+import { formatPlanningPerson } from './planningModel';
 import type { PlanningOverview } from './planningQueries';
-import { planningEventFunctionOnDate } from './planningFunctions';
+import { planningServicePeriods, visibleBoardingPeriods, type BoardingCertificateInput, type BoardingCertificatePeriod } from './boardingCertificatePeriods';
 
+export type { BoardingCertificateInput, BoardingCertificatePeriod } from './boardingCertificatePeriods';
 export type BoardingCertificateFormat = 'docx' | 'pdf';
-
-export interface BoardingCertificateInput {
-  personId: number;
-  vesselIds: number[];
-  startsOn?: string;
-  endsOn?: string;
-  generatedOn?: string;
-}
-
-export interface BoardingCertificatePeriod {
-  startsOn: string;
-  endsOn: string;
-  functionLabel: string;
-  vesselName: string;
-  registrationNumber: string;
-  dayCount: number;
-}
 
 export interface BoardingCertificateData {
   personName: string;
@@ -51,14 +29,6 @@ export interface GeneratedBoardingCertificate {
   data: BoardingCertificateData;
 }
 
-interface DatedService {
-  date: string;
-  functionLabel: string;
-  vesselId: number;
-  vesselName: string;
-  registrationNumber: string;
-}
-
 const TEMPLATE_ROOT = '/templates';
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const PDF_MIME = 'application/pdf';
@@ -78,73 +48,6 @@ function distinctLabels(values: Array<string | undefined>): string {
   return labels.join(', ');
 }
 
-function serviceDays(overview: PlanningOverview, input: BoardingCertificateInput): DatedService[] {
-  const selectedVessels = new Set(input.vesselIds);
-  const hasDateRange = Boolean(input.startsOn && input.endsOn);
-  const byKey = new Map<string, DatedService>();
-  getAllPlanningCrewEvents(overview)
-    .filter((event) => event.personId === input.personId
-      && event.vesselId !== null
-      && selectedVessels.has(event.vesselId)
-      && event.confirmationStatus !== 'cancelled'
-      && (!hasDateRange || rangesOverlap(event.startsOn, event.endsOn, input.startsOn!, input.endsOn!)))
-    .forEach((event) => {
-      const vessel = overview.vessels.find((item) => item.id === event.vesselId);
-      if (!vessel) return;
-      const start = input.startsOn && event.startsOn < input.startsOn ? input.startsOn : event.startsOn;
-      const end = input.endsOn && event.endsOn > input.endsOn ? input.endsOn : event.endsOn;
-      for (let date = start; date <= end; date = addPlanningDays(date, 1)) {
-        const status = event.dailyStatuses?.[date] || event.status;
-        if (normalizePlanningStatus(status) !== 'En Mer') continue;
-        const functionLabel = planningEventFunctionOnDate(event, date).trim();
-        const key = [date, vessel.id, functionLabel.toLocaleUpperCase('fr-FR')].join('|');
-        byKey.set(key, {
-          date,
-          functionLabel,
-          vesselId: vessel.id,
-          vesselName: vessel.name,
-          registrationNumber: vessel.registrationNumber || '',
-        });
-      }
-    });
-  return [...byKey.values()].sort((left, right) => left.date.localeCompare(right.date)
-    || left.vesselName.localeCompare(right.vesselName, 'fr')
-    || left.functionLabel.localeCompare(right.functionLabel, 'fr'));
-}
-
-function mergeServicePeriods(days: DatedService[]): BoardingCertificatePeriod[] {
-  const periods: BoardingCertificatePeriod[] = [];
-  const byService = new Map<string, DatedService[]>();
-  days.forEach((day) => {
-    const key = `${day.vesselName}\u0000${day.registrationNumber}\u0000${day.functionLabel}`;
-    byService.set(key, [...(byService.get(key) || []), day]);
-  });
-  byService.forEach((serviceDays) => {
-    for (const day of serviceDays.sort((left, right) => left.date.localeCompare(right.date))) {
-      const previous = periods.at(-1);
-      const sameService = previous
-        && previous.vesselName === day.vesselName
-        && previous.functionLabel === day.functionLabel
-        && previous.registrationNumber === day.registrationNumber
-        && addPlanningDays(previous.endsOn, 1) === day.date;
-      if (sameService) {
-        previous.endsOn = day.date;
-        previous.dayCount = inclusivePlanningDayCount(previous.startsOn, previous.endsOn);
-      } else {
-        periods.push({
-          startsOn: day.date,
-          endsOn: day.date,
-          functionLabel: day.functionLabel,
-          vesselName: day.vesselName,
-          registrationNumber: day.registrationNumber,
-          dayCount: 1,
-        });
-      }
-    }
-  });
-  return periods.sort((left, right) => right.endsOn.localeCompare(left.endsOn) || right.startsOn.localeCompare(left.startsOn));
-}
-
 export function buildBoardingCertificateData(
   overview: PlanningOverview,
   input: BoardingCertificateInput,
@@ -152,7 +55,12 @@ export function buildBoardingCertificateData(
   const person = overview.people.find((item) => item.id === input.personId);
   if (!person) throw new Error('Le marin sélectionné est introuvable.');
   if (!input.vesselIds.length) throw new Error('Sélectionnez au moins un navire.');
-  const periods = mergeServicePeriods(serviceDays(overview, input));
+  if (input.startsOn && !isPlanningDate(input.startsOn)) throw new Error('La date de début est invalide.');
+  const source = input.periods ?? planningServicePeriods(overview, person.id, input.aliasPersonIds);
+  const periods = visibleBoardingPeriods(source, input);
+  if (!periods.length && input.startsOn) {
+    throw new Error(`Aucune période en mer à partir du ${formatPlanningDate(input.startsOn)} pour les navires sélectionnés.`);
+  }
   const hrCertificates = overview.hrDocuments
     .filter((document) => document.personId === person.id && ['deck', 'engine'].includes(document.categoryKey.toLocaleLowerCase('fr-FR')))
     .sort((left, right) => (CERTIFICATE_CATEGORY_ORDER.get(left.categoryKey.toLocaleLowerCase('fr-FR')) || 0)
@@ -196,7 +104,7 @@ function exactTextPattern(value: string): RegExp {
 function replaceExactText(xml: string, placeholder: string, value: string): string {
   const pattern = exactTextPattern(placeholder);
   if (!pattern.test(xml)) throw new Error(`Emplacement ${placeholder} absent du modèle Word.`);
-  return xml.replace(pattern, `$1${xmlEscape(value)}$2`);
+  return xml.replace(pattern, (_, open, close) => open + xmlEscape(value) + close);
 }
 
 function periodLabel(period: BoardingCertificatePeriod): string {
@@ -221,13 +129,15 @@ async function buildDocx(template: ArrayBuffer, signature: ArrayBuffer, data: Bo
     row = replaceExactText(row, '9', String(period.dayCount));
     return row;
   }).join('');
-  xml = xml.replace(templateRow, generatedRows);
+  // Fill the document before inserting service rows. A duration such as 10
+  // or 11 days must never be treated as a template placeholder.
   xml = replaceExactText(xml, '1', data.personName);
   xml = replaceExactText(xml, '2', data.sailorNumber);
   xml = replaceExactText(xml, '3', data.certificates);
   xml = replaceExactText(xml, '4', formatPlanningDate(data.birthDate));
-  xml = replaceExactText(xml, '10', String(data.totalDays));
   xml = replaceExactText(xml, '11', formatPlanningDate(data.generatedOn));
+  xml = replaceExactText(xml, '10', String(data.totalDays));
+  xml = xml.replace(templateRow, () => generatedRows);
   archive.file('word/document.xml', xml);
   if (!archive.file('word/media/image1.png')) throw new Error('Emplacement de signature absent du modèle Word.');
   archive.file('word/media/image1.png', signature);

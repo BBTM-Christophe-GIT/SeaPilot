@@ -9,6 +9,7 @@ import {
   generateBoardingCertificate,
 } from './planningBoardingCertificate';
 import { EMPTY_PLANNING_OVERVIEW } from './usePlanningOverview';
+import { boardingPeriodError, planningServicePeriods, removeBoardingPeriod, visibleBoardingPeriods } from './boardingCertificatePeriods';
 
 const overview = {
   ...EMPTY_PLANNING_OVERVIEW,
@@ -106,6 +107,52 @@ describe('Attestation d’Embarquement', () => {
     ]);
   });
 
+  it('clips an ongoing service inclusively at a start date with no upper bound', () => {
+    const data = buildBoardingCertificateData(overview, { personId: 10, vesselIds: [2, 3], startsOn: '2026-08-01' });
+    expect(data.periods).toEqual([expect.objectContaining({ startsOn: '2026-08-01', endsOn: '2026-08-11' })]);
+    expect(data.totalDays).toBe(11);
+    expect(() => buildBoardingCertificateData(overview, { ...input, startsOn: '2026-08-12' }))
+      .toThrow('Aucune période en mer à partir du 12/08/2026');
+    expect(() => buildBoardingCertificateData(overview, { ...input, startsOn: '2026-02-30' }))
+      .toThrow('La date de début est invalide');
+  });
+
+  it('recovers historical service without double counting overlapping assignments or using a namesake', () => {
+    const base = overview.assignments[1];
+    const data = buildBoardingCertificateData({
+      ...overview,
+      assignments: [
+        { ...base, id: 1, crewPersonId: 11, assignmentRole: 'Lieutenant' },
+        { ...base, id: 2, startsOn: '2026-07-04', endsOn: '2026-07-08' },
+        { ...base, id: 3, crewPersonId: 12, endsOn: '2026-07-31' },
+      ],
+    }, { personId: 10, aliasPersonIds: [11], vesselIds: [2], startsOn: '2026-07-02' });
+    expect(data.periods).toMatchObject([
+      { startsOn: '2026-07-04', endsOn: '2026-07-08', functionLabel: '2nd Capitaine', dayCount: 5 },
+      { startsOn: '2026-07-02', endsOn: '2026-07-03', functionLabel: 'Lieutenant', dayCount: 2 },
+    ]);
+    expect(data.totalDays).toBe(7);
+    expect(data.sailorNumber).toBe(overview.people[0].sailorNumber);
+  });
+
+  it('intersects contracts without gaps or duplicate boundary days and keeps edits across filter changes', () => {
+    const contracts = [
+      { hiredOn: '2026-08-08', departedOn: '' },
+      { hiredOn: '2026-07-31', departedOn: '2026-08-02' },
+      { hiredOn: '2026-07-28', departedOn: '2026-07-31' },
+    ];
+    const source = planningServicePeriods(overview, 10);
+    const selection = { ...input, contracts };
+    const rows = visibleBoardingPeriods(source, selection);
+    expect(rows.map(p => p.dayCount)).toEqual([4, 2, 4]);
+    expect(buildBoardingCertificateData(overview, selection).totalDays).toBe(10);
+    const edited = removeBoardingPeriod(source, rows[1]);
+    expect(buildBoardingCertificateData(overview, { ...selection, periods: edited }).totalDays).toBe(8);
+    expect(buildBoardingCertificateData(overview, { ...input, periods: edited }).totalDays).toBe(18);
+    expect(boardingPeriodError(edited, selection, rows[1])).toBeNull();
+    expect(boardingPeriodError(edited, selection, { ...rows[1], endsOn: '2026-08-04' })).toMatch(/contrats sélectionnés/);
+  });
+
   it('uses imported BBTM periods for the attestation', () => {
     const importedOverview = {
       ...overview,
@@ -178,6 +225,21 @@ describe('Attestation d’Embarquement', () => {
     for (const part of preserveOnlyParts) {
       await expect(generated.file(part)!.async('uint8array')).resolves.toEqual(await original.file(part)!.async('uint8array'));
     }
+  });
+
+  it('keeps an eleven-day manual service distinct from the Word issue-date placeholder', async () => {
+    const manual = { ...planningServicePeriods(overview, 10)[0], startsOn: '2026-07-07', endsOn: '2026-07-17',
+      functionLabel: 'Chef de quart', vesselId: 2, manual: true };
+    const result = await generateBoardingCertificate('docx', overview, { ...input, periods: [manual] }, {
+      docx: await template('attestation-embarquement.docx'), signature: planningPreviewSignature().buffer as ArrayBuffer,
+    });
+    const archive = await JSZip.loadAsync(await result.blob.arrayBuffer());
+    const xml = await archive.file('word/document.xml')!.async('string');
+    expect(xml).toContain('07/07/2026 au 17/07/2026');
+    expect(xml).toContain('Chef de quart');
+    expect(xml).not.toContain('28/07/2026 au 11/08/2026');
+    expect(xml.match(/<w:t>11<\/w:t>/g)).toHaveLength(2);
+    expect(xml).toContain('31/12/2026');
   });
 
   it('generates the PDF from the retained one-page template', async () => {
