@@ -33,6 +33,7 @@ const TEMPLATE_ROOT = '/templates';
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const PDF_MIME = 'application/pdf';
 const PDF_MAX_PERIODS = 18;
+const PDF_ROW_HEIGHT = 17;
 const CERTIFICATE_CATEGORY_ORDER = new Map([['deck', 0], ['engine', 1]]);
 
 function distinctLabels(values: Array<string | undefined>): string {
@@ -166,6 +167,29 @@ function drawFittedText(
   page.drawText(text, { x, y: pdfY(page, options.top, size), font, size, color: rgb(0, 0, 0) });
 }
 
+function drawVesselName(page: PDFPage, font: PDFFont, name: string, x: number, top: number, width: number) {
+  const text = name.trim().replace(/\s+/g, ' ');
+  const measure = (value: string) => font.widthOfTextAtSize(value, 1);
+  if (measure(text) * (text.includes(' ') ? 8.5 : 6.75) <= width) {
+    drawFittedText(page, text, font, { x, top: top + 3.1, width, size: 8.5, minSize: 6.75, align: 'center' });
+    return;
+  }
+
+  // Balance the two lines by printed width, keeping whole words whenever possible.
+  const breaks = [...text.matchAll(/ /g)].map(match => match.index);
+  if (!breaks.length) breaks.push(Math.ceil(text.length / 2));
+  const longestLine = (at: number) => Math.max(measure(text.slice(0, at).trim()), measure(text.slice(at).trim()));
+  const split = breaks.reduce((best, at) => longestLine(at) < longestLine(best) ? at : best);
+  const size = Math.min(7.25, width / longestLine(split));
+  const lineHeight = 7.75;
+  const capHeight = font.heightAtSize(size, { descender: false });
+  const firstBaseline = top + (PDF_ROW_HEIGHT - lineHeight + capHeight) / 2;
+  const lines = [text.slice(0, split).trim(), text.slice(split).trim()];
+  lines.forEach((line, index) => {
+    drawFittedText(page, line, font, { x, top: firstBaseline + index * lineHeight - size, width, size, align: 'center' });
+  });
+}
+
 function drawTopLine(page: PDFPage, x1: number, x2: number, top: number, width = 0.48) {
   const y = page.getHeight() - top;
   page.drawLine({ start: { x: x1, y }, end: { x: x2, y }, thickness: width, color: rgb(0, 0, 0) });
@@ -210,22 +234,22 @@ async function buildPdf(template: ArrayBuffer, signatureBytes: ArrayBuffer, data
 
     const columns = [38.88, 195.65, 301.39, 393.55, 492.82, 556.68];
     const tableTop = 324.53;
-    const rowHeight = 17;
-    const periodsBottom = tableTop + periods.length * rowHeight;
+    const periodsBottom = tableTop + periods.length * PDF_ROW_HEIGHT;
 
     drawTopLine(page, columns[0], columns.at(-1)!, tableTop);
     periods.forEach((period, index) => {
-      const top = tableTop + index * rowHeight;
+      const top = tableTop + index * PDF_ROW_HEIGHT;
       const values = [periodLabel(period), period.functionLabel, period.vesselName, period.registrationNumber, String(period.dayCount)];
-      values.forEach((value, column) => drawFittedText(page, value, regular, {
-        x: columns[column] + 3,
-        top: top + 3.1,
-        width: columns[column + 1] - columns[column] - 6,
-        size: 8.5,
-        minSize: 6.75,
-        align: 'center',
-      }));
-      drawTopLine(page, columns[0], columns.at(-1)!, top + rowHeight);
+      values.forEach((value, column) => {
+        const x = columns[column] + 3;
+        const width = columns[column + 1] - columns[column] - 6;
+        if (column === 2) {
+          drawVesselName(page, regular, value, x, top, width);
+        } else {
+          drawFittedText(page, value, regular, { x, top: top + 3.1, width, size: 8.5, minSize: 6.75, align: 'center' });
+        }
+      });
+      drawTopLine(page, columns[0], columns.at(-1)!, top + PDF_ROW_HEIGHT);
     });
     columns.forEach((x) => drawVerticalLine(page, x, tableTop, periodsBottom));
     if (pageIndex !== pageCount - 1) return;

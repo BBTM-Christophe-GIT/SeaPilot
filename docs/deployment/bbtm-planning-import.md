@@ -99,7 +99,7 @@ numéro de marin, la date de naissance, un brevet Pont ou Machine, la fonction
 à bord et l'immatriculation du navire. L'import du planning ne complète pas ces
 données RH ou flotte manquantes.
 
-### Attestation d’armement · 3.177.0
+### Attestation d’armement · 3.177.1
 
 Appliquer `20261230094349_planning_boarding_certificate_aliases.sql` avant la
 publication du client. La vue en lecture seule fournit les correspondances
@@ -143,6 +143,10 @@ du document en cours. Un ajout exige deux dates, un navire immatriculé et
 une fonction à bord. Pour remplacer une période sur le même navire, retirer
 d’abord la ligne correspondante. **Rétablir** recharge les périodes du
 Planning. Changer de marin ou fermer la fenêtre abandonne les modifications.
+
+Dans le PDF, les noms de navires trop longs tiennent sur deux lignes centrées
+dans la colonne « Navire ». Les dates et l’immatriculation restent sur la
+même ligne du tableau.
 
 Sur les attestations PDF et Word de plusieurs pages, seule la dernière page
 affiche la durée totale du service en mer, la mention finale, la date de
