@@ -87,7 +87,11 @@ async function inspectPdf(blob: Blob) {
       const ops = await page.getOperatorList();
       const signatures = ops.fnArray.filter((op, i) => op === OPS.paintImageXObject
         && ops.argsArray[i][1] === 1 && ops.argsArray[i][2] === 1);
-      pages.push({ text, items, signatureCount: signatures.length });
+      const verticalBorders = ops.argsArray
+        .filter((_, i) => ops.fnArray[i] === OPS.constructPath)
+        .map(args => args[2] as Float32Array)
+        .filter(box => box && box[0] === box[2] && box[1] < box[3]);
+      pages.push({ text, items, verticalBorders, signatureCount: signatures.length });
     }
     return pages;
   } finally {
@@ -360,23 +364,64 @@ describe('Attestation d’Embarquement', () => {
 
   it('wraps HIRONDELLE DE LA MANCHE inside the PDF vessel column without covering the registration', async () => {
     const vessel = { ...overview.vessels[0], name: 'HIRONDELLE DE LA MANCHE' };
-    const records = { ...overview, vessels: [vessel], assignments: [{ ...overview.assignments[0], vesselName: vessel.name }] };
+    const assignmentRole = 'Officier de positionnement dynamique – DPO';
+    const records = { ...overview, vessels: [vessel], assignments: [{ ...overview.assignments[0], vesselName: vessel.name, assignmentRole }] };
     const result = await generateBoardingCertificate('pdf', records, input, {
       pdf: await template('attestation-embarquement.pdf'),
       signature: planningPreviewSignature().buffer as ArrayBuffer,
     });
-    const [{ items }] = await inspectPdf(result.blob);
+    const [{ items, verticalBorders }] = await inspectPdf(result.blob);
+    const heading = (label: string) => items.find(item => item.str.trim() === label)!;
+    expect(heading('Numéro').transform[5]).toBeCloseTo(heading('Nombre').transform[5]);
+    expect(heading('d’immatriculation').transform[5]).toBeCloseTo(heading('de jours').transform[5]);
     const lines = items.filter(item => /HIRONDELLE|MANCHE/.test(item.str)).sort((a, b) => b.transform[5] - a.transform[5]);
     expect(lines).toHaveLength(2);
     expect(lines.map(line => line.str.trim()).join(' ')).toBe(vessel.name);
     expect(lines[0].transform[5]).toBeGreaterThan(lines[1].transform[5]);
-    for (const line of lines) {
-      expect(line.transform[4]).toBeGreaterThanOrEqual(301.39 + 1);
-      expect(line.transform[4] + line.width).toBeLessThanOrEqual(393.55 - 1);
+    // The same six lines must frame both the labels and the service data.
+    const borders = verticalBorders.filter(box => box[3] > heading('Période').transform[5] && box[1] < lines[1].transform[5])
+      .map(box => box[0]).sort((a, b) => a - b);
+    expect(borders).toHaveLength(6);
+    const role = items.filter(item => /Officier|DPO/.test(item.str));
+    expect(role.map(item => item.str.trim()).join(' ')).toBe(assignmentRole);
+    for (const line of role) {
+      expect(line.transform[4]).toBeGreaterThanOrEqual(borders[1] + 1);
+      expect(line.transform[4] + line.width).toBeLessThanOrEqual(borders[2] - 1);
+    }
+    for (const line of [heading('Navire'), ...lines]) {
+      expect(line.transform[4]).toBeGreaterThanOrEqual(borders[2] + 1);
+      expect(line.transform[4] + line.width).toBeLessThanOrEqual(borders[3] - 1);
     }
     const registration = items.find(item => item.str.trim() === vessel.registrationNumber)!;
-    expect(registration.transform[4]).toBeGreaterThanOrEqual(393.55 + 1);
-    expect(registration.transform[4] + registration.width).toBeLessThanOrEqual(492.82 - 1);
+    expect(registration.transform[4]).toBeGreaterThanOrEqual(borders[3] + 1);
+    expect(registration.transform[4] + registration.width).toBeLessThanOrEqual(borders[4] - 1);
+  });
+
+  it('keeps a wrapped vessel and its registration aligned with the repeating Word header', async () => {
+    const period = { ...buildBoardingCertificateData(overview, input).periods[0], vesselName: 'HIRONDELLE DE LA MANCHE' };
+    const result = await generateBoardingCertificate('docx', overview, { ...input, periods: [period] }, {
+      docx: await template('attestation-embarquement.docx'), signature: planningPreviewSignature().buffer as ArrayBuffer,
+    });
+    const archive = await JSZip.loadAsync(await result.blob.arrayBuffer());
+    const xml = await archive.file('word/document.xml')!.async('string');
+    const table = xml.match(/<w:tbl\b[^>]*>[\s\S]*?<\/w:tbl>/g)!.find(value => value.includes('HIRONDELLE'))!;
+    expect(table).toMatch(/<w:tblLayout\b[^>]*w:type="fixed"/);
+    const widths = [...table.matchAll(/<w:gridCol\b[^>]*w:w="(\d+)"/g)].map(match => match[1]);
+    expect(widths).toHaveLength(5);
+    const [header, service] = table.match(/<w:tr\b[^>]*>[\s\S]*?<\/w:tr>/g)!;
+    expect(header).toMatch(/<w:tblHeader\b/);
+    const cells = (row: string) => row.match(/<w:tc\b[^>]*>[\s\S]*?<\/w:tc>/g)!;
+    for (const row of [cells(header), cells(service)]) {
+      expect(row.map(cell => cell.match(/<w:tcW\b[^>]*w:w="(\d+)"/)?.[1])).toEqual(widths);
+      for (const cell of row) expect(cell).toMatch(/<w:vAlign\b[^>]*w:val="center"/);
+    }
+    const [, , vessel, registration] = cells(service);
+    expect(vessel).toMatch(/<w:jc\b[^>]*w:val="center"/);
+    const text = (value: string) => value.replace(/<[^>]+>/g, '').trim();
+    const lines = vessel.split(/<w:br\b[^>]*\/>/).map(text);
+    expect(lines).toHaveLength(2);
+    expect(lines.join(' ')).toBe(period.vesselName);
+    expect(text(registration)).toBe(period.registrationNumber);
   });
 
   it('places a single Word total and signed closing after all service rows', async () => {
