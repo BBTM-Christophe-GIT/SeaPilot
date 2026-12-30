@@ -5,11 +5,11 @@ import { AppDialog } from '../../components/AppDialog';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
 import { BoardingCertificatePeriodEditor } from './BoardingCertificatePeriodEditor';
 import {
-  boardingFunctionOptions, boardingPeriodError, filterBoardingFunction, planningServicePeriods, removeBoardingPeriod, visibleBoardingPeriods,
+  boardingFunctionOptions, filterBoardingFunction, planningServicePeriods, prepareBoardingPeriod, removeBoardingPeriod, visibleBoardingPeriods,
   type BoardingCertificateInput, type BoardingCertificatePeriod,
 } from './boardingCertificatePeriods';
 import { BoardingCertificatePersonPicker } from './BoardingCertificatePersonPicker';
-import { boardingCertificatePeople, fetchCertificateAliases, type CertificateAlias } from './boardingCertificatePeople';
+import { boardingCertificatePeople, boardingWatchDocuments, fetchCertificateAliases, type CertificateAlias } from './boardingCertificatePeople';
 import { formatPlanningDate, isPlanningDate } from './planningDates';
 import { planningErrorMessage } from './planningErrors';
 import type { BoardingCertificateFormat } from './planningBoardingCertificate';
@@ -103,9 +103,13 @@ export function PlanningBoardingCertificateDialog({
   const person = useMemo(() => people.find(item => item.id === personId), [people, personId]);
   const planned = useMemo(() => person ? planningServicePeriods(overview, person.id, person.aliasPersonIds) : [], [overview, person]);
   const contracts = person?.contracts ?? [];
+  const watchDocuments = useMemo(() => person ? boardingWatchDocuments(overview.hrDocuments, person) : [], [overview.hrDocuments, person]);
   const [startMode, setStartMode] = useState('all');
+  const [documentId, setDocumentId] = useState('');
   const [functionLabel, setFunctionLabel] = useState('');
   const [date, setDate] = useState('');
+  const watchDocument = watchDocuments.find(document => String(document.id) === documentId);
+  const startsOn = startMode === 'quart' ? watchDocument?.issuedOn : startMode === 'manual' ? date : undefined;
   const [hireDates, setHireDates] = useState<string[]>([]);
   const selectedContracts = contracts.filter(contract => hireDates.includes(contract.hiredOn));
   const [adding, setAdding] = useState(false);
@@ -115,12 +119,12 @@ export function PlanningBoardingCertificateDialog({
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const scope: BoardingCertificateInput | null = person && selectedVesselIds.length
-    && (startMode === 'all' || (startMode === 'manual' ? isPlanningDate(date) : selectedContracts.length > 0))
+    && (startMode === 'all' || (startMode === 'hire' ? selectedContracts.length > 0 : isPlanningDate(startsOn)))
     ? {
         personId: person.id,
         ...(person.aliasPersonIds.length ? { aliasPersonIds: person.aliasPersonIds } : {}),
         vesselIds: selectedVesselIds,
-        ...(startMode === 'manual' ? { startsOn: date } : {}),
+        ...(startsOn ? { startsOn } : {}),
         ...(startMode === 'hire' ? { contracts: selectedContracts.map(({ hiredOn, departedOn }) => ({ hiredOn, departedOn })) } : {}),
         ...(edits ? { periods: edits } : {}),
       } : null;
@@ -180,6 +184,7 @@ export function PlanningBoardingCertificateDialog({
           onChange={id => {
             if (id === personId) return;
             setPersonId(id);
+            setDocumentId('');
             setFunctionLabel('');
             if (personId !== null) {
               setStartMode('all');
@@ -199,19 +204,38 @@ export function PlanningBoardingCertificateDialog({
               const mode = event.target.value;
               setStartMode(mode);
               setAdding(false);
+              setDocumentId(mode === 'quart' && watchDocuments.length === 1 ? String(watchDocuments[0].id) : '');
               setHireDates(mode === 'hire' && contracts.length === 1 ? [contracts[0].hiredOn] : []);
             }}
             value={startMode}
           >
             <option value="all">Tout l’historique</option>
             <option disabled={!contracts.length} value="hire">Date d’embauche</option>
+            <option disabled={!person} value="quart">Date d’émission « quart »</option>
             <option value="manual">Date manuelle</option>
           </select>
         </label>
         {startMode === 'manual' ? (
           <label>Début manuel<input max="9999-12-31" onChange={event => { setAdding(false); setDate(event.target.value); }} required type="date" value={date} /></label>
         ) : null}
-        <label className={startMode === 'manual' ? 'is-wide' : undefined}>
+        {startMode === 'quart' && watchDocuments.length ? (
+          <label>
+            Document RH / Brevets
+            <select
+              aria-label="Document RH / Brevets"
+              onChange={event => { setAdding(false); setDocumentId(event.target.value); }}
+              value={watchDocument?.id ?? ''}
+            >
+              <option value="">Choisir un document</option>
+              {watchDocuments.map(document => (
+                <option key={document.id} value={document.id}>
+                  {document.title} · {formatPlanningDate(document.issuedOn)}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        <label className={startMode === 'manual' || (startMode === 'quart' && watchDocuments.length) ? 'is-wide' : undefined}>
           Fonction occupée
           <select
             aria-label="Fonction occupée"
@@ -258,7 +282,10 @@ export function PlanningBoardingCertificateDialog({
             {contracts.length > 1 ? <p>Cochez un ou plusieurs contrats. Les jours entre deux contrats sont exclus.</p> : null}
           </fieldset>
         ) : null}
-        {person && !contracts.length ? <p className="is-wide">Aucune date d’embauche renseignée dans RH / Brevets. Vous pouvez saisir une date manuellement.</p> : null}
+        {startMode === 'quart' && !watchDocuments.length ? (
+          <p className="is-wide" role="status">Aucun document « quart » avec une date d’émission dans RH / Brevets. Vous pouvez choisir une date manuelle.</p>
+        ) : null}
+        {person && !contracts.length && startMode !== 'quart' ? <p className="is-wide">Aucune date d’embauche renseignée dans RH / Brevets. Vous pouvez saisir une date manuellement.</p> : null}
         <VesselMultiSelect onChange={ids => { setAdding(false); setSelectedVesselIds(ids); }} options={vessels} selectedIds={selectedVesselIds} />
         <label>
           Format
@@ -272,10 +299,11 @@ export function PlanningBoardingCertificateDialog({
             adding={adding}
             functionLabel={functionLabel}
             modified={edits !== null}
-            onAdd={period => {
-              const error = boardingPeriodError(periods, input, period);
-              if (!error) changePeriods([...periods, period]);
-              return error;
+            onAdd={draft => {
+              const period = prepareBoardingPeriod(periods, input, draft);
+              if (typeof period === 'string') return period;
+              changePeriods([...periods, period]);
+              return null;
             }}
             onAdding={value => { setAdding(value); setFeedback(null); }}
             onRemove={period => changePeriods(removeBoardingPeriod(periods, period))}

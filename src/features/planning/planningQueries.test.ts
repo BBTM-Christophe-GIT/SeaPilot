@@ -7,6 +7,7 @@ import {
   createPlanningProject,
   createVessel,
   deletePlanningBoardRow,
+  fetchPlanningHrDocuments,
   fetchPlanningPeople,
   fetchPlanningPeriods,
   fetchCachedPlanningPeriods,
@@ -430,6 +431,43 @@ describe('planning reference loading', () => {
     expect(from).toHaveBeenCalledWith('people');
   });
 
+  it('loads document issue dates from the existing HR query without substituting expiry dates', async () => {
+    const row = { id: 21, person_id: 11, category_key: 'deck', title: 'Chef de Quart 500', expires_on: '2029-04-15' };
+    const data = [{ ...row, issued_on: '2024-04-15' }, { ...row, id: 22, person_id: 10, issued_on: null }];
+    const select = vi.fn().mockReturnThis();
+    const order = vi.fn().mockReturnThis();
+    const from = vi.fn(() => ({ select, order, range: vi.fn().mockResolvedValue({ data, error: null }) }));
+
+    await expect(fetchPlanningHrDocuments({ from } as never)).resolves.toMatchObject([
+      { id: 21, personId: 11, title: 'Chef de Quart 500', issuedOn: '2024-04-15', expiresOn: '2029-04-15' },
+      { id: 22, personId: 10, issuedOn: '', expiresOn: '2029-04-15' },
+    ]);
+    expect(from).toHaveBeenCalledExactlyOnceWith('hr_documents');
+    expect(select).toHaveBeenCalledWith(expect.stringContaining('issued_on'));
+    expect(order).toHaveBeenNthCalledWith(1, 'expires_on', { ascending: true, nullsFirst: false });
+    expect(order).toHaveBeenNthCalledWith(2, 'id', { ascending: true });
+  });
+
+  it('reads certificates without expiry dates beyond the first thousand HR documents', async () => {
+    const first = Array.from({ length: 1_000 }, (_, i) => ({ id: i + 1, title: 'Brevet', expires_on: '2029-04-15' }));
+    const last = { id: 1_001, person_id: 11, title: 'Chef de Quart 500', issued_on: '2024-04-15', expires_on: null };
+    const range = vi.fn().mockResolvedValueOnce({ data: first }).mockResolvedValueOnce({ data: [last] });
+    const from = vi.fn(() => ({ select: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range }));
+
+    const documents = await fetchPlanningHrDocuments({ from } as never);
+    expect(range.mock.calls).toEqual([[0, 999], [1_000, 1_999]]);
+    expect(documents).toHaveLength(1_001);
+    expect(documents.at(-1)).toMatchObject({ id: 1_001, personId: 11, issuedOn: '2024-04-15', expiresOn: '' });
+  });
+
+  it('does not return partial HR documents when access to a later page is refused', async () => {
+    const range = vi.fn()
+      .mockResolvedValueOnce({ data: Array.from({ length: 1_000 }, (_, i) => ({ id: i + 1, title: 'Brevet' })) })
+      .mockResolvedValueOnce({ data: null, error: { code: '42501', message: 'denied' } });
+    const from = vi.fn(() => ({ select: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range }));
+    await expect(fetchPlanningHrDocuments({ from } as never)).rejects.toMatchObject({ code: '42501' });
+  });
+
   it('reports a contextual vessel loading error', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const from = vi.fn().mockReturnValue({
@@ -444,7 +482,7 @@ describe('fetchPlanningOverview', () => {
   function publishedClient(failingTable: string, code: string) {
     const from = vi.fn((table: string) => ({
       select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(),
-      order: vi.fn().mockReturnThis(), maybeSingle: async () => ({ data: null }),
+      order: vi.fn().mockReturnThis(), range: vi.fn().mockReturnThis(), maybeSingle: async () => ({ data: null }),
       data: table === 'vessels' ? [vesselRow] : [],
       error: table === failingTable ? { code, message: 'Échec de lecture' } : null,
     }));
@@ -477,7 +515,7 @@ describe('fetchPlanningOverview', () => {
   it('uses the visible fleet types alongside the published snapshot without querying live assignments', async () => {
     const from = vi.fn((table: string) => ({
       select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(),
-      order: vi.fn().mockReturnThis(), maybeSingle: async () => ({ data: null }),
+      order: vi.fn().mockReturnThis(), range: vi.fn().mockReturnThis(), maybeSingle: async () => ({ data: null }),
       data: table === 'vessels' ? [{ ...vesselRow, name: 'Agence de Caen', asset_kind: 'office' }] : [],
     }));
     const rpc = vi.fn((name: string) => {
@@ -559,7 +597,7 @@ describe('fetchPlanningOverview', () => {
       }
 
       if (table === 'hr_documents') {
-        return { select: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: [], error: null }) }) };
+        return { select: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range: vi.fn().mockResolvedValue({ data: [], error: null }) };
       }
 
       if (table === 'planning_publications') {
@@ -712,7 +750,7 @@ describe('fetchPlanningOverview', () => {
       }
 
       if (table === 'hr_documents') {
-        return { select: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: [], error: null }) }) };
+        return { select: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range: vi.fn().mockResolvedValue({ data: [], error: null }) };
       }
 
       if (table === 'planning_publications') {

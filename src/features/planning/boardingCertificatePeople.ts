@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isPlanningDate } from './planningDates';
 import { formatPlanningPerson, normalizePlanningText } from './planningModel';
-import type { PlanningEmploymentPeriod, PlanningPerson } from './planningQueries';
+import type { PlanningEmploymentPeriod, PlanningHrDocumentRecord, PlanningPerson } from './planningQueries';
 
 export interface CertificateAlias {
   alias_person_id: number;
@@ -14,6 +14,17 @@ export interface CertificatePerson {
   searchText: string;
   aliasPersonIds: number[];
   contracts: PlanningEmploymentPeriod[];
+}
+
+export function boardingWatchDocuments(documents: PlanningHrDocumentRecord[], person: CertificatePerson) {
+  const ids = new Set([person.id, ...person.aliasPersonIds]);
+  const choices = new Map<string, { id: number; title: string; issuedOn: string }>();
+  for (const { id, personId, title, issuedOn } of documents) {
+    if (personId === null || !ids.has(personId) || !/quart/i.test(title) || !isPlanningDate(issuedOn)) continue;
+    const key = issuedOn + '|' + normalizePlanningText(title);
+    if (!choices.has(key)) choices.set(key, { id, title: title.trim(), issuedOn });
+  }
+  return [...choices.values()].sort((a, b) => b.issuedOn.localeCompare(a.issuedOn) || a.title.localeCompare(b.title, 'fr'));
 }
 
 export async function fetchCertificateAliases(client: SupabaseClient): Promise<CertificateAlias[]> {

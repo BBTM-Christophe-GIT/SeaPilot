@@ -433,7 +433,7 @@ function createClient(options: {
     }
     if (table === 'annual_reviews') return { select: () => ({ in: () => ({ order: () => ({ data: [] }) }) }) };
     if (table === 'hr_documents') {
-      return { select: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: options.hrDocuments ?? [], error: null }) }) };
+      return { select: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range: vi.fn().mockResolvedValue({ data: options.hrDocuments ?? [], error: null }) };
     }
     if (table === 'planning_rules') {
       return { select: vi.fn().mockReturnValue({ order: vi.fn().mockResolvedValue({ data: options.rules ?? [], error: null }) }) };

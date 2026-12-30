@@ -99,7 +99,7 @@ numéro de marin, la date de naissance, un brevet Pont ou Machine, la fonction
 à bord et l'immatriculation du navire. L'import du planning ne complète pas ces
 données RH ou flotte manquantes.
 
-### Attestation d’armement · 3.176.0
+### Attestation d’armement · 3.177.0
 
 Appliquer `20261230094349_planning_boarding_certificate_aliases.sql` avant la
 publication du client. La vue en lecture seule fournit les correspondances
@@ -111,7 +111,20 @@ marin contradictoire. Les fiches et les affectations d’origine restent intacte
 
 Dans **Planning → Attestation d’armement**, chercher le marin par nom,
 prénom ou numéro. Le choix **Tout l’historique** reprend tous les jours
-« En Mer » des navires sélectionnés. **Date manuelle** inclut le jour saisi.
+« En Mer » des navires sélectionnés. Si le **Début manuel** tombe pendant
+un embarquement, la ligne reste affichée à partir du jour choisi inclus,
+jusqu’au débarquement. Par exemple, du 10 au 15 avec un début le 13,
+l’aperçu, le PDF et le Word retiennent du 13 au 15, soit 3 jours.
+Le Planning reste intact. Pour un ajout effectué avec ce filtre actif,
+seuls les jours retenus sont ajoutés et contrôlés pour les chevauchements.
+
+**Date d’émission « quart »** utilise la date d’émission renseignée dans
+**RH / Brevets** pour les documents du marin dont le titre contient « quart »,
+quelle que soit la casse. Le seul document daté est présélectionné. Si
+plusieurs documents sont proposés, choisir le titre et la date voulus.
+Le décompte démarre ce jour inclus, y compris en cours d’embarquement.
+La date de délivrance de l’attestation reste celle de sa génération.
+
 **Date d’embauche** permet de cocher un ou plusieurs contrats de
 **RH / Brevets** (`people.employment_periods`, avec repli sur la date
 d’embauche de la fiche). Les dates de début et de fin sont incluses comme

@@ -101,6 +101,11 @@ function slicePeriod(period: BoardingCertificatePeriod, startsOn: string, endsOn
   return { ...period, startsOn, endsOn, dayCount: inclusivePlanningDayCount(startsOn, endsOn) };
 }
 
+// A manual start includes the day itself, even if it is the last day on board.
+function boardingStart(period: BoardingCertificatePeriod, startsOn?: string) {
+  return startsOn && startsOn > period.startsOn ? startsOn : period.startsOn;
+}
+
 function functionKey(label: string) {
   return normalizePlanningText(label) || label.trim();
 }
@@ -133,7 +138,7 @@ export function visibleBoardingPeriods(periods: BoardingCertificatePeriod[], inp
   const rows: BoardingCertificatePeriod[] = [];
   for (const period of periods) {
     if (!vessels.has(period.vesselId)) continue;
-    const start = input.startsOn && input.startsOn > period.startsOn ? input.startsOn : period.startsOn;
+    const start = boardingStart(period, input.startsOn);
     const end = input.endsOn && input.endsOn < period.endsOn ? input.endsOn : period.endsOn;
     if (start > end) continue;
     if (!contracts) {
@@ -166,20 +171,26 @@ export function removeBoardingPeriod(periods: BoardingCertificatePeriod[], remov
   });
 }
 
-export function boardingPeriodError(periods: BoardingCertificatePeriod[], input: BoardingCertificateInput, period: BoardingCertificatePeriod) {
-  if (!isPlanningDate(period.startsOn) || !isPlanningDate(period.endsOn) || period.endsOn < period.startsOn) {
+export function prepareBoardingPeriod(
+  periods: BoardingCertificatePeriod[], input: BoardingCertificateInput, draft: BoardingCertificatePeriod,
+): BoardingCertificatePeriod | string {
+  if (!isPlanningDate(draft.startsOn) || !isPlanningDate(draft.endsOn) || draft.endsOn < draft.startsOn) {
     return 'Vérifiez les dates de la période.';
   }
+  const start = boardingStart(draft, input.startsOn);
+  if (start > draft.endsOn) return 'La période se termine avant la date de début de l’attestation.';
+  // Only add the retained days. A previous service may occupy the hidden part of the draft.
+  const period = slicePeriod(draft, start, draft.endsOn);
   if (input.functionLabel && functionKey(input.functionLabel) !== functionKey(period.functionLabel)) {
     return 'Choisissez « Toutes les fonctions » pour ajouter une autre fonction.';
   }
   const visible = visibleBoardingPeriods([period], input);
-  if (visible.reduce((sum, item) => sum + item.dayCount, 0) !== inclusivePlanningDayCount(period.startsOn, period.endsOn)) {
+  if (visible.reduce((sum, item) => sum + item.dayCount, 0) !== period.dayCount) {
     return 'La période doit respecter la date de début et les contrats sélectionnés.';
   }
   const overlap = periods.find(other => other.vesselId === period.vesselId
     && rangesOverlap(period.startsOn, period.endsOn, other.startsOn, other.endsOn));
-  if (!overlap) return null;
+  if (!overlap) return period;
   if (input.functionLabel && functionKey(overlap.functionLabel) !== functionKey(input.functionLabel)) {
     return 'Une période existe déjà sur ce navire pour ces dates. Annulez l’ajout puis choisissez « Toutes les fonctions » pour la retrouver.';
   }
