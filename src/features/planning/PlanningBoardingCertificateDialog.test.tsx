@@ -39,6 +39,7 @@ describe('Planning boarding certificate dialog', () => {
 
     expect(screen.getByRole('dialog', { name: "Attestation d'armement" })).toBeInTheDocument();
     expect(screen.getByLabelText('Date de début')).toHaveValue('all');
+    expect(screen.getByLabelText('Fonction occupée')).toBeDisabled();
     expect(screen.queryByLabelText('Du')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Au')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Format')).toHaveValue('pdf');
@@ -70,6 +71,7 @@ describe('Planning boarding certificate dialog', () => {
     expect(submit).toBeDisabled();
     await user.keyboard('{Enter}');
     expect(input).toHaveValue('Élise MARTIN');
+    await user.selectOptions(screen.getByLabelText('Fonction occupée'), 'Capitaine');
     expect(screen.getByRole('option', { name: 'Date d’embauche' })).toBeDisabled();
     await user.selectOptions(screen.getByLabelText('Date de début'), 'manual');
     expect(submit).toBeDisabled();
@@ -85,8 +87,36 @@ describe('Planning boarding certificate dialog', () => {
     expect(close).not.toHaveBeenCalled();
     await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
     expect(input).toHaveValue('Paul DURAND');
+    expect(screen.getByLabelText('Fonction occupée')).toHaveValue('');
     expect(screen.getByLabelText('Date de début')).toHaveValue('all');
     expect(screen.queryByLabelText('Début manuel')).toBeNull();
+  });
+
+  it('filters by the function served and keeps an empty selection when a date excludes it', async () => {
+    const user = userEvent.setup();
+    const assignments = [{ ...overview.assignments[0], assignmentRole: '2nd Capitaine' }, overview.assignments[1]];
+    const records = { ...overview, assignments };
+    render(<PlanningBoardingCertificateDialog client={{} as never} previewMode onClose={vi.fn()} overview={records} />);
+    await user.type(screen.getByLabelText('Marin'), 'martin{Enter}');
+    const filter = screen.getByLabelText('Fonction occupée');
+    const submit = screen.getByRole('button', { name: 'Générer l’attestation' });
+    expect(filter).toHaveValue('');
+    expect(screen.getByText('12 jours')).toBeVisible();
+    await user.selectOptions(filter, '2nd Capitaine');
+    expect(screen.getByText('10/07/2022 au 15/07/2022')).toBeVisible();
+    expect(screen.queryByText('10/07/2026 au 15/07/2026')).toBeNull();
+    await user.click(submit);
+    await waitFor(() => expect(generateBoardingCertificate).toHaveBeenCalledWith('pdf', records,
+      expect.objectContaining({ functionLabel: '2nd Capitaine' }), expect.anything()));
+    await user.selectOptions(screen.getByLabelText('Date de début'), 'manual');
+    fireEvent.change(screen.getByLabelText('Début manuel'), { target: { value: '2026-07-15' } });
+    expect(filter).toHaveDisplayValue('2nd Capitaine · 0 jour');
+    expect(screen.getByText('Aucune période pour cette sélection.')).toBeVisible();
+    expect(submit).toBeDisabled();
+    await user.selectOptions(filter, 'Capitaine');
+    expect(filter).toHaveDisplayValue('Capitaine · 1 jour');
+    expect(screen.getByText('15/07/2026 au 15/07/2026')).toBeVisible();
+    expect(submit).toBeEnabled();
   });
 
   it('allows one, several or all RH / Brevets contracts and submits only the checked periods', async () => {
@@ -109,7 +139,9 @@ describe('Planning boarding certificate dialog', () => {
     const first = screen.getByRole('checkbox', { name: 'CDD · 01/01/2022 – 31/12/2022' });
     await user.click(screen.getByLabelText('Tous les contrats'));
     expect(screen.getByText('12 jours')).toBeVisible();
+    expect(screen.getByRole('option', { name: 'Capitaine · 12 jours' })).toBeInTheDocument();
     await user.click(first);
+    expect(screen.getByRole('option', { name: 'Capitaine · 6 jours' })).toBeInTheDocument();
     expect(screen.queryByText('10/07/2022 au 15/07/2022')).toBeNull();
     await user.click(first);
     await user.click(screen.getByLabelText(/CDI · 01\/01\/2025/));
@@ -165,7 +197,17 @@ describe('Planning boarding certificate dialog', () => {
         expect.objectContaining({ startsOn: '2026-07-10' }),
         expect.objectContaining({ startsOn: '2026-07-16', dayCount: 5, manual: true, functionLabel: 'Lieutenant' }),
       ] }), expect.anything()));
+    const filter = screen.getByLabelText('Fonction occupée');
+    await user.selectOptions(filter, 'Lieutenant');
+    expect(filter).toHaveDisplayValue('Lieutenant · 5 jours');
+    expect(screen.queryByText('10/07/2026 au 15/07/2026')).toBeNull();
+    await user.click(button('Ajouter une période'));
+    expect(screen.getByLabelText('Fonction à bord')).toHaveValue('Lieutenant');
+    await user.click(button('Annuler l’ajout'));
     await user.click(button('Rétablir'));
+    expect(filter).toHaveDisplayValue('Lieutenant · 0 jour');
+    expect(button('Générer l’attestation')).toBeDisabled();
+    await user.selectOptions(filter, '');
     expect(screen.getByText('12 jours')).toBeVisible();
     expect(screen.queryByText(/Ajout manuel/)).toBeNull();
     expect(overview.assignments).toHaveLength(2);

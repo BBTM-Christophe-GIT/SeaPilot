@@ -153,6 +153,16 @@ describe('Attestation d’Embarquement', () => {
     expect(boardingPeriodError(edited, selection, { ...rows[1], endsOn: '2026-08-04' })).toMatch(/contrats sélectionnés/);
   });
 
+  it('prevents a filtered manual service from overlapping a hidden role on the same vessel', () => {
+    const source = planningServicePeriods(overview, 10);
+    const existing = source.find(row => row.startsOn === '2026-07-28')!;
+    const manual = { ...existing, manual: true, functionLabel: 'Lieutenant' };
+    const selection = { ...input, functionLabel: 'Lieutenant' };
+    expect(visibleBoardingPeriods(source, selection)).toEqual([]);
+    expect(boardingPeriodError(source, selection, manual)).toContain('Toutes les fonctions');
+    expect(boardingPeriodError([], selection, manual)).toBeNull();
+  });
+
   it('uses imported BBTM periods for the attestation', () => {
     const importedOverview = {
       ...overview,
@@ -225,6 +235,29 @@ describe('Attestation d’Embarquement', () => {
     for (const part of preserveOnlyParts) {
       await expect(generated.file(part)!.async('uint8array')).resolves.toEqual(await original.file(part)!.async('uint8array'));
     }
+  });
+
+  it('prints only matching planned and manual services and their combined Word total', async () => {
+    const periods = planningServicePeriods(overview, 10).map(period => period.startsOn === '2026-07-28'
+      ? { ...period, functionLabel: 'Chef mécanicien' }
+      : period);
+    const manual = {
+      ...periods.find(period => period.vesselId === 2)!,
+      startsOn: '2026-07-07', endsOn: '2026-07-09', dayCount: 3, functionLabel: 'Chef mécanicien', manual: true,
+    };
+    const result = await generateBoardingCertificate('docx', overview, {
+      ...input, periods: [...periods, manual], functionLabel: '  CHEF   MECANICIEN  ',
+    }, {
+      docx: await template('attestation-embarquement.docx'), signature: planningPreviewSignature().buffer as ArrayBuffer,
+    });
+    const archive = await JSZip.loadAsync(await result.blob.arrayBuffer());
+    const xml = await archive.file('word/document.xml')!.async('string');
+    expect(xml).toContain('28/07/2026 au 11/08/2026');
+    expect(xml).toContain('07/07/2026 au 09/07/2026');
+    expect(xml).toContain('Chef mécanicien');
+    expect(xml).not.toContain('01/07/2026 au 05/07/2026');
+    expect(xml).not.toContain('2nd Capitaine');
+    expect(xml).toContain('<w:t>18</w:t>');
   });
 
   it('keeps an eleven-day manual service distinct from the Word issue-date placeholder', async () => {
