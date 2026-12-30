@@ -120,8 +120,11 @@ async function buildDocx(template: ArrayBuffer, signature: ArrayBuffer, data: Bo
   const rows = [...xml.matchAll(/<w:tr(?:\s[^>]*)?>[\s\S]*?<\/w:tr>/g)].map((match) => match[0]);
   const templateRow = rows.find((row) => ['8', '7', '5', '6', '9'].every((value) => exactTextPattern(value).test(row)));
   if (!templateRow) throw new Error('La ligne des périodes est absente du modèle Word.');
-  const generatedRows = data.periods.map((period) => {
-    let row = templateRow;
+  const generatedRows = data.periods.map((period, index) => {
+    // Keep the last service with the template's linked total and signature rows.
+    let row = index === data.periods.length - 1
+      ? templateRow.replaceAll('<w:pPr>', '<w:pPr><w:keepNext/>')
+      : templateRow;
     row = replaceExactText(row, '8', periodLabel(period));
     row = replaceExactText(row, '7', period.functionLabel);
     row = replaceExactText(row, '5', period.vesselName);
@@ -208,9 +211,7 @@ async function buildPdf(template: ArrayBuffer, signatureBytes: ArrayBuffer, data
     const columns = [38.88, 195.65, 301.39, 393.55, 492.82, 556.68];
     const tableTop = 324.53;
     const rowHeight = 17;
-    const totalHeight = 15;
-    const tableBottom = tableTop + periods.length * rowHeight + totalHeight;
-    page.drawRectangle({ x: 38.4, y: page.getHeight() - 680, width: 519, height: 680 - tableTop, color: white });
+    const periodsBottom = tableTop + periods.length * rowHeight;
 
     drawTopLine(page, columns[0], columns.at(-1)!, tableTop);
     periods.forEach((period, index) => {
@@ -226,17 +227,17 @@ async function buildPdf(template: ArrayBuffer, signatureBytes: ArrayBuffer, data
       }));
       drawTopLine(page, columns[0], columns.at(-1)!, top + rowHeight);
     });
-    columns.forEach((x) => drawVerticalLine(page, x, tableTop, tableBottom - totalHeight));
-    drawVerticalLine(page, columns[0], tableBottom - totalHeight, tableBottom);
-    drawVerticalLine(page, columns[3], tableBottom - totalHeight, tableBottom);
-    drawVerticalLine(page, columns[4], tableBottom - totalHeight, tableBottom);
-    drawVerticalLine(page, columns[5], tableBottom - totalHeight, tableBottom);
+    columns.forEach((x) => drawVerticalLine(page, x, tableTop, periodsBottom));
+    if (pageIndex !== pageCount - 1) return;
+
+    const tableBottom = periodsBottom + 15;
+    for (const column of [0, 3, 4, 5]) drawVerticalLine(page, columns[column], periodsBottom, tableBottom);
     drawTopLine(page, columns[0], columns.at(-1)!, tableBottom);
     drawFittedText(page, 'Durée totale du service en mer', bold, {
-      x: columns[0], top: tableBottom - totalHeight + 2.5, width: columns[3] - columns[0], size: 11, minSize: 9, align: 'center',
+      x: columns[0], top: periodsBottom + 2.5, width: columns[3] - columns[0], size: 11, minSize: 9, align: 'center',
     });
     drawFittedText(page, String(data.totalDays), bold, {
-      x: columns[4], top: tableBottom - totalHeight + 2.5, width: columns[5] - columns[4], size: 11, align: 'center',
+      x: columns[4], top: periodsBottom + 2.5, width: columns[5] - columns[4], size: 11, align: 'center',
     });
 
     const legalTop = tableBottom + 22;
@@ -246,7 +247,7 @@ async function buildPdf(template: ArrayBuffer, signatureBytes: ArrayBuffer, data
     drawFittedText(page, 'Président BBTM', regular, { x: 438, top: legalTop + 13, width: 110, size: 11, align: 'center' });
     page.drawImage(signature, {
       x: 450,
-      y: page.getHeight() - legalTop - 85,
+      y: page.getHeight() - legalTop - 100,
       width: 100,
       height: 70,
     });
@@ -257,7 +258,7 @@ async function buildPdf(template: ArrayBuffer, signatureBytes: ArrayBuffer, data
 }
 
 async function fetchTemplate(path: string): Promise<ArrayBuffer> {
-  const response = await fetch(`${TEMPLATE_ROOT}/${path}`);
+  const response = await fetch(`${TEMPLATE_ROOT}/${path}`, { cache: 'no-cache' });
   if (!response.ok) throw new Error('Le modèle d’attestation est indisponible.');
   return response.arrayBuffer();
 }

@@ -7,6 +7,7 @@ import './BoardingCertificatePeriodEditor.css';
 
 interface PeriodEditorProps {
   periods: BoardingCertificatePeriod[];
+  functionLabel: string;
   vessels: PlanningVessel[];
   modified: boolean;
   adding: boolean;
@@ -20,12 +21,12 @@ function days(count: number) {
   return count + (count === 1 ? ' jour' : ' jours');
 }
 
-function PeriodDraft({ vessels, onAdd, onCancel }: Pick<PeriodEditorProps, 'vessels' | 'onAdd'> & { onCancel: () => void }) {
+function PeriodDraft({ vessels, functionLabel, onAdd, onCancel }: Pick<PeriodEditorProps, 'vessels' | 'functionLabel' | 'onAdd'> & { onCancel: () => void }) {
   const draft = useRef<HTMLDivElement>(null);
   const [startsOn, setStartsOn] = useState('');
   const [endsOn, setEndsOn] = useState('');
   const [vesselId, setVesselId] = useState(vessels.length === 1 ? String(vessels[0].id) : '');
-  const [role, setRole] = useState('');
+  const [role, setRole] = useState(functionLabel);
   const [error, setError] = useState<string | null>(null);
 
   useLayoutEffect(() => {
@@ -75,7 +76,10 @@ function PeriodDraft({ vessels, onAdd, onCancel }: Pick<PeriodEditorProps, 'vess
           {vessels.map(vessel => <option key={vessel.id} value={vessel.id}>{vessel.name}</option>)}
         </select>
       </label>
-      <label>Fonction à bord<input onChange={event => setRole(event.target.value)} required type="text" value={role} /></label>
+      <label>
+        Fonction à bord
+        <input onChange={event => setRole(event.target.value)} readOnly={Boolean(functionLabel)} required type="text" value={role} />
+      </label>
       {error ? <p className="form-error" role="alert">{error}</p> : null}
       <div className="boarding-period-actions">
         <button className="sp-button sp-button--secondary" onClick={onCancel} type="button">Annuler l’ajout</button>
@@ -86,7 +90,7 @@ function PeriodDraft({ vessels, onAdd, onCancel }: Pick<PeriodEditorProps, 'vess
 }
 
 export function BoardingCertificatePeriodEditor({
-  periods, vessels, modified, adding, onAdding, onReset, onRemove, onAdd,
+  periods, vessels, functionLabel, modified, adding, onAdding, onReset, onRemove, onAdd,
 }: PeriodEditorProps) {
   const addButton = useRef<HTMLButtonElement>(null);
   const total = periods.reduce((sum, period) => sum + period.dayCount, 0);
@@ -102,7 +106,9 @@ export function BoardingCertificatePeriodEditor({
         <h3>Périodes d’embarquement</h3>
         <strong aria-live="polite">{days(total)}</strong>
       </div>
-      <p>Les modifications concernent uniquement cette attestation.</p>
+      <p>{adding && functionLabel
+        ? 'Pour saisir une autre fonction, annulez l’ajout puis choisissez « Toutes les fonctions ».'
+        : 'Les modifications concernent uniquement cette attestation.'}</p>
       {periods.length ? (
         <ul>
           {periods.map(period => {
@@ -123,7 +129,7 @@ export function BoardingCertificatePeriodEditor({
           })}
         </ul>
       ) : <p>Aucune période pour cette sélection.</p>}
-      {adding ? <PeriodDraft vessels={vessels} onAdd={onAdd} onCancel={closeDraft} /> : (
+      {adding ? <PeriodDraft vessels={vessels} functionLabel={functionLabel} onAdd={onAdd} onCancel={closeDraft} /> : (
         <div className="boarding-period-actions">
           <button className="sp-button sp-button--secondary" onClick={() => onAdding(true)} ref={addButton} type="button">
             <Plus aria-hidden="true" size={16} />Ajouter une période

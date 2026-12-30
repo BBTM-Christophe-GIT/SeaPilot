@@ -99,7 +99,7 @@ numéro de marin, la date de naissance, un brevet Pont ou Machine, la fonction
 à bord et l'immatriculation du navire. L'import du planning ne complète pas ces
 données RH ou flotte manquantes.
 
-### Attestation d’armement · 3.175.0
+### Attestation d’armement · 3.176.0
 
 Appliquer `20261230094349_planning_boarding_certificate_aliases.sql` avant la
 publication du client. La vue en lecture seule fournit les correspondances
@@ -118,11 +118,23 @@ d’embauche de la fiche). Les dates de début et de fin sont incluses comme
 dans le Planning. Les intervalles entre deux contrats et les jours déjà
 comptés sur le même navire sont exclus.
 
+**Fonction occupée** affiche le nombre de jours par fonction pour les dates,
+contrats et navires retenus. Le calcul suit la fonction exercée chaque jour,
+y compris les remplacements en cours d’embarquement et les ajouts manuels.
+Sélectionner une fonction limite la liste, le total et les exports à ces
+jours. Les nouvelles périodes reprennent alors cette fonction. Revenir à
+**Toutes les fonctions** pour saisir une autre fonction ou retrouver le cumul.
+
 Retirer ou ajouter une période met à jour le total et les exports PDF et Word
 du document en cours. Un ajout exige deux dates, un navire immatriculé et
 une fonction à bord. Pour remplacer une période sur le même navire, retirer
 d’abord la ligne correspondante. **Rétablir** recharge les périodes du
 Planning. Changer de marin ou fermer la fenêtre abandonne les modifications.
+
+Sur les attestations PDF et Word de plusieurs pages, seule la dernière page
+affiche la durée totale du service en mer, la mention finale, la date de
+délivrance et la signature du président. Le total couvre toutes les pages du
+document après filtrage.
 
 ## Application et retour arrière
 

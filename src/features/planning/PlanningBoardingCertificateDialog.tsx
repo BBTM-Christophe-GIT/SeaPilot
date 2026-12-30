@@ -5,7 +5,7 @@ import { AppDialog } from '../../components/AppDialog';
 import { compareFleetAssets } from '../fleet/fleetDisplay';
 import { BoardingCertificatePeriodEditor } from './BoardingCertificatePeriodEditor';
 import {
-  boardingPeriodError, planningServicePeriods, removeBoardingPeriod, visibleBoardingPeriods,
+  boardingFunctionOptions, boardingPeriodError, filterBoardingFunction, planningServicePeriods, removeBoardingPeriod, visibleBoardingPeriods,
   type BoardingCertificateInput, type BoardingCertificatePeriod,
 } from './boardingCertificatePeriods';
 import { BoardingCertificatePersonPicker } from './BoardingCertificatePersonPicker';
@@ -104,6 +104,7 @@ export function PlanningBoardingCertificateDialog({
   const planned = useMemo(() => person ? planningServicePeriods(overview, person.id, person.aliasPersonIds) : [], [overview, person]);
   const contracts = person?.contracts ?? [];
   const [startMode, setStartMode] = useState('all');
+  const [functionLabel, setFunctionLabel] = useState('');
   const [date, setDate] = useState('');
   const [hireDates, setHireDates] = useState<string[]>([]);
   const selectedContracts = contracts.filter(contract => hireDates.includes(contract.hiredOn));
@@ -113,7 +114,7 @@ export function PlanningBoardingCertificateDialog({
   const [format, setFormat] = useState<BoardingCertificateFormat>('pdf');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
-  const input: BoardingCertificateInput | null = person && selectedVesselIds.length
+  const scope: BoardingCertificateInput | null = person && selectedVesselIds.length
     && (startMode === 'all' || (startMode === 'manual' ? isPlanningDate(date) : selectedContracts.length > 0))
     ? {
         personId: person.id,
@@ -124,7 +125,10 @@ export function PlanningBoardingCertificateDialog({
         ...(edits ? { periods: edits } : {}),
       } : null;
   const periods = edits ?? planned;
-  const visible = input ? visibleBoardingPeriods(periods, input) : [];
+  const input = scope && functionLabel ? { ...scope, functionLabel } : scope;
+  const available = scope ? visibleBoardingPeriods(periods, scope) : [];
+  const functions = boardingFunctionOptions(available, functionLabel);
+  const visible = filterBoardingFunction(available, functionLabel);
   const canGenerate = visible.length > 0 && !saving && !adding;
 
   function changePeriods(next: BoardingCertificatePeriod[] | null) {
@@ -176,6 +180,7 @@ export function PlanningBoardingCertificateDialog({
           onChange={id => {
             if (id === personId) return;
             setPersonId(id);
+            setFunctionLabel('');
             if (personId !== null) {
               setStartMode('all');
               setDate('');
@@ -186,7 +191,7 @@ export function PlanningBoardingCertificateDialog({
           people={people}
           selected={person}
         />
-        <label className={startMode !== 'manual' ? 'is-wide' : undefined}>
+        <label>
           Date de début
           <select
             aria-label="Date de début"
@@ -201,6 +206,23 @@ export function PlanningBoardingCertificateDialog({
             <option value="all">Tout l’historique</option>
             <option disabled={!contracts.length} value="hire">Date d’embauche</option>
             <option value="manual">Date manuelle</option>
+          </select>
+        </label>
+        {startMode === 'manual' ? (
+          <label>Début manuel<input max="9999-12-31" onChange={event => { setAdding(false); setDate(event.target.value); }} required type="date" value={date} /></label>
+        ) : null}
+        <label className={startMode === 'manual' ? 'is-wide' : undefined}>
+          Fonction occupée
+          <select
+            aria-label="Fonction occupée"
+            disabled={!functions.length || adding}
+            onChange={event => setFunctionLabel(event.target.value)}
+            value={functionLabel}
+          >
+            <option value="">Toutes les fonctions</option>
+            {functions.map(({ label, days }) => (
+              <option key={label} value={label}>{label} · {days} {days > 1 ? 'jours' : 'jour'}</option>
+            ))}
           </select>
         </label>
         {startMode === 'hire' ? (
@@ -236,9 +258,6 @@ export function PlanningBoardingCertificateDialog({
             {contracts.length > 1 ? <p>Cochez un ou plusieurs contrats. Les jours entre deux contrats sont exclus.</p> : null}
           </fieldset>
         ) : null}
-        {startMode === 'manual' ? (
-          <label>Début manuel<input max="9999-12-31" onChange={event => { setAdding(false); setDate(event.target.value); }} required type="date" value={date} /></label>
-        ) : null}
         {person && !contracts.length ? <p className="is-wide">Aucune date d’embauche renseignée dans RH / Brevets. Vous pouvez saisir une date manuellement.</p> : null}
         <VesselMultiSelect onChange={ids => { setAdding(false); setSelectedVesselIds(ids); }} options={vessels} selectedIds={selectedVesselIds} />
         <label>
@@ -251,6 +270,7 @@ export function PlanningBoardingCertificateDialog({
         {input ? (
           <BoardingCertificatePeriodEditor
             adding={adding}
+            functionLabel={functionLabel}
             modified={edits !== null}
             onAdd={period => {
               const error = boardingPeriodError(periods, input, period);

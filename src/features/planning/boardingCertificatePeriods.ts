@@ -1,12 +1,13 @@
 import { addPlanningDays, inclusivePlanningDayCount, isPlanningDate, rangesOverlap } from './planningDates';
 import { planningEventFunctionOnDate } from './planningFunctions';
-import { getAllPlanningCrewEvents, planningEventAtSeaOn } from './planningModel';
+import { comparePlanningPersonnelFunctions, getAllPlanningCrewEvents, normalizePlanningText, planningEventAtSeaOn } from './planningModel';
 import type { PlanningEmploymentPeriod, PlanningOverview } from './planningQueries';
 
 export interface BoardingCertificateInput {
   personId: number;
   aliasPersonIds?: number[];
   vesselIds: number[];
+  functionLabel?: string;
   startsOn?: string;
   endsOn?: string;
   generatedOn?: string;
@@ -100,6 +101,30 @@ function slicePeriod(period: BoardingCertificatePeriod, startsOn: string, endsOn
   return { ...period, startsOn, endsOn, dayCount: inclusivePlanningDayCount(startsOn, endsOn) };
 }
 
+function functionKey(label: string) {
+  return normalizePlanningText(label) || label.trim();
+}
+
+export function boardingFunctionOptions(periods: BoardingCertificatePeriod[], selected: string) {
+  const options = new Map<string, { label: string; days: number }>();
+  // Keep the active filter even when a date change or removal leaves no matching service.
+  if (selected) options.set(functionKey(selected), { label: selected, days: 0 });
+  for (const { functionLabel, dayCount } of periods) {
+    const key = functionKey(functionLabel);
+    if (!key) continue;
+    const option = options.get(key);
+    if (option) option.days += dayCount;
+    else options.set(key, { label: functionLabel, days: dayCount });
+  }
+  return [...options.values()].sort((a, b) => comparePlanningPersonnelFunctions(a.label, b.label));
+}
+
+export function filterBoardingFunction(periods: BoardingCertificatePeriod[], label?: string) {
+  if (!label) return periods;
+  const key = functionKey(label);
+  return periods.filter(period => functionKey(period.functionLabel) === key);
+}
+
 // Intersect each service with the selected RH contracts. A departure and a
 // new hire can share a day, so only count the uncovered part of each interval.
 export function visibleBoardingPeriods(periods: BoardingCertificatePeriod[], input: BoardingCertificateInput) {
@@ -125,7 +150,8 @@ export function visibleBoardingPeriods(periods: BoardingCertificatePeriod[], inp
       next = addPlanningDays(last, 1);
     }
   }
-  return rows.sort((a, b) => b.endsOn.localeCompare(a.endsOn) || b.startsOn.localeCompare(a.startsOn));
+  return filterBoardingFunction(rows, input.functionLabel)
+    .sort((a, b) => b.endsOn.localeCompare(a.endsOn) || b.startsOn.localeCompare(a.startsOn));
 }
 
 // Only remove the displayed part, preserving days outside the current filters.
@@ -144,11 +170,18 @@ export function boardingPeriodError(periods: BoardingCertificatePeriod[], input:
   if (!isPlanningDate(period.startsOn) || !isPlanningDate(period.endsOn) || period.endsOn < period.startsOn) {
     return 'Vérifiez les dates de la période.';
   }
+  if (input.functionLabel && functionKey(input.functionLabel) !== functionKey(period.functionLabel)) {
+    return 'Choisissez « Toutes les fonctions » pour ajouter une autre fonction.';
+  }
   const visible = visibleBoardingPeriods([period], input);
   if (visible.reduce((sum, item) => sum + item.dayCount, 0) !== inclusivePlanningDayCount(period.startsOn, period.endsOn)) {
     return 'La période doit respecter la date de début et les contrats sélectionnés.';
   }
-  return periods.some(other => other.vesselId === period.vesselId
-    && rangesOverlap(period.startsOn, period.endsOn, other.startsOn, other.endsOn))
-    ? 'Une période existe déjà sur ce navire pour ces dates. Retirez-la avant de la remplacer.' : null;
+  const overlap = periods.find(other => other.vesselId === period.vesselId
+    && rangesOverlap(period.startsOn, period.endsOn, other.startsOn, other.endsOn));
+  if (!overlap) return null;
+  if (input.functionLabel && functionKey(overlap.functionLabel) !== functionKey(input.functionLabel)) {
+    return 'Une période existe déjà sur ce navire pour ces dates. Annulez l’ajout puis choisissez « Toutes les fonctions » pour la retrouver.';
+  }
+  return 'Une période existe déjà sur ce navire pour ces dates. Retirez-la avant de la remplacer.';
 }

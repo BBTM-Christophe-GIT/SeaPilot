@@ -71,6 +71,28 @@ describe('temporary planning functions across dated documents', () => {
     expect(rows.map((row) => row.functionLabel)).toEqual(['Capitaine', '2nd Capitaine', '2nd Capitaine', 'Capitaine']);
   });
 
+  it('counts only the exact function worked on each day within the selected dates and contracts', () => {
+    const { overview } = fixture();
+    const selection = {
+      personId: 101, vesselIds: [1], startsOn: '2026-07-11', endsOn: '2026-07-19',
+      contracts: [
+        { hiredOn: '2026-07-10', departedOn: '2026-07-14' },
+        { hiredOn: '2026-07-16', departedOn: '' },
+      ],
+    };
+    expect(buildBoardingCertificateData(overview, { ...selection, functionLabel: 'Capitaine' })).toMatchObject({
+      totalDays: 7,
+      periods: [
+        { startsOn: '2026-07-16', endsOn: '2026-07-19', functionLabel: 'Capitaine', dayCount: 4 },
+        { startsOn: '2026-07-11', endsOn: '2026-07-13', functionLabel: 'Capitaine', dayCount: 3 },
+      ],
+    });
+    expect(buildBoardingCertificateData(overview, { ...selection, functionLabel: '2nd Capitaine' })).toMatchObject({
+      totalDays: 1,
+      periods: [{ startsOn: '2026-07-14', endsOn: '2026-07-14', functionLabel: '2nd Capitaine', dayCount: 1 }],
+    });
+  });
+
   it('exports the temporary ENIM function and category in SILAE', () => {
     const { overview } = fixture();
     const data = buildPlanningSilaePreviewData(overview);
