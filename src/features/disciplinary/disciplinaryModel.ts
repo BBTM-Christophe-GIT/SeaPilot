@@ -76,7 +76,8 @@ export interface DisciplinaryLetter {
 export interface DisciplinaryCase {
   id: string; company_id: number; person_id: number; case_date: string; data: DisciplinaryForm;
   letter: DisciplinaryLetter | null; updated_at: string;
-  // Only the active letter can be validated. The other drafts stay outside its snapshot.
+  // The list query includes the last recorded step. RPCs return only the case itself.
+  last_step?: { step: string }[];
   letter_drafts?: Partial<Record<LetterKind, DisciplinaryLetter>>;
   issuer_id: string; workflow_status: 'draft' | 'in_review' | 'validated';
   validated_at?: string | null; validated_by?: string | null;

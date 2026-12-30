@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DisciplinaryPage } from './DisciplinaryPage';
 import * as docx from './disciplinaryDocx';
 import { buildDisciplinaryPdf } from './disciplinaryPdf';
-import { fetchDisciplinaryData, fetchDisciplinaryDocuments, saveDisciplinaryCase } from './disciplinaryQueries';
+import { fetchDisciplinaryData, fetchDisciplinaryDocuments, registerDisciplinaryDocument, saveDisciplinaryCase } from './disciplinaryQueries';
+import { writeDisciplinaryBlobFile } from './disciplinaryDrive';
 import { EMPTY_CASE_HISTORY, fetchCaseHistory, mutateDisciplinaryCase } from './disciplinaryWorkflow';
 import { initialForm, generateLetter, todayParis, type DisciplinaryCase } from './disciplinaryModel';
 
@@ -13,6 +14,7 @@ vi.mock('./disciplinaryQueries', () => ({ fetchDisciplinaryData: vi.fn(), fetchD
 vi.mock('./disciplinaryWorkflow', async (original) => ({ ...await original<typeof import('./disciplinaryWorkflow')>(), fetchCaseHistory: vi.fn(), mutateDisciplinaryCase: vi.fn() }));
 vi.mock('./disciplinaryDocx', async (original) => ({ ...await original<typeof import('./disciplinaryDocx')>(), buildDisciplinaryDocx: vi.fn(), downloadBlob: vi.fn() }));
 vi.mock('./disciplinaryPdf', () => ({ buildDisciplinaryPdf: vi.fn() }));
+vi.mock('./disciplinaryDrive', async (original) => ({ ...await original<typeof import('./disciplinaryDrive')>(), writeDisciplinaryBlobFile: vi.fn() }));
 const employee = { id: 1, companyId: 1, firstName: 'Luc', lastName: 'MARTIN', functionLabel: 'Matelot', postalAddress: '1 rue du Port', hiredOn: '2024-01-01', departedOn: '', contractType: 'CDI' };
 const people = [employee, { ...employee, id: 2, firstName: 'Emma', lastName: 'DURAND' }, { ...employee, id: 3, firstName: 'Ancien', lastName: 'SALARIÉ', departedOn: '2025-01-01' }];
 const reviewers = [{ id: 'issuer', name: 'Marie DIRECTION', function: 'Direction', personId: null }, { id: 'reviewer', name: 'Camille ADMINISTRATION', function: 'Administration', personId: null }, { id: 'third', name: 'Jean DIRECTION', function: 'Direction', personId: null }];
@@ -30,13 +32,56 @@ beforeEach(() => {
   vi.mocked(saveDisciplinaryCase).mockImplementation(async (_client, record) => ({ ...record, updated_at: '2026-09-15T11:00:00Z' }));
   vi.mocked(mutateDisciplinaryCase).mockImplementation(async (_client, record, action, payload) => {
     const issuer = action === 'issuer' ? reviewers.find((person) => person.id === payload?.issuer_id) : undefined;
-    return { ...record, issuer_id: issuer?.id || record.issuer_id, letter: action === 'new_letter' ? null : issuer && record.letter ? { ...record.letter, emitterName: issuer.name, emitterFunction: issuer.function, signatureDataUrl: '' } : record.letter, workflow_status: action === 'new_letter' ? 'draft' : action === 'validate' ? 'validated' : record.workflow_status, validated_at: '2026-09-15T11:00:00Z', updated_at: '2026-09-15T11:00:00Z' };
+    return { ...record, issuer_id: issuer?.id || record.issuer_id, letter: action === 'new_letter' ? null : issuer && record.letter ? { ...record.letter, emitterName: issuer.name, emitterFunction: issuer.function, signatureDataUrl: '' } : record.letter, workflow_status: action === 'new_letter' ? 'draft' : record.workflow_status, updated_at: '2026-09-15T11:00:00Z' };
   });
 });
 describe('disciplinary follow-up', () => {
   const route = '/?case=case-1&tab=timeline';
   const draft = { id: 'december', kind: 'save', created_at: '2026-12-28T15:26:38Z', actor_name: 'Marie DIRECTION', detail: {} };
   const linked = { id: 'entry', kind: 'procedure', created_at: '2026-12-29T10:00:00Z', actor_name: 'Camille ADMINISTRATION', detail: { step: 'note', date: '2026-12-29', draft_id: draft.id, note: 'Rappel du dossier' } };
+  it('records a step without a note through Save, even with an incomplete letter', async () => {
+    const user = userEvent.setup();
+    const incomplete = { ...base, letter: { ...base.letter!, signatureDataUrl: '' } };
+    page('issuer', [incomplete], '/?case=case-1&tab=letter');
+    expect(await screen.findByText(/À vérifier avant envoi/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Valider le courrier|Classer dans SeaPilot/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Changer d’étape' }));
+    const step = await screen.findByLabelText('Étape réalisée');
+    await waitFor(() => expect(step).toHaveFocus());
+    await user.selectOptions(step, 'summons_sent');
+    await user.click(screen.getByRole('tab', { name: 'Courriers' }));
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(mutateDisciplinaryCase).toHaveBeenCalledWith(expect.anything(), incomplete, 'procedure', {
+      date: todayParis(), step: 'summons_sent', note: '',
+    });
+    expect(saveDisciplinaryCase).not.toHaveBeenCalled();
+    expect(await screen.findByText('Convocation envoyée', { selector: '.disciplinary-status' })).toBeVisible();
+    expect(screen.getByLabelText('Objet')).toBeEnabled();
+    await user.click(screen.getByRole('tab', { name: 'Préparation' }));
+    expect(screen.getByLabelText('Courrier à préparer')).toHaveValue('notification');
+  });
+  it('adds a dated note to an earlier step without moving a closed case back', async () => {
+    const user = userEvent.setup();
+    const facts = { ...draft, id: 'first', kind: 'procedure', detail: { step: 'facts', date: '2026-12-20', note: 'Constat initial' } };
+    const closed = { ...facts, id: 'last', detail: { step: 'closed', date: '2026-12-21', note: 'Sans suite' } };
+    const note = { ...linked, detail: { step: 'note', date: todayParis(), step_id: facts.id, note: 'Complément' } };
+    vi.mocked(fetchCaseHistory).mockResolvedValue({ letters: [], events: [draft, closed, facts] });
+    page('reviewer', [base], route);
+    await user.click(await screen.findByRole('button', { name: /Ajouter une note à l’étape Faits constatés/ }));
+    expect(screen.getByLabelText('Étape réalisée')).toBeDisabled();
+    const input = screen.getByRole('textbox', { name: 'Note de suivi' });
+    expect(input).toHaveFocus();
+    await user.type(input, note.detail.note);
+    vi.mocked(fetchCaseHistory).mockResolvedValue({ letters: [], events: [note, draft, closed, facts] });
+    await user.click(screen.getByRole('button', { name: 'Ajouter au suivi' }));
+    expect(mutateDisciplinaryCase).toHaveBeenCalledWith(expect.anything(), base, 'procedure', note.detail);
+    const entry = (await screen.findByText('Complément', { selector: 'p' })).closest('li');
+    expect(entry).toHaveTextContent('Constat initial');
+    expect(entry).toHaveTextContent('Camille ADMINISTRATION');
+    expect(screen.getByText('Dossier clôturé', { selector: '.disciplinary-status' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /Dossier clôturé · 0 pièce/ })).toBeVisible();
+    expect(saveDisciplinaryCase).not.toHaveBeenCalled();
+  });
   it('opens the current letter from the last draft and shows a linked note only below the right event', async () => {
     vi.mocked(fetchCaseHistory).mockResolvedValue({ letters: [], events: [linked, draft, { ...draft, id: 'older', created_at: '2026-12-21T11:00:00Z' }] });
     const user = userEvent.setup();
@@ -44,7 +89,7 @@ describe('disciplinary follow-up', () => {
     const note = await screen.findByText('Rappel du dossier');
     expect(note.closest('li')).toHaveTextContent('28/12/2026');
     expect(note.closest('li')).toHaveTextContent('Note du 29/12/2026 · Camille ADMINISTRATION');
-    expect(screen.getAllByText('Aucune note de suivi enregistrée pour ce brouillon.')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /Ajouter une note au brouillon du/ })).toHaveLength(2);
     await user.click(screen.getByRole('button', { name: 'Ouvrir le brouillon actuel' }));
     expect(screen.getByLabelText('Objet')).toHaveValue(base.letter!.subject);
   });
@@ -82,7 +127,7 @@ describe('disciplinary follow-up', () => {
       letter: expect.objectContaining({ subject: 'Changement' }),
     }), { step: 'facts', date: todayParis(), note: 'Constat' });
     expect(mutateDisciplinaryCase).not.toHaveBeenCalled();
-    expect(await screen.findByText('Brouillon et suivi enregistrés.')).toBeInTheDocument();
+    expect(await screen.findByText('Dossier et suivi enregistrés.')).toBeInTheDocument();
   });
   it('does not transfer unsaved notes between cases or require a draft edit on a locked letter', async () => {
     const user = userEvent.setup();
@@ -113,7 +158,7 @@ describe('disciplinary letter downloads', () => {
     await user.click(screen.getByRole('button', { name: 'Télécharger PDF' }));
     expect(buildDisciplinaryPdf).toHaveBeenCalledWith({ ...base.letter, subject: 'Avertissement/retard' }, true);
     expect(docx.downloadBlob).toHaveBeenCalledWith(pdf, `${base.letter!.date} - PROJET - Avertissement-retard.pdf`);
-    await user.click(screen.getByRole('button', { name: /Convocation Brouillon/ }));
+    await user.click(screen.getByRole('button', { name: /Convocation À compléter/ }));
     await user.click(screen.getByRole('button', { name: 'Télécharger PDF' }));
     expect(buildDisciplinaryPdf).toHaveBeenLastCalledWith(summons, true);
     expect(docx.downloadBlob).toHaveBeenLastCalledWith(pdf, `${summons.date} - PROJET - ${summons.subject}.pdf`);
@@ -138,7 +183,7 @@ describe('disciplinary letter downloads', () => {
     expect(buildDisciplinaryPdf).toHaveBeenCalledWith(letter, false);
     expect(docx.downloadBlob).toHaveBeenCalledWith(pdf, `${letter.date} - ${letter.subject}.pdf`);
   });
-  it('reports a PDF error and still allows the Word draft to be downloaded', async () => {
+  it('reports a PDF error and still allows the saved signed Word letter to be downloaded', async () => {
     const user = userEvent.setup();
     const word = new Blob(['Word']);
     vi.mocked(buildDisciplinaryPdf).mockRejectedValueOnce(new Error('Signature PDF illisible.'));
@@ -149,8 +194,8 @@ describe('disciplinary letter downloads', () => {
     expect(docx.downloadBlob).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Télécharger PDF' })).toBeEnabled();
     await user.click(screen.getByRole('button', { name: 'Télécharger Word' }));
-    expect(docx.buildDisciplinaryDocx).toHaveBeenCalledWith({ ...base.letter, subject: `PROJET — ${base.letter!.subject}` });
-    expect(docx.downloadBlob).toHaveBeenCalledWith(word, `${base.letter!.date} - PROJET - ${base.letter!.subject}.docx`);
+    expect(docx.buildDisciplinaryDocx).toHaveBeenCalledWith(base.letter);
+    expect(docx.downloadBlob).toHaveBeenCalledWith(word, `${base.letter!.date} - ${base.letter!.subject}.docx`);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
@@ -182,7 +227,7 @@ describe('disciplinary cases and workflow', () => {
     await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
     await user.click(screen.getByRole('tab', { name: 'Préparation' }));
     expect(screen.getByLabelText('Adresse postale')).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Ouvrir le brouillon' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Ouvrir le courrier' })).toBeDisabled();
     await user.click(screen.getByRole('tab', { name: 'Courriers' }));
     expect(screen.getByLabelText('Objet')).toBeDisabled();
     expect(screen.getByRole('textbox', { name: 'Corps du courrier modifiable' })).toHaveAttribute('contenteditable', 'false');
@@ -195,13 +240,11 @@ describe('disciplinary cases and workflow', () => {
     await user.click(screen.getByRole('tab', { name: 'Suivi' }));
     expect(screen.getByRole('button', { name: 'Ajouter au suivi' })).toBeEnabled();
   });
-  it('locks fields after emitter validation and keeps procedure follow-up available', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const user = userEvent.setup(); page();
+  it('keeps historically validated letters locked and procedure follow-up available', async () => {
+    const user = userEvent.setup(); page('issuer', [{ ...base, workflow_status: 'validated', validated_at: base.updated_at }]);
     await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
     await user.click(screen.getByRole('tab', { name: 'Courriers' }));
-    await user.click(screen.getByRole('button', { name: 'Valider le courrier' }));
-    await waitFor(() => expect(mutateDisciplinaryCase).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: base.id }), 'validate', {}));
+    expect(screen.queryByRole('button', { name: 'Valider le courrier' })).not.toBeInTheDocument();
     expect(await screen.findByText(/La préparation et le courrier sont verrouillés/)).toBeInTheDocument();
     expect(screen.getByLabelText('Objet')).toBeDisabled();
     expect(screen.getByLabelText('Prénom et NOM de l’émetteur')).toBeDisabled();
@@ -254,7 +297,7 @@ describe('disciplinary cases and workflow', () => {
   it('treats a legacy review as a draft and provides keyboard access to follow-up with no sharing tab', async () => {
     const user = userEvent.setup();
     page('issuer', [{ ...base, workflow_status: 'in_review' }], '/?case=case-1&tab=review');
-    await screen.findByText('Brouillon', { selector: '.disciplinary-status' });
+    await screen.findByText('En préparation', { selector: '.disciplinary-status' });
     expect(screen.getAllByRole('tab')).toHaveLength(4);
     expect(screen.queryByRole('tab', { name: 'Relecture et partage' })).not.toBeInTheDocument();
     const documents = screen.getByRole('tab', { name: 'Dossier et pièces' });
@@ -263,7 +306,8 @@ describe('disciplinary cases and workflow', () => {
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Suivi' })).toHaveFocus();
     await user.click(screen.getByRole('tab', { name: 'Courriers' }));
-    expect(screen.getByRole('button', { name: 'Valider le courrier' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Valider le courrier' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Objet')).toBeEnabled();
   });
   it('proposes a summons but regenerates only the displayed notification after confirmation', async () => {
     const user = userEvent.setup(); page();
@@ -285,7 +329,7 @@ describe('disciplinary cases and workflow', () => {
     expect(screen.queryByRole('button', { name: /Régénérer le courrier/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Convocation Préremplir/ }));
     expect(screen.getByLabelText<HTMLInputElement>('Objet').value).toMatch(/Convocation.*licenciement/i);
-    expect(screen.getByRole('button', { name: /Notification de sanction Brouillon/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: /Notification de sanction À compléter/ })).toHaveAttribute('aria-pressed', 'false');
   });
   it('saves two personalized drafts together and reopens either after a reload without overwriting the other', async () => {
     const user = userEvent.setup();
@@ -305,11 +349,11 @@ describe('disciplinary cases and workflow', () => {
     await user.click(screen.getByRole('button', { name: /Notification de sanction Préremplir/ }));
     expect(screen.getByLabelText('Objet')).toHaveValue('Notification d’un avertissement');
     editDraft('Avertissement');
-    await user.click(screen.getByRole('button', { name: /Convocation Brouillon/ }));
+    await user.click(screen.getByRole('button', { name: /Convocation À compléter/ }));
     expect(screen.getByLabelText('Objet')).toHaveValue('Entretien');
     expect(screen.getByLabelText('Corps du courrier modifiable')).toHaveTextContent('Entretien personnalisé');
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Dossier et brouillons enregistrés');
+    expect(await screen.findByRole('status')).toHaveTextContent('Dossier enregistré');
     const saved = vi.mocked(saveDisciplinaryCase).mock.calls[0][1];
     expect(saved.data.optionalInterview).toBe(true);
     expect(saved.letter).toMatchObject({ kind: 'convocation', subject: 'Entretien' });
@@ -318,12 +362,12 @@ describe('disciplinary cases and workflow', () => {
     view.unmount();
     page('issuer', [saved]);
     await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
-    await user.click(screen.getByRole('button', { name: /Notification de sanction Brouillon/ }));
+    await user.click(screen.getByRole('button', { name: /Notification de sanction À compléter/ }));
     expect(screen.getByLabelText('Objet')).toHaveValue('Avertissement');
     expect(screen.getByLabelText('Corps du courrier modifiable').querySelector('strong')).toHaveTextContent('Avertissement');
     await user.click(screen.getByRole('tab', { name: 'Préparation' }));
     await user.selectOptions(screen.getByLabelText(/^Motif/), 'vol');
-    await user.click(screen.getByRole('button', { name: 'Ouvrir le brouillon' }));
+    await user.click(screen.getByRole('button', { name: 'Ouvrir le courrier' }));
     expect(screen.getByLabelText('Objet')).toHaveValue('Avertissement');
     await user.click(screen.getByRole('button', { name: /Régénérer le courrier/ }));
     await user.click(screen.getByRole('button', { name: 'Remplacer ce brouillon' }));
@@ -332,24 +376,30 @@ describe('disciplinary cases and workflow', () => {
     expect(screen.getByLabelText('Objet')).toHaveValue('Entretien');
     expect(screen.getByLabelText('Corps du courrier modifiable')).toHaveTextContent('Entretien personnalisé');
   });
-  it('validates the draft on screen using the saved version, then resumes the other draft', async () => {
+  it('files the saved letter on screen without locking either letter or advancing the procedure', async () => {
     const user = userEvent.setup();
+    const word = new Blob(['Word']);
+    vi.mocked(docx.buildDisciplinaryDocx).mockResolvedValueOnce(word);
+    vi.mocked(registerDisciplinaryDocument).mockImplementationOnce(async (_client, doc) => ({ ...doc, created_at: base.updated_at }));
     const data = { ...form, optionalInterview: true, interviewAt: '2099-01-20T14:00', interviewPlace: 'Siège' };
     const summons = generateLetter(data, 'convocation', { ...reviewers[0], signature: 'data:image/png;base64,AA==' });
     page('issuer', [{ ...base, data, letter_drafts: { convocation: summons } }]);
     await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
-    await user.click(screen.getByRole('button', { name: /Convocation Brouillon/ }));
+    await user.click(screen.getByRole('button', { name: /Convocation Prêt/ }));
+    expect(screen.queryByRole('button', { name: 'Valider le courrier' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Classer dans SeaPilot' }));
+    await screen.findByText('Copie du courrier classée dans SeaPilot.');
+    expect(writeDisciplinaryBlobFile).toHaveBeenCalledOnce();
+    expect(registerDisciplinaryDocument).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      case_id: base.id, letter_snapshot: summons, kind: 'letter',
+    }));
     expect(saveDisciplinaryCase).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Valider le courrier' }));
-    await waitFor(() => expect(mutateDisciplinaryCase).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-      letter: summons, letter_drafts: { notification: base.letter }, updated_at: '2026-09-15T11:00:00Z',
-    }), 'validate', {}));
-    expect(screen.queryByRole('group', { name: 'Courriers du dossier' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Reprendre le brouillon de notification' }));
+    expect(mutateDisciplinaryCase).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /Notification de sanction À actualiser/ }));
     expect(screen.getByLabelText('Objet')).toHaveValue(base.letter!.subject);
     expect(screen.getByLabelText('Corps du courrier modifiable')).toHaveTextContent('Courrier relu.');
-    expect(screen.getByRole('button', { name: 'Valider le courrier' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Convocation Préremplir/ })).toBeEnabled();
+    expect(screen.getByLabelText('Objet')).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Convocation Prêt/ })).toBeEnabled();
   });
   it('keeps edits made during a signature upload and ignores a late upload from another draft', async () => {
     let finish!: (url: string) => void;

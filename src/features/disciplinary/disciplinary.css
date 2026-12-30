@@ -115,7 +115,9 @@
 .disciplinary-timeline small { color: var(--sp-muted); font-size: 12px; }
 .disciplinary-preserve-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .disciplinary-follow-up-actions, .disciplinary-timeline .disciplinary-actions { margin-top: 12px; }
-.disciplinary-timeline .disciplinary-actions { justify-content: flex-start; gap: 8px; }
+.disciplinary-timeline .disciplinary-actions { justify-content: flex-start; gap: 8px; margin-bottom: 0; }
+.disciplinary-linked-note { margin-top: 12px; padding-inline-start: 12px; border-inline-start: 2px solid var(--sp-border); }
+.disciplinary-timeline .disciplinary-preserve-text { margin: 4px 0 0; }
 .disciplinary-timeline { margin-top: 16px; list-style: none; padding-left: 18px; border-left: 2px solid var(--sp-border); }
 .disciplinary-timeline li { position: relative; padding: 0 0 24px 8px; }
 .disciplinary-timeline li::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #0c5598; position: absolute; left: -23px; top: 5px; }

@@ -10,7 +10,9 @@ export async function fetchDisciplinaryData(client: SupabaseClient) {
   const [people, cases, reviewers, actor] = await Promise.all([
     client.from('people').select('id,company_id,first_name,last_name,function_label,postal_address,hired_on,departed_on,contract_type')
       .eq('company_id', companyId).order('last_name'),
-    client.from('disciplinary_cases').select('*')
+    client.from('disciplinary_cases').select('*,last_step:disciplinary_events(step:detail->>step)')
+      .eq('last_step.kind', 'procedure').neq('last_step.detail->>step', 'note')
+      .order('created_at', { referencedTable: 'last_step', ascending: false }).limit(1, { referencedTable: 'last_step' })
       .eq('company_id', companyId).order('case_date', { ascending: false }).order('updated_at', { ascending: false }),
     client.rpc('disciplinary_reviewers', { target_company: companyId }),
     client.auth.getUser(),
@@ -26,9 +28,9 @@ export async function fetchDisciplinaryData(client: SupabaseClient) {
   })), cases: (cases.data || []) as DisciplinaryCase[], reviewers: (reviewers.data || []) as Reviewer[], actorId: actor.data.user.id };
 }
 export async function saveDisciplinaryCase(client: SupabaseClient, record: DisciplinaryCase, followUp?: FollowUp): Promise<DisciplinaryCase> {
-  const payload = { data: record.data, letter: record.letter, letter_drafts: record.letter_drafts ?? {} };
+  const payload = { data: record.data, letter: record.letter, letter_drafts: record.letter_drafts ?? {}, ...(followUp && { follow_up: followUp }) };
   return record.updated_at
-    ? mutateDisciplinaryCase(client, record, 'save', followUp ? { ...payload, follow_up: followUp } : payload)
+    ? mutateDisciplinaryCase(client, record, 'save', payload)
     : mutateDisciplinaryCase(client, record, 'create', { ...payload, company_id: record.company_id, person_id: record.person_id, issuer_id: record.issuer_id });
 }
 export async function fetchDisciplinaryDocuments(client: SupabaseClient, caseIds: string[]): Promise<DisciplinaryDocument[]> {
