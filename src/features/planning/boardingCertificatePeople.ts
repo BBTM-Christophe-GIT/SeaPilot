@@ -1,12 +1,9 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { PersonAlias } from '../humanResources/peopleDirectory';
 import { isPlanningDate } from './planningDates';
 import { formatPlanningPerson, normalizePlanningText } from './planningModel';
 import type { PlanningEmploymentPeriod, PlanningHrDocumentRecord, PlanningPerson } from './planningQueries';
 
-export interface CertificateAlias {
-  alias_person_id: number;
-  canonical_person_id: number;
-}
+export { fetchPersonAliases as fetchCertificateAliases, type PersonAlias as CertificateAlias } from '../humanResources/peopleDirectory';
 
 export interface CertificatePerson {
   id: number;
@@ -27,13 +24,6 @@ export function boardingWatchDocuments(documents: PlanningHrDocumentRecord[], pe
   return [...choices.values()].sort((a, b) => b.issuedOn.localeCompare(a.issuedOn) || a.title.localeCompare(b.title, 'fr'));
 }
 
-export async function fetchCertificateAliases(client: SupabaseClient): Promise<CertificateAlias[]> {
-  const { data, error } = await client.from('planning_boarding_certificate_aliases')
-    .select('alias_person_id, canonical_person_id');
-  if (error) throw error;
-  return data ?? [];
-}
-
 // Some former contracts were entered as a separate inactive "NOM ANCIEN"
 // record. Never infer a link from a name alone, or choose between namesakes.
 function archivedMatch(person: PlanningPerson, people: PlanningPerson[]) {
@@ -48,7 +38,7 @@ function archivedMatch(person: PlanningPerson, people: PlanningPerson[]) {
   return matches.length === 1 ? matches[0].id : undefined;
 }
 
-export function boardingCertificatePeople(people: PlanningPerson[], aliases: CertificateAlias[]): CertificatePerson[] {
+export function boardingCertificatePeople(people: PlanningPerson[], aliases: PersonAlias[]): CertificatePerson[] {
   const byId = new Map(people.map(person => [person.id, person]));
   const references = new Map(aliases.map(row => [row.alias_person_id, row.canonical_person_id]));
   const groups = new Map<number, PlanningPerson[]>();

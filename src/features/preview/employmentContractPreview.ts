@@ -49,12 +49,33 @@ export function createEmploymentContractPreview(options: { people: () => unknown
     const query: object = new Proxy({}, { get(_target, property) {
       if (property === 'then') return (resolve: (result: DemoResult) => unknown, reject?: (reason: unknown) => unknown) => Promise.resolve().then(() => {
         if (unsupported) return failure('Modification de démonstration non prise en charge.');
-        if (updated) {
-          const matching = (options.people() as DemoRow[]).filter(row => filters.every(([key, value]) => row[key] === value));
-          if (!filters.some(([key]) => key === 'id') || matching.length !== 1
-            || ['id', 'user_id', 'company_id'].some(key => key in updated!)) return failure('Collaborateur de démonstration introuvable.');
-          Object.assign(matching[0], structuredClone(updated));
-          return success(structuredClone(single ? matching[0] : matching));
+        if (table === 'people') {
+          const people = options.people() as DemoRow[];
+          const patch = inserted ?? updated;
+          const matching = people.filter(row => filters.every(([key, value]) =>
+            (!patch && key === 'company_id' ? row.company_id ?? 1 : row[key]) === value));
+          if (!patch) {
+            const page = matching.slice(start, end);
+            return success(structuredClone(single ? page[0] ?? null : page));
+          }
+          if (Array.isArray(patch) || ['id', 'user_id', 'company_id'].some(key => key in patch)
+            || (updated && (inserted || !filters.some(([key]) => key === 'id') || matching.length !== 1))) {
+            return failure('Modification du collaborateur de démonstration refusée.');
+          }
+          if (inserted && (!String(patch.first_name ?? '').trim() || !String(patch.last_name ?? '').trim())) {
+            return failure('Le prénom et le nom sont obligatoires.');
+          }
+          const person = updated ? matching[0] : { id: Math.max(0, ...people.map(row => Number(row.id))) + 1, company_id: 1, user_id: null, active: true };
+          for (const kind of ['employee', 'sailor']) {
+            const key = `${kind}_number`;
+            const value = String(patch[key] ?? '').trim().toLowerCase();
+            if (value && people.some(row => row !== person && String(row[key] ?? '').trim().toLowerCase() === value)) {
+              return failure(`people_company_${kind}_identity_idx`, '23505');
+            }
+          }
+          Object.assign(person, structuredClone(patch));
+          if (inserted) people.push(person);
+          return success(structuredClone(single ? person : [person]));
         }
         if (inserted) {
           const personId = Number(inserted.person_id);
@@ -75,10 +96,6 @@ export function createEmploymentContractPreview(options: { people: () => unknown
           const contract = { ...structuredClone(inserted), id: nextId++, created_at: new Date().toISOString() };
           contracts.push(contract);
           return success(structuredClone(single ? contract : [contract]));
-        }
-        if (table === 'people') {
-          const people = options.people().slice(start, end);
-          return success(structuredClone(single ? people[0] || null : people));
         }
         const rows = table === 'hr_employment_contract_details'
           ? options.people().map(person => ({ person_id: Number((person as DemoRow).id), input_data: readDetails(Number((person as DemoRow).id)) }))

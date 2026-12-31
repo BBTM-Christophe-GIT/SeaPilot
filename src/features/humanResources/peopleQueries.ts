@@ -1,4 +1,5 @@
 import { loadPeoplePortraits } from './portraitMedia';
+import { fetchPersonAliases, hrDirectoryPeople } from './peopleDirectory';
 import { calculateEmploymentSeniority } from './employmentSeniority';
 import { addIsoDateDays } from './hrDocumentNotifications';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -461,7 +462,7 @@ export interface UpdatePersonDetailsOptions {
   selfService?: boolean;
 }
 
-type CreatePersonRequiredField = 'firstName' | 'lastName' | 'email' | 'functionLabel' | 'gradeLabel';
+type CreatePersonRequiredField = 'firstName' | 'lastName';
 
 export type CreatePersonInput = Pick<UpdatePersonDetailsInput, CreatePersonRequiredField> &
   Partial<Omit<UpdatePersonDetailsInput, CreatePersonRequiredField>>;
@@ -596,6 +597,10 @@ const HR_ENIM_CLASSIFICATIONS = new Map<string, HrEnimClassification>([
 
 export function getHrEnimClassification(functionLabel: string): HrEnimClassification {
   return HR_ENIM_CLASSIFICATIONS.get(normalizeHrFunctionLabel(functionLabel)) || { functionCode: '', category: null };
+}
+
+export function hrRosterFunction(value: string): string {
+  return normalizeHrFunctionLabel(value) || 'Fonction non renseignée';
 }
 
 export function getHrFunctionVisibilityKey(value: string): string {
@@ -1138,11 +1143,7 @@ export function buildHrRoster(
   });
 
   const groupMap = dashboardPeople.reduce<Map<string, PersonDashboardRecord[]>>((result, person) => {
-    const groupLabel = normalizeHrFunctionLabel(person.functionLabel);
-
-    if (!groupLabel) {
-      return result;
-    }
+    const groupLabel = hrRosterFunction(person.functionLabel);
 
     result.set(groupLabel, (result.get(groupLabel) || []).concat(person));
     return result;
@@ -1489,17 +1490,18 @@ export async function saveHrVisibilityRules(
 
 export async function fetchHumanResourcesData(
   client: SupabaseClient,
-  options: { personId?: number | null } = {},
+  options: { personId?: number | null; directory?: boolean } = {},
 ): Promise<HumanResourcesData> {
-  const [people, documents, documentTypes, visibilityRules] = await Promise.all([
+  const [people, documents, documentTypes, visibilityRules, aliases] = await Promise.all([
     fetchPeople(client, options.personId),
     fetchHrDocuments(client, options.personId),
     fetchHrDocumentTypes(client).catch(() => []),
     fetchHrVisibilityRules(client).catch(() => []),
+    options.directory && options.personId === undefined ? fetchPersonAliases(client).catch(() => []) : [],
   ]);
 
   return {
-    people,
+    people: aliases.length ? hrDirectoryPeople(people, documents, aliases) : people,
     documents,
     documentTypes: documentTypes.length > 0 ? documentTypes : buildDocumentTypeFallback(documents),
     visibilityRules,

@@ -96,6 +96,7 @@ import {
   getHrRosterReturnOn,
   getPersonEmploymentPeriods,
   HR_PRIMARY_FUNCTIONS,
+  hrRosterFunction,
   HR_DOCUMENT_CATEGORY_LABELS,
   isHrDocumentRenewalDue,
   isPersonEmployedOn,
@@ -119,6 +120,7 @@ import {
   type WorkforceTurnoverMetric,
   type WorkforceExitBreakdown,
 } from './peopleQueries';
+import { personCreationError, personCreationIssues, type CreationIssue } from './personCreation';
 import { buildTrainingPlanReport, openTrainingPlanReport } from './trainingPlanReport';
 import { loadTrainingCosts } from './trainingCosts';
 import { TrainingCostsDialog } from './TrainingCostsDialog';
@@ -683,6 +685,7 @@ function EditableField({
   emptyOptionLabel = 'Sélectionner',
   field,
   form,
+  invalid,
   label,
   multiline = false,
   onUpdate,
@@ -693,6 +696,7 @@ function EditableField({
   emptyOptionLabel?: string;
   field: keyof UpdatePersonDetailsInput;
   form: UpdatePersonDetailsInput;
+  invalid?: boolean;
   label: string;
   multiline?: boolean;
   onUpdate: (key: keyof UpdatePersonDetailsInput, value: string) => void;
@@ -704,7 +708,7 @@ function EditableField({
 
   return (
     <label className="hr-edit-field">
-      {label}
+      {required ? <span className="hr-required-label">{label}</span> : label}
       {multiline ? (
         <textarea onChange={(event) => onUpdate(field, event.target.value)} required={required} rows={3} value={form[field]} />
       ) : selectOptions ? (
@@ -717,7 +721,8 @@ function EditableField({
           ))}
         </select>
       ) : (
-        <input onChange={(event) => onUpdate(field, event.target.value)} required={required} type={type} value={form[field]} />
+        <input name={field} aria-invalid={invalid || undefined} onChange={(event) => onUpdate(field, event.target.value)}
+          required={required} type={type} value={form[field]} />
       )}
     </label>
   );
@@ -804,6 +809,8 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
   const [filters, setFilters] = useState<HrFilterState>(EMPTY_FILTERS);
   const [form, setForm] = useState<PersonFormState>(EMPTY_FORM);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const profileWorkspace = useRef<HTMLDivElement>(null);
+  const openingCreatedProfile = useRef(false);
   const [isContractCreationOpen, setIsContractCreationOpen] = useState(false);
   const [isSalaryGridOpen, setIsSalaryGridOpen] = useState(false);
   const [isTrainingCostsOpen, setIsTrainingCostsOpen] = useState(false);
@@ -838,7 +845,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
     setHasLoadedHrData(false);
     setErrorMessage(null);
 
-    fetchHumanResourcesData(effectiveClient, { personId: requestedPersonId })
+    fetchHumanResourcesData(effectiveClient, { personId: requestedPersonId, directory: isManager })
       .then((loadedData) => {
         if (isMounted) {
           const sortedPeople = sortPeople(loadedData.people);
@@ -863,19 +870,17 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
     return () => {
       isMounted = false;
     };
-  }, [effectiveClient, isMarinView, ownPersonId, requestedPersonId]);
+  }, [effectiveClient, isManager, isMarinView, ownPersonId, requestedPersonId]);
 
   const normalizedSearchQuery = normalizeSearch(searchQuery.trim());
   const roleVisiblePeople = useMemo(
     () =>
       people.filter((person) => {
         const functionLabel = normalizeHrFunctionLabel(person.functionLabel);
-        return (
-          Boolean(functionLabel) &&
-          isVisibilityItemAllowed(visibilityRules, 'function', getHrFunctionVisibilityKey(functionLabel), effectiveRoles)
-        );
+        if (!functionLabel && !isManager) return false;
+        return isVisibilityItemAllowed(visibilityRules, 'function', getHrFunctionVisibilityKey(hrRosterFunction(functionLabel)), effectiveRoles);
       }),
-    [effectiveRoles, people, visibilityRules],
+    [effectiveRoles, isManager, people, visibilityRules],
   );
   const analyticsToday = getLocalDateKey();
   const roleVisibleDocuments = useMemo(() => {
@@ -917,7 +922,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
         .filter((person) => !filters.collaboratorId || String(person.id) === filters.collaboratorId)
         .filter(
           (person) =>
-            !filters.functionKey || getHrFunctionVisibilityKey(person.functionLabel) === filters.functionKey,
+            !filters.functionKey || getHrFunctionVisibilityKey(hrRosterFunction(person.functionLabel)) === filters.functionKey,
         )
         .filter((person) => {
           const personDocuments = documentsByPersonId.get(person.id) || [];
@@ -938,7 +943,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
   const collaboratorOptions = useMemo(
     () =>
       sortPeople(populationVisiblePeople).map((person) => ({
-        label: `${formatPersonName(person)} - ${normalizeHrFunctionLabel(person.functionLabel)}`,
+        label: `${formatPersonName(person)} - ${hrRosterFunction(person.functionLabel)}`,
         value: String(person.id),
       })),
     [populationVisiblePeople],
@@ -950,7 +955,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
   );
   const functionOptions = useMemo(
     () =>
-      uniqueSorted(roleVisiblePeople.map((person) => normalizeHrFunctionLabel(person.functionLabel))).sort(
+      uniqueSorted(roleVisiblePeople.map((person) => hrRosterFunction(person.functionLabel))).sort(
         compareHrFunctionLabels,
       ),
     [roleVisiblePeople],
@@ -1139,8 +1144,26 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
     }));
   }
 
-  async function handleCreatePerson(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function showPersonFromCreation(person: PersonRecord) {
+    openingCreatedProfile.current = true;
+    setSearchQuery('');
+    setFilters(EMPTY_FILTERS);
+    setRosterPopulation(isPersonEmployedOn(person, analyticsToday) ? 'current' : 'all');
+    setSelectedPersonId(person.id);
+    setForm(EMPTY_FORM);
+    setIsCreateOpen(false);
+  }
+
+  useEffect(() => {
+    if (isCreateOpen || !openingCreatedProfile.current) return;
+    openingCreatedProfile.current = false;
+    // On mobile the profile follows the entire dashboard and roster.
+    const profile = profileWorkspace.current;
+    profile?.focus({ preventScroll: true });
+    profile?.scrollIntoView?.({ block: 'start' });
+  }, [isCreateOpen]);
+
+  async function handleCreatePerson() {
     setStatusMessage(null);
     setErrorMessage(null);
     setIsSaving(true);
@@ -1148,12 +1171,8 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
     try {
       const createdPerson = await createPerson(effectiveClient, form);
       setPeople((currentPeople) => sortPeople([...currentPeople, createdPerson]));
-      setSelectedPersonId(createdPerson.id);
-      setForm(EMPTY_FORM);
-      setIsCreateOpen(false);
-      setStatusMessage('Collaborateur ajoute.');
-    } catch {
-      setErrorMessage("Impossible d'ajouter ce collaborateur.");
+      showPersonFromCreation(createdPerson);
+      setStatusMessage('Collaborateur ajouté.');
     } finally {
       setIsSaving(false);
     }
@@ -1585,7 +1604,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
           <ModuleRibbonCommand icon={<Euro aria-hidden="true" size={22} />} label="Coûts des formations"
             disabled={isBusy || isGeneratingTrainingPlan} onFocus={revealHrRibbonCommand}
             onClick={() => setIsTrainingCostsOpen(true)} />
-          <ModuleRibbonCommand icon={<UserPlus aria-hidden="true" size={22} />} label="Ajouter un collaborateur" disabled={isBusy}
+          <ModuleRibbonCommand icon={<UserPlus aria-hidden="true" size={22} />} label="Ajouter un collaborateur" disabled={isBusy || !hasLoadedHrData}
             onFocus={revealHrRibbonCommand}
             onClick={() => setIsCreateOpen(true)} />
         </ModuleRibbonGroup>
@@ -1784,7 +1803,16 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
         {selectionBar}
 
         {rosterGroups.length === 0 ? (
-          <div className="admin-state">Aucun collaborateur à afficher.</div>
+          <div className="admin-state">
+            Aucun collaborateur à afficher.
+            {isManager && normalizedSearchQuery && rosterPopulation !== 'all'
+              && roleVisiblePeople.some(person => personMatchesSearch(person, normalizedSearchQuery)) ? (
+              <button className="sp-button sp-button--secondary" type="button" onClick={() => {
+                setFilters(EMPTY_FILTERS);
+                updateRosterPopulation('all');
+              }}>Rechercher dans tous les collaborateurs</button>
+            ) : null}
+          </div>
         ) : (
           <div className="hr-group-list">
             {rosterGroups.map((group) => (
@@ -1799,7 +1827,7 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
         )}
         </section> : null}
 
-        <div className="hr-profile-workspace">
+        <div className="hr-profile-workspace" ref={profileWorkspace} tabIndex={-1}>
         {profileOnly && selectionBar}
         <PersonProfileCard
           key={`${selectedPerson?.id || 'empty'}-${selectedPerson?.id === profileSectionRequest?.personId ? profileSectionRequest?.revision : 0}`}
@@ -1881,6 +1909,8 @@ export function HumanResourcesPage({ client, currentPersonId, roles, initialPers
       {isCreateOpen ? (
         <CreatePersonDialog
           canManageContracts={canManageEmploymentContracts(effectiveRoles)}
+          people={roleVisiblePeople}
+          onOpenPerson={showPersonFromCreation}
           form={form}
           isSaving={isBusy}
           onClose={() => setIsCreateOpen(false)}
@@ -2926,30 +2956,80 @@ function CreatePersonDialog({
   form,
   isSaving,
   onClose,
+  onOpenPerson,
   onSubmit,
-  onUpdate,
+  onUpdate: updateValue,
+  people,
 }: {
   canManageContracts: boolean;
   form: PersonFormState;
   isSaving: boolean;
   onClose: () => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onOpenPerson: (person: PersonRecord) => void;
+  onSubmit: () => Promise<void>;
   onUpdate: (key: keyof PersonFormState, value: string) => void;
+  people: PersonRecord[];
 }) {
   const [activeSectionKey, setActiveSectionKey] = useState<HrDetailsSectionKey>('identity');
-  const [formError, setFormError] = useState('');
+  const formId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  const [submitted, setSubmitted] = useState(false);
+  const [saveError, setSaveError] = useState<CreationIssue | null>(null);
+  const [matches, setMatches] = useState<PersonRecord[]>([]);
+  const feedbackRef = useRef<HTMLDivElement>(null);
+  const [focusRequest, setFocusRequest] = useState<{ field?: keyof PersonFormState }>({ field: 'firstName' });
   const enimClassification = getHrEnimClassification(form.functionLabel);
+  const issues = saveError ? [saveError] : submitted ? personCreationIssues(form) : [];
+  const invalid = (field: keyof PersonFormState) => issues.some(issue => issue.field === field);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    if (!form.firstName.trim() || !form.lastName.trim()) {
-      event.preventDefault();
-      setActiveSectionKey('identity');
-      setFormError('Le prénom et le nom sont obligatoires.');
+  useEffect(() => {
+    const target = focusRequest.field
+      ? formRef.current?.elements.namedItem(focusRequest.field)
+      : feedbackRef.current;
+    if (target instanceof HTMLElement) target.focus();
+  }, [focusRequest]);
+
+  function showIssue(issue: CreationIssue) {
+    if (issue.field) {
+      setActiveSectionKey(issue.field === 'hiredOn' || issue.field === 'departedOn' ? 'contract' : 'identity');
+    }
+    setFocusRequest(issue);
+  }
+
+  function onUpdate(key: keyof PersonFormState, value: string) {
+    setMatches([]);
+    setSaveError(null);
+    updateValue(key, value);
+  }
+
+  async function save(confirmNamesake = false) {
+    if (isSaving) return;
+    setSubmitted(true);
+    setSaveError(null);
+    const [firstIssue] = personCreationIssues(form);
+    if (firstIssue) {
+      showIssue(firstIssue);
       return;
     }
 
-    setFormError('');
-    onSubmit(event);
+    if (!confirmNamesake) {
+      const nameKey = (name: string) => normalizeSearch(name.trim()).replace(/\s+/g, ' ');
+      const existing = people.filter(person => nameKey(person.firstName) === nameKey(form.firstName)
+        && nameKey(person.lastName) === nameKey(form.lastName));
+      if (existing.length) {
+        setMatches(existing);
+        setFocusRequest({});
+        return;
+      }
+    }
+    setMatches([]);
+    try {
+      await onSubmit();
+    } catch (error) {
+      const issue = personCreationError(error);
+      setSaveError(issue);
+      showIssue(issue);
+    }
   }
 
   function renderActiveSection() {
@@ -2959,8 +3039,8 @@ function CreatePersonDialog({
           <section>
             <h3>Identité et poste</h3>
             <DetailsGrid isEditing>
-              <EditableField field="firstName" form={form} label="Prénom" onUpdate={onUpdate} required />
-              <EditableField field="lastName" form={form} label="Nom" onUpdate={onUpdate} required />
+              <EditableField field="firstName" form={form} label="Prénom" invalid={invalid('firstName')} onUpdate={onUpdate} required />
+              <EditableField field="lastName" form={form} label="Nom" invalid={invalid('lastName')} onUpdate={onUpdate} required />
               <EditableField field="birthDate" form={form} label="Date naissance" onUpdate={onUpdate} type="date" />
               <EditableField field="birthPlace" form={form} label="Lieu naissance" onUpdate={onUpdate} />
               <label className="hr-edit-field">
@@ -2986,9 +3066,9 @@ function CreatePersonDialog({
               />
               <EditableField field="registerLabel" form={form} label="Registre" onUpdate={onUpdate} options={['RIF', 'ENIM']} />
               <EditableField field="sex" form={form} label="Sexe" onUpdate={onUpdate} options={['Femme', 'Homme', 'Autre']} />
-              <EditableField field="sailorNumber" form={form} label="Numéro de marin" onUpdate={onUpdate} />
-              <EditableField field="employeeNumber" form={form} label="Matricule" onUpdate={onUpdate} />
-              <EditableField field="email" form={form} label="Email" onUpdate={onUpdate} type="email" />
+              <EditableField field="sailorNumber" form={form} label="Numéro de marin" invalid={invalid('sailorNumber')} onUpdate={onUpdate} />
+              <EditableField field="employeeNumber" form={form} label="Matricule" invalid={invalid('employeeNumber')} onUpdate={onUpdate} />
+              <EditableField field="email" form={form} label="Email" invalid={invalid('email')} onUpdate={onUpdate} type="email" />
             </DetailsGrid>
           </section>
         );
@@ -3007,8 +3087,8 @@ function CreatePersonDialog({
                 onUpdate={onUpdate}
                 options={['CDI', 'CDD', 'Intérim', 'Alternance', 'Stage', 'Prestataire']}
               />
-              <EditableField field="hiredOn" form={form} label="Date embauche" onUpdate={onUpdate} type="date" />
-              <EditableField field="departedOn" form={form} label="Date départ" onUpdate={onUpdate} type="date" />
+              <EditableField field="hiredOn" form={form} label="Date embauche" invalid={invalid('hiredOn')} onUpdate={onUpdate} type="date" />
+              <EditableField field="departedOn" form={form} label="Date départ" invalid={invalid('departedOn')} onUpdate={onUpdate} type="date" />
               <EditableField
                 emptyOptionLabel="Non renseigné"
                 field="departureReason"
@@ -3136,17 +3216,24 @@ function CreatePersonDialog({
   }
 
   return (
-    <div aria-label="Nouveau collaborateur" aria-modal="true" className="hr-dialog-backdrop" role="dialog">
-      <form className="hr-dialog hr-create-dialog" onSubmit={handleSubmit}>
-        <div className="hr-dialog-header">
-          <div>
-            <p>Fiche RH</p>
-            <h2>Nouveau Collaborateur</h2>
+    <AppDialog title="Nouveau collaborateur" eyebrow="Fiche RH" size="xl" isBusy={isSaving}
+      icon={<UserPlus size={20} aria-hidden="true" />} onClose={onClose}
+      description={issues.length > 0
+        ? <div role="alert" ref={feedbackRef} tabIndex={-1} className="hr-create-feedback">
+            <AlertTriangle size={18} aria-hidden="true" />
+            <span>{issues.map(issue => issue.message).join(' ')}</span>
           </div>
-          <button aria-label="Fermer" className="hr-icon-button" onClick={onClose} type="button">
-            <X aria-hidden="true" size={18} />
-          </button>
-        </div>
+        : <>Seuls le <strong>prénom</strong> et le <strong>nom</strong> sont obligatoires.
+            {' '}Sans date d’embauche, la fiche reste accessible dans «&nbsp;Tous&nbsp;».</>}
+      footer={<div className="app-dialog__actions">
+        <button className="sp-button sp-button--secondary" disabled={isSaving} onClick={onClose} type="button">Annuler</button>
+        <button className="sp-button sp-button--primary" disabled={isSaving} form={formId} type="submit">
+          {isSaving ? 'Enregistrement…' : 'Enregistrer'}
+        </button>
+      </div>}
+    >
+      <form className="hr-create-dialog" id={formId} ref={formRef} noValidate
+        onSubmit={event => { event.preventDefault(); void save(); }}>
         <nav aria-label="Sections nouvelle fiche RH" className="hr-profile-tabs hr-create-section-tabs">
           {HR_DETAILS_SECTIONS.filter((section) => section.key !== 'contract' || canManageContracts).map((section) => (
             <button
@@ -3158,24 +3245,23 @@ function CreatePersonDialog({
               type="button"
             >
               <ProfileTabIcon tabKey={section.key} />
-              <span>{section.label}</span>
+              <span>{getProfileSectionLabel(section.key)}</span>
             </button>
           ))}
         </nav>
-        <div className="hr-create-dialog-content">
-          {renderActiveSection()}
-          {formError ? <p className="form-error">{formError}</p> : null}
-        </div>
-        <div className="hr-dialog-footer">
-          <button className="hr-secondary-button" onClick={onClose} type="button">
-            Annuler
+        {matches.length > 0 && <div role="alert" ref={feedbackRef} tabIndex={-1} className="hr-create-matches">
+          <strong>Une fiche porte déjà ce prénom et ce nom.</strong>
+          {matches.map(person => <button key={person.id} type="button" className="sp-button sp-button--secondary"
+            onClick={() => onOpenPerson(person)}>
+            Ouvrir la fiche de {formatPersonName(person)}{matches.length > 1 ? ` · n° ${person.id}` : ''}
+          </button>)}
+          <button type="button" className="sp-button sp-button--secondary" onClick={() => void save(true)}>
+            Créer un homonyme
           </button>
-          <button className="hr-primary-button" disabled={isSaving} type="submit">
-            Enregistrer
-          </button>
-        </div>
+        </div>}
+        <fieldset className="hr-create-dialog-content" disabled={isSaving}>{renderActiveSection()}</fieldset>
       </form>
-    </div>
+    </AppDialog>
   );
 }
 
@@ -3470,7 +3556,11 @@ function PersonDetailsPanel({
     const hasPrivatePatch = canManageContracts && Object.keys(patch).length > 0;
     if (canManageContracts && (form.hiredOn !== person.hiredOn || form.departedOn !== person.departedOn)) {
       const periodsError = validateEmploymentPeriods(contractDateDraftPerson.employmentPeriods || []);
-      if (periodsError) { setContractDetailsError(periodsError); return; }
+      if (periodsError) {
+        setContractDetailsError(periodsError);
+        setActiveSectionKey('contract');
+        return;
+      }
     }
     const salary = patch.grossMonthlySalary;
     if (hasPrivatePatch && salary && (!Number.isFinite(parseEmploymentContractSalary(salary)) || parseEmploymentContractSalary(salary) <= 0)) {

@@ -229,11 +229,16 @@ function createClient(
   hrDocuments: HrDocumentFixture[] = documents,
   visibilityRules: HrVisibilityRuleFixture[] = [],
   documentTypes?: Array<Record<string, unknown>>,
+  aliases: { alias_person_id: number; canonical_person_id: number }[] = [],
 ) {
   return {
     from: vi.fn().mockImplementation((table: string) => {
       if (table === 'people') {
         return createOrderedSelect(people);
+      }
+
+      if (table === 'planning_boarding_certificate_aliases') {
+        return { select: vi.fn().mockResolvedValue({ data: aliases, error: null }) };
       }
 
       if (table === 'hr_documents') {
@@ -411,12 +416,43 @@ describe('HumanResourcesPage', () => {
     expect(screen.queryByRole('dialog', { name: /^Ajouter un document pour/ })).not.toBeInTheDocument();
   });
 
+  it('finds an incomplete record from the default search without counting it as employed', async () => {
+    const incomplete = { id: 8, first_name: 'Marie', last_name: 'LEGRAND', active: true, function_label: null, hired_on: null };
+    const client = createClient([activePerson, incomplete], []);
+    render(<HumanResourcesPage client={client as never} roles={['admin']} />);
+    await screen.findByRole('button', { name: 'Afficher la fiche de Jean MARTIN' });
+    expect(screen.queryByRole('button', { name: 'Afficher la fiche de Marie LEGRAND' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Recherche RH'), { target: { value: 'Legrand' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rechercher dans tous les collaborateurs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Afficher la fiche de Marie LEGRAND' }));
+    const profile = screen.getByRole('complementary', { name: 'Fiche RH de Marie LEGRAND' });
+    expect(within(profile).getByText('Fonction non renseignée')).toBeVisible();
+    expect(within(profile).getByRole('button', { name: 'Modifier la fiche RH' })).toBeEnabled();
+  });
+
+  it('only hides verified aliases without separate HR documents or credentials', async () => {
+    const legacy = { ...activePerson, user_id: null, deck_certificate_label: null, engine_certificate_label: null };
+    const client = createClient([activePerson, { ...legacy, id: 2, last_name: 'ARCHIVE' },
+      { ...legacy, id: 3, last_name: 'DOCUMENT' }, { ...legacy, id: 4, last_name: 'BREVET', deck_certificate_label: 'Pont' },
+      { ...legacy, id: 5 }], [{ ...documents[0], person_id: 3 }], [], undefined,
+      [2, 3, 4].map(id => ({ alias_person_id: id, canonical_person_id: 1 })));
+    render(<HumanResourcesPage client={client as never} roles={['armement']} />);
+    expect(await screen.findAllByRole('button', { name: 'Afficher la fiche de Jean MARTIN' })).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Afficher la fiche de Jean ARCHIVE' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Afficher la fiche de Jean DOCUMENT' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Afficher la fiche de Jean BREVET' })).toBeVisible();
+  });
+
   it.each(['admin', 'direction', 'armement', 'capitaine', 'marin'] as const)('opens the connected person’s record by default for the %s profile', async (role) => {
     const ownPerson = { ...activePerson, id: 3, user_id: 'own-user', first_name: 'Lea', last_name: 'ZULU' };
     // The Marin fixture contains only the person allowed by the real read scope.
     const people = role === 'marin' ? [ownPerson] : [activePerson, ownPerson];
-    render(<HumanResourcesPage client={createClient(people, []) as never} currentPersonId={3} roles={[role]} />);
+    const client = createClient(people, []);
+    render(<HumanResourcesPage client={client as never} currentPersonId={3} roles={[role]} />);
     expect(await screen.findByRole('complementary', { name: 'Fiche RH de Lea ZULU' })).toBeInTheDocument();
+    if (role === 'capitaine' || role === 'marin') {
+      expect(client.from).not.toHaveBeenCalledWith('planning_boarding_certificate_aliases');
+    }
     expect(screen.queryByRole('complementary', { name: 'Fiche RH de Jean MARTIN' })).not.toBeInTheDocument();
     if (role !== 'marin') expect(screen.getByRole('button', { name: 'Afficher la fiche de Jean MARTIN' })).toBeInTheDocument();
   });
@@ -1890,52 +1926,151 @@ describe('HumanResourcesPage', () => {
     expect(screen.queryByRole('region', { name: 'Documents RH a rattacher' })).not.toBeInTheDocument();
   });
 
-  it('creates a complete Supabase personnel record from all RH sections', async () => {
+  async function openPersonCreation({
+    search = '',
+    error = null,
+    role = 'direction',
+  }: {
+    search?: string;
+    error?: { code: string; message: string; details: string } | null;
+    role?: 'direction' | 'armement';
+  } = {}) {
     const user = userEvent.setup();
-    const createdPerson = {
-      ...activePerson,
-      id: 3,
-      user_id: null,
-      first_name: 'Marie',
-      last_name: 'LEGRAND',
-      email: 'marie@example.test',
-      function_label: 'Matelot Polyvalent',
-      enim_function_code: 'PA01A',
-      enim_category: 5,
-      grade_label: 'Pont',
-      role_label: null,
-      register_label: null,
-      sex: null,
-      sailor_number: null,
-      employee_number: null,
-    };
-    const single = vi.fn().mockResolvedValue({ data: createdPerson, error: null });
-    const insertSelect = vi.fn().mockReturnValue({ single });
-    const insert = vi.fn().mockReturnValue({ select: insertSelect });
-    const client = createClient([activePerson], []) as ReturnType<typeof createClient> & {
-      from: ReturnType<typeof vi.fn>;
+    const base = createClient([activePerson], []);
+    const insert = vi.fn((row: Record<string, unknown>) => ({
+      select: () => ({
+        single: async () => ({ data: error ? null : { ...row, id: 3, user_id: null, active: true }, error }),
+      }),
+    }));
+    const client = {
+      from: (table: string) => table === 'people' ? { ...base.from(table), insert } : base.from(table),
     };
 
-    client.from.mockImplementation((table: string) => {
-      if (table === 'people') {
-        return {
-          ...createOrderedSelect([activePerson]),
-          insert,
-        };
-      }
-
-      if (table === 'hr_documents') {
-        return createDocumentsSelect([]);
-      }
-
-      throw new Error(`Unexpected table ${table}`);
-    });
-
-    render(<HumanResourcesPage client={client as never} roles={['direction']} />);
-
+    render(<HumanResourcesPage client={client as never} roles={[role]} />);
     await screen.findByRole('button', { name: 'Afficher la fiche de Jean MARTIN' });
+    if (search) fireEvent.change(screen.getByLabelText('Recherche RH'), { target: { value: search } });
     await user.click(screen.getByRole('button', { name: 'Ajouter un collaborateur' }));
     const dialog = screen.getByRole('dialog', { name: 'Nouveau collaborateur' });
+    const fields = within(dialog);
+    function fillName(firstName: string, lastName: string) {
+      fireEvent.change(fields.getByLabelText('Prénom'), { target: { value: firstName } });
+      fireEvent.change(fields.getByLabelText('Nom'), { target: { value: lastName } });
+    }
+    const save = () => user.click(fields.getByRole('button', { name: 'Enregistrer' }));
+    return { user, dialog, fields, insert, fillName, save };
+  }
+
+  it('lists only missing names on save, focuses the first error and keeps values from other sections', async () => {
+    const { user, fields, insert, save } = await openPersonCreation();
+    expect(fields.getByLabelText('Prénom')).toBeRequired();
+    expect(fields.getByLabelText('Nom')).toBeRequired();
+    expect(fields.getByLabelText('Fonction')).not.toBeRequired();
+    expect(fields.getByLabelText('Email')).not.toBeRequired();
+    await user.click(fields.getByRole('button', { name: 'Coordonnées' }));
+    fireEvent.change(fields.getByLabelText('Téléphone'), { target: { value: '01 23 45 67 89' } });
+    await save();
+    expect(await fields.findByRole('alert')).toHaveTextContent(/prénom.*nom|nom.*prénom/i);
+    await waitFor(() => expect(fields.getByLabelText('Prénom')).toHaveFocus());
+
+    fireEvent.change(fields.getByLabelText('Prénom'), { target: { value: 'Marie' } });
+    await save();
+    expect(fields.getByRole('alert')).toHaveTextContent(/nom/i);
+    expect(fields.getByRole('alert')).not.toHaveTextContent(/prénom/i);
+    await waitFor(() => expect(fields.getByLabelText('Nom')).toHaveFocus());
+    expect(fields.getByLabelText('Prénom')).toHaveValue('Marie');
+    await user.click(fields.getByRole('button', { name: 'Coordonnées' }));
+    expect(fields.getByLabelText('Téléphone')).toHaveValue('01 23 45 67 89');
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('reports an invalid email even after leaving the identity section', async () => {
+    const { user, fields, fillName, insert, save } = await openPersonCreation();
+    fillName('Marie', 'LEGRAND');
+    fireEvent.change(fields.getByLabelText('Email'), { target: { value: 'adresse-incomplete' } });
+    await user.click(fields.getByRole('button', { name: 'Documents' }));
+    await save();
+    expect(await fields.findByRole('alert')).toHaveTextContent(/e-?mail/i);
+    await waitFor(() => expect(fields.getByLabelText('Email')).toHaveFocus());
+    expect(fields.getByLabelText('Email')).toHaveValue('adresse-incomplete');
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('shows the contract error before writing and keeps the dates for correction from another section', async () => {
+    const { user, fields, fillName, insert, save } = await openPersonCreation();
+    fillName('Marie', 'LEGRAND');
+    await user.click(fields.getByRole('button', { name: 'Données contractuelles' }));
+    fireEvent.change(fields.getByLabelText('Date embauche'), { target: { value: '2026-09-01' } });
+    fireEvent.change(fields.getByLabelText('Date départ'), { target: { value: '2026-08-31' } });
+    await user.click(fields.getByRole('button', { name: 'Documents' }));
+    await save();
+    expect(fields.getByRole('alert')).toHaveTextContent('La date de départ ne peut pas précéder la date d’embauche.');
+    expect(fields.getByLabelText('Date départ')).toHaveFocus();
+    expect(fields.getByLabelText('Date embauche')).toHaveValue('2026-09-01');
+    expect(insert).not.toHaveBeenCalled();
+    fireEvent.change(fields.getByLabelText('Date départ'), { target: { value: '2026-10-01' } });
+    expect(fields.queryByRole('alert')).toBeNull();
+    await save();
+    expect(insert).toHaveBeenCalledOnce();
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ hired_on: '2026-09-01', departed_on: '2026-10-01' }));
+  });
+
+  it.each([
+    ['Matricule', 'people_company_employee_identity_idx'],
+    ['Numéro de marin', 'people_company_sailor_identity_idx'],
+  ])('explains a conflicting %s inside the dialog without disclosing database details', async (label, index) => {
+    const error = {
+      code: '23505',
+      message: `duplicate key value violates unique constraint "${index}"`,
+      details: 'Key (company_id, identifier)=(42, private-value) already exists.',
+    };
+    const { dialog, fields, fillName, insert, save } = await openPersonCreation({ error });
+    fillName('Marie', 'LEGRAND');
+    fireEvent.change(fields.getByLabelText(label), { target: { value: '00888' } });
+    await save();
+    expect(await fields.findByRole('alert')).toHaveTextContent(new RegExp(label, 'i'));
+    expect(dialog).not.toHaveTextContent(/duplicate key|people_company_|private-value|23505/);
+    expect(fields.getByLabelText(label)).toHaveValue('00888');
+    expect(insert).toHaveBeenCalledOnce();
+  });
+
+  it('opens a new record without a function or hire date in the full roster and clears the old search', async () => {
+    const { fillName, insert, save } = await openPersonCreation({ role: 'armement', search: 'MARTIN' });
+    fillName('Marie', 'LEGRAND');
+    await save();
+    expect(await screen.findByRole('complementary', { name: 'Fiche RH de Marie LEGRAND' })).toBeVisible();
+    expect(screen.getByLabelText('Recherche RH')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Afficher les filtres' })).toHaveTextContent('Tous');
+    expect(screen.getByRole('button', { name: 'Afficher la fiche de Marie LEGRAND' })).toBeInTheDocument();
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({
+      first_name: 'Marie', last_name: 'LEGRAND', function_label: null, hired_on: null,
+    }));
+  });
+
+  it('opens a matching record instead of inserting another copy', async () => {
+    const { user, fields, fillName, insert, save } = await openPersonCreation({ search: 'LEGRAND' });
+    fillName('Jean', 'MARTIN');
+    await save();
+    expect(await fields.findByRole('alert')).toBeVisible();
+    await user.click(fields.getByRole('button', { name: 'Ouvrir la fiche de Jean MARTIN' }));
+    expect(await screen.findByRole('complementary', { name: 'Fiche RH de Jean MARTIN' })).toBeVisible();
+    expect(screen.queryByRole('dialog', { name: 'Nouveau collaborateur' })).not.toBeInTheDocument();
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('allows a genuine namesake only after explicit confirmation', async () => {
+    const { user, fields, fillName, insert, save } = await openPersonCreation();
+    fillName('Jean', 'MARTIN');
+    await save();
+    expect(await fields.findByRole('alert')).toBeVisible();
+    expect(insert).not.toHaveBeenCalled();
+    await user.click(fields.getByRole('button', { name: 'Créer un homonyme' }));
+    expect(await screen.findByText('Collaborateur ajouté.')).toBeInTheDocument();
+    expect(insert).toHaveBeenCalledOnce();
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ first_name: 'Jean', last_name: 'MARTIN' }));
+  });
+
+  it('creates a complete Supabase personnel record from all RH sections', async () => {
+    const { user, dialog, insert } = await openPersonCreation();
     expect(within(dialog).getAllByRole('button', { name: /Identité et poste|Données contractuelles|Coordonnées|Contact urgence|Documents administratifs|Santé et habilitations|Tenues et mensurations|Documents/ })).toHaveLength(8);
     fireEvent.change(within(dialog).getByLabelText('Prénom'), { target: { value: 'Marie' } });
     fireEvent.change(within(dialog).getByLabelText('Nom'), { target: { value: 'LEGRAND' } });
@@ -1990,7 +2125,7 @@ describe('HumanResourcesPage', () => {
       })),
     );
     expect(await screen.findByRole('button', { name: 'Afficher la fiche de Marie LEGRAND' })).toBeInTheDocument();
-    expect(screen.getByText('Collaborateur ajoute.')).toBeInTheDocument();
+    expect(screen.getByText('Collaborateur ajouté.')).toBeInTheDocument();
   });
 
   it('allows a Marin profile to edit its own HR record through the self-service RPC', async () => {

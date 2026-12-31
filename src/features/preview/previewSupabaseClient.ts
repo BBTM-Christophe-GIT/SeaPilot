@@ -4321,6 +4321,7 @@ export const previewSupabaseClient = {
   resolveProcessPerformanceTaskLinks: resolvePerformancePreviewDashboardLinks,
   from: (table: string) => workingTimePreviewTable(table, PREVIEW_ROWS) || employmentContractPreview.from(table) || qhseEventsPreview.from(table) || performancePreviewTable(table) || (table === 'admin_people_directory'
     ? createPreviewQuery({ data: visiblePreviewRows('people'), error: null })
+    : table === 'planning_boarding_certificate_aliases' ? createPreviewQuery({ data: [], error: null }, true)
     : table === 'fleet_vessel_layouts' ? previewFleetLayoutTable()
     : table === 'fleet_certificate_categories' ? previewFleetCertificateCategoryTable()
     : table === 'planning_operations_view' ? previewPlanningOperationsQuery()

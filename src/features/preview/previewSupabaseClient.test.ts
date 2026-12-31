@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { previewQuoteSupabaseClient, previewSupabaseClient } from './previewSupabaseClient';
+import { createPerson, fetchPeople } from '../humanResources/peopleQueries';
 import { fetchPlanningAbsenceBalanceContext, savePlanningLeaveRightsPeriod } from '../planning/planningAbsenceBalanceQueries';
 import { fetchFleetVessels, saveFleetVessel } from '../fleet/fleetQueries';
 import { fetchSeaOperationData, fetchSeaOperationDetail, fetchSeaOperationPlanning, saveSeaOperation } from '../seaOperations/seaOperationQueries';
@@ -13,6 +14,27 @@ import { fetchProjectSeaOperationDocuments, saveProjectSeaOperationDocuments } f
 import { deleteProjectDocument, fetchProjectDocumentDeletionSnapshot } from '../projects/projectDocumentDeletion';
 
 describe('previewSupabaseClient', () => {
+  it('creates and edits a single demo employee without linking an account or replacing another record', async () => {
+    const client = previewSupabaseClient;
+    const before = await fetchPeople(client);
+    const identity = { firstName: 'Essai', lastName: 'DÉMONSTRATION' };
+    const created = await createPerson(client, identity);
+    expect(created).toMatchObject({ ...identity, active: true, userId: null });
+    const edited = await client.from('people').update({ employee_number: 'ESSAI-01' }).eq('id', created.id).select('*').single();
+    expect(edited.data).toMatchObject({ id: created.id, employee_number: 'ESSAI-01' });
+    await expect(createPerson(client, { ...identity, employeeNumber: ' essai-01 ' })).rejects.toMatchObject({
+      code: '23505', message: expect.stringContaining('people_company_employee_identity_idx'),
+    });
+    const conflict = await client.from('people').update({ sailor_number: ' demo-001 ' }).eq('id', created.id);
+    expect(conflict.error).toMatchObject({ code: '23505', message: expect.stringContaining('people_company_sailor_identity_idx') });
+    const linked = await client.from('people').insert({ first_name: 'Faux', last_name: 'ESSAI', user_id: 'preview-user' });
+    expect(linked.error).toBeTruthy();
+    const after = await fetchPeople(client);
+    expect(after.filter(person => person.id !== created.id)).toEqual(before);
+    expect(await fetchPeople(client, created.id)).toEqual([{ ...created, employeeNumber: 'ESSAI-01' }]);
+    expect(await client.from('planning_boarding_certificate_aliases').select('*')).toMatchObject({ data: [], error: null });
+  });
+
   it.each(['people', 'admin_people_directory'])('respects bounds without repeating full pages on %s', async (table) => {
     const people = (await previewSupabaseClient.from(table).select('id')).data!;
     expect(people.length).toBeGreaterThan(0);
