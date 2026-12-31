@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { AisProvider } from '../fleet/vesselMmsi';
 import type { SeaPosition } from './seaOperationNavigation';
 
 export interface VesselFix {
@@ -11,7 +12,7 @@ export interface VesselFix {
   ais_latitude?: number | null;
   ais_longitude?: number | null;
   ais_observed_at?: string | null;
-  ais_provider?: 'shiptrail' | 'vesselfinder' | null;
+  ais_provider?: AisProvider | null;
   ais_mmsi?: string | null;
   gps_latitude?: number | null;
   gps_longitude?: number | null;

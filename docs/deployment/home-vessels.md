@@ -121,8 +121,36 @@ Le relais écoute uniquement la boucle locale et n’envoie rien aux instruments
 2. Vérifier les MMSI dans **Navires**. Seuls les identifiants uniques de neuf chiffres commençant par 2 à 7 des navires actifs BBTM sont éligibles. BR71, les doublons, les actifs sortis et les enregistrements incomplets sont exclus. Un changement de MMSI masque immédiatement le point de l’ancien émetteur à la prochaine lecture.
 3. Le cron Vercel de production appelle `GET /api/fleet-ais` toutes les cinq minutes avec `CRON_SECRET`. La fonction utilise `SUPABASE_URL` et `SUPABASE_SECRET_KEY` ou `SUPABASE_SERVICE_ROLE_KEY`. Garder ces variables côté serveur. Les deux RPC `fleet_ais_targets` et `fleet_ais_store` sont réservées au service de collecte. Les environnements de prévisualisation ne collectent rien.
 4. Par défaut, la fonction appelle [get_ship de Shiptrail](https://shiptrail.io/agents) par MMSI, avec deux requêtes simultanées au plus. Elle ne conserve que le dernier point daté par navire. Les valeurs hors limites, le couple 0°/0°, les dates futures et les dates antérieures au 1er janvier 2000 sont ignorés. Une panne ne supprime pas le cache. Seul un signal plus récent du même émetteur remplace le point valide. La collecte suivante reprend sans réécrire les positions manuelles.
-5. Pour changer de source avec un abonnement [VesselFinder VesselsList](https://api.vesselfinder.com/docs/vesselslist.html), renseigner la flotte chez ce fournisseur et configurer `VESSELFINDER_VESSELSLIST_KEY` côté serveur en production. Vérifier que le contrat permet une lecture toutes les cinq minutes. Une requête groupée remplace alors Shiptrail. Sans abonnement, laisser la clé vide. Les [services API MarineTraffic](https://support.marinetraffic.com/en/articles/9552798-how-to-access-and-review-your-api-services) sont distincts du compte web.
+5. Pour [VesselFinder VesselsList](https://api.vesselfinder.com/docs/vesselslist.html), renseigner la flotte chez ce fournisseur et configurer `VESSELFINDER_VESSELSLIST_KEY` côté serveur en production. Vérifier que le contrat permet une lecture toutes les cinq minutes. Une requête groupée remplace alors Shiptrail. Pour MarineTraffic ou Kpler, suivre les étapes ci-dessous.
 6. Après déploiement, vérifier les exécutions du cron et le nombre de points dans `sea_operation_private.ais_positions` en distinguant `observed_at` de l’heure de collecte. Une absence de nouvelles coordonnées ne signifie pas une panne. Le paramètre serveur `FLEET_AIS_DISABLED=1` suspend les appels au fournisseur au redéploiement. La carte conserve le dernier signal avec sa date.
+
+### Activer MarineTraffic ou Kpler AIS
+
+Les [droits API](https://support.marinetraffic.com/en/articles/9552798-how-to-access-and-review-your-api-services) sont distincts de l’accès au site. [MarineTraffic oriente les nouveaux abonnements vers Kpler AIS](https://support.marinetraffic.com/en/articles/12495052-19-september-2025-announcing-the-launch-of-kpler-ais). En attendant l’accord, laisser les deux nouvelles variables vides. Le fournisseur en place reste actif.
+
+1. Confirmer avec le support le service inclus, la couverture des MMSI actifs BBTM, le droit de conserver et d’afficher le dernier point en interne et le quota de **1 appel groupé toutes les 5 minutes** (288 exécutions planifiées par jour). Adapter la planification avant activation si le contrat impose un rythme plus lent.
+2. Appliquer `20261231105421_fleet_ais_marinetraffic.sql` à Supabase avant de renseigner la clé. Cette migration étend les sources acceptées par la table et par `fleet_ais_store`. Elle préserve les points existants.
+3. Créer **un seul secret** dans Vercel, environnement Production, puis redéployer. Utiliser la valeur brute de la clé sans préfixe. Ne jamais utiliser de variable `VITE_*`, de clé dans le navigateur ou d’URL d’abonnement dans les journaux.
+
+| Service confirmé par le support | Secret serveur | Données utilisées |
+| --- | --- | --- |
+| [Kpler AIS – Latest](https://developers.kpler.com/spec/ais) | `KPLER_AIS_LATEST_KEY` | Un POST filtré par les MMSI éligibles. Dernier signal reçu dans les 7 jours. Heure du message `posDt`, latitude et longitude. |
+| [MarineTraffic Vessel Positions v9](https://servicedocs.marinetraffic.com/tag/AIS-API/) | `MARINETRAFFIC_VESSEL_POSITIONS_KEY` | Clé de 40 caractères hexadécimaux. Configurer la flotte BBTM chez MarineTraffic. Un GET `exportvessels` en `jsono` sur 24 h. Lecture de `MMSI`, `LAT`, `LON` et `TIMESTAMP`. La flotte doit tenir sur la première page. |
+
+Si plusieurs clés restent configurées, la priorité est Kpler, MarineTraffic, puis VesselFinder. Sans clé, Shiptrail reprend la collecte. Une erreur ou une limitation de débit ne provoque ni nouvelle tentative immédiate ni appel à un autre fournisseur. Une page MarineTraffic tronquée signale les MMSI manquants sans consommer d’appel supplémentaire.
+
+Après le prochain passage du cron, contrôler les résultats avec cette requête en lecture seule. La carte indique le fournisseur du signal retenu et l’heure de Paris. Les liens de consultation ne changent pas la provenance. Un point ancien peut donc encore être attribué à Shiptrail après la bascule.
+
+```sql
+select coalesce(a.provider, 'sans signal') as source, count(*) as navires,
+       count(*) filter (where a.observed_at > now() - interval '30 minutes') as recents,
+       max(a.observed_at) as dernier_signal
+from sea_operation_private.ais_vessels('bbtm') v
+left join sea_operation_private.ais_positions a using (company_id, vessel_id, mmsi)
+group by a.provider;
+```
+
+Pour revenir à la collecte précédente, retirer le nouveau secret puis redéployer. Le cache reste daté et seul un signal plus récent du même MMSI peut le remplacer.
 
 ## Vigilance Météo-France
 

@@ -190,14 +190,15 @@ export default function FleetMap({ positions, client, day, preview, viewer, crew
           {signal || mmsi ? <div className="hv-signal" data-recent={!!signal?.fresh}>
             {signal ? <>
               <strong>{signal.fresh ? 'Signal ' : 'Ancien signal '}{signal.kind === 'GPS' ? 'GPS du bord' : 'AIS'} · {signal.label} (Paris)</strong>
-              <small>{formatSeaPosition(signal)}{signal.url &&
-                <> · <a href={signal.url} target="_blank" rel="noreferrer">{signal.provider}</a></>}</small>
+              <small>{formatSeaPosition(signal)}{signal.kind === 'AIS' &&
+                <> · {signal.url ? <a href={signal.url} target="_blank" rel="noreferrer">{signal.provider}</a> : signal.provider}</>}</small>
               {signal.kind === 'GPS' && signal.aisLabel && <small>Dernier AIS · {signal.aisLabel} (Paris)</small>}
               {!showingSignal && <small>La carte affiche temporairement le relevé manuel.</small>}
             </> : <small>Aucun signal AIS enregistré.</small>}
-            {mmsi && <small>MMSI {mmsi} · {signal?.provider !== 'Shiptrail' &&
-              <><a href={shiptrailUrl(mmsi)} target="_blank" rel="noreferrer">Shiptrail</a> · </>}
-              <a href={marineTrafficUrl(mmsi)} target="_blank" rel="noreferrer">Voir sur MarineTraffic</a></small>}
+            {mmsi && <small>MMSI {mmsi}
+              {signal?.provider !== 'Shiptrail' && <> · <a href={shiptrailUrl(mmsi)} target="_blank" rel="noreferrer">Shiptrail</a></>}
+              {signal?.provider !== 'MarineTraffic' &&
+                <> · <a href={marineTrafficUrl(mmsi)} target="_blank" rel="noreferrer">Voir sur MarineTraffic</a></>}</small>}
           </div> : <small>{fix ? 'MMSI à vérifier dans Navires.' : 'Lecture AIS indisponible.'}</small>}
           {point ? <><span>{showingSignal && 'Météo · '}{referenceLabel(point)}</span><small>{formatSeaPosition(point)}</small></>
             : signal ? <small>Aucune position de référence pour la météo.</small>

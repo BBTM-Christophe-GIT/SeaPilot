@@ -124,8 +124,14 @@ begin
     observation || jsonb_build_object('observed_at',statement_timestamp() - interval '1 day'))) <> 0 then
     raise exception 'old or duplicate reports replaced current AIS';
   end if;
+  -- Switching feeds must not relabel an old observation or roll the position back.
+  if public.fleet_ais_store('roster-test', jsonb_build_array(
+    observation || '{"provider":"marinetraffic"}'::jsonb,
+    observation || jsonb_build_object('provider','kpler','observed_at',statement_timestamp() - interval '1 day'))) <> 0 then
+    raise exception 'old or duplicate reports from another feed replaced current AIS';
+  end if;
   if public.fleet_ais_store('roster-test', jsonb_build_array(observation ||
-      jsonb_build_object('observed_at',statement_timestamp(), 'latitude', 49.95))) <> 1
+      jsonb_build_object('provider','marinetraffic','observed_at',statement_timestamp(), 'latitude', 49.95))) <> 1
       or public.fleet_ais_store('roster-outside', jsonb_build_array(observation || '{"mmsi":"228001003"}'::jsonb)) <> 1 then
     raise exception 'missing new AIS report';
   end if;
@@ -170,7 +176,8 @@ begin
     select array_agg(vessel_id order by vessel_id) into ids
       from public.sea_operation_vessel_positions_with_ais(ids || excluded_ships || foreign_ship)
       where can_edit and version = 0 and latitude is null and longitude is null and changed_at is null
-        and ((ais_provider = 'shiptrail' and ais_mmsi = '228001001' and ais_latitude = 49.95 and ais_longitude = 0.3)
+        and ((ais_provider = 'marinetraffic' and ais_mmsi = '228001001' and ais_latitude = 49.95 and ais_longitude = 0.3
+            and ais_observed_at = statement_timestamp())
           or (ais_provider = 'vesselfinder' and ais_mmsi = '228001002' and ais_observed_at = statement_timestamp() - interval '90 days'));
     if ids is distinct from array[main_ship, empty_ship] then
       raise exception 'wrong office AIS scope or report';
@@ -271,7 +278,8 @@ begin
     raise exception 'wrong sailor position or scope';
   end if;
   select * into strict fix from public.sea_operation_vessel_positions_with_ais(array[main_ship, empty_ship, foreign_ship]);
-  if fix.vessel_id <> main_ship or fix.version <> 1 or fix.latitude <> 49.5 or fix.ais_mmsi is distinct from '228001001' then
+  if fix.vessel_id <> main_ship or fix.version <> 1 or fix.latitude <> 49.5
+    or fix.ais_mmsi is distinct from '228001001' or fix.ais_provider is distinct from 'marinetraffic' then
     raise exception 'wrong sailor AIS scope';
   end if;
   select * into strict fix from public.sea_operation_vessel_positions_with_gps(array[main_ship, empty_ship, foreign_ship]);
@@ -322,7 +330,8 @@ begin
   end if;
   select * into strict fix from public.sea_operation_vessel_positions_with_gps(array[main_ship, empty_ship, foreign_ship]);
   if fix.vessel_id <> main_ship or fix.version <> 2 or fix.gps_paired is not null
-    or fix.gps_latitude is distinct from 49.8::double precision then raise exception 'wrong captain GPS scope'; end if;
+    or fix.gps_latitude is distinct from 49.8::double precision or fix.ais_provider is distinct from 'marinetraffic'
+    then raise exception 'wrong captain GPS or AIS scope'; end if;
   begin
     perform public.fleet_gps_pair(main_ship, false);
     raise exception 'captain paired GPS';
@@ -434,14 +443,15 @@ begin
   -- formerly tolerated future timestamp cannot block valid incoming data.
   execute 'set local role service_role';
   if public.fleet_ais_store('roster-test', jsonb_build_array(
-    observation || '{"mmsi":"228001004","observed_at":"2000-01-01T00:00:00Z"}'::jsonb,
+    observation || '{"mmsi":"228001004","provider":"kpler","observed_at":"2000-01-01T00:00:00Z"}'::jsonb,
     observation || '{"mmsi":"228001002","observed_at":"2020-03-26T14:00:00Z"}'::jsonb)) <> 2 then
     raise exception 'valid historical observation rejected';
   end if;
   execute 'reset role';
   execute 'set local role authenticated';
   select * into strict fix from public.sea_operation_vessel_positions_with_ais(array[main_ship]);
-  if fix.ais_mmsi is distinct from '228001004' or fix.ais_observed_at is distinct from timestamptz '2000-01-01 00:00:00+00'
+  if fix.ais_provider is distinct from 'kpler' or fix.ais_mmsi is distinct from '228001004'
+      or fix.ais_observed_at is distinct from timestamptz '2000-01-01 00:00:00+00'
       or fix.version <> 3 or fix.latitude is not null then
     raise exception 'historical AIS did not survive or changed the manual position';
   end if;

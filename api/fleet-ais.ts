@@ -34,8 +34,12 @@ export function fleetAisGateway({ env, store, collect = collectFleetAis }: Depen
       const targets = await storage.targets(AbortSignal.timeout(6000));
       const ids = [...fleetAisMmsis(targets)];
       if (!ids.length) return reply('empty', 200);
-      const vesselFinderKey = env('VESSELFINDER_VESSELSLIST_KEY')?.trim() || undefined;
-      const result = await collect(ids, { vesselFinderKey, signal: AbortSignal.timeout(24000) });
+      const result = await collect(ids, {
+        kplerKey: env('KPLER_AIS_LATEST_KEY')?.trim() || undefined,
+        marineTrafficKey: env('MARINETRAFFIC_VESSEL_POSITIONS_KEY')?.trim() || undefined,
+        vesselFinderKey: env('VESSELFINDER_VESSELSLIST_KEY')?.trim() || undefined,
+        signal: AbortSignal.timeout(24000),
+      });
       const updated = result.positions.length ? await storage.save(result.positions, AbortSignal.timeout(6000)) : 0;
       const incomplete = result.failed > 0 || result.rateLimited;
       const unavailable = !result.positions.length && (result.rateLimited || result.failed >= ids.length);

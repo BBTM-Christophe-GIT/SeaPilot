@@ -34,6 +34,14 @@ it('compare les heures de mesure GPS et AIS et rejette un GPS invalide sans perd
   }
 });
 
+it.each(['marinetraffic', 'kpler'] as const)('conserve le GPS plus récent et donne priorité à %s à heure égale', ais_provider => {
+  const signals = { ...fix, ais_provider, gps_latitude: 50, gps_longitude: 1 };
+  expect(vesselSignal({ ...signals, gps_observed_at: '2026-12-26T13:41:00Z' }, now)).toMatchObject({ kind: 'GPS', latitude: 50 });
+  expect(vesselSignal({ ...signals, gps_observed_at: fix.ais_observed_at }, now)).toMatchObject({
+    kind: 'AIS', latitude: 49, provider: ais_provider === 'marinetraffic' ? 'MarineTraffic' : 'Kpler AIS',
+  });
+});
+
 it('ouvre la fiche Shiptrail directement par MMSI et ignore les noms ou identifiants invalides', () => {
   const url = 'https://shiptrail.io/vessel/228000001';
   expect(shiptrailUrl(' 228000001 ')).toBe(url);
