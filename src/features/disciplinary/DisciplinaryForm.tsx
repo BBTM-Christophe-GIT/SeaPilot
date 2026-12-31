@@ -50,7 +50,7 @@ export function DisciplinaryForm({ step, value: f, onChange, disabled = false }:
       <input type="checkbox" checked={interview} disabled={Boolean(f.summonsSentOn || f.summonsReceivedOn)} onChange={(e) => update('optionalInterview', e.target.checked)} />
       Entretien nécessaire ou choisi pour un avertissement / blâme
     </label>}
-    {!interview ? <p className="wide disciplinary-muted">Cochez la case pour préparer une convocation. Si aucun entretien n’est prévu, passez à l’onglet Notification.</p> : <>
+    {!interview ? <p className="wide disciplinary-muted">Cochez la case pour planifier l’entretien. Modifier ou enregistrer la convocation active aussi l’entretien. Si aucun entretien n’est prévu, passez à Notification.</p> : <>
       {dismissal && f.maritime && <label className="disciplinary-check wide"><input type="checkbox" checked={Boolean(f.captainMandate)} onChange={(e) => update('captainMandate', e.target.checked)} />Formalités à bord par le capitaine muni d’un mandat spécial de l’employeur</label>}
       {captain ? <p className="disciplinary-guidance wide">Remettez chaque lettre en main propre contre décharge. Faites signer au marin la mention de chaque remise au journal de bord (décret 78-389, art. 25-1).</p>
         : <Field label="Remise de la convocation" wide>
@@ -102,10 +102,7 @@ export function DisciplinaryForm({ step, value: f, onChange, disabled = false }:
     <Field label="Date d’envoi / remise de la sanction"><input type="date" value={f.notificationOn} onChange={(e) => update('notificationOn', e.target.value)} />
       <small>{dates.notifyFrom && `Du ${frenchDate(dates.notifyFrom)} au ${frenchDate(dates.notifyBy)}. `}Aucun envoi automatique.</small>
     </Field>
-    {dismissal && <p className="disciplinary-guidance wide">{f.fault === 'simple'
-      ? 'Précisez la durée, le point de départ et les conditions du préavis, une éventuelle dispense et les indemnités dues.'
-      : 'Détaillez les circonstances rendant le maintien dans l’entreprise impossible, même pendant le préavis.'}
-      {f.maritime && ' Prévoyez les modalités du rapatriement si nécessaire.'}</p>}
+    {dismissal && f.fault === 'simple' && <p className="disciplinary-guidance wide">Précisez la durée, le point de départ et les conditions du préavis, une éventuelle dispense et les indemnités dues.</p>}
     <div className="disciplinary-field wide"><span>Modalités de la sanction</span><ServiceNoteRichTextEditor ariaLabel="Modalités de la sanction" toolbarLabel="Mise en forme — Modalités de la sanction" disabled={disabled} value={f.sanctionDetails ? disciplinaryBodyToHtml(f.sanctionDetails) : ''} onChange={(value) => update('sanctionDetails', value)} placeholder="Durée et dates de suspension, affectation proposée, délai de réponse, préavis, indemnités…" /></div>
   </fieldset>;
 }

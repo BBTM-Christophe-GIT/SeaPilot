@@ -25,11 +25,10 @@ function page(actorId = 'issuer', rows = [base], route = '/') {
   return render(<MemoryRouter initialEntries={[route]}><Routes><Route element={<><Link to="/?case=case-1&tab=letter">Ouvrir la notification de test</Link><Outlet context={{ roles: [actorId === 'reviewer' ? 'admin' : 'direction'], client: {}, previewMode: false, currentPerson: null }} /></>}><Route path="*" element={<DisciplinaryPage />} /></Route></Routes></MemoryRouter>);
 }
 async function openDocuments(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: 'Dossier et pièces' }));
+  await user.click(screen.getByRole('tab', { name: 'Pièces' }));
 }
 async function openNotification(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('tab', { name: 'Notification' }));
-  await user.click(screen.getByRole('button', { name: 'Ouvrir le courrier' }));
 }
 beforeEach(() => {
   vi.clearAllMocks();
@@ -46,6 +45,27 @@ describe('disciplinary follow-up', () => {
   const route = '/?case=case-1&tab=timeline';
   const draft = { id: 'december', kind: 'save', created_at: '2026-12-28T15:26:38Z', actor_name: 'Marie DIRECTION', detail: {} };
   const linked = { id: 'entry', kind: 'procedure', created_at: '2026-12-29T10:00:00Z', actor_name: 'Camille ADMINISTRATION', detail: { step: 'note', date: '2026-12-29', draft_id: draft.id, note: 'Rappel du dossier' } };
+  it('reopens a dismissal at Notification and keeps notes from hidden sanction steps in the history', async () => {
+    const user = userEvent.setup();
+    const last = { ...linked, detail: { step: 'sanction_ended', date: '2026-12-29', note: 'Ancienne observation' } };
+    vi.mocked(fetchCaseHistory).mockResolvedValue({ letters: [], events: [last] });
+    page('issuer', [{ ...base, data: { ...form, sanction: 'licenciement' }, last_step: [{ step: last.detail.step }] }]);
+    await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
+    const notification = screen.getByRole('tab', { name: 'Notification', selected: true });
+    notification.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Clôture', selected: true })).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Pièces', selected: true })).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Historique', selected: true })).toHaveFocus();
+    const choices = within(await screen.findByLabelText('Étape réalisée'));
+    expect(choices.queryByRole('option', { name: /^(Début|Fin) de la sanction$/ })).not.toBeInTheDocument();
+    expect(choices.getByRole('option', { name: 'Sanction notifiée' })).toBeVisible();
+    const history = screen.getByRole('list', { name: 'Historique du dossier' });
+    expect(history).toHaveTextContent(last.detail.note);
+    expect(history).not.toHaveTextContent('29/12/2026');
+  });
   it('retries a failed history refresh without submitting the step twice', async () => {
     const user = userEvent.setup();
     const done = { ...linked, detail: { step: 'closed', date: todayParis(), note: 'Suivi terminé' } };
@@ -72,13 +92,13 @@ describe('disciplinary follow-up', () => {
     page('issuer', [incomplete], '/?case=case-1&tab=letter');
     expect(await screen.findByText(/À vérifier avant envoi/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Valider le courrier|Classer dans SeaPilot/ })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Historique' }));
+    await user.click(screen.getByRole('tab', { name: 'Historique' }));
     const step = await screen.findByLabelText('Étape réalisée');
-    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveFocus());
+    expect(screen.getByRole('tab', { name: 'Historique', selected: true })).toHaveFocus();
     await user.selectOptions(step, 'summons_sent');
     await openNotification(user);
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
-    expect(mutateDisciplinaryCase).toHaveBeenCalledWith(expect.anything(), { ...incomplete, letter_drafts: {} }, 'procedure', {
+    expect(mutateDisciplinaryCase).toHaveBeenCalledWith(expect.anything(), expect.objectContaining(incomplete), 'procedure', {
       date: todayParis(), step: 'summons_sent', note: '',
     });
     expect(saveDisciplinaryCase).not.toHaveBeenCalled();
@@ -94,6 +114,8 @@ describe('disciplinary follow-up', () => {
     const note = { ...linked, detail: { step: 'note', date: todayParis(), step_id: facts.id, note: 'Complément' } };
     vi.mocked(fetchCaseHistory).mockResolvedValue({ letters: [], events: [draft, closed, facts] });
     page('reviewer', [base], route);
+    expect(await screen.findByRole('tab', { name: 'Historique', selected: true })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Historique' })).not.toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Ajouter une note à l’étape Faits constatés' }));
     expect(screen.getByLabelText('Étape réalisée')).toBeDisabled();
     const input = screen.getByRole('textbox', { name: 'Note de suivi' });
@@ -133,7 +155,7 @@ describe('disciplinary follow-up', () => {
     expect(input).toHaveFocus();
     await user.type(input, 'Relance');
     await user.click(screen.getByRole('tab', { name: 'Notification' }));
-    await user.click(screen.getByRole('button', { name: 'Historique' }));
+    await user.click(screen.getByRole('tab', { name: 'Historique' }));
     const save = screen.getByRole('button', { name: 'Enregistrer' });
     await user.click(save);
     expect(await screen.findByRole('alert')).toHaveTextContent('Suivi indisponible');
@@ -149,7 +171,7 @@ describe('disciplinary follow-up', () => {
     const user = userEvent.setup();
     page('issuer', [base], '/?case=case-1&tab=letter');
     fireEvent.change(await screen.findByLabelText('Objet'), { target: { value: 'Changement' } });
-    await user.click(screen.getByRole('button', { name: 'Historique' }));
+    await user.click(screen.getByRole('tab', { name: 'Historique' }));
     await user.selectOptions(await screen.findByLabelText('Étape réalisée'), 'facts');
     await user.type(screen.getByRole('textbox', { name: 'Note de suivi' }), 'Constat');
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
@@ -168,7 +190,7 @@ describe('disciplinary follow-up', () => {
     await user.type(await screen.findByRole('textbox', { name: 'Note de suivi' }), 'Autre saisie');
     await user.click(screen.getByRole('button', { name: /Emma DURAND/ }));
     expect(window.confirm).toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Historique' }));
+    await user.click(screen.getByRole('tab', { name: 'Historique' }));
     expect(await screen.findByRole('textbox', { name: 'Note de suivi' })).toHaveValue('');
     expect(saveDisciplinaryCase).not.toHaveBeenCalled();
   });
@@ -272,9 +294,10 @@ describe('disciplinary cases and workflow', () => {
     expect(screen.getByLabelText('Fonction de l’émetteur')).toBeDisabled();
     expect(screen.getByLabelText('Signature de l’émetteur')).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Valider le courrier' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Proposer les modifications|Enregistrer/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Proposer les modifications|Enregistrer)$/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Enregistrer l’étape' })).toBeEnabled();
     expect(saveDisciplinaryCase).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Historique' }));
+    await user.click(screen.getByRole('tab', { name: 'Historique' }));
     expect(screen.getByRole('button', { name: 'Ajouter au suivi' })).toBeEnabled();
   });
   it('keeps historically validated letters locked and procedure follow-up available', async () => {
@@ -290,7 +313,7 @@ describe('disciplinary cases and workflow', () => {
     expect(screen.getByRole('textbox', { name: 'Corps du courrier modifiable' })).toHaveAttribute('contenteditable', 'false');
     await user.click(screen.getByRole('tab', { name: 'Faits' }));
     expect(screen.getByLabelText('Adresse postale')).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Historique' }));
+    await user.click(screen.getByRole('tab', { name: 'Historique' }));
     expect(screen.getByRole('button', { name: 'Ajouter au suivi' })).toBeEnabled();
   });
   it('starts the following letter without making an earlier validated letter editable', async () => {
@@ -311,6 +334,8 @@ describe('disciplinary cases and workflow', () => {
     const view = page('issuer', [base], '/?case=case-1&tab=letter');
     expect(await screen.findByLabelText('Objet')).toHaveValue(base.letter!.subject);
     expect(screen.getByRole('tab', { name: 'Notification', selected: true })).toBeVisible();
+    expect(screen.getByLabelText('Modalités de la sanction')).toBeVisible();
+    expect(screen.getByLabelText('Note de suivi')).toBeEnabled();
     view.unmount();
     page('issuer', [{ ...base, letter: null }], '/?case=case-1&tab=letter');
     expect(await screen.findByLabelText('Adresse postale')).toHaveValue(form.address);
@@ -337,24 +362,34 @@ describe('disciplinary cases and workflow', () => {
     const user = userEvent.setup();
     page('issuer', [{ ...base, workflow_status: 'in_review' }], '/?case=case-1&tab=review');
     await screen.findByText('En préparation', { selector: '.disciplinary-status' });
-    expect(screen.getAllByRole('tab')).toHaveLength(7);
+    expect(screen.getAllByRole('tab')).toHaveLength(9);
     expect(screen.queryByRole('tab', { name: 'Relecture et partage' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Dossier et pièces', pressed: true })).toBeVisible();
-    const facts = screen.getByRole('tab', { name: 'Faits', selected: true });
-    facts.focus();
+    expect(screen.queryByRole('button', { name: 'Dossier et pièces' })).not.toBeInTheDocument();
+    const documents = screen.getByRole('tab', { name: 'Pièces', selected: true });
+    documents.focus();
+    await user.keyboard('{Home}');
+    expect(screen.getByRole('tab', { name: 'Faits', selected: true })).toHaveFocus();
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Convocation', selected: true })).toHaveFocus();
+    expect(screen.getByLabelText<HTMLInputElement>('Objet').value).toMatch(/^Convocation/);
+    await user.keyboard('{End}');
+    expect(screen.getByRole('tab', { name: 'Historique', selected: true })).toHaveFocus();
+    expect(screen.getByLabelText('Étape réalisée')).toBeVisible();
     await openNotification(user);
     expect(screen.queryByRole('button', { name: 'Valider le courrier' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Objet')).toBeEnabled();
   });
-  it('offers the summons separately and regenerates only the displayed notification after confirmation', async () => {
+  it('hides only the sanction period for a dismissal and regenerates only the displayed notification after confirmation', async () => {
     const user = userEvent.setup(); page();
     await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
     expect(screen.queryByLabelText('Courrier à préparer')).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText(/^Sanction envisagée/), 'licenciement');
+    expect(screen.getAllByRole('tab')).toHaveLength(7);
+    expect(screen.queryByRole('tab', { name: /^(Début|Fin) de sanction$/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Pièces' })).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Historique' })).toBeVisible();
     await user.click(screen.getByRole('tab', { name: 'Convocation' }));
-    expect(screen.getByRole('button', { name: 'Générer le courrier' })).toBeEnabled();
+    expect(screen.getByLabelText<HTMLInputElement>('Objet').value).toMatch(/Convocation.*licenciement/i);
     await openNotification(user);
     const regenerate = screen.getByRole('button', { name: /Régénérer le courrier.*Notification de licenciement/ });
     await user.click(regenerate);
@@ -435,6 +470,7 @@ describe('disciplinary cases and workflow', () => {
     expect(screen.queryByRole('button', { name: 'Valider le courrier' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Classer dans SeaPilot' }));
     await screen.findByText('Copie du courrier classée dans SeaPilot.');
+    expect(screen.getByRole('tab', { name: 'Pièces', selected: true })).toBeVisible();
     expect(writeDisciplinaryBlobFile).toHaveBeenCalledOnce();
     expect(registerDisciplinaryDocument).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       case_id: base.id, letter_snapshot: summons, kind: 'letter',
@@ -468,16 +504,55 @@ describe('disciplinary cases and workflow', () => {
       expect(screen.queryByAltText('Signature de l’émetteur')).not.toBeInTheDocument();
     } finally { upload.mockRestore(); }
   });
-  it('keeps the interview when a summons is chosen manually for a warning', async () => {
+  it('previews both letters without creating drafts and saves only the warning notification when requested', async () => {
+    const user = userEvent.setup();
+    page('issuer', [{ ...base, letter: null }]);
+    await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
+    await user.click(screen.getByRole('tab', { name: 'Convocation' }));
+    expect(screen.getByLabelText<HTMLInputElement>('Objet').value).toMatch(/^Convocation/);
+    expect(screen.queryByRole('button', { name: /^(Ouvrir|Générer) le courrier$/ })).not.toBeInTheDocument();
+    await openNotification(user);
+    expect(screen.queryByRole('button', { name: /^(Ouvrir|Générer) le courrier$/ })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Objet')).toHaveValue('Notification d’un avertissement');
+    expect(screen.queryByText(/Modifications non enregistrées/)).not.toBeInTheDocument();
+    expect(saveDisciplinaryCase).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(saveDisciplinaryCase).toHaveBeenCalledTimes(1);
+    const saved = vi.mocked(saveDisciplinaryCase).mock.calls[0][1];
+    expect(saved.data.optionalInterview).toBe(false);
+    expect(saved.letter).toMatchObject({ kind: 'notification', subject: 'Notification d’un avertissement' });
+    expect(saved.letter_drafts?.convocation).toBeUndefined();
+    expect(mutateDisciplinaryCase).not.toHaveBeenCalled();
+  });
+  it('keeps an edited summons when switching back to the existing warning notification', async () => {
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
+    await user.click(screen.getByRole('tab', { name: 'Convocation' }));
+    const subject = screen.getByLabelText('Objet');
+    await user.clear(subject);
+    await user.type(subject, 'Entretien au siège');
+    expect(screen.getByRole('checkbox', { name: /Entretien nécessaire ou choisi/ })).toBeChecked();
+    await openNotification(user);
+    expect(screen.getByLabelText('Objet')).toHaveValue(base.letter!.subject);
+    expect(saveDisciplinaryCase).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(saveDisciplinaryCase).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      data: expect.objectContaining({ optionalInterview: true }),
+      letter: base.letter,
+      letter_drafts: { convocation: expect.objectContaining({ subject: 'Entretien au siège' }) },
+    }));
+  });
+  it('includes the interview when an unedited summons for a warning is explicitly saved', async () => {
     const user = userEvent.setup(); page('issuer', [{ ...base, letter: null }]);
     await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
     await user.click(screen.getByRole('tab', { name: 'Convocation' }));
-    await user.click(screen.getByRole('checkbox', { name: /Entretien nécessaire ou choisi/ }));
-    await user.click(screen.getByRole('button', { name: 'Générer le courrier' }));
+    expect(screen.getByRole('checkbox', { name: /Entretien nécessaire ou choisi/ })).not.toBeChecked();
     expect(screen.getByLabelText<HTMLInputElement>('Objet').value).toMatch(/^Convocation/);
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
     expect(saveDisciplinaryCase).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       data: expect.objectContaining({ optionalInterview: true, sanction: 'avertissement' }),
+      letter: expect.objectContaining({ kind: 'convocation' }),
     }));
   });
   it('keeps the interview and notification when the sanction changes after a validated summons', async () => {
@@ -491,12 +566,14 @@ describe('disciplinary cases and workflow', () => {
     for (const outcome of ['mise_a_pied', 'avertissement']) {
       await user.click(screen.getByRole('tab', { name: 'Faits' }));
       await user.selectOptions(screen.getByLabelText(/^Sanction envisagée/), outcome);
-      await user.click(screen.getByRole('tab', { name: 'Notification' }));
-      expect(screen.getByRole('button', { name: 'Générer le courrier' })).toBeEnabled();
+      expect(screen.getAllByRole('tab')).toHaveLength(9);
+      await openNotification(user);
+      expect(screen.getByLabelText('Objet')).toBeEnabled();
     }
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
     expect(saveDisciplinaryCase).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       data: expect.objectContaining({ optionalInterview: true, sanction: 'avertissement', interviewAt: data.interviewAt }),
+      letter: expect.objectContaining({ kind: 'notification', subject: 'Notification d’un avertissement' }),
     }));
   });
   it('resumes the saved notification in its own step after a validated summons', async () => {
@@ -522,7 +599,7 @@ describe('disciplinary cases and workflow', () => {
     await user.click(await screen.findByRole('button', { name: /Luc MARTIN/ }));
     await user.click(screen.getByRole('button', { name: 'Préparer un autre courrier dans ce dossier' }));
     expect(await screen.findByRole('tab', { name: 'Notification', selected: true })).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Générer le courrier' }));
+    expect(screen.getAllByRole('tab')).toHaveLength(7);
     expect(screen.getByLabelText<HTMLInputElement>('Objet').value).toMatch(/Notification.*licenciement/i);
     await openDocuments(user);
     expect(screen.getByText(/Convocation.*licenciement/i, { selector: 'summary' })).toBeInTheDocument();
@@ -542,7 +619,7 @@ describe('emitter picker in the letter', () => {
     await user.selectOptions(picker, 'reviewer');
     await user.click(screen.getByRole('button', { name: 'Confirmer le changement' }));
     await waitFor(() => expect(picker).toHaveDisplayValue('Camille ADMINISTRATION'));
-    expect(mutateDisciplinaryCase).toHaveBeenCalledWith(expect.anything(), { ...base, letter_drafts: {} }, 'issuer', { issuer_id: 'reviewer' });
+    expect(mutateDisciplinaryCase).toHaveBeenCalledWith(expect.anything(), expect.objectContaining(base), 'issuer', { issuer_id: 'reviewer' });
     expect(screen.getByLabelText('Fonction de l’émetteur')).toHaveValue('Administration');
     expect(screen.queryByRole('img', { name: 'Signature de l’émetteur' })).not.toBeInTheDocument();
     expect(saveDisciplinaryCase).not.toHaveBeenCalled();
@@ -560,12 +637,14 @@ describe('emitter picker in the letter', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Nouveau dossier' })).toBeEnabled());
     await user.click(screen.getByRole('button', { name: 'Nouveau dossier' }));
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Luc MARTIN/ }));
-    await user.click(screen.getByRole('tab', { name: 'Notification' }));
-    await user.click(screen.getByRole('button', { name: 'Générer le courrier' }));
+    await openNotification(user);
+    fireEvent.change(screen.getByLabelText('Objet'), { target: { value: 'Premier courrier' } });
     await user.selectOptions(screen.getByLabelText('Prénom et NOM de l’émetteur'), 'reviewer');
     await user.click(screen.getByRole('button', { name: 'Confirmer le changement' }));
     await waitFor(() => expect(mutateDisciplinaryCase).toHaveBeenCalled());
-    expect(saveDisciplinaryCase).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ updated_at: '', issuer_id: 'issuer', letter: expect.objectContaining({ emitterName: 'Marie DIRECTION' }) }));
+    expect(saveDisciplinaryCase).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      updated_at: '', issuer_id: 'issuer', letter: expect.objectContaining({ emitterName: 'Marie DIRECTION', subject: 'Premier courrier' }),
+    }));
     expect(screen.getByLabelText('Prénom et NOM de l’émetteur')).toHaveDisplayValue('Camille ADMINISTRATION');
   });
   it('allows an administrator to reassign a draft before a letter exists', async () => {
