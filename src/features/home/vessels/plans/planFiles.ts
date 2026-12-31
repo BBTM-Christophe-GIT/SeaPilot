@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { downloadBlob } from '../../../../lib/elementPng';
-import { inferredDocumentMimeType } from '../../../documents/documentBlobStorage';
+import { blobBase64, connectLocalDrive, localDriveRequest, supportsLocalDriveVersion } from '../../../documents/localDriveLauncher';
 import { defaultPlanName, FLEET_CAPACITY_PLAN_ACCEPT, FLEET_CAPACITY_PLAN_MAX_BYTES } from '../../../fleet/fleetCapacityPlanQueries';
 
 const bucket = 'vessel-plan-files';
@@ -31,55 +31,63 @@ function fileExtension(name: string) {
   return suffix;
 }
 
-export async function uploadVesselPlan(client: SupabaseClient, vesselId: number, file: File, category: string): Promise<string> {
+interface DriveReceipt { drive_file_id: string; path: string; bytes: number; sha256: string }
+
+export async function stageVesselPlan(client: SupabaseClient, vesselId: number, file: File, category: string) {
   const name = file.name.trim();
   const suffix = fileExtension(name);
+  if (!Number.isSafeInteger(vesselId) || vesselId < 1) throw fileError(name, 'Navire invalide.');
   if (!file.size) throw fileError(name, 'Le fichier est vide.');
   if (file.size > FLEET_CAPACITY_PLAN_MAX_BYTES) throw fileError(name, 'Le fichier dépasse la limite de 25 Mo.');
-  const group = category.trim() || 'Sans catégorie';
-  if ([...group].length > 120 || /\p{Cc}/u.test(group)) {
-    throw fileError(name, 'Choisissez une catégorie valide de 120 caractères maximum.');
+  if (!category || [...category].length > 120 || /[<>:"/\\|?*]|\p{Cc}|\.$/u.test(category)) {
+    throw fileError(name, 'Choisissez une catégorie valide de 120 caractères maximum, sans caractère réservé à Windows.');
   }
-  const path = vesselId + '/' + crypto.randomUUID() + suffix;
-  if (!validPlanPath(path, vesselId)) throw fileError(name, 'Navire invalide.');
-  const storage = client.storage.from(bucket);
-  const contentType = inferredDocumentMimeType(name);
-  try {
-    const { error } = await storage.upload(path, file.slice(0, file.size, contentType), { contentType, upsert: false });
-    if (error) throw error;
-  } catch {
-    throw fileError(name, 'Impossible d’envoyer le plan. Vérifiez vos droits et réessayez.');
+  const session = await connectLocalDrive();
+  if (!supportsLocalDriveVersion(session.version, '2.9.0')) {
+    throw fileError(name, 'Installez le lanceur Windows 2.9 depuis Administration → Documents et Google Drive.');
   }
-
-  // The RPC is idempotent for a given storage object. Retry a lost response once, never the upload.
-  const args = { p_vessel_id: vesselId, p_storage_path: path, p_file_name: name, p_title: defaultPlanName(name), p_category: group };
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const { data, error, status } = await client.rpc('add_vessel_plan', args);
-      if (!error) {
-        if (typeof data === 'string' && /^pl_[0-9a-f]{32,64}$/.test(data)) return data;
-        break;
-      }
-      if ((status >= 400 && status < 500) || /^[0-9A-Z]{5}$/.test(error.code)) {
-        // A previous attempt could have committed. Only clean up a definite first rejection.
-        if (!attempt) await storage.remove([path]).catch(() => undefined);
-        break;
-      }
-    } catch {
-      // The server may have received the request even when its response was lost.
-    }
+  const [base64, digest] = await Promise.all([
+    blobBase64(file), file.arrayBuffer().then(buffer => crypto.subtle.digest('SHA-256', buffer)),
+  ]);
+  const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  const receipt = await localDriveRequest<DriveReceipt>(client, session, {
+    action: 'write', module: 'technicalDocuments', vesselId, category, fileName: name, base64,
+  });
+  const parts = receipt.path?.split('/');
+  if (!parts || parts.length !== 3 || parts[1] !== category || !parts[2].endsWith(suffix)
+    || receipt.bytes !== file.size || receipt.sha256 !== hash || !/^[a-zA-Z0-9_-]{10,256}$/.test(receipt.drive_file_id)
+    || /^local/i.test(receipt.drive_file_id)) {
+    throw fileError(name, 'La copie Google Drive n’a pas pu être vérifiée. Contrôlez la synchronisation.');
   }
-  throw fileError(name, 'Enregistrement non confirmé. Actualisez la liste avant de réessayer.');
+  return { ...receipt, name };
 }
 
+export async function uploadVesselPlan(client: SupabaseClient, vesselId: number, file: File, category: string, title?: string) {
+  const group = category.trim() || 'Sans catégorie';
+  const receipt = await stageVesselPlan(client, vesselId, file, group);
+  const { data, error } = await client.rpc('change_technical_document', {
+    p_vessel_id: vesselId, p_plan_key: null, p_expected: null, p_target: vesselId,
+    p_file: receipt, p_title: title?.trim() || defaultPlanName(receipt.name), p_category: group,
+  });
+  if (error || typeof data !== 'string' || !/^pl_[a-f0-9]{32,64}$/.test(data)) {
+    throw fileError(receipt.name, 'Copie sur Drive effectuée. Enregistrement non confirmé, actualisez la liste avant de réessayer.');
+  }
+  return data;
+}
+
+// Legacy files remain readable until their migration to Drive has been verified.
 export async function downloadVesselPlan(client: SupabaseClient, vesselId: number, path: string, name: string): Promise<void> {
+  downloadBlob(await readVesselPlan(client, vesselId, path, name), name);
+}
+
+export async function readVesselPlan(client: SupabaseClient, vesselId: number, path: string, name: string) {
   if (!validPlanPath(path, vesselId) || !path.endsWith(fileExtension(name))) {
     throw fileError(name, 'Référence du plan invalide.');
   }
   try {
     const { data, error } = await client.storage.from(bucket).download(path);
     if (error || !data?.size || data.size > FLEET_CAPACITY_PLAN_MAX_BYTES) throw new Error();
-    downloadBlob(data, name);
+    return data;
   } catch {
     throw fileError(name, 'Impossible de télécharger le plan. Vérifiez vos droits et réessayez.');
   }

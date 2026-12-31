@@ -421,3 +421,8 @@ html:root .app-shell .content-area {
     transition: none;
   }
 }
+
+html:root .sidebar-navigation .navigation-family-links a[href="/modules/technicalDocuments"] .navigation-link-label {
+  white-space: normal;
+  line-height: 1.35;
+}

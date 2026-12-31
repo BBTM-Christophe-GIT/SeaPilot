@@ -118,12 +118,17 @@ it('affiche toutes les catégories même si la première contient plus de 40 pla
 it('ajoute au premier dépôt les fichiers valides sous une nouvelle catégorie et signale les refus', async () => {
   const { client, rpc } = fixture();
   const user = userEvent.setup();
-  const storage = { upload: vi.fn().mockResolvedValue({ error: null }) };
-  const from = vi.fn().mockReturnValue(storage);
-  Object.assign(client, { storage: { from } });
+  const bridge = await import('../../../documents/localDriveLauncher');
+  const drive = vi.spyOn(bridge, 'localDriveRequest').mockResolvedValue({
+    drive_file_id: 'new_drive_12345', path: 'GOURY/Ponts/Pont A - abcdef123456.pdf', bytes: 8, sha256: '00'.repeat(32),
+  });
+  const session = vi.spyOn(bridge, 'connectLocalDrive').mockResolvedValue({ version: '2.9.0', url: '', expiresAt: 0 });
+  vi.stubGlobal('crypto', { subtle: { digest: vi.fn().mockResolvedValue(new Uint8Array(32)) } });
+  const firstFile = new File(['%PDF-1.6'], 'Pont A.pdf', { type: 'application/pdf' });
+  Object.defineProperty(firstFile, 'arrayBuffer', { value: () => Promise.resolve(new ArrayBuffer(8)) });
   const key = 'pl_' + 'a'.repeat(32);
   const plan = { ...power, plan_key: key, title: 'Pont A', file_name: 'Pont A.pdf', category: 'Ponts',
-    drive_file_id: null, storage_path: '7/12345678-1234-1234-1234-123456789012.pdf' };
+    drive_file_id: 'new_drive_12345' };
   rpc.mockResolvedValueOnce({ data: { ...catalogue().data, plans: [] } })
     .mockResolvedValueOnce({ data: key, error: null })
     .mockResolvedValueOnce({ data: { ...catalogue().data, plans: [plan] } });
@@ -134,20 +139,21 @@ it('ajoute au premier dépôt les fichiers valides sous une nouvelle catégorie 
   await user.selectOptions(screen.getByLabelText('Catégorie à l’ajout'), '');
   await user.type(screen.getByLabelText('Nom de la catégorie'), ' Ponts ');
   await user.upload(screen.getByLabelText('Fichiers à ajouter'), [
-    new File(['%PDF-1.6'], 'Pont A.pdf', { type: 'application/pdf' }),
+    firstFile,
     new File([], 'Invalide.pdf', { type: 'application/pdf' }),
   ]);
   await user.click(screen.getByRole('button', { name: 'Ajouter 2 plans' }));
   expect(await screen.findByText('1 plan ajouté dans « Ponts ».')).toBeVisible();
   expect(screen.getByRole('alert')).toHaveTextContent('Invalide.pdf');
-  expect(rpc).toHaveBeenCalledWith('add_vessel_plan', expect.objectContaining({
-    p_vessel_id: 7, p_category: 'Ponts', p_title: 'Pont A', p_file_name: 'Pont A.pdf',
+  expect(rpc).toHaveBeenCalledWith('change_technical_document', expect.objectContaining({
+    p_vessel_id: 7, p_category: 'Ponts', p_title: 'Pont A', p_file: expect.objectContaining({ name: 'Pont A.pdf' }),
   }));
-  expect(from).toHaveBeenCalledWith('vessel-plan-files');
-  expect(storage.upload).toHaveBeenCalledTimes(1);
+  expect(drive).toHaveBeenCalledTimes(1);
+  drive.mockRestore();
+  session.mockRestore();
+  vi.unstubAllGlobals();
   const branch = within(screen.getByRole('list', { name: 'Ponts' }));
-  expect(branch.getByRole('button', { name: 'Télécharger Pont A' })).toBeVisible();
-  expect(branch.queryByRole('link')).toBeNull();
+  expect(branch.getByRole('link', { name: 'Pont A' })).toHaveAttribute('href', 'https://drive.google.com/file/d/new_drive_12345/view');
   await user.click(screen.getByRole('button', { name: 'Filtres des plans' }));
   await user.selectOptions(screen.getByLabelText('Élément du navire'), 'machinery:Moteur principal');
   expect(screen.getByRole('button', { name: 'Affecter Pont A' })).toBeEnabled();

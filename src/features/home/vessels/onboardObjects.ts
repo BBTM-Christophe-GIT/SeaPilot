@@ -3,7 +3,7 @@ import { fleetCatalogName } from '../../fleet/fleetDisplay';
 import { planPoint, type ShipHit, type ShipModel } from '../../workPermits/vesselPlans';
 import { crewFigures } from './crew/crewFigures';
 import type { HomeVessel } from './crew/roster';
-import { equipmentSection } from './equipment/equipmentModel';
+import { indexShipParts } from './plans/planElements';
 import { hasCabinet, type Layer } from './vesselActivity';
 
 // Symbolic workstations, in the plans' own reference frames (metres from
@@ -38,15 +38,7 @@ export function buildOnboardObjects(model: ShipModel, vessel: HomeVessel, availa
     bridge: ['main',7.9,0], aft: [['main',3,.4],['main',4,.4]], engine: ['main',4.6,.6],
     desk: ['main',9.7,.4], locker: ['main',3.3,-1], scale: .75,
   };
-  const modelNames = new Map<string, string>();
-  const modelParts = new Map<string, Set<string>>();
-  ship.traverse(node => {
-    const part = node.userData.part;
-    if (!part?.name || !part.deck) return;
-    if (!modelParts.has(part.name)) modelParts.set(part.name, new Set());
-    modelParts.get(part.name)!.add(part.deck);
-    if (equipmentSection(part.name) && !modelNames.has(part.name)) modelNames.set(part.name, part.deck);
-  });
+  const { modelNames, modelParts } = indexShipParts(ship);
   const scale = layout.scale;
   const geometry = new T.BoxGeometry();
   const materials = new Map<number, T.MeshStandardMaterial>();

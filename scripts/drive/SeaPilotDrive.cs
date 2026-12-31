@@ -13,6 +13,9 @@ using Microsoft.Win32.SafeHandles;
 public static class SeaPilotDrive
 {
     public const string DefaultRoot = @"G:\Mon Drive\SeaPilot";
+    // This shared directory must already be synchronized. Unlike a conventional
+    // module folder, a newly created namesake would have the wrong Drive ID.
+    public const string TechnicalDirectory = "Plan et documentation technique";
     const string SettingsKey = @"Software\SeaPilot\Drive";
     // Known legacy routes. New modules use root/open and need no launcher update.
     public static readonly Dictionary<string, string> ModuleFolders = new Dictionary<string, string> {
@@ -166,6 +169,38 @@ public static class SeaPilotDrive
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security,
         uint creation, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool ReadFile(SafeFileHandle file, byte[] bytes, uint count, out uint read, IntPtr overlapped);
+
+    // Google Drive for desktop exposes the server ID through a read-only
+    // alternate stream. .NET Framework rejects paths containing this colon.
+    public static string SyncedDriveId(string path)
+    {
+        using (var handle = CreateFile(path + ":user.drive.id", 0x80000000, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero))
+        {
+            if (handle.IsInvalid) return null;
+            byte[] buffer = new byte[257];
+            uint read;
+            if (!ReadFile(handle, buffer, (uint)buffer.Length, out read, IntPtr.Zero) || read < 10 || read > 256) return null;
+            string id = Encoding.ASCII.GetString(buffer, 0, (int)read);
+            return IsDriveId(id) ? id : null;
+        }
+    }
+
+    public static bool IsDriveId(string id)
+    {
+        return id != null && !id.StartsWith("local", StringComparison.OrdinalIgnoreCase)
+            && Regex.IsMatch(id, @"\A[A-Za-z0-9_-]{10,256}\z");
+    }
+
+    public static void CheckExactPath(string root, string relative)
+    {
+        ValidateParts(relative);
+        string suffix = relative.Replace('/', '\\');
+        if (!String.Equals(FinalPath(Path.Combine(root, suffix)), FinalPath(root) + "\\" + suffix, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Le chemin ne correspond pas au dossier autorise.");
+    }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern uint GetFinalPathNameByHandle(SafeFileHandle handle, StringBuilder path, uint size, uint flags);

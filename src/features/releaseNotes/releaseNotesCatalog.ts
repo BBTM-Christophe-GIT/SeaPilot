@@ -187,6 +187,17 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
       'Sur la maquette, faites un clic droit à l’endroit concerné pour saisir un permis de travail ou déclarer un accident, un quasi-accident ou une situation dangereuse. Les actions disponibles dépendent de vos droits.',
     ],
   },
+  {
+    id: '3.181.0-qhse-technical-documents',
+    version: '3.181.0',
+    publishedOn: '2026-12-31',
+    title: 'Vos plans et manuels accessibles depuis QHSE',
+    changes: [
+      'Ouvrez « Plans & Documentation Technique » dans QHSE. Dépliez le navire, puis la catégorie pour retrouver un document. Recherchez son nom, sa référence ou un équipement. À l’ajout ou à la modification, choisissez une catégorie proposée ou créez la vôtre.',
+      'Le catalogue est commun avec SeaPilot - beta. Les copies des plans et manuels issus de SharePoint et de Workspace sont réunies dans Google Drive, sous SeaPilot / Plan et documentation technique.',
+      'Administration, Direction et Armement peuvent ajouter, renommer, remplacer, déplacer ou supprimer un document sans saisir de date de péremption. Avec « Affecter », ils le relient aux équipements du navire. Pour déposer un fichier, installez le lanceur Windows 2.9 depuis Administration → Documents et Google Drive.',
+    ],
+  },
 ];
 
 export function chronologicalNotes(notes: readonly ReleaseNote[]): ReleaseNote[] {

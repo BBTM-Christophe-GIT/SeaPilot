@@ -93,6 +93,13 @@ export const APP_MODULES: AppModule[] = [
     allowedRoles: ALL_ROLES,
   },
   {
+    key: 'technicalDocuments',
+    label: 'Plans & Documentation Technique',
+    family: 'QHSE',
+    navigationKind: 'submenu',
+    allowedRoles: ALL_ROLES,
+  },
+  {
     key: 'procedures',
     label: 'Procédures QHSE',
     family: 'QHSE',
@@ -206,13 +213,6 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'marad',
     label: 'Marad',
-    family: 'Maintenance',
-    navigationKind: 'submenu',
-    allowedRoles: ALL_ROLES,
-  },
-  {
-    key: 'technicalDocuments',
-    label: 'Documents Techniques',
     family: 'Maintenance',
     navigationKind: 'submenu',
     allowedRoles: ALL_ROLES,

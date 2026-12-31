@@ -1,3 +1,4 @@
+import type { Group } from 'three';
 import type { LsaObject } from '../../../lsa/lsaEquipment';
 import { lsaModels } from '../../../lsa/lsaModels';
 import type { Deck, ShipHit } from '../../../workPermits/vesselPlans';
@@ -24,6 +25,21 @@ export function tankElement(tank: Pick<VesselTankStatus, 'key' | 'name'>): PlanE
 }
 
 type ModelParts = Map<string, Set<string>>;
+type PlanTank = Pick<VesselTankStatus, 'key' | 'name' | 'capacityLiters' | 'sectionName'>;
+
+// Index the ship before any crew figures, register shortcuts or other overlays.
+export function indexShipParts(ship: Group) {
+  const modelNames = new Map<string, string>();
+  const modelParts: ModelParts = new Map();
+  ship.traverse(node => {
+    const part = node.userData.part;
+    if (!part?.name || !part.deck) return;
+    if (!modelParts.has(part.name)) modelParts.set(part.name, new Set());
+    modelParts.get(part.name)!.add(part.deck);
+    if (equipmentSection(part.name) && !modelNames.has(part.name)) modelNames.set(part.name, part.deck);
+  });
+  return { modelNames, modelParts };
+}
 
 // A cutaway can report the intersected deck instead of the mesh's own deck.
 // Only disambiguate a repeated name when the deck is known.
@@ -38,7 +54,7 @@ export function partElement(hit: Pick<ShipHit, 'key' | 'name'>, parts: ModelPart
 
 // Use the very same identifiers as a direct selection. A tank with a confirmed
 // inventory plate is a single object, never a second generic assignment target.
-export function planElements(vessel: string, parts: ModelParts, decks: Deck[], tanks: readonly VesselTankStatus[],
+export function planElements(vessel: string, parts: ModelParts, decks: Deck[], tanks: readonly PlanTank[],
   safety: readonly LsaObject[]) {
   const elements = new Map<string, PlanElement>();
   const add = (value: PlanElement) => elements.set(elementId(value), value);

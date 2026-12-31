@@ -14,7 +14,7 @@ using System.Web.Script.Serialization;
 // No remote listener, startup service, saved login token, or arbitrary file reads.
 public static class SeaPilotDriveBridge
 {
-    public const string Version = "2.8.0";
+    public const string Version = "2.9.0";
     public const int ConnectionPortCount = 16;
     const int MaxBody = 72 * 1024 * 1024;
     const string Api = "https://szlvyrrmvdvhzixilymh.supabase.co";
@@ -94,6 +94,10 @@ public static class SeaPilotDriveBridge
         if (slash < 0) throw new ArgumentException("Dossier du collaborateur manquant.");
         string parent = EnsureDirectory(root, relative.Substring(0, slash));
         string path = Path.Combine(parent, relative.Substring(slash + 1));
+        WriteNewFile(path, bytes);
+    }
+    static void WriteNewFile(string path, byte[] bytes)
+    {
         // CreateNew refuses overwrites, including files edited in Office and existing links.
         using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
         {
@@ -157,6 +161,7 @@ public static class SeaPilotDriveBridge
         if (String.IsNullOrEmpty(module)) module = "disciplinary";
         if (module == "chemicals") return ExecuteChemical(baseRoot, data, remote);
         if (module == "projects") return ExecuteProject(baseRoot, data, remote);
+        if (module == "technicalDocuments") return ExecuteTechnical(baseRoot, data, remote, SeaPilotDrive.SyncedDriveId, 50000);
         if (module == "humanResources") return ExecuteHr(baseRoot, data, remote);
         if (module == "procedures") return SeaPilotProcedureFiles.Execute(baseRoot, data, remote, SeaPilotProcedureFiles.ExportPdf, documentPath => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(documentPath) { UseShellExecute = true }));
         if (action == "publish" || action == "open") throw new UnauthorizedAccessException("Action non autorisee pour ce module.");
@@ -333,6 +338,96 @@ public static class SeaPilotDriveBridge
         using (var sha = SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
         if (action == "read" && hash != Text(scope, "sha256")) throw new IOException("Le document projet a change. Ajoutez sa nouvelle version dans SeaPilot.");
         return new { path = path, bytes = bytes.Length, sha256 = hash, base64 = action == "read" ? Convert.ToBase64String(bytes) : null };
+    }
+
+    static string TechnicalFileName(string name, int available)
+    {
+        SeaPilotDrive.ValidateParts(name);
+        if (name.Contains("/") || !Regex.IsMatch(name, @"\.(pdf|png|jpe?g|webp)\z", RegexOptions.IgnoreCase))
+            throw new ArgumentException("Choisissez un fichier PDF, PNG, JPEG ou WebP.");
+        string suffix = " - " + Guid.NewGuid().ToString("N").Substring(0, 12) + Path.GetExtension(name).ToLowerInvariant();
+        string title = Path.GetFileNameWithoutExtension(name).Trim();
+        int limit = Math.Min(255, available) - suffix.Length;
+        if (limit < 1) throw new ArgumentException("Chemin trop long. Raccourcissez la categorie.");
+        if (title.Length > limit) title = title.Substring(0, Char.IsHighSurrogate(title[limit - 1]) ? limit - 1 : limit);
+        title = title.TrimEnd('.', ' ');
+        if (title.Length == 0) throw new ArgumentException("Indiquez un nom de fichier.");
+        return title + suffix;
+    }
+
+    static void VerifyTechnicalFile(string fileName, int size, string hash)
+    {
+        using (var file = new FileStream(fileName, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var sha = SHA256.Create())
+        {
+            if (file.Length != size || BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "").ToLowerInvariant() != hash)
+                throw new IOException("La copie du document technique ne correspond pas au fichier envoye.");
+        }
+    }
+
+    // The local client never chooses a Drive path. The RPC grants this account
+    // one vessel/category and identifies the existing shared Google directory.
+    public static object ExecuteTechnical(string baseRoot, Dictionary<string, object> data,
+        Func<string, string, object> remote, Func<string, string> driveId, int waitMilliseconds)
+    {
+        long vessel;
+        string category = Text(data, "category").Trim();
+        if (Text(data, "module") != "technicalDocuments" || Text(data, "action") != "write" || data.ContainsKey("path")
+            || !Int64.TryParse(Text(data, "vesselId"), NumberStyles.None, CultureInfo.InvariantCulture, out vessel) || vessel <= 0
+            || category.Length == 0 || category.Length > 120 || Regex.IsMatch(category, @"\p{Cc}"))
+            throw new ArgumentException("Demande de classement technique invalide.");
+        var scope = remote("rpc/technical_document_drive_scope", Json().Serialize(new { p_vessel_id = vessel, p_category = category })) as Dictionary<string, object>;
+        if (scope == null || Text(scope, "directory") != SeaPilotDrive.TechnicalDirectory || !SeaPilotDrive.IsDriveId(Text(scope, "root_id")))
+            throw new UnauthorizedAccessException("Acces au dossier technique refuse.");
+        string folder = Text(scope, "folder");
+        SeaPilotDrive.ValidateParts(folder);
+        string[] parts = folder.Split('/');
+        if (parts.Length != 2 || parts[0] != parts[0].Trim() || parts[1] != category)
+            throw new ArgumentException("Le dossier doit identifier le navire et la categorie.");
+
+        string root = Path.Combine(baseRoot, SeaPilotDrive.TechnicalDirectory);
+        string rootId = Text(scope, "root_id");
+        string name = TechnicalFileName(Text(data, "fileName"), 259 - root.Length - folder.Length - 2);
+        string relative = folder + "/" + name;
+        SeaPilotDrive.ValidateParts(relative);
+        const int limit = 25 * 1024 * 1024;
+        string encoded = Text(data, "base64");
+        if (encoded.Length > (limit + 2) / 3 * 4) throw new ArgumentException("Fichier trop volumineux. Maximum 25 Mo.");
+        byte[] bytes = Convert.FromBase64String(encoded);
+        if (bytes.Length == 0 || bytes.Length > limit) throw new ArgumentException("Le fichier doit peser entre 1 octet et 25 Mo.");
+        if (!Directory.Exists(root)) throw new IOException("Synchronisez le dossier partage Plan et documentation technique dans SeaPilot.");
+        SeaPilotDrive.CheckExactPath(baseRoot, SeaPilotDrive.TechnicalDirectory);
+        if (driveId(root) != rootId)
+            throw new IOException("Dossier technique Drive non reconnu. Verifiez le compte Google et la synchronisation du dossier partage.");
+        // Check the physical vessel folder before creating anything below it.
+        string parent = root;
+        foreach (string part in parts)
+        {
+            string child = EnsureDirectory(parent, part);
+            SeaPilotDrive.CheckExactPath(parent, part);
+            parent = child;
+        }
+        string path = Path.Combine(parent, name);
+        string hash = SeaPilotProcedureFiles.Hash(bytes);
+        WriteNewFile(path, bytes);
+        SeaPilotDrive.CheckExactPath(root, relative);
+        VerifyTechnicalFile(path, bytes.Length, hash);
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        int timeout = Math.Min(50000, waitMilliseconds);
+        while (true)
+        {
+            string id = driveId(path);
+            if (SeaPilotDrive.IsDriveId(id) && id != rootId)
+            {
+                SeaPilotDrive.CheckExactPath(root, relative);
+                VerifyTechnicalFile(path, bytes.Length, hash);
+                if (driveId(root) != rootId) throw new IOException("Le dossier technique Drive a change.");
+                return new { drive_file_id = id, bytes = bytes.Length, sha256 = hash, path = relative };
+            }
+            long remaining = timeout - timer.ElapsedMilliseconds;
+            if (remaining <= 0) throw new IOException("Fichier copie, mais la synchronisation Drive reste a confirmer. Verifiez le dossier avant de reessayer. " + relative);
+            Thread.Sleep((int)Math.Min(500, remaining));
+        }
     }
 
     static string ReadHeaders(NetworkStream stream)

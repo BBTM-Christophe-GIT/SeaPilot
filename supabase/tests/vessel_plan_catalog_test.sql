@@ -106,6 +106,15 @@ begin
   assert not has_function_privilege('authenticated','private.lock_vessel_plan(bigint,text)','execute');
   assert not has_function_privilege('anon','public.add_vessel_plan(bigint,text,text,text,text)','execute');
   assert not has_function_privilege('anon','private.add_vessel_plan(bigint,text,text,text,text)','execute');
+  assert not has_function_privilege('authenticated','private.technical_document_company()','execute');
+  foreach role_name in array array['anon','service_role'] loop
+    assert not has_function_privilege(role_name,'public.technical_document_library()','execute');
+    assert not has_function_privilege(role_name,'private.technical_document_library()','execute');
+    assert not has_function_privilege(role_name,
+      'public.change_technical_document(bigint,text,uuid,bigint,text,text,jsonb)','execute');
+    assert not has_function_privilege(role_name,
+      'private.change_technical_document(bigint,text,uuid,bigint,text,text,jsonb)','execute');
+  end loop;
   assert exists(select 1 from storage.buckets where id = files and not public and file_size_limit = 26214400
     and allowed_mime_types = array['application/pdf','image/jpeg','image/png','image/webp']);
   path := vessel || '/' || gen_random_uuid() || '.pdf';
@@ -322,16 +331,169 @@ begin
   assert public.add_vessel_plan(vessel,pending,'Autre.png','Autre','Pont') like 'pl_%';
   execute 'reset role';
 
+  -- The QHSE library and the 3D catalogue share rows and assignment history.
+  declare
+    manual text := 'pl_' || repeat('e',32);
+    url constant text := 'https://example.sharepoint.com/sites/QHSE/Manuels/Grue%20T1.pdf';
+    library jsonb;
+    document jsonb;
+    token uuid;
+    old_token uuid;
+    moved text;
+    replaced text;
+    transferred text;
+    receipt jsonb := jsonb_build_object('drive_file_id','technical_1234','sha256',repeat('f',64),'name','V2.pdf',
+      'path','PLANS FUTURE/Pont/V2 - abc123def456.pdf','bytes',4096);
+  begin
+    insert into private.vessel_plan_catalog(company_id,vessel_id,plan_key,title,category,source_url,file_name,drive_file_id)
+      values(company,vessel,manual,'Grue','Manuels',url,'Grue T1.pdf','manual_drive_123') returning edit_token into token;
+    execute 'set local role authenticated';
+    foreach actor in array array[admin_id,director,officer,captain,sailor] loop
+      perform set_config('request.jwt.claim.sub',actor::text,true);
+      library := public.technical_document_library();
+      assert not library @> jsonb_build_array(jsonb_build_object('id',other_ship));
+      assert (library @> jsonb_build_array(jsonb_build_object('id',future_ship))) = (actor in (admin_id,director,officer));
+      select ship into strict data from jsonb_array_elements(library) ship where (ship->>'id')::bigint = vessel;
+      assert data->>'name' = 'GOURY' and data @> public.list_vessel_plans(vessel);
+      assert (data->>'can_manage')::boolean = (actor in (admin_id,director,officer));
+      select p into strict document from jsonb_array_elements(data->'plans') p where p->>'plan_key' = manual;
+      assert document->>'drive_file_id' = 'manual_drive_123'
+        and (document->>'edit_token')::uuid = token;
+      if actor in (captain,sailor) then
+        begin
+          perform public.technical_document_drive_scope(vessel,'Pont');
+          raise exception 'Crew obtained a write scope';
+        exception when insufficient_privilege then null; end;
+        assert jsonb_array_length(library) = 1 and document->>'source_url' is null;
+        begin
+          perform public.change_technical_document(vessel,manual,token,vessel,'Grue','Pont',null);
+          raise exception 'Crew renamed a manual';
+        exception when insufficient_privilege then null; end;
+        begin
+          perform public.change_technical_document(vessel,manual,token,null,null,null,null);
+          raise exception 'Crew deleted a manual';
+        exception when insufficient_privilege then null; end;
+      end if;
+    end loop;
+
+    perform set_config('request.jwt.claim.sub',officer::text,true);
+    select p into strict document from jsonb_array_elements(public.list_vessel_plans(vessel)->'plans') p
+      where p->>'plan_key' = plan_a;
+    begin
+      perform public.change_technical_document(vessel,plan_a,(document->>'edit_token')::uuid,
+        future_ship,'Pompe','Machines',null);
+      raise exception 'Moved a duplicate Drive file to a vessel that already has it';
+    exception when unique_violation then null; end;
+    begin
+      perform public.change_technical_document(other_ship,plan_a,token,vessel,'Pompe','Machines',null);
+      raise exception 'Another tenant’s document could be moved';
+    exception when insufficient_privilege then null; end;
+    assert public.set_vessel_plan_assignment(vessel,manual,'machinery',gear_id,'Grue',true);
+    old_token := token;
+    assert public.change_technical_document(vessel,manual,token,vessel,'Grue T1','Levage',null) = manual;
+    select p into strict document from jsonb_array_elements(public.list_vessel_plans(vessel)->'plans') p
+      where p->>'plan_key' = manual;
+    token := (document->>'edit_token')::uuid;
+    assert token <> old_token and document->>'title' = 'Grue T1' and document->>'category' = 'Levage'
+      and document->>'drive_file_id' = 'manual_drive_123';
+    perform set_config('request.jwt.claim.sub',director::text,true);
+    begin
+      perform public.change_technical_document(vessel,manual,old_token,null,null,null,null);
+      raise exception 'Stale editor deleted a renamed manual';
+    exception when serialization_failure then null; end;
+    begin
+      perform public.change_technical_document(vessel,manual,token,other_ship,'Grue','Pont',null);
+      raise exception 'Moved document to another tenant';
+    exception when insufficient_privilege then null; end;
+    begin
+      perform public.change_technical_document(vessel,manual,token,null,'Grue',null,null);
+      raise exception 'Partial deletion request was accepted';
+    exception when invalid_parameter_value then null; end;
+    assert public.list_vessel_plans(vessel)->'assignments' @>
+      jsonb_build_array(jsonb_build_object('plan_key',manual,'element_key',gear_id));
+    moved := public.change_technical_document(vessel,manual,token,future_ship,'Grue','Pont',null);
+    data := public.list_vessel_plans(future_ship);
+    assert moved <> manual and data->'assignments' = '[]'::jsonb;
+    select p into strict document from jsonb_array_elements(data->'plans') p where p->>'plan_key' = moved;
+    assert document->>'drive_file_id' = 'manual_drive_123' and document->>'file_name' = 'Grue T1.pdf';
+    assert strpos(public.list_vessel_plans(vessel)::text,manual) = 0;
+
+    -- A replacement keeps all active links on the same vessel, including
+    -- schematics. It must not attach links to an already registered upload.
+    token := (document->>'edit_token')::uuid;
+    assert public.set_vessel_plan_assignment(future_ship,moved,'machinery','Pompe','Pompe',true);
+    schematic := public.create_vessel_plan_schematic(future_ship,moved,'Pompe de pont','pump');
+    assert public.technical_document_drive_scope(future_ship,'Pont')->>'folder' = 'PLANS FUTURE/Pont';
+    begin
+      perform public.technical_document_drive_scope(future_ship,'../Autre');
+      raise exception 'Accepted unsafe folder';
+    exception when invalid_parameter_value then null; end;
+    begin
+      perform public.change_technical_document(future_ship,moved,token,future_ship,'Grue','Pont',receipt || '{"drive_file_id":"manual_drive_123"}');
+      raise exception 'Replacement reused an existing document';
+    exception when unique_violation then null; end;
+    begin
+      perform public.change_technical_document(future_ship,moved,token,future_ship,'Grue','Pont',receipt || '{"path":"GOURY/Pont/test.pdf"}');
+      raise exception 'Replacement used another vessel folder';
+    exception when invalid_parameter_value then null; end;
+    begin
+      perform public.change_technical_document(future_ship,null,null,future_ship,'Grue','Pont',receipt || '{"bytes":26214401}');
+      raise exception 'Oversized file accepted';
+    exception when invalid_parameter_value then null; end;
+    assert public.change_technical_document(future_ship,null,null,future_ship,'Grue','Pont',
+      receipt || '{"drive_file_id":"another_file_1234","path":"PLANS FUTURE/Pont/V1 - 123456abcdef.pdf"}') like 'pl_%';
+    replaced := public.change_technical_document(future_ship,moved,token,future_ship,'Grue V2','Pont',receipt);
+    data := public.list_vessel_plans(future_ship);
+    assert replaced <> moved and strpos(data::text,moved) = 0;
+    assert jsonb_array_length(data->'assignments') = 2 and data->'assignments' @> jsonb_build_array(
+      jsonb_build_object('plan_key',replaced,'section','machinery','element_key','Pompe'),
+      jsonb_build_object('plan_key',replaced,'section','schematic','element_key',schematic));
+    assert data#>>'{schematics,0,element_key}' = schematic;
+    select p into strict document from jsonb_array_elements(data->'plans') p where p->>'plan_key' = replaced;
+    assert document->>'drive_file_id' = 'technical_1234' and document->>'file_name' = 'V2.pdf';
+    token := (document->>'edit_token')::uuid;
+    transferred := public.change_technical_document(future_ship,replaced,token,vessel,'Grue','Pont',null);
+    assert public.list_vessel_plans(future_ship)->'schematics' = '[]'::jsonb;
+    data := public.list_vessel_plans(vessel);
+    assert not data->'assignments' @> jsonb_build_array(jsonb_build_object('plan_key',transferred));
+    select (p->>'edit_token')::uuid into strict token from jsonb_array_elements(data->'plans') p
+      where p->>'plan_key' = transferred;
+    perform set_config('request.jwt.claim.sub',admin_id::text,true);
+    assert public.set_vessel_plan_assignment(vessel,transferred,'machinery',gear_id,'Grue',true);
+    assert public.change_technical_document(vessel,transferred,token,null,null,null,null) = transferred;
+    assert strpos(public.technical_document_library()::text,transferred) = 0;
+    execute 'reset role';
+    assert (select count(*) = 4 from private.vessel_plan_catalog where company_id = company and not active
+      and plan_key in (manual,moved,replaced,transferred));
+    assert (select count(*) = 6 from private.vessel_plan_assignments where company_id = company
+      and plan_key in (manual,moved,replaced,transferred) and removed_at is not null
+      and removed_by = case when plan_key = transferred then admin_id else director end);
+  end;
+
+  update public.role_module_permissions set is_visible=false where role_key='armement' and module_key='technicalDocuments';
   update public.role_module_permissions set is_visible=false where role_key='marin' and module_key in ('lifting','lsa');
   update public.role_module_permissions set is_visible=false where role_key='capitaine' and module_key='fleet';
   execute 'set local role authenticated';
   perform set_config('request.jwt.claim.sub',sailor::text,true);
   assert jsonb_array_length(public.list_vessel_plans(vessel)->'assignments') = 5;
+  assert jsonb_array_length(public.technical_document_library()#>'{0,assignments}') = 5;
   perform set_config('request.jwt.claim.sub',captain::text,true);
   assert not exists(select 1 from storage.objects where bucket_id = files and name = pending);
+  assert public.technical_document_library() = '[]'::jsonb;
   begin
     perform public.list_vessel_plans(vessel);
     raise exception 'Removed fleet module still allowed plan access';
+  exception when insufficient_privilege then null; end;
+  perform set_config('request.jwt.claim.sub',officer::text,true);
+  data := public.list_vessel_plans(vessel);
+  assert data->>'can_manage' = 'true';
+  begin
+    perform public.technical_document_library();
+    raise exception 'Hidden QHSE module allowed reading the library';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.change_technical_document(vessel,plan_a,(data#>>'{plans,0,edit_token}')::uuid,null,null,null,null);
+    raise exception 'Hidden QHSE module allowed deleting a plan';
   exception when insufficient_privilege then null; end;
 end;
 $test$;
