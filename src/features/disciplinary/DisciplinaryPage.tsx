@@ -1,5 +1,5 @@
-import { FilePenLine, FolderOpen, Plus, Save, Search, Upload, Download, ShieldCheck, ExternalLink } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { FilePenLine, FolderOpen, Plus, Save, Search, Upload, Download, ShieldCheck, ExternalLink, History, ArrowLeft, Paperclip } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useOutletContext, useSearchParams, useLocation } from 'react-router-dom';
 import type { AppShellOutletContext } from '../shell/AppShell';
 import { fetchWorkingTimeProfileSignatures } from '../workingTime/workingTimeSignatureQueries';
@@ -14,16 +14,24 @@ import { fetchDisciplinaryData, fetchDisciplinaryDocuments, registerDisciplinary
 import { caseLetter, frenchDate, generateLetter, initialForm, invalidDisciplinaryDate, isEmployed, isLetterReviewed, requiresInterview, letterIssues, LETTER_KINDS, personName, SANCTIONS, todayParis, withActiveLetter, type DisciplinaryCase, type DisciplinaryDocument, type DisciplinaryLetter, type DisciplinaryPerson, type LetterKind } from './disciplinaryModel';
 import { AppDialog } from '../../components/AppDialog';
 import { isPlanningDate } from '../planning/planningDates';
+import { DisciplinarySteps, StepFollowUp } from './DisciplinarySteps';
 import { DisciplinaryTimeline } from './DisciplinaryTimeline';
-import { EMPTY_CASE_HISTORY, caseStatus, isProcedureStep, fetchCaseHistory, mutateDisciplinaryCase, type CaseHistory, type FollowUp, type Reviewer, type WorkflowAction } from './disciplinaryWorkflow';
+import { EMPTY_CASE_HISTORY, LETTER_STEP, STEP_TABS, stepForCase, type ProcedureStep, caseStatus, isProcedureStep, fetchCaseHistory, mutateDisciplinaryCase, type CaseHistory, type FollowUp, type Reviewer, type WorkflowAction } from './disciplinaryWorkflow';
 import './disciplinary.css';
 
 const DEMO_PEOPLE: DisciplinaryPerson[] = [
   { id: 9303, companyId: 1, firstName: 'Luc', lastName: 'MARTIN', functionLabel: 'Matelot', postalAddress: '12 rue des Embruns\n50100 Cherbourg-en-Cotentin', hiredOn: '2024-01-01', departedOn: '', contractType: 'CDI' },
   { id: 9304, companyId: 1, firstName: 'Emma', lastName: 'DURAND', functionLabel: 'Second de quart', postalAddress: '', hiredOn: '2024-01-01', departedOn: '', contractType: 'CDI' },
 ];
-const TABS = [{ key: 'preparation', label: 'Préparation' }, { key: 'letter', label: 'Courriers' }, { key: 'documents', label: 'Dossier et pièces' }, { key: 'timeline', label: 'Suivi' }] as const;
-type Tab = typeof TABS[number]['key'];
+type View = 'stage' | 'letter' | 'documents' | 'timeline';
+function caseView(record: DisciplinaryCase, tab: string | null): { step: ProcedureStep; view: View } {
+  const step = stepForCase(record);
+  if (tab === 'letter' && record.letter) return { step: LETTER_STEP[record.letter.kind], view: 'letter' };
+  if (tab === 'letter' && Object.keys(record.letter_drafts ?? {}).length) return { step, view: 'documents' };
+  if (tab === 'documents' || tab === 'review') return { step, view: 'documents' };
+  if (tab === 'timeline') return { step, view: 'timeline' };
+  return { step: STEP_TABS.find(item => item.key === tab)?.key ?? step, view: 'stage' };
+}
 function emptyFollowUp(): FollowUp { return { step: 'note', date: todayParis(), note: '' }; }
 
 export function DisciplinaryPage() {
@@ -42,13 +50,16 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
   const [reviewers, setReviewers] = useState<Reviewer[]>([]);
   const [loadedHistory, setLoadedHistory] = useState<{ id: string; history: CaseHistory } | null>(null);
   const [caseHistoryLoading, setCaseHistoryLoading] = useState(false);
+  const [historyFailed, setHistoryFailed] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [previewCaseHistory, setPreviewCaseHistory] = useState<Record<string, CaseHistory>>({});
   const [people, setPeople] = useState<DisciplinaryPerson[]>([]);
   const [cases, setCases] = useState<DisciplinaryCase[]>([]);
   const [documents, setDocuments] = useState<DisciplinaryDocument[]>([]);
   const [current, setCurrent] = useState<DisciplinaryCase | null>(null);
-  const [tab, setTab] = useState<Tab>('preparation');
+  const [screen, setScreen] = useState<{ step: ProcedureStep; view: View }>({ step: 'facts', view: 'stage' });
+  const { step, view } = screen;
+  const focusPanel = useRef(false);
   const [search, setSearch] = useState('');
   const [recordDirty, setDirty] = useState(false);
   const [followUp, setFollowUp] = useState<FollowUp>(emptyFollowUp);
@@ -59,7 +70,6 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [selectedKind, setSelectedKind] = useState<LetterKind | null>(null);
   const [replacement, setReplacement] = useState<{ id: string; kind: LetterKind; snapshot?: DisciplinaryLetter } | null>(null);
   const [signature, setSignature] = useState('');
   const [link, setLink] = useState({ path: '', url: '', date: todayParis() });
@@ -86,10 +96,8 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
     }
     appliedLink.current = { key: location.key, search: params.toString() };
     if (!id) return;
-    const targetTab = (row: DisciplinaryCase) => params.get('tab') === 'timeline' ? 'timeline'
-      : params.get('tab') === 'letter' ? row.letter || Object.keys(row.letter_drafts ?? {}).length ? 'letter' : 'preparation' : 'documents';
     if (dirty && current?.id === id) { setError('Enregistrez vos modifications, puis rouvrez la notification pour actualiser le dossier.'); return; }
-    if (context.previewMode) { if (record) { setCurrent(record); setSelectedKind(null); setTab(targetTab(record)); setDirty(false); } else setError('Dossier de démonstration introuvable.'); return; }
+    if (context.previewMode) { if (record) { setCurrent(record); setScreen(caseView(record, params.get('tab'))); setDirty(false); } else setError('Dossier de démonstration introuvable.'); return; }
     let live = true;
     // A bell link can target the already open URL. Its navigation key changes
     // on every click, so reload the server version in that case too.
@@ -97,7 +105,7 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
       const latest = result.cases.find((c) => c.id === id);
       if (!latest) throw new Error('Le dossier de cette notification est inaccessible.');
       const docs = await fetchDisciplinaryDocuments(context.client, result.cases.map((c) => c.id));
-      if (live) { setCurrent(latest); setTab(targetTab(latest)); setSelectedKind(null); setCases(result.cases); setPeople(result.people); setReviewers(result.reviewers); setActorId(result.actorId); setHistoryRevision((v) => v + 1); setDocuments(docs); setDirty(false); setError(''); }
+      if (live) { setCurrent(latest); setScreen(caseView(latest, params.get('tab'))); setCases(result.cases); setPeople(result.people); setReviewers(result.reviewers); setActorId(result.actorId); setHistoryRevision((v) => v + 1); setDocuments(docs); setDirty(false); setError(''); }
     }).catch((e) => { if (live) setError(e.message || 'Actualisation du dossier impossible.'); });
     return () => { live = false; };
   }, [params, setParams, location.key, cases, loading, dirty, current?.id, context.client, context.previewMode]);
@@ -105,10 +113,11 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
   useEffect(() => { setFollowUp(emptyFollowUp()); }, [current?.id]);
   useEffect(() => {
     let live = true;
+    setHistoryFailed(false);
     if (!current?.updated_at || context.previewMode) { setCaseHistoryLoading(false); return; }
     setCaseHistoryLoading(true);
     void fetchCaseHistory(context.client, current.id).then((history) => { if (live) setLoadedHistory({ id: current.id, history }); })
-      .catch((e) => { if (live) setError(e.message || 'Historique inaccessible.'); })
+      .catch(() => { if (live) { setLoadedHistory(null); setHistoryFailed(true); } })
       .finally(() => { if (live) setCaseHistoryLoading(false); });
     return () => { live = false; };
   }, [context.client, context.previewMode, current?.id, current?.updated_at, historyRevision]);
@@ -146,12 +155,18 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
     ? previewCaseHistory[current.id] || EMPTY_CASE_HISTORY
     : loadedHistory && loadedHistory.id === current?.id ? loadedHistory.history : EMPTY_CASE_HISTORY;
   const latestStep = caseHistory.events.find(isProcedureStep)?.detail.step ?? selectedCases.find(c => c.id === current?.id)?.last_step?.[0]?.step;
+  const historyNotice = caseHistoryLoading ? <p role="status">Chargement du suivi…</p> : historyFailed ?
+    <div role="alert" className="disciplinary-actions">
+      <span>Le suivi n’a pas pu être chargé.</span>
+      <button className="sp-button sp-button--secondary" type="button" onClick={() => setHistoryRevision(v => v + 1)}>Recharger le suivi</button>
+    </div> : null;
   const needsSave = recordDirty || !current?.updated_at || current.workflow_status === 'in_review';
   const ready = locked || (isIssuer && !issues.length && !needsSave);
   const followsSummons = caseHistory.letters[0]?.letter.kind === 'convocation'
     || caseHistory.events.some(event => isProcedureStep(event) && event.detail.step === 'summons_sent');
-  const kind = selectedKind || (followsSummons ? 'notification' : current?.letter?.kind)
-    || (current && requiresInterview(current.data) ? 'convocation' : 'notification');
+  const kind: LetterKind | null = step === 'facts' ? 'conservatoire'
+    : step === 'summons_sent' ? 'convocation' : step === 'notification_sent' ? 'notification' : null;
+  const stepLabel = STEP_TABS.find(item => item.key === step)!.label;
   const letterLabel = (key: LetterKind) => key === 'notification' && current?.data.sanction === 'licenciement'
     ? 'Notification de licenciement disciplinaire' : LETTER_KINDS[key];
   function mayLeave() { return !dirty || window.confirm('Ce dossier contient des modifications non enregistrées. Les abandonner ?'); }
@@ -163,21 +178,32 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
       return [{ ...record, last_step }, ...rows.filter(c => c.id !== record.id)];
     });
   }
-  function openFollowUp() {
-    setTab('timeline');
-    window.requestAnimationFrame(() => {
-      const field = document.getElementById('disciplinary-follow-up-step');
-      (field?.matches(':enabled') ? field : document.getElementById('disciplinary-panel'))?.focus();
-    });
+  useLayoutEffect(() => {
+    if (!focusPanel.current || busy) return;
+    focusPanel.current = false;
+    const panel = document.getElementById('disciplinary-panel');
+    panel?.focus({ preventScroll: true });
+    if (panel && panel.getBoundingClientRect().top < 76) panel.scrollIntoView?.({ block: 'start' });
+  }, [screen, busy]);
+  function show(view: View, target = step) {
+    focusPanel.current = true;
+    setScreen({ step: target, view });
+  }
+  function selectRecord(record: DisciplinaryCase) {
+    setCurrent(record);
+    setScreen(caseView(record, null));
+    setFollowUp(emptyFollowUp());
+    setDirty(false); setError(''); setMessage('');
   }
   function fresh(person: DisciplinaryPerson) {
+    setFollowUp(emptyFollowUp());
     setCurrent({ id: crypto.randomUUID(), company_id: person.companyId, person_id: person.id, case_date: todayParis(), data: initialForm(person), letter: null, updated_at: '', issuer_id: actorId, workflow_status: 'draft' });
-    setDirty(false); setSelectedKind(null); setTab('preparation'); setError(''); setMessage('');
+    setDirty(false); setScreen({ step: 'facts', view: 'stage' }); setError(''); setMessage('');
   }
   function selectPerson(person: DisciplinaryPerson) {
     if (!mayLeave()) return;
     const existing = cases.find((c) => c.person_id === person.id);
-    if (existing) { setCurrent(existing); setSelectedKind(null); setTab('documents'); setDirty(false); setFollowUp(emptyFollowUp()); setError(''); }
+    if (existing) selectRecord(existing);
     else fresh(person);
   }
   async function run(action: () => Promise<void>) {
@@ -204,20 +230,20 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
     setCurrent(saved); rememberCase(saved, entry?.step); setDirty(false);
     return saved;
   }
-  async function submitFollowUp() {
-    if (!isPlanningDate(followUp.date) || (followUp.step === 'note' && !pendingNote)) {
-      setError(!isPlanningDate(followUp.date) ? 'Indiquez une date de réalisation valide avec une année à quatre chiffres.' : 'Saisissez une note ou choisissez une étape réalisée.');
-      setTab('timeline');
+  async function submitFollowUp(entry = followUp) {
+    if (!isPlanningDate(entry.date) || (entry.step === 'note' && !entry.note.trim())) {
+      setError(!isPlanningDate(entry.date) ? 'Indiquez une date de réalisation valide avec une année à quatre chiffres.' : 'Saisissez une note ou choisissez une étape réalisée.');
       return;
     }
     // Saving edits and the note together is a single transaction. A standalone
     // note must not rewrite a draft, particularly after validation or transfer.
     const saveTogether = recordDirty || !current?.updated_at;
     const ok = saveTogether
-      ? await run(async () => { await save(current, followUp); })
-      : await workflowAction('procedure', followUp);
+      ? await run(async () => { await save(current, entry); })
+      : await workflowAction('procedure', entry);
     if (ok) {
-      if (followUp.step === 'summons_sent') setSelectedKind('notification');
+      const submitted = STEP_TABS.find(item => item.key === entry.step);
+      if (submitted && view === 'timeline') setScreen({ step: submitted.key, view });
       setFollowUp(emptyFollowUp());
       setMessage(context.previewMode ? 'Suivi mis à jour pour cette démonstration uniquement.'
         : saveTogether ? 'Dossier et suivi enregistrés.' : 'Suivi enregistré.');
@@ -237,15 +263,7 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
         : generateLetter(data, target, { name: issuer?.name || '', function: issuer?.function || '', signature });
       edit(withActiveLetter({ ...current, data }, letter));
     }
-    setSelectedKind(target);
-    setTab('letter');
-    if (tab === 'letter') return;
-    // Keep the new letter in view after the long form closes.
-    window.requestAnimationFrame(() => {
-      const panel = document.getElementById('disciplinary-panel');
-      panel?.focus({ preventScroll: true });
-      panel?.scrollIntoView?.({ block: 'start' });
-    });
+    show('letter', LETTER_STEP[target]);
   }
   async function workflowAction(action: Extract<WorkflowAction, 'procedure' | 'issuer' | 'new_letter'>, payload: Record<string, string> = {}) {
     return run(async () => {
@@ -283,8 +301,7 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
         const nextKind = record.letter?.kind === 'convocation' ? 'notification' : null;
         const nextDraft = nextKind && saved.letter_drafts?.[nextKind];
         if (nextDraft) displayed = withActiveLetter(saved, nextDraft);
-        setTab(nextDraft ? 'letter' : 'preparation');
-        setSelectedKind(nextKind);
+        show(nextDraft ? 'letter' : 'stage', nextKind ? 'notification_sent' : 'facts');
       } else if (record.letter && saved.letter_drafts?.[record.letter.kind]) {
         displayed = withActiveLetter(saved, saved.letter_drafts[record.letter.kind]!);
       }
@@ -297,7 +314,8 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
     await run(async () => {
       const result = await fetchDisciplinaryData(context.client);
       const saved = result.cases.find((c) => c.id === current?.id) || null;
-      setPeople(result.people); setCases(result.cases); setReviewers(result.reviewers); setActorId(result.actorId); setCurrent(saved); setSelectedKind(null); setDirty(false); setFollowUp(emptyFollowUp());
+      setPeople(result.people); setCases(result.cases); setReviewers(result.reviewers); setActorId(result.actorId); setCurrent(saved); setDirty(false); setFollowUp(emptyFollowUp());
+      if (view === 'letter' && saved) setScreen(caseView(saved, 'letter'));
       setDocuments(await fetchDisciplinaryDocuments(context.client, result.cases.map((c) => c.id)));
       setHistoryRevision((v) => v + 1);
     });
@@ -344,7 +362,7 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
     const saved = await documentRecord(), letter = snapshot;
     const blob = await buildDisciplinaryDocx(letter);
     await saveFile(blob, `${letter.date} - ${safeDrivePart(letter.subject)}.docx`, 'letter', letter.date, letter, saved);
-    setTab('documents'); setMessage('Copie du courrier classée dans SeaPilot.');
+    show('documents'); setMessage('Copie du courrier classée dans SeaPilot.');
   }
   async function attach(files: File[]) {
     if (!files.length) return;
@@ -385,20 +403,18 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
     {message ? <div role="status" className="disciplinary-success">{message}</div> : null}
     {context.previewMode ? <p className="disciplinary-muted">Démonstration avec collaborateurs fictifs. Les essais restent dans cette page. Aucun envoi réel.</p> : null}
     {picker ? <AppDialog title="Nouveau dossier disciplinaire" description="Choisissez un collaborateur en poste." onClose={() => setPicker(false)}><label className="disciplinary-search"><Search size={17} /><input aria-label="Choisir un collaborateur" placeholder="Prénom, nom ou fonction…" value={pickerSearch} onChange={(e) => setPickerSearch(e.target.value)} /></label><div className="disciplinary-picker-list">{people.filter((p) => isEmployed(p) && `${personName(p)} ${p.functionLabel}`.toLocaleLowerCase('fr-FR').includes(pickerSearch.toLocaleLowerCase('fr-FR'))).map((p) => <button className="disciplinary-person" key={p.id} onClick={() => { fresh(p); setPicker(false); }}><span><strong>{personName(p)}</strong><small>{p.functionLabel}</small></span></button>)}</div></AppDialog> : null}
-    <div className="disciplinary-tabs" role="tablist" aria-label="Dossier disciplinaire">{TABS.map((item, i) => <button key={item.key} role="tab" id={`disciplinary-tab-${item.key}`} aria-selected={tab === item.key} aria-controls="disciplinary-panel" tabIndex={tab === item.key ? 0 : -1} onClick={() => setTab(item.key)} onKeyDown={(e) => {
-      const offset = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-      if (offset) { e.preventDefault(); const next = TABS[(i + offset + TABS.length) % TABS.length]; setTab(next.key); document.getElementById(`disciplinary-tab-${next.key}`)?.focus(); }
-    }}>{item.label}</button>)}</div>
+    <DisciplinarySteps step={step} events={caseHistory.events} busy={busy} onSelect={target => setScreen({ step: target, view: 'stage' })} />
     <div className="disciplinary-workspace">
       <aside className="disciplinary-people"><h2>Collaborateurs concernés</h2><label className="disciplinary-search"><Search size={17} /><input aria-label="Rechercher un collaborateur" placeholder="Rechercher un collaborateur…" value={search} onChange={(e) => setSearch(e.target.value)} /></label>
         {loading ? <p role="status">Chargement…</p> : null}
         {visiblePeople.map((person) => <button disabled={busy} aria-pressed={current?.person_id === person.id} className="disciplinary-person" key={person.id} onClick={() => selectPerson(person)}><span className="disciplinary-avatar">{person.firstName[0]}{person.lastName[0]}</span><span><strong>{personName(person)}</strong><small>{person.functionLabel}</small><small>{cases.filter((c) => c.person_id === person.id).length} dossier(s){!isEmployed(person) ? ' · Ancien collaborateur' : ''}</small></span></button>)}
         {!loading && !visiblePeople.length ? <p>Aucun dossier trouvé. Cliquez sur « Nouveau dossier » pour commencer.</p> : null}
-        {current ? <div className="disciplinary-case-list"><h3>Dossiers du collaborateur</h3>{selectedCases.map((record) => <button disabled={busy} key={record.id} aria-pressed={current.id === record.id} onClick={() => { if (mayLeave()) { setFollowUp(emptyFollowUp()); setCurrent(record); setSelectedKind(null); setDirty(false); setTab('documents'); } }}><strong>{frenchDate(record.case_date)}</strong><span>{SANCTIONS[record.data.sanction].label}</span><small>{caseStatus(current.id === record.id ? latestStep : record.last_step?.[0]?.step)} · {documents.filter((d) => d.case_id === record.id).length} pièce(s)</small></button>)}{!selectedCases.length ? <p>Le nouveau dossier sera créé lors de l’enregistrement.</p> : null}</div> : null}
+        {current ? <div className="disciplinary-case-list"><h3>Dossiers du collaborateur</h3>{selectedCases.map((record) => <button disabled={busy} key={record.id} aria-pressed={current.id === record.id} onClick={() => { if (mayLeave()) selectRecord(record); }}><strong>{frenchDate(record.case_date)}</strong><span>{SANCTIONS[record.data.sanction].label}</span><small>{caseStatus(current.id === record.id ? latestStep : record.last_step?.[0]?.step)} · {documents.filter((d) => d.case_id === record.id).length} pièce(s)</small></button>)}{!selectedCases.length ? <p>Le nouveau dossier sera créé lors de l’enregistrement.</p> : null}</div> : null}
       </aside>
-      <fieldset disabled={busy} id="disciplinary-panel" tabIndex={-1} role="tabpanel" aria-labelledby={`disciplinary-tab-${tab}`} className="disciplinary-main">
+      <fieldset disabled={busy} id="disciplinary-panel" tabIndex={-1} role="tabpanel" aria-labelledby={`disciplinary-tab-${step}`} className="disciplinary-main">
         {!current ? <div className="disciplinary-empty"><FolderOpen size={36} /><h2>Vos dossiers disciplinaires</h2><p>Retrouvez un dossier à gauche ou cliquez sur « Nouveau dossier » pour choisir un collaborateur.</p></div> : <>
           <header className="disciplinary-selected"><div><h2>{current.data.employeeName}</h2><p>{selectedPerson?.functionLabel} · {current.updated_at ? `Dossier du ${frenchDate(current.case_date)}` : 'Nouveau dossier'}{dirty ? ' · Modifications non enregistrées' : ''}</p></div>
+            {followUp.step !== 'note' && <span>Statut après enregistrement · {caseStatus(followUp.step)}</span>}
             {(isIssuer && !locked) || pendingFollowUp ? <button className="sp-button sp-button--secondary" disabled={busy} onClick={() => pendingFollowUp ? void submitFollowUp() : void run(async () => {
               await save();
               setMessage(context.previewMode ? 'Dossier conservé pour cette démonstration uniquement.' : 'Dossier enregistré.');
@@ -406,47 +422,39 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
           </header>
           <div className="disciplinary-workflow-status">
             <span className={`disciplinary-status${latestStep === 'closed' ? ' is-validated' : ''}`}>{caseStatus(latestStep)}</span>
-            {tab !== 'timeline' ? <button className="sp-button sp-button--secondary" onClick={openFollowUp}>Changer d’étape</button> : null}
             {!current.letter && canTransfer ? <Field label="Émetteur"><select value={current.issuer_id} onChange={(e) => setIssuerChoice(e.target.value)}>
               {!issuer ? <option value={current.issuer_id} disabled>À réaffecter</option> : null}
               {reviewers.map((person) => <option value={person.id} key={person.id}>{person.name}</option>)}
             </select></Field> : <span>Émetteur · {issuer?.name || 'À réaffecter'}</span>}
             {!context.previewMode ? <button onClick={() => void refreshCurrent()}>Actualiser</button> : null}
           </div>
+          <div className="disciplinary-actions disciplinary-case-actions">
+            {view !== 'stage' ? <button className="sp-button sp-button--secondary" onClick={() => show('stage')}><ArrowLeft size={16} />Retour à {stepLabel}</button> : null}
+            <button className="sp-button sp-button--secondary" aria-pressed={view === 'documents'} onClick={() => show(view === 'documents' ? 'stage' : 'documents')}><Paperclip size={16} />Dossier et pièces</button>
+            <button className="sp-button sp-button--secondary" aria-pressed={view === 'timeline'} onClick={() => show(view === 'timeline' ? 'stage' : 'timeline')}><History size={16} />Historique</button>
+          </div>
           {locked ? <div className="disciplinary-success"><p>Courrier validé le {frenchDate(current.validated_at || '')}. La préparation et le courrier sont verrouillés.</p>{isIssuer ? <button onClick={() => void workflowAction('new_letter')}>{current.letter?.kind === 'convocation' && current.letter_drafts?.notification ? 'Reprendre le brouillon de notification' : 'Préparer un autre courrier dans ce dossier'}</button> : null}</div> : !isIssuer ? <p className="disciplinary-muted">Seul l’émetteur peut modifier la préparation et les courriers.</p> : null}
-          {!locked && (tab === 'letter' || tab === 'documents') ? <DisciplinaryLetters
-            record={current} canCreate={isIssuer} loading={caseHistoryLoading} editing={tab === 'letter'}
-            needsSave={needsSave} activeIssues={issues} onOpen={openLetter}
-          /> : null}
-          {tab === 'preparation' ? <>
-            <DisciplinaryForm disabled={busy || locked || !isIssuer} value={current.data} onChange={(data) => {
-              const changedSanction = data.sanction !== current.data.sanction;
-              if (changedSanction || requiresInterview(data) !== requiresInterview(current.data)) {
-                setSelectedKind(requiresInterview(data) && !followsSummons ? 'convocation' : 'notification');
-              }
+          {view === 'stage' ? <>
+            <h3 className="disciplinary-stage">{stepLabel}</h3>
+            <DisciplinaryForm key={step} step={step} disabled={busy || locked || !isIssuer} value={current.data} onChange={(data) => {
               // A less severe outcome after a summons still follows the interview procedure.
-              const keepInterview = changedSanction && followsSummons && ['avertissement', 'blame'].includes(data.sanction);
+              const keepInterview = data.sanction !== current.data.sanction && followsSummons && ['avertissement', 'blame'].includes(data.sanction);
               edit({ ...current, data: keepInterview ? { ...data, optionalInterview: true } : data });
             }} />
-            <div className="disciplinary-compose">
-              <Field label="Courrier à préparer">
-                <select disabled={locked || !isIssuer} value={kind} onChange={(e) => {
-                  const nextKind = e.target.value as LetterKind;
-                  setSelectedKind(nextKind);
-                  if (nextKind === 'convocation' && !requiresInterview(current.data)) {
-                    edit({ ...current, data: { ...current.data, optionalInterview: true } });
-                  }
-                }}>
-                  {(Object.keys(LETTER_KINDS) as LetterKind[]).map((key) => <option value={key} key={key}>{letterLabel(key)}</option>)}
-                </select>
-              </Field>
-              <button className="sp-button sp-button--primary" disabled={busy || locked || !isIssuer || caseHistoryLoading} onClick={() => openLetter(kind)}>
-                <FilePenLine size={17} />{caseLetter(current, kind) && !locked ? 'Ouvrir le courrier' : 'Générer le courrier'}
-              </button>
-            </div>
-            <p className="disciplinary-muted">Enregistrer conserve la préparation, la convocation et la notification. Les étapes réalisées se renseignent dans Suivi.</p>
+            {kind && (locked ? current.letter?.kind === kind : isIssuer || caseLetter(current, kind)) ?
+              <div className="disciplinary-compose">
+                <strong>{letterLabel(kind)}</strong>
+                <button className="sp-button sp-button--secondary" disabled={busy || caseHistoryLoading}
+                  onClick={() => locked ? show('letter') : openLetter(kind)}>
+                  <FilePenLine size={17} />{caseLetter(current, kind) ? 'Ouvrir le courrier' : 'Générer le courrier'}
+                </button>
+              </div> : null}
+            {historyNotice ??
+              <StepFollowUp step={step} form={current.data} events={caseHistory.events} value={followUp}
+                onChange={value => { setFollowUp(value); setError(''); setMessage(''); }}
+                onSubmit={entry => void submitFollowUp(entry)} onResume={() => show('timeline')} />}
           </> : null}
-          {tab === 'letter' ? current.letter ? <>
+          {view === 'letter' && current.letter ? <>
             <div className="disciplinary-actions">
               {letterDownloads(current.letter, !ready)}
               {ready && !context.previewMode ? <button className="sp-button sp-button--primary" disabled={busy || dirty} onClick={() => void run(() => archiveLetter(current.letter!))}><FolderOpen size={16} />Classer dans SeaPilot</button> : null}
@@ -457,9 +465,12 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
             {isIssuer && !locked && signature && !current.letter.signatureDataUrl ? <button disabled={busy} onClick={() => edit({ ...current, letter: { ...current.letter!, signatureDataUrl: signature } })}>Utiliser ma signature enregistrée</button> : null}
             <DisciplinaryLetterEditor key={current.id + current.letter.kind} disabled={busy || locked} readOnly={!isIssuer} letter={current.letter} onChange={(letter) => edit({ ...current, letter })} onError={setError}
               issuerSelection={locked ? undefined : { value: current.issuer_id, options: reviewers, disabled: !canTransfer, onChange: setIssuerChoice }} />
-          </> : <div className="disciplinary-empty"><FilePenLine size={32} /><p>{isIssuer ? 'Choisissez un courrier à préremplir à partir du motif et de la sanction du dossier.' : 'Aucun courrier ouvert.'}</p><button onClick={() => setTab('preparation')}>Voir la préparation</button></div> : null}
-          {tab === 'documents' ? <>
-            {locked ? <div className="disciplinary-actions"><button onClick={() => setTab('letter')}>Consulter le courrier validé</button></div> : null}
+          </> : null}
+          {view === 'documents' ? <>
+            {locked ? current.letter && <div className="disciplinary-actions"><button onClick={() => show('letter', LETTER_STEP[current.letter!.kind])}>Consulter le courrier validé</button></div> :
+              <DisciplinaryLetters record={current} canCreate={isIssuer} loading={caseHistoryLoading}
+                needsSave={needsSave} activeIssues={issues} onOpen={openLetter} />}
+            {historyNotice}
             {caseHistory.letters.length ? <section className="disciplinary-validated-letters">
               <h3>Courriers validés</h3>
               {caseHistory.letters.map((item) => <details key={item.id} className="disciplinary-details">
@@ -478,11 +489,11 @@ function DisciplinaryWorkspace({ context }: { context: AppShellOutletContext }) 
             <div className="disciplinary-documents">{selectedDocuments.map((doc) => <article key={doc.id}><div><strong>{doc.file_name}</strong><small>{frenchDate(doc.document_date)} · {doc.kind === 'letter' ? 'Courrier Word' : 'Pièce jointe'}</small><small>{doc.drive_path}</small></div><div className="disciplinary-document-actions"><button disabled={busy} type="button" onClick={() => openDocument(doc)}><ExternalLink size={15} />Ouvrir le fichier</button>{doc.drive_url ? <a href={validateDriveUrl(doc.drive_url)} target="_blank" rel="noreferrer">Voir dans Drive</a> : null}{doc.letter_snapshot && !locked && isIssuer ? <button disabled={busy} onClick={() => { if (doc.letter_snapshot) setReplacement({ id: current.id, kind: doc.letter_snapshot.kind, snapshot: doc.letter_snapshot }); }}>Reprendre le modèle initial</button> : null}</div></article>)}{!selectedDocuments.length ? <div className="disciplinary-empty"><FolderOpen size={28} /><p>Aucun document classé dans ce dossier.</p></div> : null}</div>
             <details className="disciplinary-details"><summary>Lier un fichier déjà enregistré dans Drive</summary><p>Après un enregistrement manuel, indiquez son chemin dans le dossier confidentiel. Les liens Drive restent privés.</p><div className="disciplinary-form"><Field label="Chemin relatif du fichier" wide><input value={link.path} onChange={(e) => setLink({ ...link, path: e.target.value })} placeholder="Prénom NOM - c1-p123/2026-09-15/courrier.docx" /></Field><Field label="Lien Google Drive (facultatif)" wide><input type="url" value={link.url} onChange={(e) => setLink({ ...link, url: e.target.value })} /></Field><button disabled={busy || context.previewMode || !link.path || !link.date} onClick={() => void run(linkExisting)}>Lier au dossier</button></div></details>
           </> : null}
-          {tab === 'timeline' ? caseHistoryLoading ? <p role="status">Chargement du suivi…</p>
-              : <DisciplinaryTimeline key={current.id} events={caseHistory.events} busy={busy}
+          {view === 'timeline' ? historyNotice ??
+              <DisciplinaryTimeline key={current.id} events={caseHistory.events} busy={busy}
                 value={followUp} onChange={(value) => { setFollowUp(value); setMessage(''); setError(''); }}
                 onSubmit={() => void submitFollowUp()}
-                onOpenDraft={locked ? undefined : () => setTab(current.letter || Object.keys(current.letter_drafts ?? {}).length ? 'letter' : 'preparation')} /> : null}
+                onOpenDraft={locked ? undefined : () => setScreen(caseView(current, 'letter'))} /> : null}
         </>}
       </fieldset>
       {current ? <DisciplinaryProcedure form={current.data} /> : <aside className="disciplinary-procedure"><h2>Procédure légale</h2><p>Les définitions, délais, préavis et indemnités s’afficheront selon vos choix.</p></aside>}

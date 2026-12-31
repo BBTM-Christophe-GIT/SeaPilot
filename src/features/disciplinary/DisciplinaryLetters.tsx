@@ -3,11 +3,10 @@ import { caseLetter, isLetterReviewed, letterIssues, type DisciplinaryCase, type
 
 const kinds: LetterKind[] = ['convocation', 'notification', 'conservatoire'];
 
-export function DisciplinaryLetters({ record, canCreate, loading, editing, needsSave, activeIssues, onOpen }: {
+export function DisciplinaryLetters({ record, canCreate, loading, needsSave, activeIssues, onOpen }: {
   record: DisciplinaryCase;
   canCreate: boolean;
   loading: boolean;
-  editing: boolean;
   needsSave: boolean;
   activeIssues: string[];
   onOpen: (kind: LetterKind) => void;
@@ -27,7 +26,7 @@ export function DisciplinaryLetters({ record, canCreate, loading, editing, needs
         : issues.length ? 'À compléter' : needsSave ? 'À enregistrer' : 'Prêt';
       const Icon = letter ? FileText : FilePenLine;
       return <button type="button" className="sp-button sp-button--secondary" key={kind} disabled={!letter && loading}
-        aria-pressed={editing ? record.letter?.kind === kind : undefined} onClick={() => onOpen(kind)}>
+        onClick={() => onOpen(kind)}>
         <Icon size={18} aria-hidden="true" />
         <span>{names[kind]} <small>{status}</small></span>
       </button>;

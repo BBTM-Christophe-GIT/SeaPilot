@@ -222,7 +222,7 @@ export function procedureNotes(form: DisciplinaryForm) {
         + ' Vérifier les indemnités de licenciement, de dispense de préavis et de congés.' },
       { title: 'Après la notification', text: 'Le salarié peut demander des précisions dans les 15 jours. L’employeur a 15 jours après réception pour répondre. Préparer les documents de fin de contrat.' + (form.maritime ? ' Prévoir le relevé de services, organiser le rapatriement et avancer les frais même en cas de débarquement pour faute grave.' : '') },
     ] : []),
-    { title: 'Garanties', text: 'Aucune sanction automatique ou pécuniaire. Ne pas sanctionner deux fois les mêmes faits ni invoquer une sanction de plus de 3 ans. Exclure les motifs discriminatoires, l’exercice légitime d’un droit et les signalements protégés. Consigner la suite donnée dans Suivi.' },
+    { title: 'Garanties', text: 'Aucune sanction automatique ou pécuniaire. Ne pas sanctionner deux fois les mêmes faits ni invoquer une sanction de plus de 3 ans. Exclure les motifs discriminatoires, l’exercice légitime d’un droit et les signalements protégés. Consigner la suite donnée dans l’onglet correspondant.' },
     { title: 'Contestation', text: form.maritime
       ? 'Pour un différend entre un marin et son employeur, saisir la DDTM pour une tentative de conciliation avant de saisir le tribunal judiciaire (L. 5542-48). Vérifier les règles propres au capitaine.'
       : 'Conseil de prud’hommes. Délai de droit commun de 12 mois pour la rupture, 2 ans pour l’exécution du contrat. Des délais spécifiques existent notamment pour le harcèlement et la discrimination.' },

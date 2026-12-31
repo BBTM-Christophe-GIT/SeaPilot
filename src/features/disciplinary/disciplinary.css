@@ -11,9 +11,20 @@
 .disciplinary-page button.disciplinary-primary { background: #0c5598; border-color: #0c5598; color: white; }
 .disciplinary-page button.disciplinary-primary:hover:not(:disabled) { background: #0c3f78; }
 .disciplinary-access { display: flex; gap: 8px; align-items: center; color: #536276; margin: 16px 0; font-size: 12px; }
-.disciplinary-tabs { display: flex; background: white; border: 1px solid #d8e0ea; border-radius: 6px; margin: 18px 0; }
-.disciplinary-tabs button { flex: 1; border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 14px 8px; color: #536276; }
-.disciplinary-tabs button[aria-selected=true] { color: #0c5598; border-bottom-color: #0c5598; }
+.disciplinary-tabs { display: flex; flex-wrap: wrap; border: 1px solid var(--sp-border); margin: 18px 0; }
+.disciplinary-page .disciplinary-tabs button { flex: 1 1 115px; padding: 8px 6px; gap: 6px; line-height: 1.25; white-space: normal; }
+.disciplinary-tabs button > span {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--sp-surface);
+  color: var(--sp-muted);
+  font-size: 0.75rem;
+}
+.disciplinary-tabs button[aria-selected=true] > span { background: var(--sp-primary); color: var(--sp-surface); }
+.disciplinary-tabs button[aria-selected=false] svg { color: var(--sp-primary); }
 .disciplinary-workspace { display: grid; grid-template-columns: 240px minmax(0,1fr) 285px; gap: 16px; align-items: start; }
 .disciplinary-people,.disciplinary-main,.disciplinary-procedure { border: 1px solid #d8e0ea; background: #fff; border-radius: 7px; padding: 20px; min-width: 0; }
 .disciplinary-people { padding: 18px 14px; }
@@ -41,8 +52,13 @@
 .disciplinary-check input { margin-top: 4px; }
 .disciplinary-details { padding: 16px 0; border-top: 1px solid #e3e9f0; border-bottom: 1px solid #e3e9f0; }
 .disciplinary-details summary { font-weight: 600; color: #0c3f78; cursor: pointer; margin-bottom: 16px; }
-.disciplinary-compose { margin-top: 26px; align-items: end; }
-.disciplinary-compose .disciplinary-field { flex: 1; }
+.disciplinary-compose { margin-top: 20px; }
+.disciplinary-page .disciplinary-case-actions { justify-content: flex-start; gap: 8px; }
+.disciplinary-step-follow-up { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--sp-border); }
+.disciplinary-stage + .disciplinary-step-follow-up { margin-top: 0; padding-top: 0; border-top: 0; }
+.disciplinary-stage + .disciplinary-step-follow-up h3 { display: none; }
+.disciplinary-step-follow-up ul { list-style: none; padding: 0; }
+.disciplinary-step-follow-up .disciplinary-preserve-text { margin: 4px 0; }
 .disciplinary-muted { color: #667085; font-size: 12px; line-height: 1.5; }
 .disciplinary-empty { display: flex; align-items: center; flex-direction: column; justify-content: center; text-align: center; padding: 55px 20px; color: #536276; }
 .disciplinary-empty h2 { margin-top: 18px; }
@@ -122,7 +138,8 @@
 .disciplinary-timeline li { position: relative; padding: 0 0 24px 8px; }
 .disciplinary-timeline li::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #0c5598; position: absolute; left: -23px; top: 5px; }
 .disciplinary-timeline small { display: block; margin-top: 6px; }
-@media(max-width:780px) { .disciplinary-tabs { flex-wrap: wrap; } .disciplinary-tabs button { flex: 1 1 45%; } }
+@media(max-width:1100px) { .disciplinary-page .disciplinary-tabs button { flex-basis: 23%; } }
+@media(max-width:640px) { .disciplinary-page .disciplinary-tabs button { flex-basis: 45%; justify-content: flex-start; text-align: left; } }
 .disciplinary-form-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
 .disciplinary-validated-letters { margin-bottom: 24px; }
 .disciplinary-letters {
@@ -140,7 +157,7 @@
   white-space: normal;
   border: 1px solid var(--sp-border);
 }
-.app-shell .content-area .disciplinary-letters .sp-button[aria-pressed=true] {
+.app-shell .content-area .disciplinary-case-actions .sp-button[aria-pressed=true] {
   background: var(--sp-primary-soft);
   border-color: var(--sp-primary);
 }
@@ -156,7 +173,7 @@
   font-weight: 400;
 }
 .disciplinary-page .disciplinary-stage {
-  margin: 0;
+  margin: 0 0 16px;
   padding-top: 16px;
   border-top: 1px solid var(--sp-border);
   font-size: 1rem;
@@ -181,7 +198,6 @@
   outline-offset: 2px;
 }
 .disciplinary-workflow-status .disciplinary-field { max-width: 100%; }
-.disciplinary-compose .disciplinary-field { flex-basis: min(100%, 300px); }
 .disciplinary-form input[type="checkbox"] { accent-color: var(--sp-primary); }
 .disciplinary-form .disciplinary-check input[type="checkbox"] { flex-shrink: 0; }
 @media (max-width: 780px) {
