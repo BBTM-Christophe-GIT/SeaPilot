@@ -15,6 +15,7 @@ const DprPage = lazy(() => import('./features/dpr/DprPage').then((module) => ({ 
 const FleetCertificatesRoute = lazy(() => import('./features/fleetCertificates/FleetCertificatesRoute').then((module) => ({ default: module.FleetCertificatesRoute })));
 const HumanResourcesRoute = lazy(() => import('./features/humanResources/HumanResourcesPage').then((module) => ({ default: module.HumanResourcesRoute })));
 const ModulePage = lazy(() => import('./features/modules/ModulePage').then((module) => ({ default: module.ModulePage })));
+const TechnicalDocumentsPage = lazy(() => import('./features/technicalDocs/TechnicalDocumentsPage'));
 const ProceduresPage = lazy(() => import('./features/procedures/ProceduresPage').then((module) => ({ default: module.ProceduresPage })));
 const ProjectsPage = lazy(() => import('./features/projects/ProjectsPage').then((module) => ({ default: module.ProjectsPage })));
 const PurchaseRequestsPage = lazy(() => import('./features/purchaseRequests/PurchaseRequestsPage').then((module) => ({ default: module.PurchaseRequestsPage })));
@@ -179,6 +180,8 @@ function ApplicationRoutes({ preview }: { preview?: PreviewClients }) {
                   <Suspense fallback={<div className="admin-state" role="status">Chargement des dossiers disciplinaires…</div>}><DisciplinaryPage /></Suspense>
                 ) : module.key === 'workingTime' ? (
                   <Suspense fallback={<div className="admin-state" role="status">Chargement du suivi du temps de travail…</div>}><WorkingTimePage /></Suspense>
+                ) : module.key === 'technicalDocuments' ? (
+                  <Suspense fallback={<div className="admin-state" role="status">Chargement des documents techniques…</div>}><TechnicalDocumentsPage /></Suspense>
                 ) : module.key === 'procedures' ? (
                   <Suspense fallback={<div className="admin-state" role="status">Chargement des procédures…</div>}><ProceduresPage /></Suspense>
                 ) : module.key === 'serviceNotes' ? (

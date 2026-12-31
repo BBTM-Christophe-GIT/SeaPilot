@@ -26,34 +26,53 @@ function fixture() {
   return { client, from, rpc, upload, download, remove };
 }
 
-it('dépose un fichier privé sans écrasement et référence le nom original et le titre sans extension', async () => {
-  const { client, from, upload, rpc, download, remove } = fixture();
+const bridge = vi.hoisted(() => ({ connectLocalDrive: vi.fn(), localDriveRequest: vi.fn() }));
+vi.mock('../../../documents/localDriveLauncher', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../documents/localDriveLauncher')>(), ...bridge,
+}));
+const receipt = { path: 'GOURY/Électricité/Schéma - 123456abc123.pdf',
+  bytes: file.size, sha256: '00'.repeat(32), drive_file_id: 'verified_file_1' };
+
+function setupDrive() {
+  bridge.connectLocalDrive.mockResolvedValue({ version: '2.9.0' });
+  bridge.localDriveRequest.mockResolvedValue(receipt);
+  vi.stubGlobal('crypto', { subtle: { digest: vi.fn().mockResolvedValue(new Uint8Array(32)) } });
+  Object.defineProperty(file, 'arrayBuffer', { value: () => Promise.resolve(new ArrayBuffer(file.size)), configurable: true });
+}
+
+it('vérifie la copie Drive avant de l’associer au catalogue commun', async () => {
+  setupDrive();
+  const { client, from, rpc } = fixture();
   expect(await uploadVesselPlan(client, 7, file, '  Électricité  ')).toBe(key);
-  expect(from).toHaveBeenCalledWith('vessel-plan-files');
-  const storedPath = upload.mock.calls[0][0];
-  expect(validPlanPath(storedPath, 7)).toBe(true);
-  expect(storedPath).toMatch(/\.pdf$/);
-  expect(upload).toHaveBeenCalledExactlyOnceWith(storedPath, expect.objectContaining({ type: 'application/pdf', size: file.size }),
-    { contentType: 'application/pdf', upsert: false });
-  expect(rpc).toHaveBeenCalledExactlyOnceWith('add_vessel_plan', {
-    p_vessel_id: 7, p_storage_path: storedPath, p_file_name: file.name, p_title: 'Schéma pont B.2', p_category: 'Électricité',
+  expect(from).not.toHaveBeenCalled();
+  expect(bridge.localDriveRequest).toHaveBeenCalledWith(client, { version: '2.9.0' }, {
+    action: 'write', module: 'technicalDocuments', vesselId: 7, fileName: file.name,
+    category: 'Électricité', base64: btoa('%PDF-1.6'),
   });
-  expect(download).not.toHaveBeenCalled();
-  expect(remove).not.toHaveBeenCalled();
+  expect(rpc).toHaveBeenCalledExactlyOnceWith('change_technical_document', {
+    p_vessel_id: 7, p_plan_key: null, p_expected: null, p_target: 7, p_title: 'Schéma pont B.2', p_category: 'Électricité',
+    p_file: { ...receipt, name: file.name },
+  });
 });
 
-it.each([['JPG', 'image/jpeg'], ['jpeg', 'image/jpeg'], ['Png', 'image/png'], ['WEBP', 'image/webp']])(
-  'range un fichier %s sans catégorie et attribue une clé de stockage distincte aux homonymes', async (ext, type) => {
-    const { client, upload, rpc } = fixture();
-    const image = new File(['image'], 'Vues.' + ext);
-    await Promise.all([uploadVesselPlan(client, 7, image, ''), uploadVesselPlan(client, 7, image, '  ')]);
-    expect(upload.mock.calls[0][0]).not.toBe(upload.mock.calls[1][0]);
-    for (const [storedPath, blob] of upload.mock.calls) {
-      expect(storedPath.endsWith('.' + ext.toLowerCase())).toBe(true);
-      expect(blob.type).toBe(type);
-    }
-    expect(rpc).toHaveBeenCalledWith('add_vessel_plan', expect.objectContaining({ p_category: 'Sans catégorie' }));
-  });
+it.each([{ bytes: 42 }, { path: 'Autre/X/plan.pdf' }, { sha256: 'ab'.repeat(32) },
+  { drive_file_id: 'local-1234567' }, { drive_file_id: '../autre' }])('refuse une copie non vérifiée %o', async change => {
+  setupDrive();
+  const { client, rpc } = fixture();
+  bridge.localDriveRequest.mockResolvedValue({ ...receipt, ...change });
+  await expect(uploadVesselPlan(client, 7, file, 'Électricité')).rejects.toThrow(/vérifiée/);
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+it('refuse un lanceur ancien sans basculer sur un autre stockage', async () => {
+  setupDrive();
+  const { client, rpc, from } = fixture();
+  bridge.connectLocalDrive.mockResolvedValue({ version: '2.8.0' });
+  await expect(uploadVesselPlan(client, 7, file, '')).rejects.toThrow(/2.9/);
+  expect(bridge.localDriveRequest).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+  expect(from).not.toHaveBeenCalled();
+});
 
 it('refuse fichiers vides, volumineux, noms et catégories incorrects avant tout envoi', async () => {
   const { client, from, rpc } = fixture();
@@ -70,43 +89,12 @@ it('refuse fichiers vides, volumineux, noms et catégories incorrects avant tout
   expect(rpc).not.toHaveBeenCalled();
 });
 
-it('ne référence ni ne supprime un fichier dont l’envoi a échoué', async () => {
-  const { client, upload, remove, rpc } = fixture();
-  upload.mockResolvedValueOnce({ error: { status: 409 } });
-  await expect(uploadVesselPlan(client, 7, file, '')).rejects.toThrow(/Schéma pont B.2.PDF.*envoyer/);
-  expect(rpc).not.toHaveBeenCalled();
-  expect(remove).not.toHaveBeenCalled();
-});
-
-it('retire uniquement le fichier du plan refusé sans masquer une erreur de référencement', async () => {
-  const { client, rpc, upload, remove } = fixture();
-  rpc.mockResolvedValueOnce({ error: { code: '42501' }, status: 403 });
-  remove.mockRejectedValueOnce(new Error('interne'));
-  await expect(uploadVesselPlan(client, 7, file, '')).rejects.toThrow(/Schéma pont B.2.PDF.*non confirmé/);
-  expect(remove).toHaveBeenCalledExactlyOnceWith([upload.mock.calls[0][0]]);
-});
-
-it('rejoue une fois le référencement sur le même objet après une réponse perdue', async () => {
-  const { client, rpc, upload, remove } = fixture();
-  rpc.mockRejectedValueOnce(new Error('interne'));
-  expect(await uploadVesselPlan(client, 7, file, '')).toBe(key);
-  expect(upload).toHaveBeenCalledOnce();
-  expect(rpc).toHaveBeenCalledTimes(2);
-  expect(rpc.mock.calls[0]).toEqual(rpc.mock.calls[1]);
-  expect(remove).not.toHaveBeenCalled();
-});
-
-it('préserve le fichier en cas de réponse perdue ou ambiguë du catalogue', async () => {
-  const { client, rpc, remove } = fixture();
-  rpc.mockRejectedValueOnce(new Error('interne'))
-    .mockResolvedValueOnce({ error: { code: '42501' }, status: 403 })
-    .mockResolvedValueOnce({ data: null, error: { code: '' }, status: 0 })
-    .mockResolvedValueOnce({ data: null, error: { code: '' }, status: 504 })
-    .mockResolvedValueOnce({ data: 'invalide', error: null });
-  for (let i = 0; i < 3; i++) {
-    await expect(uploadVesselPlan(client, 7, file, '')).rejects.toThrow(/Actualisez la liste/);
-  }
-  expect(remove).not.toHaveBeenCalled();
+it('ne réécrit pas le fichier après un refus du catalogue', async () => {
+  setupDrive();
+  const { client, rpc } = fixture();
+  rpc.mockResolvedValue({ error: { code: '42501' } });
+  await expect(uploadVesselPlan(client, 7, file, 'Électricité')).rejects.toThrow(/non confirmé/);
+  expect(bridge.localDriveRequest).toHaveBeenCalledTimes(1);
 });
 
 it('refuse les chemins mal formés, les substitutions de navires et les extensions incohérentes', async () => {
@@ -124,8 +112,6 @@ it('laisse passer le stockage privé via les adaptateurs Drive et Blob sans publ
   vi.stubEnv('VITE_SEAPILOT_DOCUMENT_GATEWAY', 'true');
   const endpoint = 'https://test.supabase.co';
   const send = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json({ Id: uuid, Key: 'vessel-plan-files/' + path }))
-    .mockResolvedValueOnce(Response.json(key))
     .mockResolvedValueOnce(Response.json(null))
     .mockResolvedValueOnce(new Response('%PDF-1.6', { headers: { 'Content-Type': 'application/pdf' } }));
   vi.stubGlobal('fetch', send);
@@ -134,11 +120,8 @@ it('laisse passer le stockage privé via les adaptateurs Drive et Blob sans publ
   vi.spyOn(client.auth, 'getSession').mockResolvedValue({ data: { session: { access_token: 'test-token' } as Session }, error: null });
   vi.spyOn(crypto, 'randomUUID').mockReturnValue(uuid);
   try {
-    expect(await uploadVesselPlan(client, 7, file, 'Pont')).toBe(key);
-    expect(send).toHaveBeenCalledTimes(2);
     await downloadVesselPlan(client, 7, path, file.name);
     expect(send.mock.calls.map(([url]) => String(url))).toEqual([
-      endpoint + '/storage/v1/object/vessel-plan-files/' + path, endpoint + '/rest/v1/rpc/add_vessel_plan',
       endpoint + '/rest/v1/rpc/document_drive_lookup', endpoint + '/storage/v1/object/vessel-plan-files/' + path,
     ]);
     for (const [, init] of send.mock.calls) expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer test-token');

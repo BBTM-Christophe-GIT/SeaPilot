@@ -1,6 +1,26 @@
-# Plans des navires dans SeaPilot – beta
+# Plans & Documentation Technique
 
-## Consulter la bibliothèque
+## Bibliothèque QHSE · 3.181.0
+
+Dans **QHSE → Plans & Documentation Technique**, déplier le navire puis la catégorie. Les fichiers sont au troisième niveau. La recherche combine navire, catégorie, nom, fichier, référence, révision et équipement. Utiliser les flèches pour naviguer, Entrée ou un double-clic pour ouvrir, F2 pour modifier, Suppr pour demander la suppression. Les mêmes actions sont disponibles dans le ruban et le menu du fichier.
+
+Les catégories proposées s’inspirent des familles de plans des [annexes 130-A.1 et 130-A.2 de la division 130](https://mer.gouv.fr/sites/default/files/2023-08/d130_%2824-08-2023%29.pdf#page=72), complétées pour le remorquage, les modèles 3D et les notices. Ce classement interne ne vaut pas contrôle réglementaire. Les rubriques du sélecteur n’ajoutent aucun niveau dans l’arbre. Choisir **+ Nouvelle catégorie…** puis enregistrer le document pour retrouver la catégorie parmi celles déjà utilisées. Les dossiers vides ne sont pas affichés.
+
+Administration, Direction et Armement gèrent la bibliothèque. Les profils Marin et Capitaine consultent les navires de leur affectation en cours. Les contrôles de la flotte, des treuils et du registre LSA restent applicables. Le module partage les identifiants et les affectations de **SeaPilot - beta**. Choisir **Affecter** pour relier ou délier un équipement. Aucun champ de péremption n’est demandé.
+
+Les fichiers sont conservés dans **Google Drive → SeaPilot → Plan et documentation technique → Navire → Catégorie**. Le dépôt depuis QHSE ou le navire en 3D nécessite le lanceur Windows 2.9 et Google Drive pour ordinateur. La lecture par lien privé nécessite les droits Google du lecteur. Installer la mise à jour depuis **Administration → Documents et Google Drive** et conserver la racine SeaPilot. Le lanceur confirme le dossier, la taille et l’empreinte de la copie puis attend un identifiant Drive synchronisé. En cas d’interruption après écriture, vérifier le dossier et actualiser la liste avant de recommencer.
+
+Un dépôt accepte les formats PDF, JPEG, PNG et WebP jusqu’à 25 Mo. Les références importées peuvent être plus volumineuses ou dans d’autres formats. **Modifier** change le titre et le classement dans les deux écrans. Ces métadonnées sont indépendantes du chemin Drive initial. Un remplacement écrit une nouvelle copie et conserve les affectations sur le même navire. Un changement de navire clôt les anciens liens. Une suppression confirmée retire le document du catalogue actif et conserve la source et l’historique.
+
+### Déploiement et reprise initiale
+
+Appliquer `20261231131704_technical_document_library.sql` avant le client. Si tous les profils ont masqué l’ancien écran vide, seuls ceux qui disposent déjà de l’accueil et de la flotte retrouvent l’entrée de menu. La racine autorisée par la fonction de périmètre correspond au dossier BBTM. Les autres sociétés nécessitent une configuration distincte.
+
+Pour la reprise, rapprocher chaque copie par société, navire, empreinte SHA-256, taille et identifiant Drive d’origine. Modifier uniquement la référence Drive du plan existant et conserver les affectations. Inscrire les compléments à partir des copies vérifiées. Garder les manifestes contenant des références privées hors Git. Les imports manuels ne doivent jamais réactiver de ligne désactivée. Les tests de droits et de concurrence sont dans `supabase/tests/vessel_plan_catalog_test.sql` et les contrôles du lanceur dans `scripts/drive/Test-SeaPilotDrive.ps1`.
+
+## Plans des navires dans SeaPilot – beta
+
+### Consulter la bibliothèque
 
 Dans la fenêtre d’un navire, ouvrir **Plans**. Chaque branche indique sa catégorie et le nombre de plans. Cliquer sur la flèche ou utiliser Entrée ou Espace pour replier une branche indépendamment des autres. **Sans catégorie** se trouve en fin d’arborescence.
 
@@ -10,11 +30,11 @@ Sélectionner un élément identifié sur le modèle ou dans le sélecteur. Les 
 
 Lorsqu’un matériel documenté ne figure pas sur la maquette, choisir **Schématiser** sur le plan, indiquer son nom ou son repère et choisir le type. La vue orientable se retrouve dans **Schémas** et depuis son plan source. Elle est indicative, sans cote ni implantation déduite. Vérifier le cartouche et la révision avant toute utilisation technique. Un schéma sans lien actif disparaît de la consultation, son historique est conservé.
 
-## Ajouter des plans
+### Ajouter des plans
 
 Dans **Plans → Catalogue**, choisir **Ajouter des plans**, même si la bibliothèque est vide. Choisir la catégorie du lot, saisir une nouvelle catégorie ou garder **Sans catégorie**. Sélectionner un ou plusieurs fichiers PDF, JPEG, PNG ou WebP de 25 Mo maximum chacun, puis confirmer l’ajout. Chaque titre reprend le nom du fichier sans son extension. Si un fichier échoue, les autres ajouts confirmés restent disponibles. Les nouveaux plans peuvent être affectés et schématisés comme les plans importés.
 
-## Données et droits
+## Historique du stockage avant la version 3.181.0
 
 Le fonds initial est rangé dans Google Drive sous SeaPilot / Flotte / Plans navires - Bibliothèque 3D. Le catalogue SQLite et son index HTML sont une photographie de l’import. Les liens modifiés ensuite dans l’application sont enregistrés en base par les RPC. Les instantanés Drive ne sont pas synchronisés automatiquement.
 

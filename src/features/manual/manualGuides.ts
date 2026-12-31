@@ -388,13 +388,14 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
     reminders: ['Une lecture partielle indique que les données de certains navires sont indisponibles.', 'Pour saisir une intervention ou modifier une tâche, utilisez Marad Online.'],
   },
   technicalDocuments: {
-    purpose: 'Identifier l’espace prévu pour les documents techniques.',
-    access: 'Cet écran est actuellement en attente de migration. Aucune bibliothèque technique n’y est encore disponible.',
+    purpose: 'Retrouver les plans et les manuels par navire et par catégorie, sans date de péremption.',
+    access: 'Les équipages consultent les documents de leur navire. Administration, Direction et Armement gèrent le catalogue commun avec SeaPilot - beta.',
     steps: [
-      { title: 'Ouvrir le module', detail: 'Dans Maintenance, choisissez Documents Techniques. Le message affiché indique l’état de préparation du module.' },
-      { title: 'Obtenir un document', detail: 'Demandez le document à votre responsable technique. Pour les certificats des navires et les procédures publiées, utilisez les modules correspondants.' },
+      { title: 'Rechercher un document', detail: 'Dans QHSE, ouvrez Plans & Documentation Technique. Dépliez le navire puis la catégorie. Recherchez aussi par équipement ou référence. Double-cliquez sur un document ou sélectionnez-le puis choisissez Ouvrir.' },
+      { title: 'Ajouter ou modifier', detail: 'Choisissez Ajouter, puis le navire et le fichier. Sélectionnez une catégorie proposée ou créez la vôtre avec « + Nouvelle catégorie… ». Le nom proposé est modifiable. Modifier permet de renommer, de reclasser ou de remplacer le fichier. Un changement de navire retire les liens avec les équipements du navire précédent.' },
+      { title: 'Associer un équipement', detail: 'Sélectionnez un document puis Affecter. Choisissez un équipement du navire et confirmez. Vous retrouverez le document dans Plans associés sur la fiche de l’équipement.' },
     ],
-    reminders: ['Aucun ajout, aperçu ou téléchargement de document technique n’est disponible sur cet écran pour le moment.'],
+    reminders: ['Les fichiers sont classés sur Google Drive dans SeaPilot / Plan et documentation technique. Le dépôt nécessite le lanceur Windows 2.9. Le reclassement dans le catalogue conserve le chemin de dépôt initial. La suppression retire le document des deux écrans SeaPilot et conserve les originaux.'],
   },
   lifting: {
     purpose: 'Suivre les accessoires de levage et les remorques de chaque navire et retrouver leurs rapports de contrôle.',

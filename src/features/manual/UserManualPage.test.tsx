@@ -57,7 +57,7 @@ describe('Manuel d’utilisation', () => {
     const modules = APP_MODULES.filter((module) => module.allowedRoles.includes('marin'));
     expect(getManualModules(modules).map((module) => module.key)).toEqual(modules.filter((module) => module.key !== 'fleet').map((module) => module.key));
     expect(MANUAL_GUIDES.marad?.access).toContain('lecture seule');
-    expect(MANUAL_GUIDES.technicalDocuments?.access).toContain('attente de migration');
+    expect(MANUAL_GUIDES.technicalDocuments?.access).toContain('SeaPilot - beta');
   });
 
   it.each(['marin', 'capitaine'] as const)('opens through help after the mailbox and before identity for an authenticated %s', async (role) => {

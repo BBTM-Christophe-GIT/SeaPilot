@@ -1,6 +1,7 @@
 import { Files, Upload } from 'lucide-react';
 import { useId, useState } from 'react';
 import { FLEET_CAPACITY_PLAN_ACCEPT } from '../../../fleet/fleetCapacityPlanQueries';
+import { PlanCategoryField } from './PlanCategoryField';
 import { uncategorized } from './PlanTree';
 
 interface Props {
@@ -14,32 +15,21 @@ interface Props {
 export function PlanUpload({ categories, initialCategory, busy, onCancel, onAdd }: Props) {
   const hint = useId();
   const [category, setCategory] = useState(initialCategory || uncategorized);
-  const [custom, setCustom] = useState('');
   const [files, setFiles] = useState<File[]>([]);
-  const label = category || custom.trim().replace(/\s+/g, ' ');
-  const options = [uncategorized, ...categories.filter(name => name !== uncategorized)];
-  const existing = options.find(name => name.localeCompare(label, 'fr', { sensitivity: 'accent' }) === 0);
-  const ready = !!label && files.length > 0 && !busy;
+  const ready = !!category && files.length > 0 && !busy;
 
   return <form className="hv-plan-upload" onSubmit={event => {
     event.preventDefault();
-    if (ready) onAdd(files, existing ?? label);
+    if (ready) onAdd(files, category);
   }}>
-    <label>Catégorie à l’ajout
-      <select value={category} disabled={busy} onChange={event => setCategory(event.target.value)}>
-        {options.map(name => <option key={name}>{name}</option>)}
-        <option value="">+ Nouvelle catégorie…</option>
-      </select>
-    </label>
-    {!category && <label>Nom de la catégorie
-      <input autoFocus required maxLength={120} value={custom} disabled={busy} onChange={event => setCustom(event.target.value)} />
-    </label>}
+    <PlanCategoryField label="Catégorie à l’ajout" initial={initialCategory || uncategorized}
+      categories={categories} busy={busy} onChange={setCategory} />
     <label className="sp-button sp-button--secondary hv-plan-picker">
       <Files size={16} aria-hidden />{files.length ? 'Changer les fichiers' : 'Choisir les fichiers'}
       <input type="file" multiple aria-label="Fichiers à ajouter" accept={FLEET_CAPACITY_PLAN_ACCEPT} disabled={busy} aria-describedby={hint}
         onChange={event => setFiles(Array.from(event.target.files ?? []))} />
     </label>
-    <small id={hint}>PDF, JPEG, PNG ou WebP · 25 Mo par fichier. La catégorie s’applique à tous les fichiers sélectionnés.</small>
+    <small id={hint}>PDF, JPEG, PNG ou WebP · 25 Mo par fichier. Dépôt Google Drive via le lanceur Windows 2.9. La catégorie s’applique à tous les fichiers sélectionnés.</small>
     {files.length > 0 && <ul>{files.map((file, i) => <li key={i}>{file.name}</li>)}</ul>}
     <div className="hv-plan-actions">
       <button type="button" className="sp-button sp-button--secondary" disabled={busy} onClick={onCancel}>Annuler</button>

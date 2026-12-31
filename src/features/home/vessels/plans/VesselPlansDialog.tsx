@@ -3,7 +3,7 @@ import { Box, Download, ExternalLink, Files, Link2, SlidersHorizontal, Unlink, U
 import { useEffect, useRef, useState } from 'react';
 import { AppDialog } from '../../../../components/AppDialog';
 import { elementId, planSections, type PlanElement } from './planElements';
-import { assignPlan, createSchematic, filterPlans, listVesselPlans, type PlanCatalogue, type VesselPlan } from './vesselPlanQueries';
+import { assignPlan, createSchematic, externalPlanUrl, filterPlans, listVesselPlans, type PlanCatalogue, type VesselPlan } from './vesselPlanQueries';
 import { SchematicPreview, schematicOptions } from './SchematicPreview';
 import { compareCategories, PlanTree } from './PlanTree';
 import { PlanUpload } from './PlanUpload';
@@ -49,7 +49,7 @@ function PlanLink({ plan, client, vesselId }: FileProps) {
     </button>
     {failed && <small role="alert">Téléchargement impossible. Vérifiez votre accès et réessayez.</small>}
   </>;
-  return <a className="hv-plan-link" href={'https://drive.google.com/file/d/' + plan.drive_file_id + '/view'}
+  return <a className="hv-plan-link" href={externalPlanUrl(plan)}
     target="_blank" rel="noopener noreferrer" title={plan.file_name + ' · Ouvrir dans Google Drive'}>
     {plan.title}<ExternalLink size={15} aria-hidden />
   </a>;

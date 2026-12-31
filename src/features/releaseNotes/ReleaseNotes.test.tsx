@@ -32,16 +32,18 @@ describe('ReleaseNotes', () => {
     const eventNote = RELEASE_NOTES.find((note) => note.id === '3.155.0-qhse-events-at-sea')!;
     const headings = within(dialog).getAllByRole('heading', { level: 3 });
     const beta = RELEASE_NOTES.find(note => note.id === '3.170.0-seapilot-beta')!;
-    expect(headings[0]).toHaveTextContent(beta.title);
-    expect(headings[1]).toHaveTextContent(eventNote.title);
-    expect(headings[2]).toHaveTextContent(portCallNote.title);
+    const technical = RELEASE_NOTES.find(note => note.id === '3.181.0-qhse-technical-documents')!;
+    expect(headings[0]).toHaveTextContent(technical.title);
+    expect(headings[1]).toHaveTextContent(beta.title);
+    expect(headings[2]).toHaveTextContent(eventNote.title);
+    expect(headings[3]).toHaveTextContent(portCallNote.title);
     if (!medicalAccess) expect(within(dialog).queryByText('Registre médical : saisie directe et signature personnelle')).not.toBeInTheDocument();
     if (role === 'armement') {
       expect(within(dialog).queryByText('Personnalisez vos organigrammes et vos listes de contacts')).not.toBeInTheDocument();
       expect(within(dialog).queryByText('Projets : modifier, retrouver et clôturer vos dossiers')).not.toBeInTheDocument();
     }
     await userEvent.click(within(dialog).getByRole('button', { name: 'Ok' }));
-    expect(store.save.mock.calls[0][0]).toEqual(expect.arrayContaining([beta.id, eventNote.id, portCallNote.id, permitNote.id, seaOperationNote.id]));
+    expect(store.save.mock.calls[0][0]).toEqual(expect.arrayContaining([technical.id, beta.id, eventNote.id, portCallNote.id, permitNote.id, seaOperationNote.id]));
     if (medicalAccess) expect(store.save.mock.calls[0][0]).toContain('3.73.0-medical-logbook');
     else expect(store.save.mock.calls[0][0]).not.toContain('3.73.0-medical-logbook');
     if (role !== 'capitaine' && role !== 'marin') expect(store.save).toHaveBeenCalledWith(expect.arrayContaining(['3.56.0-planning-generic-crew']), true);
