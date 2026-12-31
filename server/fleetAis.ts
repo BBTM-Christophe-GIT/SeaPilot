@@ -35,7 +35,7 @@ function decimal(value: unknown) {
 }
 
 function position(provider: AisPosition['provider'], mmsi: string, latitude: unknown, longitude: unknown,
-  timestamp: unknown, now: number): AisPosition | undefined {
+  timestamp: unknown, now = Date.now()): AisPosition | undefined {
   if (typeof latitude !== 'number' || typeof longitude !== 'number' ||
     !Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 ||
     (latitude === 0 && longitude === 0) || typeof timestamp !== 'string') return;
@@ -54,7 +54,8 @@ function position(provider: AisPosition['provider'], mmsi: string, latitude: unk
 /** A server-only read. A vessel outside coverage can have no report at all.
  * Failed counts requested vessels whose provider could not be queried, including deferred ones. */
 export async function collectFleetAis(mmsis: string[], options: Options) {
-  const { fetcher = fetch, signal, now = Date.now() } = options;
+  // Validate time after receipt. A vessel may report while the request is in flight.
+  const { fetcher = fetch, signal, now } = options;
   const requested = fleetAisMmsis(mmsis);
   const ids = [...requested];
   const latest = new Map<string, AisPosition>();

@@ -118,6 +118,23 @@ describe('Fleet AIS collector', () => {
     ], failed: 0, rateLimited: false });
   });
 
+  it('accepts a signal emitted in flight but rejects one still in the future at receipt', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now - 1000);
+    try {
+      const fetcher = async () => {
+        clock.mockReturnValue(now);
+        return Response.json({ DATA: [
+          { ...mt, TIMESTAMP: new Date(now).toISOString() },
+          { ...mt, MMSI: ids[1], TIMESTAMP: new Date(now + 1).toISOString() },
+        ] });
+      };
+      const result = await collectFleetAis(ids, { signal, fetcher, marineTrafficKey });
+      expect(result.positions).toEqual([{ ...expected, provider: 'marinetraffic', observed_at: new Date(now).toISOString() }]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('rejects invalid MarineTraffic values and flags a truncated fleet without requesting another page', async () => {
     const invalid = [{ LAT: '' }, { LON: '  ' }, { LAT: '0x11' }, { LON: '0.5x' }, { LAT: '90.1' },
       { LAT: '0', LON: '0' }, { TIMESTAMP: '2026-02-31T12:00:00Z' }, { TIMESTAMP: '2026-12-27T00:00:00Z' }];
