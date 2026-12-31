@@ -14,7 +14,7 @@ Un dépôt accepte les formats PDF, JPEG, PNG et WebP jusqu’à 25 Mo. Les réf
 
 ### Déploiement et reprise initiale
 
-Appliquer `20261231131704_technical_document_library.sql` avant le client. Si tous les profils ont masqué l’ancien écran vide, seuls ceux qui disposent déjà de l’accueil et de la flotte retrouvent l’entrée de menu. La racine autorisée par la fonction de périmètre correspond au dossier BBTM. Les autres sociétés nécessitent une configuration distincte.
+Appliquer `20261231134821_technical_document_library.sql` avant le client. Si tous les profils ont masqué l’ancien écran vide, seuls ceux qui disposent déjà de l’accueil et de la flotte retrouvent l’entrée de menu. La racine autorisée par la fonction de périmètre correspond au dossier BBTM. Les autres sociétés nécessitent une configuration distincte.
 
 Pour la reprise, rapprocher chaque copie par société, navire, empreinte SHA-256, taille et identifiant Drive d’origine. Modifier uniquement la référence Drive du plan existant et conserver les affectations. Inscrire les compléments à partir des copies vérifiées. Garder les manifestes contenant des références privées hors Git. Les imports manuels ne doivent jamais réactiver de ligne désactivée. Les tests de droits et de concurrence sont dans `supabase/tests/vessel_plan_catalog_test.sql` et les contrôles du lanceur dans `scripts/drive/Test-SeaPilotDrive.ps1`.
 

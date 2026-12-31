@@ -1,6 +1,6 @@
 # SeaPilot Vercel Production Notes
 
-La version **3.181.0**, build **2026-12-31.004**, active la [bibliothèque technique QHSE](../vessel-plan-catalog.md). Appliquer `20261231131704_technical_document_library.sql` et vérifier la reprise Drive avant de déployer le client. Distribuer le lanceur Windows 2.9 aux postes qui déposent des fichiers.
+La version **3.181.0**, build **2026-12-31.004**, active la [bibliothèque technique QHSE](../vessel-plan-catalog.md). Appliquer `20261231134821_technical_document_library.sql` et vérifier la reprise Drive avant de déployer le client. Distribuer le lanceur Windows 2.9 aux postes qui déposent des fichiers.
 
 La version **3.170.0**, build **2026-12-26.001**, ajoute la [page SeaPilot - beta sous Accueil](./home-vessels.md) et le [suivi des événements QHSE](./qhse-work-permits.md). Appliquer les quatre migrations indiquées dans le guide avant de publier le client.
 
