@@ -2,7 +2,7 @@
 
 ## Bibliothèque QHSE · 3.181.0
 
-Dans **QHSE → Plans & Documentation Technique**, déplier le navire puis la catégorie. Les fichiers sont au troisième niveau. La recherche combine navire, catégorie, nom, fichier, référence, révision et équipement. Utiliser les flèches pour naviguer, Entrée ou un double-clic pour ouvrir, F2 pour modifier, Suppr pour demander la suppression. Les mêmes actions sont disponibles dans le ruban et le menu du fichier.
+Dans **QHSE → Plans & Documentation Technique**, déplier le navire puis la catégorie. Les fichiers sont au troisième niveau. Si plusieurs documents du même dossier ont le même titre, le nom du fichier apparaît sous le titre pour distinguer les éditions. La recherche combine navire, catégorie, nom, fichier, référence, révision et équipement. Utiliser les flèches pour naviguer, Entrée ou un double-clic pour ouvrir, F2 pour modifier, Suppr pour demander la suppression. Les mêmes actions sont disponibles dans le ruban et le menu du fichier.
 
 Les catégories proposées s’inspirent des familles de plans des [annexes 130-A.1 et 130-A.2 de la division 130](https://mer.gouv.fr/sites/default/files/2023-08/d130_%2824-08-2023%29.pdf#page=72), complétées pour le remorquage, les modèles 3D et les notices. Ce classement interne ne vaut pas contrôle réglementaire. Les rubriques du sélecteur n’ajoutent aucun niveau dans l’arbre. Choisir **+ Nouvelle catégorie…** puis enregistrer le document pour retrouver la catégorie parmi celles déjà utilisées. Les dossiers vides ne sont pas affichés.
 

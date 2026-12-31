@@ -68,6 +68,16 @@ describe('Bibliothèque technique', () => {
     expect(new Set(all.map(rowKey)).size).toBe(all.length);
   });
 
+  it('distingue les titres identiques du même dossier, même après une recherche de révision', () => {
+    const duplicate = { ...otherPlan, title: drive.title, file_name: 'Tableau B.pdf' };
+    const ship = { ...vessel, plans: [...vessel.plans, duplicate] };
+    const open = new Set([branchKey(7), branchKey(7, drive.category)]);
+    const labels = (query: string) => treeRows([ship], query, open).rows.filter(row => row.plan).map(row => row.fileLabel);
+    expect(labels('')).toEqual([undefined, duplicate.file_name, drive.file_name]);
+    expect(labels('Tableau.pdf')).toEqual([drive.file_name]);
+    expect(treeRows([vessel, other], '', open).rows.every(row => !row.fileLabel)).toBe(true);
+  });
+
   it('croise navire, catégorie, titre, fichier, référence, révision et équipement sans tenir compte des accents', () => {
     const fleet = [vessel, other];
     const query = '  landemer ELECTRICITE schema Tableau.pdf ELE-123 revd generatrice  babord ';

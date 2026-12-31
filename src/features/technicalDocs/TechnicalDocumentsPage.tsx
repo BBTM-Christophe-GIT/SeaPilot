@@ -223,12 +223,13 @@ export function Library({ client, manager }: { client: SupabaseClient | null; ma
           const key = rowKey(row);
           const { vessel, category, plan, links } = row;
           const name = plan?.title ?? category ?? vessel.name;
+          const accessibleName = row.fileLabel ? name + ' · ' + row.fileLabel : name;
           const isOpen = expanded.has(key);
           const Icon = plan ? FileText : !category ? Ship : isOpen ? FolderOpen : Folder;
           const level = plan ? 3 : category ? 2 : 1;
           const context = (x: number, y: number) => { select(key); showMenu({ x, y }); };
           return <div key={key} role="none" className={'td-row td-level-' + level + (selection === key ? ' is-selected' : '')}>
-            <button type="button" role="treeitem" aria-level={level} data-key={key} aria-label={name}
+            <button type="button" role="treeitem" aria-level={level} data-key={key} aria-label={accessibleName}
               aria-selected={selection === key} tabIndex={activeKey === key ? 0 : -1}
               aria-expanded={!plan && row.count ? isOpen : undefined} title={plan?.file_name ?? name}
               onKeyDown={event => keyboard(event, row, i)}
@@ -244,14 +245,14 @@ export function Library({ client, manager }: { client: SupabaseClient | null; ma
               <span className="td-name">
                 {!plan && <ChevronRight className="td-arrow" size={16} visibility={row.count ? 'visible' : 'hidden'} aria-hidden />}
                 <Icon size={18} className="td-icon" aria-hidden />
-                <span>{name}</span>
+                <span>{name}{row.fileLabel && <small className="td-file-label">{row.fileLabel}</small>}</span>
                 {!plan && <small>{row.count}</small>}
               </span>
               {plan && links.length > 0 && <span className="td-associated"><Link2 size={15} aria-hidden />
                 {links.map(link => link.element_name).join(' · ')}</span>}
             </button>
             {plan && <button className="td-more" type="button" tabIndex={activeKey === key ? 0 : -1}
-              aria-haspopup="menu" aria-label={'Actions de ' + name} onClick={event => {
+              aria-haspopup="menu" aria-label={'Actions de ' + accessibleName} onClick={event => {
                 const rect = event.currentTarget.getBoundingClientRect();
                 context(rect.right, rect.bottom);
               }}><Ellipsis size={18} /></button>}

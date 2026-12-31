@@ -100,6 +100,7 @@
 .td-level-1 .td-icon, .td-associated svg { color: var(--sp-primary); }
 .td-level-2 .td-icon { color: var(--sp-category-billing); fill: color-mix(in srgb, gold 65%, var(--sp-surface)); }
 .td-level-3 .td-icon { color: var(--sp-muted); }
+.td-file-label { display: block; color: var(--sp-muted); margin-top: var(--sp-space-1); font-size: .8125rem; }
 .td-arrow { color: var(--sp-muted); }
 [aria-expanded="true"] > .td-name .td-arrow { transform: rotate(90deg); }
 .td-form, .td-form label, .td-form > div { display: grid; gap: var(--sp-space-2); min-width: 0; }

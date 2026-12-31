@@ -61,6 +61,7 @@ export interface TreeRow extends Location {
   count: number;
   links: PlanElement[];
   parent?: string;
+  fileLabel?: string;
 }
 
 const names = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
@@ -74,6 +75,13 @@ export function treeRows(fleet: LibraryVessel[], query: string, expanded: Set<st
     total += results.length;
     const root = branchKey(vessel.id);
     rows.push({ vessel, count: results.length, links: [] });
+    // Count before filtering so a search for a particular revision still shows its filename.
+    const counts = new Map<string, number>();
+    const titleKey = (plan: VesselPlan) => JSON.stringify([plan.category, plan.title.toLocaleLowerCase('fr')]);
+    for (const plan of vessel.plans) {
+      const key = titleKey(plan);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
     const groups = new Map<string, VesselPlan[]>();
     for (const plan of results) {
       const group = groups.get(plan.category);
@@ -88,8 +96,9 @@ export function treeRows(fleet: LibraryVessel[], query: string, expanded: Set<st
       const plans = groups.get(category)!;
       rows.push({ vessel, category, count: plans.length, links: [], parent: root });
       if (expanded.has(key)) {
-        for (const plan of plans.sort((a, b) => names.compare(a.title, b.title))) {
+        for (const plan of plans.sort((a, b) => names.compare(a.title, b.title) || names.compare(a.file_name, b.file_name))) {
           rows.push({ vessel, category, plan, parent: key, count: 0,
+            fileLabel: (counts.get(titleKey(plan)) ?? 0) > 1 ? plan.file_name : undefined,
             links: links.get(plan.plan_key) ?? [] });
         }
       }
