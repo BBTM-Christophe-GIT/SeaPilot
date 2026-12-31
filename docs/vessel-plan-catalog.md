@@ -1,6 +1,6 @@
 # Plans & Documentation Technique
 
-## Bibliothèque QHSE · 3.181.0
+## Bibliothèque QHSE · 3.181.1
 
 Dans **QHSE → Plans & Documentation Technique**, déplier le navire puis la catégorie. Les fichiers sont au troisième niveau. Si plusieurs documents du même dossier ont le même titre, le nom du fichier apparaît sous le titre pour distinguer les éditions. La recherche combine navire, catégorie, nom, fichier, référence, révision et équipement. Utiliser les flèches pour naviguer, Entrée ou un double-clic pour ouvrir, F2 pour modifier, Suppr pour demander la suppression. Les mêmes actions sont disponibles dans le ruban et le menu du fichier.
 
@@ -8,9 +8,9 @@ Les catégories proposées s’inspirent des familles de plans des [annexes 130-
 
 Administration, Direction et Armement gèrent la bibliothèque. Les profils Marin et Capitaine consultent les navires de leur affectation en cours. Les contrôles de la flotte, des treuils et du registre LSA restent applicables. Le module partage les identifiants et les affectations de **SeaPilot - beta**. Choisir **Affecter** pour relier ou délier un équipement. Aucun champ de péremption n’est demandé.
 
-Les fichiers sont conservés dans **Google Drive → SeaPilot → Plan et documentation technique → Navire → Catégorie**. Le dépôt depuis QHSE ou le navire en 3D nécessite le lanceur Windows 2.9 et Google Drive pour ordinateur. La lecture par lien privé nécessite les droits Google du lecteur. Installer la mise à jour depuis **Administration → Documents et Google Drive** et conserver la racine SeaPilot. Le lanceur confirme le dossier, la taille et l’empreinte de la copie puis attend un identifiant Drive synchronisé. En cas d’interruption après écriture, vérifier le dossier et actualiser la liste avant de recommencer.
+Les fichiers sont conservés dans **Google Drive → SeaPilot → Plan et documentation technique → Navire → Catégorie**. Le dépôt depuis QHSE ou le navire en 3D nécessite Google Drive pour ordinateur et le lanceur Windows 2.10 pour les fichiers de plus de 25 Mo. Le lanceur 2.9 reste compatible jusqu’à 25 Mo inclus. La lecture par lien privé nécessite les droits Google du lecteur. Installer la mise à jour depuis **Administration → Documents et Google Drive** et conserver la racine SeaPilot. Le lanceur confirme le dossier, la taille et l’empreinte de la copie puis attend un identifiant Drive synchronisé. En cas d’interruption après écriture, vérifier le dossier et actualiser la liste avant de recommencer.
 
-Un dépôt accepte les formats PDF, JPEG, PNG et WebP jusqu’à 25 Mo. Les références importées peuvent être plus volumineuses ou dans d’autres formats. **Modifier** change le titre et le classement dans les deux écrans. Ces métadonnées sont indépendantes du chemin Drive initial. Un remplacement écrit une nouvelle copie et conserve les affectations sur le même navire. Un changement de navire clôt les anciens liens. Une suppression confirmée retire le document du catalogue actif et conserve la source et l’historique.
+Un dépôt accepte les formats PDF, JPEG, PNG et WebP jusqu’à 80 Mo par fichier, ajout et remplacement compris. Les références importées peuvent être plus volumineuses ou dans d’autres formats. **Modifier** change le titre et le classement dans les deux écrans. Ces métadonnées sont indépendantes du chemin Drive initial. Un remplacement écrit une nouvelle copie et conserve les affectations sur le même navire. Un changement de navire clôt les anciens liens. Une suppression confirmée retire le document du catalogue actif et conserve la source et l’historique.
 
 ### Déploiement et reprise initiale
 
@@ -32,7 +32,7 @@ Lorsqu’un matériel documenté ne figure pas sur la maquette, choisir **Schém
 
 ### Ajouter des plans
 
-Dans **Plans → Catalogue**, choisir **Ajouter des plans**, même si la bibliothèque est vide. Choisir la catégorie du lot, saisir une nouvelle catégorie ou garder **Sans catégorie**. Sélectionner un ou plusieurs fichiers PDF, JPEG, PNG ou WebP de 25 Mo maximum chacun, puis confirmer l’ajout. Chaque titre reprend le nom du fichier sans son extension. Si un fichier échoue, les autres ajouts confirmés restent disponibles. Les nouveaux plans peuvent être affectés et schématisés comme les plans importés.
+Dans **Plans → Catalogue**, choisir **Ajouter des plans**, même si la bibliothèque est vide. Choisir la catégorie du lot, saisir une nouvelle catégorie ou garder **Sans catégorie**. Sélectionner un ou plusieurs fichiers PDF, JPEG, PNG ou WebP de 80 Mo maximum chacun, puis confirmer l’ajout. Chaque titre reprend le nom du fichier sans son extension. Si un fichier échoue, les autres ajouts confirmés restent disponibles. Les nouveaux plans peuvent être affectés et schématisés comme les plans importés.
 
 ## Historique du stockage avant la version 3.181.0
 

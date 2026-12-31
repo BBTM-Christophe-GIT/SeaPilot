@@ -343,7 +343,7 @@ begin
     replaced text;
     transferred text;
     receipt jsonb := jsonb_build_object('drive_file_id','technical_1234','sha256',repeat('f',64),'name','V2.pdf',
-      'path','PLANS FUTURE/Pont/V2 - abc123def456.pdf','bytes',4096);
+      'path','PLANS FUTURE/Pont/V2 - abc123def456.pdf','bytes',83886080);
   begin
     insert into private.vessel_plan_catalog(company_id,vessel_id,plan_key,title,category,source_url,file_name,drive_file_id)
       values(company,vessel,manual,'Grue','Manuels',url,'Grue T1.pdf','manual_drive_123') returning edit_token into token;
@@ -437,13 +437,19 @@ begin
       raise exception 'Replacement used another vessel folder';
     exception when invalid_parameter_value then null; end;
     begin
-      perform public.change_technical_document(future_ship,null,null,future_ship,'Grue','Pont',receipt || '{"bytes":26214401}');
-      raise exception 'Oversized file accepted';
+      perform public.change_technical_document(future_ship,null,null,future_ship,'Grue','Pont',receipt || '{"bytes":83886081}');
+      raise exception 'Oversized Drive upload accepted';
+    exception when invalid_parameter_value then null; end;
+    begin
+      perform public.change_technical_document(future_ship,moved,token,future_ship,'Grue V2','Pont',receipt || '{"bytes":83886081}');
+      raise exception 'Oversized Drive replacement accepted';
     exception when invalid_parameter_value then null; end;
     assert public.change_technical_document(future_ship,null,null,future_ship,'Grue','Pont',
       receipt || '{"drive_file_id":"another_file_1234","path":"PLANS FUTURE/Pont/V1 - 123456abcdef.pdf"}') like 'pl_%';
     replaced := public.change_technical_document(future_ship,moved,token,future_ship,'Grue V2','Pont',receipt);
     data := public.list_vessel_plans(future_ship);
+    assert data->'plans' @> '[{"drive_file_id":"another_file_1234","size_bytes":83886080},
+      {"drive_file_id":"technical_1234","size_bytes":83886080}]'::jsonb;
     assert replaced <> moved and strpos(data::text,moved) = 0;
     assert jsonb_array_length(data->'assignments') = 2 and data->'assignments' @> jsonb_build_array(
       jsonb_build_object('plan_key',replaced,'section','machinery','element_key','Pompe'),

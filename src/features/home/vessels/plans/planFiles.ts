@@ -3,6 +3,9 @@ import { downloadBlob } from '../../../../lib/elementPng';
 import { blobBase64, connectLocalDrive, localDriveRequest, supportsLocalDriveVersion } from '../../../documents/localDriveLauncher';
 import { defaultPlanName, FLEET_CAPACITY_PLAN_ACCEPT, FLEET_CAPACITY_PLAN_MAX_BYTES } from '../../../fleet/fleetCapacityPlanQueries';
 
+export const TECHNICAL_DOCUMENT_MAX_MB = 80;
+export const TECHNICAL_DOCUMENT_MAX_BYTES = TECHNICAL_DOCUMENT_MAX_MB * 1024 * 1024;
+const legacyDriveMaxBytes = 25 * 1024 * 1024;
 const bucket = 'vessel-plan-files';
 const extensions = new Set(FLEET_CAPACITY_PLAN_ACCEPT.split(','));
 
@@ -38,20 +41,22 @@ export async function stageVesselPlan(client: SupabaseClient, vesselId: number, 
   const suffix = fileExtension(name);
   if (!Number.isSafeInteger(vesselId) || vesselId < 1) throw fileError(name, 'Navire invalide.');
   if (!file.size) throw fileError(name, 'Le fichier est vide.');
-  if (file.size > FLEET_CAPACITY_PLAN_MAX_BYTES) throw fileError(name, 'Le fichier dépasse la limite de 25 Mo.');
+  if (file.size > TECHNICAL_DOCUMENT_MAX_BYTES) {
+    throw fileError(name, 'Le fichier dépasse la limite de ' + TECHNICAL_DOCUMENT_MAX_MB + ' Mo.');
+  }
   if (!category || [...category].length > 120 || /[<>:"/\\|?*]|\p{Cc}|\.$/u.test(category)) {
     throw fileError(name, 'Choisissez une catégorie valide de 120 caractères maximum, sans caractère réservé à Windows.');
   }
   const session = await connectLocalDrive();
-  if (!supportsLocalDriveVersion(session.version, '2.9.0')) {
-    throw fileError(name, 'Installez le lanceur Windows 2.9 depuis Administration → Documents et Google Drive.');
+  const binary = supportsLocalDriveVersion(session.version, '2.10.0');
+  if (!binary && (file.size > legacyDriveMaxBytes || !supportsLocalDriveVersion(session.version, '2.9.0'))) {
+    throw fileError(name, 'Installez le lanceur Windows 2.10 depuis Administration → Documents et Google Drive.');
   }
-  const [base64, digest] = await Promise.all([
-    blobBase64(file), file.arrayBuffer().then(buffer => crypto.subtle.digest('SHA-256', buffer)),
-  ]);
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
   const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
   const receipt = await localDriveRequest<DriveReceipt>(client, session, {
-    action: 'write', module: 'technicalDocuments', vesselId, category, fileName: name, base64,
+    action: 'write', module: 'technicalDocuments', vesselId, category, fileName: name,
+    ...(binary ? { file } : { base64: await blobBase64(file) }),
   });
   const parts = receipt.path?.split('/');
   if (!parts || parts.length !== 3 || parts[1] !== category || !parts[2].endsWith(suffix)

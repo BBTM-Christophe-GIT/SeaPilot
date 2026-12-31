@@ -1,5 +1,7 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.181.1**, build **2026-12-31.005**, porte la limite des [plans et documents techniques](../vessel-plan-catalog.md) à 80 Mo par fichier dans QHSE et SeaPilot - beta. Appliquer la migration `20261231141600_technical_document_80mb.sql` avant le client et installer le lanceur Windows 2.10 pour dépasser 25 Mo. Les autres modules gardent leurs limites.
+
 La version **3.181.0**, build **2026-12-31.004**, active la [bibliothèque technique QHSE](../vessel-plan-catalog.md). Appliquer `20261231134821_technical_document_library.sql` et vérifier la reprise Drive avant de déployer le client. Distribuer le lanceur Windows 2.9 aux postes qui déposent des fichiers.
 
 La version **3.170.0**, build **2026-12-26.001**, ajoute la [page SeaPilot - beta sous Accueil](./home-vessels.md) et le [suivi des événements QHSE](./qhse-work-permits.md). Appliquer les quatre migrations indiquées dans le guide avant de publier le client.

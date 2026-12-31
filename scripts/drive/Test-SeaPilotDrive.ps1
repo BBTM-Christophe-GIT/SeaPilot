@@ -522,11 +522,20 @@ try {
     for ($attempt = 0; $attempt -lt 20; $attempt++) {
         try { $health = Invoke-RestMethod -Uri "$endpoint/health" -Headers $allowedHeaders -TimeoutSec 2; $ready = $true; break } catch { $healthError = $_.Exception.Message; Start-Sleep -Milliseconds 150 }
     }
-    if (!$ready -or $health.version -ne '2.9.0' -or $health.nonce -ne $nonce) { throw "Native bridge failed to start (process exited: $($nativeProcess.HasExited)): $healthError" }
+    if (!$ready -or $health.version -ne '2.10.0' -or $health.nonce -ne $nonce) { throw "Native bridge failed to start (process exited: $($nativeProcess.HasExited)): $healthError" }
     foreach ($testUri in @("http://127.0.0.1:$port/wrong/health", "$endpoint/request")) {
         $denied = $false
         try { Invoke-RestMethod -Uri $testUri -Method Post -ContentType 'application/json' -Body '{}' -Headers $allowedHeaders -TimeoutSec 5 | Out-Null } catch { $denied = $true }
         if (!$denied) { throw 'Invalid session or unauthenticated write accepted.' }
+    }
+    # The binary route requires the same session and rejects other modules before any RPC.
+    $wrongModule = [Text.Encoding]::UTF8.GetBytes('{"action":"write","module":"projects","vesselId":7,"category":"Plans","fileName":"A.pdf"}' + "`n%PDF-")
+    $stubHeaders = @{ Origin = $allowedHeaders.Origin; Authorization = 'Bearer test'; 'X-SeaPilot-Key' = 'test' }
+    foreach ($case in @(@{Headers=$allowedHeaders; Expected=403}, @{Headers=$stubHeaders; Expected=400})) {
+        $status = 0
+        try { Invoke-RestMethod -Uri "$endpoint/request" -Method Post -ContentType 'application/octet-stream' -Body $wrongModule -Headers $case.Headers -TimeoutSec 5 | Out-Null }
+        catch { $status = [int]$_.Exception.Response.StatusCode }
+        if ($status -ne $case.Expected) { throw "Unexpected binary HTTP status $status." }
     }
     $denied = $false
     try { Invoke-RestMethod -Uri "$endpoint/health" -Headers @{ Origin = 'https://untrusted.example' } -TimeoutSec 5 | Out-Null } catch { $denied = $true }
@@ -554,7 +563,7 @@ try {
             if (!$ready) { throw 'Installed launcher did not start.' }
             $replacement = Install-SeaPilotDriveBinary -InstallFolder $installTestFolder -Compiler $compiler -Sources $sources
             if ($replacement -eq $published -or !(Test-Path -LiteralPath $replacement)) { throw 'Update did not publish a separate executable.' }
-            if ((Invoke-RestMethod -Uri $nextEndpoint -Headers $allowedHeaders -TimeoutSec 2).version -ne '2.9.0') { throw 'Update interrupted the running launcher.' }
+            if ((Invoke-RestMethod -Uri $nextEndpoint -Headers $allowedHeaders -TimeoutSec 2).version -ne '2.10.0') { throw 'Update interrupted the running launcher.' }
             $invalidSource = Join-Path $testRoot 'invalid.cs'
             Set-Content -LiteralPath $invalidSource -Value 'This is an intentionally invalid compiler fixture'
             $failed = $false

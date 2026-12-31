@@ -99,6 +99,30 @@ describe('common Windows launcher', () => {
     await expect(localDriveRequest(client, connection, { action: 'write' })).rejects.toThrow('Reconnectez-vous');
     expect(fetcher).not.toHaveBeenCalled();
   });
+  it('transmits a UTF-8 header, LF and exact binary document to the 2.10 launcher', async () => {
+    const client = { auth: { getSession: vi.fn().mockResolvedValue({
+      data: { session: { access_token: 'test-session' } }, error: null,
+    }) } } as unknown as SupabaseClient;
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ bytes: 5 }) });
+    vi.stubGlobal('fetch', fetcher);
+    const metadata = { action: 'write', module: 'technicalDocuments', vesselId: 7, category: 'Sécurité', fileName: 'Étrave.pdf' };
+    const bytes = new Uint8Array([0, 10, 128, 254, 255]);
+    const file = new File([bytes], metadata.fileName);
+    await localDriveRequest(client, { ...connection, version: '2.10.0' }, { ...metadata, file });
+    const [, request] = fetcher.mock.calls[0];
+    expect(request.headers).toMatchObject({ 'Content-Type': 'application/octet-stream', Authorization: 'Bearer test-session' });
+    const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = reject;
+      reader.readAsArrayBuffer(request.body);
+    });
+    const data = new Uint8Array(buffer);
+    const newline = data.indexOf(10);
+    expect(JSON.parse(new TextDecoder().decode(data.slice(0, newline)))).toEqual(metadata);
+    expect(data.slice(newline + 1)).toEqual(bytes);
+  });
+
   it('passes authorization to the launcher and surfaces its refusal', async () => {
     const fetcher = vi.fn().mockResolvedValue({ ok: false, json: async () => ({ error: 'Profil non autorisé' }) }); vi.stubGlobal('fetch', fetcher);
     const client = { auth: { getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: 'test-session' } }, error: null }) } } as unknown as SupabaseClient;
