@@ -287,6 +287,31 @@ it('ouvre Shiptrail par MMSI même sans observation AIS, sans lancer de collecte
   expect(rpc).toHaveBeenCalledOnce();
 });
 
+it.each(['capitaine', 'marin'] as const)('attribue le point à MarineTraffic sans doubler le lien du navire pour le %s', async role => {
+  const { client, rpc } = example(false, { ...radio, ais_mmsi: '228467700', ais_provider: 'marinetraffic',
+    ais_observed_at: new Date(Date.now() - 3 * 60_000).toISOString() });
+  render(<Fixture client={client} viewer={{ roles: [role], personId: role === 'capitaine' ? 1 : 2 }} preview={false} />);
+  await open();
+  const panel = within(screen.getByRole('complementary'));
+  expect(panel.getByText(/^Signal AIS ·/)).toBeVisible();
+  expect(panel.getByRole('link', { name: /MarineTraffic/ })).toHaveAttribute('href', expect.stringContaining('/shipid:402837/'));
+  expect(panel.getByRole('link', { name: 'Shiptrail' })).toHaveAttribute('href', 'https://shiptrail.io/vessel/228467700');
+  expect(screen.getAllByRole('link', { name: 'MarineTraffic' })).toHaveLength(2);
+  expect(panel.getByText(/^Météo · P144/)).toBeVisible();
+  expect(rpc).toHaveBeenCalledOnce();
+});
+
+it('distingue la source Kpler AIS du lien de consultation MarineTraffic', async () => {
+  const { client } = example(false, { ...radio, ais_provider: 'kpler', ais_observed_at: new Date(Date.now() - 90 * 60_000).toISOString() });
+  render(<Fixture client={client} viewer={{ roles: ['capitaine'], personId: 1 }} />);
+  await open();
+  const panel = within(screen.getByRole('complementary'));
+  expect(panel.getByText(/^Ancien signal AIS/)).toBeVisible();
+  expect(panel.getByText(/Kpler AIS/)).toBeVisible();
+  expect(panel.getByRole('link', { name: 'Voir sur MarineTraffic' })).toHaveAttribute('href', expect.stringContaining('/mmsi:228000001'));
+  expect(screen.getByRole('link', { name: 'Kpler AIS' })).toHaveAttribute('href', 'https://developers.kpler.com/spec/ais');
+});
+
 it('conserve la source VesselFinder et propose Shiptrail pour le même émetteur', async () => {
   const { client } = example(false, { ...radio, ais_provider: 'vesselfinder', ais_observed_at: new Date().toISOString() });
   render(<Fixture client={client} viewer={{ roles: ['capitaine'], personId: 1 }} />);

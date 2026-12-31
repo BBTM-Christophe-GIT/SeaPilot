@@ -158,6 +158,8 @@ export default function FleetChart({ markers, project, selected, onSelect, frame
       Dernier signal connu · Mention « ancien » à partir de 30 min.
       {markers.some(m => m.signal?.provider === 'Shiptrail') && <a href="https://shiptrail.io/" target="_blank" rel="noreferrer">Shiptrail</a>}
       {markers.some(m => m.signal?.provider === 'VesselFinder') && <a href="https://www.vesselfinder.com/" target="_blank" rel="noreferrer">VesselFinder</a>}
+      {markers.some(m => m.signal?.provider === 'MarineTraffic') && <a href="https://www.marinetraffic.com/" target="_blank" rel="noreferrer">MarineTraffic</a>}
+      {markers.some(m => m.signal?.provider === 'Kpler AIS') && <a href="https://developers.kpler.com/spec/ais" target="_blank" rel="noreferrer">Kpler AIS</a>}
       <span>Ne pas utiliser pour naviguer ou prendre une décision de sécurité.</span>
     </div>}
   </div>;

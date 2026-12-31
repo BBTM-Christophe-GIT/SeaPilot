@@ -2892,7 +2892,7 @@ function previewRpc(functionName: string, args: Record<string, unknown> = {}): o
         return { gps_latitude: 49.65, gps_longitude: -1.622, gps_observed_at: new Date(Date.now() - 70_000).toISOString() };
       }
       if (functionName === 'sea_operation_vessel_positions' || (id !== 1 && id !== 5)) return {};
-      return { ais_mmsi: id === 1 ? '228467700' : '228505800', ais_provider: 'shiptrail',
+      return { ais_mmsi: id === 1 ? '228467700' : '228505800', ais_provider: id === 1 ? 'marinetraffic' : 'shiptrail',
         ais_latitude: id === 1 ? 50.135 : 49.49, ais_longitude: id === 1 ? 1.13 : 0.1,
         ais_observed_at: new Date(Date.now() - (id === 1 ? 6 : 9 * 24 * 60) * 60_000).toISOString() };
     };

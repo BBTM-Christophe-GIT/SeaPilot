@@ -37,20 +37,27 @@ function observation(at: string | null | undefined, latitude: number | null | un
     label: clock.format(instant), date: shortDate.format(instant), freshUntil: instant + recent };
 }
 
+function aisSource(source: VesselFix['ais_provider'], id: string) {
+  switch (source) {
+    case 'shiptrail': return { provider: 'Shiptrail', url: shiptrailUrl(id) } as const;
+    case 'vesselfinder': return { provider: 'VesselFinder', url: 'https://www.vesselfinder.com/vessels/details/' + id } as const;
+    case 'marinetraffic': return { provider: 'MarineTraffic', url: marineTrafficUrl(id) } as const;
+    case 'kpler': return { provider: 'Kpler AIS', url: undefined } as const;
+  }
+}
+
 export function vesselSignal(fix: VesselFix | undefined, now: number) {
   if (!fix) return;
   const id = vesselMmsi(fix.ais_mmsi);
-  const source = fix.ais_provider;
+  const source = id && aisSource(fix.ais_provider, id);
   const gps = observation(fix.gps_observed_at, fix.gps_latitude, fix.gps_longitude, now);
-  const radio = id && (source === 'shiptrail' || source === 'vesselfinder')
+  const radio = source
     ? observation(fix.ais_observed_at, fix.ais_latitude, fix.ais_longitude, now) : undefined;
   if (gps && (!radio || gps.instant > radio.instant)) {
     return { ...gps, kind: 'GPS', provider: 'GPS du bord', url: undefined, aisLabel: radio?.label } as const;
   }
-  if (!radio) return;
-  const provider = source === 'shiptrail' ? 'Shiptrail' : 'VesselFinder';
-  const url = source === 'shiptrail' ? shiptrailUrl(id) : 'https://www.vesselfinder.com/vessels/details/' + id;
-  return { ...radio, kind: 'AIS', provider, url } as const;
+  if (!radio || !source) return;
+  return { ...radio, kind: 'AIS', ...source } as const;
 }
 
 export type FleetSignal = NonNullable<ReturnType<typeof vesselSignal>>;

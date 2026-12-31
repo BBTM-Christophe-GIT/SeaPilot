@@ -14,6 +14,12 @@ const requested = (init?: RequestInit): number => JSON.parse(String(init?.body))
 const rpc = (result: unknown) => Response.json({ jsonrpc: '2.0', id: 1, result });
 const ship = (mmsi: number, position: unknown = fix) => rpc({ structuredContent: { mmsi, position } });
 
+const marineTrafficKey = 'a'.repeat(40);
+const mt = { MMSI: ids[0], LAT: '49.400000', LON: '-1.420000', TIMESTAMP: fix.at };
+const feature = (mmsi: number | string, fields = {}) => ({ type: 'Feature', properties: {
+  mmsi, latitude: fix.lat, longitude: fix.lon, posDt: fix.at, insertDt: '2026-12-26T11:58:00Z', ...fields,
+} });
+
 describe('Fleet AIS collector', () => {
   it('uses the public Shiptrail tool once per valid MMSI and returns only the position', async () => {
     const fetcher = vi.fn<typeof fetch>(async (_url, init) => ship(requested(init), { ...fix, other: 'ignored' }));
@@ -91,7 +97,109 @@ describe('Fleet AIS collector', () => {
     fetcher.mockClear();
     await collectFleetAis(ids, request);
     await collectFleetAis([], { ...options, fetcher, vesselFinderKey: 'example' });
+    await collectFleetAis(['', '228000001 or 1=1'], { ...options, fetcher, kplerKey: 'example' });
+    await collectFleetAis(ids, { ...request, marineTrafficKey });
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('reads one MarineTraffic v9 fleet and keeps only the newest valid observation per requested MMSI', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ DATA: [
+      null, { ...mt, MMSI: ids[2] }, { ...mt, MMSI: [ids[1]] }, { ...mt, SHIPNAME: 'ignored' },
+      { ...mt, LAT: '50', TIMESTAMP: '2026-12-26T11:40:00Z' }, { ...mt, MMSI: Number(ids[1]), LON: '0' },
+    ], METADATA: { CURSOR: '' } }));
+    const result = await collectFleetAis(ids.slice(0, 2), { ...options, fetcher, marineTrafficKey, vesselFinderKey: 'other' });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher.mock.calls[0][0]).toBe('https://services.marinetraffic.com/api/exportvessels/' + marineTrafficKey +
+      '?v=9&protocol=jsono&timespan=1440');
+    expect(fetcher.mock.calls[0][1]).toMatchObject({ method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store' });
+    expect(result).toEqual({ positions: [
+      { ...expected, provider: 'marinetraffic' },
+      { ...expected, provider: 'marinetraffic', mmsi: ids[1], longitude: 0 },
+    ], failed: 0, rateLimited: false });
+  });
+
+  it('accepts a signal emitted in flight but rejects one still in the future at receipt', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now - 1000);
+    try {
+      const fetcher = async () => {
+        clock.mockReturnValue(now);
+        return Response.json({ DATA: [
+          { ...mt, TIMESTAMP: new Date(now).toISOString() },
+          { ...mt, MMSI: ids[1], TIMESTAMP: new Date(now + 1).toISOString() },
+        ] });
+      };
+      const result = await collectFleetAis(ids, { signal, fetcher, marineTrafficKey });
+      expect(result.positions).toEqual([{ ...expected, provider: 'marinetraffic', observed_at: new Date(now).toISOString() }]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('rejects invalid MarineTraffic values and flags a truncated fleet without requesting another page', async () => {
+    const invalid = [{ LAT: '' }, { LON: '  ' }, { LAT: '0x11' }, { LON: '0.5x' }, { LAT: '90.1' },
+      { LAT: '0', LON: '0' }, { TIMESTAMP: '2026-02-31T12:00:00Z' }, { TIMESTAMP: '2026-12-27T00:00:00Z' }];
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({
+      DATA: [mt, ...invalid.map(fields => ({ ...mt, MMSI: ids[1], ...fields }))], METADATA: { CURSOR: 'next' },
+    }));
+    const result = await collectFleetAis(ids.slice(0, 2), { ...options, fetcher, marineTrafficKey });
+    expect(result).toEqual({ positions: [{ ...expected, provider: 'marinetraffic' }], failed: 1, rateLimited: false });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it('queries Kpler AIS Latest only for validated MMSIs and dates the position by posDt', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ type: 'FeatureCollection', features: [
+      feature(Number(ids[0])), feature(ids[1], { posDt: '2026-12-26T11:56:00Z' }), feature(ids[1]),
+      feature(ids[2]), feature(ids[3], { posDt: null }), feature(ids[3], { longitude: 181 }), null, {},
+    ] }));
+    const result = await collectFleetAis([ids[0], ids[1], ids[0], '228000000) OR 1=1', ids[3]],
+      { ...options, fetcher, kplerKey: 'test-key', marineTrafficKey });
+    expect(fetcher).toHaveBeenCalledOnce();
+    const [url, init] = fetcher.mock.calls[0];
+    expect(url).toBe('https://api.kpler.com/v2/maritime/ais-latest');
+    expect(init).toMatchObject({ method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store',
+      headers: { Authorization: 'Basic test-key', 'Content-Type': 'application/json', Accept: 'application/json' } });
+    expect(JSON.parse(String(init?.body))).toEqual({ filter: 'mmsi IN (228000000,228000001,228000003)',
+      format: 'json', fields: 'mmsi,latitude,longitude,posDt' });
+    expect(result).toEqual({ positions: [
+      { ...expected, provider: 'kpler' },
+      { ...expected, provider: 'kpler', mmsi: ids[1], observed_at: '2026-12-26T11:56:00.000Z' },
+    ], failed: 0, rateLimited: false });
+  });
+
+  it('uses the GeoJSON longitude and latitude as a pair when Kpler omits the coordinate properties', async () => {
+    const point = { type: 'Feature', properties: { mmsi: ids[0], posDt: fix.at },
+      geometry: { type: 'Point', coordinates: [fix.lon, fix.lat] } };
+    const fetcher = async () => Response.json({ type: 'FeatureCollection', features: [
+      point, { ...point, properties: { mmsi: ids[1], posDt: fix.at, latitude: 0 } },
+    ] });
+    const result = await collectFleetAis(ids, { ...options, fetcher, kplerKey: 'example' });
+    expect(result.positions).toEqual([{ ...expected, provider: 'kpler' }]);
+  });
+
+  it.each([{ marineTrafficKey }, { kplerKey: 'test-key' }])('does not retry, switch subscriptions or leak credentials on failure', async subscription => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(Response.json({ ERROR: 'wrong format' }))
+      .mockRejectedValueOnce(new Error('private upstream URL'));
+    const read = () => collectFleetAis(ids, { ...options, fetcher, ...subscription, vesselFinderKey: 'other' });
+    for (const rateLimited of [true, false, false, false]) {
+      expect(await read()).toEqual({ positions: [], failed: ids.length, rateLimited });
+    }
+    expect(fetcher).toHaveBeenCalledTimes(4);
+    expect(new Set(fetcher.mock.calls.map(([url]) => new URL(String(url)).hostname)).size).toBe(1);
+  });
+
+  it('distinguishes an empty MarineTraffic fleet from a quota error or a malformed key', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ DATA: [] }))
+      .mockResolvedValueOnce(Response.json({ ERROR_CODE: 5 }))
+      .mockResolvedValueOnce(Response.json({ ERROR_CODE: '1r' }));
+    const read = (key = marineTrafficKey) => collectFleetAis(ids, { ...options, fetcher, marineTrafficKey: key });
+    expect(await read('../invalid')).toEqual({ positions: [], failed: ids.length, rateLimited: false });
+    expect(await read()).toEqual({ positions: [], failed: 0, rateLimited: false });
+    for (let i = 0; i < 2; i++) expect(await read()).toEqual({ positions: [], failed: ids.length, rateLimited: true });
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
   it('requests the configured VesselFinder fleet in one call and keeps the newest matching report', async () => {
