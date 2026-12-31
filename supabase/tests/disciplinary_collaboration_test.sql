@@ -9,7 +9,7 @@ declare
  form jsonb:='{"employeeName":"Fixture COLLABORATION","address":"Adresse de test","fault":"simple","sanction":"avertissement","reason":"vol","maritime":true,"captainMandate":false,"summonsDelivery":"registered","interviewOutcome":"held","municipalityAddress":"Mairie de test","dismissalSummonsConfirmed":true,"facts":"Faits datés","evidence":"Témoin","rules":"Consigne","factsOn":"2026-09-15","knownOn":"2026-09-15"}';
  letter jsonb; summons jsonb; invalid_drafts jsonb;
  pair_id uuid:=gen_random_uuid(); pair jsonb;
- saved_event uuid; follow_up jsonb; invalid_follow_up jsonb; event_count bigint;
+ saved_event uuid; first_step uuid; follow_up jsonb; invalid_follow_up jsonb; event_count bigint;
 begin
  select id into strict company from public.companies where code='bbtm';
  foreach actor in array array[emitter,administrator,outsider] loop
@@ -23,7 +23,17 @@ begin
  values(company,'Fixture','COLLABORATION','Matelot',current_date-365,true) returning id into person;
  perform set_config('request.jwt.claim.sub',emitter::text,true);
  execute 'set local role authenticated';
- c:=public.disciplinary_mutate('create',target_case_id,null,jsonb_build_object('company_id',company,'person_id',person,'data',form));
+ -- Record the first step before a letter exists. A bad follow-up also cancels creation.
+ begin
+   perform public.disciplinary_mutate('create',target_case_id,null,jsonb_build_object(
+     'company_id',company,'person_id',person,'data',form,'follow_up','{"step":"note","date":"2026-09-15","note":""}'::jsonb));
+   raise exception 'Created a case with an empty note';
+ exception when check_violation then null; end;
+ follow_up:='{"step":"facts","date":"2026-09-15","note":"Premier constat"}'::jsonb;
+ c:=public.disciplinary_mutate('create',target_case_id,null,jsonb_build_object(
+   'company_id',company,'person_id',person,'data',form,'follow_up',follow_up));
+ select id into strict first_step from public.disciplinary_events
+ where case_id=target_case_id and kind='procedure' and detail=follow_up and actor_id=emitter;
  assert c->>'issuer_id'=emitter::text and c->>'workflow_status'='draft', 'Default issuer/draft incorrect';
  assert c->'letter_drafts'='{}'::jsonb, 'Unexpected drafts on a new case';
  assert c->'data'=form, 'New preparation fields not preserved during creation';
@@ -50,6 +60,11 @@ begin
  pair:=public.disciplinary_mutate('create',pair_id,null,jsonb_build_object(
    'company_id',company,'person_id',person,'data',form,'letter',summons,'letter_drafts',jsonb_build_object('notification',letter)));
  assert pair#>>'{letter_drafts,notification,emitterName}'='Fixture direction', 'Other draft issuer was spoofed on creation';
+ begin
+   perform public.disciplinary_mutate('procedure',pair_id,null,
+     jsonb_build_object('step','note','date','2026-09-16','note','Autre dossier','step_id',first_step));
+   raise exception 'Note linked across cases';
+ exception when check_violation then null; end;
  pair:=public.disciplinary_mutate('validate',pair_id,(pair->>'updated_at')::timestamptz);
  assert exists(select 1 from public.disciplinary_validated_letters l where l.case_id=pair_id and l.data=form and l.letter=pair->'letter'
    and l.letter->>'kind'='convocation'), 'Summons snapshot contains unrelated data';
@@ -78,7 +93,14 @@ begin
    follow_up || jsonb_build_object('note',repeat('x',5001)), follow_up || '{"step":"facts"}',
    follow_up || '{"draft_id":"invalid"}', follow_up || '{"draft_id":null}',
    follow_up || jsonb_build_object('draft_id',(select id from public.disciplinary_events where case_id=pair_id and kind='create')),
-   follow_up || jsonb_build_object('draft_id',(select id from public.disciplinary_events where case_id=target_case_id and kind='procedure'))
+   follow_up || jsonb_build_object('draft_id',first_step),
+   follow_up || jsonb_build_object('step_id',first_step),
+   follow_up - 'draft_id' || '{"step_id":null}',
+   follow_up - 'draft_id' || '{"step_id":"invalid"}',
+   follow_up - 'draft_id' || jsonb_build_object('step_id',saved_event),
+   follow_up - 'draft_id' || jsonb_build_object('step','facts','step_id',first_step),
+   follow_up - 'draft_id' || jsonb_build_object('step_id',(select id from public.disciplinary_events
+     where case_id=target_case_id and kind='procedure' and detail->>'step'='note'))
  ] loop
    begin
      perform public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,
@@ -94,6 +116,11 @@ begin
  assert exists(select 1 from public.disciplinary_events n join public.disciplinary_events d on d.id::text=n.detail->>'draft_id'
    where n.case_id=target_case_id and n.kind='procedure' and n.detail->>'note'='Avec le brouillon'
      and d.case_id=n.case_id and d.kind='save' and d.id<>saved_event), 'Note not linked to its own save';
+ follow_up:=jsonb_build_object('step','note','date','2026-09-16','note','Complément au constat','step_id',first_step);
+ c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,
+   jsonb_build_object('data',form,'letter',null,'follow_up',follow_up));
+ assert exists(select 1 from public.disciplinary_events where case_id=target_case_id and kind='procedure'
+   and actor_id=emitter and detail=follow_up), 'Saving the preparation reattached the step note to a draft';
 
  begin
    perform public.disciplinary_mutate('create',assigned_case_id,null,jsonb_build_object('company_id',company,'person_id',person,
@@ -115,6 +142,18 @@ begin
    jsonb_build_object('data',form,'letter',letter,'letter_drafts',jsonb_build_object('convocation',summons)));
  assert c->'letter'->>'emitterName'='Fixture direction', 'Issuer identity was spoofed';
  assert c#>>'{letter_drafts,convocation,emitterName}'='Fixture direction', 'Other draft issuer was spoofed on save';
+ -- Filing either saved letter keeps the preparation and both letters editable.
+ insert into public.disciplinary_documents(case_id,file_name,drive_path,document_date,kind,letter_snapshot) values
+   (target_case_id,'notice.docx','fixture/notice.docx',current_date,'letter',c->'letter'),
+   (target_case_id,'summons.docx','fixture/summons.docx',current_date,'letter',c#>'{letter_drafts,convocation}');
+ assert not exists(select 1 from public.disciplinary_validated_letters where case_id=target_case_id), 'Filing validated a letter';
+ assert (select workflow_status='draft' and updated_at=(c->>'updated_at')::timestamptz from public.disciplinary_cases
+   where id=target_case_id), 'Filing changed the case';
+ begin
+   insert into public.disciplinary_documents(case_id,file_name,drive_path,document_date,kind,letter_snapshot)
+   values(target_case_id,'changed.docx','fixture/changed.docx',current_date,'letter',c->'letter' || '{"subject":"Unsaved"}');
+   raise exception 'Unsaved changes filed';
+ exception when check_violation then null; end;
  c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,
    jsonb_build_object('data',form,'letter',c#>'{letter_drafts,convocation}','letter_drafts',jsonb_build_object('notification',c->'letter')));
  assert c#>>'{letter,subject}'=summons->>'subject' and c#>>'{letter_drafts,notification,body}'=letter->>'body', 'Draft switch lost edits';
@@ -122,6 +161,8 @@ begin
    jsonb_build_object('data',form,'letter',c#>'{letter_drafts,notification}','letter_drafts',jsonb_build_object('convocation',c->'letter')));
  stale_version:=(c->>'updated_at')::timestamptz;
  c:=public.disciplinary_mutate('save',target_case_id,stale_version,jsonb_build_object('data',form,'letter',(c->'letter') || '{"subject":"Nouvel objet émetteur"}'));
+ assert (select letter_snapshot->>'subject'='Objet initial' from public.disciplinary_documents
+   where case_id=target_case_id and file_name='notice.docx'), 'Editing the letter modified the filed copy';
  assert c#>>'{letter_drafts,convocation,subject}'=summons->>'subject', 'Old client erased another draft';
  begin
    perform public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('data',form,'letter',summons));
@@ -143,6 +184,17 @@ begin
  perform public.disciplinary_mutate('procedure',target_case_id,null,follow_up);
  assert exists(select 1 from public.disciplinary_events e where e.case_id=target_case_id and e.kind='procedure'
    and e.actor_id=administrator and e.detail=follow_up), 'Admin note on original draft lost';
+ follow_up:=jsonb_build_object('step','note','date','2026-09-17','note','Complément administratif','step_id',first_step);
+ perform public.disciplinary_mutate('procedure',target_case_id,null,follow_up);
+ assert exists(select 1 from public.disciplinary_events where case_id=target_case_id and kind='procedure'
+   and actor_id=administrator and detail=follow_up), 'Admin note on original step lost';
+ assert (select detail->>'note'='Premier constat' and actor_id=emitter from public.disciplinary_events
+   where id=first_step), 'Linked notes modified the original step';
+ begin
+   insert into public.disciplinary_documents(case_id,file_name,drive_path,document_date,kind,letter_snapshot)
+   values(target_case_id,'admin.docx','fixture/admin.docx',current_date,'letter',c->'letter');
+   raise exception 'Non-issuer filed a saved letter';
+ exception when check_violation then null; end;
  begin update public.disciplinary_cases set letter='{}' where id=target_case_id; raise exception 'Direct write bypassed RPC'; exception when insufficient_privilege then null; end;
  begin update public.disciplinary_notifications n set title='tampered' where n.case_id=assigned_case_id; raise exception 'Notification mutable'; exception when insufficient_privilege then null; end;
  begin
@@ -186,8 +238,18 @@ begin
    exception when insufficient_privilege then null; end;
  end loop;
  begin perform public.disciplinary_mutate('validate',target_case_id,(c->>'updated_at')::timestamptz); raise exception 'Unsigned validation allowed'; exception when check_violation then null; end;
+ begin
+   insert into public.disciplinary_documents(case_id,file_name,drive_path,document_date,kind,letter_snapshot)
+   values(target_case_id,'unsigned.docx','fixture/unsigned.docx',current_date,'letter',c#>'{letter_drafts,convocation}');
+   raise exception 'Unsigned letter filed';
+ exception when check_violation then null; end;
  c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('data',form || '{"facts":"Faits modifiés"}','letter',(c->'letter') || '{"emitterFunction":"Administration","signatureDataUrl":"data:image/png;base64,AA=="}'));
  begin perform public.disciplinary_mutate('validate',target_case_id,(c->>'updated_at')::timestamptz); raise exception 'Outdated letter allowed'; exception when check_violation then null; end;
+ begin
+   insert into public.disciplinary_documents(case_id,file_name,drive_path,document_date,kind,letter_snapshot)
+   values(target_case_id,'outdated.docx','fixture/outdated.docx',current_date,'letter',c->'letter');
+   raise exception 'Outdated letter filed';
+ exception when check_violation then null; end;
  c:=public.disciplinary_mutate('save',target_case_id,(c->>'updated_at')::timestamptz,jsonb_build_object('data',form,'letter',c->'letter'));
  execute 'reset role';
  update public.disciplinary_cases set workflow_status='in_review' where id=target_case_id;
@@ -240,5 +302,5 @@ begin
  begin perform public.disciplinary_mutate('procedure',target_case_id,null,'{"step":"facts","date":"2026-09-15"}'); raise exception 'Inactive account wrote'; exception when insufficient_privilege then null; end;
  execute 'reset role';
 end $$;
-select 'PASS: independent issuer-only drafts, archived reviews, reasons, conflicts, assignment notifications, transfer, validation lock, final archives and procedure follow-up' as result;
+select 'PASS: steps and linked notes, issuer-only filing without locking, independent drafts, conflicts, transfer and legacy validated archives' as result;
 rollback;

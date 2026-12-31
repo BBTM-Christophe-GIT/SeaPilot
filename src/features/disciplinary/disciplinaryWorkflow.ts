@@ -1,23 +1,45 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { DisciplinaryCase, DisciplinaryLetter } from './disciplinaryModel';
+import type { DisciplinaryCase, DisciplinaryLetter, LetterKind } from './disciplinaryModel';
 
 export interface Reviewer { id: string; name: string; function: string; personId: number | null }
 export interface WorkflowEvent { id: string; actor_name: string; kind: string; detail: Record<string, string>; created_at: string }
-export type FollowUp = { step: string; date: string; note: string; draft_id?: string };
+export type FollowUp = { step: string; date: string; note: string; draft_id?: string; step_id?: string };
 export interface ValidatedLetter { id: string; letter: DisciplinaryLetter; validated_at: string }
 export interface CaseHistory { letters: ValidatedLetter[]; events: WorkflowEvent[] }
 export const EMPTY_CASE_HISTORY: CaseHistory = { letters: [], events: [] };
-export const STATUS_LABELS = { draft: 'Brouillon', in_review: 'Brouillon', validated: 'Validé' };
+export const STEP_TABS = [
+  { key: 'facts', label: 'Faits' },
+  { key: 'summons_sent', label: 'Convocation' },
+  { key: 'interview', label: 'Entretien' },
+  { key: 'notification_sent', label: 'Notification' },
+  { key: 'sanction_started', label: 'Début de sanction' },
+  { key: 'sanction_ended', label: 'Fin de sanction' },
+  { key: 'closed', label: 'Clôture' },
+] as const;
+export type ProcedureStep = typeof STEP_TABS[number]['key'];
+export const LETTER_STEP: Record<LetterKind, ProcedureStep> = {
+  conservatoire: 'facts', convocation: 'summons_sent', notification: 'notification_sent',
+};
+export function stepForCase(record: DisciplinaryCase) {
+  const savedStep = record.last_step?.[0]?.step;
+  return STEP_TABS.find(tab => tab.key === savedStep)?.key ?? 'facts';
+}
 export const PROCEDURE_STEPS: Record<string, string> = {
   note: 'Note de suivi',
   facts: 'Faits constatés', summons_sent: 'Convocation envoyée', interview: 'Entretien réalisé',
   notification_sent: 'Sanction notifiée', sanction_started: 'Début de la sanction', sanction_ended: 'Fin de la sanction', closed: 'Dossier clôturé',
 };
+export function isProcedureStep(event: WorkflowEvent) {
+  return event.kind === 'procedure' && event.detail.step !== 'note' && Object.hasOwn(PROCEDURE_STEPS, event.detail.step);
+}
+export function caseStatus(step?: string) {
+  return step && step !== 'note' && Object.hasOwn(PROCEDURE_STEPS, step) ? PROCEDURE_STEPS[step] : 'En préparation';
+}
 export const EVENT_LABELS: Record<string, string> = {
-  new_letter: 'Nouveau courrier préparé', create: 'Dossier créé', save: 'Brouillon enregistré',
+  new_letter: 'Nouveau courrier préparé', create: 'Dossier créé', save: 'Dossier enregistré',
   issuer: 'Émetteur changé', validate: 'Courrier validé', procedure: 'Étape réalisée',
 };
-export type WorkflowAction = 'create' | 'save' | 'issuer' | 'validate' | 'procedure' | 'new_letter';
+export type WorkflowAction = 'create' | 'save' | 'issuer' | 'procedure' | 'new_letter';
 export async function mutateDisciplinaryCase(client: SupabaseClient, record: DisciplinaryCase, action: WorkflowAction, payload: Record<string, unknown> = {}) {
   const { data, error } = action === 'new_letter'
     ? await client.rpc('disciplinary_start_letter', { target_case: record.id, expected_version: record.updated_at })

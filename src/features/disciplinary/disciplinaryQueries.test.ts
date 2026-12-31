@@ -16,6 +16,16 @@ describe('disciplinary draft persistence', () => {
     letter: summons, workflow_status: 'draft', updated_at: '', case_date: '2026-12-28',
   };
 
+  it('creates the first dated step with the case even when there is no letter', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: record, error: null });
+    const entry = { step: 'facts', date: '2026-12-28', note: 'Premier constat' };
+    await saveDisciplinaryCase({ rpc } as unknown as SupabaseClient, { ...record, letter: null }, entry);
+    expect(rpc).toHaveBeenCalledOnce();
+    expect(rpc).toHaveBeenCalledWith('disciplinary_mutate', expect.objectContaining({
+      action: 'create', payload: expect.objectContaining({ letter: null, follow_up: entry }),
+    }));
+  });
+
   it('creates both drafts in a single request and rotates them under the same version lock', async () => {
     const rpc = vi.fn().mockImplementation(async (_name, { payload }) => ({
       data: { ...record, ...payload, updated_at: '2026-12-28T13:00:00Z' }, error: null,
