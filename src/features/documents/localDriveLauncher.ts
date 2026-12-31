@@ -3,7 +3,7 @@ import { loadAppEnv } from '../../lib/env';
 
 export const DRIVE_MODULES = { procedures: 'Procedures', procedurePdfs: 'Procedures PDF', disciplinary: 'Sanctions Disciplinaires', chemicals: 'Produits Chimiques', humanResources: 'Ressources Humaines', projects: 'Projet', technicalDocuments: 'Plan et documentation technique' } as const;
 export type DriveModule = keyof typeof DRIVE_MODULES;
-export const LOCAL_DRIVE_DOWNLOAD_VERSION = '2.9.0';
+export const LOCAL_DRIVE_DOWNLOAD_VERSION = '2.10.0';
 export interface LocalDriveConnection { url: string; expiresAt: number; version?: string }
 export interface LocalDriveStatus { root: string | null; version: string; collaborators?: number; exists?: boolean; cancelled?: boolean }
 let connection: LocalDriveConnection | null = null;
@@ -84,6 +84,17 @@ export function abortableLocalDrive<T>(operation: PromiseLike<T>, signal?: Abort
   });
 }
 
+// A short UTF-8 metadata line followed by the unmodified file. Keep the
+// existing JSON protocol for other modules and launchers before 2.10.
+function requestBody(data: Record<string, unknown>) {
+  if (data.module === 'technicalDocuments' && data.action === 'write' && data.file instanceof Blob) {
+    const { file, ...metadata } = data;
+    const type = 'application/octet-stream';
+    return { type, body: new Blob([JSON.stringify(metadata), '\n', file], { type }), timeout: 240_000 };
+  }
+  return { type: 'application/json', body: JSON.stringify(data), timeout: data.action === 'select-root' ? 180_000 : 90_000 };
+}
+
 export async function localDriveRequest<T>(client: SupabaseClient, session: LocalDriveConnection, data: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   signal?.throwIfAborted();
   const { data: auth, error } = await abortableLocalDrive(client.auth.getSession(), signal);
@@ -93,10 +104,11 @@ export async function localDriveRequest<T>(client: SupabaseClient, session: Loca
   if (env.supabaseUrl.replace(/\/$/, '') !== 'https://szlvyrrmvdvhzixilymh.supabase.co') throw new Error('Ce lanceur est configuré pour l’instance SeaPilot BBTM.');
   let response: Response;
   try {
-    const timeout = AbortSignal.timeout(data.action === 'select-root' ? 180_000 : 90_000);
+    const request = requestBody(data);
+    const timeout = AbortSignal.timeout(request.timeout);
     response = await abortableLocalDrive(fetch(`${session.url}/request`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth.session.access_token}`, 'X-SeaPilot-Key': env.supabaseAnonKey },
-      body: JSON.stringify(data), signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+      method: 'POST', headers: { 'Content-Type': request.type, Authorization: `Bearer ${auth.session.access_token}`, 'X-SeaPilot-Key': env.supabaseAnonKey },
+      body: request.body, signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
     }), signal);
   } catch {
     // A page/context cancellation says nothing about the shared launcher's health.

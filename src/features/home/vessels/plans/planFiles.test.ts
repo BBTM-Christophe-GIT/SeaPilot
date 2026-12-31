@@ -64,11 +64,38 @@ it.each([{ bytes: 42 }, { path: 'Autre/X/plan.pdf' }, { sha256: 'ab'.repeat(32) 
   expect(rpc).not.toHaveBeenCalled();
 });
 
+it.each([25 * 1024 * 1024 + 1, 80 * 1024 * 1024])('dépose %i octets sans encodage Base64 avec le lanceur 2.10', async size => {
+  setupDrive();
+  const { client, rpc } = fixture();
+  const plan = new File(['%PDF-1.6'], 'Manuel.pdf');
+  Object.defineProperties(plan, { size: { value: size }, arrayBuffer: { value: async () => new ArrayBuffer(8) } });
+  bridge.connectLocalDrive.mockResolvedValue({ version: '2.10.0' });
+  bridge.localDriveRequest.mockResolvedValue({ ...receipt, bytes: size });
+  expect(await uploadVesselPlan(client, 7, plan, 'Électricité')).toBe(key);
+  expect(bridge.localDriveRequest).toHaveBeenCalledWith(client, { version: '2.10.0' }, {
+    action: 'write', module: 'technicalDocuments', vesselId: 7, fileName: plan.name,
+    category: 'Électricité', file: plan,
+  });
+  expect(rpc).toHaveBeenCalledWith('change_technical_document', expect.objectContaining({
+    p_file: expect.objectContaining({ bytes: size }),
+  }));
+});
+
+it('demande la mise à jour de la version 2.9 avant la lecture d’un gros fichier', async () => {
+  setupDrive();
+  const { client, rpc } = fixture();
+  const plan = new File(['%PDF-1.6'], 'Manuel.pdf');
+  Object.defineProperty(plan, 'size', { value: 25 * 1024 * 1024 + 1 });
+  await expect(uploadVesselPlan(client, 7, plan, 'Électricité')).rejects.toThrow(/2\.10/);
+  expect(bridge.localDriveRequest).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+});
+
 it('refuse un lanceur ancien sans basculer sur un autre stockage', async () => {
   setupDrive();
   const { client, rpc, from } = fixture();
   bridge.connectLocalDrive.mockResolvedValue({ version: '2.8.0' });
-  await expect(uploadVesselPlan(client, 7, file, '')).rejects.toThrow(/2.9/);
+  await expect(uploadVesselPlan(client, 7, file, '')).rejects.toThrow(/2\.10/);
   expect(bridge.localDriveRequest).not.toHaveBeenCalled();
   expect(rpc).not.toHaveBeenCalled();
   expect(from).not.toHaveBeenCalled();
@@ -78,8 +105,9 @@ it('refuse fichiers vides, volumineux, noms et catégories incorrects avant tout
   const { client, from, rpc } = fixture();
   await expect(uploadVesselPlan(client, 7, new File([], 'vide.pdf'), '')).rejects.toThrow(/vide.pdf.*vide/);
   const large = new File(['data'], 'grand.pdf');
-  Object.defineProperty(large, 'size', { value: 25 * 1024 * 1024 + 1 });
-  await expect(uploadVesselPlan(client, 7, large, '')).rejects.toThrow(/grand.pdf.*25 Mo/);
+  Object.defineProperty(large, 'size', { value: 80 * 1024 * 1024 + 1 });
+  await expect(uploadVesselPlan(client, 7, large, '')).rejects.toThrow(/grand.pdf.*80 Mo/);
+  expect(bridge.connectLocalDrive).not.toHaveBeenCalled();
   for (const name of ['plan.pdf.exe', 'pdf', '.pdf', '../plan.pdf', 'a\\b.png', 'a\nb.jpg', 'x'.repeat(509) + '.pdf']) {
     await expect(uploadVesselPlan(client, 7, new File(['data'], name), '')).rejects.toThrow();
   }

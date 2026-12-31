@@ -395,7 +395,7 @@ export const MANUAL_GUIDES: Partial<Record<ModuleKey, ManualGuide>> = {
       { title: 'Ajouter ou modifier', detail: 'Choisissez Ajouter, puis le navire et le fichier. Sélectionnez une catégorie proposée ou créez la vôtre avec « + Nouvelle catégorie… ». Le nom proposé est modifiable. Modifier permet de renommer, de reclasser ou de remplacer le fichier. Un changement de navire retire les liens avec les équipements du navire précédent.' },
       { title: 'Associer un équipement', detail: 'Sélectionnez un document puis Affecter. Choisissez un équipement du navire et confirmez. Vous retrouverez le document dans Plans associés sur la fiche de l’équipement.' },
     ],
-    reminders: ['Les fichiers sont classés sur Google Drive dans SeaPilot / Plan et documentation technique. Le dépôt nécessite le lanceur Windows 2.9. Le reclassement dans le catalogue conserve le chemin de dépôt initial. La suppression retire le document des deux écrans SeaPilot et conserve les originaux.'],
+    reminders: ['Les fichiers sont classés sur Google Drive dans SeaPilot / Plan et documentation technique. Le dépôt accepte jusqu’à 80 Mo par fichier avec le lanceur Windows 2.10. La version 2.9 reste limitée à 25 Mo. Le reclassement dans le catalogue conserve le chemin de dépôt initial. La suppression retire le document des deux écrans SeaPilot et conserve les originaux.'],
   },
   lifting: {
     purpose: 'Suivre les accessoires de levage et les remorques de chaque navire et retrouver leurs rapports de contrôle.',

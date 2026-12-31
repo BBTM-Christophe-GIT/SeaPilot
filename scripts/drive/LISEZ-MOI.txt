@@ -1,4 +1,4 @@
-SEAPILOT - LANCEUR WINDOWS COMMUN 2.9.0
+SEAPILOT - LANCEUR WINDOWS COMMUN 2.10.0
 DOSSIERS PARTAGES GOOGLE DRIVE ET RACCOURCIS WINDOWS - 31/12/2026
 
 Une installation pour Procedures, Procedures PDF, Sanctions Disciplinaires, Produits Chimiques, Ressources Humaines, Projets et les plans et documents techniques.
@@ -31,9 +31,10 @@ Les fichiers sont stockes exclusivement dans ce dossier Google Drive. SeaPilot c
 Le telechargement et les annexes PDF lisent uniquement une piece enregistree et autorisee par le serveur. Chaque lecture controle le compte, le produit, la piece, le chemin exact, la taille et son empreinte. Aucun acces de lecture generique aux autres dossiers. Si un fichier change ou est deplace sur Drive, ajoutez sa nouvelle version dans SeaPilot.
 Partagez Produits Chimiques avec les profils concernes dans Google Drive. Attendez la synchronisation avant de changer de PC.
 
-Plans et documentation technique (2.9)
-Le dossier partage SeaPilot / Plan et documentation technique doit deja etre synchronise avec Google Drive pour ordinateur. Le lanceur verifie son identifiant et les droits SeaPilot avant le depot. Il classe les PDF, PNG, JPEG ou WebP de 25 Mo maximum par navire puis par categorie. Chaque fichier porte un suffixe unique pour conserver les versions precedentes.
-Le lanceur controle la taille et l'empreinte SHA-256 de la copie puis attend jusqu'a 50 secondes la confirmation de Google Drive. Si elle tarde, le fichier peut deja exister. Verifiez la synchronisation et le dossier indique avant de reessayer.
+Plans et documentation technique (2.10)
+Le dossier partage SeaPilot / Plan et documentation technique doit deja etre synchronise avec Google Drive pour ordinateur. Le lanceur verifie son identifiant et les droits SeaPilot avant le depot. Il classe les PDF, PNG, JPEG ou WebP de 80 Mo maximum (83 886 080 octets inclus) par navire puis par categorie. Chaque fichier porte un suffixe unique pour conserver les versions precedentes.
+Pour deposer un fichier de plus de 25 Mo, installez cette version sur chaque PC concerne et rechargez SeaPilot. Le transfert binaire est reserve aux documents techniques. Le lanceur reste compatible avec les anciens envois jusqu'a 25 Mo et conserve le dossier configure.
+Le lanceur controle la taille et l'empreinte SHA-256 de la copie puis attend jusqu'a 3 minutes la confirmation de Google Drive. Si elle tarde, le fichier peut deja exister. Verifiez la synchronisation et le dossier indique avant de reessayer.
 
 Procedures (2.8)
 Le lanceur accepte les fichiers importes et les PDF publies jusqu'a 30 Mo inclus. Pour traiter les fichiers de plus de 25 Mo, installez cette version sur chaque PC concerne. Le dossier configure est conserve.

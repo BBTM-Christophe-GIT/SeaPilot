@@ -2,6 +2,7 @@ import { Files, Upload } from 'lucide-react';
 import { useId, useState } from 'react';
 import { FLEET_CAPACITY_PLAN_ACCEPT } from '../../../fleet/fleetCapacityPlanQueries';
 import { PlanCategoryField } from './PlanCategoryField';
+import { TECHNICAL_DOCUMENT_MAX_MB } from './planFiles';
 import { uncategorized } from './PlanTree';
 
 interface Props {
@@ -29,7 +30,7 @@ export function PlanUpload({ categories, initialCategory, busy, onCancel, onAdd 
       <input type="file" multiple aria-label="Fichiers à ajouter" accept={FLEET_CAPACITY_PLAN_ACCEPT} disabled={busy} aria-describedby={hint}
         onChange={event => setFiles(Array.from(event.target.files ?? []))} />
     </label>
-    <small id={hint}>PDF, JPEG, PNG ou WebP · 25 Mo par fichier. Dépôt Google Drive via le lanceur Windows 2.9. La catégorie s’applique à tous les fichiers sélectionnés.</small>
+    <small id={hint}>PDF, JPEG, PNG ou WebP · {TECHNICAL_DOCUMENT_MAX_MB} Mo par fichier. Au-delà de 25 Mo, utilisez le lanceur Windows 2.10. La catégorie s’applique à tous les fichiers sélectionnés.</small>
     {files.length > 0 && <ul>{files.map((file, i) => <li key={i}>{file.name}</li>)}</ul>}
     <div className="hv-plan-actions">
       <button type="button" className="sp-button sp-button--secondary" disabled={busy} onClick={onCancel}>Annuler</button>

@@ -113,4 +113,84 @@ foreach ($ext in @('png', 'jpg', 'jpeg', 'webp')) {
 $request['fileName'] = 'Plan.pdf'
 $request['base64'] = [Convert]::ToBase64String([byte[]]::new(25MB + 1))
 Assert-TechnicalRefused
-Write-Output 'PASS: technical scope, verified shared root, safe vessel/category paths, unique names, native ID, delayed sync, hash and 25 MiB limit.'
+$request['base64'] = [Convert]::ToBase64String($bytes)
+$legacy = [Text.Encoding]::UTF8.GetBytes(($request | ConvertTo-Json -Compress))
+$inputStream = [IO.MemoryStream]::new($legacy)
+try {
+    $raw = $null
+    $parsed = [SeaPilotDriveBridge]::ReadRequest($inputStream, 'application/json; charset=utf-8', $legacy.Length, [ref]$raw)
+    if ($null -ne $raw -or $parsed['base64'] -cne $request['base64']) { throw 'Legacy JSON transport changed.' }
+    $copy = [SeaPilotDriveBridge]::ExecuteTechnical($Root, $parsed, $fixture.Remote, $fixture.DriveId, 0, $raw)
+    if ($copy.sha256 -cne $receipt.sha256) { throw 'Legacy JSON did not preserve file bytes.' }
+} finally { $inputStream.Dispose() }
+Write-Output 'PASS: technical scope, verified shared root, safe paths, unique names, native ID, delayed sync, hash and legacy JSON limit.'
+
+$encoding = [Text.Encoding]::UTF8
+$type = 'application/octet-stream'
+$planName = 'Plan ' + [char]0x00E9 + 'lectrique'
+$header = '{"action":"write","module":"technicalDocuments","vesselId":7,"category":"Manuels","fileName":"' + $planName + '.pdf"}'
+function Assert-BinaryRefused([byte[]]$Body, [int]$Extra = 0, [string]$ContentType = $type) {
+    $stream = [IO.MemoryStream]::new($Body)
+    $raw = $null
+    try {
+        [SeaPilotDriveBridge]::ReadRequest($stream, $ContentType, ($Body.Length + $Extra), [ref]$raw) | Out-Null
+    } catch [ArgumentException] { return }
+      catch [IO.IOException] { return }
+    finally { $stream.Dispose() }
+    throw 'Invalid binary frame accepted.'
+}
+foreach ($invalid in @(
+    $header.Replace('technicalDocuments','projects'), $header.Replace('write','read'),
+    $header.Replace('"vesselId":7','"vesselId":"7"'), $header.Replace('"vesselId":7','"vesselId":7,"path":"x.pdf"'),
+    $header.Replace('"vesselId":7','"vesselId":7,"base64":"WA=="'), $header.Replace('"category"','"path"'),
+    ($header + "`r"), ($header + (' ' * (8193 - $encoding.GetByteCount($header))))
+)) {
+    Assert-BinaryRefused ($encoding.GetBytes($invalid + "`nX"))
+}
+Assert-BinaryRefused ($encoding.GetBytes($header))
+Assert-BinaryRefused ($encoding.GetBytes($header + "`n"))
+Assert-BinaryRefused ($encoding.GetBytes($header + "`nX")) 1
+Assert-BinaryRefused ($encoding.GetBytes($header + "`nX")) 0 'application/octet-stream-extra'
+$badUtf8 = $encoding.GetBytes($header + "`nX")
+$badUtf8[1] = 255
+Assert-BinaryRefused $badUtf8
+
+# Supply a real frame at the maximum UTF-8 header size and the full 80 MiB.
+# Include LF, NUL and non-UTF-8 data to detect text conversion or over-reading.
+$stream = [IO.MemoryStream]::new(8192 + 1 + 80MB + 1)
+try {
+    $prefix = $encoding.GetBytes($header + (' ' * (8192 - $encoding.GetByteCount($header))) + "`n")
+    $stream.Write($prefix, 0, $prefix.Length)
+    $stream.WriteByte(10)
+    $stream.WriteByte(0)
+    $stream.WriteByte(255)
+    $stream.SetLength($prefix.Length + 80MB)
+    $stream.Position = $stream.Length - 1
+    $stream.WriteByte(127)
+    $stream.Position = $prefix.Length
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $expectedHash = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+    $stream.Position = 0
+    $raw = $null
+    $parsed = [SeaPilotDriveBridge]::ReadRequest($stream, $type, $stream.Length, [ref]$raw)
+    if ($parsed['fileName'] -cne ($planName + '.pdf') -or $raw.Length -ne 80MB -or $stream.Position -ne $stream.Length) {
+        throw 'Binary transport damaged UTF-8 metadata, file length or stream boundary.'
+    }
+    $copy = [SeaPilotDriveBridge]::ExecuteTechnical($Root, $parsed, $fixture.Remote, $fixture.DriveId, 0, $raw)
+    if ($copy.bytes -ne 80MB -or $copy.sha256 -cne $expectedHash -or $copy.drive_file_id -cne $fixture.FileId -or
+        $copy.path -cnotmatch '^GOURY/Manuels/[^/\\]+ - [a-f0-9]{12}\.pdf$' -or
+        !(Test-Path -LiteralPath (Join-Path $module $copy.path))) { throw '80 MiB transfer failed verification.' }
+    Remove-Item -LiteralPath (Join-Path $module $copy.path)
+    # Shorten the header by one byte so the same overall frame has 80 MiB + 1.
+    # This must fail on actual file length, even within the total HTTP limit.
+    $stream.Position = $prefix.Length - 2
+    $stream.WriteByte(10)
+    $stream.Position = 0
+    $raw = $null
+    $rejected = $false
+    try { [SeaPilotDriveBridge]::ReadRequest($stream, $type, $stream.Length, [ref]$raw) | Out-Null }
+    catch [ArgumentException] { $rejected = $_.Exception.Message -match '80 Mo' }
+    if (!$rejected -or $stream.Position -ge $prefix.Length) { throw '80 MiB plus one was not rejected before reading the file.' }
+} finally { $stream.Dispose() }
+Write-Output 'PASS: strict UTF-8 binary frame, 8192-byte header, exact 80 MiB file and SHA-256, 80 MiB plus one refused.'

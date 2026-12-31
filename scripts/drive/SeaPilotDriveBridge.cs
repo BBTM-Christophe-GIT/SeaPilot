@@ -14,9 +14,12 @@ using System.Web.Script.Serialization;
 // No remote listener, startup service, saved login token, or arbitrary file reads.
 public static class SeaPilotDriveBridge
 {
-    public const string Version = "2.9.0";
+    public const string Version = "2.10.0";
     public const int ConnectionPortCount = 16;
     const int MaxBody = 72 * 1024 * 1024;
+    const int TechnicalHeaderLimit = 8192;
+    const int TechnicalFileLimit = 80 * 1024 * 1024;
+    const int TechnicalSyncTimeout = 180000;
     const string Api = "https://szlvyrrmvdvhzixilymh.supabase.co";
     static JavaScriptSerializer Json() { return new JavaScriptSerializer { MaxJsonLength = MaxBody, RecursionLimit = 25 }; }
     public static bool AllowedOrigin(string origin)
@@ -146,7 +149,7 @@ public static class SeaPilotDriveBridge
         saveRoot(root);
         return new { root = SeaPilotDrive.ValidateRoot(root), version = Version, exists = true, collaborators = count };
     }
-    static object Execute(Dictionary<string, object> data, string token, string apiKey)
+    static object Execute(Dictionary<string, object> data, string token, string apiKey, byte[] technicalFile)
     {
         string action = Text(data, "action");
         if (action != "configure" && action != "status" && action != "select-root" && action != "ensure-person" && action != "write" && action != "read" && action != "publish" && action != "open") throw new ArgumentException("Action inconnue.");
@@ -161,7 +164,7 @@ public static class SeaPilotDriveBridge
         if (String.IsNullOrEmpty(module)) module = "disciplinary";
         if (module == "chemicals") return ExecuteChemical(baseRoot, data, remote);
         if (module == "projects") return ExecuteProject(baseRoot, data, remote);
-        if (module == "technicalDocuments") return ExecuteTechnical(baseRoot, data, remote, SeaPilotDrive.SyncedDriveId, 50000);
+        if (module == "technicalDocuments") return ExecuteTechnical(baseRoot, data, remote, SeaPilotDrive.SyncedDriveId, TechnicalSyncTimeout, technicalFile);
         if (module == "humanResources") return ExecuteHr(baseRoot, data, remote);
         if (module == "procedures") return SeaPilotProcedureFiles.Execute(baseRoot, data, remote, SeaPilotProcedureFiles.ExportPdf, documentPath => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(documentPath) { UseShellExecute = true }));
         if (action == "publish" || action == "open") throw new UnauthorizedAccessException("Action non autorisee pour ce module.");
@@ -368,7 +371,7 @@ public static class SeaPilotDriveBridge
     // The local client never chooses a Drive path. The RPC grants this account
     // one vessel/category and identifies the existing shared Google directory.
     public static object ExecuteTechnical(string baseRoot, Dictionary<string, object> data,
-        Func<string, string, object> remote, Func<string, string> driveId, int waitMilliseconds)
+        Func<string, string, object> remote, Func<string, string> driveId, int waitMilliseconds, byte[] bytes = null)
     {
         long vessel;
         string category = Text(data, "category").Trim();
@@ -390,11 +393,17 @@ public static class SeaPilotDriveBridge
         string name = TechnicalFileName(Text(data, "fileName"), 259 - root.Length - folder.Length - 2);
         string relative = folder + "/" + name;
         SeaPilotDrive.ValidateParts(relative);
-        const int limit = 25 * 1024 * 1024;
-        string encoded = Text(data, "base64");
-        if (encoded.Length > (limit + 2) / 3 * 4) throw new ArgumentException("Fichier trop volumineux. Maximum 25 Mo.");
-        byte[] bytes = Convert.FromBase64String(encoded);
-        if (bytes.Length == 0 || bytes.Length > limit) throw new ArgumentException("Le fichier doit peser entre 1 octet et 25 Mo.");
+        if (bytes == null)
+        {
+            // Older SeaPilot clients use the 2.9 JSON transport.
+            const int limit = 25 * 1024 * 1024;
+            string encoded = Text(data, "base64");
+            if (encoded.Length > (limit + 2) / 3 * 4) throw new ArgumentException("Fichier trop volumineux. Maximum 25 Mo en JSON.");
+            bytes = Convert.FromBase64String(encoded);
+            if (bytes.Length == 0 || bytes.Length > limit) throw new ArgumentException("Le fichier doit peser entre 1 octet et 25 Mo en JSON.");
+        }
+        else if (bytes.Length == 0 || bytes.Length > TechnicalFileLimit || data.ContainsKey("base64"))
+            throw new ArgumentException("Envoi binaire invalide. Maximum 80 Mo.");
         if (!Directory.Exists(root)) throw new IOException("Synchronisez le dossier partage Plan et documentation technique dans SeaPilot.");
         SeaPilotDrive.CheckExactPath(baseRoot, SeaPilotDrive.TechnicalDirectory);
         if (driveId(root) != rootId)
@@ -413,7 +422,7 @@ public static class SeaPilotDriveBridge
         SeaPilotDrive.CheckExactPath(root, relative);
         VerifyTechnicalFile(path, bytes.Length, hash);
         var timer = System.Diagnostics.Stopwatch.StartNew();
-        int timeout = Math.Min(50000, waitMilliseconds);
+        int timeout = Math.Min(TechnicalSyncTimeout, waitMilliseconds);
         while (true)
         {
             string id = driveId(path);
@@ -430,7 +439,56 @@ public static class SeaPilotDriveBridge
         }
     }
 
-    static string ReadHeaders(NetworkStream stream)
+    static byte[] ReadExactly(Stream stream, int length)
+    {
+        var buffer = new byte[length];
+        int offset = 0;
+        while (offset < length)
+        {
+            int read = stream.Read(buffer, offset, length - offset);
+            if (read == 0) throw new IOException("Transfert incomplet.");
+            offset += read;
+        }
+        return buffer;
+    }
+
+    // Keep the file opaque. Only the bounded UTF-8 line before LF is JSON.
+    // Finish receiving the complete file before creating anything on Drive.
+    public static Dictionary<string, object> ReadRequest(Stream stream, string contentType, int length, out byte[] technicalFile)
+    {
+        technicalFile = null;
+        var utf8 = new UTF8Encoding(false, true);
+        if (length <= 0) throw new ArgumentException("Requete vide.");
+        if (contentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase) && length <= MaxBody)
+            return Json().Deserialize<Dictionary<string, object>>(utf8.GetString(ReadExactly(stream, length)));
+        if (!String.Equals(contentType, "application/octet-stream", StringComparison.OrdinalIgnoreCase)
+            || length > TechnicalHeaderLimit + 1 + TechnicalFileLimit) throw new ArgumentException("Requete invalide.");
+
+        var header = new byte[TechnicalHeaderLimit];
+        int count = 0;
+        while (true)
+        {
+            if (count >= length) throw new ArgumentException("Separateur manquant.");
+            int value = stream.ReadByte();
+            if (value == 10) break;
+            if (value < 0 || value == 13 || count == TechnicalHeaderLimit)
+                throw new ArgumentException("Entete du document technique invalide.");
+            header[count++] = (byte)value;
+        }
+        int fileLength = length - count - 1;
+        if (fileLength < 1 || fileLength > TechnicalFileLimit)
+            throw new ArgumentException("Le fichier doit peser entre 1 octet et 80 Mo.");
+        var data = Json().Deserialize<Dictionary<string, object>>(utf8.GetString(header, 0, count));
+        if (data == null || data.Count != 5 || Text(data, "action") != "write" || Text(data, "module") != "technicalDocuments"
+            || !data.ContainsKey("vesselId") || !(data["vesselId"] is int || data["vesselId"] is long)
+            || !data.ContainsKey("category") || !(data["category"] is string)
+            || !data.ContainsKey("fileName") || !(data["fileName"] is string))
+            throw new ArgumentException("Envoi binaire reserve aux documents techniques.");
+        technicalFile = ReadExactly(stream, fileLength);
+        return data;
+    }
+
+    static string ReadHeaders(Stream stream)
     {
         var bytes = new List<byte>();
         while (bytes.Count < 16384)
@@ -451,13 +509,13 @@ public static class SeaPilotDriveBridge
     }
     static void Handle(TcpClient client, int port, string nonce)
     {
-        using (client) using (var stream = client.GetStream())
+        using (client) using (var stream = client.GetStream()) using (var input = new BufferedStream(stream))
         {
             stream.ReadTimeout = 10000; stream.WriteTimeout = 10000;
             string origin = "";
             try
             {
-                string[] lines = ReadHeaders(stream).Split(new[] { "\r\n" }, StringSplitOptions.None);
+                string[] lines = ReadHeaders(input).Split(new[] { "\r\n" }, StringSplitOptions.None);
                 var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 for (int i = 1; i < lines.Length && lines[i].Length > 0; i++)
                 {
@@ -474,14 +532,13 @@ public static class SeaPilotDriveBridge
                 if (request[0] == "GET" && request[1].EndsWith("/health")) { Respond(stream, 200, origin, new { version = Version, nonce = nonce }); return; }
                 int length;
                 if (request[0] != "POST" || !request[1].EndsWith("/request") || headers.ContainsKey("Transfer-Encoding")
-                    || !headers.ContainsKey("Content-Length") || !Int32.TryParse(headers["Content-Length"], out length) || length <= 0 || length > MaxBody
-                    || !headers.ContainsKey("Content-Type") || !headers["Content-Type"].StartsWith("application/json", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Requete invalide.");
+                    || !headers.ContainsKey("Content-Length") || !Int32.TryParse(headers["Content-Length"], out length)
+                    || !headers.ContainsKey("Content-Type")) throw new ArgumentException("Requete invalide.");
                 if (!headers.ContainsKey("Authorization") || !headers["Authorization"].StartsWith("Bearer ", StringComparison.Ordinal)
                     || !headers.ContainsKey("X-SeaPilot-Key")) throw new UnauthorizedAccessException("Session SeaPilot requise.");
-                byte[] body = new byte[length]; int offset = 0;
-                while (offset < length) { int read = stream.Read(body, offset, length - offset); if (read == 0) throw new IOException("Transfert incomplet."); offset += read; }
-                var data = Json().Deserialize<Dictionary<string, object>>(new UTF8Encoding(false, true).GetString(body));
-                Respond(stream, 200, origin, Execute(data, headers["Authorization"].Substring(7), headers["X-SeaPilot-Key"]));
+                byte[] technicalFile;
+                var data = ReadRequest(input, headers["Content-Type"], length, out technicalFile);
+                Respond(stream, 200, origin, Execute(data, headers["Authorization"].Substring(7), headers["X-SeaPilot-Key"], technicalFile));
             }
             catch (Exception error)
             {

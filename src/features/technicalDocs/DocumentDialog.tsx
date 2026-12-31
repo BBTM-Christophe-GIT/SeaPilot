@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { AppDialog } from '../../components/AppDialog';
 import { defaultPlanName, FLEET_CAPACITY_PLAN_ACCEPT } from '../fleet/fleetCapacityPlanQueries';
 import { elementId, type PlanElement } from '../home/vessels/plans/planElements';
+import { TECHNICAL_DOCUMENT_MAX_BYTES, TECHNICAL_DOCUMENT_MAX_MB } from '../home/vessels/plans/planFiles';
 import { PlanCategoryField } from '../home/vessels/plans/PlanCategoryField';
 import type { Fields, LibraryVessel, Location } from './library';
 
@@ -30,7 +31,8 @@ export function DocumentDialog({ action, location, fleet, client, onClose, onSav
   const options = fleet.flatMap(ship => ship.plans.map(item => item.category));
   const deleting = action === 'delete';
   const assigning = action === 'assign';
-  const canSubmit = deleting || (assigning ? element && !duplicate : title.trim() && category.trim() && (plan || file));
+  const tooLarge = file && file.size > TECHNICAL_DOCUMENT_MAX_BYTES;
+  const canSubmit = deleting || (assigning ? element && !duplicate : !tooLarge && title.trim() && category.trim() && (plan || file));
 
   async function submit(change: Change) {
     if (busy) return;
@@ -89,11 +91,13 @@ export function DocumentDialog({ action, location, fleet, client, onClose, onSav
             <input type="file" accept={FLEET_CAPACITY_PLAN_ACCEPT} required={!plan} disabled={busy} onChange={event => {
               const next = event.target.files?.[0];
               if (next && !plan && (!title.trim() || (file && title === defaultPlanName(file.name)))) setTitle(defaultPlanName(next.name));
+              setError('');
               setFile(next);
             }} />
           </label>
-          <small>PDF, JPEG, PNG ou WebP · 25 Mo maximum</small>
-          {client && <small>Dépôt dans Google Drive · SeaPilot / Plan et documentation technique. Lanceur Windows 2.9 requis pour envoyer un fichier.</small>}
+          <small>PDF, JPEG, PNG ou WebP · {TECHNICAL_DOCUMENT_MAX_MB} Mo maximum par fichier</small>
+          {tooLarge && <p role="alert">Ce fichier dépasse {TECHNICAL_DOCUMENT_MAX_MB} Mo. Sélectionnez un fichier plus petit.</p>}
+          {client && <small>Dépôt dans Google Drive · SeaPilot / Plan et documentation technique. Au-delà de 25 Mo, utilisez le lanceur Windows 2.10.</small>}
           {plan && <small>Fichier actuel · {plan.file_name}</small>}
           {plan && file && <p>Le nouveau fichier sera utilisé dans les deux modules. L’original sera conservé.</p>}
         </>}
