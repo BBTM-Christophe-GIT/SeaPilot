@@ -3012,18 +3012,95 @@ button:disabled {
 }
 
 .hr-create-dialog {
-  width: min(100%, 1040px);
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-space-4);
 }
 
-.hr-create-section-tabs {
-  border-top: 0;
+.hr-profile-workspace {
+  scroll-margin-top: calc(var(--sp-shell-bar-height) + var(--sp-space-4));
+}
+
+.hr-profile-workspace:focus-visible {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: 2px;
+}
+
+.hr-create-dialog .hr-create-section-tabs {
+  display: flex;
+  overflow-x: auto;
+  border: 0;
+}
+
+.hr-create-dialog .hr-create-section-tabs button {
+  flex: 1 0 96px;
+  padding: var(--sp-space-2);
+}
+
+.hr-create-dialog .hr-create-section-tabs button span {
+  font-size: .75rem;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.hr-create-dialog .hr-edit-field {
+  min-width: 0;
+  color: var(--sp-muted);
+  font-weight: 600;
+  font-size: var(--sp-subtitle-size);
+  text-transform: none;
+}
+
+.hr-create-dialog .hr-edit-field input {
+  scroll-margin-block: var(--sp-space-4);
+}
+
+.hr-create-dialog .hr-required-label::after {
+  content: ' *';
+  color: var(--sp-danger);
+}
+
+.hr-create-dialog .hr-edit-field input[aria-invalid="true"] {
+  border-color: var(--sp-danger);
+  box-shadow: inset 0 0 0 1px var(--sp-danger);
+}
+
+.hr-create-dialog :focus-visible {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: 2px;
+}
+
+.hr-create-feedback,
+.hr-create-matches {
+  display: flex;
+  gap: var(--sp-space-2);
+  align-items: center;
+  padding: var(--sp-space-3);
+  font-size: var(--sp-subtitle-size);
+  border-radius: var(--sp-control-radius);
+  background: color-mix(in srgb, var(--sp-danger) 6%, var(--sp-surface));
+  color: var(--sp-danger);
+}
+
+.hr-create-feedback svg {
+  flex: none;
+}
+
+.hr-create-matches {
+  flex-wrap: wrap;
+  background: var(--sp-warning-soft);
+  color: var(--sp-heading);
+}
+
+.hr-create-matches strong {
+  flex-basis: 100%;
 }
 
 .hr-create-dialog-content {
-  min-height: 0;
-  overflow: auto;
-  padding: 20px;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
 }
 
 .hr-create-dialog-content > section {
@@ -3033,7 +3110,7 @@ button:disabled {
 
 .hr-create-dialog-content h3 {
   margin: 0;
-  color: #111827;
+  color: var(--sp-heading);
   font-size: 1rem;
 }
 

@@ -1,5 +1,9 @@
 # SeaPilot Vercel Production Notes
 
+La version **3.181.2**, build **2026-12-31.006**, corrige la création dans **RH / Brevets**. Seuls le prénom et le nom sont obligatoires. La fenêtre indique les champs manquants, les erreurs de dates et les conflits de matricule ou de numéro de marin. En cas d’homonymie, vérifier la fiche proposée avant d’en créer une autre.
+
+Les gestionnaires retrouvent les fiches sans embauche dans **Filtres → Population → Tous**, y compris sous **Fonction non renseignée**. La date d’embauche reste nécessaire pour figurer dans « En poste ». La création d’une fiche RH ne crée aucun compte de connexion. L’annuaire utilise les correspondances vérifiées de la vue existante `planning_boarding_certificate_aliases` et conserve les identifiants historiques, les temps de travail et les documents à leur emplacement d’origine. Aucune migration supplémentaire.
+
 La version **3.181.1**, build **2026-12-31.005**, porte la limite des [plans et documents techniques](../vessel-plan-catalog.md) à 80 Mo par fichier dans QHSE et SeaPilot - beta. Appliquer la migration `20261231141600_technical_document_80mb.sql` avant le client et installer le lanceur Windows 2.10 pour dépasser 25 Mo. Les autres modules gardent leurs limites.
 
 La version **3.181.0**, build **2026-12-31.004**, active la [bibliothèque technique QHSE](../vessel-plan-catalog.md). Appliquer `20261231134821_technical_document_library.sql` et vérifier la reprise Drive avant de déployer le client. Distribuer le lanceur Windows 2.9 aux postes qui déposent des fichiers.

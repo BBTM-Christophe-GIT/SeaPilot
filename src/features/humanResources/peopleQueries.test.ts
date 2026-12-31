@@ -627,7 +627,7 @@ describe('updateHrDocumentMedicalDetails', () => {
 });
 
 describe('HR function ordering', () => {
-  it('removes numeric prefixes, normalizes primary labels and omits empty functions', () => {
+  it('normalizes primary labels and groups missing functions without writing a fictitious job', () => {
     expect(normalizeHrFunctionLabel('3-2nd Capitaine')).toBe('2nd Capitaine');
     expect(normalizeHrFunctionLabel('Second mécanicien')).toBe('2nd Mécanicien');
     expect(normalizeHrFunctionLabel(' 5 - Matelot Polyvalent ')).toBe('Matelot polyvalent');
@@ -642,7 +642,8 @@ describe('HR function ordering', () => {
       [],
     );
 
-    expect(dashboard.groups.map((group) => group.label)).toEqual(['Capitaine', '2nd Capitaine']);
+    expect(dashboard.groups.map((group) => group.label)).toEqual(['Capitaine', '2nd Capitaine', 'Fonction non renseignée']);
+    expect(dashboard.groups[2].people[0].functionLabel).toBe('');
   });
 
   it('groups the specified office functions under a two-level Sedentaire branch', () => {
