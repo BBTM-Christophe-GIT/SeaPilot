@@ -12,7 +12,7 @@
 .disciplinary-page button.disciplinary-primary:hover:not(:disabled) { background: #0c3f78; }
 .disciplinary-access { display: flex; gap: 8px; align-items: center; color: #536276; margin: 16px 0; font-size: 12px; }
 .disciplinary-tabs { display: flex; flex-wrap: wrap; border: 1px solid var(--sp-border); margin: 18px 0; }
-.disciplinary-page .disciplinary-tabs button { flex: 1 1 115px; padding: 8px 6px; gap: 6px; line-height: 1.25; white-space: normal; }
+.disciplinary-page .disciplinary-tabs button { flex: 1 1 95px; min-width: 0; padding: 8px 6px; gap: 6px; line-height: 1.25; white-space: normal; }
 .disciplinary-tabs button > span {
   display: inline-grid;
   place-items: center;
@@ -53,7 +53,15 @@
 .disciplinary-details { padding: 16px 0; border-top: 1px solid #e3e9f0; border-bottom: 1px solid #e3e9f0; }
 .disciplinary-details summary { font-weight: 600; color: #0c3f78; cursor: pointer; margin-bottom: 16px; }
 .disciplinary-compose { margin-top: 20px; }
-.disciplinary-page .disciplinary-case-actions { justify-content: flex-start; gap: 8px; }
+.disciplinary-page .disciplinary-inline-letter { margin-top: 20px; }
+.disciplinary-note-attachment, .disciplinary-follow-up-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.disciplinary-note-attachment { margin-top: 12px; }
+.disciplinary-note-attachment > span { overflow-wrap: anywhere; }
+.disciplinary-note-attachment select { min-width: 0; max-width: 100%; min-height: var(--sp-control-height); font-size: 0.8125rem; }
+.disciplinary-file-button:focus-within { outline: 2px solid var(--sp-focus); outline-offset: 2px; }
+.disciplinary-page .disciplinary-document-link.sp-button {
+  max-width: 100%; margin-top: 8px; white-space: normal; height: auto; overflow-wrap: anywhere; text-align: left;
+}
 .disciplinary-step-follow-up { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--sp-border); }
 .disciplinary-stage + .disciplinary-step-follow-up { margin-top: 0; padding-top: 0; border-top: 0; }
 .disciplinary-stage + .disciplinary-step-follow-up h3 { display: none; }
@@ -138,7 +146,8 @@
 .disciplinary-timeline li { position: relative; padding: 0 0 24px 8px; }
 .disciplinary-timeline li::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #0c5598; position: absolute; left: -23px; top: 5px; }
 .disciplinary-timeline small { display: block; margin-top: 6px; }
-@media(max-width:1100px) { .disciplinary-page .disciplinary-tabs button { flex-basis: 23%; } }
+@media(max-width:1240px) { .disciplinary-page .disciplinary-tabs button { flex-basis: 18%; } }
+@media(max-width:900px) { .disciplinary-page .disciplinary-tabs button { flex-basis: 30%; } }
 @media(max-width:640px) { .disciplinary-page .disciplinary-tabs button { flex-basis: 45%; justify-content: flex-start; text-align: left; } }
 .disciplinary-form-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
 .disciplinary-validated-letters { margin-bottom: 24px; }
@@ -156,10 +165,6 @@
   text-align: left;
   white-space: normal;
   border: 1px solid var(--sp-border);
-}
-.app-shell .content-area .disciplinary-case-actions .sp-button[aria-pressed=true] {
-  background: var(--sp-primary-soft);
-  border-color: var(--sp-primary);
 }
 .disciplinary-page .disciplinary-letters .sp-button:focus-visible {
   outline: 2px solid var(--sp-focus);

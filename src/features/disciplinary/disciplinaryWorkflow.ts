@@ -3,7 +3,9 @@ import type { DisciplinaryCase, DisciplinaryLetter, LetterKind } from './discipl
 
 export interface Reviewer { id: string; name: string; function: string; personId: number | null }
 export interface WorkflowEvent { id: string; actor_name: string; kind: string; detail: Record<string, string>; created_at: string }
-export type FollowUp = { step: string; date: string; note: string; draft_id?: string; step_id?: string };
+export type FollowUp = {
+  step: string; date: string; note: string; draft_id?: string; step_id?: string; document_id?: string; related_step?: ProcedureStep;
+};
 export interface ValidatedLetter { id: string; letter: DisciplinaryLetter; validated_at: string }
 export interface CaseHistory { letters: ValidatedLetter[]; events: WorkflowEvent[] }
 export const EMPTY_CASE_HISTORY: CaseHistory = { letters: [], events: [] };
@@ -17,12 +19,18 @@ export const STEP_TABS = [
   { key: 'closed', label: 'Clôture' },
 ] as const;
 export type ProcedureStep = typeof STEP_TABS[number]['key'];
+export type CaseTab = ProcedureStep | 'documents' | 'timeline';
+export function stepsForCase(record: DisciplinaryCase | null) {
+  return record?.data.sanction === 'licenciement'
+    ? STEP_TABS.filter(tab => tab.key !== 'sanction_started' && tab.key !== 'sanction_ended')
+    : STEP_TABS;
+}
 export const LETTER_STEP: Record<LetterKind, ProcedureStep> = {
   conservatoire: 'facts', convocation: 'summons_sent', notification: 'notification_sent',
 };
 export function stepForCase(record: DisciplinaryCase) {
   const savedStep = record.last_step?.[0]?.step;
-  return STEP_TABS.find(tab => tab.key === savedStep)?.key ?? 'facts';
+  return stepsForCase(record).find(tab => tab.key === savedStep)?.key ?? (savedStep ? 'notification_sent' : 'facts');
 }
 export const PROCEDURE_STEPS: Record<string, string> = {
   note: 'Note de suivi',

@@ -15,6 +15,80 @@ const props = {
 };
 
 describe('disciplinary history', () => {
+  it('limits dismissal choices without hiding past sanctions or their note actions', () => {
+    const events = [
+      { ...facts, id: 'end', detail: { step: 'sanction_ended', note: 'Fin enregistrée' } },
+      { ...facts, id: 'start', detail: { step: 'sanction_started', note: 'Début enregistré' } },
+    ];
+    const { rerender } = render(<DisciplinaryTimeline {...props} events={events}
+      visibleSteps={['facts', 'summons_sent', 'interview', 'notification_sent', 'closed']} />);
+    const selector = within(screen.getByLabelText('Étape réalisée'));
+    expect(selector.getByRole('option', { name: 'Note de suivi' })).toBeInTheDocument();
+    expect(selector.getByRole('option', { name: 'Sanction notifiée' })).toBeInTheDocument();
+    const history = within(screen.getByRole('list', { name: 'Historique du dossier' }));
+    const labels = ['Début de la sanction', 'Fin de la sanction'];
+    for (const name of labels) {
+      expect(selector.queryByRole('option', { name })).not.toBeInTheDocument();
+      expect(history.getByText(name)).toBeInTheDocument();
+      expect(history.getByRole('button', { name: `Ajouter une note à l’étape ${name}` })).toBeEnabled();
+    }
+    rerender(<DisciplinaryTimeline {...props} events={events} />);
+    for (const name of labels) expect(selector.getByRole('option', { name })).toBeInTheDocument();
+  });
+
+  it('places each document under its own entry or linked note, including entries without text', () => {
+    const events = [
+      { ...note, id: 'free', detail: { ...note.detail, document_id: 'free.pdf' } },
+      { ...note, id: 'on-draft', detail: { ...note.detail, draft_id: draft.id, note: 'Note initiale', document_id: 'draft.pdf' } },
+      { ...note, id: 'on-facts', detail: { ...note.detail, step_id: facts.id, note: 'Précision', document_id: 'linked.pdf' } },
+      { ...facts, detail: { ...facts.detail, document_id: 'facts.pdf' } },
+      { ...draft, detail: { document_id: 'initial.pdf' } },
+    ];
+    render(<DisciplinaryTimeline {...props} events={events} renderDocument={id => <button>{id}</button>} />);
+    const history = within(screen.getByRole('list', { name: 'Historique du dossier' }));
+    for (const [text, name] of [
+      ['Information complémentaire', 'free.pdf'], ['Note initiale', 'draft.pdf'],
+      ['Précision', 'linked.pdf'], ['Premier constat', 'facts.pdf'],
+    ]) {
+      expect(history.getByText(text).nextElementSibling).toBe(history.getByRole('button', { name }));
+    }
+    expect(history.getByRole('button', { name: 'initial.pdf' }).closest('li')).toHaveTextContent('Dossier créé');
+  });
+
+  it('identifies attachments without text by their related step and preserves linked authors', () => {
+    const detail = { step: 'note', note: '' };
+    const events = [
+      { ...note, id: 'plain', detail: { ...detail, document_id: 'plain.pdf' } },
+      { ...note, id: 'summons', detail: { ...detail, document_id: 'summons.pdf', related_step: 'summons_sent' } },
+      { ...note, id: 'on-draft', detail: { ...detail, document_id: 'draft.pdf', draft_id: draft.id } },
+      { ...note, id: 'on-facts', detail: { ...detail, document_id: 'facts.pdf', step_id: facts.id, related_step: 'facts' } },
+      facts, draft,
+    ];
+    render(<DisciplinaryTimeline {...props} events={events} renderDocument={id => <button>{id}</button>} />);
+    const history = within(screen.getByRole('list', { name: 'Historique du dossier' }));
+    expect(history.queryByText('Note de suivi')).not.toBeInTheDocument();
+    expect(history.getByText('Pièce jointe · Convocation').closest('li')).toHaveTextContent('summons.pdf');
+    expect(history.getAllByText('Pièce jointe')).toHaveLength(2);
+    expect(history.getByText('Pièce jointe · Faits').closest('li')).toHaveTextContent('Premier constat');
+    expect(history.getByText('draft.pdf').closest('li')).toHaveTextContent('Dossier créé');
+    expect(history.getAllByText('Luc EXEMPLE')).toHaveLength(4);
+  });
+
+  it('keeps the selected file and text when attaching a free note to a step', async () => {
+    const user = userEvent.setup();
+    const value = { ...props.value, note: 'Voir la pièce jointe' };
+    const common = { ...props, events: [facts], onChange: vi.fn(), attachment: <input type="file" aria-label="Pièce jointe" /> };
+    const { rerender } = render(<DisciplinaryTimeline {...common} value={value} />);
+    const file = new File(['texte'], 'preuve.txt', { type: 'text/plain' });
+    await user.upload(screen.getByLabelText('Pièce jointe'), file);
+    await user.click(screen.getByRole('button', { name: 'Ajouter une note à l’étape Faits constatés' }));
+    const linked = { ...value, step_id: facts.id };
+    expect(common.onChange).toHaveBeenLastCalledWith(linked);
+    rerender(<DisciplinaryTimeline {...common} value={linked} />);
+    expect(screen.getByLabelText('Note de suivi')).toHaveValue(value.note);
+    expect(screen.getByLabelText<HTMLInputElement>('Pièce jointe').files?.[0]).toBe(file);
+  });
+
   it('omits dates and times from history and accessible labels while retaining all notes and their authors', () => {
     const events = [
       { ...note, id: 'free' },
